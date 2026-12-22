@@ -116,9 +116,9 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
       /new version/
     );
     const again = await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'EXPORT_EUROPE', priority: 'NORMAL' }, people.sales);
-    // It goes straight back to the engineer who returned it.
-    assert.equal(again.toStatus, 'IN_PROGRESS');
-    assert.equal(again.holderUserId, people.eng1.id);
+    // R13-3 (D1): after Return to Sales the resend lands in the Shared Box, unassigned; the engineer stays in history.
+    assert.equal(again.toStatus, 'IN_BOX');
+    assert.equal(again.holderUserId, null);
     assert.ok(again.sentToTechnicalOfficeAt);
   });
 
@@ -157,7 +157,7 @@ describe('Technical Office path rules', { skip: !hasDb && 'DATABASE_URL not set'
     // The new version goes straight back to the engineer who had the earlier one.
     const sent = await runQuotationFlowAction(v2.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
     assert.equal(sent.holderUserId, people.eng1.id);
-    await runQuotationFlowAction(v2.id, { action: 'reject', comment: 'We do not make this cable' }, people.eng1);
+    await runQuotationFlowAction(v2.id, { action: 'reject', comment: 'We do not make this cable', rejectReasonCode: 'MISSING_TECHNICAL_DATA' }, people.manager);
     const v3 = await copyInquiryToNewVersion(v2.id, people.sales, { mode: 'STAFF' });
     assert.equal(v3.versionNo, 3);
   });

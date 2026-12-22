@@ -600,3 +600,5 @@ src/server/pricingAlarmsApproveIssue.db.test.ts
 src/server/salesDashboardHeadOfSalesScope.db.test.ts
 src/server/noCaseOnlyDuplicateFilenames.test.ts
 src/server/lineAttachmentVisibility.db.test.ts
+src/domain/quotationFlowOwnership.test.ts
+src/server/quotationFlowOwnership.db.test.ts

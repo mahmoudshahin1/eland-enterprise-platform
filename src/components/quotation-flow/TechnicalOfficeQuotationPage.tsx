@@ -23,6 +23,8 @@ import {
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
 import { FlowTracker } from './FlowTracker';
+import { FlowHistory } from './FlowHistory';
+import { ReadOnlyBanner } from './ReadOnlyBanner';
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteCuttingDialog } from './TechQuoteCuttingDialog';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
@@ -314,6 +316,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))}
         onCopied={(id) => navigate(quotationFlowLinks.sales(id))}
       />
+      <ReadOnlyBanner text={detail.readOnlyBanner} />
       {detail.isCurrent && !canEdit && technical.lockedReason && (
         <div className="flex items-center gap-2 border border-[#ccdcec] bg-[#f2f6fb] px-4 py-3 text-[13px] text-[#002f60]" role="status" data-testid="techquote-locked">
           <Lock className="h-4 w-4 text-[#0050a2]" />
@@ -363,7 +366,15 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
             />
           )}
           {tab === 'chat' && <TechQuoteChat token={token} inquiryId={detail.inquiryId} title={chatTitle} onCount={setChatCount} />}
-          {tab === 'tracker' && <FlowTracker flow={detail} onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))} />}
+          {tab === 'tracker' && (
+            <div className="space-y-4">
+              <FlowTracker flow={detail} onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))} />
+              <div className="eq-panel space-y-2 px-4 py-3">
+                <h3 className="font-bold text-[#002f60]">History</h3>
+                <FlowHistory events={detail.events} />
+              </div>
+            </div>
+          )}
           {tab === 'activity' && <TechQuoteActivity token={token} inquiryId={detail.inquiryId} events={detail.events} refreshKey={activityKey} />}
 
           {tab === 'cables' && (

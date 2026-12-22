@@ -14,6 +14,7 @@ import { sendWhatsAppMessage } from './integrations/whatsAppNotifier';
 import { REGION_LABEL, type FlowAction } from '../domain/quotationFlow';
 import { technicalSummaryLine, type QuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { notificationPaths } from '../domain/notificationTargets';
+import { disabledChannelsFor } from './notificationEventChannels';
 
 export interface QuotationFlowNotice {
   /** A path step, or new_version: Sales copied a version that was on the path to a new version. */
@@ -31,7 +32,11 @@ export interface QuotationFlowNotice {
   salesUserId: string | null;
   holderUserId: string | null;
   previousHolderUserId: string | null;
+  /** The engineer remembered on the path (kept when it leaves the Technical Office). */
+  lastHolderUserId?: string | null;
   targetUserId: string | null;
+  /** reject: the label of the listed reason. */
+  rejectReasonLabel?: string | null;
   /** new_version only: where the replaced version was when Sales copied it. */
   previousStage?: string | null;
   /** release only: drums and containers handed over. */
@@ -104,19 +109,31 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
     case 'costing_reply':
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing answered on ${label}`, message: withComment(`Costing answered your question on ${label}.`), email: true }];
     case 'assign':
-    case 'delegate':
-      return n.targetUserId
-        ? [
-            {
-              users: [n.targetUserId],
-              roles: [],
-              link: technicalOfficeQuotationLink(n.inquiryId),
-              title: `${urgent}${label} is assigned to you`,
-              message: withComment(`${n.actorName} ${n.action === 'assign' ? 'assigned' : 'delegated'} ${label} for ${n.customerName} to you.`),
-              email: true,
-            },
-          ]
-        : [];
+    case 'delegate': {
+      const out: Recipients[] = [];
+      if (n.targetUserId) {
+        out.push({
+          users: [n.targetUserId],
+          roles: [],
+          link: technicalOfficeQuotationLink(n.inquiryId),
+          title: `${urgent}${label} is assigned to you`,
+          message: withComment(`${n.actorName} ${n.action === 'assign' ? 'assigned' : 'delegated'} ${label} for ${n.customerName} to you.`),
+          email: true,
+        });
+      }
+      // The engineer who had it is told it moved on (never when they moved it themselves; the actor is skipped anyway).
+      if (n.previousHolderUserId && n.previousHolderUserId !== n.targetUserId) {
+        out.push({
+          users: [n.previousHolderUserId],
+          roles: [],
+          link: technicalOfficeQuotationLink(n.inquiryId),
+          title: `${label} was moved to another engineer`,
+          message: withComment(`${n.actorName} reassigned ${label} for ${n.customerName}. It is no longer yours to change.`),
+          email: true,
+        });
+      }
+      return out;
+    }
     case 'hold':
       return [
         { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} is on hold at the Technical Office`, message: withComment(`${n.actorName} put ${label} on hold.`), email: true },
@@ -163,18 +180,29 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
         : [{ users: [], roles: TECHNICAL_OFFICE_ROLES, link: technicalOfficeQuotationLink(n.inquiryId), title: `Procurement answered on ${label}`, message: withComment(`Procurement answered on ${label}.`), email: true }];
     case 'return_to_sales':
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was returned to Sales`, message: withComment(`${n.actorName} returned ${label} to Sales.`), email: true }];
-    case 'reject':
+    case 'reject': {
+      const why = n.rejectReasonLabel ? ` Reason: ${n.rejectReasonLabel}.` : '';
       return [
-        { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was rejected by the Technical Office`, message: withComment(`${n.actorName} rejected ${label}.`), email: true },
+        { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} was rejected by the Technical Office`, message: withComment(`${n.actorName} rejected ${label}.${why}`), email: true },
         {
           users: [],
           roles: TECHNICAL_OFFICE_MANAGER_ROLES,
           link: technicalOfficeQuotationLink(n.inquiryId),
           title: `${label} was rejected`,
-          message: withComment(`${n.actorName} rejected ${label} for ${n.customerName}${region}.`),
+          message: withComment(`${n.actorName} rejected ${label} for ${n.customerName}${region}.${why}`),
           email: true,
         },
       ];
+    }
+    case 'costing_return_to_technical_office': {
+      const last = n.lastHolderUserId ? [n.lastHolderUserId] : [];
+      const say = `Costing returned ${label} for ${n.customerName}${region} to the Technical Office. It is in the box, owned by the Technical Office.`;
+      return [
+        { users: last, roles: [], link: technicalOfficeQuotationLink(n.inquiryId), title: `${urgent}${label} came back from Costing`, message: withComment(say), email: true },
+        { users: [], roles: TECHNICAL_OFFICE_MANAGER_ROLES, link: technicalOfficeQuotationLink(n.inquiryId), title: `${urgent}${label} came back from Costing`, message: withComment(`${say} Reassign it if needed.`), email: true },
+        { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} is back at the Technical Office`, message: withComment(`Costing returned ${label} to the Technical Office.`), email: true },
+      ];
+    }
     case 'release': {
       const handed = technicalSummaryLine(n.technicalSummary);
       const what = handed ? ` ${handed}` : '';
@@ -188,6 +216,10 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.`), email: true }];
     case 'return_to_box':
       return [
+        // A manager's Release to box tells the engineer who held it; the holder's own Return to box tells nobody extra.
+        ...(n.previousHolderUserId && n.previousHolderUserId !== n.actorUserId
+          ? [{ users: [n.previousHolderUserId], roles: [], link: technicalOfficeQuotationLink(n.inquiryId), title: `${label} was released to the box`, message: withComment(`${n.actorName} released ${label} to the box. It is no longer yours to change.`), email: true }]
+          : []),
         {
           users: [],
           roles: TECHNICAL_OFFICE_MANAGER_ROLES,
@@ -248,6 +280,7 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
   const prisma = getPrisma();
   if (!prisma) return;
   const eventCode = `QUOTATION_FLOW_${notice.action.toUpperCase()}`;
+  const off = await disabledChannelsFor(eventCode).catch(() => new Set<'EMAIL' | 'WHATSAPP' | 'BELL'>());
   // One bell per person for the whole step: someone with two of the roles (Sales and the manager, say)
   // hears once, through the first entry that names them. Never for your own step.
   const told = new Set<string>();
@@ -259,14 +292,16 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
       const emails = fresh.map((u) => u.email).filter((e): e is string => Boolean(e));
       // One insert for every bell of this entry: a send to the box reaches the whole Technical Office, and
       // one insert per person kept the Sales user waiting (seconds once the server was busy).
-      if (userIds.length === 1) {
+      if (off.has('BELL')) {
+        // The bell is switched off for this event.
+      } else if (userIds.length === 1) {
         await createUserNotification({ userAccountId: userIds[0], title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link });
       } else if (userIds.length > 1) {
         await prisma.userNotification.createMany({
           data: userIds.map((userAccountId) => ({ userAccountId, title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link })),
         });
       }
-      if (r.email) {
+      if (r.email && !off.has('EMAIL')) {
         const addresses = resolveNotificationEmailRecipients(process.env, emails);
         // A few at a time rather than one by one; each mail still goes through the outbox on its own.
         for (let i = 0; i < addresses.length; i += EMAIL_ENQUEUE_PARALLEL) {
@@ -284,7 +319,7 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
           );
         }
       }
-      for (const userAccountId of userIds) {
+      for (const userAccountId of off.has('WHATSAPP') ? [] : userIds) {
         await sendWhatsAppMessage({ userAccountId, text: `${r.title}\n${r.message}`, link: r.link });
       }
     } catch (err) {

@@ -58,7 +58,8 @@ export type FlowAction =
   | 'reject'
   | 'release'
   | 'costing_reply'
-  | 'costing_complete';
+  | 'costing_complete'
+  | 'costing_return_to_technical_office';
 export type CounterTone = 'ON_TIME' | 'LATE' | 'DONE' | 'DONE_LATE' | 'PAUSED' | 'NOT_STARTED';
 
 export const MARKET_REGIONS: Array<{ value: MarketRegion; label: string }> = [
@@ -83,6 +84,7 @@ export const COMMENT_REQUIRED: Partial<Record<FlowAction, true>> = {
   procurement_reply: true,
   send_to_costing: true,
   costing_reply: true,
+  costing_return_to_technical_office: true,
 };
 
 export const ACTION_LABEL: Record<FlowAction, string> = {
@@ -101,7 +103,20 @@ export const ACTION_LABEL: Record<FlowAction, string> = {
   release: 'Release',
   costing_reply: 'Reply to Sales',
   costing_complete: 'Costing done',
+  costing_return_to_technical_office: 'Return to Technical Office',
 };
+
+export interface FlowOwner {
+  department: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | null;
+  label: string;
+  userId?: string | null;
+}
+
+export interface RejectReasonOption {
+  code: string;
+  label: string;
+  requiresComment: boolean;
+}
 
 export interface FlowCounters {
   totalWorkingDays: number;
@@ -131,6 +146,13 @@ export interface FlowListRow {
   whereNow: string;
   holderUserId: string | null;
   holderName: string | null;
+  /** R13-3: Local / Export / Region not set, from the region Sales set only. */
+  classification?: 'Local' | 'Export' | 'Region not set';
+  classificationSubLabel?: 'Europe' | 'Africa' | null;
+  /** R13-3: the one department that owns the quotation now. */
+  owner?: FlowOwner;
+  /** R13-3: "Read only — owned by {department}" when the viewer's department is not the owner. */
+  readOnlyBanner?: string | null;
   /** Who holds it, or for a finished or returned one who worked on it last; null in the box. */
   engineerName?: string | null;
   /** When this version was made. */
@@ -143,6 +165,8 @@ export interface FlowListRow {
   lastActionAt: string | null;
   releasedAt: string | null;
   counters: FlowCounters;
+  /** R13-3: time in the department it is in now (hold left out). */
+  timeInStage?: { workingDays: number; clockHours: number };
 }
 
 export interface FlowPage {
@@ -169,7 +193,7 @@ export interface SalesRowVersion {
 /** A Sales list row: the current version, its versions, and the counter of the department it is in now. */
 export interface SalesFlowListRow extends FlowListRow {
   versionCreatedAt: string;
-  departmentNow: { department: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | null; label: string | null; workingDays: number };
+  departmentNow: { department: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | null; label: string | null; workingDays: number; clockHours?: number };
   versions: SalesRowVersion[];
   /** The quotation's current Sales owner (null when nobody owns it). */
   salesOwnerName?: string | null;
@@ -194,6 +218,13 @@ export interface FlowEvent {
   /** Work email of the person who took the step, when known. */
   actorEmail?: string | null;
   targetName: string | null;
+  /** R13-3: the engineer who held it before a reassign or release. */
+  fromName?: string | null;
+  /** R13-3: the owning department before and after the step ("Nobody" once closed). */
+  ownerFrom?: string | null;
+  ownerTo?: string | null;
+  /** R13-3: the listed reason of a Reject. */
+  rejectReason?: string | null;
   comment: string | null;
   answer: string | null;
   createdAt: string;
@@ -245,6 +276,9 @@ export interface QuotationFlowDetail {
   whereNow: string;
   holderUserId: string | null;
   holderName: string | null;
+  /** R13-3: the one department that owns the quotation now, and the banner a non-owner reads. */
+  owner?: FlowOwner;
+  readOnlyBanner?: string | null;
   salesUserName: string | null;
   /** The quotation's Sales owner (who sends it to the Technical Office); null when nobody owns it. */
   salesOwner?: { userId: string; name: string | null; changedByManager: boolean } | null;
@@ -583,6 +617,10 @@ export interface FlowListQuery {
   owner?: string;
   /** Sales list only: the transaction type. */
   transactionType?: string;
+  /** Tracking tab (R13-3). */
+  classification?: 'LOCAL' | 'EXPORT' | 'NOT_SET' | '';
+  owningDepartment?: 'SALES' | 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | '';
+  includeClosed?: boolean;
   lateOnly?: boolean;
   nearOnly?: boolean;
 }
@@ -592,6 +630,8 @@ export interface FlowActionInput {
   comment?: string;
   targetUserId?: string;
   answer?: 'AVAILABLE' | 'NOT_AVAILABLE';
+  /** reject: the code of the listed reason. */
+  rejectReasonCode?: string;
   marketRegion?: MarketRegion;
   priority?: QuotationPriority;
 }
@@ -630,6 +670,8 @@ async function download(token: string, url: string, fileName: string) {
 }
 
 export const quotationFlowApi = {
+  /** R13-3: the listed reasons for Reject (manager or administrator). */
+  rejectReasons: (token: string) => httpClient.get<{ reasons: RejectReasonOption[] }>(`${BASE}/reject-reasons`, { token }).then((r) => r.reasons),
   engineers: (token: string) => httpClient.get<{ engineers: TechnicalOfficeEngineer[] }>(`${BASE}/engineers`, { token }).then((r) => r.engineers),
   searchCables: (token: string, search: string) => httpClient.get<CableSearchResult>(`${BASE}/cables?search=${id(search)}`, { token }),
 

@@ -38,7 +38,7 @@ describe('Technical Office path: who is told', () => {
   });
 
   it('Reject tells Sales and the manager', () => {
-    const out = plan({ action: 'reject', comment: 'We do not make it' });
+    const out = plan({ action: 'reject', comment: 'We do not make it', rejectReasonLabel: 'Missing technical data' });
     assert.deepEqual(out[0].users, ['sales-1']);
     assert.ok(toManager(out)?.email);
     assert.match(toManager(out)!.message, /We do not make it/);

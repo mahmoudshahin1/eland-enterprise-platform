@@ -118,7 +118,7 @@ describe('Technical Office box and manager dashboard', { skip: !hasDb && 'DATABA
     // E: eng1 rejected it.
     await sent('E');
     await runQuotationFlowAction(q.E, { action: 'take' }, people.eng1);
-    await runQuotationFlowAction(q.E, { action: 'reject', comment: 'Not our product' }, people.eng1);
+    await runQuotationFlowAction(q.E, { action: 'reject', comment: 'Not our product', rejectReasonCode: 'MISSING_TECHNICAL_DATA' }, people.manager);
     // F: eng2 released it.
     await sent('F', { region: 'EXPORT_AFRICA' });
     await runQuotationFlowAction(q.F, { action: 'take' }, people.eng2);
@@ -210,7 +210,8 @@ describe('Technical Office box and manager dashboard', { skip: !hasDb && 'DATABA
     assert.ok(eng1.inBox >= 2);
     assert.ok(eng1.onHold >= 1);
     assert.equal(eng1.returnedToday, 1);
-    assert.equal(eng1.rejectedToday, 1);
+    // R13-3 (D1): only a manager rejects, so the engineer's own "rejected today" no longer counts it; the manager's cards do.
+    assert.equal(eng1.rejectedToday, 0);
     const eng2 = await getTechnicalOfficeEngineerDashboard(people.eng2);
     assert.equal(eng2.mineOnHold, 1);
     assert.equal(eng2.mineLate, 0);
@@ -240,7 +241,7 @@ describe('Technical Office box and manager dashboard', { skip: !hasDb && 'DATABA
     assert.equal(eng1.open, 1);
     assert.equal(eng1.late, 1);
     assert.ok((eng1.oldestDays ?? 0) > 3, `oldest ${eng1.oldestDays}`);
-    assert.equal(eng1.finishedToday, 2);
+    assert.equal(eng1.finishedToday, 1);
     const eng2 = all.find((e) => e.userId === people.eng2.id)!;
     assert.equal(eng2.open, 1);
     assert.equal(eng2.onHold, 1);

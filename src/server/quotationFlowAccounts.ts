@@ -28,6 +28,8 @@ export interface FlowAccountDef {
   role: string;
   department: string;
   teams: Array<{ code: string; position: 'MANAGER' | 'SUPERVISOR' | 'ENGINEER' }>;
+  /** Added only when no account with this email exists; an existing account is left exactly as it is. */
+  createOnly?: boolean;
 }
 
 export const FLOW_TEAMS: FlowTeamDef[] = [
@@ -67,6 +69,9 @@ export const FLOW_ACCOUNTS: FlowAccountDef[] = [
     { code: 'TO-EUROPE', position: 'MANAGER' },
     { code: 'TO-AFRICA', position: 'MANAGER' },
   ]),
+  // R13-3 (O2, business owner 21 Dec 2026): Section Heads, with the Technical Office manager role. Created once, never changed.
+  { ...acct('to.musab', 'Musab', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', [{ code: 'TO-LOCAL', position: 'MANAGER' }]), createOnly: true },
+  { ...acct('to.aya', 'Aya', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', [{ code: 'TO-LOCAL', position: 'MANAGER' }]), createOnly: true },
   acct('to.local.1', 'Eslam Farouk', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-LOCAL', position: 'ENGINEER' }]),
   acct('to.local.2', 'Mona Ragab', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', [{ code: 'TO-LOCAL', position: 'ENGINEER' }]),
   // Added in round 12 (T1): a team supervisor, so the Technical Office "my team" scope has an account (see orgStructure).
@@ -110,6 +115,7 @@ export async function seedQuotationFlowAccounts(password: string, options: { acc
   for (const a of accounts) {
     const role = await prisma.role.findUnique({ where: { code: a.role } });
     if (!role) throw new Error(`Role ${a.role} is missing after identity seed.`);
+    if (a.createOnly && (await prisma.userAccount.findUnique({ where: { email: a.email }, select: { id: true } }))) continue;
     const user = await prisma.userAccount.upsert({
       where: { email: a.email },
       create: {

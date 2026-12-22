@@ -13,6 +13,7 @@ describe('workflow handoff notification catalog', () => {
       'CUSTOMER_TO_SALES',
       'CUSTOMER_TO_TO',
       'SALES_ORDER_CREATED',
+      'SALES_ORDER_CREATED_TO_PLANNING',
       'SALES_ORDER_DOCUMENT_APPROVED',
       'SALES_TO_CUSTOMER',
       'TO_REJECTED',

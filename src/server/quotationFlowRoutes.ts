@@ -56,6 +56,8 @@ import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import { getCostingPreview } from './costingPreviewService';
 import { setCostingBomScrapChoice } from './costing/costSheetBomScrapService';
 import { setCostingDrumStandardLength } from './costing/costSheetDrumStandardLengthService';
+import { listRejectReasons, saveRejectReason } from './rejectReasonService';
+import { listNotificationEventSettings, setNotificationEventSetting } from './notificationEventSettingService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -126,6 +128,13 @@ function sendFile(res: Response, row: { mimeType: string; fileName: string; cont
   res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/["\r\n]/g, '')}"`);
   res.send(row.content ? Buffer.from(row.content) : Buffer.alloc(0));
 }
+
+// R13-3: the Admin-kept list of reject reasons (read by Technical Office managers for the Reject dialog) and the
+// per-event notification switches (Admin only). Each service checks the role itself.
+quotationFlowRouter.get('/reject-reasons', route((req, actor) => listRejectReasons(actor, { includeInactive: req.query.all === 'true' }).then((reasons) => ({ reasons }))));
+quotationFlowRouter.put('/reject-reasons', route((req, actor) => saveRejectReason(req.body || {}, actor).then((reason) => ({ reason }))));
+quotationFlowRouter.get('/notification-settings', route((_req, actor) => listNotificationEventSettings(actor).then((settings) => ({ settings }))));
+quotationFlowRouter.put('/notification-settings', route((req, actor) => setNotificationEventSetting(req.body || {}, actor)));
 
 quotationFlowRouter.get('/engineers', route((_req, actor) => listTechnicalOfficeEngineers(actor).then((engineers) => ({ engineers }))));
 quotationFlowRouter.get('/cables', route((req, actor) => searchTechnicalCables(req.query.search, actor)));
