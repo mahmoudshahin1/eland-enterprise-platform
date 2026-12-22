@@ -43,7 +43,6 @@ import {
   removeTechnicalOffer,
   removeTechnicalSheet,
   searchTechnicalCables,
-  stampTechnicalContainerStudy,
   suggestTechnicalOfficeDrums,
   updateTechnicalOfficeLine,
   uploadTechnicalOffer,
@@ -68,6 +67,7 @@ import { getCombinedTechnicalOffer, previewCombinedTechnicalOffer, uploadCombine
 import { listNotificationEventSettings, setNotificationEventSetting } from './notificationEventSettingService';
 import { listLinePackingChoices, setTechnicalLinePacking } from './packing/linePackingService';
 import { setTechnicalLagging } from './lagging/laggingService';
+import { getTechnicalContainerStudy, saveTechnicalContainerPlan } from './containerStudy/containerStudyService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -214,7 +214,9 @@ quotationFlowRouter.put(
 );
 quotationFlowRouter.get('/quotations/:id/technical/lines/:lineId/packing/choices', route((req, actor) => listLinePackingChoices(req.params.id, req.params.lineId, actor)));
 quotationFlowRouter.post('/quotations/:id/technical/recalculate', route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
-quotationFlowRouter.post('/quotations/:id/technical/container-study/calculated', route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor, req.body || {})));
+// R13-8A: the container study is worked out on the server (a read), and a plan is saved only after the same checks (a write).
+quotationFlowRouter.get('/quotations/:id/technical/container-study', route((req, actor) => getTechnicalContainerStudy(req.params.id, actor, { stuffing: req.query.stuffing })));
+quotationFlowRouter.put('/quotations/:id/technical/container-plan', route((req, actor) => saveTechnicalContainerPlan(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get('/technical-office/manager-pilot', route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
 quotationFlowRouter.get('/counters', route((req, actor) => getFlowCounters(actor, req.query.audience)));

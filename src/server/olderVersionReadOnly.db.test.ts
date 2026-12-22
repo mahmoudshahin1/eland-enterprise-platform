@@ -11,11 +11,12 @@ import {
   recalculateTechnicalOfficeQuotation,
   removeTechnicalOffer,
   reorderTechnicalOfficeLines,
-  stampTechnicalContainerStudy,
   suggestTechnicalOfficeDrums,
   updateTechnicalOfficeLine,
   uploadTechnicalOffer,
 } from './quotationFlowTechnicalRepository';
+import { EMPTY_ARRANGEMENT } from './containerStudy/containerStudyTestKit';
+import { saveTechnicalContainerPlan } from './containerStudy/containerStudyService';
 import {
   addInquiryAttachment,
   addInquiryLine,
@@ -167,7 +168,7 @@ describe('Older quotation versions are read-only on every route', { skip: !hasDb
       ['TO recalculate all', people.eng1, () => recalculateTechnicalOfficeQuotation(id, people.eng1)],
       ['TO upload TDS', people.eng1, () => uploadTechnicalOffer(id, l1, pdf, people.eng1)],
       ['TO remove TDS', people.eng1, () => removeTechnicalOffer(id, l1, offerId, people.eng1)],
-      ['TO container study', people.eng1, () => stampTechnicalContainerStudy(id, people.eng1)],
+      ['TO container study', people.eng1, () => saveTechnicalContainerPlan(id, people.eng1, EMPTY_ARRANGEMENT)],
     ] as Array<[string, RequestActor, () => Promise<unknown>]>;
   }
 

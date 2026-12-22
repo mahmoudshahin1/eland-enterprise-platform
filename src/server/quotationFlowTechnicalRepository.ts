@@ -42,14 +42,12 @@ import type { Prisma } from '@prisma/client';
 import { lookupAdverseCable, adverseCableSourceEnabled } from './integrations/adverseCableSource';
 import type { UpdateInquiryLineInput } from '../domain/commercialDomain';
 import { precheckTechnicalOfferRole, requireTechnicalOfferWriter } from './technicalOfferAccess';
+import { planMixWords } from '../domain/containerStudy/containerPlanRecord';
 import {
   CONTAINER_STUDY_STAMP_KEY,
   fingerprintLine,
-  loadFingerprintLines,
-  parseContainerStudyPlan,
   readContainerStudyStamp,
   technicalDrumFingerprint,
-  type ContainerStudyStamp,
 } from './technicalContainerStamp';
 
 export { CONTAINER_STUDY_STAMP_KEY, technicalDrumFingerprint } from './technicalContainerStamp';
@@ -316,7 +314,16 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     containerStudyShownByDefault: technicalContainerStudyShownByDefault(inquiry.marketRegion, inquiry.incoterms),
     containerStudyHiddenReason: technicalContainerStudyHiddenReason(inquiry.marketRegion, inquiry.incoterms),
     containerStudy: stamp
-      ? { calculatedAt: stamp.calculatedAt, calculatedBy: stamp.calculatedBy, stale: stamp.fingerprint !== fingerprint, plan: stamp.plan }
+      ? {
+          calculatedAt: stamp.calculatedAt,
+          calculatedBy: stamp.calculatedBy,
+          stale: stamp.fingerprint !== fingerprint,
+          plan: stamp.plan,
+          // R13-8A: PRELIMINARY or FINAL (the server's own answer); legacy = saved before the checks existed ("not verified").
+          state: stamp.record?.state ?? null,
+          legacy: !stamp.record,
+          mix: stamp.record ? planMixWords(stamp.record.arrangement.containers) : stamp.plan ? `${stamp.plan.containers} × ${stamp.plan.containerTypeCode}` : null,
+        }
       : null,
     drums,
     /** R13-7B: the lagging of the quotation as a whole. */
@@ -1044,34 +1051,6 @@ export async function searchTechnicalCables(search: unknown, actor: RequestActor
     cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num(r.diameter), weight: num(r.weight) })),
     adverse: { status: adverse.status === 'not_connected' ? 'not_connected' : adverse.status },
   };
-}
-
-/**
- * Stamps the container study after the engineer calculated it, with what the drums looked like then.
- * When a cable, its length or its drums change, the technical view reports the result as out of date.
- */
-export async function stampTechnicalContainerStudy(inquiryId: string, actor: RequestActor, body: Record<string, unknown> = {}) {
-  requireEngineer(actor);
-  const prisma = prismaOrThrow();
-  const inquiry = await loadWritableInquiry(inquiryId, actor);
-  const lines = await loadFingerprintLines(prisma, inquiry.id);
-  const stamp: ContainerStudyStamp = {
-    inquiryId: inquiry.id,
-    fingerprint: technicalDrumFingerprint(lines),
-    calculatedAt: new Date().toISOString(),
-    calculatedBy: actor.name || actor.email || null,
-    plan: parseContainerStudyPlan(body.plan),
-  };
-  // One key only, written in place, so a flow action saving the lock at the same moment is not lost.
-  await prisma.$executeRaw`
-    UPDATE "CommercialInquiry"
-    SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp)}::jsonb, true)
-    WHERE id = ${inquiry.id}`;
-  // Raw SQL bypasses the live publisher: tell the other screens of this quotation themselves.
-  liveHub.publish([{ kind: 'quotation', scope: { kind: 'internal' }, inquiryIds: [inquiry.id] }]);
-  const planWords = stamp.plan ? `: ${stamp.plan.containers} × ${stamp.plan.containerTypeCode}${stamp.plan.selected ? ' (chosen)' : ''}` : '';
-  await recordTechnicalActivity(inquiry.id, actor, 'CONTAINERS_CALCULATED', `Containers calculated${planWords}.`);
-  return getTechnicalOfficeQuotation(inquiry.id, actor);
 }
 
 /** A design file kept on a custom cable line (or any file of the line), for download. */

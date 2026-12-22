@@ -10,7 +10,6 @@ import {
   listTechnicalActivity,
   recalculateTechnicalOfficeQuotation,
   reorderTechnicalOfficeLines,
-  stampTechnicalContainerStudy,
   suggestTechnicalOfficeDrums,
   technicalLinePatch,
   updateTechnicalOfficeLine,
@@ -19,6 +18,8 @@ import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { freeLineScopedId } from './lineScopedRecordId';
 import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
 import type { RequestActor } from './auth';
+import { EMPTY_ARRANGEMENT, saveRecommendedContainerPlan } from './containerStudy/containerStudyTestKit';
+import { saveTechnicalContainerPlan } from './containerStudy/containerStudyService';
 
 dotenv.config();
 
@@ -149,7 +150,7 @@ describe('Technical Office cable lines', { skip: !hasDb && 'DATABASE_URL not set
     const prisma = getPrisma()!;
     const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } }, select: { id: true } });
     const ids = inquiries.map((i) => i.id);
-    await prisma.auditEvent.deleteMany({ where: { entity: 'QuotationTechnical', entityId: { in: ids } } });
+    await prisma.auditEvent.deleteMany({ where: { entity: { in: ['QuotationTechnical', 'QuotationContainerPlan'] }, entityId: { in: ids } } });
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: material } }).catch(() => undefined);
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
@@ -175,7 +176,7 @@ describe('Technical Office cable lines', { skip: !hasDb && 'DATABASE_URL not set
       },
       people.eng1
     );
-    await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40HQ', containers: 1, selected: false } });
+    await saveRecommendedContainerPlan(row.id, people.eng1);
 
     const moved = await reorderTechnicalOfficeLines(row.id, { lineIds: [c.id, a.id, b.id] }, people.eng1);
     assert.deepEqual(moved.lines.map((l) => l.id), [c.id, a.id, b.id]);
@@ -302,19 +303,23 @@ describe('Technical Office cable lines', { skip: !hasDb && 'DATABASE_URL not set
       { drumSchedule: { cableTolerancePercent: 1, source: 'MANUAL', rows: [{ drumCode: 'PLAN-1', noOfDrums: 3, cuttingLengthM: 400, drumTolerancePercent: 1 }] } },
       people.eng1
     );
-    const stamped = await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40STD', containers: 2, selected: true } });
-    assert.deepEqual(stamped.containerStudy?.plan, { containerTypeCode: '40STD', containers: 2, selected: true });
+    const saved = await saveRecommendedContainerPlan(row.id, people.eng1);
+    const view = await getTechnicalOfficeQuotation(row.id, people.eng1);
+    const plan = view.containerStudy?.plan;
+    assert.ok(plan && plan.containers >= 1 && plan.selected === false, 'the recommended plan is what was saved');
     const summary = await getQuotationTechnicalSummary(row.id);
     assert.equal(summary?.drums, 3);
-    assert.equal(summary?.containers, 2);
-    assert.equal(summary?.containerTypeCode, '40STD');
-    assert.equal(summary?.containerTypeSelected, true);
+    assert.equal(summary?.containers, saved.saved?.containers);
+    assert.equal(summary?.containers, plan.containers);
+    assert.equal(summary?.containerTypeCode, plan.containerTypeCode);
+    assert.equal(summary?.containerTypeSelected, false);
 
     await updateTechnicalOfficeLine(row.id, line.id, { requestedLengthMeters: 1300 }, people.eng1);
     const stale = await getQuotationTechnicalSummary(row.id);
     assert.equal(stale?.containers, null, 'a plan made before the drums changed is not handed over');
 
-    const junk = await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '', containers: -1 } });
-    assert.equal(junk.containerStudy?.plan, null);
+    // A plan the server cannot read as an arrangement is refused, never recorded.
+    await assert.rejects(saveTechnicalContainerPlan(row.id, people.eng1, { arrangement: { containers: [{ typeCode: '', units: [] }] } }), /not a container type/);
+    await assert.rejects(saveTechnicalContainerPlan(row.id, people.eng1, { containerTypeCode: '', containers: -1 } as never), /no containers/);
   });
 });

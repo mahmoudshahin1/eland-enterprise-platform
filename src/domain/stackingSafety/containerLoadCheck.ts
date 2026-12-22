@@ -61,13 +61,12 @@ export function containerLoadCheck(container: ContainerStackingInput | null, pla
     else if (p.widthMm > spec.internalWidthMm) violations.push(`Drum ${p.drumCode} is wider than the container.`);
     if (spec.internalHeightMm === null) missing.push(`Internal height (container ${type})`);
     else if (p.heightMm > spec.internalHeightMm) violations.push(`The stack of drum ${p.drumCode} is higher than the container.`);
+    // Every missing door value is listed (R13-8A), whether or not the clearance is known.
     if (spec.loadingClearanceMm === null) missing.push(`Loading clearance (container ${type})`);
-    else {
-      if (spec.doorWidthMm === null) missing.push(`Door width (container ${type})`);
-      else if (p.widthMm > spec.doorWidthMm - spec.loadingClearanceMm) violations.push(`Drum ${p.drumCode} does not pass the door width with the loading clearance.`);
-      if (spec.doorHeightMm === null) missing.push(`Door height (container ${type})`);
-      else if (p.heightMm > spec.doorHeightMm - spec.loadingClearanceMm) violations.push(`The stack of drum ${p.drumCode} does not pass the door height with the loading clearance.`);
-    }
+    if (spec.doorWidthMm === null) missing.push(`Door width (container ${type})`);
+    else if (spec.loadingClearanceMm !== null && p.widthMm > spec.doorWidthMm - spec.loadingClearanceMm) violations.push(`Drum ${p.drumCode} does not pass the door width with the loading clearance.`);
+    if (spec.doorHeightMm === null) missing.push(`Door height (container ${type})`);
+    else if (spec.loadingClearanceMm !== null && p.heightMm > spec.doorHeightMm - spec.loadingClearanceMm) violations.push(`The stack of drum ${p.drumCode} does not pass the door height with the loading clearance.`);
   }
 
   // Floor, uniform: total weight over the floor area.

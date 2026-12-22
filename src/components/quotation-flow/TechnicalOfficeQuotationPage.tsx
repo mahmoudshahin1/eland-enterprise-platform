@@ -152,14 +152,12 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
               <TechQuoteCablesTab page={page} />
               <TechQuoteContainerStudy
                 inquiryId={detail.inquiryId}
+                token={token}
                 shownByDefault={technical.containerStudyShownByDefault ?? detail.containerStudyShownByDefault}
                 hiddenReason={technical.containerStudyHiddenReason ?? null}
-                marketRegion={technical.marketRegion}
                 canEdit={canEdit}
                 stamp={technical.containerStudy}
-                lines={technical.lines}
-                drums={technical.drums}
-                onCalculated={page.onContainersCalculated}
+                onSaved={page.onContainerPlanSaved}
               />
             </>
           )}

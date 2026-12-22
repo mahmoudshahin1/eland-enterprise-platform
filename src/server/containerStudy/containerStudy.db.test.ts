@@ -1,0 +1,337 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import dotenv from 'dotenv';
+import type { RequestActor } from '../auth';
+import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from '../costingDoneTestFixture';
+import { disconnectPrisma, getPrisma } from '../db';
+import { ensureIdentitySeed } from '../identityService';
+import { addContainerSafetyVersion, retireContainerSafetyVersion, verifyContainerSafetyVersion } from '../packing/containerSafetyService';
+import { setTechnicalLinePacking } from '../packing/linePackingService';
+import { setTechnicalLagging } from '../lagging/laggingService';
+import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
+import { getQuotationTechnicalSummary, technicalSummaryLine } from '../quotationFlowReleaseSummary';
+import { loadFingerprintLines, technicalDrumFingerprint } from '../technicalContainerStamp';
+import { getTechnicalContainerStudy, PLAN_AUDIT_ACTION, saveTechnicalContainerPlan } from './containerStudyService';
+
+dotenv.config();
+const hasDb = Boolean(process.env.DATABASE_URL);
+
+/**
+ * R13-8A, the container study on the server (isolated test database): the study is worked out from the quotation's own data and
+ * reading it writes nothing; a plan is saved only after the same checks on the server's own data (the browser is not trusted);
+ * FINAL needs every value; a stacked plan needs the engineer's confirmation and never goes over CANNOT STACK; a plan that is not
+ * the recommended one needs a reason; only the engineer who holds the quotation (or a manager) saves; every save stays in the
+ * history; a plan saved before this step reads as a legacy plan.
+ */
+describe('R13-8A the container study (database)', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
+  const stamp = `CS${Date.now().toString(36)}`;
+  const people: Record<string, RequestActor> = {};
+  let masters: CostableMasters | null = null;
+  let inquiryId = '';
+  let lineIds: string[] = [];
+  const stackDrums = { medium: `ST-M-${stamp}`, small: `ST-S-${stamp}` };
+
+  async function refusal(promise: Promise<unknown>): Promise<Error & { code?: string; details?: Record<string, unknown> }> {
+    const err = await promise.then(() => null, (e: unknown) => e);
+    assert.ok(err instanceof Error, 'expected a refusal');
+    return err as Error & { code?: string; details?: Record<string, unknown> };
+  }
+  const study = (actor = people.engineer, stuffing?: string) => getTechnicalContainerStudy(inquiryId, actor, { stuffing });
+  const history = async () => getPrisma()!.auditEvent.count({ where: { entityId: inquiryId, action: PLAN_AUDIT_ACTION } });
+
+  before(async () => {
+    await ensureIdentitySeed();
+    people.sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
+    people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
+    people.engineer2 = await testPerson(stamp, 'eng2', 'TECHNICAL_OFFICE_ENGINEER');
+    people.manager = await testPerson(stamp, 'mgr', 'TECHNICAL_OFFICE_MANAGER');
+    const prisma = getPrisma()!;
+    masters = await seedCostableMasters(stamp);
+    // The fixture cable as a plain single core 1x2.5 (copper, PVC, no sheath), 3400 kg/km: its drums are small enough to stack.
+    await prisma.cableMaster.update({ where: { materialNumber: masters.material }, data: { conductor: 'Copper', cores: '1', conductorSize: '2.5', insulation: 'PVC', sheath: null, screen: null, armour: null, description: `H07V-K 1x2.5 ${stamp}` } });
+    for (const [code, flange, width, tare] of [[stackDrums.medium, 1000, 800, 80], [stackDrums.small, 900, 700, 60]] as const) {
+      await prisma.drumMaster.create({
+        data: { drumCode: code, drumType: 'Wooden', description: `Stack test ${flange}`, flange, barrel: 400, innerWidth: width - 40, outerWidth: width, capacity: 1000, maxWeight: 2000, emptyDrumNetWeightKg: tare, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE', sourceBatch: stamp },
+      });
+    }
+    ({ inquiryId, lineIds } = (await quotationWithCosting(
+      stamp,
+      'STUDY',
+      [
+        { materialNumber: masters.material, drums: [{ drumCode: stackDrums.medium, noOfDrums: 4, cuttingLengthM: 100 }, { drumCode: stackDrums.small, noOfDrums: 4, cuttingLengthM: 100 }] },
+        { materialNumber: masters.material, drums: [{ drumCode: masters.drums.small, noOfDrums: 2, cuttingLengthM: 300 }] },
+      ],
+      { sales: people.sales, engineer: people.engineer },
+      { engineerSavesDrums: true, stopBeforeRelease: true }
+    )) as unknown as { inquiryId: string; lineIds: string[] });
+  });
+
+  after(async () => {
+    const prisma = getPrisma()!;
+    const ids = Object.values(people).map((p) => p.id!);
+    await prisma.containerSafetySpecVersion.deleteMany({ where: { createdBy: { in: ids } } });
+    await prisma.packingPalletSetting.deleteMany({ where: { createdBy: { in: ids } } });
+    await deleteTestInquiries(`INQ-${stamp}`);
+    await prisma.auditEvent.deleteMany({ where: { actorId: { in: ids } } });
+    await prisma.userNotification.deleteMany({ where: { userAccountId: { in: ids } } });
+    await prisma.userSession.deleteMany({ where: { userId: { in: ids } } });
+    await prisma.userRole.deleteMany({ where: { userId: { in: ids } } });
+    await prisma.userAccount.deleteMany({ where: { id: { in: ids } } });
+    await prisma.drumMaster.deleteMany({ where: { drumCode: { in: Object.values(stackDrums) } } });
+    await cleanupCostableMasters(stamp, masters);
+    await disconnectPrisma();
+  });
+
+  it('works the study out on the server: PRELIMINARY plans on one layer, 40OT planned, stacked variants offered, door and floor data listed as missing; reading saves nothing', async () => {
+    const before = await history();
+    const s = await study();
+    assert.equal(before, 0);
+    assert.equal(s.units.length, 10, '4 + 4 + 2 drums, one unit each');
+    assert.ok(s.options.length >= 4, s.options.map((o) => o.key).join(','));
+    for (const key of ['SINGLE-20STD', 'SINGLE-40STD', 'SINGLE-40HQ', 'SINGLE-40OT']) assert.ok(s.options.some((o) => o.key === key), `${key} is planned`);
+    assert.ok(s.recommendedKey && s.options[0].key === s.recommendedKey && s.options[0].recommended);
+    for (const o of s.options) {
+      assert.equal(o.plan.state, 'PRELIMINARY', `${o.key}: door and floor data are not in the code`);
+      assert.ok(o.plan.arrangement.containers.every((c) => c.units.every((u) => u.layer === 1)), `${o.key} is one layer`);
+    }
+    const missing = s.options[0].plan.missingData.join(' | ');
+    for (const need of [/Door width/, /Door height/, /Loading clearance/, /Floor uniform load rating/, /Floor concentrated load rating/]) assert.match(missing, need);
+    assert.ok(s.options.some((o) => o.stacked), 'drums that can go two high are offered as a stacked variant');
+    assert.match(s.stackingBasisNote, /Calculated from size and weight; no manufacturer load rating/);
+    assert.equal(s.saved, null);
+    assert.equal(s.canEdit, true);
+    assert.equal(await history(), 0, 'reading wrote nothing');
+    assert.equal((await study(people.sales)).canEdit, false, 'Sales reads the study but cannot save');
+    assert.equal((await study(people.engineer, 'Forklifting')).stuffing, 'Forklifting');
+  });
+
+  it('saves the recommended plan as PRELIMINARY with the state the server worked out; the history and the release summary follow', async () => {
+    const s = await study();
+    const rec = s.options.find((o) => o.recommended)!;
+    const saved = await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: rec.plan.arrangement, requestedState: 'PRELIMINARY' });
+    assert.equal(saved.saved?.kind, 'VERIFIED');
+    assert.equal(saved.saved?.state, 'PRELIMINARY');
+    assert.equal(saved.saved?.isRecommended, true);
+    assert.equal(saved.saved?.stale, false);
+    assert.ok(saved.saved && saved.saved.missingData.length > 0);
+    assert.equal(saved.history.length, 1);
+    assert.equal(saved.history[0].by, people.engineer.name);
+    const summary = await getQuotationTechnicalSummary(inquiryId);
+    assert.equal(summary?.containers, saved.saved?.containers, 'the release summary reads the saved plan');
+    assert.equal(summary?.containerState, 'PRELIMINARY');
+    assert.match(technicalSummaryLine(summary), /preliminary\)/, 'the notices and the Costing and Sales views say the plan is preliminary');
+    const view = await getTechnicalOfficeQuotation(inquiryId, people.engineer);
+    assert.equal(view.containerStudy?.plan?.containers, saved.saved?.containers);
+  });
+
+  it('a FINAL plan is refused while anything is missing, and the missing data comes back as a list', async () => {
+    const s = await study();
+    const rec = s.options.find((o) => o.recommended)!;
+    const err = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: rec.plan.arrangement, requestedState: 'FINAL' }));
+    assert.equal(err.code, 'VALIDATION_FAILED');
+    assert.match(err.message, /A FINAL plan needs every value and every check/);
+    const list = (err.details?.missingData ?? []) as string[];
+    assert.ok(list.length > 0 && list.some((m) => /Door width/.test(m)), list.join(' | '));
+  });
+
+  it('the browser is not trusted: a drum that is not on the quotation, a drum missing, a drum twice and a hand-made container type are refused', async () => {
+    const s = await study();
+    const arr = JSON.parse(JSON.stringify(s.options.find((o) => o.recommended)!.plan.arrangement)) as typeof s.options[0]['plan']['arrangement'];
+    const save = (a: unknown) => saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: a });
+    const withUnit = (u: unknown) => ({ ...arr, containers: [{ ...arr.containers[0], units: [...arr.containers[0].units, u] }, ...arr.containers.slice(1)] });
+    assert.match((await refusal(save(withUnit({ unitId: 'invented-drum', layer: 1 })))).message, /invented-drum is not a drum or pallet of this quotation/);
+    const dropped = { ...arr, containers: [{ ...arr.containers[0], units: arr.containers[0].units.slice(1) }, ...arr.containers.slice(1)] };
+    assert.match((await refusal(save(dropped))).message, /is in no container/);
+    assert.match((await refusal(save(withUnit(arr.containers[0].units[0])))).message, /more than one place/);
+    assert.match((await refusal(save({ ...arr, containers: [{ typeCode: '45HC', units: [] }] }))).message, /45HC is not a container type/);
+    assert.match((await refusal(save({ containers: [] }))).message, /no containers/);
+  });
+
+  it('a hard limit cannot be saved over: a payload or a length the container does not have is refused, with every reason', async () => {
+    const s = await study();
+    const std20 = s.options.find((o) => o.key === 'SINGLE-20STD')!;
+    const save = () => saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: std20.plan.arrangement, rationale: 'Everything in the small boxes.' });
+    // The same arrangement is fine on today's 20STD values...
+    assert.equal((await save()).saved?.state, 'PRELIMINARY');
+    // ...and refused once the 20STD's verified payload is lower than what it carries.
+    const low = await addContainerSafetyVersion('20STD', { payloadKg: 1000, internalLengthMm: 5900, internalWidthMm: 2350, internalHeightMm: 2390, sourceRef: 'TEST-LOW-PAYLOAD' }, people.manager);
+    await verifyContainerSafetyVersion('20STD', low.versionNo, people.manager);
+    try {
+      const err = await refusal(save());
+      assert.equal(err.code, 'VALIDATION_FAILED');
+      assert.match(err.message, /cannot be saved: /);
+      assert.match(err.message, /over the payload of 1000 kg/);
+      assert.ok(((err.details?.violations ?? []) as string[]).length > 0);
+    } finally {
+      await retireContainerSafetyVersion('20STD', low.versionNo, people.manager);
+    }
+    // A container too short for its drums: they do not fit by the packing rule.
+    const short = await addContainerSafetyVersion('20STD', { payloadKg: 26000, internalLengthMm: 1200, internalWidthMm: 2350, internalHeightMm: 2390, sourceRef: 'TEST-SHORT' }, people.manager);
+    await verifyContainerSafetyVersion('20STD', short.versionNo, people.manager);
+    try {
+      assert.match((await refusal(save())).message, /do not fit inside it by the packing rule/);
+    } finally {
+      await retireContainerSafetyVersion('20STD', short.versionNo, people.manager);
+    }
+  });
+
+  it('stacking: an unconfirmed stacked arrangement is refused; confirmed, it is saved with who confirmed it and stays PRELIMINARY', async () => {
+    const s = await study();
+    const rec = s.options.find((o) => o.recommended)!;
+    assert.ok(rec.stacked, 'the recommended plan has a stacked variant');
+    const arr = rec.stacked!.arrangement;
+    assert.ok(arr.containers.some((c) => c.units.some((u) => u.layer === 2)));
+    const refused = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: arr }));
+    assert.match(refused.message, /stacking has not been confirmed by the engineer/);
+    const saved = await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: arr, confirmStacking: true });
+    assert.equal(saved.saved?.state, 'PRELIMINARY');
+    assert.equal(saved.saved?.stacking?.confirmedBy, people.engineer.name);
+    assert.ok(saved.saved?.stacking?.confirmedAt);
+    assert.ok(saved.history[0].stacked, 'the history says it is stacked');
+    assert.deepEqual(saved.saved?.arrangement?.containers.flatMap((c) => c.units.filter((u) => u.layer === 2)).every((u) => u.onUnitId), true);
+  });
+
+  it('stacking: a drum on one it cannot stand on (a larger flange on top) is refused even when the engineer confirms', async () => {
+    const s = await study();
+    const arr = JSON.parse(JSON.stringify(s.options.find((o) => o.recommended)!.plan.arrangement)) as typeof s.options[0]['plan']['arrangement'];
+    const units = s.units;
+    const medium = units.find((u) => u.code === stackDrums.medium)!;
+    const small = units.find((u) => u.code === stackDrums.small)!;
+    // Put the medium drum (1000 mm flange) on the small one (900 mm).
+    for (const c of arr.containers) c.units = c.units.filter((u) => u.unitId !== medium.id);
+    const home = arr.containers.find((c) => c.units.some((u) => u.unitId === small.id))!;
+    home.units.push({ unitId: medium.id, layer: 2, onUnitId: small.id });
+    const err = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: arr, confirmStacking: true }));
+    assert.match(err.message, /cannot stand on drum/);
+    assert.match(err.message, /flange of drum/);
+  });
+
+  it('a plan that is not the recommended one needs the engineer’s reason, and the reason is saved with it', async () => {
+    const s = await study();
+    const other = s.options.find((o) => !o.recommended && o.plan.mix !== s.options.find((x) => x.recommended)!.plan.mix && !o.plan.missingData.length === false);
+    assert.ok(other, 'an alternative with other containers exists');
+    const refused = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: other!.plan.arrangement }));
+    assert.match(refused.message, /not the recommended plan: give the reason/);
+    const saved = await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: other!.plan.arrangement, rationale: 'The customer wants one open top box for the whole order.' });
+    assert.equal(saved.saved?.isRecommended, false);
+    assert.equal(saved.saved?.rationale, 'The customer wants one open top box for the whole order.');
+    assert.equal((await getTechnicalOfficeQuotation(inquiryId, people.engineer)).containerStudy?.plan?.selected, true, 'a chosen plan reads as chosen');
+  });
+
+  it('who may save: the engineer who holds the quotation and a Technical Office manager; not another engineer, not Sales', async () => {
+    const s = await study();
+    const arr = s.options.find((o) => o.recommended)!.plan.arrangement;
+    assert.equal((await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer2, { arrangement: arr }))).code, 'INVALID_STATE');
+    assert.equal((await refusal(saveTechnicalContainerPlan(inquiryId, people.sales, { arrangement: arr }))).code, 'FORBIDDEN');
+    assert.equal((await refusal(saveTechnicalContainerPlan('NO-SUCH-QUOTATION', people.engineer, { arrangement: arr }))).code, 'NOT_FOUND');
+    const byManager = await saveTechnicalContainerPlan(inquiryId, people.manager, { arrangement: arr });
+    assert.equal(byManager.history[0].by, people.manager.name);
+  });
+
+  it('the history only grows: every save is its own entry, newest first', async () => {
+    const n = await history();
+    assert.ok(n >= 4, `saves so far: ${n}`);
+    const s = await study();
+    assert.equal(s.history.length, Math.min(n, 20));
+    const times = s.history.map((h) => Date.parse(h.at));
+    assert.deepEqual([...times].sort((a, b) => b - a), times);
+    const before = await history();
+    await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: s.options.find((o) => o.recommended)!.plan.arrangement });
+    assert.equal(await history(), before + 1);
+  });
+
+  it('a plan saved before this step (a type and a count) reads as a legacy plan, not verified, and still reaches the release summary', async () => {
+    const prisma = getPrisma()!;
+    const fresh = (await quotationWithCosting(stamp, 'LEGACY', [{ materialNumber: masters!.material, drums: [{ drumCode: stackDrums.medium, noOfDrums: 2, cuttingLengthM: 100 }] }], { sales: people.sales, engineer: people.engineer }, { engineerSavesDrums: true, stopBeforeRelease: true })) as unknown as { inquiryId: string };
+    const current = await getTechnicalContainerStudy(fresh.inquiryId, people.engineer);
+    const v1 = { inquiryId: fresh.inquiryId, fingerprint: 'made-before-this-step', calculatedAt: '2026-12-01T10:00:00.000Z', calculatedBy: 'Someone', plan: { containerTypeCode: '40HQ', containers: 2, selected: false } };
+    await prisma.$executeRaw`UPDATE "CommercialInquiry" SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${['technicalOfficeContainerStudy']}::text[], ${JSON.stringify(v1)}::jsonb, true) WHERE id = ${fresh.inquiryId}`;
+    const read = await getTechnicalContainerStudy(fresh.inquiryId, people.engineer);
+    assert.equal(current.saved, null);
+    assert.deepEqual([read.saved?.kind, read.saved?.state, read.saved?.mix, read.saved?.stale], ['LEGACY', null, '2 × 40HQ', true]);
+    assert.equal((await getTechnicalOfficeQuotation(fresh.inquiryId, people.engineer)).containerStudy?.plan?.containerTypeCode, '40HQ');
+    // Made on the drums as they are now, the old plan still reaches the release summary, marked as not verified.
+    const now = technicalDrumFingerprint(await loadFingerprintLines(prisma, fresh.inquiryId));
+    await prisma.$executeRaw`UPDATE "CommercialInquiry" SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${['technicalOfficeContainerStudy']}::text[], ${JSON.stringify({ ...v1, fingerprint: now })}::jsonb, true) WHERE id = ${fresh.inquiryId}`;
+    const summary = await getQuotationTechnicalSummary(fresh.inquiryId);
+    assert.deepEqual([summary?.containers, summary?.containerState], [2, 'LEGACY']);
+    assert.match(technicalSummaryLine(summary), /legacy plan, not verified/);
+  });
+
+  it('lagged drums use the lagged size and weight; a lagged value nobody entered keeps the plan PRELIMINARY and is listed', async () => {
+    await setTechnicalLagging(inquiryId, { level: 'QUOTATION', choice: 'ON' }, people.engineer);
+    try {
+      const s = await study();
+      assert.ok(s.units.filter((u) => u.kind === 'DRUM').every((u) => u.lagged), 'every drum is lagged');
+      const list = s.options[0].plan.missingData.join(' | ');
+      assert.match(list, /lagging/i);
+      assert.equal(s.options[0].plan.state, 'PRELIMINARY');
+      const understated = s.units.find((u) => u.missing.some((m) => /lagging/i.test(m)));
+      assert.ok(understated, 'the drum says what is missing');
+    } finally {
+      await setTechnicalLagging(inquiryId, { level: 'QUOTATION', choice: 'OFF' }, people.engineer);
+    }
+  });
+
+  it('pallets: a cable packed in spools gives pallets beside the drums in the same containers; a pending footprint keeps the plan PRELIMINARY and says why', async () => {
+    const prisma = getPrisma()!;
+    await prisma.commercialInquiryLine.update({ where: { id: lineIds[1] }, data: { requestedLengthMeters: 5000, cuttingLengthMeters: 500 } });
+    await setTechnicalLinePacking(inquiryId, lineIds[1], { enabled: true }, people.engineer);
+    try {
+      const s = await study();
+      const pallets = s.units.filter((u) => u.kind === 'PALLET');
+      assert.ok(pallets.length >= 1, 'the spools are on a pallet');
+      assert.ok(s.units.filter((u) => u.kind === 'DRUM' && u.lineNumber === 2).length === 0, 'its schedule drums are replaced by the pallet');
+      for (const o of s.options) {
+        assert.ok(o.plan.arrangement.containers.some((c) => c.units.some((u) => u.unitId === pallets[0].id)), `${o.key} carries the pallet`);
+        assert.ok(o.plan.arrangement.containers.some((c) => c.units.some((u) => u.unitId === pallets[0].id) && c.units.some((u) => s.units.find((x) => x.id === u.unitId)?.kind === 'DRUM')) || o.plan.containers.length > 1, 'drums and pallets share a container');
+      }
+      assert.match(s.options[0].plan.missingData.join(' | '), /pallet footprint is waiting for approval/);
+      assert.match(pallets[0].missing.join(' '), /empty weight of the pallet is not entered/);
+      const saved = await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: s.options.find((o) => o.recommended)!.plan.arrangement });
+      assert.equal(saved.saved?.state, 'PRELIMINARY');
+      const final = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: s.options.find((o) => o.recommended)!.plan.arrangement, requestedState: 'FINAL' }));
+      assert.match(((final.details?.missingData ?? []) as string[]).join(' | '), /footprint is waiting for approval/);
+    } finally {
+      await setTechnicalLinePacking(inquiryId, lineIds[1], { enabled: false }, people.engineer);
+    }
+  });
+
+  it('40OT is never planned from 40 ft values: a version of its own that lacks a size leaves it out, listing why; verified values bring it back', async () => {
+    const draft = await addContainerSafetyVersion('40OT', { payloadKg: 25000, sourceRef: 'TEST-OT incomplete' }, people.manager);
+    await verifyContainerSafetyVersion('40OT', draft.versionNo, people.manager);
+    try {
+      const s = await study();
+      assert.ok(!s.options.some((o) => o.key === 'SINGLE-40OT'));
+      const ot = s.unavailable.find((u) => u.typeCode === '40OT');
+      assert.ok(ot && ot.reasons.some((r) => /internal length is missing/.test(r)), JSON.stringify(s.unavailable));
+      const arr = s.options[0].plan.arrangement;
+      const err = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: { stuffing: 'Rolling', containers: [{ typeCode: '40OT', units: arr.containers.flatMap((c) => c.units) }] }, rationale: 'Try the open top.' }));
+      assert.match(err.message, /40OT: internal length is missing/);
+    } finally {
+      await retireContainerSafetyVersion('40OT', draft.versionNo, people.manager);
+    }
+    assert.ok((await study()).options.some((o) => o.key === 'SINGLE-40OT'), 'its seeded values count again');
+  });
+
+  it('with verified container data in full and drums of known size and weight, a FINAL plan is accepted and says so', async () => {
+    const full = { payloadKg: 26000, internalLengthMm: 12000, internalWidthMm: 2350, internalHeightMm: 2700, doorWidthMm: 2340, doorHeightMm: 2580, loadingClearanceMm: 50, floorUniformLoadRating: 5000, floorUniformLoadUnit: 'KG_PER_M2', floorConcentratedLoadRating: 20000, floorConcentratedLoadUnit: 'KG_PER_CONTACT', loadTestBasis: 'test basis', concentratedLoadMethodRef: 'TEST-METHOD-1', sourceRef: 'TEST-FULL rev 1' };
+    const v = await addContainerSafetyVersion('40HQ', full, people.manager);
+    await verifyContainerSafetyVersion('40HQ', v.versionNo, people.manager);
+    try {
+      const s = await study();
+      const hq = s.options.find((o) => o.key === 'SINGLE-40HQ')!;
+      assert.equal(hq.plan.state, 'FINAL', `missing: ${hq.plan.missingData.join(' | ')}`);
+      const saved = await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: hq.plan.arrangement, requestedState: 'FINAL', rationale: 'All 40HQ, as the customer asked.' });
+      assert.equal(saved.saved?.state, 'FINAL');
+      assert.deepEqual(saved.saved?.missingData, []);
+      // The other types still lack the door and floor data: they stay PRELIMINARY and cannot be claimed as FINAL.
+      const std = s.options.find((o) => o.key === 'SINGLE-40STD')!;
+      assert.equal(std.plan.state, 'PRELIMINARY');
+      const claim = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: std.plan.arrangement, requestedState: 'FINAL', rationale: 'Claiming FINAL on missing data.' }));
+      assert.match(claim.message, /A FINAL plan needs every value/);
+    } finally {
+      await retireContainerSafetyVersion('40HQ', v.versionNo, people.manager);
+    }
+  });
+});
