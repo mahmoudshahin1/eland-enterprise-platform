@@ -33,9 +33,9 @@ export const TechQuotePackingPanel: React.FC<{
         )}
       </div>
       {!on && <p className="mt-1 text-slate-600" data-testid="techquote-packing-off">{PACKING_OFF_TEXT}</p>}
-      {control.error && (
+      {control.errorOf(line.id, 'panel') && (
         <p className="mt-1 text-[#f05335]" role="alert" data-testid="techquote-packing-error">
-          {control.error}
+          {control.errorOf(line.id, 'panel')}
         </p>
       )}
       {on && plan && plan.rows.length > 0 && (

@@ -64,17 +64,23 @@ describe('R13-7A pallet setting entry', () => {
   });
 });
 
-describe('R13-7A the packing alarm Costing records', () => {
-  it('a line packed in spools or coils is recorded as "the chosen packing has no price"; a drum line, an off line and a line with nothing are not', async () => {
+describe('R13-7A the packing alarm Costing records (from the resolved plan, never the stored columns)', () => {
+  it('any coil row records "the chosen packing has no price": a coil-only plan, and a hand choice of a drum then a spool', async () => {
     const { costingPackingAlarmCodes } = await import('./packingAlarms');
     const { ALARM_PACKING_NOT_PRICED, isPricingAlarmApprovalRequired, isPricingAlarmHardBlock, pricingAlarmLabel } = await import('../pricingAlarms');
-    assert.deepEqual(costingPackingAlarmCodes({ packingEnabled: true, packingType: 'COIL' }), ['PACKING_NOT_PRICED']);
-    assert.deepEqual(costingPackingAlarmCodes({ packingEnabled: true, packingType: 'DRUM' }), []);
-    assert.deepEqual(costingPackingAlarmCodes({ packingEnabled: false, packingType: 'COIL' }), []);
-    assert.deepEqual(costingPackingAlarmCodes({}), []);
+    assert.deepEqual(costingPackingAlarmCodes({ rows: [{ packingKind: 'COIL' }] }), ['PACKING_NOT_PRICED']);
+    assert.deepEqual(costingPackingAlarmCodes({ rows: [{ packingKind: 'DRUM' }, { packingKind: 'COIL' }] }), ['PACKING_NOT_PRICED'], 'the first row is a drum, the second a spool');
+    assert.deepEqual(costingPackingAlarmCodes({ rows: [{ packingKind: 'COIL' }, { packingKind: 'DRUM' }] }), ['PACKING_NOT_PRICED']);
     assert.equal(ALARM_PACKING_NOT_PRICED, 'PACKING_NOT_PRICED', 'the two vocabularies agree');
     assert.equal(isPricingAlarmHardBlock(ALARM_PACKING_NOT_PRICED), false, 'it never blocks');
     assert.equal(isPricingAlarmApprovalRequired(ALARM_PACKING_NOT_PRICED), false, 'it needs no approval');
     assert.match(pricingAlarmLabel(ALARM_PACKING_NOT_PRICED), /no price/);
+  });
+  it('drums only, no rows, Packing off (no plan) and nothing at all record none', async () => {
+    const { costingPackingAlarmCodes } = await import('./packingAlarms');
+    assert.deepEqual(costingPackingAlarmCodes({ rows: [{ packingKind: 'DRUM' }] }), []);
+    assert.deepEqual(costingPackingAlarmCodes({ rows: [] }), []);
+    assert.deepEqual(costingPackingAlarmCodes(null), []);
+    assert.deepEqual(costingPackingAlarmCodes(undefined), []);
   });
 });

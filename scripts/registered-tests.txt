@@ -633,6 +633,7 @@ src/server/quotationLate/lateBoxes.db.test.ts
 src/components/quotation-flow/LateBadge.dom.test.tsx
 src/domain/packing/packingRuleMatch.test.ts
 src/domain/packing/packingDistribution.test.ts
+src/domain/packing/packingCosting.test.ts
 src/domain/packing/packingInputValidation.test.ts
 src/domain/packing/packingAccess.test.ts
 src/domain/stackingSafety/drumStacking.test.ts
@@ -646,3 +647,4 @@ src/components/internal/packing/PackingMasterPanels.dom.test.tsx
 src/server/packing/packingCostingAlarm.db.test.ts
 src/server/quotationLate/lateReader.test.ts
 src/components/quotation-flow/LateScreens.dom.test.tsx
+src/components/internal/packing/TechnicalOfficePackingData.dom.test.tsx

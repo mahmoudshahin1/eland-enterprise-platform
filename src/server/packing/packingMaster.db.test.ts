@@ -23,6 +23,9 @@ const hasDb = Boolean(process.env.DATABASE_URL);
  * the draft / verify / retire flow, and that nothing is ever deleted. The rows this file creates carry the test people as
  * their creator and are removed at the end; the seeded sheet rows are never touched.
  */
+/** The container types this file adds versions to (or tries to): its cleanup is limited to these. */
+const TOUCHED_CONTAINER_TYPES = ['40OT', '20STD', '40HQ'];
+
 describe('R13-7A packing and safety master data (database)', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
   const stamp = `PK${Date.now().toString(36)}`;
   const people: Record<string, RequestActor> = {};
@@ -73,7 +76,8 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
     await prisma.drumSafetyProfileVersion.deleteMany({ where: { profile: { drumCode } } });
     await prisma.drumSafetyProfile.deleteMany({ where: { drumCode } });
     await prisma.containerSafetySpecVersion.deleteMany({ where: { createdBy: { in: ids } } });
-    await prisma.containerSafetySpec.deleteMany({ where: { versions: { none: {} } } });
+    // Only the type rows this file touched (and only when nothing else holds a version of them).
+    await prisma.containerSafetySpec.deleteMany({ where: { typeCode: { in: TOUCHED_CONTAINER_TYPES }, versions: { none: {} } } });
     await prisma.packingPalletSetting.deleteMany({ where: { createdBy: { in: ids } } });
     const latest = await prisma.packingPalletSetting.findFirst({ orderBy: { versionNo: 'desc' } });
     if (latest && latest.validTo) await prisma.packingPalletSetting.update({ where: { id: latest.id }, data: { validTo: null } });
@@ -210,6 +214,24 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       const withWeight = await savePackingItem({ code: `X-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 250, barrelMm: 100, heightMm: 90, emptyWeightKg: 1.5 }, people.costing);
       assert.equal(withWeight.emptyWeightKg === null ? null : Number(withWeight.emptyWeightKg), 1.5);
     });
+    it('while rules use a spool its size cannot change (outer diameter, barrel, height); its label and empty weight still can', async () => {
+      const base = { code: `X-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 250, barrelMm: 100, heightMm: 90, emptyWeightKg: 1.5 };
+      for (const changed of [{ outerDiameterMm: 260 }, { barrelMm: 110 }, { heightMm: 95 }, { barrelMm: null }]) {
+        const err = await refusal(savePackingItem({ ...base, ...changed }, people.manager));
+        assert.equal(err.code, 'CONFLICT', JSON.stringify(changed));
+        assert.match(err.message, /size .*cannot change/);
+      }
+      const kept = await getPrisma()!.packingItem.findUniqueOrThrow({ where: { code: `X-${stamp}` } });
+      assert.deepEqual([Number(kept.outerDiameterMm), Number(kept.barrelMm), Number(kept.heightMm)], [250, 100, 90], 'nothing was overwritten');
+      const relabelled = await savePackingItem({ ...base, label: 'Plastic spool, relabelled', emptyWeightKg: 1.8 }, people.costing);
+      assert.equal(relabelled.label, 'Plastic spool, relabelled');
+      assert.equal(Number(relabelled.emptyWeightKg), 1.8);
+    });
+    it('a spool no rule uses yet can still have its size corrected', async () => {
+      await savePackingItem({ code: `Y-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 200, barrelMm: 80, heightMm: 70 }, people.manager);
+      const fixed = await savePackingItem({ code: `Y-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 210, barrelMm: 80, heightMm: 70 }, people.manager);
+      assert.equal(Number(fixed.outerDiameterMm), 210);
+    });
     it('the pallet: Costing may enter height and weight but not approve the footprint; a manager approves; a changed footprint waits again', async () => {
       const keep = await getPackingMaster(people.admin);
       assert.equal(keep.canApproveFootprint, true);
@@ -240,6 +262,8 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal(no.code, 'VALIDATION_FAILED');
       const edited = await updateDrumSafetyDraft(drumCode, v.versionNo, { manufacturer: 'Test Maker', stackingInstructionRef: 'DOC-1 rev A', stackingPermitted: true, maxVerticalLoadKg: 900 }, people.manager);
       assert.equal(edited.maxVerticalLoadKg, 900);
+      assert.deepEqual(edited.permittedOrientations, null, 'a draft edit with the lists left empty clears the lists it had');
+      assert.deepEqual(edited.canBeStackedOn, null);
       const verified = await verifyDrumSafetyVersion(drumCode, v.versionNo, people.manager);
       assert.equal(verified.status, 'VERIFIED');
       assert.equal(verified.verifiedBy, people.manager.name);
@@ -253,6 +277,17 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal((await refusal(retireDrumSafetyVersion(drumCode, second.versionNo, people.costing))).code, 'CONFLICT');
       const listed = (await listDrumSafety(people.engineer)).drums.find((d) => d.drumCode === drumCode);
       assert.deepEqual(listed?.versions.map((x) => x.status), ['RETIRED', 'VERIFIED', 'DRAFT'], 'newest first; the earlier ones stay');
+    });
+    it('a draft keeps its lists when they are sent again and clears them when they are sent empty', async () => {
+      const v = await addDrumSafetyVersion(drumCode, { permittedOrientations: ['ON_SIDE', 'UPRIGHT'], canBeStackedOn: ['*'] }, people.manager);
+      assert.deepEqual(v.permittedOrientations, ['ON_SIDE', 'UPRIGHT']);
+      const same = await updateDrumSafetyDraft(drumCode, v.versionNo, { permittedOrientations: ['ON_SIDE', 'UPRIGHT'], canBeStackedOn: ['*'] }, people.manager);
+      assert.deepEqual([same.permittedOrientations, same.canBeStackedOn], [['ON_SIDE', 'UPRIGHT'], ['*']]);
+      const cleared = await updateDrumSafetyDraft(drumCode, v.versionNo, { permittedOrientations: [], canBeStackedOn: [] }, people.manager);
+      assert.deepEqual([cleared.permittedOrientations, cleared.canBeStackedOn], [null, null]);
+      const read = (await listDrumSafety(people.engineer)).drums.find((d) => d.drumCode === drumCode)!.versions.find((x) => x.versionNo === v.versionNo)!;
+      assert.deepEqual([read.permittedOrientations, read.canBeStackedOn], [null, null], 'read back from the database');
+      await retireDrumSafetyVersion(drumCode, v.versionNo, people.manager);
     });
     it('negative: an unknown drum, a negative figure, a fractional tier count and a bad orientation are refused', async () => {
       assert.equal((await refusal(addDrumSafetyVersion('NO-SUCH-DRUM', {}, people.manager))).code, 'NOT_FOUND');

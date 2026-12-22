@@ -156,6 +156,7 @@ function route(call: FetchCall) {
     packing.l1 = !sent.enabled ? OFF : sent.rows?.length ? { ...ON, source: 'MANUAL', plan: { ...ON.plan!, source: 'MANUAL' } } : nextOnPlan;
     return { body: { packing: packing.l1, technical: technical() } };
   }
+  if (p === PACKING_PUT.replace('/l1/', '/l2/') && call.method === 'PUT' && refuse) return { status: 422, body: { error: refuse, code: 'VALIDATION_FAILED' } };
   if (p === `${PACKING_PUT}/choices`) {
     return {
       body: {
@@ -284,13 +285,45 @@ describe('R13-7A the Packing button of a cable (classic and pilot screens)', { s
     assert.deepEqual(puts().at(-1)!.body, { enabled: true });
   });
 
-  it('a refusal shows the server\'s own words and the button stays Off', async () => {
+  it('a refusal shows the server\'s own words beside that cable\'s Packing button and the button stays Off', async () => {
     refuse = 'A full pallet of PWD02 would carry 2000 kg, over the pallet payload of 1000 kg.';
     const page = await open(<TechnicalOfficeQuotationPage inquiryId="q1" />);
     await page.click(toggles(page)[0]);
-    await page.waitFor(() => page.all('[data-testid="techquote-packing-error"]').length === 1, 'the refusal');
-    assert.match(page.byTestId('techquote-packing-error').textContent ?? '', /over the pallet payload/);
+    await page.waitFor(() => page.all('[data-testid="techquote-packing-button-error"]').length === 1, 'the refusal');
+    const shown = page.byTestId('techquote-packing-button-error');
+    assert.match(shown.textContent ?? '', /over the pallet payload/);
+    assert.equal(shown.closest('tr'), toggles(page)[0].closest('tr'), 'it sits in the same row as the button that was pressed');
+    assert.equal(page.all('[data-testid="techquote-packing-error"]').length, 0, 'the packing panel keeps its own place for what is chosen there');
     assert.equal(toggles(page)[0].textContent?.trim(), 'Packing: Off');
+  });
+
+  it('a refusal for a cable whose row is closed still shows: beside its button, and only for that cable', async () => {
+    refuse = 'The cutting length of this cable is not set.';
+    const page = await open(<TechnicalOfficeQuotationPage inquiryId="q1" />);
+    const second = toggles(page)[1];
+    assert.equal(page.all('[data-testid="techquote-packing-panel"]').length, 1, 'only the first cable is open: the second has no packing panel');
+    await page.click(second);
+    await page.waitFor(() => page.all('[data-testid="techquote-packing-button-error"]').length === 1, 'the refusal of the closed cable');
+    const shown = page.byTestId('techquote-packing-button-error');
+    assert.match(shown.textContent ?? '', /cutting length of this cable is not set/);
+    assert.equal(shown.closest('tr'), second.closest('tr'), 'beside the second cable\'s button, not the first');
+    assert.equal(toggles(page)[1].textContent?.trim(), 'Packing: Off');
+    assert.equal(puts().length, 0, 'the first cable was not asked');
+  });
+
+  it('a refusal of a choice made by hand shows in the packing panel, not beside the button', async () => {
+    const page = await open(<TechnicalOfficeQuotationPage inquiryId="q1" />);
+    await page.click(toggles(page)[0]);
+    await page.waitFor(() => page.all('[data-testid="techquote-packing-choose"]').length === 1, 'Choose by hand');
+    await page.click(page.byTestId('techquote-packing-choose'));
+    const select = page.host.querySelector<HTMLSelectElement>('select[aria-label^="Packing 1 of line 1"]')!;
+    await page.waitFor(() => select.options.length > 3, 'the choices');
+    await page.change(select, 'COIL:PWD02');
+    refuse = 'Packing row 1: the number of pieces must be a whole number above zero.';
+    await page.click(page.byTestId('techquote-packing-save-manual'));
+    await page.waitFor(() => page.all('[data-testid="techquote-packing-error"]').length === 1, 'the refusal in the panel');
+    assert.match(page.byTestId('techquote-packing-error').textContent ?? '', /whole number above zero/);
+    assert.equal(page.all('[data-testid="techquote-packing-button-error"]').length, 0);
   });
 
   it('a user who may not edit the quotation has no Packing button, and still reads the packing of a cable that has it', async () => {

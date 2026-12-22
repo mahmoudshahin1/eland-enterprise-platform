@@ -99,3 +99,22 @@ describe('R13-7A matching a cable to the sheet (negative)', () => {
     assert.equal(matchPackingRules(future, singleUnsheathed, new Date('2026-12-22T00:00:00Z')).rules.length, 0);
   });
 });
+
+describe('R13-7A which cables get no sheet rule (the handoff words are pinned here)', () => {
+  const rules = sheetRules();
+  it('an armoured, screened or aluminium SINGLE core is still a single core: it takes table 1, not table 3', () => {
+    for (const odd of [{ armour: 'SWA' }, { screen: 'CWS' }, { conductor: 'Aluminium' }]) {
+      const m = matchPackingRules(rules, { ...singleSheathed, ...odd });
+      assert.ok(m.rules.length > 0, `a single core with ${JSON.stringify(odd)} has table 1 rules`);
+      assert.ok(m.rules.every((r) => r.sourceTable === 1), 'table 1 only');
+    }
+  });
+  it('only a multi-core cable that is not CU/PVC/PVC or CU/XLPE/PVC (armoured, screened, aluminium) gets no sheet rule, and the alarm says so', () => {
+    for (const odd of [{ armour: 'SWA' }, { screen: 'CWS' }, { conductor: 'Aluminium' }]) {
+      const m = matchPackingRules(rules, { ...singleSheathed, cores: '3', ...odd });
+      assert.deepEqual(m.rules, [], `a 3-core cable with ${JSON.stringify(odd)} has no sheet rule`);
+      assert.deepEqual(m.alarms.map((a) => a.code), [PACKING_ALARM.NO_RULE]);
+    }
+  });
+});
+

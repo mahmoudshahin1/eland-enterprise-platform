@@ -8,7 +8,12 @@
 //                            rules; he enters the pallet height and weight and approves the footprint, enters a spool's weight,
 //                            adds and closes a rule), Drum Safety Data (draft, refused without the document, verify, no edit of a
 //                            verified version), Container Safety Data (a 40OT of its own).
-//   r13PackingEngineerAfter  The engineer again: the cable's packing now carries the weights the manager entered and is final.
+//   r13PackingEngineerAfter  The engineer again: the cable's packing now carries the weights the manager entered and is final; the
+//                            Technical Office "Packing data" tab shows the packing list and the drum and container safety data
+//                            to read, with no change button (review item 10).
+//   r13PackingCostingScreen  The quotation is released; Costing opens it in the Costing box and presses Run preview: cable 1 (on
+//                            spools) carries the warning "The chosen packing (spool or coil) has no price." and Costing done stays
+//                            on; cable 2 (Packing off) has none (review items 2 to 4).
 //   r13PackingCosting        Costing manager: reads and edits the weights, but is not offered the footprint approval.
 //   r13PackingSales          Sales rep: no Master Data, no packing on the Sales quotation page.
 // They run after r13Late* (fresh.sh). Each step reads ctx.state.packing made by r13PackingEngineer.
@@ -197,6 +202,54 @@ export async function r13PackingEngineerAfter(ctx, report) {
   report.check('R13-7A engineer (after): no alarm is left on the cable', !q(s, 'techquote-packing-alarms'), q(s, 'techquote-packing-alarms') ? s.text(q(s, 'techquote-packing-alarms')) : '');
   const row = q(s, 'techquote-packing-row');
   report.check('R13-7A engineer (after): the pallet height counts the pallet (2 layers of 150 mm and the 144 mm pallet = 444 mm)', Boolean(row) && /444/.test(s.text(row)), row ? s.text(row) : '');
+
+  // Review item 10: the engineer's own screen for the packing list and the safety data (read only).
+  await s.go('/internal/technical-office?tab=packing-data');
+  await s.waitFor(() => q(s, 'packing-options-panel'), { what: 'Technical Office > Packing data', timeout: 25000 }).catch(() => {});
+  await s.settle(600);
+  const tabs = s.all('button', s.document.querySelector('[aria-label="Technical Office sections"]') || s.document.body).map((b) => s.text(b));
+  report.check('R13-7A engineer: the Technical Office tab bar has "Packing data"', tabs.some((t) => /^Packing data$/.test(t)), tabs.join(' | '));
+  report.check('R13-7A engineer: the packing list shows the 45 sheet rules, the spools and the pallet, to read', qa(s, 'packing-rule-row').length >= 45 && qa(s, 'packing-item-row').length >= 26 && Boolean(q(s, 'packing-pallet')), `${qa(s, 'packing-rule-row').length} rules`);
+  report.check('R13-7A engineer: no change button on the packing list (no pallet edit, no add item, no add rule)', !q(s, 'packing-pallet-edit') && !q(s, 'packing-item-add') && !q(s, 'packing-rule-add') && /You can read the packing rules/.test(mainText(s)), mainText(s).slice(0, 160));
+  await s.click(s.findClickable(/^Drum safety data$/), { settle: 800 });
+  await s.waitFor(() => q(s, 'drum-safety-panel'), { what: 'Drum safety data', timeout: 15000 }).catch(() => {});
+  report.check('R13-7A engineer: Drum safety data opens, read only (no add button)', Boolean(q(s, 'drum-safety-panel')) && !q(s, 'drum-safety-add'), '');
+  await s.click(s.findClickable(/^Container safety data$/), { settle: 800 });
+  await s.waitFor(() => q(s, 'container-safety-panel'), { what: 'Container safety data', timeout: 15000 }).catch(() => {});
+  const types = qa(s, 'container-safety-type').map((b) => s.text(b).split(' ')[0]);
+  report.check('R13-7A engineer: Container safety data lists the four types, read only (no add button)', JSON.stringify(types) === JSON.stringify(['20STD', '40STD', '40HQ', '40OT']) && !q(s, 'container-safety-add'), types.join(','));
+}
+
+export async function r13PackingCostingScreen(ctx, report) {
+  const made = ctx.state.packing;
+  if (!made) { report.check('R13-7A Costing screen: the quotation was made by r13PackingEngineer', false, 'no state'); return; }
+  const r = spawnSync('npx', ['tsx', path.join(SCRIPTS, 'releasePackingQuotation.mts'), made.id], { cwd: APP_ROOT, encoding: 'utf8', env: process.env, timeout: 240000 });
+  let released = null;
+  try { released = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { released = { error: (r.stderr || r.stdout || '').slice(0, 300) }; }
+  report.check('R13-7A Costing screen: the engineer releases the packing quotation to Costing', released?.ok === true && released.stage === 'COSTING', JSON.stringify(released).slice(0, 300));
+  if (released?.ok !== true) return;
+  const s = await loginAs('costing.manager');
+  ctx.sessions.push(s);
+  await s.go('/internal/costing?tab=quotation_box');
+  const box = await s.waitFor(() => s.document.querySelector('[data-testid="dept-box-costing"]'), { what: 'the Costing box', timeout: 25000 }).catch(() => null);
+  const scope = s.document.querySelector('[role="group"][aria-label="Which quotations"]');
+  const all = scope ? s.all('button', scope).find((x) => s.text(x) === 'All') : null;
+  if (all && all.getAttribute('aria-pressed') !== 'true') await s.click(all, { settle: 800 });
+  const row = await s.waitFor(() => box && s.all('tbody tr', box).find((x) => s.has(made.number, x)), { what: `the row of ${made.number}`, timeout: 20000 }).catch(() => null);
+  report.check('R13-7A Costing screen: the released quotation is in the Costing box', Boolean(row), box ? s.text(box).slice(0, 200) : 'no box');
+  if (!row) return;
+  await s.click(s.findClickable(made.number, { root: row }) || row, { settle: 1200 });
+  const run = await s.waitFor(() => q(s, 'cost-preview-run'), { what: 'Run preview', timeout: 20000 }).catch(() => null);
+  report.check('R13-7A Costing screen: the Costing box offers Run preview above Costing done', Boolean(run) && Boolean(q(s, 'costing-done-bar')), '');
+  if (!run) return;
+  await s.click(run, { settle: 300 });
+  await s.waitFor(() => q(s, 'cost-preview-table') || q(s, 'cost-preview-error') || q(s, 'cost-preview-missing'), { what: 'the preview', timeout: 45000 }).catch(() => {});
+  const warnings = q(s, 'cost-preview-warnings');
+  const words = warnings ? s.text(warnings) : '';
+  report.check('R13-7A Costing screen: cable 1 (on spools) shows "The chosen packing (spool or coil) has no price."', /Line 1[^:]*: The chosen packing \(spool or coil\) has no price\./.test(words), words.slice(0, 300) || s.text(q(s, 'cost-preview') || main(s)).slice(0, 300));
+  report.check('R13-7A Costing screen: cable 2 (Packing off) has no packing warning', !/Line 2[^:]*: The chosen packing/.test(words), words.slice(0, 300));
+  const done = q(s, 'costing-done-bar') ? s.all('button', q(s, 'costing-done-bar')).find((b) => /^Costing done$/.test(s.text(b))) : null;
+  report.check('R13-7A Costing screen: Costing done stays on (the alarm is only recorded)', Boolean(done) && !done.disabled, done ? `disabled=${done.disabled}` : 'no button');
 }
 
 export async function r13PackingCosting(ctx, report) {

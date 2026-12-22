@@ -188,3 +188,83 @@ describe('R13-7A packing chosen by hand', () => {
     assert.ok(codes(plan).includes(PACKING_ALARM.LENGTH_DIFFERS));
   });
 });
+
+describe('R13-7A packing by hand takes pieces per pallet from this cable\'s own rules (review item 1)', () => {
+  const rules = sheetRules();
+  const items = [...new Map(rules.map((r) => [r.item!.code, r.item!])).values()];
+  const c16: PackingCable = { conductor: 'Copper', insulation: 'PVC', sheath: null, cores: '1', conductorSize: '16', weightKgPerKm: 160 };
+  const c4x25: PackingCable = { conductor: 'Copper', insulation: 'PVC', sheath: 'PVC', cores: '4', conductorSize: '2.5', weightKgPerKm: 150 };
+  it('1x16 with plywood spool PWD04 at 100 m is 56 a pallet (its own row), not the 72 of the 1x10 row', () => {
+    const plan = manualPackingPlan({ totalLengthM: 5600, cuttingLengthM: 100, cable: c16 }, [{ packingKind: 'COIL', code: 'PWD04', pieceLengthM: 100, pieces: 56 }], { rules, items }, SHEET_PALLET);
+    assert.equal(plan.rows[0].piecesPerPallet, 56);
+    assert.equal(plan.rows[0].pallets, 1);
+    assert.ok(!codes(plan).includes(PACKING_ALARM.PIECES_PER_PALLET_MISSING));
+  });
+  it('4x2.5 with air coil AIR-400x130 at 100 m is 36 a pallet, not the 42 of the 3x2.5 row', () => {
+    const plan = manualPackingPlan({ totalLengthM: 3600, cuttingLengthM: 100, cable: c4x25 }, [{ packingKind: 'COIL', code: 'AIR-400x130', pieceLengthM: 100, pieces: 36 }], { rules, items }, SHEET_PALLET);
+    assert.equal(plan.rows[0].piecesPerPallet, 36);
+    assert.equal(plan.rows[0].pallets, 1);
+  });
+  it('a spool that this cable does not list gets no count and the existing alarm, even when another size lists it at that length', () => {
+    // PWD04 at 500 m is listed for 1x1.5 (64 a pallet) and not for 1x16.
+    const plan = manualPackingPlan({ totalLengthM: 5000, cuttingLengthM: 500, cable: c16 }, [{ packingKind: 'COIL', code: 'PWD04', pieceLengthM: 500, pieces: 10 }], { rules, items }, SHEET_PALLET);
+    assert.equal(plan.rows[0].piecesPerPallet, null);
+    assert.equal(plan.rows[0].pallets, null);
+    assert.ok(codes(plan).includes(PACKING_ALARM.PIECES_PER_PALLET_MISSING));
+  });
+  it('a cable with no matching rule at all gets no count for any chosen spool', () => {
+    const none: PackingCable = { conductor: 'Copper', insulation: 'PVC', sheath: 'PVC', cores: '3', conductorSize: '240' };
+    const plan = manualPackingPlan({ totalLengthM: 500, cuttingLengthM: 500, cable: none }, [{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 1 }], { rules, items }, SHEET_PALLET);
+    assert.equal(plan.rows[0].piecesPerPallet, null);
+    assert.ok(codes(plan).includes(PACKING_ALARM.PIECES_PER_PALLET_MISSING));
+  });
+});
+
+describe('R13-7A a hand choice with more than one row compares what it covers with the order (review item 5)', () => {
+  const rules = sheetRules();
+  const items = [...new Map(rules.map((r) => [r.item!.code, r.item!])).values()];
+  const run = (rows: Parameters<typeof manualPackingPlan>[1]) => manualPackingPlan({ totalLengthM: 5000, cuttingLengthM: 500, cable }, rows, { rules, items }, SHEET_PALLET);
+  it('8 spools of 500 m and a drum that holds no figures cover 4000 of 5000 m: the notice is raised', () => {
+    const plan = run([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 8 }, { packingKind: 'DRUM', code: 'D-100' }]);
+    assert.ok(codes(plan).includes(PACKING_ALARM.LENGTH_DIFFERS));
+    assert.equal(plan.rows[0].pieces, 8);
+  });
+  it('the same spools and a drum that holds the 1000 m left cover the order: no notice', () => {
+    const plan = run([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 8 }, { packingKind: 'DRUM', code: 'D-100', pieceLengthM: 1000, pieces: 1 }]);
+    assert.ok(!codes(plan).includes(PACKING_ALARM.LENGTH_DIFFERS));
+  });
+  it('a drum that holds less than what is left is still a notice', () => {
+    const plan = run([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 8 }, { packingKind: 'DRUM', code: 'D-100', pieceLengthM: 200, pieces: 1 }]);
+    assert.ok(codes(plan).includes(PACKING_ALARM.LENGTH_DIFFERS));
+  });
+  it('with several rows a spool row that gives no pieces is not given the whole order (it would be counted twice)', () => {
+    const plan = run([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500 }, { packingKind: 'DRUM', code: 'D-100', pieceLengthM: 1000, pieces: 1 }]);
+    assert.equal(plan.rows[0].pieces, null);
+  });
+  it('a single spool row that gives no pieces still takes the whole order (as before)', () => {
+    const plan = run([{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500 }]);
+    assert.equal(plan.rows[0].pieces, 10);
+  });
+});
+
+describe('R13-7A the pallet payload is checked on the heaviest pallet that exists (review item 11)', () => {
+  const heavy: PackingCable = { conductor: 'Copper', insulation: 'PVC', sheath: null, cores: '1', conductorSize: '2.5', weightKgPerKm: 30 };
+  const payload: PalletSettingView = { ...SHEET_PALLET, maxPayloadKg: 500 };
+  const rules = sheetRules({ PWD02: 5 });
+  it('two 500 m spools (15 kg of cable and 5 kg of spool each) on a 48-a-pallet rule are 40 kg, under a 500 kg payload: not refused (the old check counted 48)', () => {
+    const plan = distributePacking({ totalLengthM: 1000, cuttingLengthM: 500, cable: heavy }, rules, payload);
+    assert.deepEqual(plan.refusals, []);
+  });
+  it('a really full pallet over the payload is still refused', () => {
+    const plan = distributePacking({ totalLengthM: 48 * 500, cuttingLengthM: 500, cable: heavy }, rules, payload);
+    assert.equal(plan.refusals.length, 1);
+    assert.match(plan.refusals[0], /full pallet/);
+  });
+  it('a part-loaded last pallet that is itself over the payload is refused too', () => {
+    const lowPayload: PalletSettingView = { ...SHEET_PALLET, maxPayloadKg: 30 };
+    const plan = distributePacking({ totalLengthM: 1000, cuttingLengthM: 500, cable: heavy }, rules, lowPayload);
+    assert.equal(plan.refusals.length, 1);
+    assert.match(plan.refusals[0], /pallet of 2 pieces/);
+  });
+});
+

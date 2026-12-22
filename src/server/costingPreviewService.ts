@@ -1,3 +1,5 @@
+import { getPrisma } from './db';
+import { packingPreviewWarnings } from './packing/linePackingCosting';
 /**
  * Costing's cost preview: before Costing done, Costing sees what Costing done would lock for each cable (cost per
  * metre, line total and its parts, the metal prices and exchange rates with their dates) and what would stop it.
@@ -141,6 +143,15 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
 
   const checks = await dryRunCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
   const lines = checks.lines.map((l) => previewLine(l, checks.inquiryMetadata ?? version.commercialMetadata));
+  // R13-7A: the packing alarm of a line ("the chosen packing has no price") is a warning on its preview row; it does not stop Costing done.
+  const prisma = getPrisma();
+  if (prisma) {
+    for (const line of lines) {
+      if (!line.lineId) continue;
+      const notes = await packingPreviewWarnings(prisma, line.lineId);
+      if (notes.length) line.warnings = Array.from(new Set([...line.warnings, ...notes]));
+    }
+  }
   const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed!);
   const { total, complete } = costPreviewTotal(lines, checks.quotationRefusal);
   return {

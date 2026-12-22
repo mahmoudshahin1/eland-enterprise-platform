@@ -8,19 +8,24 @@ export interface LinePackingContext {
   onUpdated: (next: TechnicalQuotation) => void;
 }
 
+/** Where a refusal is shown: beside the cable's Packing button (the button was pressed), or in its packing panel (a choice made there). */
+export type PackingErrorPlace = 'button' | 'panel';
+
 export interface LinePackingControl {
   /** The cable whose request is running. */
   busyId: string | null;
-  error: string | null;
+  /** The last refusal of this cable's request at that place, else null. A refusal belongs to its own cable and place only. */
+  errorOf: (lineId: string, place: PackingErrorPlace) => string | null;
   clearError: () => void;
-  set: (line: TechnicalLine, enabled: boolean, rows?: ManualPackingRowBody[]) => Promise<boolean>;
+  /** `from` says where the request was made, so the refusal is shown there (and not only inside an open row). */
+  set: (line: TechnicalLine, enabled: boolean, rows?: ManualPackingRowBody[], from?: PackingErrorPlace) => Promise<boolean>;
 }
 
 export function useLinePacking(ctx: LinePackingContext | null): LinePackingControl {
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ lineId: string; place: PackingErrorPlace; text: string } | null>(null);
   const set = useCallback(
-    async (line: TechnicalLine, enabled: boolean, rows?: ManualPackingRowBody[]) => {
+    async (line: TechnicalLine, enabled: boolean, rows?: ManualPackingRowBody[], from: PackingErrorPlace = 'panel') => {
       if (!ctx) return false;
       setError(null);
       setBusyId(line.id);
@@ -29,7 +34,7 @@ export function useLinePacking(ctx: LinePackingContext | null): LinePackingContr
         ctx.onUpdated(res.technical);
         return true;
       } catch (e) {
-        setError(flowErrorMessage(e, 'The packing was not changed.'));
+        setError({ lineId: line.id, place: from, text: flowErrorMessage(e, 'The packing was not changed.') });
         return false;
       } finally {
         setBusyId(null);
@@ -37,5 +42,6 @@ export function useLinePacking(ctx: LinePackingContext | null): LinePackingContr
     },
     [ctx]
   );
-  return { busyId, error, clearError: () => setError(null), set };
+  const errorOf = useCallback((lineId: string, place: PackingErrorPlace) => (error && error.lineId === lineId && error.place === place ? error.text : null), [error]);
+  return { busyId, errorOf, clearError: () => setError(null), set };
 }
