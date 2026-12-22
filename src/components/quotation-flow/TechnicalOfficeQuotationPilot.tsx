@@ -1,5 +1,4 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import type { UiPilotAccent } from '../../domain/uiPilot';
 import { quotationFlowApi, quotationFlowLinks } from '../../services/quotationFlowApiService';
@@ -36,7 +35,6 @@ const Note: React.FC<{ testId: string; title: string; children?: React.ReactNode
  * cutting rows), Files, Container, Chat and History. The server decides what is allowed; the screen draws it.
  */
 export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent?: UiPilotAccent }> = ({ inquiryId, accent = 'energya' }) => {
-  const navigate = useNavigate();
   const state = useTechQuotationPage(inquiryId);
 
   const frame = (children: React.ReactNode) => (
@@ -73,13 +71,13 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
 
   return frame(
     <>
-      <TechQuotePilotHeader page={page} onOpenBox={() => navigate('/internal/technical-office')} onOpenFiles={() => page.setTab('files')} />
+      <TechQuotePilotHeader page={page} onOpenBox={() => page.go('/internal/technical-office')} onOpenFiles={() => page.setTab('files')} />
 
       <OlderVersionBanner
         detail={detail}
         testId="techquote-earlier-version"
-        onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))}
-        onCopied={(id) => navigate(quotationFlowLinks.sales(id))}
+        onOpenVersion={(id) => page.go(quotationFlowLinks.technicalOffice(id))}
+        onCopied={(id) => page.go(quotationFlowLinks.sales(id))}
       />
       {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={page.onUrgentState} />}
       {detail.isCurrent && !canEdit && technical.lockedReason && (
@@ -156,7 +154,7 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         )}
         {tab === 'history' && (
           <div className="space-y-4">
-            <FlowTracker flow={detail} onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))} />
+            <FlowTracker flow={detail} onOpenVersion={(id) => page.go(quotationFlowLinks.technicalOffice(id))} />
             <Card className="space-y-2">
               <h3 className="font-bold">History</h3>
               <FlowHistory events={detail.events} />

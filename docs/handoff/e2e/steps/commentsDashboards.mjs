@@ -27,7 +27,8 @@ export async function r13PlanningFollow(ctx, report) {
 
 export async function r13ProfileSwitch(ctx, report) {
   for (const name of ['sales.manager', 'to.manager', 'costing.manager', 'planning.flow.1']) {
-    const s = await loginAs(name);
+    // As-is: the sign-in must not press Off itself, so pressing Off here is the save that is being proved.
+    const s = await loginAs(name, '/login', { design: 'as-is' });
     ctx.sessions.push(s);
     await s.go('/internal/profile');
     // the switch box shows at once; its three buttons appear when the saved choice has loaded

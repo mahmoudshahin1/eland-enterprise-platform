@@ -25,7 +25,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
   const {
     token, detail, technical, canEdit, tds, drumMaster, recalcBusy, recalcResults, setRecalcResults, addingCable, setAddingCable,
     setConfirm, recalculateAll, activityKey, bumpActivity, setTechnical, setNotice, setOpError, busyLineId, lineOp, onCableChanged,
-    reorderLines, saveTolerance, download, setCuttingUnsaved,
+    reorderLines, saveTolerance, download, setCuttingUnsaved, confirmDiscard, cuttingResetKey,
   } = page;
   const secondary = pilot ? 'pilot-btn pilot-btn--secondary' : 'eq-btn2';
   return (
@@ -49,15 +49,17 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
               disabled={recalcBusy || technical.lines.length === 0}
               title="Suggest drums again for every cable. Drums you set by hand are kept."
               data-testid="techquote-recalculate-all"
-              onClick={() =>
+              onClick={() => {
+                // Recalculate suggests the drums again and reloads the rows: a row holding unsaved drums is asked about first.
+                if (!confirmDiscard()) return;
                 setConfirm({
                   title: 'Recalculate drums?',
                   message:
                     'Drums are suggested again for every cable from its required length and tolerance. Cables whose drums you set by hand keep them. The container study may need a new calculation after this.',
                   confirmLabel: 'Recalculate drums',
                   run: recalculateAll,
-                })
-              }
+                });
+              }}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${recalcBusy ? 'animate-spin' : ''}`} /> {recalcBusy ? 'Recalculating…' : 'Recalculate drums'}
             </button>
@@ -118,6 +120,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
       )}
 
       <TechQuoteCableGrid
+        key={cuttingResetKey}
         lines={technical.lines}
         canEdit={canEdit}
         renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary === true} canApproveNewCable={technical.canApproveNewCables === true} onChanged={onCableChanged} />}

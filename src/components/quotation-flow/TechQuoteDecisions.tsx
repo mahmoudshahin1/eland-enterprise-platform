@@ -14,14 +14,16 @@ export interface TechQuoteDecisionsProps {
   urgentApproved?: boolean;
   /** Called after a step went through (or failed in a way that may have changed the state). */
   onChanged: (doneAction: FlowAction | null) => void;
+  /** R13-6: asked before a step runs while a cutting row holds unsaved changes. */
+  confirmDiscard?: () => boolean;
 }
 
 /**
  * The decisions panel, built only from the server's availableActions. Take, Resume and Return to box run
  * with one click; the others open the shared action dialog. Release waits until every cable has its TDS.
  */
-export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged }) => {
-  const { groups, run, running, error, releaseBlocked, urgentDeferral, dialogProps } = useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval, urgentApproved, onChanged });
+export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged, confirmDiscard }) => {
+  const { groups, run, running, error, releaseBlocked, urgentDeferral, dialogProps } = useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval, urgentApproved, onChanged, confirmDiscard });
 
   const button = (action: FlowAction, primary: boolean) => {
     const blocked = action === 'release' ? releaseBlocked : null;

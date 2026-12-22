@@ -282,6 +282,16 @@ describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () =
     await page.unmount();
   });
 
+  it('a grid that goes away (its tab is left) tells the page it holds nothing unsaved', async () => {
+    lines = [line(), line({ id: 'l2', lineNumber: 2 })];
+    const unsaved: boolean[] = [];
+    const page = await mount(<Grid unsaved={unsaved} />);
+    await page.type(countInputs(page.host)[0], '1');
+    assert.equal(unsaved.at(-1), true, 'the page is told about the edit');
+    await page.unmount();
+    assert.equal(unsaved.at(-1), false, 'and told it is gone, so it stops counting the page as unsaved');
+  });
+
   it('closing a row with unsaved changes asks first; Keep editing keeps them, Discard closes the row', async () => {
     lines = [line(), line({ id: 'l2', lineNumber: 2 })];
     const unsaved: boolean[] = [];

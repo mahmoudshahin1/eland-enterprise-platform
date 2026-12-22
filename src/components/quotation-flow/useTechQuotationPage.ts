@@ -19,6 +19,9 @@ import {
 } from '../../services/quotationFlowApiService';
 import { newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
 
+/** Asked before a tab, a page or a workflow step would drop cutting changes nobody saved. */
+export const DISCARD_CUTTING_QUESTION = 'Discard the unsaved cutting changes?';
+
 export interface ConfirmState {
   title: string;
   message: string;
@@ -50,7 +53,17 @@ export interface TechQuotationPage {
   opError: string | null;
   notice: string | null;
   tab: string;
+  /** Switches the tab; leaving the Cables tab with an unsaved cutting row asks first (nothing changes until Discard). */
   setTab: (tab: string) => void;
+  /**
+   * R13-6: true when nothing is unsaved, or the user answered "Discard" to the question. Every step that would drop an unsaved
+   * cutting row (another tab, another page, a workflow step, Recalculate) asks through this one function.
+   */
+  confirmDiscard: () => boolean;
+  /** Opens another page of the app, after confirmDiscard. */
+  go: (path: string) => void;
+  /** Changes with every Discard, so the cutting rows start again from what was saved. */
+  cuttingResetKey: number;
   chatCount: number | null;
   setChatCount: (n: number | null) => void;
   activityKey: number;
@@ -94,6 +107,7 @@ export type TechQuotationPageState =
  */
 export function useTechQuotationPage(inquiryId: string): TechQuotationPageState {
   const { jwtToken } = useAuth();
+  const navigate = useNavigate();
   // The Drum Master for the cutting rows: one load for the page, whichever rows are open.
   const drumMaster = useDrumMasterList(Boolean(jwtToken));
   const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
@@ -106,7 +120,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState('cables');
+  const [tab, setTabNow] = useState('cables');
   const [chatCount, setChatCount] = useState<number | null>(null);
   const [activityKey, setActivityKey] = useState(0);
   const [recalcResults, setRecalcResults] = useState<RecalculateLineResult[] | null>(null);
@@ -114,6 +128,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
   const [busyLineId, setBusyLineId] = useState<string | null>(null);
   // R13-6: a cutting row holds changes nobody saved (the page then keeps still and warns before it is left).
   const [cuttingUnsaved, setCuttingUnsaved] = useState(false);
+  const [cuttingResetKey, setCuttingResetKey] = useState(0);
   const [addingCable, setAddingCable] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -165,7 +180,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
     setAddingCable(false);
     setRecalcResults(null);
     setChatCount(null);
-    setTab('cables');
+    setTabNow('cables');
     void load(true);
   }, [load]);
 
@@ -176,6 +191,23 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
     setActivityKey((k) => k + 1);
   }, { paused: Boolean(cuttingUnsaved || addingCable || confirm || confirmBusy || busyLineId || recalcBusy || reordersPending > 0) });
   useUnsavedChangesGuard(cuttingUnsaved);
+
+  /** The one question for everything in the page that would drop an unsaved cutting row. */
+  const confirmDiscard = () => {
+    if (!cuttingUnsaved) return true;
+    if (!window.confirm(DISCARD_CUTTING_QUESTION)) return false;
+    // Discard: the rows start again from what was saved, and the page no longer counts anything as unsaved.
+    setCuttingUnsaved(false);
+    setCuttingResetKey((k) => k + 1);
+    return true;
+  };
+  const setTab = (next: string) => {
+    if (next !== tab && !confirmDiscard()) return;
+    setTabNow(next);
+  };
+  const go = (path: string) => {
+    if (confirmDiscard()) navigate(path);
+  };
 
   if (!jwtToken) return { status: 'signin' };
   if (loading && !detail) return { status: 'loading' };
@@ -331,6 +363,9 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       notice,
       tab,
       setTab,
+      confirmDiscard,
+      go,
+      cuttingResetKey,
       chatCount,
       setChatCount,
       activityKey,

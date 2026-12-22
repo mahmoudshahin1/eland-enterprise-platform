@@ -12,6 +12,8 @@ export interface TechQuoteDecisionsInput {
   urgentApproved?: boolean;
   /** Called after a step went through (or failed in a way that may have changed the state). */
   onChanged: (doneAction: FlowAction | null) => void;
+  /** R13-6: asked before a step runs; false (the user kept their unsaved cutting changes) stops it. Defaults to allowing it. */
+  confirmDiscard?: () => boolean;
   /** R13-11: how the available actions are grouped into primary / secondary buttons (the classic panel's own grouping by default). */
   group?: (available: FlowAction[]) => DecisionGroups;
 }
@@ -21,7 +23,7 @@ export interface TechQuoteDecisionsInput {
  * server's availableActions are grouped into buttons, Take and Resume run with one click, the others open the shared
  * action dialog, and Release waits until every cable has its TDS. The server still decides and refuses what is not allowed.
  */
-export function useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged, group = groupDecisions }: TechQuoteDecisionsInput) {
+export function useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged, group = groupDecisions, confirmDiscard }: TechQuoteDecisionsInput) {
   const [dialogAction, setDialogAction] = useState<FlowAction | null>(null);
   const [running, setRunning] = useState<FlowAction | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +32,8 @@ export function useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApprov
   const urgentDeferral = urgentApproved && !tds.complete && tds.total > 0;
 
   const run = async (action: FlowAction) => {
+    // A step (Release above all) must not go out while a cutting row holds drums nobody saved: ask first, nothing is sent on No.
+    if (confirmDiscard && !confirmDiscard()) return;
     setError(null);
     if (action === 'release' && releaseBlocked) {
       setError(releaseBlocked);

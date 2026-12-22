@@ -1,5 +1,4 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { quotationFlowApi, quotationFlowLinks } from '../../services/quotationFlowApiService';
 import { Tabs } from '../ui/Tabs';
@@ -34,7 +33,6 @@ const PAGE_TABS: PageTab[] = ['cables', 'attachments', 'chat', 'tracker', 'activ
  * R13-11: the state and operations come from useTechQuotationPage, shared with the pilot page.
  */
 export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ inquiryId }) => {
-  const navigate = useNavigate();
   const state = useTechQuotationPage(inquiryId);
 
   if (state.status === 'signin') return <ErrorState title="Sign in required" message="Sign in to open this quotation." />;
@@ -62,15 +60,15 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         technical={technical}
         attachments={files === null ? null : attachments}
         onOpenAttachments={() => setTab('attachments')}
-        onOpenBox={() => navigate('/internal/technical-office')}
+        onOpenBox={() => page.go('/internal/technical-office')}
         extraActions={<WorkflowButton inquiryId={detail.inquiryId} />}
       />
 
       <OlderVersionBanner
         detail={detail}
         testId="techquote-earlier-version"
-        onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))}
-        onCopied={(id) => navigate(quotationFlowLinks.sales(id))}
+        onOpenVersion={(id) => page.go(quotationFlowLinks.technicalOffice(id))}
+        onCopied={(id) => page.go(quotationFlowLinks.sales(id))}
       />
       <ReadOnlyBanner text={detail.readOnlyBanner} />
       {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={onUrgentState} />}
@@ -133,7 +131,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
           )}
           {tab === 'tracker' && (
             <div className="space-y-4">
-              <FlowTracker flow={detail} onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))} />
+              <FlowTracker flow={detail} onOpenVersion={(id) => page.go(quotationFlowLinks.technicalOffice(id))} />
               <div className="eq-panel space-y-2 px-4 py-3">
                 <h3 className="font-bold text-[#002f60]">History</h3>
                 <FlowHistory events={detail.events} />
@@ -162,7 +160,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         </div>
 
         <aside className="space-y-4">
-          <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={page.cablesAwaitingApproval} urgentApproved={page.urgentApproved} onChanged={page.onDecision} />
+          <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={page.cablesAwaitingApproval} urgentApproved={page.urgentApproved} onChanged={page.onDecision} confirmDiscard={page.confirmDiscard} />
         </aside>
       </div>
 
