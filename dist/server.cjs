@@ -1682,7 +1682,7 @@ function hasAnyAdvancedFilter(query) {
   );
 }
 function toCableSearchHit(row2) {
-  const num20 = (v) => {
+  const num21 = (v) => {
     if (v == null || v === "") return null;
     const n2 = Number(v);
     return Number.isFinite(n2) ? n2 : null;
@@ -1702,8 +1702,8 @@ function toCableSearchHit(row2) {
     armour: row2.armour ?? null,
     sheath: row2.sheath ?? null,
     description: row2.description,
-    diameterMm: num20(row2.diameter),
-    weightKgKm: num20(row2.weight)
+    diameterMm: num21(row2.diameter),
+    weightKgKm: num21(row2.weight)
   };
 }
 function cableSearchHitHasCostingLeak(hit) {
@@ -1947,7 +1947,7 @@ function catalogProductHasCostingLeak(product) {
   return CABLE_SEARCH_FORBIDDEN_RESULT_KEYS.some((k) => keys.includes(k));
 }
 function toCustomerCatalogProduct(row2) {
-  const num20 = (v) => {
+  const num21 = (v) => {
     if (v == null || v === "") return null;
     const n2 = Number(v);
     return Number.isFinite(n2) ? n2 : null;
@@ -1968,8 +1968,8 @@ function toCustomerCatalogProduct(row2) {
     armour: row2.armour ?? null,
     sheath: row2.sheath ?? null,
     standard: row2.standard ?? null,
-    diameterMm: num20(row2.diameter),
-    weightKgKm: num20(row2.weight),
+    diameterMm: num21(row2.diameter),
+    weightKgKm: num21(row2.weight),
     display
   };
 }
@@ -2630,23 +2630,23 @@ function cableColourFamilyKey(row2) {
 }
 function inferCableColoursFromSiblings(rows) {
   const keyOf = /* @__PURE__ */ new Map();
-  const known = /* @__PURE__ */ new Map();
+  const known4 = /* @__PURE__ */ new Map();
   for (const row2 of rows) {
     const key2 = cableColourFamilyKey(row2);
     keyOf.set(row2, key2);
     if (!key2) continue;
-    const entry = known.get(key2) ?? { coreColour: /* @__PURE__ */ new Map(), sheathColour: /* @__PURE__ */ new Map() };
+    const entry = known4.get(key2) ?? { coreColour: /* @__PURE__ */ new Map(), sheathColour: /* @__PURE__ */ new Map() };
     for (const colour of ["coreColour", "sheathColour"]) {
       const value = normaliseColourList(row2[colour]);
       if (value && !entry[colour].has(value.toLowerCase())) entry[colour].set(value.toLowerCase(), String(row2[colour]).trim());
     }
-    known.set(key2, entry);
+    known4.set(key2, entry);
   }
   const out = /* @__PURE__ */ new Map();
   for (const row2 of rows) {
     const key2 = keyOf.get(row2);
     if (!key2 || !row2.materialNumber) continue;
-    const entry = known.get(key2);
+    const entry = known4.get(key2);
     if (!entry) continue;
     const patch = {};
     for (const colour of ["coreColour", "sheathColour"]) {
@@ -6697,11 +6697,11 @@ async function constructionFieldWhere(field2, value, mode, scope) {
   if (!wanted || !prismaStringFilter2(wanted, mode)) return null;
   const spellings = field2 === "conductor" ? catalogFilterAliases("conductor", wanted) : [wanted];
   const stored = spellings.map((v) => ({ [field2]: prismaStringFilter2(v, mode) }));
-  const blank2 = await requirePrisma4().cableMaster.findMany({
+  const blank3 = await requirePrisma4().cableMaster.findMany({
     where: { AND: [...scope, { OR: [{ [field2]: null }, { [field2]: "" }] }] },
     select: { materialNumber: true, description: true }
   });
-  const fromDescription = blank2.filter((row2) => {
+  const fromDescription = blank3.filter((row2) => {
     const parsed3 = cableConstructionFillFromDescription(row2)[field2];
     return Boolean(parsed3) && spellings.some((v) => matchesSearchMode(parsed3, v, mode));
   }).map((row2) => row2.materialNumber);
@@ -9111,7 +9111,7 @@ async function loginWithPassword(emailOrUsername, password, ip) {
     where: { OR: [{ email: { equals: ident, mode: "insensitive" } }, { username: { equals: ident, mode: "insensitive" } }] },
     include: { roles: { include: { role: true } } }
   });
-  const fail25 = async (userId) => {
+  const fail26 = async (userId) => {
     if (userId) {
       const updated = await prisma5.userAccount.update({
         where: { id: userId },
@@ -9134,7 +9134,7 @@ async function loginWithPassword(emailOrUsername, password, ip) {
     const err = Object.assign(new Error("Invalid email or password credentials."), { code: "UNAUTHORIZED", http: 401 });
     throw err;
   };
-  if (!user) await fail25();
+  if (!user) await fail26();
   if (!user.isActive || user.status === "INACTIVE") {
     await writeAudit2({ entity: "UserAccount", entityId: user.id, action: "LOGIN_FAILURE", message: "Inactive user" });
     throw Object.assign(new Error("Account is inactive."), { code: "UNAUTHORIZED", http: 401 });
@@ -9144,7 +9144,7 @@ async function loginWithPassword(emailOrUsername, password, ip) {
     throw Object.assign(new Error("Account is locked."), { code: "UNAUTHORIZED", http: 401 });
   }
   const ok2 = await verifyPassword(password, user.passwordHash);
-  if (!ok2) await fail25(user.id);
+  if (!ok2) await fail26(user.id);
   if (await customerCompanyClosesAccess(user.id, user.userType)) {
     await writeAudit2({ entity: "UserAccount", entityId: user.id, action: "LOGIN_FAILURE", message: "Customer company is inactive" });
     throw companyInactiveSignInError();
@@ -11307,11 +11307,11 @@ function inquiryDrumScheduleRowsEquivalent(left, right) {
   return a.every((row2, index) => {
     const other = b[index];
     if (!other) return false;
-    const positive12 = row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent;
+    const positive15 = row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent;
     const negative = row2.drumToleranceNegativePercent ?? row2.drumTolerancePercent;
     const otherPositive = other.drumTolerancePositivePercent ?? other.drumTolerancePercent;
     const otherNegative = other.drumToleranceNegativePercent ?? other.drumTolerancePercent;
-    return row2.drumCode === other.drumCode && row2.noOfDrums === other.noOfDrums && row2.cuttingLengthM === other.cuttingLengthM && positive12 === otherPositive && negative === otherNegative;
+    return row2.drumCode === other.drumCode && row2.noOfDrums === other.noOfDrums && row2.cuttingLengthM === other.cuttingLengthM && positive15 === otherPositive && negative === otherNegative;
   });
 }
 function expandPhysicalDrumsFromInquirySchedule(schedule, inquiryLineId) {
@@ -12170,8 +12170,8 @@ function requireHolder(state, input, what) {
 }
 function planFlowTransition(state, input) {
   const { roles } = input;
-  const round5 = state.roundNo ?? 0;
-  const keep = { lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round5 };
+  const round6 = state.roundNo ?? 0;
+  const keep = { lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round6 };
   switch (input.action) {
     case "send_to_technical_office": {
       const refused = sendToTechnicalOfficeRefusedReason(roles, input.salesOwner);
@@ -12187,7 +12187,7 @@ function planFlowTransition(state, input) {
           toStatus: engineer ? "IN_PROGRESS" : "IN_BOX",
           holderUserId: engineer,
           lastHolderUserId: engineer ?? state.lastHolderUserId ?? null,
-          roundNo: round5 + 1
+          roundNo: round6 + 1
         }
       };
     }
@@ -12211,7 +12211,7 @@ function planFlowTransition(state, input) {
       return {
         department: "TECHNICAL_OFFICE",
         startsRound: false,
-        next: { stage: "TECHNICAL_OFFICE", toStatus: "IN_PROGRESS", holderUserId: input.actorUserId, lastHolderUserId: input.actorUserId, roundNo: round5 }
+        next: { stage: "TECHNICAL_OFFICE", toStatus: "IN_PROGRESS", holderUserId: input.actorUserId, lastHolderUserId: input.actorUserId, roundNo: round6 }
       };
     }
     case "assign": {
@@ -12227,7 +12227,7 @@ function planFlowTransition(state, input) {
           toStatus: state.toStatus === "IN_BOX" ? "IN_PROGRESS" : state.toStatus,
           holderUserId: input.targetUserId,
           lastHolderUserId: input.targetUserId,
-          roundNo: round5
+          roundNo: round6
         }
       };
     }
@@ -12241,7 +12241,7 @@ function planFlowTransition(state, input) {
       return {
         department: "TECHNICAL_OFFICE",
         startsRound: false,
-        next: { ...state, holderUserId: input.targetUserId, lastHolderUserId: input.targetUserId, roundNo: round5 }
+        next: { ...state, holderUserId: input.targetUserId, lastHolderUserId: input.targetUserId, roundNo: round6 }
       };
     }
     case "return_to_box": {
@@ -12254,7 +12254,7 @@ function planFlowTransition(state, input) {
         department: "TECHNICAL_OFFICE",
         startsRound: false,
         // Owner decision (17 Dec): the engineer gave it back, so a later round or version is not routed to them.
-        next: { stage: "TECHNICAL_OFFICE", toStatus: "IN_BOX", holderUserId: null, lastHolderUserId: null, roundNo: round5 }
+        next: { stage: "TECHNICAL_OFFICE", toStatus: "IN_BOX", holderUserId: null, lastHolderUserId: null, roundNo: round6 }
       };
     }
     case "hold": {
@@ -12302,7 +12302,7 @@ function planFlowTransition(state, input) {
       return {
         department: "TECHNICAL_OFFICE",
         startsRound: false,
-        next: { stage: "SALES", toStatus: "RETURNED_TO_SALES", holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round5 }
+        next: { stage: "SALES", toStatus: "RETURNED_TO_SALES", holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round6 }
       };
     }
     case "reject": {
@@ -12314,7 +12314,7 @@ function planFlowTransition(state, input) {
       return {
         department: "TECHNICAL_OFFICE",
         startsRound: false,
-        next: { stage: "CLOSED", toStatus: "REJECTED", holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round5 }
+        next: { stage: "CLOSED", toStatus: "REJECTED", holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round6 }
       };
     }
     case "release": {
@@ -12325,7 +12325,7 @@ function planFlowTransition(state, input) {
       return {
         department: "TECHNICAL_OFFICE",
         startsRound: false,
-        next: { stage: "COSTING", toStatus: "RELEASED", holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round5 }
+        next: { stage: "COSTING", toStatus: "RELEASED", holderUserId: null, lastHolderUserId: state.holderUserId ?? state.lastHolderUserId ?? null, roundNo: round6 }
       };
     }
     case "costing_return_to_technical_office": {
@@ -12335,7 +12335,7 @@ function planFlowTransition(state, input) {
       return {
         department: "COSTING",
         startsRound: false,
-        next: { stage: "TECHNICAL_OFFICE", toStatus: "IN_BOX", holderUserId: null, lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round5 }
+        next: { stage: "TECHNICAL_OFFICE", toStatus: "IN_BOX", holderUserId: null, lastHolderUserId: state.lastHolderUserId ?? null, roundNo: round6 }
       };
     }
     case "costing_complete": {
@@ -17403,8 +17403,8 @@ function parseAmount2(value) {
   if (value === null || value === void 0 || value === "") {
     fail2("INVALID_RATE_AMOUNT", "Rate amount is required and must be greater than zero.");
   }
-  const num20 = Number(value);
-  if (!Number.isFinite(num20) || num20 <= 0) {
+  const num21 = Number(value);
+  if (!Number.isFinite(num21) || num21 <= 0) {
     fail2("INVALID_RATE_AMOUNT", "Rate amount must be greater than zero.");
   }
   return new import_client6.Prisma.Decimal(String(value));
@@ -18189,7 +18189,7 @@ function planWorkflowNotification(event, ctx) {
   const salesTarget = () => inquiryTarget(
     inquiryId ? notificationPaths.salesQuotation(inquiryId) : requestId ? notificationPaths.salesRequest(requestId) : "/internal/quotations"
   );
-  const build2 = (audience, title, message, target, extraBody = "") => {
+  const build3 = (audience, title, message, target, extraBody = "") => {
     const resolved = typeof target === "string" ? inquiryTarget(target) : target;
     return {
       eventCode: event,
@@ -18205,7 +18205,7 @@ function planWorkflowNotification(event, ctx) {
   };
   switch (event) {
     case "CUSTOMER_TO_SALES":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: SALES_ROLE_CODES },
         `Inquiry sent to Sales: ${ref(ctx)}`,
         `${customer} sent inquiry ${ref(ctx)} to Sales for review and offer.`,
@@ -18213,7 +18213,7 @@ function planWorkflowNotification(event, ctx) {
       );
     case "CUSTOMER_ACCEPTED_TO_SALES": {
       const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "the quotation";
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: SALES_ROLE_CODES },
         `Quotation ${quotation} accepted by ${customer} \u2014 ready for Sales Order`,
         `${customer} accepted ${quotation} on inquiry ${ref(ctx)} and chose ${ctx.fulfillmentLabel || "Direct Sales Order"}. It is ready for Sales review and Sales Order creation.`,
@@ -18231,7 +18231,7 @@ function planWorkflowNotification(event, ctx) {
     case "SALES_ORDER_CREATED": {
       const so = ctx.salesOrderNumber || "the Sales Order";
       const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
-      return build2(
+      return build3(
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `Sales Order ${so} confirmed \u2014 ${ref(ctx)}`,
         `Sales confirmed Sales Order ${so} for your inquiry ${ref(ctx)}. Your order is now released for production planning.`,
@@ -18250,7 +18250,7 @@ function planWorkflowNotification(event, ctx) {
     case "SALES_ORDER_CREATED_TO_PLANNING": {
       const so = ctx.salesOrderNumber || "a Sales Order";
       const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: PLANNING_ROLE_CODES },
         `Sales Order ${so} created${quotation ? ` \u2014 ${quotation}` : ""}`,
         `Sales created Sales Order ${so}${quotation ? ` from quotation ${quotation}` : ""} for ${customer}.`,
@@ -18260,7 +18260,7 @@ function planWorkflowNotification(event, ctx) {
     }
     case "SALES_ORDER_DOCUMENT_APPROVED": {
       const so = ctx.salesOrderNumber || "your Sales Order";
-      return build2(
+      return build3(
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `Sales Order ${so} approved \u2014 ${ref(ctx)}`,
         `Sales approved Sales Order ${so} for your inquiry ${ref(ctx)}. The approved Sales Order is attached and available in the portal.`,
@@ -18278,7 +18278,7 @@ function planWorkflowNotification(event, ctx) {
     case "CUSTOMER_TO_TO": {
       const roles = { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES };
       if (!ctx.requestNumber) {
-        return build2(
+        return build3(
           roles,
           `New custom cable request: ${ref(ctx)}`,
           `${customer} requested a custom cable on inquiry ${ref(ctx)}${cableRef(ctx)}. Technical Office review is required.`,
@@ -18294,7 +18294,7 @@ function planWorkflowNotification(event, ctx) {
         ctx.requesterLabel ? `Requester: ${ctx.requesterLabel}` : ""
       ].filter(Boolean).join("\n");
       const specification = ctx.specificationLines?.length ? ["Requested specification:", ...ctx.specificationLines].join("\n") : "";
-      return build2(
+      return build3(
         roles,
         headline,
         headline,
@@ -18304,7 +18304,7 @@ function planWorkflowNotification(event, ctx) {
     }
     case "TO_TO_COSTING": {
       if (!ctx.requestNumber || !ctx.materialNumber) {
-        return build2(
+        return build3(
           { kind: "roles", roleCodes: COSTING_ROLE_CODES },
           `Custom cable ready for costing: ${ref(ctx)}`,
           `Technical Office approved the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Costing is required.`,
@@ -18314,7 +18314,7 @@ function planWorkflowNotification(event, ctx) {
       const construction = (ctx.constructionDescription || "").trim();
       const internal = `${ctx.requestNumber} created as material ${ctx.materialNumber} for ${customer}${construction ? ` \u2014 ${construction}` : ""}`;
       const customerLine = `Your cable ${ctx.requestNumber} is created as material ${ctx.materialNumber} \u2014 you can calculate it now.`;
-      const plan = build2(
+      const plan = build3(
         { kind: "roles", roleCodes: COSTING_ROLE_CODES },
         internal,
         internal,
@@ -18342,7 +18342,7 @@ function planWorkflowNotification(event, ctx) {
     }
     case "CUSTOMER_TO_TO_SALES_OWNER": {
       const requestRef = ctx.requestNumber || ref(ctx);
-      return build2(
+      return build3(
         { kind: "users", userIds: ctx.salesOwnerUserIds ?? [] },
         `${requestRef}: ${customer} sent a custom cable request to Technical Office`,
         `${customer} sent custom cable request ${requestRef} to Technical Office${cableRef(ctx)}. This is for your information; Technical Office owns the next step.`,
@@ -18350,35 +18350,35 @@ function planWorkflowNotification(event, ctx) {
       );
     }
     case "COSTING_TO_COSTING_APPROVAL":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: ["COSTING_MANAGER"] },
         `Costing approval required: ${ctx.requestNumber || ref(ctx)}`,
         `Costing completed the custom cable${cableRef(ctx)} for ${customer} (${ref(ctx)}). Costing manager approval is required before Sales and the customer are notified.`,
         costingTarget()
       );
     case "COSTING_APPROVAL_RETURNED":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: COSTING_ROLE_CODES },
         `Costing returned by Costing manager: ${ctx.requestNumber || ref(ctx)}`,
         `The Costing manager returned the costing of ${ctx.requestNumber || ref(ctx)}${cableRef(ctx)} for rework.${reason ? ` Reason: ${reason}` : ""}`,
         costingTarget()
       );
     case "COSTING_TO_SALES":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: SALES_ROLE_CODES },
         `Custom cable costed: ${ref(ctx)}`,
         `Costing completed the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Review and update the offer.`,
         salesTarget()
       );
     case "SALES_TO_CUSTOMER":
-      return build2(
+      return build3(
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `Your cable and offer are ready: ${ref(ctx)}`,
         `The cable${cableRef(ctx)} on inquiry ${ref(ctx)} is ready and your updated offer is available.`,
         inquiryPath
       );
     case "TO_REJECTED":
-      return build2(
+      return build3(
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `Custom cable request could not be accepted: ${ref(ctx)}`,
         `Technical Office could not accept the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)}.${reason ? ` Reason: ${reason}` : ""}`,
@@ -18386,7 +18386,7 @@ function planWorkflowNotification(event, ctx) {
       );
     case "TO_ASSIGNED_TO_ENGINEER": {
       const requestRef = ctx.requestNumber || ref(ctx);
-      return build2(
+      return build3(
         { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} assigned to you`,
         `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
@@ -18395,7 +18395,7 @@ function planWorkflowNotification(event, ctx) {
     }
     case "TO_REASSIGNED_FROM_ENGINEER": {
       const requestRef = ctx.requestNumber || ref(ctx);
-      return build2(
+      return build3(
         { kind: "users", userIds: ctx.previousEngineerUserId ? [ctx.previousEngineerUserId] : [] },
         `${requestRef} reassigned to another engineer`,
         `Custom cable request ${requestRef} from ${customer}${cableRef(ctx)} was reassigned from you to another Technical Office engineer.`,
@@ -18404,7 +18404,7 @@ function planWorkflowNotification(event, ctx) {
     }
     case "TO_SUBMITTED_FOR_APPROVAL": {
       const requestRef = ctx.requestNumber || ref(ctx);
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
         `Cable awaiting approval: ${requestRef}`,
         `A Technical Engineer submitted the custom cable${cableRef(ctx)} of ${requestRef} for ${customer}. Tech Lead approval is required before Costing.`,
@@ -18413,7 +18413,7 @@ function planWorkflowNotification(event, ctx) {
     }
     case "TO_RETURNED_TO_ENGINEER": {
       const requestRef = ctx.requestNumber || ref(ctx);
-      return build2(
+      return build3(
         { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} returned to you by the Tech Lead`,
         `The Tech Lead returned the custom cable${cableRef(ctx)} of ${requestRef} for rework.${reason ? ` Reason: ${reason}` : ""}`,
@@ -18422,7 +18422,7 @@ function planWorkflowNotification(event, ctx) {
     }
     case "VIP_AUTO_COSTED_TO_SALES": {
       const requestRef = ctx.requestNumber || ref(ctx);
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: ["SALES_MANAGER"] },
         `VIP request costed automatically: ${requestRef}`,
         `The VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) was costed automatically after Tech Lead approval. Review and update the offer.`,
@@ -18433,14 +18433,14 @@ function planWorkflowNotification(event, ctx) {
       const requestRef = ctx.requestNumber || ref(ctx);
       const why = reason ? ` Reason: ${reason}` : "";
       if (ctx.recipientGroup === "tech_lead") {
-        return build2(
+        return build3(
           { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
           `VIP auto-costing blocked: ${requestRef}`,
           `Automatic costing of the approved VIP cable${cableRef(ctx)} of ${requestRef} could not complete and it was sent to the Costing queue.${why}`,
           technicalOfficeTarget()
         );
       }
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: COSTING_ROLE_CODES },
         `VIP auto-costing blocked, manual costing required: ${requestRef}`,
         `Automatic costing of the VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) could not complete. Run costing manually.${why}`,
@@ -18448,7 +18448,7 @@ function planWorkflowNotification(event, ctx) {
       );
     }
     case "COSTING_RETURNED_TO_TO":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
         `Custom cable returned from Costing: ${ref(ctx)}`,
         `Costing returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ""}`,
@@ -18461,7 +18461,7 @@ function planWorkflowNotification(event, ctx) {
       const leaders = [...new Set(ctx.leaderUserIds ?? [])];
       const audience = leaders.length > 0 ? { kind: "users", userIds: leaders } : { kind: "roles", roleCodes: ctx.leaderRoleCodes?.length ? ctx.leaderRoleCodes : TECHNICAL_OFFICE_ROLE_CODES };
       const preview = (ctx.messagePreview || "").trim();
-      return build2(
+      return build3(
         audience,
         `Customer message on ${requestRef}`,
         `${customer} wrote on custom cable request ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : "."}`,
@@ -18471,7 +18471,7 @@ function planWorkflowNotification(event, ctx) {
     case "STAFF_TCR_REPLY": {
       const requestRef = ctx.requestNumber || "your custom cable request";
       const preview = (ctx.messagePreview || "").trim();
-      return build2(
+      return build3(
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `New reply on ${requestRef}`,
         `Energya replied on ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : "."}`,
@@ -18483,28 +18483,28 @@ function planWorkflowNotification(event, ctx) {
       );
     }
     case "SALES_ASSIGNED":
-      return build2(
+      return build3(
         { kind: "users", userIds: [...new Set(ctx.recipientUserIds ?? [])] },
         `Sales request assigned to you: ${ref(ctx)}`,
         `Inquiry ${ref(ctx)} for ${customer} was assigned to you in the Sales workbench.`,
         salesTarget()
       );
     case "SALES_RELEASED":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: ["SALES_MANAGER"] },
         `Sales request released: ${ref(ctx)}`,
         `Inquiry ${ref(ctx)} for ${customer} was released back to the Sales pool.`,
         salesTarget()
       );
     case "SALES_RETURNED_TO_COSTING":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: ["COSTING_MANAGER"] },
         `Returned from Sales: ${ref(ctx)}`,
         `Sales returned inquiry ${ref(ctx)} for ${customer} to Costing.${reason ? ` Reason: ${reason}` : ""}`,
         costingTarget()
       );
     case "SALES_RETURNED_TO_TO":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
         `Returned from Sales: ${ref(ctx)}`,
         `Sales returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ""}`,
@@ -18516,7 +18516,7 @@ function planWorkflowNotification(event, ctx) {
       const department = ctx.outcomeDepartment ?? "sales";
       const audience = { sales: "SALES_MANAGER", technical_office: "TECHNICAL_OFFICE_MANAGER", costing: "COSTING_MANAGER" };
       const target = department === "technical_office" ? technicalOfficeTarget() : department === "costing" ? costingTarget() : salesTarget();
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: [audience[department]] },
         `Inquiry ${won ? "won" : "lost"}: ${ref(ctx)}`,
         `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? "won" : "lost"}.${reason ? ` Reason: ${reason}` : ""}`,
@@ -18524,28 +18524,28 @@ function planWorkflowNotification(event, ctx) {
       );
     }
     case "CUSTOMER_CANCELLED_INQUIRY":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: SALES_ROLE_CODES },
         `Inquiry cancelled by the customer: ${ref(ctx)}`,
         `${customer} cancelled inquiry ${ref(ctx)}. The Sales request is closed.${reason ? ` Reason: ${reason}` : ""}`,
         salesTarget()
       );
     case "CUSTOMER_CANCEL_REQUESTED":
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: SALES_ROLE_CODES },
         `Cancel request from ${customer}: ${ref(ctx)}`,
         `${customer} asks to cancel inquiry ${ref(ctx)}, which already has a sales order. Confirm or decline the request in the Sales workbench.${reason ? ` Reason: ${reason}` : ""}`,
         salesTarget()
       );
     case "SALES_CANCEL_REQUEST_CONFIRMED":
-      return build2(
+      return build3(
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `Cancellation confirmed: ${ref(ctx)}`,
         `Sales confirmed your request to cancel inquiry ${ref(ctx)}. The inquiry and its sales order are cancelled.`,
         inquiryPath
       );
     case "SALES_CANCEL_REQUEST_DECLINED":
-      return build2(
+      return build3(
         { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
         `Cancel request declined: ${ref(ctx)}`,
         `Sales declined your request to cancel inquiry ${ref(ctx)}.${reason ? ` Sales replied: ${reason}` : ""}`,
@@ -18554,7 +18554,7 @@ function planWorkflowNotification(event, ctx) {
     case "WORKFLOW_EMERGENCY_PUBLICATION": {
       const version = ctx.workflowTemplateVersion ? ` v${ctx.workflowTemplateVersion}` : "";
       const template = `${ctx.workflowTemplateCode || "workflow"}${version}`;
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: ["SYSTEM_ADMINISTRATOR"] },
         `Emergency workflow publication: ${template}`,
         `Workflow template ${template} was published under the emergency path. A second-person retrospective approval is required before normal workflow publication can continue.${reason ? ` Reason: ${reason}` : ""}`,
@@ -18564,7 +18564,7 @@ function planWorkflowNotification(event, ctx) {
     case "C2_BATCH_PROMOTED": {
       const batchRef = (ctx.batchNumber || "Import batch").trim();
       const countNote = ctx.promotedRowCount != null && Number.isFinite(ctx.promotedRowCount) ? ` (${ctx.promotedRowCount} record${ctx.promotedRowCount === 1 ? "" : "s"} promoted)` : "";
-      return build2(
+      return build3(
         { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
         `New candidate cables uploaded (${batchRef})`,
         `Import Center batch ${batchRef} added cables to the cable library${countNote}. Use Rematch on a VIP build page or a Technical Office quotation to match them to open cables.`,
@@ -19563,9 +19563,9 @@ async function salesPricingApprovalFor(inquiryId, quotation, actor, db7) {
 }
 async function salesPricingRegionRefusalFor(actor, region, db7 = getPrisma()) {
   if (!salesPricingRegionApplies(actor)) return null;
-  const known = isMarketRegion(region) ? region : null;
-  const regionApproverIds = known ? (await salesManagersInRegion(known, db7)).map((u) => u.id) : [];
-  return salesPricingRegionRefusal({ actor, region: known, regionApproverIds });
+  const known4 = isMarketRegion(region) ? region : null;
+  const regionApproverIds = known4 ? (await salesManagersInRegion(known4, db7)).map((u) => u.id) : [];
+  return salesPricingRegionRefusal({ actor, region: known4, regionApproverIds });
 }
 async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db7) {
   const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db7);
@@ -21258,8 +21258,359 @@ var init_commercialOfferTemplate = __esm({
 });
 
 // src/domain/energyaCertifiedContainerStudyEngine.ts
+function resolveDrumMasterPhysicalDimensions(drumCode, cuttingLengthM = 500, approxWeightKgKm = 6532) {
+  const normalized2 = (drumCode || "").trim().toUpperCase();
+  const known4 = ENERGYA_DRUM_SPECS_LOOKUP[normalized2];
+  let flangeMm = 1700;
+  let widthMm = 1080;
+  let tareWeightKg = 260;
+  if (known4) {
+    flangeMm = known4.flange;
+    widthMm = known4.width;
+    tareWeightKg = known4.tareKg;
+  } else {
+    const match = normalized2.match(/EWD(\d+)/i) || normalized2.match(/(\d{3,4})/);
+    if (match) {
+      const parsedFlange = parseInt(match[1], 10);
+      if (parsedFlange >= 500 && parsedFlange <= 3500) {
+        flangeMm = parsedFlange;
+        widthMm = Math.round(parsedFlange * 0.64);
+        tareWeightKg = Math.round(parsedFlange * 0.15);
+      }
+    }
+  }
+  const cableNetWeightKg = Math.round(cuttingLengthM / 1e3 * approxWeightKgKm);
+  const grossWeightKg = cableNetWeightKg + tareWeightKg;
+  return { flangeMm, widthMm, grossWeightKg, tareWeightKg };
+}
+function calculateCertifiedContainerStudy(drumsInput, stuffingMethod = "Rolling", maxPayloadKg = 26e3, forcedType, options = {}) {
+  const dimsOf = (t) => options.dimsByType?.[t] ?? FIXED_DIMS[t];
+  const planDims = dimsOf(forcedType ?? "40STD");
+  const dims20 = dimsOf("20STD");
+  const legacySecondLayer = options.secondLayer !== "NONE";
+  const forcedLengthMm = planDims.usableLengthMm;
+  const payloadKg = options.dimsByType ? planDims.maxPayloadKg : maxPayloadKg;
+  const expanded = [];
+  let seq = 1;
+  for (const item of drumsInput) {
+    const qty = Math.max(0, Math.floor(item.quantity || 0));
+    for (let i = 0; i < qty; i++) {
+      expanded.push({
+        drumId: item.unitId ? qty > 1 ? `${item.unitId}#${i + 1}` : item.unitId : `drum-${seq++}`,
+        drumCode: item.drumCode || `EWD${item.flangeMm}`,
+        flange: Math.max(100, item.flangeMm || 1e3),
+        width: Math.max(100, item.widthMm || 800),
+        grossWeight: Math.max(10, item.grossWeightKg || 500),
+        cuttingLengthM: item.cuttingLengthM,
+        cableDesc: item.cableDesc,
+        cableCode: item.cableCode
+      });
+    }
+  }
+  if (stuffingMethod === "Rolling") {
+    expanded.sort((a, b) => b.flange - a.flange || b.width - a.width);
+  } else {
+    expanded.sort((a, b) => b.width - a.width || b.flange - a.flange);
+  }
+  const containers = [];
+  function createContainer(idx) {
+    return {
+      containerIndex: idx,
+      usableLengthMm: forcedLengthMm,
+      // 40ft usable length unless a 20' container is forced
+      internalWidthMm: planDims.internalWidthMm,
+      // 2350 mm unless the verified specification says otherwise
+      maxPayloadKg: payloadKg,
+      remainingWeightKg: payloadKg,
+      remainingLengthMm: forcedLengthMm,
+      rows: [],
+      secondLayerDrums: []
+    };
+  }
+  for (const drum of expanded) {
+    let loaded = false;
+    for (let c = 0; c < 1e3; c++) {
+      if (!containers[c]) {
+        containers[c] = createContainer(c + 1);
+      }
+      const cont = containers[c];
+      if (drum.grossWeight > cont.remainingWeightKg) {
+        continue;
+      }
+      for (let r = 0; r < cont.rows.length; r++) {
+        const row2 = cont.rows[r];
+        if (row2.drums.length === 2 && stuffingMethod === "Rolling") {
+          if (row2.remainingWidthMm >= drum.width) {
+            const placed = {
+              drumId: drum.drumId,
+              drumCode: drum.drumCode,
+              flangeMm: drum.flange,
+              widthMm: drum.width,
+              grossWeightKg: drum.grossWeight,
+              cuttingLengthM: drum.cuttingLengthM,
+              cableDesc: drum.cableDesc,
+              cableCode: drum.cableCode,
+              rowIdx: row2.rowIdx,
+              lineIdx: 3,
+              xMm: 0,
+              yMm: 0,
+              diameterMm: drum.flange,
+              widthAcrossMm: drum.width
+            };
+            row2.drums.push(placed);
+            row2.remainingWidthMm -= drum.width;
+            row2.maxFlangeMm = Math.max(row2.maxFlangeMm, drum.flange);
+            cont.remainingWeightKg -= drum.grossWeight;
+            loaded = true;
+            break;
+          }
+        }
+      }
+      if (loaded) break;
+      for (let r = 0; r < cont.rows.length; r++) {
+        const row2 = cont.rows[r];
+        if (row2.drums.length === 1 && stuffingMethod === "Rolling") {
+          if (row2.remainingWidthMm >= drum.width) {
+            const placed = {
+              drumId: drum.drumId,
+              drumCode: drum.drumCode,
+              flangeMm: drum.flange,
+              widthMm: drum.width,
+              grossWeightKg: drum.grossWeight,
+              cuttingLengthM: drum.cuttingLengthM,
+              cableDesc: drum.cableDesc,
+              cableCode: drum.cableCode,
+              rowIdx: row2.rowIdx,
+              lineIdx: 2,
+              xMm: 0,
+              yMm: 0,
+              diameterMm: drum.flange,
+              widthAcrossMm: drum.width
+            };
+            row2.drums.push(placed);
+            row2.remainingWidthMm -= drum.width;
+            row2.maxFlangeMm = Math.max(row2.maxFlangeMm, drum.flange);
+            cont.remainingWeightKg -= drum.grossWeight;
+            loaded = true;
+            break;
+          }
+        }
+      }
+      if (loaded) break;
+      if (drum.flange <= cont.remainingLengthMm) {
+        const rowIdx = cont.rows.length + 1;
+        const placed = {
+          drumId: drum.drumId,
+          drumCode: drum.drumCode,
+          flangeMm: drum.flange,
+          widthMm: drum.width,
+          grossWeightKg: drum.grossWeight,
+          cuttingLengthM: drum.cuttingLengthM,
+          cableDesc: drum.cableDesc,
+          cableCode: drum.cableCode,
+          rowIdx,
+          lineIdx: 1,
+          xMm: 0,
+          yMm: 0,
+          diameterMm: drum.flange,
+          widthAcrossMm: drum.width
+        };
+        cont.rows.push({
+          rowIdx,
+          maxFlangeMm: drum.flange,
+          remainingWidthMm: cont.internalWidthMm - drum.width,
+          drums: [placed]
+        });
+        cont.remainingLengthMm -= drum.flange;
+        cont.remainingWeightKg -= drum.grossWeight;
+        loaded = true;
+        break;
+      }
+      if (!loaded && legacySecondLayer && drum.flange < 1050) {
+        const baseSmallDrumsCount = cont.rows.reduce(
+          (sum, r) => sum + r.drums.filter((d) => d.flangeMm < 1050).length,
+          0
+        );
+        if (cont.secondLayerDrums.length < baseSmallDrumsCount) {
+          const placed = {
+            drumId: drum.drumId,
+            drumCode: drum.drumCode,
+            flangeMm: drum.flange,
+            widthMm: drum.width,
+            grossWeightKg: drum.grossWeight,
+            cuttingLengthM: drum.cuttingLengthM,
+            cableDesc: drum.cableDesc,
+            cableCode: drum.cableCode,
+            rowIdx: 1,
+            lineIdx: 1,
+            xMm: 0,
+            yMm: 0,
+            diameterMm: drum.flange,
+            widthAcrossMm: drum.width,
+            isSecondLayer: true
+          };
+          cont.secondLayerDrums.push(placed);
+          cont.remainingWeightKg -= drum.grossWeight;
+          loaded = true;
+          break;
+        }
+      }
+    }
+  }
+  const activeWorking = containers.filter(
+    (c) => c && (c.rows.length > 0 || c.secondLayerDrums.length > 0)
+  );
+  const finalizedContainers = activeWorking.map((cont) => {
+    const allDrumsInCont = [];
+    cont.rows.forEach((r) => allDrumsInCont.push(...r.drums));
+    allDrumsInCont.push(...cont.secondLayerDrums);
+    const maxFlange = allDrumsInCont.reduce((m2, d) => Math.max(m2, d.flangeMm), 0);
+    const usedLength = cont.usableLengthMm - cont.remainingLengthMm;
+    let containerType = "40 STD";
+    let typeCodeKey = "40STD";
+    let usableLength = cont.usableLengthMm;
+    let remainingLength = cont.remainingLengthMm;
+    if (forcedType) {
+      typeCodeKey = forcedType;
+      containerType = FORCED_TYPE_LABEL[forcedType];
+    } else if (cont.remainingLengthMm >= cont.usableLengthMm - dims20.usableLengthMm && maxFlange < 2300) {
+      usableLength = dims20.usableLengthMm;
+      remainingLength = Math.max(0, dims20.usableLengthMm - usedLength);
+      containerType = "20 STD";
+      typeCodeKey = "20STD";
+    } else if (maxFlange >= 2600) {
+      containerType = "40 Open Top";
+      typeCodeKey = "40OT";
+    } else if (maxFlange >= 2300) {
+      containerType = "40 HQ";
+      typeCodeKey = "40HQ";
+    } else {
+      containerType = "40 STD";
+      typeCodeKey = "40STD";
+    }
+    const totalGrossWeight = cont.maxPayloadKg - cont.remainingWeightKg;
+    const remainingWeight = Math.max(0, cont.maxPayloadKg - totalGrossWeight);
+    const cwlePercent = Math.min(100, Math.round(totalGrossWeight / cont.maxPayloadKg * 100));
+    const cllePercent = Math.min(100, Math.round(usedLength / usableLength * 100));
+    let currentX = 60;
+    cont.rows.forEach((row2) => {
+      const rowLen = row2.maxFlangeMm;
+      const drumCenterX = currentX + rowLen / 2;
+      const drumCountInRow = row2.drums.length;
+      if (drumCountInRow === 1) {
+        row2.drums[0].xMm = drumCenterX;
+        row2.drums[0].yMm = 1175;
+      } else if (drumCountInRow === 2) {
+        row2.drums[0].xMm = drumCenterX;
+        row2.drums[0].yMm = row2.drums[0].widthMm / 2 + 50;
+        row2.drums[1].xMm = drumCenterX;
+        row2.drums[1].yMm = 2350 - (row2.drums[1].widthMm / 2 + 50);
+      } else if (drumCountInRow >= 3) {
+        row2.drums[0].xMm = drumCenterX;
+        row2.drums[0].yMm = row2.drums[0].widthMm / 2 + 30;
+        row2.drums[1].xMm = drumCenterX;
+        row2.drums[1].yMm = 1175;
+        row2.drums[2].xMm = drumCenterX;
+        row2.drums[2].yMm = 2350 - (row2.drums[2].widthMm / 2 + 30);
+      }
+      currentX += rowLen + 40;
+    });
+    return {
+      containerIndex: cont.containerIndex,
+      containerType,
+      typeCodeKey,
+      usableLengthMm: usableLength,
+      internalWidthMm: cont.internalWidthMm,
+      maxPayloadKg: cont.maxPayloadKg,
+      usedLengthMm: usedLength,
+      remainingLengthMm: remainingLength,
+      totalGrossWeightKg: totalGrossWeight,
+      remainingWeightKg: remainingWeight,
+      cwlePercent,
+      cllePercent,
+      drumCount: allDrumsInCont.length,
+      placedDrums: allDrumsInCont,
+      rows: cont.rows,
+      secondLayerDrums: cont.secondLayerDrums
+    };
+  });
+  const count40HQ = finalizedContainers.filter((c) => c.typeCodeKey === "40HQ").length;
+  const count40STD = finalizedContainers.filter((c) => c.typeCodeKey === "40STD").length;
+  const count20STD = finalizedContainers.filter((c) => c.typeCodeKey === "20STD").length;
+  const count40OT = finalizedContainers.filter((c) => c.typeCodeKey === "40OT").length;
+  const totalContainers = finalizedContainers.length;
+  let optimalContainerType = "20STD";
+  let optimalContainerLabel = "20' Standard (20 STD)";
+  let optimalContainersNeeded = Math.max(1, totalContainers);
+  if (count40OT > 0) {
+    optimalContainerType = "40OT";
+    optimalContainerLabel = "40' Open Top (40 OT)";
+  } else if (count40HQ > 0) {
+    optimalContainerType = "40HQ";
+    optimalContainerLabel = "40' High Cube (40 HQ)";
+  } else if (count40STD > 0) {
+    optimalContainerType = "40STD";
+    optimalContainerLabel = "40' Standard (40 STD)";
+  } else if (count20STD > 0) {
+    optimalContainerType = "20STD";
+    optimalContainerLabel = "20' Standard (20 STD)";
+  }
+  const overallWeightUtilizationPct = totalContainers > 0 ? Math.round(
+    finalizedContainers.reduce((sum, c) => sum + c.totalGrossWeightKg, 0) / (totalContainers * payloadKg) * 100
+  ) : 0;
+  const overallLengthUtilizationPct = totalContainers > 0 ? Math.round(
+    finalizedContainers.reduce((sum, c) => sum + c.usedLengthMm, 0) / finalizedContainers.reduce((sum, c) => sum + c.usableLengthMm, 0) * 100
+  ) : 0;
+  return {
+    totalContainers,
+    count40HQ,
+    count40STD,
+    count20STD,
+    count40OT,
+    optimalContainerType,
+    optimalContainerLabel,
+    optimalContainersNeeded,
+    overallWeightUtilizationPct,
+    overallLengthUtilizationPct,
+    stuffingMethod,
+    containers: finalizedContainers
+  };
+}
+var FIXED_DIMS, ENERGYA_DRUM_SPECS_LOOKUP, FORCED_TYPE_LABEL;
 var init_energyaCertifiedContainerStudyEngine = __esm({
   "src/domain/energyaCertifiedContainerStudyEngine.ts"() {
+    FIXED_DIMS = {
+      "20STD": { usableLengthMm: 5900, internalWidthMm: 2350, maxPayloadKg: 26e3 },
+      "40STD": { usableLengthMm: 12e3, internalWidthMm: 2350, maxPayloadKg: 26e3 },
+      "40HQ": { usableLengthMm: 12e3, internalWidthMm: 2350, maxPayloadKg: 26e3 },
+      "40OT": { usableLengthMm: 12e3, internalWidthMm: 2350, maxPayloadKg: 26e3 }
+    };
+    ENERGYA_DRUM_SPECS_LOOKUP = {
+      "EWD630-0": { flange: 630, width: 760, tareKg: 50 },
+      "EWD630-T06": { flange: 630, width: 403, tareKg: 42 },
+      "EWD700-3": { flange: 700, width: 760, tareKg: 65 },
+      "EWD800-9": { flange: 800, width: 820, tareKg: 85 },
+      "EWD900-0": { flange: 900, width: 820, tareKg: 110 },
+      "EWD1000-0": { flange: 1e3, width: 860, tareKg: 135 },
+      "EWD1100-0": { flange: 1100, width: 900, tareKg: 160 },
+      "EWD1200-0": { flange: 1200, width: 950, tareKg: 180 },
+      "EWD1400-0": { flange: 1400, width: 1e3, tareKg: 210 },
+      "EWD1600-0": { flange: 1600, width: 1050, tareKg: 240 },
+      "EWD1700-10": { flange: 1700, width: 1080, tareKg: 260 },
+      "EWD1800-0": { flange: 1800, width: 1100, tareKg: 280 },
+      "EWD2000-0": { flange: 2e3, width: 1150, tareKg: 350 },
+      "EWD2200-0": { flange: 2200, width: 1200, tareKg: 450 },
+      "EWD2400-0": { flange: 2400, width: 1300, tareKg: 550 },
+      "EWD2600-0": { flange: 2600, width: 1400, tareKg: 700 },
+      "EWD2800-0": { flange: 2800, width: 1500, tareKg: 900 },
+      "EWD3000-7": { flange: 3e3, width: 1650, tareKg: 1200 }
+    };
+    FORCED_TYPE_LABEL = {
+      "20STD": "20 STD",
+      "40STD": "40 STD",
+      "40HQ": "40 HQ",
+      "40OT": "40 Open Top"
+    };
   }
 });
 
@@ -22928,12 +23279,12 @@ function createPdfKitCanvas(doc) {
       const xs = points.map(([x]) => x);
       const ys = points.map(([, y]) => y);
       const box = { x: pt(Math.min(...xs)), y: pt(Math.min(...ys)), w: pt(Math.max(...xs) - Math.min(...xs)), h: pt(Math.max(...ys) - Math.min(...ys)) };
-      const build2 = () => {
+      const build3 = () => {
         doc.moveTo(pt(points[0][0]), pt(points[0][1]));
         for (let i = 1; i < points.length; i++) doc.lineTo(pt(points[i][0]), pt(points[i][1]));
         if (closed) doc.closePath();
       };
-      paint(build2, closed ? style : { ...style, fill: void 0 }, box);
+      paint(build3, closed ? style : { ...style, fill: void 0 }, box);
     },
     ring(cx, cy, rInner, rOuter, fill) {
       doc.save();
@@ -23030,13 +23381,13 @@ function pathData(segments, x, y, k) {
     return `${seg[0]}${px(seg[1])} ${py(seg[2])}`;
   }).join(" ");
 }
-function setWord(word2, x, y, k, tracking, strokeWidth, accentBars) {
+function setWord(word3, x, y, k, tracking, strokeWidth, accentBars) {
   const shapes = [];
   let cursor = x;
-  [...word2].forEach((letter, index) => {
+  [...word3].forEach((letter, index) => {
     const glyph = GLYPHS[letter];
     if (!glyph) return;
-    if (index > 0) cursor += (tracking + (KERNING[word2[index - 1] + letter] ?? 0)) * k;
+    if (index > 0) cursor += (tracking + (KERNING[word3[index - 1] + letter] ?? 0)) * k;
     glyph.strokes.forEach((stroke) => {
       shapes.push({ kind: "stroke", d: pathData(stroke.segments, cursor, y, k), tone: accentBars && stroke.accent ? "accent" : "primary", width: strokeWidth });
     });
@@ -23044,8 +23395,8 @@ function setWord(word2, x, y, k, tracking, strokeWidth, accentBars) {
   });
   return { shapes, width: cursor - x };
 }
-function wordWidth(word2, k, tracking) {
-  const letters = [...word2].filter((l) => GLYPHS[l]);
+function wordWidth(word3, k, tracking) {
+  const letters = [...word3].filter((l) => GLYPHS[l]);
   const gaps = letters.slice(1).reduce((sum, l, i) => sum + tracking + (KERNING[letters[i] + l] ?? 0), 0);
   return letters.reduce((sum, l) => sum + GLYPHS[l].width * k, 0) + gaps * k;
 }
@@ -23729,7 +24080,7 @@ function tableBlock(c, s2, columns, rows) {
   const headSize = (row2, w) => {
     for (let size = s2.th; size > MIN_HEAD_SIZE; size -= 0.05) {
       const fits = row2.cells.every(
-        (text18, i) => text18.split(" ").every((word2) => c.textWidth(word2, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
+        (text18, i) => text18.split(" ").every((word3) => c.textWidth(word3, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
       );
       if (fits) return size;
     }
@@ -25373,7 +25724,7 @@ var init_offerFreightCoverage = __esm({
       return v === null || v === void 0 || v === "" || !Number.isFinite(n2) ? 0 : n2;
     };
     containersOf = (typeLines) => (typeLines ?? []).reduce((s2, t) => s2 + Math.max(0, Math.floor(finite(t.containerQuantity))), 0);
-    estimatedCount = (known) => Math.max(1, Math.floor(known ?? 0) || 0);
+    estimatedCount = (known4) => Math.max(1, Math.floor(known4 ?? 0) || 0);
   }
 });
 
@@ -25395,9 +25746,9 @@ async function loadGroupContainerCounts(db7, groupIds) {
     select: { shipmentGroupId: true, status: true, currentResult: { select: { _count: { select: { containers: true } } } } }
   });
   const pick3 = (status) => {
-    for (const study of studies) {
-      if (out.has(study.shipmentGroupId) || !status(study.status) || !study.currentResult) continue;
-      out.set(study.shipmentGroupId, study.currentResult._count.containers);
+    for (const study2 of studies) {
+      if (out.has(study2.shipmentGroupId) || !status(study2.status) || !study2.currentResult) continue;
+      out.set(study2.shipmentGroupId, study2.currentResult._count.containers);
     }
   };
   pick3((s2) => s2 === "CONFIRMED");
@@ -28528,6 +28879,61 @@ var init_laggingStorage = __esm({
   }
 });
 
+// src/domain/stackingSafety/safetyTypes.ts
+function activeSafetyVersion(versions, at2) {
+  const t = at2.getTime();
+  const counts = (v) => {
+    if (v.status !== "VERIFIED") return false;
+    if (v.validFrom && Date.parse(v.validFrom) > t) return false;
+    if (v.validTo && Date.parse(v.validTo) <= t) return false;
+    return true;
+  };
+  return [...versions || []].filter(counts).sort((a, b) => b.versionNo - a.versionNo)[0] ?? null;
+}
+function blank(value) {
+  return value === null || value === void 0 || String(value).trim() === "";
+}
+var DRUM_ORIENTATIONS, CONTAINER_TYPE_CODES, STACK_ON_ANY_DRUM, FLOOR_UNIFORM_UNIT, FLOOR_CONCENTRATED_UNITS;
+var init_safetyTypes = __esm({
+  "src/domain/stackingSafety/safetyTypes.ts"() {
+    DRUM_ORIENTATIONS = ["ON_SIDE", "UPRIGHT"];
+    CONTAINER_TYPE_CODES = ["20STD", "40STD", "40HQ", "40OT"];
+    STACK_ON_ANY_DRUM = "*";
+    FLOOR_UNIFORM_UNIT = "KG_PER_M2";
+    FLOOR_CONCENTRATED_UNITS = ["KG_PER_CONTACT", "KG_PER_M"];
+  }
+});
+
+// src/domain/containerStudy/containerPlanRecord.ts
+function summaryPlanOf(containers, selected) {
+  if (containers.length === 0) return null;
+  const counts = /* @__PURE__ */ new Map();
+  for (const c of containers) counts.set(c.typeCode, (counts.get(c.typeCode) ?? 0) + 1);
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1] || CONTAINER_TYPE_CODES.indexOf(b[0]) - CONTAINER_TYPE_CODES.indexOf(a[0]))[0];
+  return { containerTypeCode: best[0], containers: containers.length, selected };
+}
+function planMixWords(containers) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const c of containers) counts.set(c.typeCode, (counts.get(c.typeCode) ?? 0) + 1);
+  return CONTAINER_TYPE_CODES.filter((t) => counts.has(t)).map((t) => `${counts.get(t)} \xD7 ${t}`).join(" + ");
+}
+function parseContainerPlanRecord(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw;
+  if (r.version !== CONTAINER_PLAN_VERSION || r.state !== "PRELIMINARY" && r.state !== "FINAL") return null;
+  const arr = r.arrangement;
+  if (!arr || !Array.isArray(arr.containers) || !isMode(arr.stuffing)) return null;
+  return r;
+}
+var CONTAINER_PLAN_VERSION, isMode;
+var init_containerPlanRecord = __esm({
+  "src/domain/containerStudy/containerPlanRecord.ts"() {
+    init_safetyTypes();
+    CONTAINER_PLAN_VERSION = 2;
+    isMode = (v) => v === "Rolling" || v === "Forklifting";
+  }
+});
+
 // src/server/technicalContainerStamp.ts
 function num5(value) {
   if (value === null || value === void 0) return null;
@@ -28582,7 +28988,7 @@ async function loadFingerprintLines(prisma5, inquiryId) {
 function parseContainerStudyPlan(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const p = raw;
-  const code = CONTAINER_TYPE_CODES.find((c) => c === p.containerTypeCode);
+  const code = CONTAINER_TYPE_CODES2.find((c) => c === p.containerTypeCode);
   const containers = Number(p.containers);
   if (!code || typeof p.containers !== "number" || !Number.isInteger(containers) || containers < 1 || containers > 1e3) return null;
   return { containerTypeCode: code, containers, selected: p.selected === true };
@@ -28598,10 +29004,11 @@ function readContainerStudyStamp(metadata, inquiryId) {
     fingerprint: stamp2.fingerprint,
     calculatedAt: stamp2.calculatedAt,
     calculatedBy: stamp2.calculatedBy ?? null,
-    plan: parseContainerStudyPlan(stamp2.plan)
+    plan: parseContainerStudyPlan(stamp2.plan),
+    record: parseContainerPlanRecord(raw.record)
   };
 }
-var import_node_crypto14, CONTAINER_STUDY_STAMP_KEY, CONTAINER_TYPE_CODES;
+var import_node_crypto14, CONTAINER_STUDY_STAMP_KEY, CONTAINER_TYPE_CODES2;
 var init_technicalContainerStamp = __esm({
   "src/server/technicalContainerStamp.ts"() {
     import_node_crypto14 = require("node:crypto");
@@ -28609,8 +29016,9 @@ var init_technicalContainerStamp = __esm({
     init_technicalOfficeLine();
     init_laggingChoice();
     init_laggingStorage();
+    init_containerPlanRecord();
     CONTAINER_STUDY_STAMP_KEY = "technicalOfficeContainerStudy";
-    CONTAINER_TYPE_CODES = ["20STD", "40STD", "40HQ", "40OT"];
+    CONTAINER_TYPE_CODES2 = ["20STD", "40STD", "40HQ", "40OT"];
   }
 });
 
@@ -28646,10 +29054,16 @@ function containerCountFor(containers, selectedTypeCode) {
   if (!recommended) return { containers: null, typeCode: null, selected: false };
   return { containers: typed.filter((c) => c.typeCode === recommended).length, typeCode: recommended, selected: false };
 }
+function containerDetail(summary) {
+  const what = summary.containerMix || summary.containerTypeCode || "";
+  const state = summary.containerState === "LEGACY" ? "legacy plan, not verified" : summary.containerState ? summary.containerState.toLowerCase() : "";
+  const parts = [what, state].filter(Boolean);
+  return parts.length ? ` (${parts.join(", ")})` : "";
+}
 function technicalSummaryLine(summary) {
   if (!summary) return "";
   const drums = `${summary.drums} ${summary.drums === 1 ? "drum" : "drums"}`;
-  const containers = summary.containers === null ? "no container study" : `${summary.containers} ${summary.containers === 1 ? "container" : "containers"}${summary.containerTypeCode ? ` (${summary.containerTypeCode})` : ""}`;
+  const containers = summary.containers === null ? "no container study" : `${summary.containers} ${summary.containers === 1 ? "container" : "containers"}${containerDetail(summary)}`;
   return `${drums}, ${containers}.`;
 }
 async function getQuotationTechnicalSummary(inquiryId) {
@@ -28669,17 +29083,21 @@ async function getQuotationTechnicalSummary(inquiryId) {
     prisma5.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { commercialMetadata: true } })
   ]);
   const perLine = lines.map((l) => countScheduleDrums(l.drumSchedule));
-  const study = studies.find((s2) => LIVE_STUDY.has(s2.status)) ?? studies[0] ?? null;
+  const study2 = studies.find((s2) => LIVE_STUDY.has(s2.status)) ?? studies[0] ?? null;
   const counted = containerCountFor(
-    (study?.currentResult?.containers ?? []).map((c) => ({ typeCode: c.typeCode, drumCountQ3: c.drumCountQ3, utilizationWeightPct: Number(c.utilizationWeightPct ?? 0) })),
-    study?.shipmentGroup?.containerTypePreferenceCode ?? null
+    (study2?.currentResult?.containers ?? []).map((c) => ({ typeCode: c.typeCode, drumCountQ3: c.drumCountQ3, utilizationWeightPct: Number(c.utilizationWeightPct ?? 0) })),
+    study2?.shipmentGroup?.containerTypePreferenceCode ?? null
   );
   const stamp2 = counted.containers === null ? readContainerStudyStamp(inquiry?.commercialMetadata, inquiryId) : null;
   const browserPlan = stamp2?.plan && stamp2.fingerprint === technicalDrumFingerprint(lines) ? stamp2.plan : null;
+  let containerState = null;
+  let containerMix = null;
   if (browserPlan) {
     counted.containers = browserPlan.containers;
     counted.typeCode = browserPlan.containerTypeCode;
     counted.selected = browserPlan.selected;
+    containerState = stamp2?.record ? stamp2.record.state : "LEGACY";
+    containerMix = stamp2?.record ? planMixWords(stamp2.record.arrangement.containers) : null;
   }
   return {
     cables: lines.length,
@@ -28687,7 +29105,9 @@ async function getQuotationTechnicalSummary(inquiryId) {
     drums: perLine.reduce((a, b) => a + b, 0),
     containers: counted.containers,
     containerTypeCode: counted.typeCode,
-    containerTypeSelected: counted.selected
+    containerTypeSelected: counted.selected,
+    containerState,
+    containerMix
   };
 }
 var LIVE_STUDY;
@@ -28695,6 +29115,7 @@ var init_quotationFlowReleaseSummary = __esm({
   "src/server/quotationFlowReleaseSummary.ts"() {
     init_db();
     init_technicalContainerStamp();
+    init_containerPlanRecord();
     LIVE_STUDY = /* @__PURE__ */ new Set(["DRAFT", "VALIDATED", "CONFIRMED"]);
   }
 });
@@ -29552,13 +29973,13 @@ async function sendToTechnicalOffice(actor, inquiryId, input, deps) {
     });
   }
   const quantity = Number(input.quantity);
-  const positive12 = (v) => {
+  const positive15 = (v) => {
     const n2 = Number(v);
     return Number.isFinite(n2) && n2 > 0 ? n2 : null;
   };
-  const drums = positive12(input.drums);
-  const cuttingLengthMeters = positive12(input.cuttingLengthMeters);
-  const explicitTotal = positive12(input.totalLengthMeters);
+  const drums = positive15(input.drums);
+  const cuttingLengthMeters = positive15(input.cuttingLengthMeters);
+  const explicitTotal = positive15(input.totalLengthMeters);
   const legacyKm = Number.isFinite(quantity) && quantity > 0 ? quantity : null;
   const totalLengthMeters = explicitTotal ?? (drums && cuttingLengthMeters ? drums * cuttingLengthMeters : legacyKm != null ? legacyKm * 1e3 : 1e3);
   if (drums == null !== (cuttingLengthMeters == null)) {
@@ -30599,13 +31020,13 @@ function rowContentKey(row2) {
   const code = String(row2.drumCode || "").trim();
   const drums = positiveInt(row2.numberOfDrums ?? row2.noOfDrums);
   const cutting = positiveLength(row2.cuttingLengthM);
-  const positive12 = Number(row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent ?? 0);
+  const positive15 = Number(row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent ?? 0);
   const negative = Number(row2.drumToleranceNegativePercent ?? row2.drumTolerancePercent ?? 0);
   return [
     code,
     drums,
     cutting,
-    Number.isFinite(positive12) ? positive12 : 0,
+    Number.isFinite(positive15) ? positive15 : 0,
     Number.isFinite(negative) ? negative : 0
   ].join("|");
 }
@@ -31685,11 +32106,11 @@ function tokenize2(expression) {
         if (src[i] === ".") hasDot = true;
         i++;
       }
-      const num20 = src.slice(start, i);
-      if (!/^\d+(\.\d+)?$/.test(num20)) {
-        throw new FormulaError("INVALID_SYNTAX", `Invalid number literal "${num20}".`, start);
+      const num21 = src.slice(start, i);
+      if (!/^\d+(\.\d+)?$/.test(num21)) {
+        throw new FormulaError("INVALID_SYNTAX", `Invalid number literal "${num21}".`, start);
       }
-      tokens.push({ type: "NUMBER", value: num20, position: start });
+      tokens.push({ type: "NUMBER", value: num21, position: start });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -33158,11 +33579,11 @@ async function loadResultByIdOrResultId(requested) {
     include: { study: { select: { inquiryId: true, currentResultId: true } } }
   });
 }
-function studyCoversLine(study, inquiryLineId) {
+function studyCoversLine(study2, inquiryLineId) {
   if (!inquiryLineId) return true;
-  if (study.shipmentGroup.memberLines.some((m2) => m2.inquiryLineId === inquiryLineId)) return true;
-  if (study.shipmentGroup.deliveryAllocationMode === "ENTIRE_INQUIRY") return true;
-  if (study.shipmentGroup.inquiryLineId === inquiryLineId) return true;
+  if (study2.shipmentGroup.memberLines.some((m2) => m2.inquiryLineId === inquiryLineId)) return true;
+  if (study2.shipmentGroup.deliveryAllocationMode === "ENTIRE_INQUIRY") return true;
+  if (study2.shipmentGroup.inquiryLineId === inquiryLineId) return true;
   return false;
 }
 async function resolveCostingContainerStudyPin(input) {
@@ -33357,7 +33778,7 @@ function csTierAdj(tiers, orderMeters) {
   return t ? +t.adj || 0 : 0;
 }
 function csMatKg(ctx, m2) {
-  const fail25 = (code, message) => ({
+  const fail26 = (code, message) => ({
     ok: false,
     error: { code, message, materialCode: m2.code }
   });
@@ -33365,27 +33786,27 @@ function csMatKg(ctx, m2) {
   if (m2.metal && ctx.metalBase.mode === "fixed") {
     const x = ctx.metalBase[m2.metal];
     if (!x || !(+x.v > 0)) {
-      return fail25("FIXED_METAL_BASE_MISSING", `Fixed metal base for ${m2.metal} is missing.`);
+      return fail26("FIXED_METAL_BASE_MISSING", `Fixed metal base for ${m2.metal} is missing.`);
     }
     fixed = x;
   }
   if (m2.metal && !fixed && !(+ctx.lme[m2.metal] > 0)) {
-    return fail25("MISSING_LME", `Missing LME ${m2.metal} cash price (USD per tonne).`);
+    return fail26("MISSING_LME", `Missing LME ${m2.metal} cash price (USD per tonne).`);
   }
   const ccy = m2.metal ? "USD" : m2.currency;
   const rateCcy = csRate(ctx, ccy);
   const fixedValue = fixed ? +fixed.v * csRate(ctx, fixed.ccy) / csRate(ctx, "USD") : 0;
   if (!Number.isFinite(rateCcy) || fixed && !Number.isFinite(fixedValue)) {
     const missing = fixed && !Number.isFinite(fixedValue) ? fixed.ccy : ccy;
-    return fail25("FX_NOT_CONFIGURED", `Missing exchange rate for ${missing}.`);
+    return fail26("FX_NOT_CONFIGURED", `Missing exchange rate for ${missing}.`);
   }
   if (!m2.metal && (m2.price == null || !Number.isFinite(+m2.price))) {
-    return fail25("MISSING_PRICE", `Missing price: ${m2.code}`);
+    return fail26("MISSING_PRICE", `Missing price: ${m2.code}`);
   }
   const p = m2.metal ? fixed ? fixedValue : +ctx.lme[m2.metal] : +m2.price;
   const b = p + +m2.addon * (1 + csTierAdj(ctx.tiers, ctx.orderMeters));
   const t = (b + +m2.clr + b * m2.clrPct) * m2.factor * rateCcy / 1e3;
-  if (!Number.isFinite(t)) return fail25("MISSING_PRICE", `Missing price: ${m2.code}`);
+  if (!Number.isFinite(t)) return fail26("MISSING_PRICE", `Missing price: ${m2.code}`);
   return { ok: true, value: t };
 }
 var init_costSheetMaterial = __esm({
@@ -35586,10 +36007,10 @@ function headerUnit(label) {
 function applyCableField(params, field2, rawValue) {
   const value = String(rawValue ?? "").trim();
   if (!value || value === "-" || value === "\u2014") return false;
-  const word2 = ` ${value} `;
+  const word3 = ` ${value} `;
   switch (field2) {
     case "conductor": {
-      const c = parseCableRequest(word2).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
+      const c = parseCableRequest(word3).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
       if (c) params.conductor = c;
       return Boolean(c);
     }
@@ -35599,7 +36020,7 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(n2);
     }
     case "sizeMm2": {
-      const csa = parseCableRequest(word2);
+      const csa = parseCableRequest(word3);
       if (csa.cores && csa.sizeMm2) {
         params.cores = params.cores ?? csa.cores;
         params.sizeMm2 = csa.sizeMm2;
@@ -35611,22 +36032,22 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(n2);
     }
     case "insulation": {
-      const v = firstMatch(word2, INSULATIONS);
+      const v = firstMatch(word3, INSULATIONS);
       if (v) params.insulation = v;
       return Boolean(v);
     }
     case "armour": {
-      const v = firstMatch(word2, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
+      const v = firstMatch(word3, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
       if (v) params.armour = v;
       return Boolean(v);
     }
     case "sheath": {
-      const v = firstMatch(word2, SHEATHS);
+      const v = firstMatch(word3, SHEATHS);
       if (v) params.sheath = v;
       return Boolean(v);
     }
     case "screen": {
-      const v = firstMatch(word2, SCREENS);
+      const v = firstMatch(word3, SCREENS);
       if (v) params.screen = v;
       return Boolean(v);
     }
@@ -35636,7 +36057,7 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(v);
     }
     case "standard": {
-      const v = parseCableRequest(word2).standard ?? value.toUpperCase().slice(0, 40);
+      const v = parseCableRequest(word3).standard ?? value.toUpperCase().slice(0, 40);
       params.standard = v;
       return true;
     }
@@ -36385,8 +36806,8 @@ function buildLineLaggingView(input) {
   const rows = resolved.rows.map((r) => {
     const row2 = input.rows[r.index];
     const drum = facts(row2.drumCode);
-    const known = drum ?? { drumCode: row2.drumCode, emptyWeightKg: null, outerDiameterMm: null, outerWidthMm: null, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null };
-    const values = drumValuesWithLagging(known, r.lagged);
+    const known4 = drum ?? { drumCode: row2.drumCode, emptyWeightKg: null, outerDiameterMm: null, outerWidthMm: null, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null };
+    const values = drumValuesWithLagging(known4, r.lagged);
     if (r.lagged) anyLagged = true;
     if (values.understated) understated = true;
     issues.push(...values.issues);
@@ -37914,12 +38335,12 @@ var init_settingsRegistry = __esm({
 
 // src/domain/workflowRuntimeService.ts
 function validateWorkflowDefinition(input) {
-  const fail25 = (message, code = "INVALID_WORKFLOW_DEFINITION") => {
+  const fail26 = (message, code = "INVALID_WORKFLOW_DEFINITION") => {
     throw Object.assign(new Error(message), { http: 400, code });
   };
   const stepCodes = input.steps.map((step) => step.stepCode.trim().toUpperCase());
   const stepSet = new Set(stepCodes);
-  if (!stepSet.has("SUBMITTED")) fail25("Workflow definitions must declare a SUBMITTED entry step.");
+  if (!stepSet.has("SUBMITTED")) fail26("Workflow definitions must declare a SUBMITTED entry step.");
   const transitions = input.transitions.map((transition) => ({
     ...transition,
     transitionCode: transition.transitionCode.trim().toUpperCase(),
@@ -37928,11 +38349,11 @@ function validateWorkflowDefinition(input) {
   }));
   const starts = transitions.filter((transition) => transition.fromStepCode === "SUBMITTED" && transition.transitionCode === "START");
   if (starts.length !== 1) {
-    fail25("Workflow definitions must declare a START transition from SUBMITTED.");
+    fail26("Workflow definitions must declare a START transition from SUBMITTED.");
   }
   for (const transition of transitions) {
     if (transition.conditionJson != null && parseTransitionCondition(transition.conditionJson) == null) {
-      fail25(`Workflow transition ${transition.transitionCode} has an invalid condition.`, "INVALID_WORKFLOW_CONDITION");
+      fail26(`Workflow transition ${transition.transitionCode} has an invalid condition.`, "INVALID_WORKFLOW_CONDITION");
     }
   }
   for (const step of input.steps) {
@@ -37940,17 +38361,17 @@ function validateWorkflowDefinition(input) {
     const approvalLevel = String(step.approvalLevel || "NONE").trim().toUpperCase();
     const approverRoles = Array.isArray(step.approverRoleCodes) ? step.approverRoleCodes.map((role) => String(role).trim().toUpperCase()).filter(Boolean) : [];
     if (approvalLevel !== "NONE" && approverRoles.length === 0) {
-      fail25(`Approval step ${code} must declare at least one approver role.`, "INVALID_WORKFLOW_APPROVAL");
+      fail26(`Approval step ${code} must declare at least one approver role.`, "INVALID_WORKFLOW_APPROVAL");
     }
     for (const target of [step.rejectTargetStepCode, step.returnTargetStepCode]) {
       if (target && !stepSet.has(target.trim().toUpperCase())) {
-        fail25(`Workflow step ${code} references an undeclared return target.`);
+        fail26(`Workflow step ${code} references an undeclared return target.`);
       }
     }
     if (step.isTerminal && transitions.some(
       (transition) => transition.fromStepCode === code && !(transition.toStepCode === code && transition.transitionCode === "COMPLETE")
     )) {
-      fail25(`Terminal workflow step ${code} cannot have outgoing transitions except COMPLETE self-closure.`);
+      fail26(`Terminal workflow step ${code} cannot have outgoing transitions except COMPLETE self-closure.`);
     }
   }
   const reachable = /* @__PURE__ */ new Set(["SUBMITTED"]);
@@ -37965,9 +38386,9 @@ function validateWorkflowDefinition(input) {
     }
   }
   const unreachable = stepCodes.filter((code) => !reachable.has(code));
-  if (unreachable.length) fail25(`Workflow steps are unreachable from SUBMITTED: ${unreachable.join(", ")}.`);
+  if (unreachable.length) fail26(`Workflow steps are unreachable from SUBMITTED: ${unreachable.join(", ")}.`);
   const terminalCodes = new Set(input.steps.filter((step) => step.isTerminal === true).map((step) => step.stepCode.trim().toUpperCase()));
-  if (terminalCodes.size === 0) fail25("Workflow definitions must declare at least one terminal step.");
+  if (terminalCodes.size === 0) fail26("Workflow definitions must declare at least one terminal step.");
   const canReachTerminal = new Set(terminalCodes);
   let canReachChanged = true;
   while (canReachChanged) {
@@ -37980,7 +38401,7 @@ function validateWorkflowDefinition(input) {
     }
   }
   const deadEnd = stepCodes.filter((code) => !canReachTerminal.has(code));
-  if (deadEnd.length) fail25(`Workflow steps cannot reach a terminal step: ${deadEnd.join(", ")}.`);
+  if (deadEnd.length) fail26(`Workflow steps cannot reach a terminal step: ${deadEnd.join(", ")}.`);
 }
 function parseTransitionCondition(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -41833,14 +42254,14 @@ function evaluateStandardContainerStudyWorkflowGate(evidence) {
   if (!evidence.drumPlansConfirmed) {
     return block("CONFIRMED drum plan is required before Container Study can satisfy Standard workflow.", "DRUM_PLAN_NOT_CONFIRMED");
   }
-  for (const study of studiesBoundToGroups) {
-    if (!study.currentSnapshotId) {
+  for (const study2 of studiesBoundToGroups) {
+    if (!study2.currentSnapshotId) {
       return block("Immutable Container Study input snapshot is not ready.", CONTAINER_STUDY_SNAPSHOT_NOT_READY);
     }
-    if (!study.currentResultId) {
+    if (!study2.currentResultId) {
       return block("Container Study calculation is not complete (no ContainerStudyResult).", CONTAINER_STUDY_CALCULATION_INCOMPLETE);
     }
-    if (!study.resultInputSnapshotId || study.resultInputSnapshotId !== study.currentSnapshotId) {
+    if (!study2.resultInputSnapshotId || study2.resultInputSnapshotId !== study2.currentSnapshotId) {
       return block(
         "Container Study Result does not match the current immutable input snapshot.",
         CONTAINER_STUDY_RESULT_SNAPSHOT_MISMATCH
@@ -45005,19 +45426,19 @@ async function autoOptimizeInquiryLineDrumSchedule(inquiryId, lineId, input, act
   const prisma5 = requirePrisma35();
   const inquiry = await loadMutableInquiry(inquiryId, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
-  const fail25 = (code, message) => {
+  const fail26 = (code, message) => {
     const err = new Error(message);
     err.code = code;
     throw err;
   };
-  if (!line) return fail25("NOT_FOUND", `Inquiry line ${lineId} not found.`);
+  if (!line) return fail26("NOT_FOUND", `Inquiry line ${lineId} not found.`);
   const totalLengthM = parseAutoOptimizeTotalLength(input.totalLengthM);
-  if (totalLengthM == null) return fail25("VALIDATION_FAILED", "Enter a total length greater than zero before optimizing drums.");
-  if (!line.materialNumber) return fail25("VALIDATION_FAILED", "Select a cable on this line before optimizing drums.");
+  if (totalLengthM == null) return fail26("VALIDATION_FAILED", "Enter a total length greater than zero before optimizing drums.");
+  if (!line.materialNumber) return fail26("VALIDATION_FAILED", "Select a cable on this line before optimizing drums.");
   const stored = parseInquiryDrumSchedule(line.drumSchedule);
   const planSource = input.planSource === "MANUAL" ? "MANUAL" : "AUTO";
   if (inquiryDrumSchedulePlanSource(stored) === "MANUAL" && planSource === "AUTO") {
-    return fail25("INVALID_STATE", "A manual drum plan is already confirmed for this line and will not be replaced.");
+    return fail26("INVALID_STATE", "A manual drum plan is already confirmed for this line and will not be replaced.");
   }
   const cableMaster = await prisma5.cableMaster.findUnique({
     where: { materialNumber: line.materialNumber },
@@ -45026,7 +45447,7 @@ async function autoOptimizeInquiryLineDrumSchedule(inquiryId, lineId, input, act
   const diameter = Number(cableMaster?.diameter);
   const weight = Number(cableMaster?.weight);
   if (!(diameter > 0) || !(weight > 0)) {
-    return fail25(
+    return fail26(
       "VALIDATION_FAILED",
       "This cable has no outer diameter or weight in Cable Master, so drums cannot be sized yet."
     );
@@ -45041,7 +45462,7 @@ async function autoOptimizeInquiryLineDrumSchedule(inquiryId, lineId, input, act
     storedTolerancePercent: stored?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent
   });
-  if (built.ok === false) return fail25("VALIDATION_FAILED", built.reason);
+  if (built.ok === false) return fail26("VALIDATION_FAILED", built.reason);
   const confirmed = await confirmInquiryDrumSchedule(
     inquiryId,
     lineId,
@@ -46497,7 +46918,16 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
     priority: inquiry.priority,
     containerStudyShownByDefault: technicalContainerStudyShownByDefault(inquiry.marketRegion, inquiry.incoterms),
     containerStudyHiddenReason: technicalContainerStudyHiddenReason(inquiry.marketRegion, inquiry.incoterms),
-    containerStudy: stamp2 ? { calculatedAt: stamp2.calculatedAt, calculatedBy: stamp2.calculatedBy, stale: stamp2.fingerprint !== fingerprint, plan: stamp2.plan } : null,
+    containerStudy: stamp2 ? {
+      calculatedAt: stamp2.calculatedAt,
+      calculatedBy: stamp2.calculatedBy,
+      stale: stamp2.fingerprint !== fingerprint,
+      plan: stamp2.plan,
+      // R13-8A: PRELIMINARY or FINAL (the server's own answer); legacy = saved before the checks existed ("not verified").
+      state: stamp2.record?.state ?? null,
+      legacy: !stamp2.record,
+      mix: stamp2.record ? planMixWords(stamp2.record.arrangement.containers) : stamp2.plan ? `${stamp2.plan.containers} \xD7 ${stamp2.plan.containerTypeCode}` : null
+    } : null,
     drums,
     /** R13-7B: the lagging of the quotation as a whole. */
     lagging: lagging.quotation,
@@ -46806,11 +47236,11 @@ async function addTechnicalOfficeLineTo(inquiry, body2, actor) {
     select: { id: true }
   }) : null;
   if (!cable) {
-    const known = materialNumber ? await prisma5.cableMaster.findFirst({
+    const known4 = materialNumber ? await prisma5.cableMaster.findFirst({
       where: { AND: [{ materialNumber }, ...visibility ? [visibility] : []] },
       select: { approvalStatus: true }
     }) : null;
-    const unapproved = known && !isQuotableCableApproval(known.approvalStatus) ? known : null;
+    const unapproved = known4 && !isQuotableCableApproval(known4.approvalStatus) ? known4 : null;
     if (unapproved) {
       throw new QuotationFlowError(
         `Cable ${materialNumber} is ${unapproved.approvalStatus === "REJECTED" ? "rejected" : "not approved yet"} in the Cable Master, so it cannot be added to a quotation.`,
@@ -47061,27 +47491,6 @@ async function searchTechnicalCables(search, actor) {
     adverse: { status: adverse.status === "not_connected" ? "not_connected" : adverse.status }
   };
 }
-async function stampTechnicalContainerStudy(inquiryId, actor, body2 = {}) {
-  requireEngineer(actor);
-  const prisma5 = prismaOrThrow5();
-  const inquiry = await loadWritableInquiry(inquiryId, actor);
-  const lines = await loadFingerprintLines(prisma5, inquiry.id);
-  const stamp2 = {
-    inquiryId: inquiry.id,
-    fingerprint: technicalDrumFingerprint(lines),
-    calculatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    calculatedBy: actor.name || actor.email || null,
-    plan: parseContainerStudyPlan(body2.plan)
-  };
-  await prisma5.$executeRaw`
-    UPDATE "CommercialInquiry"
-    SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp2)}::jsonb, true)
-    WHERE id = ${inquiry.id}`;
-  liveHub.publish([{ kind: "quotation", scope: { kind: "internal" }, inquiryIds: [inquiry.id] }]);
-  const planWords = stamp2.plan ? `: ${stamp2.plan.containers} \xD7 ${stamp2.plan.containerTypeCode}${stamp2.plan.selected ? " (chosen)" : ""}` : "";
-  await recordTechnicalActivity(inquiry.id, actor, "CONTAINERS_CALCULATED", `Containers calculated${planWords}.`);
-  return getTechnicalOfficeQuotation(inquiry.id, actor);
-}
 async function readTechnicalLineFile(inquiryId, lineId, attachmentId, actor) {
   return readTechnicalOffer(inquiryId, lineId, attachmentId, actor);
 }
@@ -47120,7 +47529,6 @@ var LINE_ATTACHMENT_KIND_DESIGN_FILE, AUDIT_ENTITY, fmtMetres, NO_ENGINEERING_ME
 var init_quotationFlowTechnicalRepository = __esm({
   "src/server/quotationFlowTechnicalRepository.ts"() {
     init_db();
-    init_liveHub();
     init_quotationFlow();
     init_lineAttachmentVisibility();
     init_inquiryLineAttachments();
@@ -47136,6 +47544,7 @@ var init_quotationFlowTechnicalRepository = __esm({
     init_cableVisibility();
     init_adverseCableSource();
     init_technicalOfferAccess();
+    init_containerPlanRecord();
     init_technicalContainerStamp();
     init_technicalContainerStamp();
     init_technicalOfficeLine();
@@ -51070,11 +51479,11 @@ function parseAmount3(value) {
   if (value === null || value === void 0 || value === "") {
     fail9("INVALID_RATE_AMOUNT", "Shipping cost is required and must be greater than zero.");
   }
-  const num20 = Number(value);
-  if (!Number.isFinite(num20) || num20 <= 0) {
+  const num21 = Number(value);
+  if (!Number.isFinite(num21) || num21 <= 0) {
     fail9("INVALID_RATE_AMOUNT", "Shipping cost must be greater than zero.");
   }
-  return new import_client16.Prisma.Decimal(Number(num20).toFixed(2));
+  return new import_client16.Prisma.Decimal(Number(num21).toFixed(2));
 }
 function parseRequiredDate2(value, label) {
   const iso6 = parseDateOnly(value);
@@ -51361,12 +51770,12 @@ async function lookupInputsForInquiry(inquiryId) {
     }
   });
   if (!inquiry) return null;
-  const study = inquiry.containerStudies[0];
+  const study2 = inquiry.containerStudies[0];
   const destinationPorts = await listDestinationPorts();
   const grain = resolveShippingLookupFromContainerStudy({
-    lineageJson: study?.currentSnapshot?.lineageProvenanceJson ?? null,
-    shipmentGroup: study?.shipmentGroup ?? null,
-    resultContainers: study?.currentResult?.containers ?? [],
+    lineageJson: study2?.currentSnapshot?.lineageProvenanceJson ?? null,
+    shipmentGroup: study2?.shipmentGroup ?? null,
+    resultContainers: study2?.currentResult?.containers ?? [],
     destinationPorts
   });
   return {
@@ -51374,7 +51783,7 @@ async function lookupInputsForInquiry(inquiryId) {
     deliveryPoint: grain.deliveryPoint,
     containerType: grain.containerType,
     incotermCode: grain.incotermCode,
-    resultId: study?.currentResultId ?? null,
+    resultId: study2?.currentResultId ?? null,
     containerQuantity: grain.containerQuantity,
     typeCode: grain.typeCode,
     destinationPortCode: grain.destinationPortCode
@@ -54991,8 +55400,8 @@ __export(drumScheduleDocument_exports, {
   buildDrumScheduleSection: () => buildDrumScheduleSection,
   drumTypeLabelFromCode: () => drumTypeLabelFromCode
 });
-function toleranceLabel(positive12, negative, symmetric) {
-  const pos = positive12 ?? symmetric ?? 0;
+function toleranceLabel(positive15, negative, symmetric) {
+  const pos = positive15 ?? symmetric ?? 0;
   const neg = negative ?? symmetric ?? 0;
   if (pos === 0 && neg === 0) return "0%";
   if (pos === neg) return `+/- ${pos}%`;
@@ -55115,13 +55524,13 @@ function drawDrum(doc, centreX, y, h, opts) {
   const ry = h / 2;
   const rx = ry * 0.4;
   const thick = Math.max(2.4, rx * 0.26);
-  const proportion = Math.max(0.35, Math.min(1.3, (positive11(opts.width) ?? 0.7) / (positive11(opts.flange) ?? 1)));
+  const proportion = Math.max(0.35, Math.min(1.3, (positive14(opts.width) ?? 0.7) / (positive14(opts.flange) ?? 1)));
   const axial = proportion * 2 * ry * 0.72;
   const span3 = rx + thick + axial + rx;
   const cy = y + ry;
   const cx0 = centreX - span3 / 2 + rx + thick - 8;
   const cx1 = cx0 + axial;
-  const barrelR = ry * Math.max(0.3, Math.min(0.7, (positive11(opts.barrel) ?? 0.5) / (positive11(opts.flange) ?? 1)));
+  const barrelR = ry * Math.max(0.3, Math.min(0.7, (positive14(opts.barrel) ?? 0.5) / (positive14(opts.flange) ?? 1)));
   const woundR = barrelR + (ry * 0.9 - barrelR) * Math.max(0.15, Math.min(1, opts.fillRatio || 0.7));
   const wrx = rx * (woundR / ry);
   const sx = (cx0 - thick - rx + cx1 + rx) / 2;
@@ -55197,13 +55606,13 @@ function renderDrumSchedulePdf(input) {
     const rowFacts = (s2, drumCode, cut, laggedEmpty) => {
       const cable = cableOf(s2);
       const spec = specFor(drumCode);
-      const w = positive11(cable?.weightKgKm);
-      const od = positive11(cable?.outerDiameterMm);
+      const w = positive14(cable?.weightKgKm);
+      const od = positive14(cable?.outerDiameterMm);
       const cableKg = w ? cut * w / 1e3 : null;
-      const empty = positive11(laggedEmpty ?? spec?.emptyDrumNetWeightKg);
+      const empty = positive14(laggedEmpty ?? spec?.emptyDrumNetWeightKg);
       const gross = cableKg != null ? cableKg + (empty ?? 0) : null;
       let fill = null;
-      if (spec && w && od && positive11(spec.flange) && positive11(spec.barrel) && positive11(spec.innerWidth)) {
+      if (spec && w && od && positive14(spec.flange) && positive14(spec.barrel) && positive14(spec.innerWidth)) {
         const cap = calculateDrumCapacity(
           {
             drumCode,
@@ -55346,7 +55755,7 @@ function renderDrumSchedulePdf(input) {
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(7.5).text(String(section.lineNumber), LEFT2 + 7.5, top + CARD_HEAD / 2 - 3, { width: 15, align: "center", lineBreak: false });
       const title = `Line ${section.lineNumber}:  ${section.materialNumber ? `${section.materialNumber}   ` : ""}${section.cableDescription}`;
       doc.fillColor(NAVY2).font("Helvetica-Bold").fontSize(8.5).text(title, LEFT2 + 30, top + 7, { width: WIDTH2 - 250, lineBreak: false, ellipsis: true });
-      if (cable && (positive11(cable.outerDiameterMm) || positive11(cable.weightKgKm))) {
+      if (cable && (positive14(cable.outerDiameterMm) || positive14(cable.weightKgKm))) {
         const facts = `\xD8 ${fmtNum(cable.outerDiameterMm, 1)} mm \xB7 ${fmtNum(cable.weightKgKm, 0)} kg/km${cable.estimated ? " (estimated)" : ""}`;
         doc.font("Helvetica-Bold").fontSize(7);
         const fw = doc.widthOfString(facts) + 16;
@@ -55495,7 +55904,7 @@ function renderDrumSchedulePdf(input) {
     doc.end();
   });
 }
-var import_node_fs11, import_node_path7, import_pdfkit3, NAVY2, BLUE, MID, LIGHT, PALE, ACCENT, INK2, MUTED2, RULE2, PAGE_W, LEFT2, WIDTH2, PAGE_BOTTOM2, DRAW_W, CARD_HEAD, ROW_H, MIN_BODY, fmtNum, positive11, SHEATH2, sheathHex, KAPPA;
+var import_node_fs11, import_node_path7, import_pdfkit3, NAVY2, BLUE, MID, LIGHT, PALE, ACCENT, INK2, MUTED2, RULE2, PAGE_W, LEFT2, WIDTH2, PAGE_BOTTOM2, DRAW_W, CARD_HEAD, ROW_H, MIN_BODY, fmtNum, positive14, SHEATH2, sheathHex, KAPPA;
 var init_drumSchedulePdfRenderer = __esm({
   "src/server/drumSchedulePdfRenderer.ts"() {
     import_node_fs11 = __toESM(require("node:fs"), 1);
@@ -55525,7 +55934,7 @@ var init_drumSchedulePdfRenderer = __esm({
       const n2 = Number(v);
       return Number.isFinite(n2) ? n2.toLocaleString("en-US", { maximumFractionDigits: digits }) : String(v);
     };
-    positive11 = (v) => {
+    positive14 = (v) => {
       const n2 = Number(v);
       return Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
@@ -64546,13 +64955,13 @@ function parseLme(html) {
   const dm = /(\d{1,2})\.\s*([A-Za-zäÄ]+)\s+(\d{4})/.exec(part);
   if (!dm || !MONTHS2[dm[2].toLowerCase()]) throw new Error("The price date was not found.");
   const date2 = `${dm[3]}-${p2(MONTHS2[dm[2].toLowerCase()])}-${p2(+dm[1])}`;
-  const num20 = (name) => {
+  const num21 = (name) => {
     const m2 = new RegExp(name + "\\s+([\\d,]+(?:\\.\\d+)?)", "i").exec(part);
     const v = m2 ? +m2[1].replace(/,/g, "") : NaN;
     if (!(v > 0)) throw new Error(name + " cash price was not found.");
     return v;
   };
-  return { date: date2, AL: num20("Aluminium"), CU: num20("Copper") };
+  return { date: date2, AL: num21("Aluminium"), CU: num21("Copper") };
 }
 var defaultFetch = (url, init) => fetch(url, init);
 var MAX_PAGE_BYTES = 2 * 1024 * 1024;
@@ -67348,8 +67757,8 @@ async function evaluateConfiguratorSelections(selections, scope, deps) {
   const partialMatchTotal = snapshots ? snapshots.filter(({ snapshot }) => cableMatchesConfig(snapshot, filter)).length : void 0;
   if (snapshots && isCatalogSearchable(filter)) {
     const enriched = snapshots.filter(({ snapshot, match }) => match && cableMatchesConfig(snapshot, filter)).map(({ match }) => match);
-    const known = new Set(matches.map((m2) => m2.materialNumber));
-    for (const m2 of enriched) if (!known.has(m2.materialNumber)) matches.push(m2);
+    const known4 = new Set(matches.map((m2) => m2.materialNumber));
+    for (const m2 of enriched) if (!known4.has(m2.materialNumber)) matches.push(m2);
   }
   return {
     validation: { ok: validation.ok, errors: validation.errors, warnings: validation.warnings },
@@ -68717,8 +69126,8 @@ async function createCustomCableMaster(requestId, input, actor) {
     where: { code: { in: bom.map((l) => String(l.rawMaterialCode).trim()) } },
     select: { code: true }
   });
-  const known = new Set(rawMaterials.map((r) => r.code.toUpperCase()));
-  const unknown = bom.filter((l) => !known.has(String(l.rawMaterialCode).trim().toUpperCase())).map((l) => l.rawMaterialCode);
+  const known4 = new Set(rawMaterials.map((r) => r.code.toUpperCase()));
+  const unknown = bom.filter((l) => !known4.has(String(l.rawMaterialCode).trim().toUpperCase())).map((l) => l.rawMaterialCode);
   if (unknown.length > 0) fail12("VALIDATION_FAILED", `Raw material not in master data: ${unknown.join(", ")}.`);
   const existing = await prisma5.cableMaster.findUnique({ where: { materialNumber } });
   if (existing && existing.materialNumber !== row2.createdMaterialNumber) {
@@ -73043,8 +73452,8 @@ async function openCustomerClarification(inquiryId, body2, actor) {
   if (!inquiry.isCurrent) throw new QuotationFlowError(`V${inquiry.versionNo} is an earlier version. Ask on the current version.`, "INVALID_STATE");
   const full = await prisma5.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { customerId: true, customerMasterId: true } });
   const ids = [full.customerMasterId, full.customerId].filter((v) => Boolean(v));
-  const known = ids.length ? await prisma5.customer.findMany({ where: { id: { in: ids } }, select: { id: true } }) : [];
-  const customerId = ids.find((id) => known.some((k) => k.id === id));
+  const known4 = ids.length ? await prisma5.customer.findMany({ where: { id: { in: ids } }, select: { id: true } }) : [];
+  const customerId = ids.find((id) => known4.some((k) => k.id === id));
   if (!customerId) throw new QuotationFlowError("This quotation has no Customer Master customer, so it cannot be sent to the customer.", "INVALID_STATE");
   const draftId = typeof body2.draftId === "string" && body2.draftId.trim() ? body2.draftId.trim() : null;
   const thread = await prisma5.$transaction(async (tx) => {
@@ -73971,14 +74380,14 @@ async function buildBottleneck(now) {
   const rows = DEPARTMENTS2.map((d) => {
     const waiting = openRows.filter((r) => departmentOfStage(r.stage, r.toStatus) === d);
     const waits = waiting.map((r) => workingDaysBetween(r.stageEnteredAt, now));
-    const round5 = (n2) => Math.round(n2 * 100) / 100;
+    const round6 = (n2) => Math.round(n2 * 100) / 100;
     return {
       department: d,
       label: COUNTER_DEPARTMENT_LABEL[d],
       waitingNow: waiting.length,
-      avgWaitNowDays: waits.length ? round5(waits.reduce((n2, v) => n2 + v, 0) / waits.length) : null,
-      maxWaitNowDays: waits.length ? round5(Math.max(...waits)) : null,
-      avgDaysPerQuotation: measured ? round5(totals[d] / measured) : null
+      avgWaitNowDays: waits.length ? round6(waits.reduce((n2, v) => n2 + v, 0) / waits.length) : null,
+      maxWaitNowDays: waits.length ? round6(Math.max(...waits)) : null,
+      avgDaysPerQuotation: measured ? round6(totals[d] / measured) : null
     };
   });
   return { days: BOTTLENECK_DAYS, measured, departments: rows, slowest: slowestDepartment(rows, measured) };
@@ -75278,9 +75687,9 @@ function coverable(lines) {
 }
 function planRanges(lines, choices, pageCount) {
   const chosen = choices && choices.length > 0 ? choices : lines.map((l) => ({ lineId: l.id }));
-  const known = new Map(lines.map((l) => [l.id, l]));
-  for (const c of chosen) if (!known.has(c.lineId)) fail13("A chosen cable is not on this quotation.");
-  const defaults = defaultPageRanges(chosen.map((c) => ({ lineId: c.lineId, lineNumber: known.get(c.lineId).lineNumber })), pageCount);
+  const known4 = new Map(lines.map((l) => [l.id, l]));
+  for (const c of chosen) if (!known4.has(c.lineId)) fail13("A chosen cable is not on this quotation.");
+  const defaults = defaultPageRanges(chosen.map((c) => ({ lineId: c.lineId, lineNumber: known4.get(c.lineId).lineNumber })), pageCount);
   return defaults.map((d) => {
     const choice = chosen.find((c) => c.lineId === d.lineId);
     const edited = choice.from !== void 0 && choice.to !== void 0;
@@ -75608,6 +76017,1462 @@ async function setTechnicalLagging(inquiryId, body2, actor) {
   await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for drum ${row2.drumCode} (${Number(row2.cuttingLengthM)} m) of cable ${line.lineNumber} set ${word(choice)} (it was ${beforeDrum === "INHERIT" ? "inheriting" : beforeDrum === "ON" ? "on" : "off"}).`);
 }
 
+// src/domain/containerStudy/containerPlanBuilder.ts
+init_safetyTypes();
+
+// src/domain/containerStudy/containerDims.ts
+init_safetyTypes();
+var positive10 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+function containerDims(typeCode, versions, at2) {
+  const spec = activeSafetyVersion(versions, at2);
+  if (!spec) {
+    return { typeCode, lengthMm: null, widthMm: null, heightMm: null, payloadKg: null, unplannable: [`${typeCode}: no verified specification`] };
+  }
+  const unplannable = [];
+  if (!positive10(spec.internalLengthMm)) unplannable.push(`${typeCode}: internal length is missing in its verified specification`);
+  if (!positive10(spec.internalWidthMm)) unplannable.push(`${typeCode}: internal width is missing in its verified specification`);
+  if (!positive10(spec.internalHeightMm)) unplannable.push(`${typeCode}: internal height is missing in its verified specification`);
+  if (!positive10(spec.payloadKg)) unplannable.push(`${typeCode}: payload is missing in its verified specification`);
+  return {
+    typeCode,
+    lengthMm: positive10(spec.internalLengthMm) ? spec.internalLengthMm : null,
+    widthMm: positive10(spec.internalWidthMm) ? spec.internalWidthMm : null,
+    heightMm: positive10(spec.internalHeightMm) ? spec.internalHeightMm : null,
+    payloadKg: positive10(spec.payloadKg) ? spec.payloadKg : null,
+    unplannable
+  };
+}
+function allContainerDims(versions, at2) {
+  const out = {};
+  for (const code of CONTAINER_TYPE_CODES) out[code] = containerDims(code, versions[code], at2);
+  return out;
+}
+var isPlannable = (d) => d.unplannable.length === 0;
+
+// src/domain/stackingSafety/containerLoadCheck.ts
+init_safetyTypes();
+var positive11 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+function containerLoadCheck(container, placements, at2 = /* @__PURE__ */ new Date()) {
+  const violations = [];
+  const missing = [];
+  const spec = container ? activeSafetyVersion(container.versions, at2) : null;
+  if (!container || !spec) {
+    missing.push(`Verified safety data for container type ${container?.typeCode ?? "(none chosen)"}`);
+    return { result: "UNKNOWN", violations, missing };
+  }
+  const type = container.typeCode;
+  const weights = placements.map((p) => p.grossWeightKg === null ? null : p.grossWeightKg * p.count);
+  if (weights.some((w) => w === null)) missing.push("Gross weight of every drum in the load");
+  const total = weights.reduce((s2, w) => s2 + (w ?? 0), 0);
+  if (spec.payloadKg === null) missing.push(`Payload (container ${type})`);
+  else if (total > spec.payloadKg) violations.push(`The load weighs ${total} kg, over the payload of ${spec.payloadKg} kg.`);
+  for (const p of placements) {
+    if (p.lengthMm === null || p.widthMm === null || p.heightMm === null) {
+      missing.push(`Length, width and height of drum ${p.drumCode}`);
+      continue;
+    }
+    if (spec.internalLengthMm === null) missing.push(`Internal length (container ${type})`);
+    else if (p.lengthMm > spec.internalLengthMm) violations.push(`Drum ${p.drumCode} is longer than the container.`);
+    if (spec.internalWidthMm === null) missing.push(`Internal width (container ${type})`);
+    else if (p.widthMm > spec.internalWidthMm) violations.push(`Drum ${p.drumCode} is wider than the container.`);
+    if (spec.internalHeightMm === null) missing.push(`Internal height (container ${type})`);
+    else if (p.heightMm > spec.internalHeightMm) violations.push(`The stack of drum ${p.drumCode} is higher than the container.`);
+    if (spec.loadingClearanceMm === null) missing.push(`Loading clearance (container ${type})`);
+    if (spec.doorWidthMm === null) missing.push(`Door width (container ${type})`);
+    else if (spec.loadingClearanceMm !== null && p.widthMm > spec.doorWidthMm - spec.loadingClearanceMm) violations.push(`Drum ${p.drumCode} does not pass the door width with the loading clearance.`);
+    if (spec.doorHeightMm === null) missing.push(`Door height (container ${type})`);
+    else if (spec.loadingClearanceMm !== null && p.heightMm > spec.doorHeightMm - spec.loadingClearanceMm) violations.push(`The stack of drum ${p.drumCode} does not pass the door height with the loading clearance.`);
+  }
+  if (spec.floorUniformLoadRating === null) missing.push(`Floor uniform load rating (container ${type})`);
+  else if (spec.floorUniformLoadUnit !== FLOOR_UNIFORM_UNIT) missing.push(`Unit of the floor uniform load rating (container ${type}): ${FLOOR_UNIFORM_UNIT} expected`);
+  else if (!positive11(spec.internalLengthMm) || !positive11(spec.internalWidthMm)) missing.push(`Internal length and width for the floor area (container ${type})`);
+  else {
+    const areaM2 = spec.internalLengthMm * spec.internalWidthMm / 1e6;
+    const perM2 = total / areaM2;
+    if (perM2 > spec.floorUniformLoadRating) violations.push(`The floor carries ${Math.round(perM2)} kg per m2, over the rating of ${spec.floorUniformLoadRating}.`);
+  }
+  if (spec.floorConcentratedLoadRating === null) missing.push(`Floor concentrated load rating (container ${type})`);
+  else if (blank2(spec.concentratedLoadMethodRef)) missing.push(`Method for the concentrated floor load (container ${type})`);
+  else if (spec.floorConcentratedLoadUnit === "KG_PER_CONTACT") {
+    for (const p of placements) {
+      if (p.perContactLoadKg === null || p.perContactLoadKg === void 0) missing.push(`Load per contact patch of drum ${p.drumCode}`);
+      else if (p.perContactLoadKg > spec.floorConcentratedLoadRating) violations.push(`Drum ${p.drumCode} puts ${p.perContactLoadKg} kg on one contact patch, over the rating of ${spec.floorConcentratedLoadRating} kg.`);
+    }
+  } else if (spec.floorConcentratedLoadUnit === "KG_PER_M") {
+    for (const p of placements) {
+      if (p.linearLoadKgPerM === null || p.linearLoadKgPerM === void 0) missing.push(`Load per metre of contact line of drum ${p.drumCode}`);
+      else if (p.linearLoadKgPerM > spec.floorConcentratedLoadRating) violations.push(`Drum ${p.drumCode} puts ${p.linearLoadKgPerM} kg per metre on the floor, over the rating of ${spec.floorConcentratedLoadRating}.`);
+    }
+  } else {
+    missing.push(`Unit of the floor concentrated load rating (container ${type})`);
+  }
+  const result = violations.length ? "FAIL" : missing.length ? "UNKNOWN" : "PASS";
+  return { result, violations, missing: [...new Set(missing)] };
+}
+function blank2(value) {
+  return value === null || value === void 0 || String(value).trim() === "";
+}
+
+// src/domain/stackingSafety/drumStacking.ts
+init_safetyTypes();
+function tierHeightMm(drum, orientation) {
+  const v = orientation === "UPRIGHT" ? drum.flangeMm : drum.outerWidthMm;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+}
+function drumStackingEligibility(lower, upper2, container, options = {}) {
+  const at2 = options.at ?? /* @__PURE__ */ new Date();
+  const orientation = options.orientation ?? "ON_SIDE";
+  const tiers = options.tiers ?? 2;
+  const violations = [];
+  const missing = [];
+  const lowerV = activeSafetyVersion(lower.versions, at2);
+  const upperV = activeSafetyVersion(upper2.versions, at2);
+  if (!lowerV) missing.push(`Verified safety data for drum ${lower.drumCode}`);
+  if (!upperV) missing.push(`Verified safety data for drum ${upper2.drumCode}`);
+  if (lowerV) {
+    const who = `drum ${lower.drumCode}`;
+    if (lowerV.stackingPermitted === null) missing.push(`Stacking permitted (${who})`);
+    else if (lowerV.stackingPermitted === false) violations.push(`The manufacturer does not permit stacking on ${who}.`);
+    if (blank(lowerV.stackingInstructionRef)) missing.push(`Stacking instruction reference (${who})`);
+    if (blank(lowerV.supportArrangement)) missing.push(`Support arrangement (${who})`);
+    if (blank(lowerV.approvedSecuringMethod)) missing.push(`Approved securing method (${who})`);
+    if (lowerV.maxVerticalLoadKg === null) missing.push(`Maximum vertical load (${who})`);
+    else if (upper2.loadedWeightKg !== null) {
+      const load = upper2.loadedWeightKg + (options.extraLoadAboveKg ?? 0);
+      if (load > lowerV.maxVerticalLoadKg) violations.push(`The load on ${who} is ${load} kg, over its maximum vertical load of ${lowerV.maxVerticalLoadKg} kg.`);
+    }
+    if (lowerV.maxTiers === null) missing.push(`Maximum tiers (${who})`);
+    else if (tiers > lowerV.maxTiers) violations.push(`${tiers} tiers is more than the ${lowerV.maxTiers} the manufacturer allows for ${who}.`);
+    if (!lowerV.permittedOrientations || lowerV.permittedOrientations.length === 0) missing.push(`Permitted orientation (${who})`);
+    else if (!lowerV.permittedOrientations.includes(orientation)) violations.push(`${who} may not be stacked ${orientation === "ON_SIDE" ? "lying on its side" : "upright"}.`);
+  }
+  if (upper2.loadedWeightKg === null) missing.push(`Loaded weight of drum ${upper2.drumCode}`);
+  if (upperV) {
+    const who = `drum ${upper2.drumCode}`;
+    if (upperV.stackingPermitted === null) missing.push(`Stacking permitted (${who})`);
+    else if (upperV.stackingPermitted === false) violations.push(`The manufacturer does not permit stacking ${who}.`);
+    if (upperV.canBeStackedOn === null) missing.push(`Can be stacked on (${who})`);
+    else if (!upperV.canBeStackedOn.includes(STACK_ON_ANY_DRUM) && !upperV.canBeStackedOn.includes(lower.drumCode)) {
+      violations.push(`${who} is not approved to be stacked on drum ${lower.drumCode}.`);
+    }
+    if (upperV.maxTiers === null) missing.push(`Maximum tiers (${who})`);
+    else if (tiers > upperV.maxTiers) violations.push(`${tiers} tiers is more than the ${upperV.maxTiers} the manufacturer allows for ${who}.`);
+    if (!upperV.permittedOrientations || upperV.permittedOrientations.length === 0) missing.push(`Permitted orientation (${who})`);
+    else if (!upperV.permittedOrientations.includes(orientation)) violations.push(`${who} may not be stacked ${orientation === "ON_SIDE" ? "lying on its side" : "upright"}.`);
+  }
+  const spec = container ? activeSafetyVersion(container.versions, at2) : null;
+  if (!spec) {
+    missing.push(`Verified safety data for container type ${container?.typeCode ?? "(none chosen)"}`);
+  } else {
+    const lowerH = tierHeightMm(lower, orientation);
+    const upperH = tierHeightMm(upper2, orientation);
+    if (lowerH === null) missing.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${lower.drumCode}`);
+    if (upperH === null) missing.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${upper2.drumCode}`);
+    if (lowerH !== null && upperH !== null) {
+      const stack2 = lowerH + (tiers - 1) * upperH;
+      if (spec.internalHeightMm === null) missing.push(`Internal height (container ${container?.typeCode})`);
+      else if (stack2 > spec.internalHeightMm) violations.push(`The stack is ${stack2} mm high, over the internal height of ${spec.internalHeightMm} mm.`);
+      if (spec.doorHeightMm === null) missing.push(`Door height (container ${container?.typeCode})`);
+      else if (spec.loadingClearanceMm === null) missing.push(`Loading clearance (container ${container?.typeCode})`);
+      else if (stack2 > spec.doorHeightMm - spec.loadingClearanceMm) {
+        violations.push(`The stack is ${stack2} mm high, over the door height of ${spec.doorHeightMm} mm less the ${spec.loadingClearanceMm} mm loading clearance.`);
+      }
+    }
+  }
+  const result = violations.length ? "NOT_ELIGIBLE" : missing.length ? "UNKNOWN" : "ELIGIBLE";
+  return { result, violations, missing };
+}
+
+// src/domain/containerStudy/containerPlanEvaluation.ts
+init_safetyTypes();
+
+// src/domain/containerStudy/engineAdapter.ts
+init_energyaCertifiedContainerStudyEngine();
+function engineItemOf(unit, extraWeightKg = 0) {
+  const f = unit.fallback;
+  return {
+    unitId: unit.id,
+    drumCode: unit.code,
+    flangeMm: unit.lengthMm ?? f?.lengthMm ?? 1e3,
+    widthMm: unit.widthMm ?? f?.widthMm ?? 800,
+    grossWeightKg: (unit.grossWeightKg ?? f?.grossWeightKg ?? 10) + extraWeightKg,
+    quantity: 1,
+    cuttingLengthM: unit.display?.cuttingLengthM,
+    cableDesc: unit.display?.cableDesc,
+    cableCode: unit.display?.cableCode
+  };
+}
+function engineDimsOf(dims) {
+  const out = {};
+  for (const [type, d] of Object.entries(dims)) {
+    if (d && d.unplannable.length === 0 && d.lengthMm !== null && d.widthMm !== null && d.payloadKg !== null) {
+      out[type] = { usableLengthMm: d.lengthMm, internalWidthMm: d.widthMm, maxPayloadKg: d.payloadKg };
+    }
+  }
+  return out;
+}
+function packItems(items, stuffing, dims, forcedType) {
+  return calculateCertifiedContainerStudy(items, stuffing, 26e3, forcedType, { dimsByType: engineDimsOf(dims), secondLayer: "NONE" });
+}
+function fitsOneContainer(items, stuffing, typeCode, dims) {
+  if (items.length === 0) return { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
+  const summary = packItems(items, stuffing, { [typeCode]: dims }, typeCode);
+  const first = summary.containers[0];
+  return { fits: summary.totalContainers === 1 && first.placedDrums.length === items.length, usedLengthMm: first?.usedLengthMm ?? 0, usableLengthMm: first?.usableLengthMm ?? dims.lengthMm ?? 0 };
+}
+
+// src/domain/containerStudy/stackingCalculation.ts
+var known = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var word2 = (u) => `drum ${u.code}`;
+function pairRuleViolations(lower, upper2) {
+  const out = [];
+  if (known(lower.lengthMm) && known(upper2.lengthMm) && upper2.lengthMm > lower.lengthMm) {
+    out.push(`The flange of ${word2(upper2)} (${Math.round(upper2.lengthMm)} mm) is larger than the flange of ${word2(lower)} (${Math.round(lower.lengthMm)} mm).`);
+  }
+  if (known(lower.grossWeightKg) && known(upper2.grossWeightKg) && upper2.grossWeightKg > lower.grossWeightKg) {
+    out.push(`${word2(upper2)} (${Math.round(upper2.grossWeightKg)} kg) is heavier than ${word2(lower)} (${Math.round(lower.grossWeightKg)} kg).`);
+  }
+  return out;
+}
+function calculatedStack(lower, upper2, container, containerLoadKg) {
+  const reasons = [];
+  const missing = [];
+  if (lower.kind !== "DRUM" || upper2.kind !== "DRUM") {
+    return { result: "CANNOT_STACK", reasons: ["Pallets are not stacked on each other or on drums: there is no verified data for it."], missing };
+  }
+  reasons.push(...pairRuleViolations(lower, upper2));
+  for (const u of [lower, upper2]) {
+    if (!known(u.lengthMm)) missing.push(`Flange of ${word2(u)}`);
+    if (!known(u.widthMm)) missing.push(`Outer width of ${word2(u)}`);
+    if (!known(u.grossWeightKg)) missing.push(`Gross weight of ${word2(u)}`);
+    for (const m2 of u.missing) missing.push(m2);
+  }
+  if (!container) {
+    missing.push("The container type");
+  } else {
+    const type = container.typeCode;
+    for (const u of [lower, upper2]) {
+      if (known(u.widthMm)) {
+        if (!known(container.widthMm)) missing.push(`Internal width (container ${type})`);
+        else if (u.widthMm > container.widthMm) reasons.push(`${word2(u)} is wider than the container (${Math.round(u.widthMm)} mm over ${container.widthMm} mm).`);
+      }
+      if (known(u.lengthMm)) {
+        if (!known(container.lengthMm)) missing.push(`Internal length (container ${type})`);
+        else if (u.lengthMm > container.lengthMm) reasons.push(`${word2(u)} is longer than the container (${Math.round(u.lengthMm)} mm over ${container.lengthMm} mm).`);
+      }
+    }
+    if (known(lower.heightMm) && known(upper2.heightMm)) {
+      if (!known(container.heightMm)) missing.push(`Internal height (container ${type})`);
+      else if (lower.heightMm + upper2.heightMm > container.heightMm) {
+        reasons.push(`Two layers would be ${Math.round(lower.heightMm + upper2.heightMm)} mm high; the container ${type} is ${container.heightMm} mm high inside.`);
+      }
+    } else {
+      missing.push(`Height of the two layers (${word2(lower)} and ${word2(upper2)})`);
+    }
+    if (containerLoadKg !== null) {
+      if (!known(container.payloadKg)) missing.push(`Payload (container ${type})`);
+      else if (containerLoadKg > container.payloadKg) reasons.push(`The container would carry ${Math.round(containerLoadKg)} kg, over the payload of ${container.payloadKg} kg.`);
+    } else {
+      missing.push("The gross weight of everything in the container");
+    }
+  }
+  const unique3 = (a) => [...new Set(a)];
+  if (reasons.length) return { result: "CANNOT_STACK", reasons: unique3(reasons), missing: unique3(missing) };
+  if (missing.length) return { result: "NOT_CHECKED", reasons: [], missing: unique3(missing) };
+  return { result: "CAN_STACK", reasons: [], missing: [] };
+}
+function withManufacturerRating(calc, manufacturer) {
+  if (!manufacturer || manufacturer.violations.length === 0) return calc;
+  return { result: "CANNOT_STACK", reasons: [.../* @__PURE__ */ new Set([...calc.reasons, ...manufacturer.violations])], missing: calc.missing };
+}
+var STACKING_BASIS_NOTE = "Calculated from size and weight; no manufacturer load rating.";
+
+// src/domain/containerStudy/containerPlanEvaluation.ts
+var round5 = (n2) => Math.round(n2);
+var unitWord = (u) => u.kind === "DRUM" ? `drum ${u.code}` : `pallet ${u.code}`;
+function structureViolations(arr, byId) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Map();
+  for (const c of arr.containers) {
+    if (!CONTAINER_TYPE_CODES.includes(c.typeCode)) out.push(`${String(c.typeCode)} is not a container type.`);
+    const layer1 = new Set(c.units.filter((u) => u.layer === 1).map((u) => u.unitId));
+    const carried = /* @__PURE__ */ new Set();
+    for (const au of c.units) {
+      seen.set(au.unitId, (seen.get(au.unitId) ?? 0) + 1);
+      const unit = byId.get(au.unitId);
+      if (!unit) {
+        out.push(`${au.unitId} is not a drum or pallet of this quotation.`);
+        continue;
+      }
+      if (au.layer === 2) {
+        if (unit.kind !== "DRUM") out.push(`${unitWord(unit)} cannot be on a second layer: pallets are not stacked.`);
+        const lower = au.onUnitId ? byId.get(au.onUnitId) : void 0;
+        if (!au.onUnitId || !lower) out.push(`${unitWord(unit)} is on a second layer without a drum under it.`);
+        else if (lower.kind !== "DRUM") out.push(`${unitWord(unit)} cannot stand on a pallet.`);
+        else if (!layer1.has(au.onUnitId)) out.push(`${unitWord(unit)} stands on ${unitWord(lower)}, which is not on the first layer of the same container.`);
+        else if (carried.has(au.onUnitId)) out.push(`${unitWord(lower)} carries more than one drum: two layers at most.`);
+        if (au.onUnitId) carried.add(au.onUnitId);
+      } else if (au.layer !== 1) {
+        out.push(`${unitWord(unit)} is on layer ${String(au.layer)}: only layers 1 and 2 exist.`);
+      }
+    }
+  }
+  for (const id of byId.keys()) {
+    const n2 = seen.get(id) ?? 0;
+    if (n2 === 0) out.push(`${unitWord(byId.get(id))} (line ${byId.get(id).lineNumber}) is in no container.`);
+    else if (n2 > 1) out.push(`${unitWord(byId.get(id))} (line ${byId.get(id).lineNumber}) is in more than one place.`);
+  }
+  return out;
+}
+var known2 = (v) => typeof v === "number" && Number.isFinite(v);
+function evaluateArrangement(arr, units, specs, options = {}) {
+  const at2 = options.at ?? /* @__PURE__ */ new Date();
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const violations = structureViolations(arr, byId);
+  const missingData = [];
+  const dimsByType = allContainerDims(specs.versions, at2);
+  const containers = [];
+  const pairs = [];
+  const structurallySound = violations.length === 0;
+  arr.containers.forEach((c, index) => {
+    const dims = dimsByType[c.typeCode];
+    const placed = c.units.map((au) => ({ au, unit: byId.get(au.unitId) })).filter((x) => Boolean(x.unit));
+    const layer1 = placed.filter((x) => x.au.layer === 1);
+    const upperOf = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.au.onUnitId, x.unit]));
+    const label = `Container ${index + 1} (${c.typeCode})`;
+    if (!dims || dims.unplannable.length) {
+      violations.push(`${label} cannot be used: ${(dims?.unplannable ?? [`${c.typeCode} is not a container type`]).join("; ")}.`);
+      containers.push({ index: index + 1, typeCode: c.typeCode, unitCount: placed.length, weightKg: null, payloadKg: null, weightLoadPct: null, lengthLoadPct: null, fits: false, load: { result: "UNKNOWN", violations: [], missing: [] } });
+      return;
+    }
+    const grossOf = (u) => u.grossWeightKg;
+    const weightKnown = placed.every((x) => known2(grossOf(x.unit)));
+    const weightKg = weightKnown ? placed.reduce((s2, x) => s2 + grossOf(x.unit), 0) : null;
+    const estimatedWeight = placed.reduce((s2, x) => s2 + (grossOf(x.unit) ?? x.unit.fallback?.grossWeightKg ?? 0), 0);
+    const items = layer1.map((x) => engineItemOf(x.unit, upperOf.get(x.unit.id)?.grossWeightKg ?? upperOf.get(x.unit.id)?.fallback?.grossWeightKg ?? 0));
+    const fit = structurallySound ? fitsOneContainer(items, arr.stuffing, c.typeCode, dims) : { fits: true, usedLengthMm: 0, usableLengthMm: dims.lengthMm ?? 0 };
+    if (!fit.fits) violations.push(`${label}: the drums and pallets do not fit inside it by the packing rule.`);
+    for (const x of layer1) {
+      const upper2 = upperOf.get(x.unit.id);
+      if (!upper2) continue;
+      const calc = calculatedStack(x.unit, upper2, dims, weightKg);
+      const maker = [x.unit, upper2].some((u) => activeSafetyVersion(u.safetyVersions, at2)) ? drumStackingEligibility(
+        { drumCode: x.unit.code, flangeMm: x.unit.lengthMm, outerWidthMm: x.unit.widthMm, loadedWeightKg: x.unit.grossWeightKg, versions: x.unit.safetyVersions ?? [] },
+        { drumCode: upper2.code, flangeMm: upper2.lengthMm, outerWidthMm: upper2.widthMm, loadedWeightKg: upper2.grossWeightKg, versions: upper2.safetyVersions ?? [] },
+        { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] },
+        { orientation: "UPRIGHT", tiers: 2, at: at2 }
+      ) : null;
+      const result = withManufacturerRating(calc, maker);
+      pairs.push({ lowerId: x.unit.id, upperId: upper2.id, result: result.result, reasons: result.reasons, missing: result.missing });
+      if (result.result === "CANNOT_STACK") violations.push(`${label}: ${unitWord(upper2)} cannot stand on ${unitWord(x.unit)}. ${result.reasons.join(" ")}`);
+      else if (result.result === "NOT_CHECKED") missingData.push(`Stacking of ${unitWord(upper2)} on ${unitWord(x.unit)} was not checked: ${result.missing.join("; ")}.`);
+    }
+    if (upperOf.size > 0 && !options.stackingConfirmed) violations.push(`${label}: the stacking has not been confirmed by the engineer.`);
+    const placements = layer1.map((x) => {
+      const upper2 = upperOf.get(x.unit.id);
+      const stackKg = known2(x.unit.grossWeightKg) && (!upper2 || known2(upper2.grossWeightKg)) ? x.unit.grossWeightKg + (upper2?.grossWeightKg ?? 0) : null;
+      const heightKnown = known2(x.unit.heightMm) && (!upper2 || known2(upper2.heightMm));
+      const stackHeight = heightKnown ? x.unit.heightMm + (upper2?.heightMm ?? 0) : null;
+      return {
+        drumCode: x.unit.code,
+        count: 1,
+        grossWeightKg: stackKg,
+        lengthMm: x.unit.lengthMm,
+        widthMm: x.unit.widthMm,
+        heightMm: stackHeight,
+        // The method for a point or line load comes with the container's source document. Until it is entered, the safe reading is
+        // that the whole stack bears on one contact patch, and on a line as wide as the unit.
+        perContactLoadKg: stackKg,
+        linearLoadKgPerM: stackKg !== null && known2(x.unit.widthMm) && x.unit.widthMm > 0 ? stackKg / (x.unit.widthMm / 1e3) : null
+      };
+    });
+    const load = containerLoadCheck({ typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, placements, at2);
+    violations.push(...load.violations.map((v2) => `${label}: ${v2}`));
+    missingData.push(...load.missing.map((m3) => `${label}: ${m3}`));
+    containers.push({
+      index: index + 1,
+      typeCode: c.typeCode,
+      unitCount: placed.length,
+      weightKg: weightKg ?? (estimatedWeight > 0 ? round5(estimatedWeight) : null),
+      payloadKg: dims.payloadKg,
+      weightLoadPct: dims.payloadKg ? round5((weightKg ?? estimatedWeight) / dims.payloadKg * 100) : null,
+      lengthLoadPct: fit.usableLengthMm ? round5(fit.usedLengthMm / fit.usableLengthMm * 100) : null,
+      fits: fit.fits,
+      load: { result: load.result, violations: load.violations, missing: load.missing }
+    });
+  });
+  for (const u of units) for (const m3 of u.missing) missingData.push(`${unitWord(u)} (line ${u.lineNumber}): ${m3}`);
+  const uniq = (a) => [...new Set(a)];
+  const v = uniq(violations);
+  const m2 = uniq(missingData);
+  return { state: v.length ? "INVALID" : m2.length ? "PRELIMINARY" : "FINAL", violations: v, missingData: m2, containers, pairs };
+}
+
+// src/domain/containerStudy/containerPlanBuilder.ts
+var known3 = (v) => typeof v === "number" && Number.isFinite(v);
+function proposeStacks(units, minInternalHeightMm) {
+  const drums = units.filter((u) => u.kind === "DRUM").map((u) => ({ u, flange: u.lengthMm ?? u.fallback?.lengthMm ?? 0, kg: u.grossWeightKg ?? u.fallback?.grossWeightKg ?? 0 })).sort((a, b) => b.flange - a.flange || b.kg - a.kg || a.u.id.localeCompare(b.u.id));
+  const used = /* @__PURE__ */ new Set();
+  const out = [];
+  for (let i = 0; i < drums.length; i++) {
+    const lower = drums[i].u;
+    if (used.has(lower.id)) continue;
+    for (let j = i + 1; j < drums.length; j++) {
+      const upper2 = drums[j].u;
+      if (used.has(upper2.id) || pairRuleViolations(lower, upper2).length) continue;
+      if (minInternalHeightMm !== null && known3(lower.heightMm) && known3(upper2.heightMm) && lower.heightMm + upper2.heightMm > minInternalHeightMm) continue;
+      used.add(lower.id);
+      used.add(upper2.id);
+      out.push({ lowerId: lower.id, upperId: upper2.id });
+      break;
+    }
+  }
+  return out;
+}
+function attachStackedDrums(summary, stacks, byId) {
+  const upperOf = new Map(stacks.map((s2) => [s2.lowerId, s2.upperId]));
+  for (const c of summary.containers) {
+    for (const lower of [...c.placedDrums]) {
+      const upperId = upperOf.get(lower.drumId);
+      const upper2 = upperId ? byId.get(upperId) : void 0;
+      if (!upper2) continue;
+      const item = engineItemOf(upper2);
+      const ownLowerKg = byId.get(lower.drumId)?.grossWeightKg ?? byId.get(lower.drumId)?.fallback?.grossWeightKg ?? lower.grossWeightKg;
+      lower.grossWeightKg = ownLowerKg;
+      const placed = {
+        drumId: upper2.id,
+        drumCode: upper2.code,
+        flangeMm: item.flangeMm,
+        widthMm: item.widthMm,
+        grossWeightKg: item.grossWeightKg,
+        cuttingLengthM: item.cuttingLengthM,
+        cableDesc: item.cableDesc,
+        cableCode: item.cableCode,
+        rowIdx: lower.rowIdx,
+        lineIdx: lower.lineIdx,
+        xMm: lower.xMm,
+        yMm: lower.yMm,
+        diameterMm: item.flangeMm,
+        widthAcrossMm: item.widthMm,
+        isSecondLayer: true
+      };
+      c.secondLayerDrums.push(placed);
+      c.placedDrums.push(placed);
+      c.drumCount += 1;
+    }
+  }
+}
+function arrangementOf(summary, stacks, stuffing) {
+  const lowerOf = new Map(stacks.map((s2) => [s2.upperId, s2.lowerId]));
+  return {
+    stuffing,
+    containers: summary.containers.map((c) => ({
+      typeCode: c.typeCodeKey,
+      units: c.placedDrums.map((d) => d.isSecondLayer ? { unitId: d.drumId, layer: 2, onUnitId: lowerOf.get(d.drumId) } : { unitId: d.drumId, layer: 1 })
+    }))
+  };
+}
+function build2(key2, label, mixed, units, specs, dims, stuffing, forced, stacks, at2) {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const uppers = new Set(stacks.map((s2) => s2.upperId));
+  const extra = new Map(stacks.map((s2) => [s2.lowerId, byId.get(s2.upperId)]));
+  const items = units.filter((u) => !uppers.has(u.id)).map((u) => engineItemOf(u, extra.get(u.id)?.grossWeightKg ?? extra.get(u.id)?.fallback?.grossWeightKg ?? 0));
+  const summary = packItems(items, stuffing, dims, forced);
+  attachStackedDrums(summary, stacks, byId);
+  const arrangement = arrangementOf(summary, stacks, stuffing);
+  const evaluation = evaluateArrangement(arrangement, units, specs, { at: at2, stackingConfirmed: stacks.length > 0 });
+  return { key: key2, label, mixed, arrangement, summary, evaluation, stacked: null };
+}
+function stackedVariant(base, units, specs, dims, stuffing, forced, minHeight, at2) {
+  let stacks = proposeStacks(units, minHeight);
+  for (let attempt = 0; attempt < 4 && stacks.length > 0; attempt++) {
+    const plan = build2(`${base.key}+STACKED`, `${base.label}, drums stacked two high`, base.mixed, units, specs, dims, stuffing, forced, stacks, at2);
+    const refused = new Set(plan.evaluation.pairs.filter((p) => p.result === "CANNOT_STACK").map((p) => `${p.lowerId}>${p.upperId}`));
+    if (refused.size === 0) return plan.evaluation.state === "INVALID" ? null : plan;
+    stacks = stacks.filter((s2) => !refused.has(`${s2.lowerId}>${s2.upperId}`));
+  }
+  return null;
+}
+var avgLoad = (p) => {
+  const cs = p.evaluation.containers;
+  if (!cs.length) return 0;
+  return cs.reduce((s2, c) => s2 + (c.weightLoadPct ?? 0) + (c.lengthLoadPct ?? 0), 0) / cs.length;
+};
+function buildStudyPlans(units, specs, stuffing, at2 = /* @__PURE__ */ new Date()) {
+  const dims = allContainerDims(specs.versions, at2);
+  const unavailable = CONTAINER_TYPE_CODES.filter((t) => !isPlannable(dims[t])).map((typeCode) => ({ typeCode, reasons: dims[typeCode].unplannable }));
+  const plannable = CONTAINER_TYPE_CODES.filter((t) => isPlannable(dims[t]));
+  if (units.length === 0 || plannable.length === 0) return { plans: [], recommendedKey: null, unavailable, rejected: [] };
+  const minHeight = plannable.map((t) => dims[t].heightMm).filter(known3).reduce((m2, h) => m2 === null ? h : Math.min(m2, h), null);
+  const candidates = [];
+  if (isPlannable(dims["40STD"])) {
+    candidates.push(build2("RECOMMENDED-MIXED", "Mixed container types (the study\u2019s own plan)", true, units, specs, dims, stuffing, void 0, [], at2));
+  }
+  for (const t of plannable) candidates.push(build2(`SINGLE-${t}`, `All ${t}`, false, units, specs, dims, stuffing, t, [], at2));
+  const rejected = candidates.filter((p) => p.evaluation.state === "INVALID").map((p) => ({ key: p.key, label: p.label, violations: p.evaluation.violations }));
+  const valid = candidates.filter((p) => p.evaluation.state !== "INVALID");
+  const typeRank = (p) => p.mixed ? -1 : CONTAINER_TYPE_CODES.indexOf(p.key.replace("SINGLE-", ""));
+  valid.sort((a, b) => a.arrangement.containers.length - b.arrangement.containers.length || avgLoad(b) - avgLoad(a) || typeRank(a) - typeRank(b));
+  for (const p of valid) {
+    const forced = p.mixed ? void 0 : p.key.replace("SINGLE-", "");
+    p.stacked = stackedVariant(p, units, specs, dims, stuffing, forced, minHeight, at2);
+  }
+  return { plans: valid, recommendedKey: valid[0]?.key ?? null, unavailable, rejected };
+}
+
+// src/server/containerStudy/containerStudyService.ts
+init_containerPlanRecord();
+
+// src/domain/containerStudy/containerStudyView.ts
+init_containerPlanRecord();
+
+// src/domain/containerStudy/stackingOutlook.ts
+init_safetyTypes();
+var RANK = { CAN_STACK: 0, NOT_CHECKED: 1, CANNOT_STACK: 2 };
+function stackingOutlook(arr, units, specs, at2 = /* @__PURE__ */ new Date()) {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const dimsByType = allContainerDims(specs.versions, at2);
+  const out = [];
+  for (const c of arr.containers) {
+    const dims = dimsByType[c.typeCode];
+    const placed = c.units.map((au) => ({ au, unit: byId.get(au.unitId) })).filter((x) => Boolean(x.unit));
+    const known4 = placed.every((x) => typeof x.unit.grossWeightKg === "number");
+    const load = known4 ? placed.reduce((s2, x) => s2 + x.unit.grossWeightKg, 0) : null;
+    const carried = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.au.onUnitId, x.unit]));
+    const standing = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.unit.id, x.au.onUnitId]));
+    const verdict = (lower, upper2) => {
+      const maker = [lower, upper2].some((u) => activeSafetyVersion(u.safetyVersions, at2)) ? drumStackingEligibility(
+        { drumCode: lower.code, flangeMm: lower.lengthMm, outerWidthMm: lower.widthMm, loadedWeightKg: lower.grossWeightKg, versions: lower.safetyVersions ?? [] },
+        { drumCode: upper2.code, flangeMm: upper2.lengthMm, outerWidthMm: upper2.widthMm, loadedWeightKg: upper2.grossWeightKg, versions: upper2.safetyVersions ?? [] },
+        { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] },
+        { orientation: "UPRIGHT", tiers: 2, at: at2 }
+      ) : null;
+      return withManufacturerRating(calculatedStack(lower, upper2, dims ?? null, load), maker);
+    };
+    const freeLowers = placed.filter((x) => x.au.layer === 1 && x.unit.kind === "DRUM" && !carried.has(x.unit.id)).map((x) => x.unit);
+    for (const x of placed) {
+      if (x.unit.kind !== "DRUM") continue;
+      const lowerId = standing.get(x.unit.id);
+      if (lowerId) {
+        const r = verdict(byId.get(lowerId), x.unit);
+        out.push({ unitId: x.unit.id, role: "UPPER", result: r.result, withUnitId: lowerId, reasons: r.reasons, missing: r.missing });
+        continue;
+      }
+      const upper2 = carried.get(x.unit.id);
+      if (upper2) {
+        const r = verdict(x.unit, upper2);
+        out.push({ unitId: x.unit.id, role: "LOWER", result: r.result, withUnitId: upper2.id, reasons: r.reasons, missing: r.missing });
+        continue;
+      }
+      const options = freeLowers.filter((l) => l.id !== x.unit.id).map((l) => ({ l, r: verdict(l, x.unit) }));
+      if (options.length === 0) {
+        out.push({ unitId: x.unit.id, role: "ALONE", result: "CANNOT_STACK", withUnitId: null, reasons: ["No other drum in this container to stand on."], missing: [] });
+        continue;
+      }
+      const best = options.sort((a, b) => RANK[a.r.result] - RANK[b.r.result])[0];
+      out.push({ unitId: x.unit.id, role: "ALONE", result: best.r.result, withUnitId: best.l.id, reasons: best.r.reasons, missing: best.r.missing });
+    }
+  }
+  return out;
+}
+
+// src/domain/containerStudy/containerStudyView.ts
+var sceneSummary = (summary, palletIds) => ({
+  ...summary,
+  containers: summary.containers.map((c) => {
+    const keep = (a) => a.filter((d) => !palletIds.has(d.drumId));
+    return {
+      ...c,
+      placedDrums: keep(c.placedDrums),
+      secondLayerDrums: keep(c.secondLayerDrums),
+      rows: c.rows.map((r) => ({ ...r, drums: keep(r.drums) })),
+      drumCount: keep(c.placedDrums).length
+    };
+  })
+});
+var pairView = (p, byId) => ({
+  lowerId: p.lowerId,
+  upperId: p.upperId,
+  lowerLabel: `${byId.get(p.lowerId)?.label ?? p.lowerId} (line ${byId.get(p.lowerId)?.lineNumber ?? "?"})`,
+  upperLabel: `${byId.get(p.upperId)?.label ?? p.upperId} (line ${byId.get(p.upperId)?.lineNumber ?? "?"})`,
+  result: p.result,
+  reasons: p.reasons,
+  missing: p.missing
+});
+function planView(plan, units, stacked, extraMissing, specs, at2 = /* @__PURE__ */ new Date()) {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const palletIds = new Set(units.filter((u) => u.kind === "PALLET").map((u) => u.id));
+  const ev = plan.evaluation;
+  const missingData = [.../* @__PURE__ */ new Set([...ev.missingData, ...extraMissing])];
+  return {
+    key: plan.key,
+    label: plan.label,
+    mixed: plan.mixed,
+    stacked,
+    // A plan with a note that no single unit carries (spools not counted into pallets) is PRELIMINARY too.
+    state: ev.state === "FINAL" && extraMissing.length > 0 ? "PRELIMINARY" : ev.state,
+    containerCount: plan.arrangement.containers.length,
+    mix: planMixWords(plan.arrangement.containers),
+    containers: plan.arrangement.containers.map((c, i) => {
+      const e = ev.containers[i];
+      return {
+        index: i + 1,
+        typeCode: c.typeCode,
+        drums: c.units.filter((u) => byId.get(u.unitId)?.kind === "DRUM").length,
+        pallets: c.units.filter((u) => byId.get(u.unitId)?.kind === "PALLET").length,
+        layers: c.units.some((u) => u.layer === 2) ? 2 : 1,
+        weightKg: e?.weightKg ?? null,
+        payloadKg: e?.payloadKg ?? null,
+        weightLoadPct: e?.weightLoadPct ?? null,
+        lengthLoadPct: e?.lengthLoadPct ?? null
+      };
+    }),
+    pairs: ev.pairs.map((p) => pairView(p, byId)),
+    unitStacking: stackingOutlook(plan.arrangement, units, specs, at2),
+    missingData,
+    arrangement: plan.arrangement,
+    summary: sceneSummary(plan.summary, palletIds),
+    needsStackingConfirmation: stacked && ev.pairs.length > 0
+  };
+}
+function unitView(u) {
+  return { id: u.id, kind: u.kind, code: u.code, label: u.label, lineNumber: u.lineNumber, lengthMm: u.lengthMm, widthMm: u.widthMm, heightMm: u.heightMm, grossWeightKg: u.grossWeightKg, lagged: u.lagged, missing: u.missing };
+}
+function optionViews(plans, units, extraMissing, specs) {
+  return plans.plans.map((p) => ({
+    key: p.key,
+    label: p.label,
+    mixed: p.mixed,
+    recommended: p.key === plans.recommendedKey,
+    plan: planView(p, units, false, extraMissing, specs),
+    stacked: p.stacked ? planView(p.stacked, units, true, extraMissing, specs) : null
+  }));
+}
+
+// src/server/containerStudy/containerStudyService.ts
+init_safetyTypes();
+init_liveHub();
+init_quotationFlowService();
+init_quotationFlowTechnicalRepository();
+init_technicalContainerStamp();
+
+// src/server/containerStudy/containerStudyLoader.ts
+init_quotationLagging();
+init_inquiryDrumSchedule();
+init_technicalOfficeLine();
+
+// src/domain/containerStudy/loadUnitBuilder.ts
+init_energyaCertifiedContainerStudyEngine();
+init_packingCosting();
+var positive12 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var drumRowKeyOf = (drumCode, cuttingLengthM) => `${String(drumCode).trim()}@${Number(cuttingLengthM)}`;
+function drumUnits(line, drums, safety, rows) {
+  const out = [];
+  for (const r of rows) {
+    const n2 = Math.floor(Number(r.noOfDrums));
+    const cut = Number(r.cuttingLengthM);
+    if (!(n2 > 0) || !(cut > 0)) continue;
+    const key2 = drumRowKeyOf(r.drumCode, cut);
+    const master = drums.get(r.drumCode);
+    const lag = line.lagging.get(key2);
+    const flange = positive12(lag?.outerDiameterMm) ? lag.outerDiameterMm : positive12(master?.flangeMm) ? master.flangeMm : null;
+    const width = positive12(lag?.outerWidthMm) ? lag.outerWidthMm : positive12(master?.outerWidthMm) ? master.outerWidthMm : null;
+    const tare = positive12(lag?.emptyWeightKg) ? lag.emptyWeightKg : positive12(master?.emptyWeightKg) ? master.emptyWeightKg : null;
+    const cableKg = positive12(line.kgPerKm) ? Math.round(cut / 1e3 * line.kgPerKm) : null;
+    const standard = resolveDrumMasterPhysicalDimensions(r.drumCode, cut, positive12(line.kgPerKm) ? line.kgPerKm : 0);
+    const missing = [];
+    if (!(flange && width)) missing.push(`The size of drum ${r.drumCode} is not in the Drum Master (a standard size is used only to place it).`);
+    if (!tare) missing.push(`The empty weight of drum ${r.drumCode} is not in the Drum Master.`);
+    if (cableKg === null) missing.push(`The cable of line ${line.lineNumber} has no weight, so the weight of its drums is not known.`);
+    for (const m2 of lag?.issueMessages ?? []) missing.push(m2);
+    const gross = tare && cableKg !== null ? Math.round(tare + cableKg) : null;
+    for (let i = 1; i <= n2; i++) {
+      out.push({
+        id: `${line.id}:${key2}#${i}`,
+        kind: "DRUM",
+        code: r.drumCode,
+        label: `Drum ${r.drumCode}`,
+        lineId: line.id,
+        lineNumber: line.lineNumber,
+        lengthMm: flange,
+        widthMm: width,
+        heightMm: flange,
+        grossWeightKg: gross,
+        lagged: Boolean(lag?.lagged),
+        missing: [...new Set(missing)],
+        fallback: {
+          lengthMm: flange ?? standard.flangeMm,
+          widthMm: width ?? standard.widthMm,
+          heightMm: flange ?? standard.flangeMm,
+          grossWeightKg: Math.round((tare ?? standard.tareWeightKg) + (cableKg ?? 0))
+        },
+        safetyVersions: safety.get(r.drumCode) ?? [],
+        display: { cableDesc: line.cableDescription ?? void 0, cableCode: line.cableCode ?? void 0, cuttingLengthM: cut }
+      });
+    }
+  }
+  return out;
+}
+function palletUnits(line, rows, pallet, notes) {
+  const out = [];
+  rows.forEach((row2, rowIndex) => {
+    if (row2.packingKind !== "COIL") return;
+    const full = row2.fullPallets ?? 0;
+    const lastPieces = row2.lastPalletPieces ?? 0;
+    if (row2.pallets === null || row2.pallets <= 0 || row2.piecesPerPallet === null) {
+      notes.push(`Line ${line.lineNumber}: the spools or coils ${row2.code} are not counted into pallets (no pieces per pallet), so they are not in the containers.`);
+      return;
+    }
+    if (!positive12(pallet.footprintLengthMm) || !positive12(pallet.footprintWidthMm)) {
+      notes.push(`Line ${line.lineNumber}: the pallet footprint is not set, so its pallets are not in the containers.`);
+      return;
+    }
+    const pieceM = row2.pieceLengthM ?? null;
+    const pieceKg = positive12(line.kgPerKm) && pieceM !== null && row2.itemEmptyWeightKg !== null ? pieceM * line.kgPerKm / 1e3 + row2.itemEmptyWeightKg : null;
+    const shortM = row2.lastPieceLengthM !== null && pieceM !== null ? pieceM - row2.lastPieceLengthM : 0;
+    const make = (n2, pieces, isLast) => {
+      const height = isLast ? row2.loadedHeightLastMm : row2.loadedHeightFullMm;
+      const missing = [];
+      if (!pallet.footprintApproved) missing.push("The pallet footprint is waiting for approval.");
+      if (pallet.emptyWeightKg === null) missing.push("The empty weight of the pallet is not entered.");
+      if (row2.itemEmptyWeightKg === null) missing.push(`The empty weight of the spool or coil ${row2.code} is not entered.`);
+      if (!positive12(line.kgPerKm)) missing.push(`The cable of line ${line.lineNumber} has no weight.`);
+      if (!positive12(height)) missing.push("The loaded height of the pallet is not known (the pallet height or the spool height is missing).");
+      const gross = pieceKg !== null && pallet.emptyWeightKg !== null && positive12(line.kgPerKm) ? Math.round(pieces * pieceKg + pallet.emptyWeightKg - (isLast && shortM > 0 ? shortM * line.kgPerKm / 1e3 : 0)) : null;
+      out.push({
+        id: `${line.id}:pallet:${rowIndex}:${n2}`,
+        kind: "PALLET",
+        code: row2.code,
+        label: `Pallet of ${row2.label || row2.code}`,
+        lineId: line.id,
+        lineNumber: line.lineNumber,
+        lengthMm: pallet.footprintLengthMm,
+        widthMm: pallet.footprintWidthMm,
+        heightMm: positive12(height) ? height : null,
+        grossWeightKg: gross,
+        lagged: false,
+        missing,
+        fallback: {
+          lengthMm: pallet.footprintLengthMm,
+          widthMm: pallet.footprintWidthMm,
+          heightMm: positive12(height) ? height : 0,
+          grossWeightKg: gross ?? Math.round(Math.max(10, pieceKg !== null ? pieces * pieceKg : 10))
+        },
+        display: { cableDesc: line.cableDescription ?? void 0, cableCode: line.cableCode ?? void 0 }
+      });
+    };
+    for (let i = 1; i <= full; i++) make(i, row2.piecesPerPallet, false);
+    if (lastPieces > 0) make(full + 1, lastPieces, true);
+  });
+  return out;
+}
+function buildLoadUnits(lines, drums, pallet, safety = /* @__PURE__ */ new Map()) {
+  const units = [];
+  const linesWithoutDrums = [];
+  const linesWithoutWeight = /* @__PURE__ */ new Set();
+  const notes = [];
+  for (const line of lines) {
+    if (!positive12(line.kgPerKm)) linesWithoutWeight.add(line.lineNumber);
+    const planRows = line.packing?.rows ?? [];
+    const spools = planRows.some((r) => r.packingKind === "COIL");
+    const before = units.length;
+    if (spools) {
+      units.push(...palletUnits(line, planRows, pallet, notes));
+      const planDrums = planRows.filter((r) => r.packingKind === "DRUM").map((r) => ({ drumCode: r.code, pieces: r.pieces, pieceLengthM: r.pieceLengthM }));
+      const rows = packingDrumPricingRows(planDrums, line.scheduleRows.map((r) => ({ drumCode: r.drumCode, numberOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM })));
+      units.push(...drumUnits(line, drums, safety, rows.map((r) => ({ drumCode: r.drumCode, noOfDrums: r.numberOfDrums, cuttingLengthM: r.cuttingLengthM }))));
+    } else {
+      units.push(...drumUnits(line, drums, safety, line.scheduleRows));
+    }
+    if (units.length === before && !notes.some((n2) => n2.startsWith(`Line ${line.lineNumber}:`))) linesWithoutDrums.push(line.lineNumber);
+  }
+  return { units, linesWithoutDrums, linesWithoutWeight: [...linesWithoutWeight], notes };
+}
+
+// src/server/containerStudy/containerStudyLoader.ts
+init_safetyTypes();
+init_quotationFlowService();
+
+// src/server/packing/containerSafetyService.ts
+init_domainError();
+
+// src/domain/stackingSafety/safetyDataValidation.ts
+init_safetyTypes();
+function text13(raw) {
+  const v = typeof raw === "string" ? raw.trim() : "";
+  return v === "" ? null : v;
+}
+function positiveNumber2(raw, label, errors, opts = {}) {
+  if (raw === null || raw === void 0 || raw === "") return null;
+  const n2 = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n2) || n2 <= 0 || opts.integer && !Number.isInteger(n2)) {
+    errors.push(`${label} must be a positive ${opts.integer ? "whole " : ""}number.`);
+    return null;
+  }
+  return n2;
+}
+function dateOrNull(raw, label, errors) {
+  if (raw === null || raw === void 0 || raw === "") return null;
+  const t = Date.parse(String(raw));
+  if (!Number.isFinite(t)) {
+    errors.push(`${label} is not a valid date.`);
+    return null;
+  }
+  return new Date(t).toISOString();
+}
+function validity(raw, errors) {
+  const validFrom = dateOrNull(raw.validFrom, "Valid from", errors);
+  const validTo = dateOrNull(raw.validTo, "Valid to", errors);
+  if (validFrom && validTo && Date.parse(validTo) <= Date.parse(validFrom)) errors.push("Valid to must be after valid from.");
+  return { validFrom, validTo };
+}
+function validateDrumSafetyData(raw) {
+  const errors = [];
+  let stackingPermitted = null;
+  if (raw.stackingPermitted === true || raw.stackingPermitted === false) stackingPermitted = raw.stackingPermitted;
+  else if (raw.stackingPermitted !== null && raw.stackingPermitted !== void 0 && raw.stackingPermitted !== "") errors.push("Stacking permitted must be yes or no.");
+  let permittedOrientations = null;
+  if (raw.permittedOrientations !== null && raw.permittedOrientations !== void 0) {
+    const list = Array.isArray(raw.permittedOrientations) ? raw.permittedOrientations : [];
+    if (!Array.isArray(raw.permittedOrientations) || list.some((o) => !DRUM_ORIENTATIONS.includes(o))) {
+      errors.push(`Permitted orientation must be a list of ${DRUM_ORIENTATIONS.join(" or ")}.`);
+    } else if (list.length) permittedOrientations = [...new Set(list)];
+  }
+  let canBeStackedOn = null;
+  if (raw.canBeStackedOn !== null && raw.canBeStackedOn !== void 0) {
+    if (!Array.isArray(raw.canBeStackedOn) || raw.canBeStackedOn.some((c) => typeof c !== "string" || c.trim() === "")) {
+      errors.push(`Can be stacked on must be a list of drum codes (or ${STACK_ON_ANY_DRUM} for any drum that permits stacking).`);
+    } else if (raw.canBeStackedOn.length) canBeStackedOn = [...new Set(raw.canBeStackedOn.map((c) => c.trim()))];
+  }
+  const data = {
+    manufacturer: text13(raw.manufacturer),
+    manufacturerModel: text13(raw.manufacturerModel),
+    stackingInstructionRef: text13(raw.stackingInstructionRef),
+    stackingPermitted,
+    maxVerticalLoadKg: positiveNumber2(raw.maxVerticalLoadKg, "Maximum vertical load", errors),
+    supportArrangement: text13(raw.supportArrangement),
+    permittedOrientations,
+    maxTiers: positiveNumber2(raw.maxTiers, "Maximum tiers", errors, { integer: true }),
+    canBeStackedOn,
+    approvedSecuringMethod: text13(raw.approvedSecuringMethod),
+    ...validity(raw, errors)
+  };
+  return errors.length ? { ok: false, errors } : { ok: true, value: data };
+}
+function validateContainerSafetyData(raw) {
+  const errors = [];
+  const uniformUnit = text13(raw.floorUniformLoadUnit);
+  if (uniformUnit && uniformUnit !== FLOOR_UNIFORM_UNIT) errors.push(`The unit of the uniform floor rating must be ${FLOOR_UNIFORM_UNIT}.`);
+  const concentratedUnit = text13(raw.floorConcentratedLoadUnit);
+  if (concentratedUnit && !FLOOR_CONCENTRATED_UNITS.includes(concentratedUnit)) {
+    errors.push(`The unit of the concentrated floor rating must be ${FLOOR_CONCENTRATED_UNITS.join(" or ")}.`);
+  }
+  const data = {
+    payloadKg: positiveNumber2(raw.payloadKg, "Payload", errors),
+    internalLengthMm: positiveNumber2(raw.internalLengthMm, "Internal length", errors),
+    internalWidthMm: positiveNumber2(raw.internalWidthMm, "Internal width", errors),
+    internalHeightMm: positiveNumber2(raw.internalHeightMm, "Internal height", errors),
+    doorWidthMm: positiveNumber2(raw.doorWidthMm, "Door width", errors),
+    doorHeightMm: positiveNumber2(raw.doorHeightMm, "Door height", errors),
+    loadingClearanceMm: positiveNumber2(raw.loadingClearanceMm, "Loading clearance", errors),
+    floorUniformLoadRating: positiveNumber2(raw.floorUniformLoadRating, "Uniform floor rating", errors),
+    floorUniformLoadUnit: uniformUnit,
+    floorConcentratedLoadRating: positiveNumber2(raw.floorConcentratedLoadRating, "Concentrated floor rating", errors),
+    floorConcentratedLoadUnit: concentratedUnit,
+    loadTestBasis: text13(raw.loadTestBasis),
+    concentratedLoadMethodRef: text13(raw.concentratedLoadMethodRef),
+    sourceRef: text13(raw.sourceRef),
+    ...validity(raw, errors)
+  };
+  return errors.length ? { ok: false, errors } : { ok: true, value: data };
+}
+function isContainerTypeCode(value) {
+  return typeof value === "string" && CONTAINER_TYPE_CODES.includes(value);
+}
+function drumVersionVerifyErrors(data) {
+  const errors = [];
+  if (blank(data.stackingInstructionRef)) errors.push("The manufacturer's stacking instruction reference is required to verify.");
+  if (blank(data.manufacturer)) errors.push("The manufacturer is required to verify.");
+  return errors;
+}
+function containerVersionVerifyErrors(data) {
+  return blank(data.sourceRef) ? ["The source reference is required to verify."] : [];
+}
+
+// src/server/packing/containerSafetyService.ts
+init_safetyTypes();
+init_serverAudit();
+init_packingCatalogRepository();
+var AUDIT_ENTITY2 = "ContainerSafetySpec";
+function containerVersionView(row2) {
+  return {
+    id: row2.id,
+    versionNo: row2.versionNo,
+    status: row2.status,
+    validFrom: row2.validFrom ? row2.validFrom.toISOString() : null,
+    validTo: row2.validTo ? row2.validTo.toISOString() : null,
+    payloadKg: num6(row2.payloadKg),
+    internalLengthMm: num6(row2.internalLengthMm),
+    internalWidthMm: num6(row2.internalWidthMm),
+    internalHeightMm: num6(row2.internalHeightMm),
+    doorWidthMm: num6(row2.doorWidthMm),
+    doorHeightMm: num6(row2.doorHeightMm),
+    loadingClearanceMm: num6(row2.loadingClearanceMm),
+    floorUniformLoadRating: num6(row2.floorUniformLoadRating),
+    floorUniformLoadUnit: row2.floorUniformLoadUnit,
+    floorConcentratedLoadRating: num6(row2.floorConcentratedLoadRating),
+    floorConcentratedLoadUnit: row2.floorConcentratedLoadUnit,
+    loadTestBasis: row2.loadTestBasis,
+    concentratedLoadMethodRef: row2.concentratedLoadMethodRef,
+    sourceRef: row2.sourceRef,
+    verifiedBy: row2.verifiedBy,
+    verifiedAt: row2.verifiedAt ? row2.verifiedAt.toISOString() : null,
+    createdBy: row2.createdBy,
+    createdAt: row2.createdAt.toISOString()
+  };
+}
+function versionData(data) {
+  const { validFrom, validTo, ...rest } = data;
+  return { ...rest, validFrom: validFrom ? new Date(validFrom) : null, validTo: validTo ? new Date(validTo) : null };
+}
+function parsed(raw) {
+  const result = validateContainerSafetyData(raw);
+  if (result.ok === false) throw issue("VALIDATION_FAILED", result.errors.join(" "), { errors: result.errors });
+  return result.value;
+}
+function assertTypeCode(typeCode) {
+  if (!isContainerTypeCode(typeCode)) throw issue("NOT_FOUND", `${typeCode} is not a container type (${CONTAINER_TYPE_CODES.join(", ")}).`);
+}
+async function listContainerSafety(actor) {
+  const access = requirePackingRead(actor);
+  const prisma5 = requirePrisma47();
+  const specs = await prisma5.containerSafetySpec.findMany({ include: { versions: { orderBy: { versionNo: "desc" } } } });
+  const byCode = new Map(specs.map((s2) => [s2.typeCode, s2]));
+  return {
+    access,
+    containers: CONTAINER_TYPE_CODES.map((typeCode) => ({ typeCode, versions: (byCode.get(typeCode)?.versions ?? []).map(containerVersionView) }))
+  };
+}
+async function addContainerSafetyVersion(typeCode, raw, actor) {
+  requirePackingEdit(actor);
+  assertTypeCode(typeCode);
+  const data = parsed(raw);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const spec = await tx.containerSafetySpec.upsert({ where: { typeCode }, update: {}, create: { typeCode } });
+    const last = await tx.containerSafetySpecVersion.aggregate({ where: { specId: spec.id }, _max: { versionNo: true } });
+    const row2 = await tx.containerSafetySpecVersion.create({
+      data: { specId: spec.id, versionNo: (last._max.versionNo ?? 0) + 1, status: "DRAFT", createdBy: actor.id ?? null, ...versionData(data) }
+    });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${row2.versionNo}`, action: "CONTAINER_SAFETY_VERSION_ADDED", newValue: containerVersionView(row2) });
+    return containerVersionView(row2);
+  });
+}
+async function findVersion(tx, typeCode, versionNo2) {
+  const spec = await tx.containerSafetySpec.findUnique({ where: { typeCode } });
+  const row2 = spec ? await tx.containerSafetySpecVersion.findUnique({ where: { specId_versionNo: { specId: spec.id, versionNo: versionNo2 } } }) : null;
+  if (!row2) throw issue("NOT_FOUND", `Version ${versionNo2} of the safety data of container ${typeCode} was not found.`);
+  return row2;
+}
+async function updateContainerSafetyDraft(typeCode, versionNo2, raw, actor) {
+  requirePackingEdit(actor);
+  assertTypeCode(typeCode);
+  const data = parsed(raw);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const old = await findVersion(tx, typeCode, versionNo2);
+    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is edited. Add a new version to change a verified one.");
+    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: versionData(data) });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_DRAFT_CHANGED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
+    return containerVersionView(row2);
+  });
+}
+async function verifyContainerSafetyVersion(typeCode, versionNo2, actor) {
+  requirePackingEdit(actor);
+  assertTypeCode(typeCode);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const old = await findVersion(tx, typeCode, versionNo2);
+    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is verified.");
+    const errors = containerVersionVerifyErrors(parsed(containerVersionView(old)));
+    if (errors.length) throw issue("VALIDATION_FAILED", errors.join(" "), { errors });
+    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actorLabel8(actor), verifiedAt: /* @__PURE__ */ new Date() } });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_VERIFIED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
+    return containerVersionView(row2);
+  });
+}
+async function retireContainerSafetyVersion(typeCode, versionNo2, actor) {
+  requirePackingEdit(actor);
+  assertTypeCode(typeCode);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const old = await findVersion(tx, typeCode, versionNo2);
+    if (old.status === "RETIRED") throw issue("CONFLICT", "The version is already retired.");
+    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: "RETIRED" } });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_RETIRED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
+    return containerVersionView(row2);
+  });
+}
+
+// src/server/packing/drumSafetyService.ts
+var import_client20 = require("@prisma/client");
+init_domainError();
+init_serverAudit();
+init_packingCatalogRepository();
+var AUDIT_ENTITY3 = "DrumSafetyProfile";
+function drumVersionView(row2) {
+  return {
+    id: row2.id,
+    versionNo: row2.versionNo,
+    status: row2.status,
+    validFrom: row2.validFrom ? row2.validFrom.toISOString() : null,
+    validTo: row2.validTo ? row2.validTo.toISOString() : null,
+    manufacturer: row2.manufacturer,
+    manufacturerModel: row2.manufacturerModel,
+    stackingInstructionRef: row2.stackingInstructionRef,
+    stackingPermitted: row2.stackingPermitted,
+    maxVerticalLoadKg: num6(row2.maxVerticalLoadKg),
+    supportArrangement: row2.supportArrangement,
+    permittedOrientations: Array.isArray(row2.permittedOrientations) ? row2.permittedOrientations : null,
+    maxTiers: row2.maxTiers,
+    canBeStackedOn: Array.isArray(row2.canBeStackedOn) ? row2.canBeStackedOn : null,
+    approvedSecuringMethod: row2.approvedSecuringMethod,
+    verifiedBy: row2.verifiedBy,
+    verifiedAt: row2.verifiedAt ? row2.verifiedAt.toISOString() : null,
+    createdBy: row2.createdBy,
+    createdAt: row2.createdAt.toISOString()
+  };
+}
+function versionData2(data) {
+  return {
+    manufacturer: data.manufacturer,
+    manufacturerModel: data.manufacturerModel,
+    stackingInstructionRef: data.stackingInstructionRef,
+    stackingPermitted: data.stackingPermitted,
+    maxVerticalLoadKg: data.maxVerticalLoadKg,
+    supportArrangement: data.supportArrangement,
+    // Empty = not entered: stored as a database null, so a draft edit can clear a list it had.
+    permittedOrientations: data.permittedOrientations ?? import_client20.Prisma.DbNull,
+    maxTiers: data.maxTiers,
+    canBeStackedOn: data.canBeStackedOn ?? import_client20.Prisma.DbNull,
+    approvedSecuringMethod: data.approvedSecuringMethod,
+    validFrom: data.validFrom ? new Date(data.validFrom) : null,
+    validTo: data.validTo ? new Date(data.validTo) : null
+  };
+}
+function parsed2(raw) {
+  const result = validateDrumSafetyData(raw);
+  if (result.ok === false) throw issue("VALIDATION_FAILED", result.errors.join(" "), { errors: result.errors });
+  return result.value;
+}
+async function listDrumSafety(actor) {
+  const access = requirePackingRead(actor);
+  const prisma5 = requirePrisma47();
+  const [drums, profiles] = await Promise.all([
+    prisma5.drumMaster.findMany({ select: { drumCode: true, drumType: true, description: true, flange: true, outerWidth: true }, orderBy: { drumCode: "asc" } }),
+    prisma5.drumSafetyProfile.findMany({ include: { versions: { orderBy: { versionNo: "desc" } } } })
+  ]);
+  const byCode = new Map(profiles.map((p) => [p.drumCode, p]));
+  return {
+    access,
+    drums: drums.map((d) => ({
+      drumCode: d.drumCode,
+      drumType: d.drumType,
+      description: d.description,
+      flangeMm: num6(d.flange),
+      outerWidthMm: num6(d.outerWidth),
+      versions: (byCode.get(d.drumCode)?.versions ?? []).map(drumVersionView)
+    }))
+  };
+}
+async function addDrumSafetyVersion(drumCode, raw, actor) {
+  requirePackingEdit(actor);
+  const data = parsed2(raw);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const drum = await tx.drumMaster.findUnique({ where: { drumCode }, select: { drumCode: true } });
+    if (!drum) throw issue("NOT_FOUND", `The drum ${drumCode} is not in the Drum Master.`);
+    const profile = await tx.drumSafetyProfile.upsert({ where: { drumCode }, update: {}, create: { drumCode } });
+    const last = await tx.drumSafetyProfileVersion.aggregate({ where: { profileId: profile.id }, _max: { versionNo: true } });
+    const row2 = await tx.drumSafetyProfileVersion.create({
+      data: { profileId: profile.id, versionNo: (last._max.versionNo ?? 0) + 1, status: "DRAFT", createdBy: actor.id ?? null, ...versionData2(data) }
+    });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${row2.versionNo}`, action: "DRUM_SAFETY_VERSION_ADDED", newValue: drumVersionView(row2) });
+    return drumVersionView(row2);
+  });
+}
+async function findVersion2(tx, drumCode, versionNo2) {
+  const profile = await tx.drumSafetyProfile.findUnique({ where: { drumCode } });
+  const row2 = profile ? await tx.drumSafetyProfileVersion.findUnique({ where: { profileId_versionNo: { profileId: profile.id, versionNo: versionNo2 } } }) : null;
+  if (!row2) throw issue("NOT_FOUND", `Version ${versionNo2} of the safety data of drum ${drumCode} was not found.`);
+  return row2;
+}
+async function updateDrumSafetyDraft(drumCode, versionNo2, raw, actor) {
+  requirePackingEdit(actor);
+  const data = parsed2(raw);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const old = await findVersion2(tx, drumCode, versionNo2);
+    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is edited. Add a new version to change a verified one.");
+    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: versionData2(data) });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_DRAFT_CHANGED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
+    return drumVersionView(row2);
+  });
+}
+async function verifyDrumSafetyVersion(drumCode, versionNo2, actor) {
+  requirePackingEdit(actor);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const old = await findVersion2(tx, drumCode, versionNo2);
+    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is verified.");
+    const errors = drumVersionVerifyErrors(parsed2(drumVersionView(old)));
+    if (errors.length) throw issue("VALIDATION_FAILED", errors.join(" "), { errors });
+    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actorLabel8(actor), verifiedAt: /* @__PURE__ */ new Date() } });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_VERIFIED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
+    return drumVersionView(row2);
+  });
+}
+async function retireDrumSafetyVersion(drumCode, versionNo2, actor) {
+  requirePackingEdit(actor);
+  const prisma5 = requirePrisma47();
+  return prisma5.$transaction(async (tx) => {
+    const old = await findVersion2(tx, drumCode, versionNo2);
+    if (old.status === "RETIRED") throw issue("CONFLICT", "The version is already retired.");
+    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: "RETIRED" } });
+    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_RETIRED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
+    return drumVersionView(row2);
+  });
+}
+
+// src/server/containerStudy/containerStudyLoader.ts
+init_packingCatalogRepository();
+init_linePackingResolve();
+init_technicalContainerStamp();
+var num14 = (v) => {
+  if (v === null || v === void 0 || v === "") return null;
+  const n2 = Number(v);
+  return Number.isFinite(n2) ? n2 : null;
+};
+async function loadContainerStudyInputs(prisma5, inquiryId, now = /* @__PURE__ */ new Date()) {
+  const inquiry = await prisma5.commercialInquiry.findFirst({
+    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
+    select: {
+      id: true,
+      inquiryNumber: true,
+      isCurrent: true,
+      status: true,
+      commercialMetadata: true,
+      lines: {
+        orderBy: { lineNumber: "asc" },
+        select: {
+          id: true,
+          lineNumber: true,
+          materialNumber: true,
+          itemCode: true,
+          cableDescription: true,
+          drumSchedule: true,
+          configurationPayload: true,
+          requestedLengthMeters: true,
+          cuttingLengthMeters: true,
+          packingEnabled: true,
+          packingPlan: true
+        }
+      }
+    }
+  });
+  if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
+  const materials = [...new Set(inquiry.lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
+  const cables = materials.length ? await prisma5.cableMaster.findMany({
+    where: { materialNumber: { in: materials } },
+    select: { materialNumber: true, description: true, diameter: true, weight: true, family: true, conductor: true, conductorSize: true, cores: true, insulation: true, sheath: true, screen: true, armour: true }
+  }) : [];
+  const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  const kgPerKm = new Map(
+    inquiry.lines.map((l) => {
+      const master = l.materialNumber ? byMaterial.get(l.materialNumber) : void 0;
+      const eng = technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription });
+      return [l.id, eng.weightKgPerKm ?? null];
+    })
+  );
+  const packings = await resolveLinePackings(
+    prisma5,
+    inquiry.lines.map((l) => ({
+      id: l.id,
+      packingEnabled: l.packingEnabled,
+      packingPlan: l.packingPlan,
+      requestedLengthMeters: l.requestedLengthMeters,
+      cuttingLengthMeters: l.cuttingLengthMeters,
+      cable: packingCableForLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null)
+    })),
+    now
+  );
+  const catalog = await loadPackingCatalog(prisma5, { now });
+  const scheduleDrumCodes = inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode));
+  const planDrumCodes = [...packings.values()].flatMap((p) => (p.plan?.rows ?? []).filter((r) => r.packingKind === "DRUM").map((r) => r.code));
+  const drumCodes = [...new Set([...scheduleDrumCodes, ...planDrumCodes].filter(Boolean))];
+  const drumRows = drumCodes.length ? await prisma5.drumMaster.findMany({
+    where: { drumCode: { in: drumCodes } },
+    select: { drumCode: true, flange: true, outerWidth: true, emptyDrumNetWeightKg: true, laggedEmptyDrumNetWeightKg: true, laggedOuterDiameterMm: true, laggedOuterWidthMm: true }
+  }) : [];
+  const drums = new Map(drumRows.map((d) => [d.drumCode, { code: d.drumCode, flangeMm: num14(d.flange), outerWidthMm: num14(d.outerWidth), emptyWeightKg: num14(d.emptyDrumNetWeightKg) }]));
+  const lagging = laggingForQuotation({
+    commercialMetadata: inquiry.commercialMetadata,
+    canChange: false,
+    drums: drumFactsFromMasterRows(drumRows),
+    lines: inquiry.lines.map((l) => ({ id: l.id, configurationPayload: l.configurationPayload, drumSchedule: l.drumSchedule, cableWeightKgPerKm: kgPerKm.get(l.id) ?? null }))
+  });
+  const lineFacts = inquiry.lines.map((l) => {
+    const view = lagging.byLine.get(l.id);
+    const lag = new Map(
+      (view?.rows ?? []).map((r) => [r.key, { lagged: r.lagged, emptyWeightKg: r.emptyWeightKg, outerDiameterMm: r.outerDiameterMm, outerWidthMm: r.outerWidthMm, issueMessages: r.issues.map((i) => i.message) }])
+    );
+    const plan = packings.get(l.id)?.plan ?? null;
+    return {
+      id: l.id,
+      lineNumber: l.lineNumber,
+      cableDescription: l.cableDescription,
+      cableCode: l.materialNumber ?? l.itemCode ?? null,
+      kgPerKm: kgPerKm.get(l.id) ?? null,
+      scheduleRows: (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, noOfDrums: Number(r.noOfDrums), cuttingLengthM: Number(r.cuttingLengthM) })),
+      lagging: lag,
+      packing: plan ? { rows: plan.rows } : null
+    };
+  });
+  const profiles = drumCodes.length ? await prisma5.drumSafetyProfile.findMany({ where: { drumCode: { in: drumCodes } }, include: { versions: true } }) : [];
+  const safety = new Map(profiles.map((p) => [p.drumCode, p.versions.map(drumVersionView)]));
+  const built = buildLoadUnits(
+    lineFacts,
+    drums,
+    {
+      footprintLengthMm: catalog.pallet.footprintLengthMm,
+      footprintWidthMm: catalog.pallet.footprintWidthMm,
+      footprintApproved: catalog.pallet.footprintStatus === "APPROVED",
+      emptyWeightKg: catalog.pallet.emptyWeightKg
+    },
+    safety
+  );
+  const specRows = await prisma5.containerSafetySpec.findMany({ include: { versions: true } });
+  const specByCode = new Map(specRows.map((s2) => [s2.typeCode, s2]));
+  const versions = {};
+  for (const code of CONTAINER_TYPE_CODES) versions[code] = (specByCode.get(code)?.versions ?? []).map(containerVersionView);
+  const fingerprint = technicalDrumFingerprint(await loadFingerprintLines(prisma5, inquiry.id));
+  return { inquiry, built, specs: { versions }, fingerprint };
+}
+
+// src/server/containerStudy/containerStudyService.ts
+var PLAN_AUDIT_ENTITY = "QuotationContainerPlan";
+var PLAN_AUDIT_ACTION = "CONTAINER_PLAN_SAVED";
+var fail16 = (message, details) => {
+  throw new QuotationFlowError(message, "VALIDATION_FAILED", details);
+};
+var stuffingOf = (raw) => raw === "Forklifting" ? "Forklifting" : "Rolling";
+function typeCounts(containers) {
+  return planMixWords(containers);
+}
+function savedView(stamp2, fingerprint) {
+  if (!stamp2) return null;
+  const stale = stamp2.fingerprint !== fingerprint;
+  const rec = stamp2.record ?? null;
+  if (!rec) {
+    return {
+      kind: "LEGACY",
+      state: null,
+      mix: stamp2.plan ? `${stamp2.plan.containers} \xD7 ${stamp2.plan.containerTypeCode}` : "Calculated",
+      containers: stamp2.plan?.containers ?? 0,
+      savedAt: stamp2.calculatedAt,
+      savedBy: stamp2.calculatedBy,
+      stale,
+      isRecommended: null,
+      rationale: null,
+      missingData: [],
+      stacking: null,
+      arrangement: null
+    };
+  }
+  return {
+    kind: "VERIFIED",
+    state: rec.state,
+    mix: typeCounts(rec.arrangement.containers),
+    containers: rec.arrangement.containers.length,
+    savedAt: stamp2.calculatedAt,
+    savedBy: stamp2.calculatedBy,
+    stale,
+    isRecommended: rec.isRecommended,
+    rationale: rec.rationale,
+    missingData: rec.missingData,
+    stacking: rec.stacking ? { confirmedBy: rec.stacking.confirmedBy, confirmedAt: rec.stacking.confirmedAt, notChecked: rec.stacking.notChecked } : null,
+    arrangement: rec.arrangement
+  };
+}
+async function planHistory(inquiryId) {
+  const rows = await prismaOrThrow().auditEvent.findMany({
+    where: { entity: PLAN_AUDIT_ENTITY, entityId: inquiryId, action: PLAN_AUDIT_ACTION },
+    orderBy: { at: "desc" },
+    take: 20,
+    select: { at: true, actorName: true, message: true, newValue: true }
+  });
+  return rows.map((r) => {
+    const rec = r.newValue ?? null;
+    const containers = rec?.arrangement?.containers ?? [];
+    return {
+      at: r.at.toISOString(),
+      by: r.actorName ?? null,
+      state: rec?.state ?? null,
+      mix: containers.length ? typeCounts(containers) : "",
+      stacked: containers.some((c) => c.units.some((u) => u.layer === 2)),
+      message: r.message ?? null
+    };
+  });
+}
+function study(inputs, stuffing, canEdit, history) {
+  const { built, specs } = inputs;
+  const plans = buildStudyPlans(built.units, specs, stuffing, /* @__PURE__ */ new Date());
+  const stamp2 = readContainerStudyStamp(inputs.inquiry.commercialMetadata, inputs.inquiry.id);
+  return {
+    plans,
+    view: {
+      inquiryId: inputs.inquiry.id,
+      stuffing,
+      units: built.units.map(unitView),
+      linesWithoutDrums: built.linesWithoutDrums,
+      linesWithoutWeight: built.linesWithoutWeight,
+      notes: built.notes,
+      options: optionViews(plans, built.units, built.notes, specs),
+      recommendedKey: plans.recommendedKey,
+      unavailable: plans.unavailable,
+      rejected: plans.rejected,
+      saved: savedView(stamp2, inputs.fingerprint),
+      history,
+      canEdit,
+      stackingBasisNote: STACKING_BASIS_NOTE
+    }
+  };
+}
+async function getTechnicalContainerStudy(inquiryId, actor, query = {}) {
+  await requireContentViewer(actor, inquiryId);
+  const prisma5 = prismaOrThrow();
+  const inputs = await loadContainerStudyInputs(prisma5, inquiryId);
+  const canEdit = await canSave(inputs, actor);
+  return study(inputs, stuffingOf(query.stuffing), canEdit, await planHistory(inputs.inquiry.id)).view;
+}
+async function canSave(inputs, actor) {
+  try {
+    requireEngineer(actor);
+    await loadWritableInquiry(inputs.inquiry.id, actor);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function parseArrangement(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  if (!Array.isArray(r.containers) || r.containers.length === 0) return fail16("The arrangement has no containers.");
+  if (r.containers.length > 200) return fail16("The arrangement has too many containers.");
+  const containers = r.containers.map((c, i) => {
+    const cc = c && typeof c === "object" ? c : {};
+    const typeCode = CONTAINER_TYPE_CODES.find((t) => t === cc.typeCode);
+    if (!typeCode) return fail16(`Container ${i + 1}: ${String(cc.typeCode)} is not a container type.`);
+    if (!Array.isArray(cc.units)) return fail16(`Container ${i + 1}: it has no list of drums and pallets.`);
+    const units = cc.units.map((u, j) => {
+      const uu = u && typeof u === "object" ? u : {};
+      if (typeof uu.unitId !== "string" || !uu.unitId) return fail16(`Container ${i + 1}, item ${j + 1}: it has no drum or pallet id.`);
+      if (uu.layer !== 1 && uu.layer !== 2) return fail16(`Container ${i + 1}, item ${j + 1}: the layer must be 1 or 2.`);
+      return { unitId: uu.unitId, layer: uu.layer, ...typeof uu.onUnitId === "string" && uu.onUnitId ? { onUnitId: uu.onUnitId } : {} };
+    });
+    return { typeCode, units };
+  });
+  return { containers, stuffing: stuffingOf(r.stuffing) };
+}
+function matchesPlan(arr, plan) {
+  if (!plan) return false;
+  return typeCounts(arr.containers) === typeCounts(plan.arrangement.containers);
+}
+async function saveTechnicalContainerPlan(inquiryId, actor, body2) {
+  requireEngineer(actor);
+  const prisma5 = prismaOrThrow();
+  const writable = await loadWritableInquiry(inquiryId, actor);
+  const arrangement = parseArrangement(body2.arrangement);
+  const confirmed = body2.confirmStacking === true;
+  const requested = body2.requestedState === "FINAL" ? "FINAL" : "PRELIMINARY";
+  const rationale = typeof body2.rationale === "string" ? body2.rationale.trim() : "";
+  const inputs = await loadContainerStudyInputs(prisma5, writable.id);
+  const { built, specs } = inputs;
+  const evaluation = evaluateArrangement(arrangement, built.units, specs, { at: /* @__PURE__ */ new Date(), stackingConfirmed: confirmed });
+  if (evaluation.state === "INVALID") {
+    return fail16(`This arrangement cannot be saved: ${evaluation.violations.join(" ")}`, { violations: evaluation.violations });
+  }
+  const missingData = [.../* @__PURE__ */ new Set([...evaluation.missingData, ...built.notes])];
+  const state = missingData.length === 0 ? "FINAL" : "PRELIMINARY";
+  if (requested === "FINAL" && state !== "FINAL") {
+    return fail16(`A FINAL plan needs every value and every check: ${missingData.length} item${missingData.length === 1 ? " is" : "s are"} missing.`, { missingData });
+  }
+  const plans = buildStudyPlans(built.units, specs, arrangement.stuffing, /* @__PURE__ */ new Date());
+  const recommended = plans.plans.find((p) => p.key === plans.recommendedKey) ?? null;
+  const isRecommended = matchesPlan(arrangement, recommended) || matchesPlan(arrangement, recommended?.stacked ?? null);
+  if (!isRecommended && rationale.length < 10) {
+    return fail16("This is not the recommended plan: give the reason for choosing it (at least 10 characters).", { rationaleRequired: true });
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const byId = new Map(built.units.map((u) => [u.id, u]));
+  const stacked = evaluation.pairs.length > 0;
+  const record6 = {
+    version: CONTAINER_PLAN_VERSION,
+    state,
+    arrangement,
+    containers: arrangement.containers.map((c, i) => {
+      const e = evaluation.containers[i];
+      return {
+        typeCode: c.typeCode,
+        layers: c.units.some((u) => u.layer === 2) ? 2 : 1,
+        drums: c.units.filter((u) => byId.get(u.unitId)?.kind === "DRUM").length,
+        pallets: c.units.filter((u) => byId.get(u.unitId)?.kind === "PALLET").length,
+        weightKg: e?.weightKg ?? null,
+        payloadKg: e?.payloadKg ?? null,
+        fillPct: e?.weightLoadPct ?? null
+      };
+    }),
+    recommendedKey: plans.recommendedKey,
+    isRecommended,
+    rationale: isRecommended && !rationale ? null : rationale || null,
+    warnings: evaluation.pairs.filter((p) => p.result === "NOT_CHECKED").map((p) => `Stacking not checked: ${p.missing.join("; ")}`),
+    missingData,
+    stacking: stacked ? {
+      confirmedBy: actor.name || actor.email || "Unknown",
+      confirmedAt: now,
+      pairs: evaluation.pairs,
+      notChecked: evaluation.pairs.filter((p) => p.result === "NOT_CHECKED").map((p) => `${byId.get(p.upperId)?.label ?? p.upperId} on ${byId.get(p.lowerId)?.label ?? p.lowerId}: ${p.missing.join("; ")}`)
+    } : null
+  };
+  const stamp2 = {
+    inquiryId: inputs.inquiry.id,
+    fingerprint: inputs.fingerprint,
+    calculatedAt: now,
+    calculatedBy: actor.name || actor.email || null,
+    plan: summaryPlanOf(arrangement.containers, !isRecommended),
+    record: record6
+  };
+  await prisma5.$executeRaw`
+    UPDATE "CommercialInquiry"
+    SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CONTAINER_STUDY_STAMP_KEY]}::text[], ${JSON.stringify(stamp2)}::jsonb, true)
+    WHERE id = ${inputs.inquiry.id}`;
+  const words = `${typeCounts(arrangement.containers)}${stacked ? ", stacked two high" : ""} (${state.toLowerCase()})`;
+  await prisma5.auditEvent.create({
+    data: {
+      actorId: actor.id ?? null,
+      actorName: actor.name || actor.email || null,
+      entity: PLAN_AUDIT_ENTITY,
+      entityId: inputs.inquiry.id,
+      action: PLAN_AUDIT_ACTION,
+      message: `Container plan saved: ${words}.`,
+      newValue: record6
+    }
+  });
+  liveHub.publish([{ kind: "quotation", scope: { kind: "internal" }, inquiryIds: [inputs.inquiry.id] }]);
+  await recordTechnicalActivity(inputs.inquiry.id, actor, "CONTAINERS_CALCULATED", `Containers saved: ${words}.`);
+  const fresh = await loadContainerStudyInputs(prisma5, inputs.inquiry.id);
+  return study(fresh, arrangement.stuffing, true, await planHistory(inputs.inquiry.id)).view;
+}
+
 // src/server/quotationFlowRoutes.ts
 var quotationFlowRouter = (0, import_express12.Router)();
 quotationFlowRouter.param("id", resolveLegacyInquiryParam);
@@ -75634,7 +77499,7 @@ function flowErrorStatus(err) {
   if (typeof code === "string" && code === "UNAUTHORIZED") return { status: 403, body: { error: err.message, code: "FORBIDDEN" } };
   return null;
 }
-function fail16(res, err) {
+function fail17(res, err) {
   const mapped = flowErrorStatus(err);
   if (mapped) return res.status(mapped.status).json(mapped.body);
   return sendHttpError(res, err, { authenticated: true });
@@ -75659,7 +77524,7 @@ function route(handler) {
       const result = await handler(req, actor, res);
       if (!res.headersSent) res.json(result);
     } catch (err) {
-      fail16(res, err);
+      fail17(res, err);
     }
   };
 }
@@ -75729,7 +77594,8 @@ quotationFlowRouter.put(
 );
 quotationFlowRouter.get("/quotations/:id/technical/lines/:lineId/packing/choices", route((req, actor) => listLinePackingChoices(req.params.id, req.params.lineId, actor)));
 quotationFlowRouter.post("/quotations/:id/technical/recalculate", route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
-quotationFlowRouter.post("/quotations/:id/technical/container-study/calculated", route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor, req.body || {})));
+quotationFlowRouter.get("/quotations/:id/technical/container-study", route((req, actor) => getTechnicalContainerStudy(req.params.id, actor, { stuffing: req.query.stuffing })));
+quotationFlowRouter.put("/quotations/:id/technical/container-plan", route((req, actor) => saveTechnicalContainerPlan(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get("/quotations/:id/technical/activity", route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get("/technical-office/manager-pilot", route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
 quotationFlowRouter.get("/counters", route((req, actor) => getFlowCounters(actor, req.query.audience)));
@@ -76211,7 +78077,7 @@ function lengthFrom(quantity, uom) {
   if (uom === "KM") return quantity * 1e3;
   return null;
 }
-function positiveNumber2(text18) {
+function positiveNumber3(text18) {
   const t = text18.replace(/\s+/g, "");
   const n2 = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? Number(t.replace(/,/g, "")) : Number(t.replace(",", ".").replace(/[^\d.]/g, ""));
   return Number.isFinite(n2) && n2 > 0 ? n2 : null;
@@ -76230,7 +78096,7 @@ function applyNamed(draft, field2, value, unitHint) {
       draft.uom = "M";
       return;
     }
-    const n2 = positiveNumber2(value.match(/[\d.,\s]+/)?.[0] ?? "");
+    const n2 = positiveNumber3(value.match(/[\d.,\s]+/)?.[0] ?? "");
     if (n2 == null) return;
     draft.quantity = n2;
     draft.uom = unitHint ?? draft.uom ?? (field2 === "length" ? "M" : null);
@@ -76243,7 +78109,7 @@ function applyNamed(draft, field2, value, unitHint) {
     return;
   }
   if (field2 === "tolerance") {
-    const n2 = positiveNumber2(value.match(/[\d.,]+/)?.[0] ?? "");
+    const n2 = positiveNumber3(value.match(/[\d.,]+/)?.[0] ?? "");
     if (n2 != null) draft.tolerancePercent = n2;
     return;
   }
@@ -76269,7 +78135,7 @@ function finish(draft, fileName, index) {
 function readTextQuantity(line) {
   const m2 = line.match(/[-–,;|]?\s*(\d[\d,]*(?:\.\d+)?)\s*(km|kms|m|mtr|mtrs|meters?|metres?)\s*$/i);
   if (!m2 || m2.index === void 0 || m2.index === 0) return { text: line.trim(), quantity: null, uom: null };
-  return { text: line.slice(0, m2.index).trim(), quantity: positiveNumber2(m2[1]), uom: normaliseUom(m2[2]) };
+  return { text: line.slice(0, m2.index).trim(), quantity: positiveNumber3(m2[1]), uom: normaliseUom(m2[2]) };
 }
 function isCable(entry) {
   if (entry.params.cores && entry.params.sizeMm2) return true;
@@ -76708,11 +78574,11 @@ async function useCableMatchOnLine(inquiryId, lineId, body2, actor) {
   const picked = await findLibraryCable(source, id, ctx);
   if (!picked) {
     const visibility = cableVisibilityWhere(ctx.customerMasterIds ?? []);
-    const known = source === "CABLE_MASTER" ? await db().cableMaster.findFirst({
+    const known4 = source === "CABLE_MASTER" ? await db().cableMaster.findFirst({
       where: { AND: [{ materialNumber: id }, ...visibility ? [visibility] : []] },
       select: { approvalStatus: true }
     }) : null;
-    const unapproved = known && !isQuotableCableApproval(known.approvalStatus) ? known : null;
+    const unapproved = known4 && !isQuotableCableApproval(known4.approvalStatus) ? known4 : null;
     if (unapproved) {
       throw issue("VALIDATION_FAILED", `Cable ${id} is ${unapproved.approvalStatus === "REJECTED" ? "rejected" : "not approved yet"} in the Cable Master, so it cannot be used on a quotation.`);
     }
@@ -76942,7 +78808,7 @@ async function vipCablePrefill(body2, actor) {
 }
 
 // src/server/cableLibrary/quotationNewCableService.ts
-var import_client20 = require("@prisma/client");
+var import_client21 = require("@prisma/client");
 init_db();
 init_domainError();
 init_quotationFlow();
@@ -76992,8 +78858,8 @@ async function readBuildInput(body2) {
   const bomCheck = validateCustomCableBom(bom);
   if (bomCheck.ok === false) throw issue("VALIDATION_FAILED", bomCheck.message);
   const codes = bom.map((l) => String(l.rawMaterialCode).trim());
-  const known = new Set((await db3().rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code.toUpperCase()));
-  const unknown = codes.filter((c) => !known.has(c.toUpperCase()));
+  const known4 = new Set((await db3().rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code.toUpperCase()));
+  const unknown = codes.filter((c) => !known4.has(c.toUpperCase()));
   if (unknown.length > 0) throw issue("VALIDATION_FAILED", `Raw material not in master data: ${unknown.join(", ")}.`);
   return {
     materialNumber,
@@ -77045,8 +78911,8 @@ async function buildQuotationLineCable(inquiryId, lineId, body2, actor) {
       standard: input.attributes.standard || null,
       sheathColour: input.attributes.sheathColour || null,
       coreColour: input.attributes.coreColour || null,
-      diameter: new import_client20.Prisma.Decimal(input.diameter),
-      weight: new import_client20.Prisma.Decimal(input.weight),
+      diameter: new import_client21.Prisma.Decimal(input.diameter),
+      weight: new import_client21.Prisma.Decimal(input.weight),
       uom: "M",
       approvalStatus: "PENDING_TO_APPROVAL",
       visibilityScope: CABLE_VISIBILITY_CUSTOMER_ONLY,
@@ -77065,7 +78931,7 @@ async function buildQuotationLineCable(inquiryId, lineId, body2, actor) {
       data: input.bom.map((l) => ({
         cableMaterialNumber: materialNumber,
         rawMaterialCode: String(l.rawMaterialCode).trim(),
-        consumption: new import_client20.Prisma.Decimal(Number(l.consumption)),
+        consumption: new import_client21.Prisma.Decimal(Number(l.consumption)),
         uom: String(l.uom).toLowerCase(),
         bomVersion: 1,
         processStage: normalizeBomStage(l.stage),
@@ -77222,7 +79088,7 @@ async function approveQuotationLineCable(inquiryId, lineId, body2, actor) {
 
 // src/server/cableLibrary/cableLibraryRoutes.ts
 var cableLibraryRouter = (0, import_express13.Router)();
-function fail17(res, err) {
+function fail18(res, err) {
   const mapped = flowErrorStatus(err);
   if (mapped) return res.status(mapped.status).json(mapped.body);
   return sendHttpError(res, err, { fallbackMessage: "The cable library request failed.", authenticated: true });
@@ -77235,7 +79101,7 @@ function route2(handler) {
       if (actor.userType === "customer") return res.status(403).json({ error: "The cable library is for the Technical Office.", code: "FORBIDDEN" });
       res.json(await handler(req, actor));
     } catch (err) {
-      fail17(res, err);
+      fail18(res, err);
     }
   };
 }
@@ -78113,18 +79979,18 @@ function countBySalesPill(states) {
 // src/server/salesWorkbenchService.ts
 init_customCableWorkflow();
 init_inquiryCancelRequest();
-var fail18 = (code, message) => {
+var fail19 = (code, message) => {
   throw Object.assign(new Error(message), { code });
 };
 var MANAGER_ROLES = ["SALES_MANAGER", "SYSTEM_ADMINISTRATOR"];
 var SALES_STATES2 = ["SALES_READY", "CUSTOMER_NOTIFIED"];
 function resolveSalesActor(actor) {
-  if (actor.userType === "customer") fail18("UNAUTHORIZED", "Customer users cannot use the Sales workbench.");
+  if (actor.userType === "customer") fail19("UNAUTHORIZED", "Customer users cannot use the Sales workbench.");
   assertCanManageQuotations(actor);
   const roles = actorRoleCodes(actor);
   const isManager = roles.some((r) => MANAGER_ROLES.includes(r));
-  if (!isManager && !customCableActorFrom(actor).canWorkSales) fail18("UNAUTHORIZED", "Your role is not authorized to use the Sales workbench.");
-  if (!actor.id) fail18("UNAUTHORIZED", "Sign in is required.");
+  if (!isManager && !customCableActorFrom(actor).canWorkSales) fail19("UNAUTHORIZED", "Your role is not authorized to use the Sales workbench.");
+  if (!actor.id) fail19("UNAUTHORIZED", "Sign in is required.");
   return { userId: actor.id, isManager };
 }
 async function listSalesWorkbench(actor) {
@@ -78144,10 +80010,10 @@ async function listSalesUsers(actor) {
 }
 async function loadVisible(idOrNumber, sales) {
   const row2 = await loadSalesInquiryRow(idOrNumber);
-  if (!row2) return fail18("NOT_FOUND", `Request ${idOrNumber} not found.`);
+  if (!row2) return fail19("NOT_FOUND", `Request ${idOrNumber} not found.`);
   if (!sales.isManager && row2.salesAssigneeUserId && row2.salesAssigneeUserId !== sales.userId) {
     const owned = row2.customerMasterId ? (await ownedCustomerIdsOf(sales.userId)).includes(row2.customerMasterId) : false;
-    if (!owned) fail18("NOT_FOUND", `Request ${idOrNumber} not found.`);
+    if (!owned) fail19("NOT_FOUND", `Request ${idOrNumber} not found.`);
   }
   return row2;
 }
@@ -78170,7 +80036,7 @@ function tcrReturnMoves(row2, action, reason, sales) {
     if (!t.customCableState || !SALES_STATES2.includes(t.customCableState)) continue;
     const actorCaps = { ...customCableActorFrom({ id: sales.userId, roles: ["SALES_MANAGER"] }) };
     const result = transitionCustomCable({ state: t.customCableState, holderUserId: t.assignedToUserId, processCode: t.processCode }, action, actorCaps, { reason });
-    if (result.ok === false) return fail18("INVALID_STATE", result.message);
+    if (result.ok === false) return fail19("INVALID_STATE", result.message);
     const to = tcrStatusForCustomCableState(result.next.state);
     moves.push({
       id: t.id,
@@ -78194,21 +80060,21 @@ async function performSalesAction(idOrNumber, action, input, actor) {
   const holder = row2.salesAssigneeUserId;
   const hasTcr = row2.technicalOfficeRequests.length > 0;
   const check = checkSalesAction(action, stateOf2(row2), holder, sales, hasTcr, input);
-  if (check.ok === false) return fail18(check.code, check.message);
+  if (check.ok === false) return fail19(check.code, check.message);
   const reason = (input.reason || "").trim() || null;
   const actorName6 = actor.name || actor.email || null;
   const assigneeId = action === "take" ? sales.userId : (input.assigneeUserId || "").trim();
   if (action === "assign") {
     const eligible = await listAssignableSalesUsers();
-    if (!eligible.some((u) => u.userId === assigneeId)) fail18("VALIDATION_FAILED", "Choose an active Sales user.");
+    if (!eligible.some((u) => u.userId === assigneeId)) fail19("VALIDATION_FAILED", "Choose an active Sales user.");
   }
   if (action === "assign" || action === "take") {
-    if (!await assignIfUnassigned(row2.id, assigneeId)) fail18("CONFLICT", SALES_ASSIGN_CONFLICT_MESSAGE);
+    if (!await assignIfUnassigned(row2.id, assigneeId)) fail19("CONFLICT", SALES_ASSIGN_CONFLICT_MESSAGE);
   } else if (action === "release") {
-    if (!await releaseIfHeldBy(row2.id, holder)) fail18("CONFLICT", "This request was changed by someone else. Refresh and try again.");
+    if (!await releaseIfHeldBy(row2.id, holder)) fail19("CONFLICT", "This request was changed by someone else. Refresh and try again.");
   } else if (action === "mark_won" || action === "mark_lost") {
     const outcome = action === "mark_won" ? "WON" : "LOST";
-    if (!await closeIfHeldBy(row2.id, holder, outcome, reason)) fail18("CONFLICT", "This request was changed by someone else. Refresh and try again.");
+    if (!await closeIfHeldBy(row2.id, holder, outcome, reason)) fail19("CONFLICT", "This request was changed by someone else. Refresh and try again.");
   } else {
     const tcrAction = action === "return_to_costing" ? "sales_return_to_costing" : "sales_return_to_to";
     await returnUpstream({
@@ -78252,8 +80118,8 @@ async function performSalesAction(idOrNumber, action, input, actor) {
 async function runQuotationStep(idOrNumber, step, actor) {
   const sales = resolveSalesActor(actor);
   const row2 = await loadVisible(idOrNumber, sales);
-  if (!row2.salesAssigneeUserId) fail18("CONFLICT", "Take the request before working on its quotation.");
-  if (!sales.isManager && row2.salesAssigneeUserId !== sales.userId) fail18("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can do this.");
+  if (!row2.salesAssigneeUserId) fail19("CONFLICT", "Take the request before working on its quotation.");
+  if (!sales.isManager && row2.salesAssigneeUserId !== sales.userId) fail19("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can do this.");
   if (step === "generate") await createV2QuotationDraft(row2.id, actor);
   else await issueV2Quotation(row2.id, actor);
   return getSalesRequestDetail(row2.id, actor);
@@ -78262,15 +80128,15 @@ async function decideCancelRequest(idOrNumber, decision, input, actor) {
   const sales = resolveSalesActor(actor);
   const row2 = await loadVisible(idOrNumber, sales);
   if (row2.salesAssigneeUserId && !sales.isManager && row2.salesAssigneeUserId !== sales.userId) {
-    fail18("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can answer this cancel request.");
+    fail19("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can answer this cancel request.");
   }
   const request = readCancelRequest(row2.commercialMetadata);
-  if (!request || request.status !== "PENDING") fail18("INVALID_STATE", "There is no cancel request waiting on this inquiry.");
+  if (!request || request.status !== "PENDING") fail19("INVALID_STATE", "There is no cancel request waiting on this inquiry.");
   const pending = request;
   const replyReason = normalizeCancelReason(input.reason);
   if (decision === "decline") {
     const problem = cancelReasonProblem(input.reason, "the reply to the customer");
-    if (problem) fail18("VALIDATION_FAILED", problem);
+    if (problem) fail19("VALIDATION_FAILED", problem);
   }
   const actorName6 = actor.name || actor.email || null;
   const decidedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -78282,10 +80148,10 @@ async function decideCancelRequest(idOrNumber, decision, input, actor) {
     replyReason: decision === "decline" ? replyReason : null
   };
   const prisma5 = (await Promise.resolve().then(() => (init_db(), db_exports))).getPrisma();
-  if (!prisma5) fail18("DB_UNAVAILABLE", "Database is not configured.");
+  if (!prisma5) fail19("DB_UNAVAILABLE", "Database is not configured.");
   const inquiry = await prisma5.commercialInquiry.findUniqueOrThrow({ where: { id: row2.id } });
   if (readCancelRequest(inquiry.commercialMetadata)?.status !== "PENDING" || inquiry.status === "CANCELLED") {
-    fail18("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
+    fail19("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
   }
   if (decision === "confirm") {
     const { applyInquiryCancellation: applyInquiryCancellation2 } = await Promise.resolve().then(() => (init_commercialRepository(), commercialRepository_exports));
@@ -78298,7 +80164,7 @@ async function decideCancelRequest(idOrNumber, decision, input, actor) {
       await tx.commercialInquiry.update({ where: { id: row2.id }, data: { commercialMetadata: { ...meta2, cancelRequest: decided } } });
       return true;
     });
-    if (!claimed) fail18("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
+    if (!claimed) fail19("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
   }
   await appendServerAudit({
     actorId: actor.id,
@@ -78562,7 +80428,7 @@ orgStructureRouter.delete("/teams/:teamId/customers/:customerId", async (req, re
 
 // src/server/costingRoutes.ts
 var import_express17 = require("express");
-var import_client21 = require("@prisma/client");
+var import_client22 = require("@prisma/client");
 init_domainError();
 init_auth();
 init_rbac();
@@ -78794,7 +80660,7 @@ costingRouter.get("/", async (req, res) => {
   try {
     const materialNumber = typeof req.query.materialNumber === "string" ? req.query.materialNumber : void 0;
     const statusRaw = typeof req.query.status === "string" ? req.query.status : void 0;
-    const status = statusRaw && Object.values(import_client21.CostingRunStatus).includes(statusRaw) ? statusRaw : void 0;
+    const status = statusRaw && Object.values(import_client22.CostingRunStatus).includes(statusRaw) ? statusRaw : void 0;
     const isCurrent = req.query.isCurrent !== void 0 ? req.query.isCurrent === "true" : void 0;
     const runs = await costingRunsVisibleTo(actor, await listCostingRuns({ materialNumber, status, isCurrent }));
     res.json({ costingRuns: runs });
@@ -78882,7 +80748,7 @@ init_rbac();
 init_decision5SignOff();
 
 // src/server/costingFormulaRepository.ts
-var import_client22 = require("@prisma/client");
+var import_client23 = require("@prisma/client");
 init_db();
 init_costingFormulaEngine();
 init_costingDocumentSequence();
@@ -78948,7 +80814,7 @@ async function createCostingVariable(data, actor) {
       dataType: data.dataType || "DECIMAL",
       unit: data.unit,
       sourceModule: data.sourceModule,
-      defaultValue: data.defaultValue != null ? new import_client22.Prisma.Decimal(String(data.defaultValue)) : null,
+      defaultValue: data.defaultValue != null ? new import_client23.Prisma.Decimal(String(data.defaultValue)) : null,
       metadata: data.metadata,
       createdBy: actorLabel9(actor)
     }
@@ -78975,7 +80841,7 @@ async function updateCostingVariable(id, data, actor) {
       ...data.name != null ? { name: data.name } : {},
       ...data.description != null ? { description: data.description } : {},
       ...data.status != null ? { status: data.status } : {},
-      ...data.defaultValue !== void 0 ? { defaultValue: data.defaultValue != null ? new import_client22.Prisma.Decimal(String(data.defaultValue)) : null } : {},
+      ...data.defaultValue !== void 0 ? { defaultValue: data.defaultValue != null ? new import_client23.Prisma.Decimal(String(data.defaultValue)) : null } : {},
       ...data.metadata !== void 0 ? { metadata: data.metadata } : {},
       updatedBy: actorLabel9(actor)
     }
@@ -79573,7 +81439,7 @@ async function evaluateCostingReadinessForCables(materialNumbers, actor, options
 }
 
 // src/server/costingScrapRuleRepository.ts
-var import_client23 = require("@prisma/client");
+var import_client24 = require("@prisma/client");
 init_db();
 init_costingDocumentSequence();
 function requirePrisma50() {
@@ -79629,7 +81495,7 @@ async function createCostingScrapRule(data, actor) {
           scopeType: data.scopeType || "GLOBAL",
           scopeValue: data.scopeValue,
           materialClass: data.materialClass,
-          scrapRate: data.scrapRate != null ? new import_client23.Prisma.Decimal(String(data.scrapRate)) : null,
+          scrapRate: data.scrapRate != null ? new import_client24.Prisma.Decimal(String(data.scrapRate)) : null,
           priority: data.priority ?? 100,
           effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
           effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
@@ -79671,7 +81537,7 @@ async function updateCostingScrapRuleDraft(id, data, actor) {
       ...data.scopeType != null ? { scopeType: data.scopeType } : {},
       ...data.scopeValue !== void 0 ? { scopeValue: data.scopeValue } : {},
       ...data.materialClass !== void 0 ? { materialClass: data.materialClass } : {},
-      ...data.scrapRate !== void 0 ? { scrapRate: data.scrapRate != null ? new import_client23.Prisma.Decimal(String(data.scrapRate)) : null } : {},
+      ...data.scrapRate !== void 0 ? { scrapRate: data.scrapRate != null ? new import_client24.Prisma.Decimal(String(data.scrapRate)) : null } : {},
       ...data.priority != null ? { priority: data.priority } : {},
       ...data.effectiveFrom !== void 0 ? { effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null } : {},
       ...data.effectiveTo !== void 0 ? { effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null } : {},
@@ -81043,7 +82909,7 @@ async function previewGovernedCostingBulk(kind, rows, sourceFile) {
 }
 
 // src/server/costingMetalCostComponentRepository.ts
-var import_client24 = require("@prisma/client");
+var import_client25 = require("@prisma/client");
 init_db();
 init_currencyConversion();
 init_metalCostComponents();
@@ -81055,7 +82921,7 @@ function requirePrisma55() {
 function actorLabel13(actor) {
   return actor.name || actor.email || actor.id || "system";
 }
-function fail19(message, code = "VALIDATION_ERROR") {
+function fail20(message, code = "VALIDATION_ERROR") {
   throw Object.assign(new Error(message), { code });
 }
 async function appendAudit4(entityId, action, actor, oldValue, newValue) {
@@ -81097,8 +82963,8 @@ async function assertActiveCurrency(code) {
   const prisma5 = requirePrisma55();
   const normalized2 = normalizeCostingCurrency(code);
   const currency = await prisma5.costingCurrency.findUnique({ where: { code: normalized2 } });
-  if (!currency) fail19("Currency must exist on the Currency Master.");
-  if (currency.status !== "ACTIVE") fail19("Currency must be an active Currency Master record.");
+  if (!currency) fail20("Currency must exist on the Currency Master.");
+  if (currency.status !== "ACTIVE") fail20("Currency must be an active Currency Master record.");
   return currency.code;
 }
 async function assertNoActiveOverlap2(parsed3, excludeId) {
@@ -81116,7 +82982,7 @@ async function assertNoActiveOverlap2(parsed3, excludeId) {
     (row2) => periodsOverlap(parsed3.effectiveFrom, parsed3.effectiveTo, row2.effectiveFrom, row2.effectiveTo)
   );
   if (clash) {
-    fail19(
+    fail20(
       `An active ${parsed3.metal} ${parsed3.componentType} component already exists for an overlapping effective period.`,
       "OVERLAPPING_ACTIVE_PERIOD"
     );
@@ -81130,7 +82996,7 @@ async function persistParsed2(parsed3, actor, existingId, action) {
   const data = {
     metal: withCurrency.metal,
     componentType: withCurrency.componentType,
-    value: new import_client24.Prisma.Decimal(withCurrency.value),
+    value: new import_client25.Prisma.Decimal(withCurrency.value),
     currencyCode: currencyCode2,
     priceBasis: withCurrency.priceBasis,
     effectiveFrom: withCurrency.effectiveFrom,
@@ -81142,7 +83008,7 @@ async function persistParsed2(parsed3, actor, existingId, action) {
   };
   if (existingId) {
     const existing = await prisma5.costingMetalCostComponent.findUnique({ where: { id: existingId } });
-    if (!existing) fail19("Metal cost component not found.", "NOT_FOUND");
+    if (!existing) fail20("Metal cost component not found.", "NOT_FOUND");
     const updated = await prisma5.costingMetalCostComponent.update({
       where: { id: existingId },
       data,
@@ -81165,7 +83031,7 @@ async function createMetalCostComponent(input, actor) {
 async function updateMetalCostComponent(id, input, actor) {
   const prisma5 = requirePrisma55();
   const existing = await prisma5.costingMetalCostComponent.findUnique({ where: { id } });
-  if (!existing) fail19("Metal cost component not found.", "NOT_FOUND");
+  if (!existing) fail20("Metal cost component not found.", "NOT_FOUND");
   const parsed3 = parseMetalCostComponentInput({
     metal: input.metal ?? existing.metal,
     componentType: input.componentType ?? existing.componentType,
@@ -81183,7 +83049,7 @@ async function updateMetalCostComponent(id, input, actor) {
 async function setMetalCostComponentStatus(id, status, actor) {
   const prisma5 = requirePrisma55();
   const existing = await prisma5.costingMetalCostComponent.findUnique({ where: { id } });
-  if (!existing) fail19("Metal cost component not found.", "NOT_FOUND");
+  if (!existing) fail20("Metal cost component not found.", "NOT_FOUND");
   const parsed3 = parseMetalCostComponentInput({
     metal: existing.metal,
     componentType: existing.componentType,
@@ -81262,7 +83128,7 @@ function tokenUpper(value) {
 async function commitMetalCostComponentBulk(rows, sourceFile, actor) {
   const preview = previewMetalCostComponentBulk(rows, sourceFile);
   if (preview.batch.errorCount > 0) {
-    fail19("Import rejected. Fix validation errors before Apply. No rows were written.");
+    fail20("Import rejected. Fix validation errors before Apply. No rows were written.");
   }
   const created = [];
   for (const row2 of rows) {
@@ -83217,17 +85083,17 @@ var costingCostSheetAdminRouter = (0, import_express19.Router)();
 var InputError = class extends Error {
 };
 var record4 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
-var text13 = (value, label) => {
+var text14 = (value, label) => {
   const s2 = String(value ?? "").trim();
   if (!s2) throw new InputError(`${label} is required.`);
   return s2;
 };
-var num14 = (value, label, min = -Infinity) => {
+var num15 = (value, label, min = -Infinity) => {
   const n2 = typeof value === "string" && value.trim() === "" ? NaN : Number(value);
   if (!Number.isFinite(n2) || n2 < min) throw new InputError(`${label} must be a number${min > -Infinity ? ` of at least ${min}` : ""}.`);
   return n2;
 };
-var optionalNum = (value, label, min = -Infinity) => value === null || value === void 0 || value === "" ? null : num14(value, label, min);
+var optionalNum = (value, label, min = -Infinity) => value === null || value === void 0 || value === "" ? null : num15(value, label, min);
 var currencyCode = (value) => {
   const s2 = String(value ?? "").trim().toUpperCase();
   if (!s2) return null;
@@ -83252,7 +85118,7 @@ async function guard(req, res) {
   return actor;
 }
 var actorLabel14 = (actor) => actor.name || actor.email || actor.id || "costing-admin";
-function fail20(res, err) {
+function fail21(res, err) {
   if (err instanceof InputError) return res.status(400).json({ error: err.message, code: "VALIDATION_FAILED" });
   const e = err;
   if (e.code === "NOT_FOUND") return res.status(404).json({ error: e.message, code: e.code });
@@ -83265,7 +85131,7 @@ function table(path10, load, key2, save) {
     try {
       res.json({ [key2]: await load() });
     } catch (err) {
-      fail20(res, err);
+      fail21(res, err);
     }
   });
   costingCostSheetAdminRouter.put(path10, async (req, res) => {
@@ -83275,7 +85141,7 @@ function table(path10, load, key2, save) {
       await save(record4(req.body), actor);
       res.json({ [key2]: await load() });
     } catch (err) {
-      fail20(res, err);
+      fail21(res, err);
     }
   });
 }
@@ -83285,12 +85151,12 @@ table(
   "rows",
   (b, actor) => saveRawMaterialParameter(
     {
-      rawMaterialCode: text13(b.rawMaterialCode, "Raw material code"),
-      addon: num14(b.addon, "Add-on", 0),
+      rawMaterialCode: text14(b.rawMaterialCode, "Raw material code"),
+      addon: num15(b.addon, "Add-on", 0),
       addonCurrency: currencyCode(b.addonCurrency),
-      clearance: num14(b.clearance, "Clearance", 0),
-      clearancePct: num14(b.clearancePct, "Clearance %", 0),
-      factor: num14(b.factor, "Factor", 1e-4)
+      clearance: num15(b.clearance, "Clearance", 0),
+      clearancePct: num15(b.clearancePct, "Clearance %", 0),
+      factor: num15(b.factor, "Factor", 1e-4)
     },
     actorLabel14(actor)
   )
@@ -83303,7 +85169,7 @@ function scrapParts(value) {
     const kind = String(p.kind || "").toUpperCase();
     if (!SCRAP_KINDS.includes(kind)) throw new InputError(`Part ${i + 1}: unknown scrap kind.`);
     const group = Array.isArray(p.materialGroup) ? p.materialGroup.map((c) => String(c).trim()).filter(Boolean) : [];
-    return { kind, value: num14(p.value, `Part ${i + 1} value`, 0), materialGroup: group };
+    return { kind, value: num15(p.value, `Part ${i + 1} value`, 0), materialGroup: group };
   });
 }
 table(
@@ -83313,8 +85179,8 @@ table(
   (b, actor) => saveScrapRule(
     {
       id: b.id ? String(b.id) : void 0,
-      ruleName: text13(b.ruleName, "Rule name").toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
-      name: text13(b.name, "Name"),
+      ruleName: text14(b.ruleName, "Rule name").toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
+      name: text14(b.name, "Name"),
       active: b.active !== false,
       parts: scrapParts(b.parts)
     },
@@ -83326,7 +85192,7 @@ table(
   listVolumeTiers,
   "rows",
   (b, actor) => saveVolumeTier(
-    { id: b.id ? String(b.id) : void 0, minMeters: num14(b.minMeters, "Minimum meters", 0), adjFraction: num14(b.adjFraction, "Adjustment"), active: b.active !== false },
+    { id: b.id ? String(b.id) : void 0, minMeters: num15(b.minMeters, "Minimum meters", 0), adjFraction: num15(b.adjFraction, "Adjustment"), active: b.active !== false },
     actorLabel14(actor)
   )
 );
@@ -83339,10 +85205,10 @@ table("/estimate-settings", getEstimateSetting, "setting", (b, actor) => {
   if (margin !== null && marginMode === "MARGIN_ON_PRICE" && margin >= 1) throw new InputError("Margin on price must be below 100 %.");
   return saveEstimateSetting(
     {
-      mohPct: num14(b.mohPct, "Manufacturing overhead", 0),
-      finPct: num14(b.finPct, "Finance cost", 0),
-      gaPct: num14(b.gaPct, "G&A and marketing", 0),
-      insuranceRate: num14(b.insuranceRate, "Insurance rate", 0),
+      mohPct: num15(b.mohPct, "Manufacturing overhead", 0),
+      finPct: num15(b.finPct, "Finance cost", 0),
+      gaPct: num15(b.gaPct, "G&A and marketing", 0),
+      insuranceRate: num15(b.insuranceRate, "Insurance rate", 0),
       fxBasis,
       marginMode,
       defaultMarginPct: margin
@@ -83355,7 +85221,7 @@ table(
   listDrumPrices,
   "rows",
   (b) => saveDrumPrice({
-    drumCode: text13(b.drumCode, "Drum code"),
+    drumCode: text14(b.drumCode, "Drum code"),
     unitPrice: optionalNum(b.unitPrice, "Drum price", 0),
     priceCurrency: currencyCode(b.priceCurrency)
   })
@@ -83365,7 +85231,7 @@ table(
   listIncotermInsurance,
   "rows",
   (b, actor) => saveIncotermInsurance(
-    { code: text13(b.code, "Incoterm code"), insuranceCharged: typeof b.insuranceCharged === "boolean" ? b.insuranceCharged : null },
+    { code: text14(b.code, "Incoterm code"), insuranceCharged: typeof b.insuranceCharged === "boolean" ? b.insuranceCharged : null },
     actorLabel14(actor)
   )
 );
@@ -83374,7 +85240,7 @@ costingCostSheetAdminRouter.get("/currencies", async (req, res) => {
   try {
     res.json({ currencies: await listActiveCurrencyCodes() });
   } catch (err) {
-    fail20(res, err);
+    fail21(res, err);
   }
 });
 
@@ -83975,13 +85841,13 @@ init_db();
 init_inquiryDrumSchedule();
 init_inquiryOrderState();
 var INQUIRY_STAGES = ["cables", "drums", "calculate", "offer", "submit"];
-function positive10(value) {
+function positive13(value) {
   if (value == null || value === "") return false;
   const n2 = Number(value);
   return Number.isFinite(n2) && n2 > 0;
 }
 function lineHasDrums(line) {
-  if (positive10(line.cuttingLengthMeters)) return true;
+  if (positive13(line.cuttingLengthMeters)) return true;
   let schedule = line.drumSchedule;
   if (typeof schedule === "string") {
     try {
@@ -84011,7 +85877,7 @@ function inquiryStage(input) {
   }
   const lines = input.lines || [];
   if (lines.length === 0) return "cables";
-  const calculated = positive10(input.commercialProductsTotal) || lines.some((line) => line.materialCost != null && line.materialCost !== "");
+  const calculated = positive13(input.commercialProductsTotal) || lines.some((line) => line.materialCost != null && line.materialCost !== "");
   if (calculated) return "offer";
   if (lines.every(lineHasDrums)) return "calculate";
   return "drums";
@@ -87738,7 +89604,7 @@ init_v2CostingRunRepository();
 init_v2QuotationRepository();
 
 // src/server/financialOfferSnapshotRepository.ts
-var import_client25 = require("@prisma/client");
+var import_client26 = require("@prisma/client");
 init_db();
 init_serverAudit();
 init_domainError();
@@ -87757,17 +89623,17 @@ function requirePrisma61() {
 function actorId3(actor) {
   return actor.id || actor.email || null;
 }
-function fail21(issueCode, message, extra) {
+function fail22(issueCode, message, extra) {
   const code = issueCode === "OFFER_NOT_FOUND" || issueCode === "INQUIRY_NOT_FOUND" ? "NOT_FOUND" : issueCode === "OFFER_INPUT_MISMATCH" ? "CONFLICT" : "VALIDATION_FAILED";
   throw issue(code, message, { issueCode, ...extra });
 }
 function packingRowsFromStudyResult(result) {
   const table2 = result?.containers ?? [];
   if (table2.length) return table2;
-  const typeCounts = result?.summaryJson?.typeCounts;
-  if (!typeCounts) return [];
+  const typeCounts2 = result?.summaryJson?.typeCounts;
+  if (!typeCounts2) return [];
   const rows = [];
-  for (const [code, raw] of Object.entries(typeCounts)) {
+  for (const [code, raw] of Object.entries(typeCounts2)) {
     const n2 = Number(raw) || 0;
     for (let i = 0; i < n2; i++) rows.push({ typeCode: code });
   }
@@ -87895,12 +89761,12 @@ function storedPinSet(view) {
 }
 function pickConfirmedSnapshot(group) {
   const ranked = [...group.studies].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const confirmed = ranked.find((study) => study.status === "CONFIRMED" && study.currentResult?.shipmentCostSnapshot);
+  const confirmed = ranked.find((study2) => study2.status === "CONFIRMED" && study2.currentResult?.shipmentCostSnapshot);
   if (confirmed?.currentResult?.shipmentCostSnapshot) {
     return { study: confirmed, result: confirmed.currentResult, snapshot: confirmed.currentResult.shipmentCostSnapshot };
   }
   const superseded = ranked.find(
-    (study) => study.status === "SUPERSEDED" && study.currentResult?.shipmentCostSnapshot
+    (study2) => study2.status === "SUPERSEDED" && study2.currentResult?.shipmentCostSnapshot
   );
   if (superseded?.currentResult?.shipmentCostSnapshot) {
     return { study: superseded, result: superseded.currentResult, snapshot: superseded.currentResult.shipmentCostSnapshot };
@@ -87910,14 +89776,14 @@ function pickConfirmedSnapshot(group) {
 async function createFinancialOfferSnapshot(input, actor) {
   const prisma5 = requirePrisma61();
   const inquiryId = String(input.inquiryId ?? "").trim();
-  if (!inquiryId) fail21("INQUIRY_NOT_FOUND", "inquiryId is required.");
+  if (!inquiryId) fail22("INQUIRY_NOT_FOUND", "inquiryId is required.");
   try {
     return await prisma5.$transaction(async (tx) => {
       const inquiry = await tx.commercialInquiry.findUnique({
         where: { id: inquiryId },
         include: { lines: true }
       });
-      if (!inquiry) fail21("INQUIRY_NOT_FOUND", "Inquiry was not found.");
+      if (!inquiry) fail22("INQUIRY_NOT_FOUND", "Inquiry was not found.");
       assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
       const process2 = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
       const vip = isVipFastTrack(process2?.processCode);
@@ -87928,26 +89794,26 @@ async function createFinancialOfferSnapshot(input, actor) {
         }
       });
       if (!quotation) {
-        fail21(
+        fail22(
           "PRICING_SNAPSHOT_REQUIRED",
           "Financial offer requires a current unissued quotation (DRAFT or OPEN) hosting CommercialPricingSnapshot rows."
         );
       }
       const inquiryLines = inquiry.lines.filter((line) => !isLineAwaitingTechnicalOffice(line)).sort((a, b) => a.lineNumber - b.lineNumber || a.id.localeCompare(b.id));
       if (!inquiryLines.length) {
-        fail21("PRICING_SNAPSHOT_REQUIRED", "Inquiry has no cable lines to price.");
+        fail22("PRICING_SNAPSHOT_REQUIRED", "Inquiry has no cable lines to price.");
       }
       const productLines = [];
       for (const inquiryLine of inquiryLines) {
         const quotationLine = quotation.lines.find((line) => line.inquiryLineId === inquiryLine.id);
         const snapshot = quotationLine?.pricingSnapshot;
         if (!quotationLine || !snapshot) {
-          fail21("PRICING_SNAPSHOT_REQUIRED", `Inquiry line ${inquiryLine.id} has no CommercialPricingSnapshot on the DRAFT quotation.`, {
+          fail22("PRICING_SNAPSHOT_REQUIRED", `Inquiry line ${inquiryLine.id} has no CommercialPricingSnapshot on the DRAFT quotation.`, {
             inquiryLineId: inquiryLine.id
           });
         }
         if (snapshot.quotationId !== quotation.id) {
-          fail21("PRICING_SNAPSHOT_STALE", "Pricing snapshot is not hosted by the current DRAFT quotation.", {
+          fail22("PRICING_SNAPSHOT_STALE", "Pricing snapshot is not hosted by the current DRAFT quotation.", {
             commercialPricingSnapshotId: snapshot.id
           });
         }
@@ -87973,12 +89839,12 @@ async function createFinancialOfferSnapshot(input, actor) {
         });
         const wrongInquiry = foreign.find((row2) => row2.quotationLine.quotation.inquiryId !== inquiryId);
         if (wrongInquiry) {
-          fail21("PRICING_SNAPSHOT_STALE", "Cannot aggregate a pricing snapshot from another inquiry.", {
+          fail22("PRICING_SNAPSHOT_STALE", "Cannot aggregate a pricing snapshot from another inquiry.", {
             commercialPricingSnapshotId: wrongInquiry.id,
             snapshotInquiryId: wrongInquiry.quotationLine.quotation.inquiryId
           });
         }
-        fail21("PRICING_SNAPSHOT_STALE", "Pinned pricing snapshot ids do not match the current DRAFT quotation lines.", {
+        fail22("PRICING_SNAPSHOT_STALE", "Pinned pricing snapshot ids do not match the current DRAFT quotation lines.", {
           expected: canonicalizeIdList(resolvedPricingIds),
           supplied
         });
@@ -88012,24 +89878,24 @@ async function createFinancialOfferSnapshot(input, actor) {
         if (picked) {
           const snapshot = picked.snapshot;
           if (snapshot.inquiryId !== inquiryId) {
-            fail21("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
+            fail22("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
               shipmentCostSnapshotId: snapshot.id,
               snapshotInquiryId: snapshot.inquiryId
             });
           }
           if (snapshot.shipmentGroupId !== group.id) {
-            fail21("INVALID_SHIPMENT_GROUP", "Shipment cost snapshot is not bound to the included group.", {
+            fail22("INVALID_SHIPMENT_GROUP", "Shipment cost snapshot is not bound to the included group.", {
               shipmentCostSnapshotId: snapshot.id,
               shipmentGroupId: group.id
             });
           }
           if (picked.result.unallocated.length > 0) {
-            fail21("UNALLOCATED_CONTAINERS", "Pinned shipment snapshot result has unallocated drums.", {
+            fail22("UNALLOCATED_CONTAINERS", "Pinned shipment snapshot result has unallocated drums.", {
               shipmentCostSnapshotId: snapshot.id
             });
           }
           if (picked.study.status !== "CONFIRMED" && picked.study.status !== "SUPERSEDED") {
-            fail21("RESULT_NOT_CONFIRMED", "Shipment snapshot must bind to a CONFIRMED packing result.", {
+            fail22("RESULT_NOT_CONFIRMED", "Shipment snapshot must bind to a CONFIRMED packing result.", {
               shipmentCostSnapshotId: snapshot.id
             });
           }
@@ -88063,7 +89929,7 @@ async function createFinancialOfferSnapshot(input, actor) {
             destinationPortCode: String(group.destinationPortCode ?? "").trim() || "UNSET",
             incotermCode: String(group.incotermCode ?? "").trim() || "UNSET",
             currencyCode: inquiry.currency,
-            groupTotal: new import_client25.Prisma.Decimal(0),
+            groupTotal: new import_client26.Prisma.Decimal(0),
             warning: warning2,
             typeLines: []
           });
@@ -88080,7 +89946,7 @@ async function createFinancialOfferSnapshot(input, actor) {
           destinationPortCode: String(group.destinationPortCode ?? "").trim() || "UNSET",
           incotermCode: String(group.incotermCode ?? "").trim() || "UNSET",
           currencyCode: inquiry.currency,
-          groupTotal: new import_client25.Prisma.Decimal(0),
+          groupTotal: new import_client26.Prisma.Decimal(0),
           warning,
           typeLines: []
         });
@@ -88097,19 +89963,19 @@ async function createFinancialOfferSnapshot(input, actor) {
         });
         const wrongInquiry = foreign.find((row2) => row2.inquiryId !== inquiryId);
         if (wrongInquiry) {
-          fail21("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
+          fail22("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
             shipmentCostSnapshotId: wrongInquiry.id,
             snapshotInquiryId: wrongInquiry.inquiryId
           });
         }
         const superseded = foreign.find((row2) => row2.shipmentGroup.status === "SUPERSEDED");
         if (superseded) {
-          fail21("INVALID_SHIPMENT_GROUP", "Cannot aggregate a SUPERSEDED shipment group.", {
+          fail22("INVALID_SHIPMENT_GROUP", "Cannot aggregate a SUPERSEDED shipment group.", {
             shipmentGroupId: superseded.shipmentGroupId,
             shipmentCostSnapshotId: superseded.id
           });
         }
-        fail21("SHIPMENT_SNAPSHOT_STALE", "Pinned shipment cost snapshot ids do not match the current included groups.", {
+        fail22("SHIPMENT_SNAPSHOT_STALE", "Pinned shipment cost snapshot ids do not match the current included groups.", {
           expected: canonicalizeIdList(resolvedShipmentIds),
           supplied
         });
@@ -88121,7 +89987,7 @@ async function createFinancialOfferSnapshot(input, actor) {
       ];
       const currency = assertHomogeneousOfferCurrency(currencyCodes);
       if (currency.ok === false) {
-        fail21("CURRENCY_INCOMPATIBLE", "Product, shipment, and inquiry currencies must match. No FX is performed.");
+        fail22("CURRENCY_INCOMPATIBLE", "Product, shipment, and inquiry currencies must match. No FX is performed.");
       }
       const pricedCalculations = inquiryLines.map((l) => {
         const quotationLine = quotation.lines.find((line) => line.inquiryLineId === l.id);
@@ -88146,10 +90012,10 @@ async function createFinancialOfferSnapshot(input, actor) {
           )
         ).map((g) => g.id)
       );
-      const productsTotal = productLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client25.Prisma.Decimal(0));
+      const productsTotal = productLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client26.Prisma.Decimal(0));
       const shipmentTotal = shipmentLines.reduce(
         (sum, line) => costedGroupIds.has(line.shipmentGroupId) ? sum : sum.add(line.groupTotal),
-        new import_client25.Prisma.Decimal(0)
+        new import_client26.Prisma.Decimal(0)
       );
       const inquiryTotal = productsTotal.add(shipmentTotal);
       const pinSet = canonicalizePinSet({
@@ -88186,7 +90052,7 @@ async function createFinancialOfferSnapshot(input, actor) {
           shipmentTotal,
           inquiryTotal,
           // The FREIGHT_IN_PRODUCT_PRICES notes ride with the internal warnings (no schema change).
-          warningsJson: warnings.length || costedGroupIds.size ? [...warnings, ...freightInProductPricesNotes(costedGroupIds)] : import_client25.Prisma.JsonNull,
+          warningsJson: warnings.length || costedGroupIds.size ? [...warnings, ...freightInProductPricesNotes(costedGroupIds)] : import_client26.Prisma.JsonNull,
           pricingSnapshotIdsJson: pinSet.pricingSnapshotIds,
           shipmentCostSnapshotIdsJson: pinSet.shipmentCostSnapshotIds,
           createdBy: actorId3(actor),
@@ -88240,7 +90106,7 @@ async function createFinancialOfferSnapshot(input, actor) {
       return { snapshot: view, created: true };
     });
   } catch (err) {
-    if (err instanceof import_client25.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (err instanceof import_client26.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       const winner = await prisma5.financialOfferSnapshot.findFirst({
         where: { inquiryId, isCurrent: true },
         include: offerInclude
@@ -88273,7 +90139,7 @@ async function getFinancialOfferSnapshot(id, actor) {
       inquiry: { select: { customerId: true, customerMasterId: true } }
     }
   });
-  if (!row2) fail21("OFFER_NOT_FOUND", "Financial offer snapshot was not found.");
+  if (!row2) fail22("OFFER_NOT_FOUND", "Financial offer snapshot was not found.");
   assertCanAccessInquiryOwnership(actor, row2.inquiry.customerId, row2.inquiry.customerMasterId);
   return serializeOffer(row2);
 }
@@ -88283,13 +90149,13 @@ async function getCurrentFinancialOfferSnapshot(inquiryId, actor) {
     where: { id: inquiryId },
     select: { customerId: true, customerMasterId: true }
   });
-  if (!inquiry) fail21("INQUIRY_NOT_FOUND", "Inquiry was not found.");
+  if (!inquiry) fail22("INQUIRY_NOT_FOUND", "Inquiry was not found.");
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   const row2 = await prisma5.financialOfferSnapshot.findFirst({
     where: { inquiryId, isCurrent: true },
     include: offerInclude
   });
-  if (!row2) fail21("OFFER_NOT_FOUND", "No current financial offer snapshot exists for this inquiry.");
+  if (!row2) fail22("OFFER_NOT_FOUND", "No current financial offer snapshot exists for this inquiry.");
   return serializeOffer(row2);
 }
 async function drumsByPinnedPricing(view) {
@@ -88355,7 +90221,7 @@ async function getCustomerContainerStudyVisibility(inquiryId, actor) {
       currency: true
     }
   });
-  if (!inquiry) fail21("INQUIRY_NOT_FOUND", "Inquiry was not found.");
+  if (!inquiry) fail22("INQUIRY_NOT_FOUND", "Inquiry was not found.");
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   const process2 = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
   const inquiryCurrency = String(inquiry.currency || "").trim() || null;
@@ -88397,7 +90263,7 @@ async function getCustomerContainerStudyVisibility(inquiryId, actor) {
   const views = [];
   for (const group of groups.filter((row2) => row2.status !== "SUPERSEDED")) {
     const ranked = [...group.studies].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    const pickedStudy = ranked.find((study) => study.status === "CONFIRMED" && study.currentResult?.shipmentCostSnapshot) || ranked.find((study) => packingRowsFromStudyResult(study.currentResult).length > 0) || ranked.find((study) => study.status === "SUPERSEDED" && study.currentResult?.shipmentCostSnapshot) || ranked.find((study) => study.status === "CONFIRMED") || ranked[0] || null;
+    const pickedStudy = ranked.find((study2) => study2.status === "CONFIRMED" && study2.currentResult?.shipmentCostSnapshot) || ranked.find((study2) => packingRowsFromStudyResult(study2.currentResult).length > 0) || ranked.find((study2) => study2.status === "SUPERSEDED" && study2.currentResult?.shipmentCostSnapshot) || ranked.find((study2) => study2.status === "CONFIRMED") || ranked[0] || null;
     const snapshot = pickedStudy?.currentResult?.shipmentCostSnapshot ?? null;
     const studyStatus = pickedStudy?.status ?? null;
     const memberIds = new Set(group.memberLines.map((row2) => row2.inquiryLineId));
@@ -88452,7 +90318,7 @@ async function getCustomerContainerStudyVisibility(inquiryId, actor) {
     processCode: process2?.processCode ?? null,
     shipmentGroupCount: groups.filter((row2) => row2.status !== "SUPERSEDED").length,
     containerStudyCount: groups.reduce(
-      (sum, row2) => sum + row2.studies.filter((study) => study.status !== "SUPERSEDED").length,
+      (sum, row2) => sum + row2.studies.filter((study2) => study2.status !== "SUPERSEDED").length,
       0
     ),
     groups: views
@@ -89751,18 +91617,18 @@ function userRoleCodes(user) {
 init_salesQuotationNumber();
 init_v2QuotationService();
 init_customerDecisionOnBehalf();
-var fail22 = (code, message) => {
+var fail23 = (code, message) => {
   throw Object.assign(new Error(message), { code });
 };
 function requirePrisma63() {
   const prisma5 = getPrisma();
-  if (!prisma5) return fail22("DB_UNAVAILABLE", "Database is not configured.");
+  if (!prisma5) return fail23("DB_UNAVAILABLE", "Database is not configured.");
   return prisma5;
 }
 async function loadContext(inquiryId, actor) {
-  if (actor.userType === "customer") fail22("UNAUTHORIZED", "Customers record their decision themselves.");
-  if (!actor.id) fail22("UNAUTHORIZED", "Sign in is required.");
-  if (!flowActorRoles(actor).sales) fail22("UNAUTHORIZED", "Only Sales can record the customer's reply.");
+  if (actor.userType === "customer") fail23("UNAUTHORIZED", "Customers record their decision themselves.");
+  if (!actor.id) fail23("UNAUTHORIZED", "Sign in is required.");
+  if (!flowActorRoles(actor).sales) fail23("UNAUTHORIZED", "Only Sales can record the customer's reply.");
   const prisma5 = requirePrisma63();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
@@ -89779,7 +91645,7 @@ async function loadContext(inquiryId, actor) {
       salesOutcomeReason: true
     }
   });
-  if (!inquiry) return fail22("NOT_FOUND", `Quotation ${inquiryId} was not found.`);
+  if (!inquiry) return fail23("NOT_FOUND", `Quotation ${inquiryId} was not found.`);
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   const isSalesQuotation = isSalesQuotationRecord(inquiry.commercialMetadata);
   const roles = userRoleCodes(actor);
@@ -89839,11 +91705,11 @@ async function storeReplyAttachment(raw, ctx, actor) {
   if (raw == null) return null;
   const a = raw && typeof raw === "object" ? raw : {};
   const fileName = typeof a.fileName === "string" ? a.fileName.trim() : "";
-  if (!fileName) return fail22("VALIDATION", "The attached file has no name.");
+  if (!fileName) return fail23("VALIDATION", "The attached file has no name.");
   const contentBase64 = typeof a.contentBase64 === "string" ? a.contentBase64.replace(/^data:[^;]+;base64,/, "") : "";
   const content = Buffer.from(contentBase64, "base64");
   const refusal = customerReplyFileRefusal({ fileName, byteSize: content.length });
-  if (refusal) return fail22("VALIDATION", refusal);
+  if (refusal) return fail23("VALIDATION", refusal);
   const mimeType = customerReplyFileMime(fileName);
   const stored = await writeStoredFile(actor, {
     fileName,
@@ -89856,11 +91722,11 @@ async function storeReplyAttachment(raw, ctx, actor) {
 async function recordCustomerReplyOnBehalf(inquiryId, body2, actor) {
   const ctx = await loadContext(inquiryId, actor);
   const refusal = customerReplyRefusal(ctx);
-  if (refusal) fail22("UNAUTHORIZED", refusal);
+  if (refusal) fail23("UNAUTHORIZED", refusal);
   const state = stateOf3(ctx);
-  if (!state.canRecord) fail22("CONFLICT", state.recordRefusedReason ?? "The customer reply cannot be recorded now.");
+  if (!state.canRecord) fail23("CONFLICT", state.recordRefusedReason ?? "The customer reply cannot be recorded now.");
   const parsed3 = parseCustomerReplyInput(body2, cairoToday());
-  if (parsed3.ok === false) return fail22("VALIDATION", parsed3.message);
+  if (parsed3.ok === false) return fail23("VALIDATION", parsed3.message);
   const input = parsed3.value;
   const attachment = await storeReplyAttachment(body2?.attachment ?? null, ctx, actor);
   const record6 = {
@@ -89881,7 +91747,7 @@ async function recordCustomerReplyOnBehalf(inquiryId, body2, actor) {
 }
 async function closeSalesQuotationAsLost(inquiryId, body2, actor) {
   const ctx = await loadContext(inquiryId, actor);
-  if (!ctx.inquiry.isCurrent) fail22("CONFLICT", "This is an earlier version. Open the current version to close it.");
+  if (!ctx.inquiry.isCurrent) fail23("CONFLICT", "This is an earlier version. Open the current version to close it.");
   const refusal = closeAsLostRefusal({
     isSalesQuotation: ctx.isSalesQuotation,
     isSalesOwner: ctx.isSalesOwner,
@@ -89889,16 +91755,16 @@ async function closeSalesQuotationAsLost(inquiryId, body2, actor) {
     decision: ctx.quotation?.customerDecision ?? null,
     salesOutcome: ctx.inquiry.salesOutcome
   });
-  if (refusal) fail22(ctx.isSalesOwner || ctx.isSalesManager ? "CONFLICT" : "UNAUTHORIZED", refusal);
+  if (refusal) fail23(ctx.isSalesOwner || ctx.isSalesManager ? "CONFLICT" : "UNAUTHORIZED", refusal);
   const lost = lostReasonFor(body2?.reason, ctx.quotation?.customerDecisionReason);
-  if (lost.ok === false) return fail22("VALIDATION", lost.message);
+  if (lost.ok === false) return fail23("VALIDATION", lost.message);
   const reason = lost.reason;
   const prisma5 = requirePrisma63();
   const { count: count3 } = await prisma5.commercialInquiry.updateMany({
     where: { id: ctx.inquiry.id, salesOutcome: null },
     data: { salesOutcome: "LOST", salesOutcomeReason: reason, salesClosedAt: /* @__PURE__ */ new Date() }
   });
-  if (count3 === 0) fail22("CONFLICT", "This quotation is already closed in Sales.");
+  if (count3 === 0) fail23("CONFLICT", "This quotation is already closed in Sales.");
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -89930,7 +91796,7 @@ init_lineCostingAccess2();
 // src/server/containerStudyRepository.ts
 init_inquiryVersionGuard();
 var import_node_crypto20 = require("node:crypto");
-var import_client26 = require("@prisma/client");
+var import_client27 = require("@prisma/client");
 init_db();
 init_serverAudit();
 init_numberSequenceService();
@@ -90636,9 +92502,9 @@ function calculateContainerStudy(input) {
   const containers = working.map(
     (c) => finalizeContainer(c, input.region, input.stuffingMethod, config)
   );
-  const typeCounts = {};
+  const typeCounts2 = {};
   for (const c of containers) {
-    typeCounts[c.parityLabel] = (typeCounts[c.parityLabel] ?? 0) + 1;
+    typeCounts2[c.parityLabel] = (typeCounts2[c.parityLabel] ?? 0) + 1;
   }
   const warnings = [];
   for (const c of containers) {
@@ -90661,7 +92527,7 @@ function calculateContainerStudy(input) {
       containerCount: containers.length,
       allocatedCount: allocations.length,
       unallocatedCount: unallocated.length,
-      typeCounts
+      typeCounts: typeCounts2
     },
     warnings,
     errors: [],
@@ -91535,7 +93401,7 @@ init_domainError();
 function asRecord6(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
-function text14(value) {
+function text15(value) {
   if (value == null) return null;
   const s2 = String(value).trim();
   return s2 ? s2 : null;
@@ -91546,9 +93412,9 @@ function upper(value) {
 function readSavedInquiryDeliveryCombination(inquiry) {
   void inquiry.deliveryTerms;
   const meta2 = asRecord6(inquiry.commercialMetadata);
-  const destinationPortCode = upper(text14(meta2?.destinationPortCode));
-  const incotermCode2 = upper(text14(meta2?.incoterms) || text14(inquiry.incoterms));
-  const deliveryDestination = text14(meta2?.deliveryDestination);
+  const destinationPortCode = upper(text15(meta2?.destinationPortCode));
+  const incotermCode2 = upper(text15(meta2?.incoterms) || text15(inquiry.incoterms));
+  const deliveryDestination = text15(meta2?.deliveryDestination);
   if (!destinationPortCode || !incotermCode2) return null;
   return { destinationPortCode, incotermCode: incotermCode2, deliveryDestination };
 }
@@ -91563,18 +93429,18 @@ function resolveShipmentGroupDeliveryIdentity(input) {
     };
   }
   return {
-    destinationPortCode: text14(input.clientDestinationPortCode) || text14(input.clientDestinationKey),
-    incotermCode: text14(input.clientIncotermCode),
+    destinationPortCode: text15(input.clientDestinationPortCode) || text15(input.clientDestinationKey),
+    incotermCode: text15(input.clientIncotermCode),
     deliveryDestination: null
   };
 }
 function assertShipmentGroupDeliveryComplete(input) {
-  if (!text14(input.destinationPortCode)) {
+  if (!text15(input.destinationPortCode)) {
     throw issue("VALIDATION_FAILED", "Shipment group is missing destinationPortCode.", {
       issueCode: "MISSING_DESTINATION"
     });
   }
-  if (!text14(input.incotermCode)) {
+  if (!text15(input.incotermCode)) {
     throw issue("VALIDATION_FAILED", "Shipment group is missing Incoterm.", {
       issueCode: "MISSING_INCOTERM"
     });
@@ -91693,13 +93559,13 @@ async function assertNoSecondEntireInquiry(inquiryId, exceptGroupId) {
 }
 async function loadStudyScoped(id, actor) {
   const prisma5 = requirePrisma66();
-  const study = await prisma5.containerStudy.findFirst({
+  const study2 = await prisma5.containerStudy.findFirst({
     where: { OR: [{ id }, { studyNumber: id }] },
     include: studyInclude
   });
-  if (!study) throw issue("NOT_FOUND", `Container Study ${id} not found.`);
-  assertCanAccessInquiryOwnership(actor, study.customerId, study.customerMasterId);
-  return study;
+  if (!study2) throw issue("NOT_FOUND", `Container Study ${id} not found.`);
+  assertCanAccessInquiryOwnership(actor, study2.customerId, study2.customerMasterId);
+  return study2;
 }
 async function createShipmentGroup(inquiryId, input, actor) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
@@ -92052,7 +93918,7 @@ async function createContainerStudy(inquiryId, input, actor) {
   if (input.deliveryAllocationMode && parseDeliveryAllocationMode(input.deliveryAllocationMode) !== group.deliveryAllocationMode) {
     throw issue("VALIDATION_FAILED", "deliveryAllocationMode must match the shipment group.");
   }
-  let study;
+  let study2;
   let studyNumber = "";
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
@@ -92065,7 +93931,7 @@ async function createContainerStudy(inquiryId, input, actor) {
       );
     }
     try {
-      study = await prisma5.containerStudy.create({
+      study2 = await prisma5.containerStudy.create({
         data: {
           studyNumber,
           versionNo: 1,
@@ -92082,32 +93948,32 @@ async function createContainerStudy(inquiryId, input, actor) {
       });
       break;
     } catch (err) {
-      const unique3 = err instanceof import_client26.Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+      const unique3 = err instanceof import_client27.Prisma.PrismaClientKnownRequestError && err.code === "P2002";
       if (!unique3 || attempt === 7) throw err;
     }
   }
-  if (!study) {
+  if (!study2) {
     throw issue("VALIDATION_FAILED", "Failed to allocate a unique Container Study number.");
   }
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_CREATED",
-    newValue: { studyNumber, stuffingMethod: study.stuffingMethod, region: study.region },
+    newValue: { studyNumber, stuffingMethod: study2.stuffingMethod, region: study2.region },
     message: `Container Study ${studyNumber} created`
   });
-  return study;
+  return study2;
 }
 async function getContainerStudy(id, actor) {
   return loadStudyScoped(id, actor);
 }
 async function listContainerStudyResults(studyId, actor) {
-  const study = await loadStudyScoped(studyId, actor);
+  const study2 = await loadStudyScoped(studyId, actor);
   const prisma5 = requirePrisma66();
   const results = await prisma5.containerStudyResult.findMany({
-    where: { studyId: study.id },
+    where: { studyId: study2.id },
     include: { containers: true, allocations: true, unallocated: true, inputSnapshot: { include: { drums: true } } },
     orderBy: { createdAt: "asc" }
   });
@@ -92121,11 +93987,11 @@ async function listContainerStudyResults(studyId, actor) {
   }));
 }
 async function getContainerStudyResult(studyId, resultId, actor) {
-  const study = await loadStudyScoped(studyId, actor);
+  const study2 = await loadStudyScoped(studyId, actor);
   const prisma5 = requirePrisma66();
   const result = await prisma5.containerStudyResult.findFirst({
     where: {
-      studyId: study.id,
+      studyId: study2.id,
       OR: [{ id: resultId }, { resultId }]
     },
     include: { containers: true, allocations: true, unallocated: true, inputSnapshot: { include: { drums: true } } }
@@ -92150,14 +94016,14 @@ async function listContainerStudiesForInquiry(inquiryId, actor) {
   });
 }
 async function captureInputSnapshot(studyId, input, actor) {
-  const study = await loadStudyScoped(studyId, actor);
-  if (isConfirmedImmutable(study.status)) {
+  const study2 = await loadStudyScoped(studyId, actor);
+  if (isConfirmedImmutable(study2.status)) {
     throw issue("CONFLICT", "Cannot modify a CONFIRMED or SUPERSEDED Container Study snapshot.");
   }
-  if (study.status !== "DRAFT" && study.status !== "VALIDATED") {
+  if (study2.status !== "DRAFT" && study2.status !== "VALIDATED") {
     throw issue("VALIDATION_FAILED", "Snapshots may only be captured on DRAFT or VALIDATED studies.");
   }
-  if (study.currentSnapshotId) {
+  if (study2.currentSnapshotId) {
     throw issue(
       "CONFLICT",
       "Input snapshots are immutable. Population changes require SUPERSEDE and a new study version.",
@@ -92188,15 +94054,15 @@ async function captureInputSnapshot(studyId, input, actor) {
     where: { id: { in: versionIds } },
     include: { containerType: true }
   });
-  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${(0, import_node_crypto20.randomUUID)()}`;
+  const snapshotId = `css-${study2.studyNumber}-v${study2.versionNo}-${(0, import_node_crypto20.randomUUID)()}`;
   const created = await prisma5.$transaction(async (tx) => {
     const snapshot = await tx.containerStudyInputSnapshot.create({
       data: {
         snapshotId,
-        studyId: study.id,
-        stuffingMethod: study.stuffingMethod,
-        region: study.region,
-        deliveryAllocationMode: study.deliveryAllocationMode,
+        studyId: study2.id,
+        stuffingMethod: study2.stuffingMethod,
+        region: study2.region,
+        deliveryAllocationMode: study2.deliveryAllocationMode,
         algorithmVersionCode: configuration.algorithmVersion.code,
         configurationId: configuration.id,
         configurationVersion: configuration.configurationVersion,
@@ -92225,7 +94091,7 @@ async function captureInputSnapshot(studyId, input, actor) {
           })),
           configuration.status
         ),
-        lineageProvenanceJson: input.lineageProvenanceJson != null ? input.lineageProvenanceJson : import_client26.Prisma.DbNull,
+        lineageProvenanceJson: input.lineageProvenanceJson != null ? input.lineageProvenanceJson : import_client27.Prisma.DbNull,
         payloadUsedKg: typeVersions.map((v) => toNumber3(v.payloadCapacityKg)).find((n2) => n2 != null) ?? null,
         containerWidthUsedMm: typeVersions.map((v) => toNumber3(v.internalWidthMm)).find((n2) => n2 != null) ?? null,
         capturedBy: actor.id || actor.email || null,
@@ -92257,7 +94123,7 @@ async function captureInputSnapshot(studyId, input, actor) {
       include: { drums: true, containerPins: true }
     });
     await tx.containerStudy.update({
-      where: { id: study.id },
+      where: { id: study2.id },
       data: { currentSnapshotId: snapshot.id }
     });
     return snapshot;
@@ -92266,22 +94132,22 @@ async function captureInputSnapshot(studyId, input, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_SNAPSHOT_CAPTURED",
     newValue: {
       snapshotId: created.snapshotId,
       configurationVersion: created.configurationVersion,
       algorithmVersionCode: created.algorithmVersionCode
     },
-    message: `Container Study ${study.studyNumber} input snapshot captured`
+    message: `Container Study ${study2.studyNumber} input snapshot captured`
   });
   return created;
 }
-function structuralFromStudy(study) {
-  const snapshot = study.currentSnapshot;
+function structuralFromStudy(study2) {
+  const snapshot = study2.currentSnapshot;
   return {
-    shipmentGroupId: study.shipmentGroupId,
-    stuffingMethod: study.stuffingMethod,
+    shipmentGroupId: study2.shipmentGroupId,
+    stuffingMethod: study2.stuffingMethod,
     algorithmVersionCode: snapshot?.algorithmVersionCode,
     configurationVersion: snapshot?.configurationVersion,
     drums: snapshotDrumInputs(snapshot || { drums: [] }),
@@ -92295,21 +94161,21 @@ function structuralFromStudy(study) {
       payloadCapacityKg: toNumber3(p.payloadCapacityKg),
       dimensionsStatus: p.dimensionsStatus
     })),
-    hasResult: Boolean(study.currentResultId),
-    resultAccountsForAllDrums: accountsForAllDrums(study),
-    unallocatedCount: study.currentResult?.unallocated.length ?? 0,
-    virtualAllocationCount: study.currentResult?.allocations.filter((a) => a.allocationKind !== "PHYSICAL").length ?? 0
+    hasResult: Boolean(study2.currentResultId),
+    resultAccountsForAllDrums: accountsForAllDrums(study2),
+    unallocatedCount: study2.currentResult?.unallocated.length ?? 0,
+    virtualAllocationCount: study2.currentResult?.allocations.filter((a) => a.allocationKind !== "PHYSICAL").length ?? 0
   };
 }
-function accountsForAllDrums(study) {
-  const snapshot = study.currentSnapshot;
-  const result = study.currentResult;
+function accountsForAllDrums(study2) {
+  const snapshot = study2.currentSnapshot;
+  const result = study2.currentResult;
   if (!snapshot || !result) return false;
   const expanded = snapshot.drums.reduce((sum, d) => sum + d.quantity, 0);
   const accounted = result.allocations.length + result.unallocated.length;
   return expanded > 0 && accounted === expanded;
 }
-async function assertSnapshotDrumPlansCurrent(study, snapshot) {
+async function assertSnapshotDrumPlansCurrent(study2, snapshot) {
   const lineage = parseContainerStudyLineage(snapshot.lineageProvenanceJson);
   if (!lineage) {
     throwIssues("Container Study snapshot is missing drum-plan lineage.", [
@@ -92317,12 +94183,12 @@ async function assertSnapshotDrumPlansCurrent(study, snapshot) {
     ]);
   }
   const prisma5 = requirePrisma66();
-  const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study.shipmentGroupId } });
+  const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study2.shipmentGroupId } });
   if (!group) {
     throwIssues("Shipment group is missing.", [{ code: "MISSING_SHIPMENT_GROUP", message: "Shipment group not found." }]);
   }
   const inquiryLines = await prisma5.commercialInquiryLine.findMany({
-    where: { inquiryId: study.inquiryId },
+    where: { inquiryId: study2.inquiryId },
     orderBy: { lineNumber: "asc" },
     select: { id: true, lineNumber: true, inquiryId: true, v2CurrentDrumPlanId: true }
   });
@@ -92344,7 +94210,7 @@ async function assertSnapshotDrumPlansCurrent(study, snapshot) {
   try {
     eligible = selectEligibleConfirmedDrumPlans({
       deliveryAllocationMode: group.deliveryAllocationMode,
-      inquiryId: study.inquiryId,
+      inquiryId: study2.inquiryId,
       shipmentGroupInquiryLineId: group.inquiryLineId,
       memberLineIds,
       lines: inquiryLines.map((l) => ({
@@ -92390,12 +94256,12 @@ async function assertSnapshotDrumPlansCurrent(study, snapshot) {
   }
 }
 async function validateContainerStudy(studyId, actor) {
-  const study = await loadStudyScoped(studyId, actor);
-  if (isConfirmedImmutable(study.status) && study.status === "CONFIRMED") {
+  const study2 = await loadStudyScoped(studyId, actor);
+  if (isConfirmedImmutable(study2.status) && study2.status === "CONFIRMED") {
     throw issue("CONFLICT", "CONFIRMED studies are immutable.");
   }
   const prisma5 = requirePrisma66();
-  const snapshot = study.currentSnapshot;
+  const snapshot = study2.currentSnapshot;
   if (!snapshot) {
     throw issue("VALIDATION_FAILED", "Capture an input snapshot before VALIDATED.", {
       issues: [{ code: "MISSING_SNAPSHOT", message: "No current snapshot." }]
@@ -92407,10 +94273,10 @@ async function validateContainerStudy(studyId, actor) {
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: "ContainerStudy",
-      entityId: study.id,
+      entityId: study2.id,
       action: "CONTAINER_STUDY_VALIDATION_FAILED",
       newValue: { snapshotId: snapshot.snapshotId, integrityStatus: "FAIL", issueCodes: ["CONFIGURATION_ERROR"] },
-      message: `Container Study ${study.studyNumber} validation failed: missing pinned configuration status`
+      message: `Container Study ${study2.studyNumber} validation failed: missing pinned configuration status`
     });
     throw issue("VALIDATION_FAILED", "Snapshot is missing pinned configuration status.", {
       issues: [{ code: "CONFIGURATION_ERROR", message: "Re-capture snapshot before VALIDATED." }]
@@ -92418,7 +94284,7 @@ async function validateContainerStudy(studyId, actor) {
   }
   const liveConfiguration = await getAlgorithmConfiguration(snapshot.configurationId);
   const structural = evaluateContainerStudyStructure({
-    ...structuralFromStudy(study),
+    ...structuralFromStudy(study2),
     configurationStatus: pinnedConfigurationStatus
   });
   const hardening = evaluateSnapshotInputHardening({
@@ -92432,7 +94298,7 @@ async function validateContainerStudy(studyId, actor) {
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: "ContainerStudy",
-      entityId: study.id,
+      entityId: study2.id,
       action: "CONTAINER_STUDY_VALIDATION_FAILED",
       newValue: {
         snapshotId: snapshot.snapshotId,
@@ -92441,13 +94307,13 @@ async function validateContainerStudy(studyId, actor) {
         integrityStatus: "FAIL",
         issueCodes: issues.map((i) => i.code)
       },
-      message: `Container Study ${study.studyNumber} validation failed`
+      message: `Container Study ${study2.studyNumber} validation failed`
     });
     throwIssues("Container Study is not ready for VALIDATED.", issues);
   }
-  assertContainerStudyTransition(study.status, "VALIDATED");
+  assertContainerStudyTransition(study2.status, "VALIDATED");
   const updated = await prisma5.containerStudy.update({
-    where: { id: study.id },
+    where: { id: study2.id },
     data: { status: "VALIDATED" },
     include: studyInclude
   });
@@ -92456,7 +94322,7 @@ async function validateContainerStudy(studyId, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_VALIDATED",
     newValue: {
       snapshotId: snapshot.snapshotId,
@@ -92468,60 +94334,60 @@ async function validateContainerStudy(studyId, actor) {
       integrityStatus: "PASS",
       warnings
     },
-    message: `Container Study ${study.studyNumber} validated`
+    message: `Container Study ${study2.studyNumber} validated`
   });
   return { ...updated, warnings };
 }
 async function confirmContainerStudy(studyId, actor) {
-  const study = await loadStudyScoped(studyId, actor);
-  if (study.status === "CONFIRMED") return study;
-  const fail25 = async (message, issues2) => {
+  const study2 = await loadStudyScoped(studyId, actor);
+  if (study2.status === "CONFIRMED") return study2;
+  const fail26 = async (message, issues2) => {
     await appendServerAudit({
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: "ContainerStudy",
-      entityId: study.id,
+      entityId: study2.id,
       action: "CONTAINER_STUDY_CONFIRM_FAILED",
       newValue: {
-        snapshotId: study.currentSnapshot?.snapshotId,
-        resultId: study.currentResult?.resultId,
+        snapshotId: study2.currentSnapshot?.snapshotId,
+        resultId: study2.currentResult?.resultId,
         integrityStatus: "FAIL",
         issueCodes: issues2.map((i) => i.code)
       },
-      message: `Container Study ${study.studyNumber} confirm failed`
+      message: `Container Study ${study2.studyNumber} confirm failed`
     });
     throwIssues(message, issues2);
   };
-  assertContainerStudyTransition(study.status, "CONFIRMED");
-  const snapshot = study.currentSnapshot;
+  assertContainerStudyTransition(study2.status, "CONFIRMED");
+  const snapshot = study2.currentSnapshot;
   if (!snapshot) {
-    await fail25("Cannot CONFIRM without an input snapshot.", [
+    await fail26("Cannot CONFIRM without an input snapshot.", [
       { code: "MISSING_SNAPSHOT", message: "No current snapshot." }
     ]);
-    return study;
+    return study2;
   }
-  const result = study.currentResult;
-  if (!result || !study.currentResultId) {
-    await fail25("Cannot CONFIRM without an immutable calculation result.", [
+  const result = study2.currentResult;
+  if (!result || !study2.currentResultId) {
+    await fail26("Cannot CONFIRM without an immutable calculation result.", [
       { code: "CALCULATION_RESULT_REQUIRED", field: "currentResultId", message: "CONFIRMED requires an immutable calculation result for the current input snapshot." }
     ]);
-    return study;
+    return study2;
   }
   if (result.inputSnapshotId !== snapshot.id) {
-    await fail25("Cannot CONFIRM a result that does not belong to the current snapshot.", [
+    await fail26("Cannot CONFIRM a result that does not belong to the current snapshot.", [
       { code: "RESULT_SNAPSHOT_MISMATCH", field: "inputSnapshotId", message: "Calculation result does not belong to the current input snapshot." }
     ]);
   }
   const pinnedConfigurationStatus = readPinnedConfigurationStatus(snapshot.algorithmParameterPinJson);
   if (!pinnedConfigurationStatus) {
-    await fail25("Snapshot is missing pinned configuration status.", [
+    await fail26("Snapshot is missing pinned configuration status.", [
       { code: "CONFIGURATION_ERROR", message: "Re-capture snapshot before CONFIRM." }
     ]);
-    return study;
+    return study2;
   }
   const liveConfiguration = await getAlgorithmConfiguration(snapshot.configurationId);
   const readiness = evaluateConfirmReadiness({
-    ...structuralFromStudy(study),
+    ...structuralFromStudy(study2),
     configurationStatus: pinnedConfigurationStatus
   });
   const hardening = evaluateSnapshotInputHardening({
@@ -92541,14 +94407,14 @@ async function confirmContainerStudy(studyId, actor) {
   });
   const issues = [...readiness.issues, ...hardening.issues, ...integrity.issues];
   if (issues.length > 0) {
-    await fail25("Container Study cannot be CONFIRMED.", issues);
+    await fail26("Container Study cannot be CONFIRMED.", issues);
   }
   try {
-    await assertSnapshotDrumPlansCurrent(study, snapshot);
+    await assertSnapshotDrumPlansCurrent(study2, snapshot);
   } catch (err) {
     if (err && typeof err === "object" && "details" in err) {
       const details = err.details;
-      await fail25(
+      await fail26(
         err instanceof Error ? err.message : "Current CONFIRMED drum plans no longer match the snapshot lineage.",
         details?.issues || [{ code: "STALE_DRUM_PLAN", message: "Current CONFIRMED drum plans no longer match the snapshot lineage." }]
       );
@@ -92558,11 +94424,11 @@ async function confirmContainerStudy(studyId, actor) {
   const prisma5 = requirePrisma66();
   const updated = await prisma5.$transaction(async (tx) => {
     await tx.containerShipmentGroup.update({
-      where: { id: study.shipmentGroupId },
+      where: { id: study2.shipmentGroupId },
       data: { status: "LOCKED" }
     });
     return tx.containerStudy.update({
-      where: { id: study.id },
+      where: { id: study2.id },
       data: { status: "CONFIRMED" },
       include: studyInclude
     });
@@ -92571,7 +94437,7 @@ async function confirmContainerStudy(studyId, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_CONFIRMED",
     newValue: {
       snapshotId: snapshot.snapshotId,
@@ -92586,40 +94452,40 @@ async function confirmContainerStudy(studyId, actor) {
       liveConfigurationStatus: liveConfiguration.status,
       pinnedConfigurationStatus
     },
-    message: `Container Study ${study.studyNumber} confirmed`
+    message: `Container Study ${study2.studyNumber} confirmed`
   });
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerShipmentGroup",
-    entityId: study.shipmentGroupId,
+    entityId: study2.shipmentGroupId,
     action: "SHIPMENT_GROUP_LOCKED",
-    newValue: { studyId: study.id, resultId: result.resultId },
-    message: `Shipment group locked after Container Study ${study.studyNumber} confirmation`
+    newValue: { studyId: study2.id, resultId: result.resultId },
+    message: `Shipment group locked after Container Study ${study2.studyNumber} confirmation`
   });
   return updated;
 }
 async function supersedeContainerStudy(studyId, actor) {
-  const study = await loadStudyScoped(studyId, actor);
-  assertContainerStudyTransition(study.status, "SUPERSEDED");
+  const study2 = await loadStudyScoped(studyId, actor);
+  assertContainerStudyTransition(study2.status, "SUPERSEDED");
   const prisma5 = requirePrisma66();
   const successor = await prisma5.$transaction(async (tx) => {
     await tx.containerStudy.update({
-      where: { id: study.id },
+      where: { id: study2.id },
       data: { status: "SUPERSEDED" }
     });
     return tx.containerStudy.create({
       data: {
-        studyNumber: study.studyNumber,
-        versionNo: study.versionNo + 1,
-        inquiryId: study.inquiryId,
-        shipmentGroupId: study.shipmentGroupId,
-        customerId: study.customerId,
-        customerMasterId: study.customerMasterId,
-        stuffingMethod: study.stuffingMethod,
-        region: study.region,
-        deliveryAllocationMode: study.deliveryAllocationMode,
-        supersedesStudyId: study.id,
+        studyNumber: study2.studyNumber,
+        versionNo: study2.versionNo + 1,
+        inquiryId: study2.inquiryId,
+        shipmentGroupId: study2.shipmentGroupId,
+        customerId: study2.customerId,
+        customerMasterId: study2.customerMasterId,
+        stuffingMethod: study2.stuffingMethod,
+        region: study2.region,
+        deliveryAllocationMode: study2.deliveryAllocationMode,
+        supersedesStudyId: study2.id,
         createdBy: actor.id || actor.email || null
       },
       include: studyInclude
@@ -92629,19 +94495,19 @@ async function supersedeContainerStudy(studyId, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_SUPERSEDED",
     newValue: { successorId: successor.id, versionNo: successor.versionNo },
-    message: `Container Study ${study.studyNumber} superseded by v${successor.versionNo}`
+    message: `Container Study ${study2.studyNumber} superseded by v${successor.versionNo}`
   });
   return successor;
 }
 async function calculateContainerStudy2(studyId, actor) {
-  const study = await loadStudyScoped(studyId, actor);
-  if (isConfirmedImmutable(study.status)) {
+  const study2 = await loadStudyScoped(studyId, actor);
+  if (isConfirmedImmutable(study2.status)) {
     throw issue("CONFLICT", "Cannot recalculate a CONFIRMED or SUPERSEDED Container Study.");
   }
-  const snapshot = study.currentSnapshot;
+  const snapshot = study2.currentSnapshot;
   if (!snapshot) {
     throw issue("VALIDATION_FAILED", "Capture an input snapshot before calculation.", {
       issues: [{ code: "MISSING_SNAPSHOT", message: "No current snapshot." }]
@@ -92651,14 +94517,14 @@ async function calculateContainerStudy2(studyId, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_CALCULATION_REQUESTED",
     newValue: {
       snapshotId: snapshot.snapshotId,
       stuffingMethod: snapshot.stuffingMethod,
       algorithmVersionCode: snapshot.algorithmVersionCode
     },
-    message: `Container Study ${study.studyNumber} calculation requested`
+    message: `Container Study ${study2.studyNumber} calculation requested`
   });
   const pinnedConfigurationStatus = readPinnedConfigurationStatus(snapshot.algorithmParameterPinJson);
   if (!pinnedConfigurationStatus) {
@@ -92666,10 +94532,10 @@ async function calculateContainerStudy2(studyId, actor) {
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: "ContainerStudy",
-      entityId: study.id,
+      entityId: study2.id,
       action: "CONTAINER_STUDY_CALCULATION_FAILED",
       newValue: { code: "CONFIGURATION_ERROR", snapshotId: snapshot.snapshotId },
-      message: `Container Study ${study.studyNumber} calculation failed: missing pinned configuration status`
+      message: `Container Study ${study2.studyNumber} calculation failed: missing pinned configuration status`
     });
     throw issue("VALIDATION_FAILED", "Snapshot is missing pinned configuration status.", {
       issues: [{ code: "CONFIGURATION_ERROR", message: "Re-capture snapshot before calculation." }]
@@ -92678,7 +94544,7 @@ async function calculateContainerStudy2(studyId, actor) {
   const liveConfiguration = await getAlgorithmConfiguration(snapshot.configurationId);
   const warnings = livePinWarning(pinnedConfigurationStatus, liveConfiguration.status);
   const structural = evaluateContainerStudyStructure({
-    ...structuralFromStudy(study),
+    ...structuralFromStudy(study2),
     configurationStatus: pinnedConfigurationStatus,
     hasResult: false
   });
@@ -92693,7 +94559,7 @@ async function calculateContainerStudy2(studyId, actor) {
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: "ContainerStudy",
-      entityId: study.id,
+      entityId: study2.id,
       action: "CONTAINER_STUDY_CALCULATION_FAILED",
       newValue: {
         issues: eligibilityIssues.map((i) => i.code),
@@ -92702,7 +94568,7 @@ async function calculateContainerStudy2(studyId, actor) {
         configurationId: snapshot.configurationId,
         configurationVersion: snapshot.configurationVersion
       },
-      message: `Container Study ${study.studyNumber} calculation failed eligibility`
+      message: `Container Study ${study2.studyNumber} calculation failed eligibility`
     });
     throw issue("VALIDATION_FAILED", "Container Study is not eligible for calculation.", {
       issues: eligibilityIssues
@@ -92740,13 +94606,13 @@ async function calculateContainerStudy2(studyId, actor) {
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: "ContainerStudy",
-      entityId: study.id,
+      entityId: study2.id,
       action: "CONTAINER_STUDY_CALCULATION_FAILED",
       newValue: {
         snapshotId: snapshot.snapshotId,
         errors: output.errors
       },
-      message: `Container Study ${study.studyNumber} calculation failed`
+      message: `Container Study ${study2.studyNumber} calculation failed`
     });
     throw issue("VALIDATION_FAILED", output.errors[0]?.message ?? "Calculation failed.", {
       issues: output.errors.map((e) => ({ code: e.code, message: e.message }))
@@ -92767,7 +94633,7 @@ async function calculateContainerStudy2(studyId, actor) {
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: "ContainerStudy",
-      entityId: study.id,
+      entityId: study2.id,
       action: "CONTAINER_STUDY_CALCULATION_FAILED",
       newValue: {
         snapshotId: snapshot.snapshotId,
@@ -92776,7 +94642,7 @@ async function calculateContainerStudy2(studyId, actor) {
         allocatedCount: output.summary.allocatedCount,
         unallocatedCount: output.summary.unallocatedCount
       },
-      message: `Container Study ${study.studyNumber} calculation failed integrity`
+      message: `Container Study ${study2.studyNumber} calculation failed integrity`
     });
     throwIssues("Container Study calculation result failed integrity checks.", integrity.issues);
   }
@@ -92785,7 +94651,7 @@ async function calculateContainerStudy2(studyId, actor) {
     lineageProvenanceJson: snapshot.lineageProvenanceJson,
     unallocated: output.unallocated
   });
-  const preferenceCode = study.shipmentGroup.containerTypePreferenceCode ?? null;
+  const preferenceCode = study2.shipmentGroup.containerTypePreferenceCode ?? null;
   const summaryWithPreference = {
     ...output.summary,
     decisionTrace: output.decisionTrace,
@@ -92797,14 +94663,14 @@ async function calculateContainerStudy2(studyId, actor) {
     }
   };
   const prisma5 = requirePrisma66();
-  const priorResultCount = await prisma5.containerStudyResult.count({ where: { studyId: study.id } });
-  const resultId = `csr-${study.studyNumber}-v${study.versionNo}-r${priorResultCount + 1}`;
+  const priorResultCount = await prisma5.containerStudyResult.count({ where: { studyId: study2.id } });
+  const resultId = `csr-${study2.studyNumber}-v${study2.versionNo}-r${priorResultCount + 1}`;
   const persisted = await prisma5.$transaction(async (tx) => {
     const result = await tx.containerStudyResult.create({
       data: {
         resultId,
-        studyId: study.id,
-        studyVersionNo: study.versionNo,
+        studyId: study2.id,
+        studyVersionNo: study2.versionNo,
         inputSnapshotId: snapshot.id,
         algorithmVersionCode: output.algorithmVersionCode,
         configurationVersion: output.configurationVersion,
@@ -92856,7 +94722,7 @@ async function calculateContainerStudy2(studyId, actor) {
       }))
     });
     await tx.containerStudy.update({
-      where: { id: study.id },
+      where: { id: study2.id },
       data: { currentResultId: result.id }
     });
     return tx.containerStudyResult.findUnique({
@@ -92868,7 +94734,7 @@ async function calculateContainerStudy2(studyId, actor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_CALCULATED",
     newValue: {
       resultId: persisted?.resultId,
@@ -92882,10 +94748,10 @@ async function calculateContainerStudy2(studyId, actor) {
       integrityStatus: "PASS",
       decisionTraceCount: output.decisionTrace.length
     },
-    message: `Container Study ${study.studyNumber} result ${persisted?.resultId} created`
+    message: `Container Study ${study2.studyNumber} result ${persisted?.resultId} created`
   });
   const updated = await prisma5.containerStudy.findUnique({
-    where: { id: study.id },
+    where: { id: study2.id },
     include: studyInclude
   });
   return {
@@ -93615,19 +95481,19 @@ v2InquiryConfigurationRouter.get("/:id/drum-schedule/pdf", async (req, res) => {
       lines: lines.map((l, i) => ({ id: l.id, configurationPayload: l.configurationPayload, drumSchedule: scheduleInputs[i].drumSchedule, cableWeightKgPerKm: null }))
     });
     const document2 = buildDrumScheduleDocument2(scheduleInputs.map((s2, i) => ({ ...s2, lagging: laggingOf.byLine.get(lines[i].id) ?? null })));
-    const num20 = (v) => v === null || v === void 0 ? null : Number(v);
+    const num21 = (v) => v === null || v === void 0 ? null : Number(v);
     const drumSpecs = masters.map((m2) => ({
       ...m2,
       flange: Number(m2.flange),
       barrel: Number(m2.barrel),
-      barrelWidth: num20(m2.barrelWidth),
+      barrelWidth: num21(m2.barrelWidth),
       innerWidth: Number(m2.innerWidth),
       outerWidth: Number(m2.outerWidth),
-      usableWidth: num20(m2.usableWidth),
+      usableWidth: num21(m2.usableWidth),
       capacity: Number(m2.capacity),
-      maxWeight: num20(m2.maxWeight),
-      clearanceMm: num20(m2.clearanceMm),
-      emptyDrumNetWeightKg: num20(m2.emptyDrumNetWeightKg),
+      maxWeight: num21(m2.maxWeight),
+      clearanceMm: num21(m2.clearanceMm),
+      emptyDrumNetWeightKg: num21(m2.emptyDrumNetWeightKg),
       createdAt: m2.createdAt.toISOString(),
       updatedAt: m2.updatedAt.toISOString()
     }));
@@ -93723,8 +95589,8 @@ v2InquiryConfigurationRouter.post("/:id/container-studies", async (req, res) => 
   if (!actor) return;
   try {
     assertCanCreateContainerStudy(actor);
-    const study = await createContainerStudy(req.params.id, req.body || {}, actor);
-    res.status(201).json(study);
+    const study2 = await createContainerStudy(req.params.id, req.body || {}, actor);
+    res.status(201).json(study2);
   } catch (err) {
     handleErr2(err, res);
   }
@@ -93952,7 +95818,7 @@ init_domainError();
 init_rbac();
 
 // src/domain/containerStudyDrumPlanSnapshot.ts
-function num15(value) {
+function num16(value) {
   if (value == null) return null;
   const n2 = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -93964,9 +95830,9 @@ function readEngineeringPacked(engineering) {
   const e = engineering;
   const packing = e.packing;
   return {
-    packedLengthMm: num15(packing?.packedLengthMm ?? e.packedLengthMm),
-    packedWidthMm: num15(packing?.packedWidthMm ?? e.packedWidthMm),
-    packedHeightMm: num15(packing?.packedHeightMm ?? e.packedHeightMm)
+    packedLengthMm: num16(packing?.packedLengthMm ?? e.packedLengthMm),
+    packedWidthMm: num16(packing?.packedWidthMm ?? e.packedWidthMm),
+    packedHeightMm: num16(packing?.packedHeightMm ?? e.packedHeightMm)
   };
 }
 function resolveSnapshotDrumGeometry(input) {
@@ -94132,26 +95998,26 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
     throw issue("VALIDATION_FAILED", "configurationId is required.");
   }
   assertContainerPreferenceIsNotAuthority(input);
-  const study = await loadStudyScoped(studyId, actor);
-  if (study.currentSnapshotId) {
+  const study2 = await loadStudyScoped(studyId, actor);
+  if (study2.currentSnapshotId) {
     throw issue("CONFLICT", "Container Study already has an authoritative input snapshot.");
   }
-  if (study.status !== "DRAFT" && study.status !== "VALIDATED") {
+  if (study2.status !== "DRAFT" && study2.status !== "VALIDATED") {
     throw issue("VALIDATION_FAILED", "Input snapshot may only be captured on DRAFT or VALIDATED studies.");
   }
   const prisma5 = requirePrisma67();
-  const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study.shipmentGroupId } });
-  if (!group || group.inquiryId !== study.inquiryId) {
+  const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study2.shipmentGroupId } });
+  if (!group || group.inquiryId !== study2.inquiryId) {
     throw issue("VALIDATION_FAILED", "Shipment group does not belong to this inquiry.");
   }
   if (group.status === "SUPERSEDED") {
     throw issue("CONFLICT", "Cannot capture an input snapshot on a SUPERSEDED shipment group.");
   }
-  if (input.customerId && input.customerId !== study.customerId && input.customerId !== study.customerMasterId) {
+  if (input.customerId && input.customerId !== study2.customerId && input.customerId !== study2.customerMasterId) {
     throw issue("VALIDATION_FAILED", "customerId cannot override inquiry customer scope.");
   }
   const inquiryLines = await prisma5.commercialInquiryLine.findMany({
-    where: { inquiryId: study.inquiryId },
+    where: { inquiryId: study2.inquiryId },
     orderBy: { lineNumber: "asc" },
     select: { id: true, lineNumber: true, inquiryId: true, v2CurrentDrumPlanId: true, materialNumber: true }
   });
@@ -94190,7 +96056,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
   }
   const eligible = selectEligibleConfirmedDrumPlans({
     deliveryAllocationMode: group.deliveryAllocationMode,
-    inquiryId: study.inquiryId,
+    inquiryId: study2.inquiryId,
     shipmentGroupInquiryLineId: group.inquiryLineId,
     memberLineIds,
     lines: inquiryLines.map((l) => ({
@@ -94233,7 +96099,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
   const resolvedDrums = [];
   const missing = [];
   for (const drumPlan of orderedPlans) {
-    if (drumPlan.inquiryLine.inquiryId !== study.inquiryId) {
+    if (drumPlan.inquiryLine.inquiryId !== study2.inquiryId) {
       throw issue("VALIDATION_FAILED", "Drum plan does not belong to this inquiry.");
     }
     if (drumPlan.lifecycleStatus !== "CONFIRMED") {
@@ -94301,7 +96167,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
         numberOfDrums: line.numberOfDrums,
         cuttingLengthM: line.cuttingLengthM,
         plannedCableLengthM: line.plannedCableLengthM,
-        inquiryId: study.inquiryId,
+        inquiryId: study2.inquiryId,
         inquiryLineId: resolvedLineId,
         cuttingLengthRequirementId: lineRequirementId,
         cuttingLengthPlanId: drumPlan.cuttingLengthPlanId,
@@ -94316,7 +96182,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
         resolvedDrums.push(
           ...built.drums.map((d) => ({
             ...d,
-            inquiryId: study.inquiryId,
+            inquiryId: study2.inquiryId,
             inquiryLineId: resolvedLineId,
             cuttingLengthRequirementId: lineRequirementId,
             drumPlanId: drumPlan.id,
@@ -94334,7 +96200,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
     });
   }
   const lineage = flattenLineageFromDrumPlans(
-    study.inquiryId,
+    study2.inquiryId,
     {
       shipmentGroupId: group.id,
       shipmentGroupVersionNo: group.versionNo,
@@ -94358,7 +96224,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
     );
   }
   const snapshot = await captureInputSnapshot(
-    study.id,
+    study2.id,
     {
       configurationId: input.configurationId,
       drums: resolvedDrums,
@@ -94371,7 +96237,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_INPUT_SNAPSHOT_CREATED",
     newValue: {
       snapshotId: snapshot.snapshotId,
@@ -94387,23 +96253,23 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
   if (!input.configurationId) {
     throw issue("VALIDATION_FAILED", "configurationId is required.");
   }
-  const study = await loadStudyScoped(studyId, actor);
-  if (study.currentSnapshotId) {
+  const study2 = await loadStudyScoped(studyId, actor);
+  if (study2.currentSnapshotId) {
     throw issue("CONFLICT", "Container Study already has an authoritative input snapshot.");
   }
-  if (study.status !== "DRAFT" && study.status !== "VALIDATED") {
+  if (study2.status !== "DRAFT" && study2.status !== "VALIDATED") {
     throw issue("VALIDATION_FAILED", "Input snapshot may only be captured on DRAFT or VALIDATED studies.");
   }
   const prisma5 = requirePrisma67();
-  const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study.shipmentGroupId } });
-  if (!group || group.inquiryId !== study.inquiryId) {
+  const group = await prisma5.containerShipmentGroup.findUnique({ where: { id: study2.shipmentGroupId } });
+  if (!group || group.inquiryId !== study2.inquiryId) {
     throw issue("VALIDATION_FAILED", "Shipment group does not belong to this inquiry.");
   }
   if (group.status === "SUPERSEDED") {
     throw issue("CONFLICT", "Cannot capture an input snapshot on a SUPERSEDED shipment group.");
   }
   const inquiryLines = await prisma5.commercialInquiryLine.findMany({
-    where: { inquiryId: study.inquiryId },
+    where: { inquiryId: study2.inquiryId },
     orderBy: { lineNumber: "asc" },
     select: { id: true, lineNumber: true, drumSchedule: true, materialNumber: true, v2CurrentDrumPlanId: true, cuttingLengthMeters: true, requestedLengthMeters: true }
   });
@@ -94492,7 +96358,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
         numberOfDrums: row2.noOfDrums,
         cuttingLengthM: row2.cuttingLengthM,
         plannedCableLengthM: row2.cuttingLengthM,
-        inquiryId: study.inquiryId,
+        inquiryId: study2.inquiryId,
         inquiryLineId: line.id,
         cuttingLengthRequirementId: pin.cuttingLengthRequirementId,
         cuttingLengthPlanId: scheduleId,
@@ -94507,7 +96373,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
         resolvedDrums.push(
           ...built.drums.map((d) => ({
             ...d,
-            inquiryId: study.inquiryId,
+            inquiryId: study2.inquiryId,
             inquiryLineId: line.id,
             cuttingLengthRequirementId: pin.cuttingLengthRequirementId,
             drumPlanId: scheduleId,
@@ -94534,7 +96400,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
     });
   }
   const lineage = flattenLineageFromDrumPlans(
-    study.inquiryId,
+    study2.inquiryId,
     {
       shipmentGroupId: group.id,
       shipmentGroupVersionNo: group.versionNo,
@@ -94558,7 +96424,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
     );
   }
   const snapshot = await captureInputSnapshot(
-    study.id,
+    study2.id,
     {
       configurationId: input.configurationId,
       drums: resolvedDrums,
@@ -94571,7 +96437,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: "ContainerStudy",
-    entityId: study.id,
+    entityId: study2.id,
     action: "CONTAINER_STUDY_INPUT_SNAPSHOT_CREATED",
     newValue: {
       snapshotId: snapshot.snapshotId,
@@ -94585,11 +96451,11 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
   return snapshot;
 }
 async function getContainerStudyInputSnapshot(studyId, actor) {
-  const study = await getContainerStudy(studyId, actor);
-  if (!study.currentSnapshot) {
+  const study2 = await getContainerStudy(studyId, actor);
+  if (!study2.currentSnapshot) {
     throw issue("NOT_FOUND", "No input snapshot exists for this Container Study.");
   }
-  return study.currentSnapshot;
+  return study2.currentSnapshot;
 }
 async function createContainerStudyInputSnapshot(studyId, input, actor) {
   return captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor);
@@ -94798,7 +96664,7 @@ function parseRegion(value) {
 }
 function toTypeView(type) {
   const current = (type.versions || []).find((v) => v.isCurrent) || (type.versions || [])[0];
-  const num20 = (value) => {
+  const num21 = (value) => {
     if (value == null) return null;
     const n2 = typeof value === "number" ? value : Number(value);
     return Number.isFinite(n2) ? n2 : null;
@@ -94809,9 +96675,9 @@ function toTypeView(type) {
     active: type.active,
     currentVersionId: current?.id ?? null,
     dimensionsStatus: current?.dimensionsStatus === "APPROVED" || current?.dimensionsStatus === "PENDING_APPROVAL" ? current.dimensionsStatus : null,
-    usableLengthMm: num20(current?.usableLengthMm),
-    internalWidthMm: num20(current?.internalWidthMm),
-    payloadCapacityKg: num20(current?.payloadCapacityKg),
+    usableLengthMm: num21(current?.usableLengthMm),
+    internalWidthMm: num21(current?.internalWidthMm),
+    payloadCapacityKg: num21(current?.payloadCapacityKg),
     volumeM3: null,
     internalHeightMm: null
   };
@@ -95080,7 +96946,7 @@ async function calculateInquiryContainerOptions(inquiryId, actor, input = {}) {
   }
   let studyId = workspace.study?.id;
   if (!studyId) {
-    const study = await createContainerStudy(
+    const study2 = await createContainerStudy(
       inquiry.id,
       {
         shipmentGroupId: groupId,
@@ -95090,7 +96956,7 @@ async function calculateInquiryContainerOptions(inquiryId, actor, input = {}) {
       },
       actor
     );
-    studyId = study.id;
+    studyId = study2.id;
   }
   const latest2 = await getInquiryContainerStudyWorkspace(inquiry.id, actor, { region });
   if (inquiryCalculateMustAutoCaptureSnapshot(latest2.study?.currentSnapshotId)) {
@@ -95864,7 +97730,7 @@ init_rbac();
 init_customerScope();
 
 // src/server/shipmentCostSnapshotRepository.ts
-var import_client27 = require("@prisma/client");
+var import_client28 = require("@prisma/client");
 init_db();
 init_serverAudit();
 init_domainError();
@@ -95881,7 +97747,7 @@ function requirePrisma71() {
 function actorId4(actor) {
   return actor.id || actor.email || null;
 }
-function fail23(issueCode, message, extra) {
+function fail24(issueCode, message, extra) {
   const code = issueCode === "RESULT_NOT_FOUND" || issueCode === "SNAPSHOT_NOT_FOUND" ? "NOT_FOUND" : issueCode === "SNAPSHOT_AS_OF_MISMATCH" ? "CONFLICT" : "VALIDATION_FAILED";
   throw issue(code, message, { issueCode, ...extra });
 }
@@ -95967,46 +97833,46 @@ async function recordCreateFailed2(input) {
 async function createShipmentCostSnapshot(input, actor) {
   const prisma5 = requirePrisma71();
   const requestedResultId = String(input.containerStudyResultId ?? "").trim();
-  if (!requestedResultId) fail23("RESULT_NOT_FOUND", "containerStudyResultId is required.");
+  if (!requestedResultId) fail24("RESULT_NOT_FOUND", "containerStudyResultId is required.");
   const requestedGroupId = String(input.shipmentGroupId ?? "").trim() || null;
   const callerSuppliedAsOf = input.rateAsOfDate !== void 0 && input.rateAsOfDate !== null && String(input.rateAsOfDate).trim() !== "";
   try {
     return await prisma5.$transaction(async (tx) => {
       const result = await loadResultGraph(tx, requestedResultId);
-      if (!result) fail23("RESULT_NOT_FOUND", "Container study result was not found.");
-      const study = result.study;
-      assertCanAccessInquiryOwnership(actor, study.inquiry.customerId, study.inquiry.customerMasterId);
-      if (requestedGroupId && requestedGroupId !== study.shipmentGroupId) {
-        fail23("INVALID_SHIPMENT_GROUP", "shipmentGroupId does not match the result\u2019s study group.");
+      if (!result) fail24("RESULT_NOT_FOUND", "Container study result was not found.");
+      const study2 = result.study;
+      assertCanAccessInquiryOwnership(actor, study2.inquiry.customerId, study2.inquiry.customerMasterId);
+      if (requestedGroupId && requestedGroupId !== study2.shipmentGroupId) {
+        fail24("INVALID_SHIPMENT_GROUP", "shipmentGroupId does not match the result\u2019s study group.");
       }
-      if (study.shipmentGroupId !== study.shipmentGroup.id || study.inquiryId !== study.inquiry.id) {
-        fail23("RESULT_INTEGRITY_FAILED", "Result/study/group/inquiry graph is inconsistent.");
+      if (study2.shipmentGroupId !== study2.shipmentGroup.id || study2.inquiryId !== study2.inquiry.id) {
+        fail24("RESULT_INTEGRITY_FAILED", "Result/study/group/inquiry graph is inconsistent.");
       }
-      if (study.shipmentGroup.status === "SUPERSEDED") {
-        fail23("INVALID_SHIPMENT_GROUP", "Cannot snapshot a SUPERSEDED shipment group.");
+      if (study2.shipmentGroup.status === "SUPERSEDED") {
+        fail24("INVALID_SHIPMENT_GROUP", "Cannot snapshot a SUPERSEDED shipment group.");
       }
-      if (study.status === "SUPERSEDED") {
-        fail23("RESULT_SUPERSEDED", "Cannot snapshot a SUPERSEDED study. Confirm a successor result first.");
+      if (study2.status === "SUPERSEDED") {
+        fail24("RESULT_SUPERSEDED", "Cannot snapshot a SUPERSEDED study. Confirm a successor result first.");
       }
-      if (study.status !== "CONFIRMED") {
-        fail23("RESULT_NOT_CONFIRMED", "Shipment cost snapshot requires a CONFIRMED container study.");
+      if (study2.status !== "CONFIRMED") {
+        fail24("RESULT_NOT_CONFIRMED", "Shipment cost snapshot requires a CONFIRMED container study.");
       }
-      if (study.currentResultId !== result.id) {
-        fail23("RESULT_NOT_CONFIRMED", "Snapshot must bind to the study\u2019s current confirmed result.");
+      if (study2.currentResultId !== result.id) {
+        fail24("RESULT_NOT_CONFIRMED", "Snapshot must bind to the study\u2019s current confirmed result.");
       }
-      if (result.inputSnapshotId !== study.currentSnapshotId) {
-        fail23("RESULT_INTEGRITY_FAILED", "Result input snapshot is not the study\u2019s current snapshot.");
+      if (result.inputSnapshotId !== study2.currentSnapshotId) {
+        fail24("RESULT_INTEGRITY_FAILED", "Result input snapshot is not the study\u2019s current snapshot.");
       }
       if (result.unallocated.length > 0) {
-        fail23("UNALLOCATED_CONTAINERS", "Unallocated drums block shipment cost snapshot creation.");
+        fail24("UNALLOCATED_CONTAINERS", "Unallocated drums block shipment cost snapshot creation.");
       }
-      const destinationPortCode = canonicalizeCode(study.shipmentGroup.destinationPortCode);
-      const incotermCode2 = canonicalizeCode(study.shipmentGroup.incotermCode);
+      const destinationPortCode = canonicalizeCode(study2.shipmentGroup.destinationPortCode);
+      const incotermCode2 = canonicalizeCode(study2.shipmentGroup.incotermCode);
       if (!destinationPortCode || !incotermCode2) {
-        fail23("INVALID_SHIPMENT_GROUP", "Shipment group destination port and incoterm are required.");
+        fail24("INVALID_SHIPMENT_GROUP", "Shipment group destination port and incoterm are required.");
       }
-      let rateAsOfDate = callerSuppliedAsOf ? parseDateOnly(input.rateAsOfDate) : formatDateOnlyUtc(study.inquiry.inquiryDate);
-      if (!rateAsOfDate) fail23("INVALID_AS_OF_DATE", "rateAsOfDate must be a calendar date (YYYY-MM-DD).");
+      let rateAsOfDate = callerSuppliedAsOf ? parseDateOnly(input.rateAsOfDate) : formatDateOnlyUtc(study2.inquiry.inquiryDate);
+      if (!rateAsOfDate) fail24("INVALID_AS_OF_DATE", "rateAsOfDate must be a calendar date (YYYY-MM-DD).");
       const existing = await tx.shipmentCostSnapshot.findUnique({
         where: { containerStudyResultId: result.id },
         include: snapshotInclude
@@ -96014,13 +97880,13 @@ async function createShipmentCostSnapshot(input, actor) {
       if (existing) {
         const view2 = serializeSnapshot(existing);
         if (callerSuppliedAsOf && view2.rateAsOfDate !== rateAsOfDate) {
-          fail23("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
+          fail24("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
         }
         return { snapshot: view2, created: false };
       }
       const aggregated = aggregateResultContainerQuantities(result.containers);
       if (aggregated.ok === false) {
-        fail23(
+        fail24(
           aggregated.issueCode,
           aggregated.issueCode === "CONTAINER_TYPE_NOT_FOUND" ? "Every result container must have a non-blank typeCode." : "Confirmed result has no shippable containers."
         );
@@ -96030,10 +97896,10 @@ async function createShipmentCostSnapshot(input, actor) {
         where: { code: { in: typeCodes } },
         select: { code: true }
       });
-      const known = new Set(knownTypes.map((row2) => row2.code));
-      const unknown = typeCodes.filter((code) => !known.has(code));
+      const known4 = new Set(knownTypes.map((row2) => row2.code));
+      const unknown = typeCodes.filter((code) => !known4.has(code));
       if (unknown.length) {
-        fail23("CONTAINER_TYPE_NOT_FOUND", `Unknown container type code(s): ${unknown.join(", ")}.`, {
+        fail24("CONTAINER_TYPE_NOT_FOUND", `Unknown container type code(s): ${unknown.join(", ")}.`, {
           containerTypeCodes: unknown
         });
       }
@@ -96046,7 +97912,7 @@ async function createShipmentCostSnapshot(input, actor) {
           asOfDate: rateAsOfDate
         });
         if (resolved.status === "RATE_NOT_FOUND") {
-          fail23("RATE_NOT_FOUND", `No shipping cost rate covers ${line.containerTypeCode} on ${rateAsOfDate}.`, {
+          fail24("RATE_NOT_FOUND", `No shipping cost rate covers ${line.containerTypeCode} on ${rateAsOfDate}.`, {
             containerTypeCode: line.containerTypeCode,
             destinationPortCode,
             incotermCode: incotermCode2,
@@ -96054,17 +97920,17 @@ async function createShipmentCostSnapshot(input, actor) {
           });
         }
         if (resolved.status === "RATE_AMBIGUOUS") {
-          fail23("RATE_AMBIGUOUS", `Multiple shipping cost rates cover ${line.containerTypeCode} on ${rateAsOfDate}.`, {
+          fail24("RATE_AMBIGUOUS", `Multiple shipping cost rates cover ${line.containerTypeCode} on ${rateAsOfDate}.`, {
             containerTypeCode: line.containerTypeCode,
             matchIds: resolved.matchIds,
             matchCount: resolved.matchCount
           });
         }
         const selected = resolved.rate;
-        if (!selected) fail23("RATE_NOT_FOUND", "Resolver returned SELECT without a rate.");
+        if (!selected) fail24("RATE_NOT_FOUND", "Resolver returned SELECT without a rate.");
         const dbRate = await tx.shippingCostRate.findUnique({ where: { id: selected.id } });
-        if (!dbRate) fail23("RATE_NOT_FOUND", "Selected shipping cost rate is no longer present.");
-        const quantity = new import_client27.Prisma.Decimal(line.containerQuantity);
+        if (!dbRate) fail24("RATE_NOT_FOUND", "Selected shipping cost rate is no longer present.");
+        const quantity = new import_client28.Prisma.Decimal(line.containerQuantity);
         const rateAmount = dbRate.rateAmount;
         resolvedLines.push({
           containerTypeCode: line.containerTypeCode,
@@ -96079,14 +97945,14 @@ async function createShipmentCostSnapshot(input, actor) {
       }
       const currency = assertHomogeneousCurrency(resolvedLines.map((line) => line.currencyCode));
       if (currency.ok === false) {
-        fail23("CURRENCY_INCOMPATIBLE", "Selected shipping rates do not share one currency. No FX is performed.");
+        fail24("CURRENCY_INCOMPATIBLE", "Selected shipping rates do not share one currency. No FX is performed.");
       }
-      const totalAmount = resolvedLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client27.Prisma.Decimal(0));
+      const totalAmount = resolvedLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client28.Prisma.Decimal(0));
       const created = await tx.shipmentCostSnapshot.create({
         data: {
-          inquiryId: study.inquiryId,
-          shipmentGroupId: study.shipmentGroupId,
-          containerStudyId: study.id,
+          inquiryId: study2.inquiryId,
+          shipmentGroupId: study2.shipmentGroupId,
+          containerStudyId: study2.id,
           containerStudyResultId: result.id,
           destinationPortCode,
           incotermCode: incotermCode2,
@@ -96122,7 +97988,7 @@ async function createShipmentCostSnapshot(input, actor) {
       return { snapshot: view, created: true };
     });
   } catch (err) {
-    if (err instanceof import_client27.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (err instanceof import_client28.Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       const winner = await prisma5.shipmentCostSnapshot.findFirst({
         where: {
           containerStudyResult: {
@@ -96136,7 +98002,7 @@ async function createShipmentCostSnapshot(input, actor) {
       if (callerSuppliedAsOf) {
         const supplied = parseDateOnly(input.rateAsOfDate);
         if (supplied && view.rateAsOfDate !== supplied) {
-          fail23("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
+          fail24("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
         }
       }
       return { snapshot: view, created: false };
@@ -96166,7 +98032,7 @@ async function getShipmentCostSnapshot(id, actor) {
       inquiry: { select: { customerId: true, customerMasterId: true } }
     }
   });
-  if (!row2) fail23("SNAPSHOT_NOT_FOUND", "Shipment cost snapshot was not found.");
+  if (!row2) fail24("SNAPSHOT_NOT_FOUND", "Shipment cost snapshot was not found.");
   assertCanAccessInquiryOwnership(actor, row2.inquiry.customerId, row2.inquiry.customerMasterId);
   return serializeSnapshot(row2);
 }
@@ -96179,9 +98045,9 @@ async function getShipmentCostSnapshotByResult(containerStudyResultId, actor) {
       shipmentCostSnapshot: { include: snapshotInclude }
     }
   });
-  if (!result) fail23("RESULT_NOT_FOUND", "Container study result was not found.");
+  if (!result) fail24("RESULT_NOT_FOUND", "Container study result was not found.");
   assertCanAccessInquiryOwnership(actor, result.study.inquiry.customerId, result.study.inquiry.customerMasterId);
-  if (!result.shipmentCostSnapshot) fail23("SNAPSHOT_NOT_FOUND", "No shipment cost snapshot exists for this result.");
+  if (!result.shipmentCostSnapshot) fail24("SNAPSHOT_NOT_FOUND", "No shipment cost snapshot exists for this result.");
   return serializeSnapshot(result.shipmentCostSnapshot);
 }
 
@@ -96856,7 +98722,7 @@ init_rbac();
 
 // src/domain/inquiryLineExcelExport.ts
 init_inquiryDrumSchedule();
-function text15(value) {
+function text16(value) {
   return String(value ?? "").trim();
 }
 function formatInquiryCuttingLengthDisplay(line) {
@@ -96874,14 +98740,14 @@ function formatInquiryCuttingLengthDisplay(line) {
 function formatInquiryDrumCodes(line) {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
   if (schedule?.rows.length) {
-    return [...new Set(schedule.rows.map((row2) => text15(row2.drumCode)).filter(Boolean))].join(", ");
+    return [...new Set(schedule.rows.map((row2) => text16(row2.drumCode)).filter(Boolean))].join(", ");
   }
-  return text15(line.drumType);
+  return text16(line.drumType);
 }
 function formatInquiryDrumDescriptions(line, drumsByCode) {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
-  const codes = schedule?.rows.length ? [...new Set(schedule.rows.map((row2) => text15(row2.drumCode)).filter(Boolean))] : [text15(line.drumType)].filter(Boolean);
-  return codes.map((code) => text15(drumsByCode.get(code)?.description) || code).filter(Boolean).join(", ");
+  const codes = schedule?.rows.length ? [...new Set(schedule.rows.map((row2) => text16(row2.drumCode)).filter(Boolean))] : [text16(line.drumType)].filter(Boolean);
+  return codes.map((code) => text16(drumsByCode.get(code)?.description) || code).filter(Boolean).join(", ");
 }
 function inquiryLineTotalLengthMeters(line) {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
@@ -96913,7 +98779,7 @@ function expandInquiryDrumScheduleRows(line) {
     return [
       {
         lineNumber,
-        drumCode: text15(line.drumType),
+        drumCode: text16(line.drumType),
         noOfDrums: Number.isFinite(qty) && qty > 0 ? qty : 1,
         cuttingLengthM: cutting
       }
@@ -97109,15 +98975,15 @@ async function exportInquiryExcel(inquiryId, actor) {
       }
     }
   });
-  const studyRows = studies.flatMap((study) => {
-    const containers = study.currentResult?.containers || [];
+  const studyRows = studies.flatMap((study2) => {
+    const containers = study2.currentResult?.containers || [];
     if (containers.length === 0) {
       return [[
         projected.inquiryNumber,
-        study.studyNumber,
-        excelNumber(study.versionNo),
-        study.status,
-        study.stuffingMethod,
+        study2.studyNumber,
+        excelNumber(study2.versionNo),
+        study2.status,
+        study2.stuffingMethod,
         null,
         null,
         null,
@@ -97128,10 +98994,10 @@ async function exportInquiryExcel(inquiryId, actor) {
     }
     return containers.map((container) => [
       projected.inquiryNumber,
-      study.studyNumber,
-      excelNumber(study.versionNo),
-      study.status,
-      study.stuffingMethod,
+      study2.studyNumber,
+      excelNumber(study2.versionNo),
+      study2.status,
+      study2.stuffingMethod,
       excelNumber(container.containerIndex),
       container.typeCode,
       excelNumber(container.usableLengthMm),
@@ -99630,8 +101496,8 @@ epcSalesOrdersRouter.get("/customer-tracking", async (req, res) => {
       const r = releaseBySo.get(String(o.id));
       const src = rawById.get(String(o.id)) || o;
       const inquiryId = typeof src.inquiryId === "string" ? src.inquiryId : null;
-      const study = inquiryId ? studyByInquiry.get(inquiryId) : void 0;
-      const containers = study?.currentResult?.containers || [];
+      const study2 = inquiryId ? studyByInquiry.get(inquiryId) : void 0;
+      const containers = study2?.currentResult?.containers || [];
       const types = {};
       for (const c of containers) types[c.typeCode || "Container"] = (types[c.typeCode || "Container"] || 0) + 1;
       return {
@@ -99646,8 +101512,8 @@ epcSalesOrdersRouter.get("/customer-tracking", async (req, res) => {
           workOrders: Array.isArray(r.workOrdersJson) ? r.workOrdersJson : [],
           events: r.events.map((e) => ({ action: e.action, toStage: e.toStage, at: e.createdAt }))
         } : null,
-        containerPlan: study ? {
-          studyNumber: `${study.studyNumber} V${study.versionNo}`,
+        containerPlan: study2 ? {
+          studyNumber: `${study2.studyNumber} V${study2.versionNo}`,
           containers: containers.length,
           containerTypes: Object.entries(types).map(([t, c]) => `${c} \xD7 ${t}`).join(", "),
           drums: containers.reduce((sum, c) => sum + (c.drumCountQ3 || 0), 0),
@@ -99838,7 +101704,7 @@ init_auth();
 init_identityService();
 
 // src/server/identityAdminRepository.ts
-var import_client28 = require("@prisma/client");
+var import_client29 = require("@prisma/client");
 init_passwordService();
 init_rbacEngine();
 init_permissionCatalog();
@@ -100060,7 +101926,7 @@ async function setUserActive(id, active, actor) {
       where: { id },
       data: {
         isActive: active,
-        status: active ? prev.isLocked ? import_client28.IdentityStatus.LOCKED : import_client28.IdentityStatus.ACTIVE : import_client28.IdentityStatus.INACTIVE
+        status: active ? prev.isLocked ? import_client29.IdentityStatus.LOCKED : import_client29.IdentityStatus.ACTIVE : import_client29.IdentityStatus.INACTIVE
       }
     });
     return prev;
@@ -100089,7 +101955,7 @@ async function setUserLocked(id, locked, actor) {
     where: { id },
     data: {
       isLocked: locked,
-      status: locked ? import_client28.IdentityStatus.LOCKED : previous.isActive ? import_client28.IdentityStatus.ACTIVE : import_client28.IdentityStatus.INACTIVE,
+      status: locked ? import_client29.IdentityStatus.LOCKED : previous.isActive ? import_client29.IdentityStatus.ACTIVE : import_client29.IdentityStatus.INACTIVE,
       failedLoginAttempts: locked ? previous.failedLoginAttempts : 0
     }
   });
@@ -100144,7 +102010,7 @@ async function consumePasswordReset(token3, newPassword) {
   await prisma5.$transaction([
     prisma5.userAccount.update({
       where: { id: ticket.userId },
-      data: { passwordHash, passwordChangedAt: /* @__PURE__ */ new Date(), failedLoginAttempts: 0, isLocked: false, status: import_client28.IdentityStatus.ACTIVE }
+      data: { passwordHash, passwordChangedAt: /* @__PURE__ */ new Date(), failedLoginAttempts: 0, isLocked: false, status: import_client29.IdentityStatus.ACTIVE }
     }),
     prisma5.passwordResetTicket.update({ where: { id: ticket.id }, data: { usedAt: /* @__PURE__ */ new Date() } }),
     prisma5.passwordResetTicket.updateMany({
@@ -101921,7 +103787,7 @@ function str5(v, max) {
   if (s2.length > max) throw issue("VALIDATION_FAILED", `Value is longer than ${max} characters.`);
   return s2 || null;
 }
-function num16(v, label) {
+function num17(v, label) {
   if (v == null || v === "") return null;
   const n2 = Number(String(v).replace(/,/g, ""));
   if (!Number.isFinite(n2) || n2 < 0) throw issue("VALIDATION_FAILED", `${label} must be zero or more.`);
@@ -101947,7 +103813,7 @@ function validateLeadInput(input) {
     segment: str5(input.segment, 60),
     source,
     need: str5(input.need, 4e3),
-    estimatedValue: num16(input.estimatedValue, "Estimated value"),
+    estimatedValue: num17(input.estimatedValue, "Estimated value"),
     currency,
     qualification,
     campaignId: str5(input.campaignId, 64)
@@ -103558,7 +105424,7 @@ function stageAge(stage, startedAt, now = /* @__PURE__ */ new Date()) {
 }
 
 // src/server/salesOrderReleaseService.ts
-var num17 = (v) => {
+var num18 = (v) => {
   if (v == null) return null;
   const n2 = Number(v);
   return Number.isFinite(n2) ? n2 : null;
@@ -103591,12 +105457,12 @@ function orderFigures(order) {
   let km = 0;
   let kmKnown = false;
   for (const l of order.lines) {
-    const amount = num17(l.lineAmount) ?? (num17(l.netPrice) != null && num17(l.quantity) != null ? num17(l.netPrice) * num17(l.quantity) : null);
+    const amount = num18(l.lineAmount) ?? (num18(l.netPrice) != null && num18(l.quantity) != null ? num18(l.netPrice) * num18(l.quantity) : null);
     if (amount != null) {
       value += amount;
       valueKnown = true;
     }
-    const q = num17(l.quantity);
+    const q = num18(l.quantity);
     if (q != null) {
       const uom = (l.quantityUom || "KM").toUpperCase();
       km += uom === "M" ? q / 1e3 : q;
@@ -103621,9 +105487,9 @@ async function latestFinance(customerMasterId) {
   return {
     asOfDate: snap.asOfDate,
     currency: snap.currency,
-    creditLimit: num17(snap.creditLimit),
-    creditUsed: num17(snap.creditUsed),
-    overdueAmount: num17(snap.overdueAmount),
+    creditLimit: num18(snap.creditLimit),
+    creditUsed: num18(snap.creditUsed),
+    overdueAmount: num18(snap.overdueAmount),
     paymentTerms: snap.paymentTerms,
     source: snap.source
   };
@@ -103631,12 +105497,12 @@ async function latestFinance(customerMasterId) {
 async function technicalChecksFor(order) {
   const materials = [...new Set(order.lines.map((l) => (l.materialNumber || "").trim()).filter(Boolean))];
   const cables = materials.length ? await db6().cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true } }) : [];
-  const known = new Set(cables.map((c) => c.materialNumber));
+  const known4 = new Set(cables.map((c) => c.materialNumber));
   const bomCounts = /* @__PURE__ */ new Map();
-  if (known.size) {
+  if (known4.size) {
     const grouped = await db6().cableBomLine.groupBy({
       by: ["cableMaterialNumber"],
-      where: { cableMaterialNumber: { in: [...known] } },
+      where: { cableMaterialNumber: { in: [...known4] } },
       _count: { _all: true }
     });
     for (const g of grouped) bomCounts.set(g.cableMaterialNumber, g._count._all);
@@ -103648,8 +105514,8 @@ async function technicalChecksFor(order) {
         lineNumber: l.lineNumber,
         description: l.itemDescription,
         materialNumber: mat || null,
-        quantityKm: num17(l.quantity),
-        inCableMaster: known.has(mat),
+        quantityKm: num18(l.quantity),
+        inCableMaster: known4.has(mat),
         bomLineCount: bomCounts.get(mat) ?? 0
       };
     })
@@ -103676,12 +105542,12 @@ function presentRelease(order, extra) {
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num17(l.quantity),
+        quantity: num18(l.quantity),
         quantityUom: l.quantityUom,
-        lineAmount: num17(l.lineAmount),
+        lineAmount: num18(l.lineAmount),
         drumType: l.drumType,
-        drumQuantity: num17(l.drumQuantity),
-        cuttingLengthMeters: num17(l.cuttingLengthMeters)
+        drumQuantity: num18(l.drumQuantity),
+        cuttingLengthMeters: num18(l.cuttingLengthMeters)
       })),
       figures: orderFigures(order)
     },
@@ -103697,9 +105563,9 @@ function presentRelease(order, extra) {
       po: {
         poNumber: r.poNumber,
         poDate: r.poDate,
-        poValue: num17(r.poValue),
+        poValue: num18(r.poValue),
         poCurrency: r.poCurrency,
-        poQuantityKm: num17(r.poQuantityKm),
+        poQuantityKm: num18(r.poQuantityKm),
         poNote: r.poNote
       },
       workOrders: r.workOrdersJson || [],
@@ -103818,7 +105684,7 @@ async function present(order) {
   const figures2 = orderFigures(order);
   const finance = await latestFinance(order.customerMasterId);
   const poChecks = evaluatePoChecks(
-    { poNumber: r.poNumber, poDate: r.poDate, poValue: num17(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num17(r.poQuantityKm) },
+    { poNumber: r.poNumber, poDate: r.poDate, poValue: num18(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num18(r.poQuantityKm) },
     figures2
   );
   const financeChecks = evaluateFinanceChecks(figures2, finance);
@@ -103894,9 +105760,9 @@ function poData(input) {
   return {
     poNumber: input.poNumber?.toString().trim() || null,
     poDate: d && !Number.isNaN(d.getTime()) ? d : null,
-    poValue: num17(input.poValue),
+    poValue: num18(input.poValue),
     poCurrency: input.poCurrency?.toString().trim().toUpperCase() || null,
-    poQuantityKm: num17(input.poQuantityKm),
+    poQuantityKm: num18(input.poQuantityKm),
     poNote: input.poNote?.toString().trim() || null
   };
 }
@@ -103952,7 +105818,7 @@ async function validatePurchaseOrder(actor, salesOrderId, input) {
   return advance2(actor, salesOrderId, "PO_VALIDATION", "VALIDATE_PO", async (o) => {
     const r = o.release;
     return evaluatePoChecks(
-      { poNumber: r.poNumber, poDate: r.poDate, poValue: num17(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num17(r.poQuantityKm) },
+      { poNumber: r.poNumber, poDate: r.poDate, poValue: num18(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num18(r.poQuantityKm) },
       orderFigures(o)
     );
   }, input.overrideReason);
@@ -103984,9 +105850,9 @@ async function technicalRelease(actor, salesOrderId, input) {
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num17(l.quantity),
+        quantity: num18(l.quantity),
         quantityUom: l.quantityUom,
-        drums: l.drumType ? `${num17(l.drumQuantity) ?? ""} \xD7 ${l.drumType}`.trim() : null,
+        drums: l.drumType ? `${num18(l.drumQuantity) ?? ""} \xD7 ${l.drumType}`.trim() : null,
         plannedFinish: planned.get(l.lineNumber) || null
       }))
     })
@@ -104090,7 +105956,7 @@ async function listCommercialAudit(actor, input) {
 
 // src/server/salesOrderReleaseRoutes.ts
 var salesOrderReleaseRouter = (0, import_express43.Router)();
-function fail24(res, err) {
+function fail25(res, err) {
   if (err instanceof DomainError) {
     const status = err.code === "NOT_FOUND" ? 404 : err.code === "UNAUTHORIZED" ? 403 : err.code === "CONFLICT" ? 409 : 422;
     return res.status(status).json({ error: err.message, code: err.code });
@@ -104115,7 +105981,7 @@ salesOrderReleaseRouter.get("/", async (req, res) => {
   try {
     res.json(await listReleaseQueue(actor, typeof req.query.stage === "string" ? req.query.stage : void 0));
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 salesOrderReleaseRouter.get("/audit", async (req, res) => {
@@ -104135,7 +106001,7 @@ salesOrderReleaseRouter.get("/audit", async (req, res) => {
       })
     );
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 salesOrderReleaseRouter.get("/:salesOrderId", async (req, res) => {
@@ -104144,7 +106010,7 @@ salesOrderReleaseRouter.get("/:salesOrderId", async (req, res) => {
   try {
     res.json(await getRelease(actor, req.params.salesOrderId));
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 salesOrderReleaseRouter.put("/:salesOrderId/po", async (req, res) => {
@@ -104153,7 +106019,7 @@ salesOrderReleaseRouter.put("/:salesOrderId/po", async (req, res) => {
   try {
     res.json(await savePurchaseOrder(actor, req.params.salesOrderId, req.body || {}));
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/validate-po", async (req, res) => {
@@ -104162,7 +106028,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/validate-po", async (req, res) => {
   try {
     res.json(await validatePurchaseOrder(actor, req.params.salesOrderId, req.body || {}));
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/finance-release", async (req, res) => {
@@ -104171,7 +106037,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/finance-release", async (req, res) 
   try {
     res.json(await financeRelease(actor, req.params.salesOrderId, req.body?.overrideReason));
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/technical-release", async (req, res) => {
@@ -104180,7 +106046,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/technical-release", async (req, res
   try {
     res.json(await technicalRelease(actor, req.params.salesOrderId, req.body || {}));
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/return", async (req, res) => {
@@ -104189,7 +106055,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/return", async (req, res) => {
   try {
     res.json(await returnRelease(actor, req.params.salesOrderId, String(req.body?.reason || "")));
   } catch (err) {
-    fail24(res, err);
+    fail25(res, err);
   }
 });
 
@@ -104198,7 +106064,7 @@ var import_express44 = require("express");
 init_auth();
 init_db();
 var logisticsRouter = (0, import_express44.Router)();
-var num18 = (v) => {
+var num19 = (v) => {
   if (v == null) return null;
   const n2 = Number(v);
   return Number.isFinite(n2) ? n2 : null;
@@ -104207,7 +106073,7 @@ function summarizeStudy(s2) {
   const containers = s2.currentResult?.containers || [];
   const types = {};
   for (const c of containers) types[c.typeCode || "Container"] = (types[c.typeCode || "Container"] || 0) + 1;
-  const util = containers.map((c) => num18(c.utilizationWeightPct)).filter((n2) => n2 != null);
+  const util = containers.map((c) => num19(c.utilizationWeightPct)).filter((n2) => n2 != null);
   return {
     id: s2.id,
     studyNumber: `${s2.studyNumber} V${s2.versionNo}`,
@@ -104220,7 +106086,7 @@ function summarizeStudy(s2) {
     containerCount: containers.length,
     containerTypes: Object.entries(types).map(([type, count3]) => `${count3} \xD7 ${type}`).join(", ") || null,
     drums: containers.reduce((sum, c) => sum + (c.drumCountQ3 || 0), 0),
-    loadedWeightKg: containers.reduce((sum, c) => sum + (num18(c.loadedWeightKg) || 0), 0),
+    loadedWeightKg: containers.reduce((sum, c) => sum + (num19(c.loadedWeightKg) || 0), 0),
     avgWeightUtilizationPct: util.length ? Math.round(util.reduce((a, b) => a + b, 0) / util.length * 10) / 10 : null,
     calculatedAt: s2.currentResult?.calculatedAt ?? null,
     updatedAt: s2.updatedAt
@@ -104279,7 +106145,7 @@ logisticsRouter.get("/overview", async (req, res) => {
     for (const s2 of orderStudies) if (!studyByInquiry.has(s2.inquiryId)) studyByInquiry.set(s2.inquiryId, summarizeStudy(s2));
     const dispatch = releases.map((r) => {
       const so = r.salesOrder;
-      const study = so.inquiryId ? studyByInquiry.get(so.inquiryId) ?? null : null;
+      const study2 = so.inquiryId ? studyByInquiry.get(so.inquiryId) ?? null : null;
       return {
         salesOrderId: so.id,
         salesOrderNumber: so.salesOrderNumber,
@@ -104290,8 +106156,8 @@ logisticsRouter.get("/overview", async (req, res) => {
         requestedDeliveryDate: so.requestedDeliveryDate,
         stage: r.stage,
         stageStartedAt: r.stageStartedAt,
-        dispatchStatus: r.stage === "RELEASED" ? study ? "READY_TO_BOOK" : "CONTAINER_PLAN_MISSING" : "AWAITING_PRODUCTION_RELEASE",
-        containerStudy: study
+        dispatchStatus: r.stage === "RELEASED" ? study2 ? "READY_TO_BOOK" : "CONTAINER_PLAN_MISSING" : "AWAITING_PRODUCTION_RELEASE",
+        containerStudy: study2
       };
     });
     res.json({
@@ -104313,7 +106179,7 @@ logisticsRouter.get("/overview", async (req, res) => {
         deliveryPoint: r.deliveryPoint,
         incoterm: r.incoterm?.code ?? null,
         containerType: r.containerType,
-        amount: num18(r.amount),
+        amount: num19(r.amount),
         currency: r.currency,
         effectiveFrom: r.effectiveFrom,
         effectiveTo: r.effectiveTo
@@ -105596,365 +107462,6 @@ var technicalClarificationRouter = createTechnicalClarificationRouter();
 var import_express50 = require("express");
 init_auth();
 
-// src/server/packing/containerSafetyService.ts
-init_domainError();
-
-// src/domain/stackingSafety/safetyTypes.ts
-var DRUM_ORIENTATIONS = ["ON_SIDE", "UPRIGHT"];
-var CONTAINER_TYPE_CODES2 = ["20STD", "40STD", "40HQ", "40OT"];
-var STACK_ON_ANY_DRUM = "*";
-var FLOOR_UNIFORM_UNIT = "KG_PER_M2";
-var FLOOR_CONCENTRATED_UNITS = ["KG_PER_CONTACT", "KG_PER_M"];
-function blank(value) {
-  return value === null || value === void 0 || String(value).trim() === "";
-}
-
-// src/domain/stackingSafety/safetyDataValidation.ts
-function text16(raw) {
-  const v = typeof raw === "string" ? raw.trim() : "";
-  return v === "" ? null : v;
-}
-function positiveNumber3(raw, label, errors, opts = {}) {
-  if (raw === null || raw === void 0 || raw === "") return null;
-  const n2 = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(n2) || n2 <= 0 || opts.integer && !Number.isInteger(n2)) {
-    errors.push(`${label} must be a positive ${opts.integer ? "whole " : ""}number.`);
-    return null;
-  }
-  return n2;
-}
-function dateOrNull(raw, label, errors) {
-  if (raw === null || raw === void 0 || raw === "") return null;
-  const t = Date.parse(String(raw));
-  if (!Number.isFinite(t)) {
-    errors.push(`${label} is not a valid date.`);
-    return null;
-  }
-  return new Date(t).toISOString();
-}
-function validity(raw, errors) {
-  const validFrom = dateOrNull(raw.validFrom, "Valid from", errors);
-  const validTo = dateOrNull(raw.validTo, "Valid to", errors);
-  if (validFrom && validTo && Date.parse(validTo) <= Date.parse(validFrom)) errors.push("Valid to must be after valid from.");
-  return { validFrom, validTo };
-}
-function validateDrumSafetyData(raw) {
-  const errors = [];
-  let stackingPermitted = null;
-  if (raw.stackingPermitted === true || raw.stackingPermitted === false) stackingPermitted = raw.stackingPermitted;
-  else if (raw.stackingPermitted !== null && raw.stackingPermitted !== void 0 && raw.stackingPermitted !== "") errors.push("Stacking permitted must be yes or no.");
-  let permittedOrientations = null;
-  if (raw.permittedOrientations !== null && raw.permittedOrientations !== void 0) {
-    const list = Array.isArray(raw.permittedOrientations) ? raw.permittedOrientations : [];
-    if (!Array.isArray(raw.permittedOrientations) || list.some((o) => !DRUM_ORIENTATIONS.includes(o))) {
-      errors.push(`Permitted orientation must be a list of ${DRUM_ORIENTATIONS.join(" or ")}.`);
-    } else if (list.length) permittedOrientations = [...new Set(list)];
-  }
-  let canBeStackedOn = null;
-  if (raw.canBeStackedOn !== null && raw.canBeStackedOn !== void 0) {
-    if (!Array.isArray(raw.canBeStackedOn) || raw.canBeStackedOn.some((c) => typeof c !== "string" || c.trim() === "")) {
-      errors.push(`Can be stacked on must be a list of drum codes (or ${STACK_ON_ANY_DRUM} for any drum that permits stacking).`);
-    } else if (raw.canBeStackedOn.length) canBeStackedOn = [...new Set(raw.canBeStackedOn.map((c) => c.trim()))];
-  }
-  const data = {
-    manufacturer: text16(raw.manufacturer),
-    manufacturerModel: text16(raw.manufacturerModel),
-    stackingInstructionRef: text16(raw.stackingInstructionRef),
-    stackingPermitted,
-    maxVerticalLoadKg: positiveNumber3(raw.maxVerticalLoadKg, "Maximum vertical load", errors),
-    supportArrangement: text16(raw.supportArrangement),
-    permittedOrientations,
-    maxTiers: positiveNumber3(raw.maxTiers, "Maximum tiers", errors, { integer: true }),
-    canBeStackedOn,
-    approvedSecuringMethod: text16(raw.approvedSecuringMethod),
-    ...validity(raw, errors)
-  };
-  return errors.length ? { ok: false, errors } : { ok: true, value: data };
-}
-function validateContainerSafetyData(raw) {
-  const errors = [];
-  const uniformUnit = text16(raw.floorUniformLoadUnit);
-  if (uniformUnit && uniformUnit !== FLOOR_UNIFORM_UNIT) errors.push(`The unit of the uniform floor rating must be ${FLOOR_UNIFORM_UNIT}.`);
-  const concentratedUnit = text16(raw.floorConcentratedLoadUnit);
-  if (concentratedUnit && !FLOOR_CONCENTRATED_UNITS.includes(concentratedUnit)) {
-    errors.push(`The unit of the concentrated floor rating must be ${FLOOR_CONCENTRATED_UNITS.join(" or ")}.`);
-  }
-  const data = {
-    payloadKg: positiveNumber3(raw.payloadKg, "Payload", errors),
-    internalLengthMm: positiveNumber3(raw.internalLengthMm, "Internal length", errors),
-    internalWidthMm: positiveNumber3(raw.internalWidthMm, "Internal width", errors),
-    internalHeightMm: positiveNumber3(raw.internalHeightMm, "Internal height", errors),
-    doorWidthMm: positiveNumber3(raw.doorWidthMm, "Door width", errors),
-    doorHeightMm: positiveNumber3(raw.doorHeightMm, "Door height", errors),
-    loadingClearanceMm: positiveNumber3(raw.loadingClearanceMm, "Loading clearance", errors),
-    floorUniformLoadRating: positiveNumber3(raw.floorUniformLoadRating, "Uniform floor rating", errors),
-    floorUniformLoadUnit: uniformUnit,
-    floorConcentratedLoadRating: positiveNumber3(raw.floorConcentratedLoadRating, "Concentrated floor rating", errors),
-    floorConcentratedLoadUnit: concentratedUnit,
-    loadTestBasis: text16(raw.loadTestBasis),
-    concentratedLoadMethodRef: text16(raw.concentratedLoadMethodRef),
-    sourceRef: text16(raw.sourceRef),
-    ...validity(raw, errors)
-  };
-  return errors.length ? { ok: false, errors } : { ok: true, value: data };
-}
-function isContainerTypeCode(value) {
-  return typeof value === "string" && CONTAINER_TYPE_CODES2.includes(value);
-}
-function drumVersionVerifyErrors(data) {
-  const errors = [];
-  if (blank(data.stackingInstructionRef)) errors.push("The manufacturer's stacking instruction reference is required to verify.");
-  if (blank(data.manufacturer)) errors.push("The manufacturer is required to verify.");
-  return errors;
-}
-function containerVersionVerifyErrors(data) {
-  return blank(data.sourceRef) ? ["The source reference is required to verify."] : [];
-}
-
-// src/server/packing/containerSafetyService.ts
-init_serverAudit();
-init_packingCatalogRepository();
-var AUDIT_ENTITY2 = "ContainerSafetySpec";
-function containerVersionView(row2) {
-  return {
-    id: row2.id,
-    versionNo: row2.versionNo,
-    status: row2.status,
-    validFrom: row2.validFrom ? row2.validFrom.toISOString() : null,
-    validTo: row2.validTo ? row2.validTo.toISOString() : null,
-    payloadKg: num6(row2.payloadKg),
-    internalLengthMm: num6(row2.internalLengthMm),
-    internalWidthMm: num6(row2.internalWidthMm),
-    internalHeightMm: num6(row2.internalHeightMm),
-    doorWidthMm: num6(row2.doorWidthMm),
-    doorHeightMm: num6(row2.doorHeightMm),
-    loadingClearanceMm: num6(row2.loadingClearanceMm),
-    floorUniformLoadRating: num6(row2.floorUniformLoadRating),
-    floorUniformLoadUnit: row2.floorUniformLoadUnit,
-    floorConcentratedLoadRating: num6(row2.floorConcentratedLoadRating),
-    floorConcentratedLoadUnit: row2.floorConcentratedLoadUnit,
-    loadTestBasis: row2.loadTestBasis,
-    concentratedLoadMethodRef: row2.concentratedLoadMethodRef,
-    sourceRef: row2.sourceRef,
-    verifiedBy: row2.verifiedBy,
-    verifiedAt: row2.verifiedAt ? row2.verifiedAt.toISOString() : null,
-    createdBy: row2.createdBy,
-    createdAt: row2.createdAt.toISOString()
-  };
-}
-function versionData(data) {
-  const { validFrom, validTo, ...rest } = data;
-  return { ...rest, validFrom: validFrom ? new Date(validFrom) : null, validTo: validTo ? new Date(validTo) : null };
-}
-function parsed(raw) {
-  const result = validateContainerSafetyData(raw);
-  if (result.ok === false) throw issue("VALIDATION_FAILED", result.errors.join(" "), { errors: result.errors });
-  return result.value;
-}
-function assertTypeCode(typeCode) {
-  if (!isContainerTypeCode(typeCode)) throw issue("NOT_FOUND", `${typeCode} is not a container type (${CONTAINER_TYPE_CODES2.join(", ")}).`);
-}
-async function listContainerSafety(actor) {
-  const access = requirePackingRead(actor);
-  const prisma5 = requirePrisma47();
-  const specs = await prisma5.containerSafetySpec.findMany({ include: { versions: { orderBy: { versionNo: "desc" } } } });
-  const byCode = new Map(specs.map((s2) => [s2.typeCode, s2]));
-  return {
-    access,
-    containers: CONTAINER_TYPE_CODES2.map((typeCode) => ({ typeCode, versions: (byCode.get(typeCode)?.versions ?? []).map(containerVersionView) }))
-  };
-}
-async function addContainerSafetyVersion(typeCode, raw, actor) {
-  requirePackingEdit(actor);
-  assertTypeCode(typeCode);
-  const data = parsed(raw);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const spec = await tx.containerSafetySpec.upsert({ where: { typeCode }, update: {}, create: { typeCode } });
-    const last = await tx.containerSafetySpecVersion.aggregate({ where: { specId: spec.id }, _max: { versionNo: true } });
-    const row2 = await tx.containerSafetySpecVersion.create({
-      data: { specId: spec.id, versionNo: (last._max.versionNo ?? 0) + 1, status: "DRAFT", createdBy: actor.id ?? null, ...versionData(data) }
-    });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${row2.versionNo}`, action: "CONTAINER_SAFETY_VERSION_ADDED", newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
-  });
-}
-async function findVersion(tx, typeCode, versionNo2) {
-  const spec = await tx.containerSafetySpec.findUnique({ where: { typeCode } });
-  const row2 = spec ? await tx.containerSafetySpecVersion.findUnique({ where: { specId_versionNo: { specId: spec.id, versionNo: versionNo2 } } }) : null;
-  if (!row2) throw issue("NOT_FOUND", `Version ${versionNo2} of the safety data of container ${typeCode} was not found.`);
-  return row2;
-}
-async function updateContainerSafetyDraft(typeCode, versionNo2, raw, actor) {
-  requirePackingEdit(actor);
-  assertTypeCode(typeCode);
-  const data = parsed(raw);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const old = await findVersion(tx, typeCode, versionNo2);
-    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is edited. Add a new version to change a verified one.");
-    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: versionData(data) });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_DRAFT_CHANGED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
-  });
-}
-async function verifyContainerSafetyVersion(typeCode, versionNo2, actor) {
-  requirePackingEdit(actor);
-  assertTypeCode(typeCode);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const old = await findVersion(tx, typeCode, versionNo2);
-    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is verified.");
-    const errors = containerVersionVerifyErrors(parsed(containerVersionView(old)));
-    if (errors.length) throw issue("VALIDATION_FAILED", errors.join(" "), { errors });
-    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actorLabel8(actor), verifiedAt: /* @__PURE__ */ new Date() } });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_VERIFIED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
-  });
-}
-async function retireContainerSafetyVersion(typeCode, versionNo2, actor) {
-  requirePackingEdit(actor);
-  assertTypeCode(typeCode);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const old = await findVersion(tx, typeCode, versionNo2);
-    if (old.status === "RETIRED") throw issue("CONFLICT", "The version is already retired.");
-    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: "RETIRED" } });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY2, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_RETIRED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
-  });
-}
-
-// src/server/packing/drumSafetyService.ts
-var import_client29 = require("@prisma/client");
-init_domainError();
-init_serverAudit();
-init_packingCatalogRepository();
-var AUDIT_ENTITY3 = "DrumSafetyProfile";
-function drumVersionView(row2) {
-  return {
-    id: row2.id,
-    versionNo: row2.versionNo,
-    status: row2.status,
-    validFrom: row2.validFrom ? row2.validFrom.toISOString() : null,
-    validTo: row2.validTo ? row2.validTo.toISOString() : null,
-    manufacturer: row2.manufacturer,
-    manufacturerModel: row2.manufacturerModel,
-    stackingInstructionRef: row2.stackingInstructionRef,
-    stackingPermitted: row2.stackingPermitted,
-    maxVerticalLoadKg: num6(row2.maxVerticalLoadKg),
-    supportArrangement: row2.supportArrangement,
-    permittedOrientations: Array.isArray(row2.permittedOrientations) ? row2.permittedOrientations : null,
-    maxTiers: row2.maxTiers,
-    canBeStackedOn: Array.isArray(row2.canBeStackedOn) ? row2.canBeStackedOn : null,
-    approvedSecuringMethod: row2.approvedSecuringMethod,
-    verifiedBy: row2.verifiedBy,
-    verifiedAt: row2.verifiedAt ? row2.verifiedAt.toISOString() : null,
-    createdBy: row2.createdBy,
-    createdAt: row2.createdAt.toISOString()
-  };
-}
-function versionData2(data) {
-  return {
-    manufacturer: data.manufacturer,
-    manufacturerModel: data.manufacturerModel,
-    stackingInstructionRef: data.stackingInstructionRef,
-    stackingPermitted: data.stackingPermitted,
-    maxVerticalLoadKg: data.maxVerticalLoadKg,
-    supportArrangement: data.supportArrangement,
-    // Empty = not entered: stored as a database null, so a draft edit can clear a list it had.
-    permittedOrientations: data.permittedOrientations ?? import_client29.Prisma.DbNull,
-    maxTiers: data.maxTiers,
-    canBeStackedOn: data.canBeStackedOn ?? import_client29.Prisma.DbNull,
-    approvedSecuringMethod: data.approvedSecuringMethod,
-    validFrom: data.validFrom ? new Date(data.validFrom) : null,
-    validTo: data.validTo ? new Date(data.validTo) : null
-  };
-}
-function parsed2(raw) {
-  const result = validateDrumSafetyData(raw);
-  if (result.ok === false) throw issue("VALIDATION_FAILED", result.errors.join(" "), { errors: result.errors });
-  return result.value;
-}
-async function listDrumSafety(actor) {
-  const access = requirePackingRead(actor);
-  const prisma5 = requirePrisma47();
-  const [drums, profiles] = await Promise.all([
-    prisma5.drumMaster.findMany({ select: { drumCode: true, drumType: true, description: true, flange: true, outerWidth: true }, orderBy: { drumCode: "asc" } }),
-    prisma5.drumSafetyProfile.findMany({ include: { versions: { orderBy: { versionNo: "desc" } } } })
-  ]);
-  const byCode = new Map(profiles.map((p) => [p.drumCode, p]));
-  return {
-    access,
-    drums: drums.map((d) => ({
-      drumCode: d.drumCode,
-      drumType: d.drumType,
-      description: d.description,
-      flangeMm: num6(d.flange),
-      outerWidthMm: num6(d.outerWidth),
-      versions: (byCode.get(d.drumCode)?.versions ?? []).map(drumVersionView)
-    }))
-  };
-}
-async function addDrumSafetyVersion(drumCode, raw, actor) {
-  requirePackingEdit(actor);
-  const data = parsed2(raw);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const drum = await tx.drumMaster.findUnique({ where: { drumCode }, select: { drumCode: true } });
-    if (!drum) throw issue("NOT_FOUND", `The drum ${drumCode} is not in the Drum Master.`);
-    const profile = await tx.drumSafetyProfile.upsert({ where: { drumCode }, update: {}, create: { drumCode } });
-    const last = await tx.drumSafetyProfileVersion.aggregate({ where: { profileId: profile.id }, _max: { versionNo: true } });
-    const row2 = await tx.drumSafetyProfileVersion.create({
-      data: { profileId: profile.id, versionNo: (last._max.versionNo ?? 0) + 1, status: "DRAFT", createdBy: actor.id ?? null, ...versionData2(data) }
-    });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${row2.versionNo}`, action: "DRUM_SAFETY_VERSION_ADDED", newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
-  });
-}
-async function findVersion2(tx, drumCode, versionNo2) {
-  const profile = await tx.drumSafetyProfile.findUnique({ where: { drumCode } });
-  const row2 = profile ? await tx.drumSafetyProfileVersion.findUnique({ where: { profileId_versionNo: { profileId: profile.id, versionNo: versionNo2 } } }) : null;
-  if (!row2) throw issue("NOT_FOUND", `Version ${versionNo2} of the safety data of drum ${drumCode} was not found.`);
-  return row2;
-}
-async function updateDrumSafetyDraft(drumCode, versionNo2, raw, actor) {
-  requirePackingEdit(actor);
-  const data = parsed2(raw);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const old = await findVersion2(tx, drumCode, versionNo2);
-    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is edited. Add a new version to change a verified one.");
-    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: versionData2(data) });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_DRAFT_CHANGED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
-  });
-}
-async function verifyDrumSafetyVersion(drumCode, versionNo2, actor) {
-  requirePackingEdit(actor);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const old = await findVersion2(tx, drumCode, versionNo2);
-    if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is verified.");
-    const errors = drumVersionVerifyErrors(parsed2(drumVersionView(old)));
-    if (errors.length) throw issue("VALIDATION_FAILED", errors.join(" "), { errors });
-    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actorLabel8(actor), verifiedAt: /* @__PURE__ */ new Date() } });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_VERIFIED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
-  });
-}
-async function retireDrumSafetyVersion(drumCode, versionNo2, actor) {
-  requirePackingEdit(actor);
-  const prisma5 = requirePrisma47();
-  return prisma5.$transaction(async (tx) => {
-    const old = await findVersion2(tx, drumCode, versionNo2);
-    if (old.status === "RETIRED") throw issue("CONFLICT", "The version is already retired.");
-    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: "RETIRED" } });
-    await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel8(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_RETIRED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
-  });
-}
-
 // src/server/packing/packingMasterService.ts
 init_domainError();
 
@@ -105964,7 +107471,7 @@ function text17(raw) {
   const v = typeof raw === "string" ? raw.trim() : "";
   return v === "" ? null : v;
 }
-function num19(raw, label, errors, opts = {}) {
+function num20(raw, label, errors, opts = {}) {
   if (raw === null || raw === void 0 || raw === "") return null;
   const n2 = typeof raw === "number" ? raw : Number(raw);
   const bad = !Number.isFinite(n2) || (opts.allowZero ? n2 < 0 : n2 <= 0) || opts.integer && !Number.isInteger(n2);
@@ -106008,18 +107515,18 @@ function validatePackingRule(raw) {
     family: text17(raw.family),
     construction: text17(raw.construction),
     sizeLabel,
-    minConductorSizeMm2: num19(raw.minConductorSizeMm2, "Smallest conductor size", errors),
-    maxConductorSizeMm2: num19(raw.maxConductorSizeMm2, "Largest conductor size", errors),
-    minDiameterMm: num19(raw.minDiameterMm, "Smallest diameter", errors),
-    maxDiameterMm: num19(raw.maxDiameterMm, "Largest diameter", errors),
+    minConductorSizeMm2: num20(raw.minConductorSizeMm2, "Smallest conductor size", errors),
+    maxConductorSizeMm2: num20(raw.maxConductorSizeMm2, "Largest conductor size", errors),
+    minDiameterMm: num20(raw.minDiameterMm, "Smallest diameter", errors),
+    maxDiameterMm: num20(raw.maxDiameterMm, "Largest diameter", errors),
     packingKind,
     coilType,
     drumCode,
     itemCode,
-    pieceLengthM: num19(raw.pieceLengthM, "Piece length", errors),
-    piecesPerPallet: num19(raw.piecesPerPallet, "Pieces per pallet", errors, { integer: true }),
-    maxLengthM: num19(raw.maxLengthM, "Maximum length", errors),
-    maxWeightKg: num19(raw.maxWeightKg, "Maximum weight", errors),
+    pieceLengthM: num20(raw.pieceLengthM, "Piece length", errors),
+    piecesPerPallet: num20(raw.piecesPerPallet, "Pieces per pallet", errors, { integer: true }),
+    maxLengthM: num20(raw.maxLengthM, "Maximum length", errors),
+    maxWeightKg: num20(raw.maxWeightKg, "Maximum weight", errors),
     isDefault: raw.isDefault === true,
     note: text17(raw.note),
     validFrom: date(raw.validFrom, "Valid from", errors),
@@ -106039,31 +107546,31 @@ function validatePackingItem(raw) {
   if (!code) errors.push("The code is required.");
   const itemType = text17(raw.itemType);
   if (!itemType || !isCoilType(itemType)) errors.push(`Type must be one of ${COIL_TYPES.join(", ")}.`);
-  const outerDiameterMm = num19(raw.outerDiameterMm, "Outer diameter", errors);
-  const heightMm = num19(raw.heightMm, "Height", errors);
-  const barrelMm = num19(raw.barrelMm, "Barrel", errors);
+  const outerDiameterMm = num20(raw.outerDiameterMm, "Outer diameter", errors);
+  const heightMm = num20(raw.heightMm, "Height", errors);
+  const barrelMm = num20(raw.barrelMm, "Barrel", errors);
   if (outerDiameterMm === null) errors.push("The outer diameter is required.");
   if (heightMm === null) errors.push("The height is required.");
   if (itemType === "AIR_COIL" && barrelMm !== null) errors.push("An air coil has no barrel: its size is outer diameter x height.");
   if (barrelMm !== null && outerDiameterMm !== null && barrelMm >= outerDiameterMm) errors.push("The barrel must be smaller than the outer diameter.");
-  const emptyWeightKg = num19(raw.emptyWeightKg, "Empty weight", errors, { allowZero: true });
+  const emptyWeightKg = num20(raw.emptyWeightKg, "Empty weight", errors, { allowZero: true });
   if (errors.length || !code || !itemType || outerDiameterMm === null || heightMm === null) return { ok: false, errors };
   const label = text17(raw.label) ?? code;
   return { ok: true, value: { code, itemType, label, outerDiameterMm, barrelMm, heightMm, emptyWeightKg } };
 }
 function validatePalletSetting(raw) {
   const errors = [];
-  const maxStackHeightMm = num19(raw.maxStackHeightMm, "Maximum stack height", errors);
+  const maxStackHeightMm = num20(raw.maxStackHeightMm, "Maximum stack height", errors);
   if (maxStackHeightMm === null) errors.push("The maximum stack height is required.");
-  const footprintLengthMm = num19(raw.footprintLengthMm, "Footprint length", errors);
-  const footprintWidthMm = num19(raw.footprintWidthMm, "Footprint width", errors);
+  const footprintLengthMm = num20(raw.footprintLengthMm, "Footprint length", errors);
+  const footprintWidthMm = num20(raw.footprintWidthMm, "Footprint width", errors);
   if (footprintLengthMm === null !== (footprintWidthMm === null)) errors.push("Enter both the footprint length and width, or neither.");
   const status = raw.footprintStatus === "APPROVED" ? "APPROVED" : "PENDING_APPROVAL";
   if (status === "APPROVED" && (footprintLengthMm === null || footprintWidthMm === null)) errors.push("A footprint cannot be approved without its length and width.");
   const data = {
-    emptyWeightKg: num19(raw.emptyWeightKg, "Pallet empty weight", errors, { allowZero: true }),
-    ownHeightMm: num19(raw.ownHeightMm, "Pallet height", errors),
-    maxPayloadKg: num19(raw.maxPayloadKg, "Pallet payload", errors)
+    emptyWeightKg: num20(raw.emptyWeightKg, "Pallet empty weight", errors, { allowZero: true }),
+    ownHeightMm: num20(raw.ownHeightMm, "Pallet height", errors),
+    maxPayloadKg: num20(raw.maxPayloadKg, "Pallet payload", errors)
   };
   if (errors.length || maxStackHeightMm === null) return { ok: false, errors };
   return { ok: true, value: { maxStackHeightMm, footprintLengthMm, footprintWidthMm, footprintStatus: status, footprintNote: text17(raw.footprintNote), ...data } };
