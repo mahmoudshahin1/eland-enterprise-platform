@@ -28466,6 +28466,10 @@ function readDrumChoices(value) {
   for (const [key2, v] of Object.entries(value)) if (v === "ON" || v === "OFF") out[key2] = v;
   return out;
 }
+function normalizedChoice(choice, inheritedLagged) {
+  if (choice === "INHERIT") return "INHERIT";
+  return choice === "ON" === inheritedLagged ? "INHERIT" : choice;
+}
 function resolveLineLagging(input) {
   const line = resolveLagging({ quotation: input.quotation, line: input.lineChoice, drum: null });
   const quotationLagged = input.quotation === "ON";
@@ -29178,7 +29182,7 @@ function normalizeAlarmApprovalLines(list) {
 function alarmApprovalMatches(stored, current) {
   return JSON.stringify(normalizeAlarmApprovalLines(asAlarmApprovalLineCodes(stored))) === JSON.stringify(normalizeAlarmApprovalLines(current));
 }
-var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, ALARM_LAGGING_NOT_PRICED, ALARM_LAGGING_WEIGHT_MISSING, ALARM_LAGGING_SIZE_MISSING, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
+var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, ALARM_LAGGING_NOT_PRICED, ALARM_LAGGING_WEIGHT_MISSING, ALARM_LAGGING_SIZE_MISSING, ALARM_PACKING_DRUM_NOT_PRICED, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
 var init_pricingAlarms = __esm({
   "src/domain/pricingAlarms.ts"() {
     ALARM_ZERO_MATERIAL_COST = "ZERO_MATERIAL_COST";
@@ -29193,6 +29197,7 @@ var init_pricingAlarms = __esm({
     ALARM_LAGGING_NOT_PRICED = "LAGGING_NOT_PRICED";
     ALARM_LAGGING_WEIGHT_MISSING = "LAGGING_WEIGHT_MISSING";
     ALARM_LAGGING_SIZE_MISSING = "LAGGING_SIZE_MISSING";
+    ALARM_PACKING_DRUM_NOT_PRICED = "PACKING_DRUM_NOT_PRICED";
     PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE];
     PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
       ALARM_FALLBACK_0PCT_MARGIN,
@@ -29216,7 +29221,8 @@ var init_pricingAlarms = __esm({
       [ALARM_PACKING_NOT_PRICED]: "The chosen packing (spool or coil) has no price.",
       [ALARM_LAGGING_NOT_PRICED]: "Lagging is not priced.",
       [ALARM_LAGGING_WEIGHT_MISSING]: "The lagged weight of a lagged drum is missing; its weight without lagging was used.",
-      [ALARM_LAGGING_SIZE_MISSING]: "The lagged size of a lagged drum is missing; its size without lagging was used."
+      [ALARM_LAGGING_SIZE_MISSING]: "The lagged size of a lagged drum is missing; its size without lagging was used.",
+      [ALARM_PACKING_DRUM_NOT_PRICED]: "A drum chosen in the packing could not be priced: its number or length is not given."
     };
     COST_GATE_CODE_TO_ALARM = {
       MISSING_PRICE: ALARM_UNPRICED_RAW_MATERIAL,
@@ -35135,16 +35141,23 @@ var init_packingAlarms = __esm({
 });
 
 // src/domain/packing/packingCosting.ts
-function packingDrumPricingRows(planDrums, schedule) {
-  const out = [];
+function packingDrumPricing(planDrums, schedule) {
+  const rows = [];
+  const skipped = [];
   for (const d of planDrums) {
     const match = schedule.find((s2) => s2.drumCode === d.drumCode);
     const numberOfDrums = d.pieces ?? match?.numberOfDrums ?? null;
     const cuttingLengthM = d.pieceLengthM ?? match?.cuttingLengthM ?? null;
-    if (numberOfDrums === null || cuttingLengthM === null || !(numberOfDrums > 0) || !(cuttingLengthM > 0)) continue;
-    out.push({ drumCode: d.drumCode, numberOfDrums, cuttingLengthM, standardProductionLengthM: match?.standardProductionLengthM ?? null });
+    if (numberOfDrums === null || cuttingLengthM === null || !(numberOfDrums > 0) || !(cuttingLengthM > 0)) {
+      skipped.push(d.drumCode);
+      continue;
+    }
+    rows.push({ drumCode: d.drumCode, numberOfDrums, cuttingLengthM, standardProductionLengthM: match?.standardProductionLengthM ?? null });
   }
-  return out;
+  return { rows, skipped };
+}
+function packingDrumPricingRows(planDrums, schedule) {
+  return packingDrumPricing(planDrums, schedule).rows;
 }
 var init_packingCosting = __esm({
   "src/domain/packing/packingCosting.ts"() {
@@ -35886,7 +35899,8 @@ function matchPackingRules(rules, cable, at2 = /* @__PURE__ */ new Date()) {
       const sizeOnSheet = sizeLabel !== null && sheetRules.some((r) => r.sizeLabel === sizeLabel);
       if (matched.length === 0 && sizeOnSheet) alarms.push(packingAlarm(PACKING_ALARM.CONSTRUCTION_UNKNOWN));
     } else if (sizeLabel !== null && cores !== null) {
-      const table2 = cores === 1 ? klass === "SHEET_COMMON" ? 3 : 1 : klass === "SHEET_COMMON" ? 2 : null;
+      const screenedOrArmoured = !isBlankOrNone(cable.screen) || !isBlankOrNone(cable.armour);
+      const table2 = cores === 1 ? klass === "SHEET_COMMON" ? 3 : screenedOrArmoured ? null : 1 : klass === "SHEET_COMMON" ? 2 : null;
       if (table2 !== null) matched.push(...sheetRules.filter((r) => r.sourceTable === table2 && r.sizeLabel === sizeLabel));
     }
   }
@@ -36284,46 +36298,67 @@ var init_linePackingResolve = __esm({
 });
 
 // src/server/packing/linePackingCosting.ts
-async function packingCostingFacts(db7, lineId, now = /* @__PURE__ */ new Date()) {
-  const line = await db7.commercialInquiryLine.findUnique({
-    where: { id: lineId },
-    select: { id: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true }
-  });
-  if (!line?.packingEnabled) return null;
-  const [catalog, cableRow] = await Promise.all([
+async function packingCostingFactsMany(db7, lineIds, now = /* @__PURE__ */ new Date()) {
+  const out = /* @__PURE__ */ new Map();
+  if (lineIds.length === 0) return out;
+  const lines = (await db7.commercialInquiryLine.findMany({ where: { id: { in: [...lineIds] } }, select: LINE_SELECT })).filter((l) => l.packingEnabled);
+  if (lines.length === 0) return out;
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
+  const [catalog, cables] = await Promise.all([
     loadPackingCatalog(db7, { now }),
-    line.materialNumber ? db7.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : Promise.resolve(null)
+    materials.length ? db7.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, ...CABLE_PACKING_SELECT } }) : Promise.resolve([])
   ]);
-  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, cableRow) }, catalog, now);
-  const alarmCodes = costingPackingAlarmCodes(plan);
-  return {
-    hasCoil: alarmCodes.length > 0,
-    alarmCodes,
-    drumRows: plan.rows.filter((r) => r.packingKind === "DRUM").map((r) => ({ drumCode: r.code, pieces: r.pieces, pieceLengthM: r.pieceLengthM }))
-  };
+  const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  for (const line of lines) {
+    const plan = planForLine(
+      { id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, line.materialNumber ? byMaterial.get(line.materialNumber) ?? null : null) },
+      catalog,
+      now
+    );
+    const drumRows = plan.rows.filter((r) => r.packingKind === "DRUM").map((r) => ({ drumCode: r.code, pieces: r.pieces, pieceLengthM: r.pieceLengthM }));
+    const schedule = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, numberOfDrums: Number(r.noOfDrums), cuttingLengthM: Number(r.cuttingLengthM) }));
+    const skipped = plan.rows.length > 0 ? packingDrumPricing(drumRows, schedule).skipped : [];
+    const coil = costingPackingAlarmCodes(plan);
+    out.set(line.id, {
+      hasRows: plan.rows.length > 0,
+      hasCoil: coil.length > 0,
+      alarmCodes: [...coil, ...skipped.length ? [ALARM_PACKING_DRUM_NOT_PRICED] : []],
+      drumRows
+    });
+  }
+  return out;
+}
+async function packingCostingFacts(db7, lineId, now = /* @__PURE__ */ new Date()) {
+  return (await packingCostingFactsMany(db7, [lineId], now)).get(lineId) ?? null;
 }
 function drumRowsForCosting(facts, schedule) {
-  return facts?.hasCoil ? packingDrumPricingRows(facts.drumRows, schedule) : [...schedule];
+  return facts?.hasRows ? packingDrumPricingRows(facts.drumRows, schedule) : [...schedule];
 }
-async function packingPreviewWarnings(db7, lineId) {
-  const facts = await packingCostingFacts(db7, lineId);
-  return (facts?.alarmCodes ?? []).map(pricingAlarmLabel);
+async function packingPreviewWarnings(db7, lineIds) {
+  const facts = await packingCostingFactsMany(db7, lineIds);
+  return new Map([...facts].map(([id, f]) => [id, f.alarmCodes.map(pricingAlarmLabel)]));
 }
+var LINE_SELECT;
 var init_linePackingCosting = __esm({
   "src/server/packing/linePackingCosting.ts"() {
+    init_inquiryDrumSchedule();
     init_pricingAlarms();
     init_packingAlarms();
     init_packingCosting();
     init_packingCatalogRepository();
     init_linePackingResolve();
+    LINE_SELECT = { id: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true, drumSchedule: true };
   }
 });
 
 // src/domain/lagging/laggedDrum.ts
 function laggingIssueMessage(code, drumCode) {
   if (code === LAGGING_ALARM.WEIGHT_MISSING) return `Lagging weight missing for drum ${drumCode}`;
-  if (code === LAGGING_ALARM.SIZE_MISSING) return "Lagging size missing";
+  if (code === LAGGING_ALARM.SIZE_MISSING) return `Lagging size missing for drum ${drumCode}`;
   return "Lagging not priced";
+}
+function unknownDrumFacts(drumCode) {
+  return { drumCode, emptyWeightKg: null, outerDiameterMm: null, outerWidthMm: null, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null };
 }
 function drumValuesWithLagging(drum, lagged) {
   if (!lagged) {
@@ -36385,7 +36420,7 @@ function buildLineLaggingView(input) {
   const rows = resolved.rows.map((r) => {
     const row2 = input.rows[r.index];
     const drum = facts(row2.drumCode);
-    const known = drum ?? { drumCode: row2.drumCode, emptyWeightKg: null, outerDiameterMm: null, outerWidthMm: null, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null };
+    const known = drum ?? unknownDrumFacts(row2.drumCode);
     const values = drumValuesWithLagging(known, r.lagged);
     if (r.lagged) anyLagged = true;
     if (values.understated) understated = true;
@@ -36492,6 +36527,14 @@ var init_quotationLagging = __esm({
 });
 
 // src/server/lagging/laggingPlan.ts
+var laggingPlan_exports = {};
+__export(laggingPlan_exports, {
+  applyLaggingToPlanLines: () => applyLaggingToPlanLines,
+  drumRowKey: () => drumRowKey,
+  laggingAlarmCodesOfLine: () => laggingAlarmCodesOfLine,
+  laggingForScheduleDocument: () => laggingForScheduleDocument,
+  laggingPreviewWarnings: () => laggingPreviewWarnings
+});
 async function applyLaggingToPlanLines(db7, line, planLines) {
   const state = readLineLaggingState(line.configurationPayload);
   const quotation = readQuotationLaggingMode(line.inquiry?.commercialMetadata);
@@ -36502,9 +36545,7 @@ async function applyLaggingToPlanLines(db7, line, planLines) {
   const facts = drumFactsFromMasterRows(await db7.drumMaster.findMany({ where: { drumCode: { in: codes } }, select: DRUM_SELECT }));
   return planLines.map((l, i) => {
     if (!resolved.rows[i].lagged) return l;
-    const drum = facts.get(l.drumCode);
-    if (!drum) return { ...l, lagged: true };
-    const values = drumValuesWithLagging(drum, true);
+    const values = drumValuesWithLagging(facts.get(l.drumCode) ?? unknownDrumFacts(l.drumCode), true);
     const empty = values.emptyWeightKg ?? l.emptyDrumNetWeightKg;
     return {
       ...l,
@@ -36515,23 +36556,38 @@ async function applyLaggingToPlanLines(db7, line, planLines) {
     };
   });
 }
-async function laggingAlarmCodesOfLine(db7, lineId) {
+async function laggingViewOfLine(db7, lineId) {
   const line = await db7.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { configurationPayload: true, drumSchedule: true, inquiry: { select: { commercialMetadata: true } } } });
-  if (!line) return [];
+  if (!line) return null;
   const rows = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, noOfDrums: Number(r.noOfDrums), cuttingLengthM: Number(r.cuttingLengthM) }));
-  if (!rows.length) return [];
+  if (!rows.length) return null;
   const facts = drumFactsFromMasterRows(await db7.drumMaster.findMany({ where: { drumCode: { in: [...new Set(rows.map((r) => r.drumCode))] } }, select: DRUM_SELECT }));
-  const view = buildLineLaggingView({ quotation: readQuotationLaggingMode(line.inquiry?.commercialMetadata), state: readLineLaggingState(line.configurationPayload), rows, drums: facts, cableWeightKgPerKm: null });
-  return laggingAlarmCodes(view.issues, view.anyLagged);
+  return buildLineLaggingView({ quotation: readQuotationLaggingMode(line.inquiry?.commercialMetadata), state: readLineLaggingState(line.configurationPayload), rows, drums: facts, cableWeightKgPerKm: null });
+}
+async function laggingAlarmCodesOfLine(db7, lineId) {
+  const view = await laggingViewOfLine(db7, lineId);
+  return view ? laggingAlarmCodes(view.issues, view.anyLagged) : [];
+}
+async function laggingPreviewWarnings(db7, lineIds) {
+  const out = /* @__PURE__ */ new Map();
+  for (const id of lineIds) {
+    const view = await laggingViewOfLine(db7, id);
+    if (!view) continue;
+    const words = [...new Set(view.issues.map((i) => i.message)), ...view.anyLagged ? [pricingAlarmLabel(ALARM_LAGGING_NOT_PRICED)] : []];
+    if (words.length) out.set(id, words);
+  }
+  return out;
+}
+function laggingForScheduleDocument(actor, lagging) {
+  return actor.userType === "customer" ? null : lagging ?? null;
 }
 var DRUM_SELECT;
 var init_laggingPlan = __esm({
   "src/server/lagging/laggingPlan.ts"() {
     init_inquiryDrumSchedule();
-    init_laggedDrum();
+    init_pricingAlarms();
     init_laggingChoice();
     init_laggedDrum();
-    init_laggingChoice();
     init_laggingStorage();
     init_lineLaggingView();
     init_quotationLagging();
@@ -74853,6 +74909,7 @@ init_legacyInquiryNumber();
 
 // src/server/costingPreviewService.ts
 init_db();
+init_laggingPlan();
 init_linePackingCosting();
 init_quotationFlow();
 init_v2InquiryWorkflow();
@@ -75061,9 +75118,11 @@ async function getCostingPreview(inquiryId, actor) {
   const lines = checks.lines.map((l) => previewLine(l, checks.inquiryMetadata ?? version.commercialMetadata));
   const prisma5 = getPrisma();
   if (prisma5) {
+    const lineIds = lines.map((l) => l.lineId).filter((id) => Boolean(id));
+    const packingNotes = await packingPreviewWarnings(prisma5, lineIds);
+    const laggingNotes = await laggingPreviewWarnings(prisma5, lineIds);
     for (const line of lines) {
-      if (!line.lineId) continue;
-      const notes = await packingPreviewWarnings(prisma5, line.lineId);
+      const notes = line.lineId ? [...packingNotes.get(line.lineId) ?? [], ...laggingNotes.get(line.lineId) ?? []] : [];
       if (notes.length) line.warnings = Array.from(/* @__PURE__ */ new Set([...line.warnings, ...notes]));
     }
   }
@@ -75584,28 +75643,31 @@ async function setTechnicalLagging(inquiryId, body2, actor) {
   if (!line) return fail15("That cable is not on this quotation.", "NOT_FOUND");
   if (level === "LINE") {
     const before = readLineLaggingState(line.configurationPayload);
+    const stored2 = normalizedChoice(choice, readQuotationLaggingMode(inquiry.commercialMetadata) === "ON");
     await prisma5.$transaction(async (tx) => {
       const fresh = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id }, select: { configurationPayload: true } });
       const state = readLineLaggingState(fresh.configurationPayload);
-      await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, choice }) } });
+      await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, choice: stored2 }) } });
     });
-    await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for cable ${line.lineNumber} set ${word(choice)} (it was ${before.choice === "INHERIT" ? "inheriting" : before.choice === "ON" ? "on" : "off"}).`);
+    await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for cable ${line.lineNumber} set ${word(stored2)} (it was ${before.choice === "INHERIT" ? "inheriting" : before.choice === "ON" ? "on" : "off"}).`);
     return;
   }
   const key2 = typeof body2.drumKey === "string" ? body2.drumKey.trim() : "";
   const rows = parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? [];
   const row2 = rows.find((r) => drumRowKey(r.drumCode, Number(r.cuttingLengthM)) === key2);
   if (!key2 || !row2) return fail15(`That drum is not in the drum schedule of cable ${line.lineNumber}.`, "NOT_FOUND");
-  const beforeDrum = readLineLaggingState(line.configurationPayload).drumChoices[key2] ?? "INHERIT";
+  const beforeState = readLineLaggingState(line.configurationPayload);
+  const beforeDrum = beforeState.drumChoices[key2] ?? "INHERIT";
+  const stored = normalizedChoice(choice, resolveLagging({ quotation: readQuotationLaggingMode(inquiry.commercialMetadata), line: beforeState.choice, drum: null }).lagged);
   await prisma5.$transaction(async (tx) => {
     const fresh = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id }, select: { configurationPayload: true } });
     const state = readLineLaggingState(fresh.configurationPayload);
     const drumChoices = { ...state.drumChoices };
-    if (choice === "INHERIT") delete drumChoices[key2];
-    else drumChoices[key2] = choice;
+    if (stored === "INHERIT") delete drumChoices[key2];
+    else drumChoices[key2] = stored;
     await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, drumChoices }) } });
   });
-  await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for drum ${row2.drumCode} (${Number(row2.cuttingLengthM)} m) of cable ${line.lineNumber} set ${word(choice)} (it was ${beforeDrum === "INHERIT" ? "inheriting" : beforeDrum === "ON" ? "on" : "off"}).`);
+  await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for drum ${row2.drumCode} (${Number(row2.cuttingLengthM)} m) of cable ${line.lineNumber} set ${word(stored)} (it was ${beforeDrum === "INHERIT" ? "inheriting" : beforeDrum === "ON" ? "on" : "off"}).`);
 }
 
 // src/server/quotationFlowRoutes.ts
@@ -93614,7 +93676,8 @@ v2InquiryConfigurationRouter.get("/:id/drum-schedule/pdf", async (req, res) => {
       drums: drumFactsFromMasterRows2(masters),
       lines: lines.map((l, i) => ({ id: l.id, configurationPayload: l.configurationPayload, drumSchedule: scheduleInputs[i].drumSchedule, cableWeightKgPerKm: null }))
     });
-    const document2 = buildDrumScheduleDocument2(scheduleInputs.map((s2, i) => ({ ...s2, lagging: laggingOf.byLine.get(lines[i].id) ?? null })));
+    const { laggingForScheduleDocument: laggingForScheduleDocument2 } = await Promise.resolve().then(() => (init_laggingPlan(), laggingPlan_exports));
+    const document2 = buildDrumScheduleDocument2(scheduleInputs.map((s2, i) => ({ ...s2, lagging: laggingForScheduleDocument2(actor, laggingOf.byLine.get(lines[i].id)) })));
     const num20 = (v) => v === null || v === void 0 ? null : Number(v);
     const drumSpecs = masters.map((m2) => ({
       ...m2,
