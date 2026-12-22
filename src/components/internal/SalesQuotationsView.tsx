@@ -12,6 +12,7 @@ import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
 import { salesFiltersFromSearch } from '../dashboard/dashboardLinks';
 import { isSalesPathQuotation, isSalesStaff } from '../../domain/salesQuotationPage';
 import { SalesQuotationPage } from '../sales-quotation/SalesQuotationPage';
+import { LateBadge } from '../quotation-flow/LateBadge';
 import type { SystemNotification } from '../../types';
 
 /** The sending steps the bar offers; the server's availableActions decides who may take them (owner rules). */
@@ -82,6 +83,7 @@ const WhereNowBar: React.FC<{
           Where now · {flow.inquiryNumber} V{flow.versionNo}:
         </span>
         <StatusText label={flow.whereNow} tone={toStatusTone(flow.toStatus)} />
+        <LateBadge late={flow.late} lateDepartment={flow.lateDepartment} />
         {flow.priority === 'URGENT' && <PriorityBadge priority={flow.priority} />}
         <span className="ml-auto" />
         {sendActions.map((a) => (

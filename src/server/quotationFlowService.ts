@@ -52,6 +52,7 @@ import {
   type FlowStage,
   type FlowState,
   type FlowToStatus,
+  lateState,
 } from '../domain/quotationFlow';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, lineHasEngineerTechnicalOffer } from '../domain/inquiryLineAttachments';
 import { checkUrgentReleaseWithoutTds } from './urgentRelease';
@@ -66,6 +67,7 @@ import { counterInquiryIds, isCounterKey, technicalOfficeCounterWhere } from './
 import { approvalWaitingInquiryIds } from './salesApprovalQueue';
 import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 import { NEAR_LIMIT_WORKING_DAYS, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
+import { liveCounters, lateRowFields } from './quotationLate/lateReader';
 import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import {
@@ -792,7 +794,10 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     trackerContacts(events.map((e) => e.actorUserId), createdBy),
     getQuotationTechnicalSummary(version.id).catch(() => null),
   ]);
-  const counters = computeFlowCounters({ createdAt, events, now: new Date() });
+  const detailNow = new Date();
+  const counters = computeFlowCounters({ createdAt, events, now: detailNow });
+  // R13 step 6L: "late now" for the page's Late tag is lateState's answer (the round counter above stays "x of 3").
+  const live = lateState({ createdAt, events, now: detailNow, issued: version.status === 'QUOTED' });
   const rejectCodes = [...new Set(events.map((e) => e.rejectReasonCode).filter((c): c is string => Boolean(c)))];
   const rejectLabels = new Map(
     rejectCodes.length ? (await prisma.rejectReason.findMany({ where: { code: { in: rejectCodes } }, select: { code: true, label: true } })).map((r) => [r.code, r.label] as const) : []
@@ -867,6 +872,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     /** Item 6: how screens name the record: "Quotation" for a Sales quotation, "Inquiry" for a customer's inquiry. */
     recordNoun: recordNoun(version.commercialMetadata),
     counters,
+    ...lateRowFields(live),
     availableActions: actions,
     /** Why a Sales user cannot send this version to the Technical Office (not its Sales owner), or null. */
     sendToTechnicalOfficeBlockedReason: who.roles.sales ? sendBlockedReason : null,
@@ -1050,7 +1056,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
     prisma.quotationFlowEvent.findMany({
       where: { OR: [...(groupKeys.length ? [{ inquiryGroupKey: { in: groupKeys } }] : []), ...(inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : [])] },
       orderBy: { createdAt: 'asc' },
-      select: { inquiryGroupKey: true, inquiryId: true, action: true, toStage: true, toStatus: true, createdAt: true },
+      select: { id: true, inquiryGroupKey: true, inquiryId: true, action: true, toStage: true, toStatus: true, createdAt: true },
     }),
     groupKeys.length
       ? prisma.commercialInquiry.groupBy({ by: ['inquiryGroupKey'], where: { inquiryGroupKey: { in: groupKeys } }, _min: { createdAt: true } })
@@ -1076,6 +1082,8 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
     const counters = computeFlowCountersDetailed({ createdAt, events: own, now });
     // R13-3 (rule 12): the time in the department it is in now, in working days and in clock hours (hold left out).
     const inStage = currentDepartmentCounterDetailed({ createdAt, events: own, now });
+    // R13 step 6L (LR5): "late now" is lateState's answer for the department that has it now; screens never work it out.
+    const live = lateState({ createdAt, events: own, now, issued: r.inquiry.status === 'QUOTED' });
     const state = { stage: r.stage as FlowStage, toStatus: r.toStatus as FlowToStatus };
     const holderName = r.holderUserId ? names.get(r.holderUserId) ?? null : null;
     // Done and returned rows have no holder: show who worked on it last. In the box shows nobody.
@@ -1116,6 +1124,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       lastActionAt: r.lastActionAt,
       releasedAt: r.releasedAt,
       counters,
+      ...lateRowFields(live),
       timeInStage: { workingDays: inStage.workingDays, clockHours: inStage.clockHours },
     };
   });
@@ -1445,14 +1454,15 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
     return { total, rows: await decorateRows(rows, who.roles) };
   }
 
-  // Near the limit: open rounds only, at least (due - 1) days of clock time old.
+  // Near the limit or late now (lateState, per department): rows whose stay began at least (due - 1) days of clock time ago.
   const minWall = nearOnly ? NEAR_MIN_WALL_MS : LATE_MIN_WALL_MS;
   const candidates = await prisma.quotationFlow.findMany({
     where: {
       AND: [
         finalWhere,
         { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - minWall + WALL_PREFILTER_SLACK_MS) } },
-        ...(nearOnly ? [{ stage: { in: OPEN_STAGES }, toStatus: { not: 'ON_HOLD' } } as Prisma.QuotationFlowWhereInput] : []),
+        { stage: { not: 'CLOSED' }, toStatus: { notIn: ['REJECTED', 'NOT_SENT'] } },
+        ...(nearOnly ? [{ toStatus: { not: 'ON_HOLD' } } as Prisma.QuotationFlowWhereInput] : []),
       ],
     },
     orderBy: scope.order,
@@ -1460,15 +1470,9 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
     select: { ...ROUND_REF_SELECT, stage: true, toStatus: true, lastActionAt: true },
   });
   const lateScanLimited = candidates.length > LATE_SCAN_LIMIT;
-  const checked = candidates.slice(0, LATE_SCAN_LIMIT).filter((c) => {
-    // A finished round ended at its last step or earlier; an open one is still running.
-    const end = (OPEN_STAGES as string[]).includes(c.stage) ? now : c.lastActionAt ?? now;
-    return end.getTime() - (c.sentToTechnicalOfficeAt as Date).getTime() >= minWall - WALL_PREFILTER_SLACK_MS;
-  });
-  const counters = await roundCounters(checked, now);
-  // ON_HOLD rows were left out above, so the status passed here only repeats that.
-  const isNear = (c: RoundCounter | undefined, toStatus: string) => Boolean(c && isNearTechnicalOfficeLimit(c, toStatus));
-  const lateIds = checked.filter((c) => (nearOnly ? isNear(counters.get(c.id), c.toStatus) : counters.get(c.id)?.late)).map((c) => c.id);
+  const checked = candidates.slice(0, LATE_SCAN_LIMIT).filter((c) => now.getTime() - (c.sentToTechnicalOfficeAt as Date).getTime() >= minWall - WALL_PREFILTER_SLACK_MS);
+  const counters = await liveCounters(checked, now);
+  const lateIds = checked.filter((c) => (nearOnly ? counters.get(c.id)?.closeToLimit : counters.get(c.id)?.late)).map((c) => c.id);
   const pageIds = lateIds.slice(skip, skip + take);
   const rows = pageIds.length ? await prisma.quotationFlow.findMany({ where: { id: { in: pageIds } }, select: LIST_SELECT }) : [];
   const order = new Map(pageIds.map((id, i) => [id, i]));
@@ -2007,9 +2011,9 @@ export async function openRoundCounters(now: Date, extra: Prisma.QuotationFlowWh
   const prisma = prismaOrThrow();
   const rows = await prisma.quotationFlow.findMany({
     where: { AND: [{ inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } }, { sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) } }, extra] },
-    select: { ...ROUND_REF_SELECT, holderUserId: true },
+    select: { ...ROUND_REF_SELECT, holderUserId: true, toStatus: true },
   });
-  return { rows, counters: await roundCounters(rows, now) };
+  return { rows, counters: await liveCounters(rows, now) };
 }
 
 function countBy<T extends { _count: { _all: number } }>(groups: T[], match: (g: T) => boolean): number {
@@ -2054,7 +2058,7 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
   ]);
   const done = (a: string) => myDoneToday.filter((e) => e.action === a).length;
   // Item 17: my own rounds' counters, for "close to the limit" and my oldest quotation.
-  const myCounters = await roundCounters(myHeld, now);
+  const myCounters = await liveCounters(myHeld, now);
   const myNear = myHeld.filter((r) => {
     const c = myCounters.get(r.id);
     return Boolean(c && isNearTechnicalOfficeLimit(c, r.toStatus));
@@ -2151,7 +2155,7 @@ async function buildManagerDashboard(actor: RequestActor) {
     }),
     listTechnicalOfficeEngineers(actor),
   ]);
-  const counters = await roundCounters([...held, ...oldUnheld], now);
+  const counters = await liveCounters([...held, ...oldUnheld], now);
 
   // "Received today" counts each arrival once per version; a version that came back again is an update.
   const sends = todayEvents.filter((x) => x.action === 'send_to_technical_office').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());

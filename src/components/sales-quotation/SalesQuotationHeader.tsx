@@ -4,6 +4,7 @@ import { salesStepKey, type SalesStep, type SalesSteps } from '../../domain/sale
 import { KeyFacts } from '../ui/KeyFacts';
 import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
 import { salesWhereNow } from '../quotation-flow/SalesPathTable';
+import { LateBadge } from '../quotation-flow/LateBadge';
 import { TakeOwnershipButton } from '../quotation-flow/TakeOwnershipButton';
 
 /**
@@ -38,6 +39,7 @@ export const SalesQuotationHeader: React.FC<{
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px]">
             <span data-testid="sales-quotation-where-now">
               <StatusText label={salesWhereNow(flow)} tone={toStatusTone(flow.toStatus)} />
+              <LateBadge late={flow.late} lateDepartment={flow.lateDepartment} />
             </span>
             {flow.priority === 'URGENT' && <PriorityBadge priority={flow.priority} />}
             {!flow.isCurrent && <span className="font-semibold text-amber-700">Older version · read-only</span>}

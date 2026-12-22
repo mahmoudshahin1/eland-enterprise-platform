@@ -44,6 +44,11 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
             <StatusPill tone={pilotStatusTone(detail.toStatus)}>
               <span data-testid="techquote-pilot-status">{detail.toStatusLabel}</span>
             </StatusPill>
+            {detail.late && (
+              <StatusPill tone="critical">
+                <span data-testid="late-badge" title="Over 3 working days (Sunday to Thursday)">Late</span>
+              </StatusPill>
+            )}
             <span className="text-[12px]" style={{ color: 'var(--pilot-fg-subtle)' }}>
               Engineer <strong data-testid="techquote-pilot-engineer">{engineer}</strong>
             </span>

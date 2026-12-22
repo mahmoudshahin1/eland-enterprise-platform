@@ -1,3 +1,4 @@
+import { LATE_SCAN_JOB, runLateScanJob } from '../quotationLate/lateScanJob';
 import { claimNextJob, completeJob, failJob, heartbeatJob, requeueJob } from './jobQueue';
 import { persistImportTransaction } from '../masterDataRepository';
 import { drainEmailOutbox, scheduleEmailOutboxDrain } from '../emailOutboxService';
@@ -24,6 +25,7 @@ export type JobHandler = (payload: unknown, ctx: JobContext) => Promise<unknown>
 
 export const handlers = new Map<string, JobHandler>([
   ['HEALTHCHECK', async () => ({ ok: true })],
+  [LATE_SCAN_JOB, async () => ({ ...(await runLateScanJob()) })],
   ['C2_IMPORT_EXECUTE', async (payload) => {
     if (!payload || typeof payload !== 'object') throw new Error('C2_IMPORT_EXECUTE payload is required.');
     const input = payload as Record<string, unknown>;

@@ -3,6 +3,7 @@ import { TO_STATUS_LABEL } from '../../domain/quotationFlow';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { FlowCountersPanel, PriorityBadge, StatusText, toStatusTone } from './FlowBits';
 import { buildTrackerSteps } from './FlowTrackerModel';
+import { LateBadge } from './LateBadge';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 
 const when = (iso: string) => cairoDateTime(iso);
@@ -23,6 +24,7 @@ export const FlowTracker: React.FC<{ flow: QuotationFlowDetail; onOpenVersion?: 
           <PriorityBadge priority={flow.priority} />
           {flow.marketRegionLabel && <span className="border border-[#ccdcec] px-2 py-0.5 text-[12px]">{flow.marketRegionLabel}</span>}
           <StatusText label={flow.whereNow} tone={toStatusTone(flow.toStatus)} />
+          <LateBadge late={flow.late} lateDepartment={flow.lateDepartment} />
         </div>
         {flow.lastComment && (
           <div className="border-l-4 border-[#f05335] bg-slate-50 px-3 py-2 text-[13px] text-slate-700">

@@ -227,7 +227,8 @@ export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: str
   return incomingLink(views[card], {
     source,
     engineer: scope === 'engineer' ? id : null,
-    holder: scope === 'team' && id ? `team:${id}` : scope === 'office' ? 'any' : null,
+    // The office's Late card also counts late quotations nobody has taken yet, so its list is not limited to held ones.
+    holder: scope === 'team' && id ? `team:${id}` : scope === 'office' && card !== 'late' ? 'any' : null,
   });
 }
 

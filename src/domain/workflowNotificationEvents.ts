@@ -15,3 +15,9 @@ export function flowEventCode(action: FlowAction): string {
 export function workflowNotificationEvents(): Array<{ action: FlowAction; eventCode: string }> {
   return FLOW_ACTIONS.map((action) => ({ action, eventCode: flowEventCode(action) }));
 }
+
+/**
+ * R13 step 6L: the notice a quotation gets when it passes its limit in a department. It is not a flow step, so it has
+ * its own row in the switches (Bell and Email on by default; the flow notices send no WhatsApp, and neither does this one).
+ */
+export const LATE_NOTIFICATION_EVENT = { eventCode: 'QUOTATION_LATE', label: 'A quotation is late in a department' } as const;

@@ -30,7 +30,7 @@ export function followUpAttention(page: Pick<FollowUpPage, 'scope' | 'now'>): At
     { key: 'nearLimit', label: 'Close to the limit', detail: 'Within a working day of 3 days', count: n.nearLimit, tone: 'warning', target: 'nearLimit' },
     engineer
       ? { key: 'vipOpen', label: 'VIP requests held', detail: 'Custom cables to build', count: n.vipOpen, tone: 'info', target: 'vipOpen' }
-      : { key: 'inBox', label: 'In the box', detail: 'Nobody took it yet', count: n.inBox, tone: 'info', target: 'inBox' },
+      : { key: 'inBox', label: 'In the box', detail: 'Nobody took it yet', count: Math.max(0, n.inBox - (n.lateInBox ?? 0)), tone: 'info', target: 'inBox' },
   ];
   return items.filter((i) => i.count > 0);
 }

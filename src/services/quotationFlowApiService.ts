@@ -178,6 +178,12 @@ export interface FlowListRow {
   lastActionAt: string | null;
   releasedAt: string | null;
   counters: FlowCounters;
+  /** R13 step 6L: past the limit in the department that has it now (the server's one answer; screens never work it out). */
+  late?: boolean;
+  /** The department that has it now (TECHNICAL_OFFICE, PROCUREMENT, COSTING, SALES), or null once closed. */
+  lateDepartment?: 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | 'SALES' | null;
+  /** Not late yet and within a working day of the limit. */
+  nearLimit?: boolean;
   /** R13-3: time in the department it is in now (hold left out). */
   timeInStage?: { workingDays: number; clockHours: number };
 }
@@ -302,6 +308,12 @@ export interface QuotationFlowDetail {
   lastComment: string | null;
   stageEnteredAt: string | null;
   counters: FlowCounters;
+  /** R13 step 6L: past the limit in the department that has it now (the server's one answer; screens never work it out). */
+  late?: boolean;
+  /** The department that has it now (TECHNICAL_OFFICE, PROCUREMENT, COSTING, SALES), or null once closed. */
+  lateDepartment?: 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING' | 'SALES' | null;
+  /** Not late yet and within a working day of the limit. */
+  nearLimit?: boolean;
   availableActions: FlowAction[];
   /** Why this Sales user cannot send the version to the Technical Office (only its Sales owner can), or null. */
   sendToTechnicalOfficeBlockedReason?: string | null;

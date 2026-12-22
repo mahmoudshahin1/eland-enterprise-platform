@@ -126,6 +126,8 @@ export const NOTIFICATION_EVENT_DEPARTMENT: Readonly<Record<string, Notification
   QUOTATION_URGENT_REQUESTED: 'sales',
   QUOTATION_URGENT_APPROVED: 'viewer',
   QUOTATION_URGENT_REJECTED: 'sales',
+  // R13 step 6L: told to four departments with one event code; the notice carries the department's own page as its link.
+  QUOTATION_LATE: 'viewer',
   ORDER_RELEASE_PO_VALIDATED: 'orders',
   ORDER_RELEASE_FINANCE_RELEASED: 'orders',
   ORDER_RELEASE_RELEASED_TO_PRODUCTION: 'orders',
@@ -172,7 +174,8 @@ export function viewerDepartment(roles: readonly string[] | null | undefined): N
 }
 
 function internalInquiryPath(department: NotificationDepartment, eventCode: string, inquiryId: string): string {
-  const flowStep = eventCode.startsWith(QUOTATION_FLOW_EVENT_PREFIX);
+  // A late notice (R13 step 6L) is about a quotation on the path, like a step: it opens the department's own page for it.
+  const flowStep = eventCode.startsWith(QUOTATION_FLOW_EVENT_PREFIX) || eventCode === 'QUOTATION_LATE';
   switch (department) {
     case 'technical_office':
       // A Sales quotation on the Technical Office path has its own TO page; a customer (VIP) inquiry's cables are built on its build page.

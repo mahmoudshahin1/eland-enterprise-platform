@@ -107,6 +107,8 @@ const ACTION_EVENTS = new Set([
   'STANDARD_CLARIFICATION_REQUESTED',
   'SALES_ORDER_CREATED',
   'SALES_TO_CUSTOMER',
+  // R13 step 6L: a quotation passed its limit in the recipient's department.
+  'QUOTATION_LATE',
   'QUOTATION_ISSUED',
   'STANDARD_QUOTATION_ISSUED',
   'STANDARD_QUOTATION_RETURNED',

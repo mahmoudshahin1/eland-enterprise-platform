@@ -10,6 +10,7 @@ import { REGION_LABEL } from '../../services/quotationFlowApiService';
 import type { AssignRow } from '../../services/technicalOfficeDashboardApiService';
 import { Pager, PriorityBadge } from './FlowBits';
 import { shortDate } from './ToFlowModel';
+import { LateBadge, lateRowClass } from './LateBadge';
 import { timerToneClass, type EngineerChoice } from './AssignModel';
 
 export const TypeBadge: React.FC<{ kind: AssignRow['kind'] }> = ({ kind }) =>
@@ -58,7 +59,8 @@ export const AssignTable: React.FC<{
                 key={row.key}
                 tabIndex={0}
                 data-testid="assign-row"
-                className={`cursor-pointer hover:bg-[#f4f8fc] ${row.priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : ''}`}
+                className={`cursor-pointer hover:bg-[#f4f8fc] ${lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : ''}`}
+                data-late={row.late ? 'true' : undefined}
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest('[data-row-click="ignore"]')) return;
                   onOpen(row);
@@ -102,7 +104,7 @@ export const AssignTable: React.FC<{
                   <span className="block whitespace-nowrap text-[11px] text-slate-500">{shortDate(row.sentAt)}</span>
                 </td>
                 <td className={`whitespace-nowrap align-top text-[12px] ${timerToneClass(row.timer.tone)}`}>{row.timer.label}</td>
-                <td className="align-top text-[12px]">{row.statusLabel}</td>
+                <td className="align-top text-[12px]"><span className="whitespace-nowrap">{row.statusLabel}<LateBadge late={row.late} lateDepartment={row.lateDepartment} /></span></td>
                 <td className="align-top">{row.assigneeName || <span className="text-slate-500">Nobody yet</span>}</td>
                 <td className="text-right align-top" data-row-click="ignore">
                   {renderActions(row)}

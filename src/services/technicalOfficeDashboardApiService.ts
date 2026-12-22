@@ -45,6 +45,9 @@ export type AssignRowStatus = 'unassigned' | 'in_progress' | 'on_hold' | 'at_pro
 export interface AssignRow {
   kind: AssignSource;
   key: string;
+  /** R13 step 6L: late now in the department that has it (Sales quotations only; the server decides). */
+  late?: boolean;
+  lateDepartment?: string | null;
   number: string;
   versionNo: number | null;
   requestNumbers: string[];
@@ -216,6 +219,8 @@ export interface FollowUpPage {
     onHold: number;
     atProcurement: number;
     inBox: number;
+    /** Office page: late quotations still in the box (already inside `late`). */
+    lateInBox?: number;
     late: number;
     nearLimit: number;
     vipOpen: number;

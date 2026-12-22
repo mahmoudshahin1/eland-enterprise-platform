@@ -29,6 +29,7 @@ import {
   type MetricEvent,
 } from '../domain/technicalOfficeMetrics';
 import {
+  LATE_MIN_WALL_MS,
   LIVE_INQUIRY,
   OPEN_STAGES,
   QuotationFlowError,
@@ -36,8 +37,8 @@ import {
   listTechnicalOfficeEngineers,
   prismaOrThrow,
   requireActor,
-  roundCounters,
 } from './quotationFlowService';
+import { liveCounters } from './quotationLate/lateReader';
 
 export type FollowUpScope = 'engineer' | 'team' | 'office';
 /** Most finishing steps read for one page (the office finishes about 120 a day). */
@@ -243,7 +244,24 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     }),
   ]);
   const limited = finishSteps.length > FINISH_LIMIT;
-  const counters = await roundCounters(held, now);
+  const counters = await liveCounters(held, now);
+  // R13 step 6L (LR11): on the office page a late quotation nobody has yet (still in the box) counts under Late, once, so
+  // this page, the overview card and the Incoming "Late" list give one number. The box card stays the whole box.
+  const unheldBox =
+    scope === 'office'
+      ? await prisma.quotationFlow.findMany({
+          where: {
+            inquiry: LIVE_INQUIRY,
+            stage: 'TECHNICAL_OFFICE',
+            toStatus: 'IN_BOX',
+            holderUserId: null,
+            sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - LATE_MIN_WALL_MS) },
+          },
+          select: { id: true, inquiryId: true, inquiryGroupKey: true, toStatus: true },
+        })
+      : [];
+  const boxCounters = await liveCounters(unheldBox, now);
+  const lateInBox = unheldBox.filter((r) => boxCounters.get(r.id)?.late).length;
 
   // --- Finished rounds this month and in the trend window, from the whole history of those quotations.
   const [steps, heldSteps] = await Promise.all([
@@ -282,7 +300,9 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     onHold: held2.filter((r) => r.stage === 'TECHNICAL_OFFICE' && r.toStatus === 'ON_HOLD').length,
     atProcurement: held2.filter((r) => r.stage === 'PROCUREMENT').length,
     inBox: box,
-    late: held2.filter((r) => r.counter.late).length,
+    /** Late quotations still in the box (office page only): they are inside `late`, and the Needs-you list shows them once. */
+    lateInBox,
+    late: held2.filter((r) => r.counter.late).length + lateInBox,
     nearLimit: held2.filter((r) => isNear(r.counter, r.toStatus)).length,
     vipOpen: new Set(vipHeld.map((r) => r.inquiryId ?? `request:${r.id}`)).size,
     oldest: [...held2]
