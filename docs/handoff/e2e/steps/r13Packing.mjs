@@ -9,7 +9,7 @@
 //                            adds and closes a rule), Drum Safety Data (draft, refused without the document, verify, no edit of a
 //                            verified version), Container Safety Data (a 40OT of its own).
 //   r13PackingEngineerAfter  The engineer again: the cable's packing now carries the weights the manager entered and is final.
-//   r13PackingCosting        Costing manager: the packing and safety tabs are not offered (Technical Office manager level and Admin only).
+//   r13PackingCosting        Costing manager: reads and edits the weights, but is not offered the footprint approval.
 //   r13PackingSales          Sales rep: no Master Data, no packing on the Sales quotation page.
 // They run after r13Late* (fresh.sh). Each step reads ctx.state.packing made by r13PackingEngineer.
 import { loginAs } from '../harness.mjs';
@@ -203,10 +203,16 @@ export async function r13PackingCosting(ctx, report) {
   const s = await loginAs('costing.manager');
   ctx.sessions.push(s);
   await s.go('/internal/master-data?tab=packing');
-  await s.settle(2000);
-  const tabs = s.all('[role="tab"], button', main(s)).map((b) => s.text(b));
-  report.check('R13-7A Costing manager: Master Data does not offer Packing Options, Drum Safety Data or Container Safety Data (they are for Technical Office managers and the administrator)', !['Packing Options', 'Drum Safety Data', 'Container Safety Data'].some((t) => tabs.some((x) => x.includes(t))), tabs.join(' | ').slice(0, 200));
-  report.check('R13-7A Costing manager: opening the Packing Options address shows no packing panel', !q(s, 'packing-options-panel') && !q(s, 'packing-pallet'), mainText(s).slice(0, 120));
+  await s.waitFor(() => q(s, 'packing-options-panel'), { what: 'Packing Options', timeout: 25000 }).catch(() => {});
+  await s.settle(600);
+  report.check('R13-7A Costing manager: reads the packing rules and the spools', qa(s, 'packing-rule-row').length >= 45 && qa(s, 'packing-item-row').length >= 26, `${qa(s, 'packing-rule-row').length} rules`);
+  report.check('R13-7A Costing manager: may enter a spool weight (the box and button are there)', Boolean(field(s, 'Empty weight of AIR-230x40')) && Boolean(s.findClickable(/Save weight of AIR-230x40/)), '');
+  await s.click(q(s, 'packing-pallet-edit'), { settle: 400 });
+  report.check('R13-7A Costing manager: is not offered the footprint approval (a Technical Office manager does that)', !q(s, 'packing-pallet-approve') && /footprint is approved|A Technical Office manager approves the footprint/.test(s.text(q(s, 'packing-pallet-form') || main(s))), '');
+  await s.type(field(s, 'Pallet payload (kg)'), '800');
+  await s.click(q(s, 'packing-pallet-save'), { settle: 1200 });
+  await s.waitFor(() => /800 kg/.test(s.text(q(s, 'packing-pallet') || main(s))), { what: 'the payload saved', timeout: 15000 }).catch(() => {});
+  report.check('R13-7A Costing manager: saved the pallet payload; the footprint stays Approved (it did not change)', /800 kg/.test(s.text(q(s, 'packing-pallet'))) && /Approved/.test(s.text(q(s, 'packing-pallet'))), s.text(q(s, 'packing-pallet') || main(s)).slice(0, 220));
 }
 
 export async function r13PackingSales(ctx, report) {
