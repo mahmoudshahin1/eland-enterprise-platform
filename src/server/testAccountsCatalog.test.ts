@@ -61,7 +61,12 @@ const USER_LIST: Row[] = [
 const ADDED_IN_ROUND_12: Row[] = [
   ['to.local.supervisor@energya.local', 'Amira Kamal', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', 'SUPERVISOR @ Technical Office: Local [LOCAL]'],
 ];
-const EXPECTED = [...USER_LIST, ...ADDED_IN_ROUND_12];
+// R13-3: the two Section Heads (Technical Office manager role), created once and never changed.
+const ADDED_IN_R13_3: Row[] = [
+  ['to.musab@energya.local', 'Musab', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', 'MANAGER @ Technical Office: Local [LOCAL]'],
+  ['to.aya@energya.local', 'Aya', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', 'MANAGER @ Technical Office: Local [LOCAL]'],
+];
+const EXPECTED = [...USER_LIST, ...ADDED_IN_ROUND_12, ...ADDED_IN_R13_3];
 
 const teamByCode = new Map(FLOW_TEAMS.map((t) => [t.code, t]));
 function seeded(): Row[] {
@@ -88,7 +93,7 @@ function seeded(): Row[] {
 const byEmail = (rows: Row[]) => new Map(rows.map((r) => [r[0], r]));
 
 describe('test accounts: the seed matches the account list', () => {
-  it('the list has 45 accounts plus the ones added in round 12, all distinct', () => {
+  it('the list has 45 accounts plus the ones added in round 12 and R13-3, all distinct', () => {
     assert.equal(USER_LIST.length, 45);
     assert.equal(new Set(EXPECTED.map((r) => r[0])).size, EXPECTED.length);
   });

@@ -118,6 +118,17 @@ export interface RejectReasonOption {
   requiresComment: boolean;
 }
 
+export interface AdminRejectReason extends RejectReasonOption {
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface NotificationSetting {
+  eventCode: string;
+  channel: 'EMAIL' | 'WHATSAPP' | 'BELL';
+  enabled: boolean;
+}
+
 export interface FlowCounters {
   totalWorkingDays: number;
   technicalOfficeWorkingDays: number;
@@ -760,6 +771,12 @@ export const quotationFlowApi = {
   managerPilot: (token: string) => httpClient.get<TechnicalOfficeManagerPilot>(`${BASE}/technical-office/manager-pilot`, { token }),
   /** R13-3: the listed reasons for Reject (manager or administrator). */
   rejectReasons: (token: string) => httpClient.get<{ reasons: RejectReasonOption[] }>(`${BASE}/reject-reasons`, { token }).then((r) => r.reasons),
+  /** R13-3 (Administration > Workflows): every reason, active or not. */
+  allRejectReasons: (token: string) => httpClient.get<{ reasons: AdminRejectReason[] }>(`${BASE}/reject-reasons?all=true`, { token }).then((r) => r.reasons),
+  saveRejectReason: (token: string, input: { code: string; label: string; requiresComment?: boolean; sortOrder?: number; isActive?: boolean }) =>
+    httpClient.put<{ reason: AdminRejectReason }>(`${BASE}/reject-reasons`, input, { token }).then((r) => r.reason),
+  notificationSettings: (token: string) => httpClient.get<{ settings: NotificationSetting[] }>(`${BASE}/notification-settings`, { token }).then((r) => r.settings),
+  setNotificationSetting: (token: string, input: NotificationSetting) => httpClient.put<NotificationSetting>(`${BASE}/notification-settings`, input, { token }),
   engineers: (token: string) => httpClient.get<{ engineers: TechnicalOfficeEngineer[] }>(`${BASE}/engineers`, { token }).then((r) => r.engineers),
   searchCables: (token: string, search: string) => httpClient.get<CableSearchResult>(`${BASE}/cables?search=${id(search)}`, { token }),
 

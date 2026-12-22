@@ -10,7 +10,7 @@ export type CostingScope = 'released' | 'questions' | 'all';
 /** The steps a department box may show; anything else the user could do belongs to another screen. */
 export const DEPT_BOX_ACTIONS: Record<DeptBoxDepartment, readonly FlowAction[]> = {
   procurement: ['procurement_reply'],
-  costing: ['costing_reply', 'costing_complete'],
+  costing: ['costing_reply', 'costing_return_to_technical_office', 'costing_complete'],
   planning: [],
 };
 

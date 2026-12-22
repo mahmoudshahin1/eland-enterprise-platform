@@ -91,6 +91,7 @@ T1, B1, B2, F1, X1, X2 and X3, so without `allAccountsSignIn`, the B1/B2 steps a
 | r2SalesManager, r2ManagerApprovePricing, r2Finance, r2Admin, r2CostProc, r2Customer, r2VipInternal | roles2.mjs | The roles the main path touches less: Sales manager, Finance user and manager, System administrator, Costing and Procurement managers, the customer portal (Eland VIP) |
 | elandStageTrack | eland.mjs | D3: "Where your request is" on the Eland customer's requests that `r2Customer` made: five stages in order, one current, a department never a person; none on a draft; the inquiry `r2Customer` opened is in the list. Run alone, run `r2Customer` first |
 | r2TOManager | roles2.mjs | The TO manager extras |
+| r13OwnEngineer, r13OwnManager, r13OwnCosting, r13OwnSales, r13OwnPlanning, r13OwnAdmin | r13Ownership.mjs | R13-3 workflow ownership, one step per role: engineer (Decisions without Reject, Shared Box and Tracking filters, banner), TO manager (Reject dialog, Assign and Reassign), Costing (Return to Technical Office, History), Sales representative (banner and History on the Sales page), Planning (comments only, no step button), Administrator (reject reasons and notification switches). Dialogs are cancelled; the admin steps use a reason made in the step and leave it switched off |
 
 Run one step: `node run.mjs costingPreview`, with the server `server.sh` started and the same `DATABASE_URL` in the
 shell (the steps after salesSendTO read the quotations from `state.json`).

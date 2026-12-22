@@ -152,7 +152,8 @@ export function managerFollowLink(scope: FollowUpScope, id: string | null = null
   return withParams(TO, { tab: 'manager-dashboard', follow });
 }
 
-const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority'];
+// classification, status and owningDepartment are the Shared Box and Tracking filters (R13-3), kept for the manager's links.
+const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority', 'classification', 'status', 'owningDepartment'];
 
 /**
  * Old links of the manager's retired screens, opened by the manager: the Assign tab

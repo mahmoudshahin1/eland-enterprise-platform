@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { departmentAnswers, salesPathResults, type SalesPathResult } from '../../domain/salesQuotationPage';
 import { flowErrorMessage, quotationFlowApi, type QuotationFile, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { FlowTracker } from '../quotation-flow/FlowTracker';
+import { FlowHistory } from '../quotation-flow/FlowHistory';
+import { ReadOnlyBanner } from '../quotation-flow/ReadOnlyBanner';
 import { DEPARTMENT_LABEL } from '../quotation-flow/FlowTrackerModel';
 import { TechQuoteChat } from '../quotation-flow/TechQuotePanels';
 import { ClarificationPanel } from '../quotation-flow/ClarificationPanel';
@@ -61,6 +63,7 @@ export const SalesTechnicalCostingSection: React.FC<{
 
   return (
     <div className="space-y-4" data-testid="sales-technical-section">
+      <ReadOnlyBanner text={flow.readOnlyBanner} />
       {flow.isCurrent && flow.toStatus === 'RETURNED_TO_SALES' && (
         <div className="border-l-4 border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]" role="note">
           <span className="font-bold text-[#f05335]">Returned by the Technical Office. </span>
@@ -132,6 +135,10 @@ export const SalesTechnicalCostingSection: React.FC<{
         <ClarificationPanel token={token} inquiryId={flow.inquiryId} mode="sales" />
       </div>
       <FlowTracker flow={flow} onOpenVersion={onOpenVersion} />
+      <section className="eq-card space-y-2 p-4" aria-label="History" data-testid="sales-flow-history">
+        <h3 className="font-bold text-[#002f60]">History</h3>
+        <FlowHistory events={flow.events} />
+      </section>
     </div>
   );
 };
