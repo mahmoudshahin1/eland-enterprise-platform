@@ -22,7 +22,7 @@ function headText(s) {
 }
 
 /** Press a decision, check the comment rule, fill and confirm. Returns the page text after. */
-export async function decide(s, report, label, { comment, requireComment = false, engineer, answer, tag } = {}) {
+export async function decide(s, report, label, { comment, requireComment = false, engineer, answer, tag, rejectReason } = {}) {
   const btn = await s.waitFor(() => decisionButton(s, label), { what: `decision ${label}` });
   await s.click(btn, { settle: 300 });
   const dlg = await s.waitFor(() => lastDialog(s), { what: `${label} dialog`, timeout: 3000 }).catch(() => null);
@@ -33,6 +33,11 @@ export async function decide(s, report, label, { comment, requireComment = false
   }
   const confirm = dlg.querySelector('[data-testid="flow-action-confirm"]');
   if (requireComment) report.check(`${tag || label}: dialog will not confirm without a comment`, confirm.disabled, s.text(dlg).slice(0, 200));
+  if (rejectReason) {
+    // R13-3: a Reject needs a listed reason as well as the comment.
+    report.check(`${tag || label}: dialog will not confirm with a comment but no reason`, !comment || confirm.disabled, s.text(dlg).slice(0, 200));
+    await s.select(dlg.querySelector('[data-testid="flow-reject-reason"]'), rejectReason);
+  }
   if (engineer) await s.select(dlg.querySelector('select'), engineer);
   if (answer) await s.click(s.all('label', dlg).find((l) => s.text(l) === answer).querySelector('input'));
   if (comment) await s.type(dlg.querySelector('textarea'), comment);
@@ -194,7 +199,13 @@ export async function toQcReject(ctx, report) {
   await s.click(await s.waitFor(() => decisionButton(s, 'Take'), { what: 'Take' }), { settle: 300 });
   const dlg = lastDialog(s);
   if (dlg && dlg.querySelector('[data-testid="flow-action-confirm"]')) await s.click(dlg.querySelector('[data-testid="flow-action-confirm"]'), { settle: 1000 });
-  await s.waitFor(() => decisionButton(s, 'Reject'), { what: 'reject button' });
-  const page = await decide(s, report, 'Reject', { comment: 'H07RN-F is not produced on our lines; outside our range.', requireComment: true });
-  report.check('Reject: quotation rejected and closed', /Rejected|Closed/.test(where(s)) && /Rejected/.test(headText(s)), `${where(s)} :: ${headText(s).slice(0, 300)}`);
+  // R13-3: the holder engineer is not offered Reject; only the Technical Office manager rejects, with a listed reason.
+  await s.waitFor(() => decisionButton(s, 'Release') || decisionButton(s, 'Hold'), { what: 'the engineer\'s decisions' });
+  report.check('Reject: the holder engineer is not offered Reject', !decisionButton(s, 'Reject'), s.all('button').map((b) => s.text(b)).filter((t) => /Reject|Release|Hold/.test(t)).join('|'));
+  const m = await loginAs('to.mohamed.abdelsattar');
+  ctx.sessions.push(m);
+  await openQuotation(m, q);
+  await m.waitFor(() => decisionButton(m, 'Reject'), { what: 'reject button for the manager' });
+  const page = await decide(m, report, 'Reject', { comment: 'H07RN-F is not produced on our lines; outside our range.', requireComment: true, rejectReason: 'Cable outside our manufacturing range' });
+  report.check('Reject: quotation rejected and closed', /Rejected|Closed/.test(where(m)) && /Rejected/.test(headText(m)), `${where(m)} :: ${headText(m).slice(0, 300)}`);
 }

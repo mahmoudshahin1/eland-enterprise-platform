@@ -107,7 +107,8 @@ export async function r13OwnManager(ctx, report) {
   }
   // Incoming: Assign / Reassign buttons on the manager's list.
   await s.go('/internal/technical-office?tab=incoming');
-  await s.waitFor(() => s.all('tbody tr').length > 0 || /Nothing|No /.test(mainText(s)), { what: 'Incoming list', timeout: 25000 }).catch(() => {});
+  // The Shared Box table is on the same page, so wait for the Incoming rows' own buttons.
+  await s.waitFor(() => s.all('tbody button').some((b) => /^(Assign|Reassign|Take|Delegate)$/.test(s.text(b))), { what: 'Incoming row buttons', timeout: 25000 }).catch(() => {});
   const labels = s.all('tbody button').map((b) => s.text(b)).filter((t) => /Assign|Reassign|Take|Delegate/.test(t));
   report.check('R13-3 manager: Incoming rows carry Assign or Reassign buttons', labels.some((l) => /Assign|Reassign/.test(l)), [...new Set(labels)].join(' | '));
 }
@@ -181,8 +182,7 @@ export async function r13OwnAdmin(ctx, report) {
   ctx.sessions.push(s);
   const stamp = ctx.stamp.toUpperCase();
   await s.go('/internal/administration');
-  await s.waitForText('Administration', { timeout: 20000 }).catch(() => {});
-  const tab = s.all('[role="tab"], button').find((b) => s.text(b) === 'Workflow governance');
+  const tab = await s.waitFor(() => s.all('[role="tab"], button').find((b) => s.text(b) === 'Workflow governance'), { what: 'Workflow governance tab', timeout: 25000 }).catch(() => null);
   report.check('R13-3 admin: Administration has the Workflow governance tab', Boolean(tab), '');
   if (!tab) return;
   await s.click(tab, { settle: 2500 });
@@ -190,7 +190,8 @@ export async function r13OwnAdmin(ctx, report) {
   report.check('R13-3 admin: the reject reasons list shows the 8 seeded reasons', Boolean(reasons) && s.all('tbody tr', reasons).length >= 8, reasons ? String(s.all('tbody tr', reasons).length) : 'no panel');
   report.check('R13-3 admin: no Delete button on reasons', Boolean(reasons) && !s.all('button', reasons).some((b) => /delete|remove/i.test(s.text(b))), '');
   if (reasons) {
-    const code = `E2E_${stamp}`;
+    // A new code on every run: reasons are never deleted, so a run leaves its own reason switched off.
+    const code = `E2E_${stamp}_${Date.now().toString(36).slice(-4).toUpperCase()}`;
     await s.type(q(s, 'reject-reason-new-code'), code);
     await s.type(q(s, 'reject-reason-new-label'), `E2E reason ${stamp}`);
     await s.click(q(s, 'reject-reason-add'), { settle: 1500 });
