@@ -4,7 +4,7 @@
 //   r13OwnManager   Technical Office manager: Reject (reason and comment required, cancelled), Assign/Reassign list.
 //   r13OwnCosting   Costing: Return to Technical Office (comment required, cancelled), history, no TO buttons.
 //   r13OwnSales     Sales representative: read-only banner and History on the Sales quotation page.
-//   r13OwnPlanning  Planning: comments yes, no step button, banner shown.
+//   r13OwnPlanning  Planning: no step button, banner and history shown (its comment box is R13-4).
 //   r13OwnAdmin     Administrator: Administration > Workflow governance: reject reasons (add, rename, deactivate,
 //                   reactivate) and one notification switch off and on.
 // They run on the isolated _e2e database only (fresh.sh / run.mjs refuse anything else) after the main run, so the
@@ -121,7 +121,9 @@ export async function r13OwnCosting(ctx, report) {
   await s.waitFor(() => s.findClickable('Reply to Sales', { exact: true }) || s.findClickable('Return to Technical Office', { exact: true }) || /Nothing for Costing|Read only/.test(mainText(s)), { what: 'Costing buttons', timeout: 25000 }).catch(() => {});
   await s.settle(800);
   const back = s.findClickable('Return to Technical Office', { exact: true });
-  report.check('R13-3 costing: the Costing box has Return to Technical Office beside Reply to Sales', Boolean(box) && Boolean(back) && Boolean(s.findClickable('Reply to Sales', { exact: true })), mainText(s).slice(0, 200));
+  // Reply to Sales is offered only while Sales has an open question, so it is noted, not required.
+  report.note(`Costing box buttons on qa: ${['Reply to Sales', 'Return to Technical Office', 'Costing done'].filter((l) => s.findClickable(l, { exact: true })).join(' | ')}`);
+  report.check('R13-3 costing: the Costing box has the Return to Technical Office button', Boolean(box) && Boolean(back), mainText(s).slice(0, 200));
   if (back) {
     await s.click(back, { settle: 1000 });
     const d = await s.waitFor(() => dialog(s), { what: 'Return dialog', timeout: 8000 }).catch(() => null);
@@ -169,8 +171,8 @@ export async function r13OwnPlanning(ctx, report) {
   report.check('R13-3 planning: the read-only banner says who owns it', Boolean(banner), banner ? s.text(banner) : 'no banner');
   const acting = s.all('button', box || s.document).filter((b) => /^(Release|Reject|Take|Assign|Delegate|Hold|Reply to Sales|Return to box|Return to Technical Office|Costing done)$/.test(s.text(b)));
   report.check('R13-3 planning: no step button at all', acting.length === 0, acting.map((b) => s.text(b)).join('|'));
-  const chat = q(s, 'techquote-chat');
-  report.check('R13-3 planning: the comment box stays open', Boolean(chat), '');
+  // The Planning comment box is built in R13-4 (r13PlanningFollow in commentsDashboards.mjs); the server keeps chat
+  // comments open to Planning in R13-3 (planningWriteRoutes.db.test.ts), so no screen check for it here.
   report.check('R13-3 planning: History is shown', Boolean(q(s, 'flow-history')), '');
 }
 
