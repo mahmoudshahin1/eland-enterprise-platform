@@ -14,7 +14,7 @@
 //   r13PackingCostingScreen  The quotation is released; Costing opens it in the Costing box and presses Run preview: cable 1 (on
 //                            spools) carries the warning "The chosen packing (spool or coil) has no price." and Costing done stays
 //                            on; cable 2 (Packing off) has none (review items 2 to 4).
-//   r13PackingCosting        Costing manager: reads and edits the weights, but is not offered the footprint approval.
+//   r13PackingCosting        Costing manager (O41): reads the packing rules, the spools and the safety data; no box or button to change any of it.
 //   r13PackingSales          Sales rep: no Master Data, no packing on the Sales quotation page.
 // They run after r13Late* (fresh.sh). Each step reads ctx.state.packing made by r13PackingEngineer.
 import { loginAs } from '../harness.mjs';
@@ -258,14 +258,16 @@ export async function r13PackingCosting(ctx, report) {
   await s.go('/internal/master-data?tab=packing');
   await s.waitFor(() => q(s, 'packing-options-panel'), { what: 'Packing Options', timeout: 25000 }).catch(() => {});
   await s.settle(600);
-  report.check('R13-7A Costing manager: reads the packing rules and the spools', qa(s, 'packing-rule-row').length >= 45 && qa(s, 'packing-item-row').length >= 26, `${qa(s, 'packing-rule-row').length} rules`);
-  report.check('R13-7A Costing manager: may enter a spool weight (the box and button are there)', Boolean(field(s, 'Empty weight of AIR-230x40')) && Boolean(s.findClickable(/Save weight of AIR-230x40/)), '');
-  await s.click(q(s, 'packing-pallet-edit'), { settle: 400 });
-  report.check('R13-7A Costing manager: is not offered the footprint approval (a Technical Office manager does that)', !q(s, 'packing-pallet-approve') && /footprint is approved|A Technical Office manager approves the footprint/.test(s.text(q(s, 'packing-pallet-form') || main(s))), '');
-  await s.type(field(s, 'Pallet payload (kg)'), '800');
-  await s.click(q(s, 'packing-pallet-save'), { settle: 1200 });
-  await s.waitFor(() => /800 kg/.test(s.text(q(s, 'packing-pallet') || main(s))), { what: 'the payload saved', timeout: 15000 }).catch(() => {});
-  report.check('R13-7A Costing manager: saved the pallet payload; the footprint stays Approved (it did not change)', /800 kg/.test(s.text(q(s, 'packing-pallet'))) && /Approved/.test(s.text(q(s, 'packing-pallet'))), s.text(q(s, 'packing-pallet') || main(s)).slice(0, 220));
+  report.check('R13-7A Costing manager (O41): reads the packing rules and the spools', qa(s, 'packing-rule-row').length >= 45 && qa(s, 'packing-item-row').length >= 26, `${qa(s, 'packing-rule-row').length} rules`);
+  report.check('R13-7A Costing manager (O41): has no box or button to enter a spool weight, change a rule or edit the pallet; the screen says who changes it', !field(s, 'Empty weight of AIR-230x40') && !s.findClickable(/Save weight of AIR-230x40/) && !q(s, 'packing-pallet-edit') && /Technical Office managers \(the Section Heads included\) and the administrator change them/.test(s.text(q(s, 'packing-options-panel'))), s.text(q(s, 'packing-options-panel') || main(s)).slice(0, 200));
+  await s.go('/internal/master-data?tab=drum-safety');
+  await s.waitFor(() => q(s, 'drum-safety-panel'), { what: 'Drum Safety Data', timeout: 25000 }).catch(() => {});
+  await s.settle(500);
+  report.check('R13-7A Costing manager (O41): Drum Safety Data opens to read, with no add button and the same sentence about who changes it', Boolean(q(s, 'drum-safety-panel')) && !q(s, 'drum-safety-add') && /Technical Office managers \(the Section Heads included\) and the administrator change it/.test(s.text(q(s, 'drum-safety-panel'))), '');
+  await s.go('/internal/master-data?tab=container-safety');
+  await s.waitFor(() => q(s, 'container-safety-panel'), { what: 'Container Safety Data', timeout: 25000 }).catch(() => {});
+  await s.settle(500);
+  report.check('R13-7A Costing manager (O41): Container Safety Data opens to read, with no add button', Boolean(q(s, 'container-safety-panel')) && !q(s, 'container-safety-add'), '');
 }
 
 export async function r13PackingSales(ctx, report) {

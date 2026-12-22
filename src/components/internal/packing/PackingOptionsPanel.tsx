@@ -9,7 +9,7 @@ import { useLoaded } from './usePackingMaster';
 
 /**
  * R13-7A: Master Data > Packing Options. The packing rules, the spools and coils they use and the pallet setting.
- * Technical Office managers and the Master Data roles change them; Technical Office engineers read them on the Technical Office
+ * Technical Office managers (the Section Heads included) and the administrator change them; Technical Office engineers read them on the Technical Office
  * page, tab "Packing data" (and see each cable's own packing under it on the quotation page).
  */
 export const PackingOptionsPanel: React.FC = () => {
@@ -19,7 +19,7 @@ export const PackingOptionsPanel: React.FC = () => {
   if (!data) return <Notice tone={error ? 'error' : 'info'}>{error ?? 'Loading the packing options...'}</Notice>;
   return (
     <div className="space-y-3" data-testid="packing-options-panel">
-      {!data.access.canEdit && <Notice>You can read the packing rules. Technical Office managers and the Master Data roles change them.</Notice>}
+      {!data.access.canEdit && <Notice>You can read the packing rules. Technical Office managers (the Section Heads included) and the administrator change them.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <PalletSettingSection master={data} busy={busy} onSave={(b) => run(() => packingMasterApi.savePallet(token, b), 'The pallet setting was not saved.')} />
       <PackingItemsSection

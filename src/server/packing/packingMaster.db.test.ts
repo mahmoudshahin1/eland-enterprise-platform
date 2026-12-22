@@ -46,6 +46,8 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
     people.manager = await testPerson(stamp, 'mgr', 'TECHNICAL_OFFICE_MANAGER');
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+    people.costingManager = await testPerson(stamp, 'costmgr', 'COSTING_MANAGER');
+    people.procurementManager = await testPerson(stamp, 'procmgr', 'PROCUREMENT_MANAGER');
     people.sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
     people.admin = await testPerson(stamp, 'admin', 'SYSTEM_ADMINISTRATOR');
     const prisma = getPrisma()!;
@@ -171,6 +173,7 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal((await call('GET', '/master', 'engineer')).status, 200);
       assert.equal((await call('PUT', '/pallet', 'engineer', { maxStackHeightMm: 1000 })).status, 403);
       assert.equal((await call('GET', '/drum-safety', 'costing')).status, 200);
+      assert.equal((await call('PUT', '/pallet', 'costing', { maxStackHeightMm: 1000 })).status, 403, 'Costing reads and does not write');
     });
     it('there is no way to delete: a DELETE on any packing or safety path is not a route', async () => {
       const call = (path: string) => fetch(`${base}/api/packing${path}`, { method: 'DELETE', headers: { Authorization: `Bearer ${tokens.admin}` } });
@@ -182,7 +185,7 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       const prisma = getPrisma()!;
       const used = await prisma.packingItem.findUniqueOrThrow({ where: { code: 'PWD02' } });
       await assert.rejects(() => prisma.packingItem.delete({ where: { id: used.id } }), /Foreign key|violat|constraint/i);
-      await addDrumSafetyVersion(drumCode, { manufacturer: 'M' }, people.costing);
+      await addDrumSafetyVersion(drumCode, { manufacturer: 'M' }, people.manager);
       const profile = await prisma.drumSafetyProfile.findUniqueOrThrow({ where: { drumCode } });
       await assert.rejects(() => prisma.drumSafetyProfile.delete({ where: { id: profile.id } }), /Foreign key|violat|constraint/i);
     });
@@ -195,7 +198,7 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal(item.emptyWeightKg, null);
       const coil = await createPackingOption({ packingKind: 'COIL', coilType: 'PLASTIC_SPOOL', itemCode: `X-${stamp}`, sizeLabel: '1x95', pieceLengthM: 250, piecesPerPallet: 20 }, people.manager);
       assert.equal(coil.item?.code, `X-${stamp}`);
-      const drum = await createPackingOption({ packingKind: 'DRUM', drumCode, family: 'TESTFAM' }, people.costing);
+      const drum = await createPackingOption({ packingKind: 'DRUM', drumCode, family: 'TESTFAM' }, people.manager);
       assert.equal(drum.drumCode, drumCode);
       const sheetMax = (await prisma.packingOption.aggregate({ where: { sourceTable: { not: null } }, _max: { sequence: true } }))._max.sequence ?? 0;
       assert.ok(coil.sequence > sheetMax);
@@ -222,7 +225,7 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
     it('an item used by an open rule cannot be retired; its type cannot change while rules use it; its weight can be entered', async () => {
       assert.equal((await refusal(retirePackingItem(`X-${stamp}`, people.manager))).code, 'CONFLICT');
       assert.equal((await refusal(savePackingItem({ code: `X-${stamp}`, itemType: 'AIR_COIL', outerDiameterMm: 250, heightMm: 90 }, people.manager))).code, 'CONFLICT');
-      const withWeight = await savePackingItem({ code: `X-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 250, barrelMm: 100, heightMm: 90, emptyWeightKg: 1.5 }, people.costing);
+      const withWeight = await savePackingItem({ code: `X-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 250, barrelMm: 100, heightMm: 90, emptyWeightKg: 1.5 }, people.manager);
       assert.equal(withWeight.emptyWeightKg === null ? null : Number(withWeight.emptyWeightKg), 1.5);
     });
     it('while rules use a spool its size cannot change (outer diameter, barrel, height); its label and empty weight still can', async () => {
@@ -234,7 +237,7 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       }
       const kept = await getPrisma()!.packingItem.findUniqueOrThrow({ where: { code: `X-${stamp}` } });
       assert.deepEqual([Number(kept.outerDiameterMm), Number(kept.barrelMm), Number(kept.heightMm)], [250, 100, 90], 'nothing was overwritten');
-      const relabelled = await savePackingItem({ ...base, label: 'Plastic spool, relabelled', emptyWeightKg: 1.8 }, people.costing);
+      const relabelled = await savePackingItem({ ...base, label: 'Plastic spool, relabelled', emptyWeightKg: 1.8 }, people.manager);
       assert.equal(relabelled.label, 'Plastic spool, relabelled');
       assert.equal(Number(relabelled.emptyWeightKg), 1.8);
     });
@@ -243,20 +246,21 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       const fixed = await savePackingItem({ code: `Y-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 210, barrelMm: 80, heightMm: 70 }, people.manager);
       assert.equal(Number(fixed.outerDiameterMm), 210);
     });
-    it('the pallet: Costing may enter height and weight but not approve the footprint; a manager approves; a changed footprint waits again', async () => {
+    it('the pallet: a Technical Office manager enters height and weight and approves the footprint; Costing cannot change it; a changed footprint waits again', async () => {
       const keep = await getPackingMaster(people.admin);
       assert.equal(keep.canApproveFootprint, true);
+      assert.equal((await getPackingMaster(people.manager)).canApproveFootprint, true);
       assert.equal((await getPackingMaster(people.costing)).canApproveFootprint, false);
       const body = { maxStackHeightMm: 1000, footprintLengthMm: 1200, footprintWidthMm: 800 };
-      const heights = await savePalletSetting({ ...body, ownHeightMm: 144, emptyWeightKg: 25 }, people.costing);
+      const heights = await savePalletSetting({ ...body, ownHeightMm: 144, emptyWeightKg: 25 }, people.manager);
       assert.equal(heights.ownHeightMm, 144);
       assert.equal(heights.footprintStatus, 'PENDING_APPROVAL');
       assert.equal((await refusal(savePalletSetting({ ...body, footprintStatus: 'APPROVED' }, people.costing))).code, 'FORBIDDEN');
       const approved = await savePalletSetting({ ...body, ownHeightMm: 144, emptyWeightKg: 25, footprintStatus: 'APPROVED' }, people.manager);
       assert.equal(approved.footprintStatus, 'APPROVED');
-      const kept = await savePalletSetting({ ...body, ownHeightMm: 150, emptyWeightKg: 25 }, people.costing);
+      const kept = await savePalletSetting({ ...body, ownHeightMm: 150, emptyWeightKg: 25 }, people.manager);
       assert.equal(kept.footprintStatus, 'APPROVED', 'the footprint did not change: it stays approved');
-      const moved = await savePalletSetting({ maxStackHeightMm: 1000, footprintLengthMm: 1100, footprintWidthMm: 800, ownHeightMm: 150, emptyWeightKg: 25 }, people.costing);
+      const moved = await savePalletSetting({ maxStackHeightMm: 1000, footprintLengthMm: 1100, footprintWidthMm: 800, ownHeightMm: 150, emptyWeightKg: 25 }, people.manager);
       assert.equal(moved.footprintStatus, 'PENDING_APPROVAL', 'a changed footprint waits for approval again');
       assert.ok(moved.versionNo > approved.versionNo, 'every save is a new version; the old ones stay');
       assert.equal((await refusal(savePalletSetting({ maxStackHeightMm: 1000, footprintStatus: 'APPROVED' }, people.manager))).code, 'VALIDATION_FAILED');
@@ -281,11 +285,11 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.ok(verified.verifiedAt);
       assert.equal((await refusal(updateDrumSafetyDraft(drumCode, v.versionNo, { manufacturer: 'Other' }, people.manager))).code, 'CONFLICT');
       assert.equal((await refusal(verifyDrumSafetyVersion(drumCode, v.versionNo, people.manager))).code, 'CONFLICT');
-      const second = await addDrumSafetyVersion(drumCode, { manufacturer: 'Test Maker', stackingInstructionRef: 'DOC-1 rev B' }, people.costing);
+      const second = await addDrumSafetyVersion(drumCode, { manufacturer: 'Test Maker', stackingInstructionRef: 'DOC-1 rev B' }, people.manager);
       assert.equal(second.versionNo, v.versionNo + 1, 'a change is a new version');
-      const retired = await retireDrumSafetyVersion(drumCode, second.versionNo, people.costing);
+      const retired = await retireDrumSafetyVersion(drumCode, second.versionNo, people.manager);
       assert.equal(retired.status, 'RETIRED');
-      assert.equal((await refusal(retireDrumSafetyVersion(drumCode, second.versionNo, people.costing))).code, 'CONFLICT');
+      assert.equal((await refusal(retireDrumSafetyVersion(drumCode, second.versionNo, people.manager))).code, 'CONFLICT');
       const listed = (await listDrumSafety(people.engineer)).drums.find((d) => d.drumCode === drumCode);
       assert.deepEqual(listed?.versions.map((x) => x.status), ['RETIRED', 'VERIFIED', 'DRAFT'], 'newest first; the earlier ones stay');
     });
@@ -322,12 +326,40 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal(retired.status, 'RETIRED');
     });
     it('negative: it needs its source to be verified; an unknown type, a bad unit and a non-positive figure are refused', async () => {
-      const draft = await addContainerSafetyVersion('20STD', { payloadKg: 20000 }, people.costing);
-      assert.equal((await refusal(verifyContainerSafetyVersion('20STD', draft.versionNo, people.costing))).code, 'VALIDATION_FAILED');
+      const draft = await addContainerSafetyVersion('20STD', { payloadKg: 20000 }, people.manager);
+      assert.equal((await refusal(verifyContainerSafetyVersion('20STD', draft.versionNo, people.manager))).code, 'VALIDATION_FAILED');
       assert.equal((await refusal(addContainerSafetyVersion('45HC', {}, people.manager))).code, 'NOT_FOUND');
       assert.equal((await refusal(addContainerSafetyVersion('40HQ', { floorUniformLoadUnit: 'PSI' }, people.manager))).code, 'VALIDATION_FAILED');
       assert.equal((await refusal(addContainerSafetyVersion('40HQ', { payloadKg: 0 }, people.manager))).code, 'VALIDATION_FAILED');
-      await retireContainerSafetyVersion('20STD', draft.versionNo, people.costing);
+      await retireContainerSafetyVersion('20STD', draft.versionNo, people.manager);
+    });
+  });
+  describe('O41: who changes the data (run last: it adds a drum safety version)', () => {
+    it('O41: Costing and the Procurement manager read the packing and safety data and change none of it (add, edit, verify, retire, approve all refused); a Technical Office manager may, and may verify the version they added themselves', async () => {
+      for (const who of [people.costing, people.costingManager, people.procurementManager]) {
+        const master = await getPackingMaster(who);
+        assert.deepEqual(master.access, { canRead: true, canEdit: false }, `${who.name} reads`);
+        await listDrumSafety(who); // reading is allowed (it would throw FORBIDDEN)
+        await listContainerSafety(who);
+        for (const attempt of [
+          () => savePackingItem({ code: `Z-${stamp}`, itemType: 'PLASTIC_SPOOL', outerDiameterMm: 250, barrelMm: 100, heightMm: 90 }, who),
+          () => createPackingOption({ packingKind: 'DRUM', drumCode, family: 'TESTFAM' }, who),
+          () => savePalletSetting({ maxStackHeightMm: 1000, footprintLengthMm: 1200, footprintWidthMm: 800, ownHeightMm: 150, emptyWeightKg: 25 }, who),
+          () => addDrumSafetyVersion(drumCode, { manufacturer: 'M' }, who),
+          () => verifyDrumSafetyVersion(drumCode, 1, who),
+          () => retireDrumSafetyVersion(drumCode, 1, who),
+          () => addContainerSafetyVersion('40HQ', {}, who),
+          () => verifyContainerSafetyVersion('40HQ', 1, who),
+          () => retireContainerSafetyVersion('40HQ', 1, who),
+        ]) {
+          assert.equal((await refusal(attempt())).code, 'FORBIDDEN', who.name ?? '');
+        }
+      }
+      // One person may verify: the manager adds a draft and verifies it themselves.
+      const draft = await addDrumSafetyVersion(drumCode, { manufacturer: 'O41 Maker', stackingInstructionRef: 'O41-1' }, people.manager);
+      const verified = await verifyDrumSafetyVersion(drumCode, draft.versionNo, people.manager);
+      assert.equal(verified.status, 'VERIFIED', 'the person who added the draft verified it themselves: no second person is needed');
+      await retireDrumSafetyVersion(drumCode, draft.versionNo, people.manager);
     });
   });
 });

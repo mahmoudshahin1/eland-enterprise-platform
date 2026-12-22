@@ -64,7 +64,7 @@ export const ContainerSafetyPanel: React.FC = () => {
   return (
     <div className="space-y-3" data-testid="container-safety-panel">
       <Notice>Container ratings come from the container's own specification and start empty. A version counts only after it is verified; a missing value makes the check "unknown".</Notice>
-      {!canEdit && <Notice>You can read this data. Technical Office managers and the Master Data roles change it.</Notice>}
+      {!canEdit && <Notice>You can read this data. Technical Office managers (the Section Heads included) and the administrator change it.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Container types">
         {data.containers.map((c) => {
