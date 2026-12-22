@@ -6,12 +6,20 @@
 
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
-import { lateState, type CounterDepartment, type CounterTone, type FlowEventLike, type LateState } from '../../domain/quotationFlow';
+import {
+  DEPARTMENT_DUE_WORKING_DAYS,
+  NEAR_LIMIT_WORKING_DAYS,
+  lateState,
+  type CounterDepartment,
+  type CounterTone,
+  type FlowEventLike,
+  type LateState,
+} from '../../domain/quotationFlow';
 
 export interface LateReadRef {
   inquiryId: string;
   inquiryGroupKey: string | null;
-  /** When the quotation was first created (the oldest version of the group). */
+  /** When this version of the quotation was created (the start of the time it can have been in a department). */
   createdAt: Date;
   /** The offer has been issued to the customer (inquiry status QUOTED): nothing is late any more. */
   issued: boolean;
@@ -79,10 +87,35 @@ export function lateRowFields(state: LateState): LateRowFields {
   return { late: state.late, lateDepartment: state.department, nearLimit: state.closeToLimit };
 }
 
-/** The flow rows that can be late: on the path, not a never-sent draft, not rejected; the inquiry live and not issued. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The shortest limit of any department: a stay can be late (or near the limit) only after this much clock time at the earliest. */
+export const SMALLEST_DUE_WORKING_DAYS = Math.min(...Object.values(DEPARTMENT_DUE_WORKING_DAYS));
+/** A stay can be late only once this much clock time has passed since its round started (working time is never more). */
+export const LATE_MIN_WALL_MS = SMALLEST_DUE_WORKING_DAYS * DAY_MS;
+/** A stay can be within a working day of the limit only once this much clock time has passed. */
+export const NEAR_MIN_WALL_MS = Math.max(0, SMALLEST_DUE_WORKING_DAYS - NEAR_LIMIT_WORKING_DAYS) * DAY_MS;
+/** The clock-time pre-filters keep a little more than they need (database and server clocks may differ a little); lateState then decides exactly. */
+export const WALL_PREFILTER_SLACK_MS = 10 * 60 * 1000;
+
+/**
+ * The clock-time pre-filter every late read shares: a stay can only be late if its round started long enough ago. The round
+ * starts when the quotation was sent to the Technical Office; a never-sent draft that Sales asked Costing about has no such
+ * date, so its stage-entry date stands in for it.
+ */
+export function stayWallPrefilter(now: Date, minWallMs: number = LATE_MIN_WALL_MS): Prisma.QuotationFlowWhereInput {
+  const cutoff = new Date(now.getTime() - minWallMs + WALL_PREFILTER_SLACK_MS);
+  return { OR: [{ sentToTechnicalOfficeAt: { lte: cutoff } }, { sentToTechnicalOfficeAt: null, stageEnteredAt: { lte: cutoff } }] };
+}
+
+/**
+ * The flow rows that can be late: on the path, not rejected, the inquiry live and not issued. A never-sent Sales draft is
+ * left out; a draft Sales asked Costing about (COSTING_QUESTION) is a stay in Costing and is kept.
+ */
 export const LATE_CANDIDATE_WHERE = {
   stage: { in: ['SALES', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION'] },
-  toStatus: { notIn: ['NOT_SENT', 'REJECTED'] },
+  toStatus: { not: 'REJECTED' },
+  NOT: { stage: 'SALES', toStatus: 'NOT_SENT' },
   inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED', 'QUOTED'] } },
 } satisfies Prisma.QuotationFlowWhereInput;
 
@@ -104,7 +137,7 @@ export async function readLateCandidates(opts: { now?: Date; inquiryIds?: string
   if (!prisma) throw new Error('The database is not available.');
   const now = opts.now ?? new Date();
   const rows = await prisma.quotationFlow.findMany({
-    where: { ...LATE_CANDIDATE_WHERE, ...(opts.inquiryIds ? { inquiryId: { in: opts.inquiryIds } } : {}) },
+    where: { AND: [LATE_CANDIDATE_WHERE, stayWallPrefilter(now), ...(opts.inquiryIds ? [{ inquiryId: { in: opts.inquiryIds } }] : [])] },
     select: CANDIDATE_SELECT,
   });
   const states = await readLateStates(
@@ -115,14 +148,12 @@ export async function readLateCandidates(opts: { now?: Date; inquiryIds?: string
 }
 
 /** Quotations late now, per department (the overview, and every count that must agree with it). */
-export async function lateCountsByDepartment(now: Date = new Date()): Promise<Record<CounterDepartment, number>> {
-  const { states } = await readLateCandidates({ now });
+export async function lateCountsByDepartment(now: Date = new Date(), inquiryIds?: string[]): Promise<Record<CounterDepartment, number>> {
+  const { states } = await readLateCandidates({ now, inquiryIds });
   const out: Record<CounterDepartment, number> = { TECHNICAL_OFFICE: 0, PROCUREMENT: 0, COSTING: 0, SALES: 0 };
   for (const state of states.values()) if (state.late && state.department) out[state.department] += 1;
   return out;
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The counter of the stay in the department that has the quotation now, in the shape the dashboards read. */
 export interface LiveCounter {
@@ -172,4 +203,25 @@ export async function liveCounters(
     });
   }
   return out;
+}
+
+/**
+ * The Technical Office's own counters (its cards, dashboards, follow-up and overview): the same counter, but a quotation that
+ * is late (or near the limit) at Procurement is Procurement's to chase, not counted here. The rows themselves still carry
+ * the Late tag in Technical Office lists, titled with the department that has them.
+ */
+export function technicalOfficeOnly(counters: Map<string, LiveCounter>): Map<string, LiveCounter> {
+  const out = new Map<string, LiveCounter>();
+  for (const [id, c] of counters) {
+    out.set(id, c.department === 'TECHNICAL_OFFICE' ? c : { ...c, late: false, closeToLimit: false, tone: c.tone === 'LATE' ? 'ON_TIME' : c.tone });
+  }
+  return out;
+}
+
+/** liveCounters, kept to the Technical Office's own stays (see technicalOfficeOnly). */
+export async function technicalOfficeCounters(
+  rows: Array<{ id: string; inquiryId: string; inquiryGroupKey: string | null; toStatus?: string }>,
+  now: Date = new Date()
+): Promise<Map<string, LiveCounter>> {
+  return technicalOfficeOnly(await liveCounters(rows, now));
 }

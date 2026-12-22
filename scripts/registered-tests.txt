@@ -631,3 +631,5 @@ src/domain/quotationLateNotice.test.ts
 src/server/quotationLate/lateNotice.db.test.ts
 src/server/quotationLate/lateBoxes.db.test.ts
 src/components/quotation-flow/LateBadge.dom.test.tsx
+src/server/quotationLate/lateReader.test.ts
+src/components/quotation-flow/LateScreens.dom.test.tsx

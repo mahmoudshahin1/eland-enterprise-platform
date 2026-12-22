@@ -36,7 +36,12 @@ const defaultTickDeps = (): LateTickDeps => ({
 export async function tickLateScan(deps: LateTickDeps = defaultTickDeps()): Promise<string | null> {
   if (!deps.enabled) return null;
   const key = lateScanSlotKey(deps.now());
-  await deps.enqueue(key);
+  try {
+    await deps.enqueue(key);
+  } catch (error) {
+    // Two workers queuing the same slot at once: the second one's insert meets the first one's row. The slot is queued; not an error.
+    if (!(typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002')) throw error;
+  }
   return key;
 }
 

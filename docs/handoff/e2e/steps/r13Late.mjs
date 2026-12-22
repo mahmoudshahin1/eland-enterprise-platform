@@ -97,13 +97,23 @@ export async function r13LateManager(ctx, report) {
   await s.settle(1000);
   const listed = s.all('[data-testid="assign-row"]');
   const inList = (number) => listed.some((r) => s.has(number, r));
-  report.check('R13-6L manager: the Late view lists the late quotations (office, box, Procurement) and not the on-time one', inList(made.TO.number) && inList(made.BOX.number) && inList(made.PROC.number) && !inList(made.FRESH.number), listed.map((r) => s.text(r).slice(0, 40)).join(' | ').slice(0, 300));
+  report.check('R13-6L manager: the Late view lists what is late at the Technical Office (held and in the box), not the one late at Procurement and not the on-time one', inList(made.TO.number) && inList(made.BOX.number) && !inList(made.PROC.number) && !inList(made.FRESH.number), listed.map((r) => s.text(r).slice(0, 40)).join(' | ').slice(0, 300));
   report.check('R13-6L manager: every row of the Late view says Late (the list and the word are one rule)', listed.length > 0 && listed.every((r) => badges(s, r).length >= 1), `${listed.length} rows, ${listed.filter((r) => badges(s, r).length >= 1).length} with the word`);
 
   const rows = await lateNotices(s, made.TO.number);
   report.check('R13-6L manager: the bell holds the notices of the office (held and in the box)', rows.some((r) => s.has(made.TO.number, r)) && rows.some((r) => s.has(made.BOX.number, r)), rows.map((r) => s.text(r).slice(0, 80)).join(' | '));
   const boxNotice = rows.find((r) => s.has(made.BOX.number, r));
   report.check('R13-6L manager: a quotation nobody has says "In the box, nobody has it."', Boolean(boxNotice) && /In the box, nobody has it\./.test(s.text(boxNotice)), boxNotice ? s.text(boxNotice).slice(0, 200) : 'none');
+
+  // Tracking: the quotation that is late at Procurement keeps its Late mark here, titled with the department that has it.
+  await s.go('/internal/technical-office?tab=quotations');
+  await s.waitFor(() => q(s, 'shared-tab-tracking'), { what: 'the Tracking tab', timeout: 25000 }).catch(() => {});
+  if (q(s, 'shared-tab-tracking')) await s.click(q(s, 'shared-tab-tracking'), { settle: 1500 });
+  await s.waitFor(() => rowWith(s, made.PROC.number), { what: 'the Procurement quotation in Tracking', timeout: 25000 }).catch(() => {});
+  const tracked = rowWith(s, made.PROC.number);
+  const trackedFresh = rowWith(s, made.FRESH.number);
+  report.check('R13-6L manager: Tracking shows Late on the quotation late at Procurement, titled "Late at Procurement", with the tint', Boolean(tracked) && badges(s, tracked).length === 1 && /Late at Procurement/.test(badges(s, tracked)[0].getAttribute('title') || '') && tracked.getAttribute('data-late') === 'true', tracked ? s.text(tracked).slice(0, 140) : mainText(s).slice(0, 140));
+  report.check('R13-6L manager: Tracking shows nothing on the on-time quotation', !trackedFresh || (badges(s, trackedFresh).length === 0 && trackedFresh.getAttribute('data-late') === null), trackedFresh ? s.text(trackedFresh).slice(0, 100) : 'not listed');
 }
 
 async function boxStep(ctx, report, { who, department, path: boxPath, number, other, label, homeCard }) {

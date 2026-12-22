@@ -8,6 +8,7 @@ import { TechQuoteActionBar } from './TechQuoteActionBar';
 import { techQuoteFactRows } from './TechQuoteFactRows';
 import { TechQuoteStageStrip } from './TechQuotePanels';
 import { WorkflowButton } from './WorkflowButton';
+import { LateBadge } from './LateBadge';
 import { classificationLabel, pilotStatusTone, timeInStageText } from './techQuotePilotModel';
 import type { TechQuotationPage } from './useTechQuotationPage';
 
@@ -46,7 +47,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
             </StatusPill>
             {detail.late && (
               <StatusPill tone="critical">
-                <span data-testid="late-badge" title="Over 3 working days (Sunday to Thursday)">Late</span>
+                <LateBadge late lateDepartment={detail.lateDepartment} bare />
               </StatusPill>
             )}
             <span className="text-[12px]" style={{ color: 'var(--pilot-fg-subtle)' }}>

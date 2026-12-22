@@ -6,10 +6,8 @@
 
 import type { QuotationMarketRegion, QuotationPriority } from '@prisma/client';
 import { getPrisma } from './db';
-import { createUserNotification } from './userNotificationService';
-import { enqueueEmail } from './emailOutboxService';
-import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
-import { TECHNICAL_OFFICE_ROLE_CODES, COSTING_ROLE_CODES, absolute } from '../domain/workflowNotificationPlan';
+import { deliverQuotationNotice } from './quotationNoticeDelivery';
+import { TECHNICAL_OFFICE_ROLE_CODES, COSTING_ROLE_CODES } from '../domain/workflowNotificationPlan';
 import { sendWhatsAppMessage } from './integrations/whatsAppNotifier';
 import { REGION_LABEL, type FlowAction } from '../domain/quotationFlow';
 import { technicalSummaryLine, type QuotationTechnicalSummary } from './quotationFlowReleaseSummary';
@@ -274,8 +272,6 @@ export async function recipientsFor(users: string[], roles: string[], exceptUser
   return rows.filter((r) => r.id !== exceptUserId);
 }
 
-const EMAIL_ENQUEUE_PARALLEL = 4;
-
 export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<void> {
   const prisma = getPrisma();
   if (!prisma) return;
@@ -289,36 +285,14 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
       const fresh = (await recipientsFor(r.users.filter(Boolean), r.roles, notice.actorUserId)).filter((u) => !told.has(u.id));
       for (const u of fresh) told.add(u.id);
       const userIds = fresh.map((u) => u.id);
-      const emails = fresh.map((u) => u.email).filter((e): e is string => Boolean(e));
       // One insert for every bell of this entry: a send to the box reaches the whole Technical Office, and
       // one insert per person kept the Sales user waiting (seconds once the server was busy).
-      if (off.has('BELL')) {
-        // The bell is switched off for this event.
-      } else if (userIds.length === 1) {
-        await createUserNotification({ userAccountId: userIds[0], title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link });
-      } else if (userIds.length > 1) {
-        await prisma.userNotification.createMany({
-          data: userIds.map((userAccountId) => ({ userAccountId, title: r.title, message: r.message, eventCode, entityType: 'CommercialInquiry', entityId: notice.inquiryId, link: r.link })),
-        });
-      }
-      if (r.email && !off.has('EMAIL')) {
-        const addresses = resolveNotificationEmailRecipients(process.env, emails);
-        // A few at a time rather than one by one; each mail still goes through the outbox on its own.
-        for (let i = 0; i < addresses.length; i += EMAIL_ENQUEUE_PARALLEL) {
-          await Promise.all(
-            addresses.slice(i, i + EMAIL_ENQUEUE_PARALLEL).map((toAddress) =>
-              enqueueEmail({
-                toAddress,
-                subject: r.title,
-                bodyText: `${r.message}\n\nOpen in Energya Quotation: ${absolute(r.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
-                eventCode,
-                entityType: 'CommercialInquiry',
-                entityId: notice.inquiryId,
-              }).catch((err) => console.warn('[quotation-flow] email enqueue failed (step kept)', err))
-            )
-          );
-        }
-      }
+      await deliverQuotationNotice(
+        fresh,
+        { title: r.title, message: r.message, link: r.link, eventCode, entityId: notice.inquiryId },
+        off,
+        { email: Boolean(r.email), emailFailure: '[quotation-flow] email enqueue failed (step kept)' }
+      );
       for (const userAccountId of off.has('WHATSAPP') ? [] : userIds) {
         await sendWhatsAppMessage({ userAccountId, text: `${r.title}\n${r.message}`, link: r.link });
       }

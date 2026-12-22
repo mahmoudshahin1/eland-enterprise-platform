@@ -8,7 +8,7 @@ import { DashboardShell } from '../dashboard/DashboardShell';
 import { departmentBoxLink, overviewCardLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 import { useDepartmentHome } from '../dashboard/useDashboardData';
 import { agoText } from '../quotation-flow/ToFlowModel';
-import { LateBadge } from '../quotation-flow/LateBadge';
+import { LateBadge, lateRowClass } from '../quotation-flow/LateBadge';
 
 /**
  * The home of Costing, Procurement, Planning and Finance (R5): the department's own counts (its section of the
@@ -92,7 +92,7 @@ const WaitingList: React.FC<{ department: BoxDepartment; page: FlowPage; nowMs: 
       ) : (
         <ul className="divide-y divide-[#ccdcec] text-[13px]">
           {page.rows.map((row) => (
-            <li key={row.inquiryId} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="home-waiting-row" data-late={department !== 'planning' && row.late ? 'true' : undefined}>
+            <li key={row.inquiryId} className={`flex flex-wrap items-center gap-2 py-1.5 ${department !== 'planning' ? lateRowClass(row) : ''}`} data-testid="home-waiting-row" data-late={department !== 'planning' && row.late ? 'true' : undefined}>
               <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpen(row.inquiryId)}>
                 {row.inquiryNumber}
               </button>

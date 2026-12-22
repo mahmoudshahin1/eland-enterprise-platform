@@ -1,4 +1,5 @@
 import React from 'react';
+import { DEPARTMENT_DUE_WORKING_DAYS, type CounterDepartment } from '../../domain/quotationFlow';
 
 /**
  * R13 step 6L (LR6): the one Late mark every screen shows. The word "Late" sits beside the status (colour is never the
@@ -17,14 +18,25 @@ export interface LateFields {
   lateDepartment?: string | null;
 }
 
-export const LateBadge: React.FC<LateFields> = ({ late, lateDepartment }) => {
-  if (!late) return null;
+/** The title of the mark: the department that has it and its limit, read from the domain (never typed here). */
+export function lateTitle(lateDepartment?: string | null): string {
   const where = lateDepartment ? DEPARTMENT_NAME[lateDepartment] ?? null : null;
-  return (
+  const days = lateDepartment && lateDepartment in DEPARTMENT_DUE_WORKING_DAYS ? DEPARTMENT_DUE_WORKING_DAYS[lateDepartment as CounterDepartment] : DEPARTMENT_DUE_WORKING_DAYS.TECHNICAL_OFFICE;
+  return `${where ? `Late at ${where}: ` : 'Late: '}over ${days} working days (Sunday to Thursday)`;
+}
+
+/** `bare`: only the word, for a screen that wraps it in its own pill (the pilot header). */
+export const LateBadge: React.FC<LateFields & { bare?: boolean }> = ({ late, lateDepartment, bare }) => {
+  if (!late) return null;
+  return bare ? (
+    <span data-testid="late-badge" title={lateTitle(lateDepartment)}>
+      Late
+    </span>
+  ) : (
     <span
       data-testid="late-badge"
       className="ml-1.5 inline-flex items-center border border-red-300 bg-red-50 px-1.5 py-px text-[11px] font-bold uppercase text-red-700"
-      title={where ? `Late at ${where}: over 3 working days (Sunday to Thursday)` : 'Late: over 3 working days (Sunday to Thursday)'}
+      title={lateTitle(lateDepartment)}
     >
       Late
     </span>

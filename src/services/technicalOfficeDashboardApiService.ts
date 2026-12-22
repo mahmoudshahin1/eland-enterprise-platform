@@ -219,8 +219,6 @@ export interface FollowUpPage {
     onHold: number;
     atProcurement: number;
     inBox: number;
-    /** Office page: late quotations still in the box (already inside `late`). */
-    lateInBox?: number;
     late: number;
     nearLimit: number;
     vipOpen: number;
