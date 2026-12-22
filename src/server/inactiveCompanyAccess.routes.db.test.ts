@@ -184,6 +184,8 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     });
     userIds.push(staffUser.id);
     staff.id = staffUser.id;
+    // R13-4: one access rule for both route sets; this staff user is the Sales owner of both quotations.
+    await prisma.commercialInquiry.updateMany({ where: { id: { in: [company.a.inquiryId, company.b.inquiryId] } }, data: { salesAssigneeUserId: staffUser.id } });
     staff.token = await sessionToken(staffUser.id, { name: staffUser.fullName, email: staffUser.email ?? undefined, userType: 'internal', roles: ['SALES_MANAGER'] });
     staff.actor = await resolveRequestActor(`Bearer ${staff.token}`);
     assert.ok(staff.actor.id, 'staff actor hydrates');

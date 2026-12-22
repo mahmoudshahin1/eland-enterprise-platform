@@ -127,6 +127,11 @@ describe('clarification threads: access and company binding (Q1, database)', { s
     await createUser('sales', { userType: 'internal', roleCode: 'SALES_REPRESENTATIVE' });
     await createUser('finance', { userType: 'internal', roleCode: 'FINANCE_MANAGER' });
     await createUser('planning', { userType: 'internal', roleCode: 'PLANNING_USER' });
+    // R13-4: one access rule for both route sets; the Sales user of these tests owns both quotations.
+    await prisma.commercialInquiry.updateMany({
+      where: { id: { in: [company.a.inquiryId, company.b.inquiryId] } },
+      data: { salesAssigneeUserId: users.sales.id, marketRegion: 'LOCAL' },
+    });
     for (const key of ['a', 'b'] as const) {
       const row = await prisma.technicalClarificationThread.create({
         data: { inquiryId: company[key].inquiryId, customerId: company[key].id, topic: `Q1 ${key} ${stamp}`, createdByUserId: users.sales.id, visibility: 'CUSTOMER' },

@@ -110,6 +110,13 @@ describe('clarification threads: authentication, authorization, ownership and co
   type Call = { op: string; args: any };
   const calls: Call[] = [];
   let threads: Record<string, ThreadRow> = seedThreads();
+  // The Sales scope is a dependency of the router; the default here is inside the scope.
+  const scopeStub = {
+    inScope: true,
+    needsScope: (actor: RequestActor) => actor.userType !== 'customer',
+    denialForInquiry: async () => (scopeStub.inScope ? null : { status: 403 as const, code: 'FORBIDDEN' as const, error: 'This quotation belongs to another Sales owner or region.' }),
+    threadWhere: async () => (scopeStub.inScope ? null : { createdByUserId: 'u-not-this-user' }),
+  };
 
   const withInquiry = (row: ThreadRow, args: any) =>
     args?.include?.inquiry ? { ...row, inquiry: row.inquiryId ? inquiries[row.inquiryId] ?? null : null } : { ...row };
@@ -168,6 +175,8 @@ describe('clarification threads: authentication, authorization, ownership and co
         getPrisma: () => prismaMock as unknown as ReturnType<TechnicalClarificationRouteDeps['getPrisma']>,
         customerPortalPermissions: async (actor) =>
           actor.userType === 'customer' ? portalPermissions[actor.id ?? ''] ?? [...DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES] : [],
+        // These tests mock the database; the Sales scope runs on the real database in salesScopeBothRouteSets.db.test.ts.
+        salesScope: scopeStub,
       })
     );
     await new Promise<void>((resolve) => {
@@ -183,6 +192,7 @@ describe('clarification threads: authentication, authorization, ownership and co
   beforeEach(() => {
     calls.length = 0;
     threads = seedThreads();
+    scopeStub.inScope = true;
   });
 
   const call = (path: string, token: string, init: RequestInit = {}) =>
@@ -443,6 +453,37 @@ describe('clarification threads: authentication, authorization, ownership and co
         await expectStatus(await patch(`/threads/${id}/resolve`, 'sales', {}), 404, 'NOT_FOUND');
       }
       assert.deepEqual(writes(), []);
+    });
+  });
+
+  // R13-4: one access rule for both route sets. The rule runs on the real database in salesScopeBothRouteSets.db.test.ts;
+  // here a stub proves that every route asks it before it reads or writes.
+  describe('Sales scope (stubbed rule)', () => {
+    it('GET /threads: the scope check and the scope filter are applied', async () => {
+      scopeStub.inScope = false;
+      await expectStatus(await call('/threads?inquiryId=inq-a', 'sales'), 403, 'FORBIDDEN');
+      await expectStatus(await call('/threads', 'sales'), 200);
+      const listCall = calls.find((c) => c.op === 'thread.findMany');
+      assert.ok(listCall, 'the list ran');
+      assert.deepEqual((listCall.args as { where: { AND: unknown[] } }).where.AND[1], { createdByUserId: 'u-not-this-user' });
+    });
+
+    it('POST /threads, POST messages and PATCH resolve are 403 and write nothing', async () => {
+      scopeStub.inScope = false;
+      await expectStatus(await post('/threads', 'sales', { topic: 'Q', inquiryId: 'inq-a' }), 403, 'FORBIDDEN');
+      await expectStatus(await post('/threads/t-a/messages', 'sales', { content: 'Hello' }), 403, 'FORBIDDEN');
+      await expectStatus(await patch('/threads/t-a/resolve', 'sales', {}), 403, 'FORBIDDEN');
+      assert.deepEqual(writes(), []);
+      assert.equal(threads['t-a'].status, 'OPEN');
+    });
+
+    it('positive: inside the scope the requests work; a customer is not asked for the staff scope', async () => {
+      await expectStatus(await post('/threads', 'sales', { topic: 'Q', inquiryId: 'inq-a' }), 201);
+      await expectStatus(await post('/threads/t-a/messages', 'sales', { content: 'Hello' }), 201);
+      await expectStatus(await patch('/threads/t-a/resolve', 'sales', {}), 200);
+      scopeStub.inScope = false;
+      await expectStatus(await call('/threads', 'custA'), 200);
+      await expectStatus(await post('/threads/t-a/messages', 'custA', { content: 'Hello' }), 201);
     });
   });
 });

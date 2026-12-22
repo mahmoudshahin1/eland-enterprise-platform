@@ -610,3 +610,4 @@ src/components/quotation-flow/QuotationChat.dom.test.tsx
 src/components/quotation-flow/ManagerPilot.dom.test.tsx
 src/components/profile/NewDesignSwitch.dom.test.tsx
 src/components/quotation-flow/PlanningScreen.dom.test.tsx
+src/server/salesScopeBothRouteSets.db.test.ts

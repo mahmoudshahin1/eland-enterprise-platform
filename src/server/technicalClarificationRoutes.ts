@@ -20,24 +20,38 @@ import {
   type ClarificationDenial,
   type ClarificationNeed,
 } from './technicalClarificationAccess';
+import {
+  clarificationNeedsSalesScope,
+  salesScopeDenialForInquiry,
+  salesScopeThreadWhere,
+  type ClarificationSalesScope,
+} from './technicalClarificationSalesScope';
 
 /**
  * Customer clarification threads. Q1: every route needs a signed-in user; customers pass the P4 company gate and
  * need the customer portal inquiry permissions and reach only their own company's CUSTOMER threads; staff need the inquiry permissions; the company of a new thread
  * comes from its inquiry (or, for a customer, its own company), never from a fixed fallback. See
- * technicalClarificationAccess.ts for the rules.
+ * technicalClarificationAccess.ts for the rules. R13-4: one access rule for both route sets (technicalClarificationSalesScope.ts).
  */
 export interface TechnicalClarificationRouteDeps {
   resolveActor: (authorization: string | undefined) => Promise<RequestActor>;
   getPrisma: typeof getPrisma;
   /** The customer user's active portal permission codes (empty for staff). */
   customerPortalPermissions: (actor: RequestActor) => Promise<string[]>;
+  /** The Sales scope of staff requests (the real rule by default; tests with a mocked database pass their own). */
+  salesScope?: ClarificationSalesScope;
 }
 
 const defaultDeps: TechnicalClarificationRouteDeps = {
   resolveActor: resolveRequestActor,
   getPrisma,
   customerPortalPermissions: resolveCustomerPortalPermissions,
+};
+
+const realSalesScope: ClarificationSalesScope = {
+  needsScope: clarificationNeedsSalesScope,
+  denialForInquiry: salesScopeDenialForInquiry,
+  threadWhere: salesScopeThreadWhere,
 };
 
 type Res = { status: (n: number) => { json: (b: unknown) => unknown } };
@@ -58,6 +72,7 @@ const authorSelect = (actor: RequestActor) =>
 const inquiryOwnerSelect = { select: { customerId: true, customerMasterId: true } } as const;
 
 export function createTechnicalClarificationRouter(deps: TechnicalClarificationRouteDeps = defaultDeps) {
+  const salesScope = deps.salesScope ?? realSalesScope;
   const technicalClarificationRouter = Router();
 
   /**
@@ -127,6 +142,10 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
           ids.length ? (await prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row) => row.id) : [],
       });
       if (isDenial(binding)) return sendDenial(res, binding);
+      if (salesScope.needsScope(actor, 'write')) {
+        const scope = await salesScope.denialForInquiry(actor, binding.inquiryId, null);
+        if (scope) return sendDenial(res, scope);
+      }
 
       const text = typeof message === 'string' ? message.trim() : '';
       const thread = await prisma.technicalClarificationThread.create({
@@ -163,8 +182,19 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
     try {
       const actor = await authorize(req, res, 'read');
       if (!actor) return;
-      const where = threadListWhere(actor, req.query as Record<string, unknown>);
-      if (isDenial(where)) return sendDenial(res, where);
+      const baseWhere = threadListWhere(actor, req.query as Record<string, unknown>);
+      if (isDenial(baseWhere)) return sendDenial(res, baseWhere);
+      let where: Record<string, unknown> = baseWhere;
+      if (salesScope.needsScope(actor, 'read')) {
+        // The Sales scope (technicalClarificationSalesScope.ts).
+        const named = typeof req.query.inquiryId === 'string' && req.query.inquiryId ? req.query.inquiryId : null;
+        if (named) {
+          const scope = await salesScope.denialForInquiry(actor, named, null);
+          if (scope) return sendDenial(res, scope);
+        }
+        const scoped = await salesScope.threadWhere(actor);
+        if (scoped) where = { AND: [baseWhere, scoped] };
+      }
       const prisma = deps.getPrisma();
       if (!prisma) return res.json({ threads: [] });
 
@@ -205,6 +235,10 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
 
       const loaded = await loadAccessibleThread(prisma, req.params.id, actor);
       if (!loaded.thread) return sendDenial(res, loaded.denial!);
+      if (salesScope.needsScope(actor, 'write')) {
+        const scope = await salesScope.denialForInquiry(actor, loaded.thread.inquiryId, loaded.thread.createdByUserId);
+        if (scope) return sendDenial(res, scope);
+      }
       const threadId = loaded.thread.id;
 
       const msg = await prisma.technicalClarificationMessage.create({
@@ -244,6 +278,10 @@ export function createTechnicalClarificationRouter(deps: TechnicalClarificationR
 
       const loaded = await loadAccessibleThread(prisma, req.params.id, actor);
       if (!loaded.thread) return sendDenial(res, loaded.denial!);
+      if (salesScope.needsScope(actor, 'write')) {
+        const scope = await salesScope.denialForInquiry(actor, loaded.thread.inquiryId, loaded.thread.createdByUserId);
+        if (scope) return sendDenial(res, scope);
+      }
 
       const thread = await prisma.technicalClarificationThread.update({
         where: { id: loaded.thread.id },
