@@ -27,7 +27,7 @@ export function requirePackingEdit(actor: RequestActor): PackingAccess {
   signedIn(actor);
   const access = packingAccess(actor);
   if (!access.canRead) throw issue('FORBIDDEN', 'Your role cannot read the packing and safety data.');
-  if (!access.canEdit) throw issue('FORBIDDEN', 'Only Technical Office managers and the Master Data roles change the packing and safety data.');
+  if (!access.canEdit) throw issue('FORBIDDEN', 'Only Technical Office managers (the Section Heads included) and the administrator change the packing and safety data.');
   return access;
 }
 
