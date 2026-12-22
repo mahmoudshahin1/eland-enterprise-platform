@@ -1,4 +1,5 @@
-import type { DrumStackingResult } from '../stackingSafety/drumStacking';
+import { drumStackingEligibility, type DrumStackingResult } from '../stackingSafety/drumStacking';
+import { activeSafetyVersion, type ContainerSafetyVersionView, type ContainerTypeCode } from '../stackingSafety/safetyTypes';
 import type { ContainerDims, LoadUnit, StackVerdict } from './containerStudyTypes';
 
 /**
@@ -95,6 +96,29 @@ export function calculatedStack(lower: LoadUnit, upper: LoadUnit, container: Con
 export function withManufacturerRating(calc: StackPairCalculation, manufacturer: DrumStackingResult | null): StackPairCalculation {
   if (!manufacturer || manufacturer.violations.length === 0) return calc;
   return { result: 'CANNOT_STACK', reasons: [...new Set([...calc.reasons, ...manufacturer.violations])], missing: calc.missing };
+}
+
+/**
+ * The one answer for one pair of drums in one container: calculated from size and weight, then the manufacturer's data when someone
+ * entered it (stricter only). The plan evaluation, the stacking outlook of each drum and every screen read this, so they cannot differ.
+ */
+export function pairVerdict(
+  lower: LoadUnit,
+  upper: LoadUnit,
+  dims: ContainerDims | null,
+  loadKg: number | null,
+  container: { typeCode: ContainerTypeCode; versions: readonly ContainerSafetyVersionView[] },
+  at: Date
+): StackPairCalculation {
+  const maker = [lower, upper].some((u) => activeSafetyVersion(u.safetyVersions, at))
+    ? drumStackingEligibility(
+        { drumCode: lower.code, flangeMm: lower.lengthMm, outerWidthMm: lower.widthMm, loadedWeightKg: lower.grossWeightKg, versions: lower.safetyVersions ?? [] },
+        { drumCode: upper.code, flangeMm: upper.lengthMm, outerWidthMm: upper.widthMm, loadedWeightKg: upper.grossWeightKg, versions: upper.safetyVersions ?? [] },
+        { typeCode: container.typeCode, versions: container.versions },
+        { orientation: 'UPRIGHT', tiers: 2, at }
+      )
+    : null;
+  return withManufacturerRating(calculatedStack(lower, upper, dims, loadKg), maker);
 }
 
 export const STACKING_BASIS_NOTE = 'Calculated from size and weight; no manufacturer load rating.';

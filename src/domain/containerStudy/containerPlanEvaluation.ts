@@ -1,6 +1,5 @@
 import { containerLoadCheck, type LoadPlacement } from '../stackingSafety/containerLoadCheck';
-import { drumStackingEligibility } from '../stackingSafety/drumStacking';
-import { activeSafetyVersion, CONTAINER_TYPE_CODES, type ContainerTypeCode } from '../stackingSafety/safetyTypes';
+import { CONTAINER_TYPE_CODES, type ContainerTypeCode } from '../stackingSafety/safetyTypes';
 import { allContainerDims } from './containerDims';
 import type {
   ArrangedContainer,
@@ -14,7 +13,7 @@ import type {
 } from './containerStudyTypes';
 import { geometryViolations, layoutState, rectOf } from './arrangementGeometry';
 import { engineItemOf, fitsOneContainer } from './engineAdapter';
-import { calculatedStack, withManufacturerRating } from './stackingCalculation';
+import { pairVerdict } from './stackingCalculation';
 
 /**
  * R13-8A: is this arrangement allowed, and how final is it? (pure; the server runs it on every save, the screen shows its answer)
@@ -127,16 +126,7 @@ export function evaluateArrangement(arr: Arrangement, units: readonly LoadUnit[]
     for (const x of layer1) {
       const upper = upperOf.get(x.unit.id);
       if (!upper) continue;
-      const calc = calculatedStack(x.unit, upper, dims, weightKg);
-      const maker = [x.unit, upper].some((u) => activeSafetyVersion(u.safetyVersions, at))
-        ? drumStackingEligibility(
-            { drumCode: x.unit.code, flangeMm: x.unit.lengthMm, outerWidthMm: x.unit.widthMm, loadedWeightKg: x.unit.grossWeightKg, versions: x.unit.safetyVersions ?? [] },
-            { drumCode: upper.code, flangeMm: upper.lengthMm, outerWidthMm: upper.widthMm, loadedWeightKg: upper.grossWeightKg, versions: upper.safetyVersions ?? [] },
-            { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] },
-            { orientation: 'UPRIGHT', tiers: 2, at }
-          )
-        : null;
-      const result = withManufacturerRating(calc, maker);
+      const result = pairVerdict(x.unit, upper, dims, weightKg, { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, at);
       pairs.push({ lowerId: x.unit.id, upperId: upper.id, result: result.result, reasons: result.reasons, missing: result.missing });
       if (result.result === 'CANNOT_STACK') violations.push(`${label}: ${unitWord(upper)} cannot stand on ${unitWord(x.unit)}. ${result.reasons.join(' ')}`);
       else if (result.result === 'NOT_CHECKED') missingData.push(`Stacking of ${unitWord(upper)} on ${unitWord(x.unit)} was not checked: ${result.missing.join('; ')}.`);

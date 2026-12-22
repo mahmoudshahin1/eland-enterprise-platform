@@ -134,10 +134,10 @@ export interface ContainerStudyStamp {
  * True when the saved plan is out of date: the drums of the quotation changed (the fingerprint), or the Drum Master values the plan was
  * worked out from changed (the hash saved with a verified plan). A plan saved without the hash is judged by the drums alone.
  */
-export function stampIsStale(stamp: Pick<ContainerStudyStamp, 'fingerprint' | 'record'>, fingerprint: string, currentDrumDataHash: string | null): boolean {
+export function stampIsStale(stamp: Pick<ContainerStudyStamp, 'fingerprint' | 'record'>, fingerprint: string, currentContainerInputsHash: string | null): boolean {
   if (stamp.fingerprint !== fingerprint) return true;
-  const saved = stamp.record?.drumDataHash;
-  return Boolean(saved) && currentDrumDataHash !== null && saved !== currentDrumDataHash;
+  const saved = stamp.record?.inputsHash;
+  return Boolean(saved) && currentContainerInputsHash !== null && saved !== currentContainerInputsHash;
 }
 
 /** Checks the plan the page sends with the stamp; anything else is dropped. */

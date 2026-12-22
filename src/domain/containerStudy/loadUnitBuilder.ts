@@ -47,6 +47,8 @@ export interface PalletFacts {
   footprintWidthMm: number | null;
   footprintApproved: boolean;
   emptyWeightKg: number | null;
+  /** The pallet's own height (without its load). The load height of a pallet adds it; a pallet with none entered is listed. */
+  ownHeightMm?: number | null;
 }
 
 export interface BuiltLoadUnits {
@@ -130,6 +132,7 @@ function palletUnits(line: LineFacts, rows: PackingRow[], pallet: PalletFacts, n
       const missing: string[] = [];
       if (!pallet.footprintApproved) missing.push('The pallet footprint is waiting for approval.');
       if (pallet.emptyWeightKg === null) missing.push('The empty weight of the pallet is not entered.');
+      if (!positive(pallet.ownHeightMm)) missing.push("The pallet's own height is not entered (the load height counts the spools only).");
       if (row.itemEmptyWeightKg === null) missing.push(`The empty weight of the spool or coil ${row.code} is not entered.`);
       if (!positive(line.kgPerKm)) missing.push(`The cable of line ${line.lineNumber} has no weight.`);
       if (!positive(height)) missing.push('The loaded height of the pallet is not known (the pallet height or the spool height is missing).');
@@ -190,7 +193,11 @@ export function buildLoadUnits(
     } else {
       units.push(...drumUnits(line, drums, safety, line.scheduleRows));
     }
-    if (units.length === before && !notes.some((n) => n.startsWith(`Line ${line.lineNumber}:`))) linesWithoutDrums.push(line.lineNumber);
+    if (units.length === before && !notes.some((n) => n.startsWith(`Line ${line.lineNumber}:`))) {
+      linesWithoutDrums.push(line.lineNumber);
+      // A cable left out of the containers keeps every plan PRELIMINARY: it is a note like a pallet that could not be made.
+      notes.push(`Line ${line.lineNumber}: it has no drums or packing yet, so it is not in the containers.`);
+    }
   }
   return { units, linesWithoutDrums, linesWithoutWeight: [...linesWithoutWeight], notes };
 }

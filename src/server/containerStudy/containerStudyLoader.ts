@@ -1,4 +1,4 @@
-import { currentDrumDataHash } from './drumDataHash';
+import { currentContainerInputsHash } from './containerInputsHash';
 import type { PrismaClient } from '@prisma/client';
 import { drumFactsFromMasterRows, laggingForQuotation } from '../../domain/lagging/quotationLagging';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
@@ -24,8 +24,8 @@ export interface ContainerStudyInputs {
   built: BuiltLoadUnits;
   specs: ContainerSpecs;
   fingerprint: string;
-  /** The hash of the Drum Master values read for this quotation's drums (saved with the plan; see drumDataHash.ts). */
-  drumDataHash: string;
+  /** The hash of the Drum Master values read for this quotation's drums (saved with the plan; see inputsHash.ts). */
+  inputsHash: string;
 }
 
 const num = (v: unknown): number | null => {
@@ -143,6 +143,7 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
       footprintWidthMm: catalog.pallet.footprintWidthMm,
       footprintApproved: catalog.pallet.footprintStatus === 'APPROVED',
       emptyWeightKg: catalog.pallet.emptyWeightKg,
+      ownHeightMm: catalog.pallet.ownHeightMm,
     },
     safety
   );
@@ -153,5 +154,5 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
   for (const code of CONTAINER_TYPE_CODES) versions[code] = (specByCode.get(code)?.versions ?? []).map(containerVersionView);
 
   const fingerprint = technicalDrumFingerprint(await loadFingerprintLines(prisma, inquiry.id));
-  return { inquiry, built, specs: { versions }, fingerprint, drumDataHash: await currentDrumDataHash(prisma, inquiry.id) };
+  return { inquiry, built, specs: { versions }, fingerprint, inputsHash: await currentContainerInputsHash(prisma, inquiry.id) };
 }

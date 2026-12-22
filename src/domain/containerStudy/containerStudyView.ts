@@ -4,6 +4,7 @@ import type { StudyPlan, StudyPlans } from './containerPlanBuilder';
 import { layoutFromSummary } from './arrangementGeometry';
 import { allContainerDims } from './containerDims';
 import { planMixWords } from './containerPlanRecord';
+import { isRecommendedArrangement } from './recommendedChoice';
 import type { Arrangement, ContainerSpecs, LoadUnit, PairEvaluation, PlanEvaluation, PlanState, StackVerdict, StuffingMode } from './containerStudyTypes';
 import { stackingOutlook, type DrumStackingOutlook } from './stackingOutlook';
 import { STACKING_BASIS_NOTE } from './stackingCalculation';
@@ -84,6 +85,8 @@ export interface StudyOptionView {
   label: string;
   mixed: boolean;
   recommended: boolean;
+  /** True when saving this plan (or its stacked variant) needs the engineer's reason: it is not the recommended plan. Decided by the server. */
+  rationaleRequired: boolean;
   plan: StudyPlanView;
   stacked: StudyPlanView | null;
 }
@@ -238,6 +241,7 @@ export function optionViews(plans: StudyPlans, units: readonly LoadUnit[], extra
     label: p.label,
     mixed: p.mixed,
     recommended: p.key === plans.recommendedKey,
+    rationaleRequired: !isRecommendedArrangement(p.arrangement, plans.plans.find((x) => x.key === plans.recommendedKey) ?? null),
     plan: planView(p, units, false, extraMissing, specs),
     stacked: p.stacked ? planView(p.stacked, units, true, extraMissing, specs) : null,
   }));

@@ -40,7 +40,7 @@ export interface ContainerPlanRecord {
    * The hash of the Drum Master values the plan was worked out from (empty weights, sizes, lagged values of the drums used). When it
    * differs from today's, the plan is out of date. A plan saved before this field existed has none, and is judged by the drums alone.
    */
-  drumDataHash?: string;
+  inputsHash?: string;
   /**
    * R13-8B: MANUAL when the engineer placed the units by hand (positions saved with the arrangement); CALCULATED when it is a plan the
    * system proposed. A plan saved before this field is CALCULATED. A calculated plan never replaces a manual one without the engineer saying so.

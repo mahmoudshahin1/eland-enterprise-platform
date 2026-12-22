@@ -11,7 +11,7 @@
 --
 -- Rollback (only the rows this migration added, found by their source text; versions someone entered by hand are untouched):
 --   DELETE FROM "ContainerSafetySpecVersion" WHERE "sourceRef" = 'values in code, approved by the business owner 2026-12-21';
---   DELETE FROM "ContainerSafetySpec" s WHERE NOT EXISTS (SELECT 1 FROM "ContainerSafetySpecVersion" v WHERE v."specId" = s."id");
+--   DELETE FROM "ContainerSafetySpec" s WHERE s."id" LIKE 'r13-container-spec-%' AND NOT EXISTS (SELECT 1 FROM "ContainerSafetySpecVersion" v WHERE v."specId" = s."id");
 
 INSERT INTO "ContainerSafetySpec" ("id", "typeCode") VALUES
   ('r13-container-spec-20STD', '20STD'),

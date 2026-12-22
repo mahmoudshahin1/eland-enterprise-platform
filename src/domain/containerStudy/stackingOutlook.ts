@@ -1,8 +1,6 @@
-import { drumStackingEligibility } from '../stackingSafety/drumStacking';
-import { activeSafetyVersion } from '../stackingSafety/safetyTypes';
 import { allContainerDims } from './containerDims';
 import type { Arrangement, ContainerSpecs, LoadUnit, StackVerdict } from './containerStudyTypes';
-import { calculatedStack, withManufacturerRating } from './stackingCalculation';
+import { pairVerdict } from './stackingCalculation';
 
 /**
  * R13-8A: the stacking answer for each DRUM of a plan, the one the screen shows beside the drum (pure).
@@ -36,17 +34,7 @@ export function stackingOutlook(arr: Arrangement, units: readonly LoadUnit[], sp
     const load = known ? placed.reduce((s, x) => s + (x.unit.grossWeightKg as number), 0) : null;
     const carried = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.au.onUnitId as string, x.unit]));
     const standing = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.unit.id, x.au.onUnitId as string]));
-    const verdict = (lower: LoadUnit, upper: LoadUnit) => {
-      const maker = [lower, upper].some((u) => activeSafetyVersion(u.safetyVersions, at))
-        ? drumStackingEligibility(
-            { drumCode: lower.code, flangeMm: lower.lengthMm, outerWidthMm: lower.widthMm, loadedWeightKg: lower.grossWeightKg, versions: lower.safetyVersions ?? [] },
-            { drumCode: upper.code, flangeMm: upper.lengthMm, outerWidthMm: upper.widthMm, loadedWeightKg: upper.grossWeightKg, versions: upper.safetyVersions ?? [] },
-            { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] },
-            { orientation: 'UPRIGHT', tiers: 2, at }
-          )
-        : null;
-      return withManufacturerRating(calculatedStack(lower, upper, dims ?? null, load), maker);
-    };
+    const verdict = (lower: LoadUnit, upper: LoadUnit) => pairVerdict(lower, upper, dims ?? null, load, { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, at);
     const freeLowers = placed.filter((x) => x.au.layer === 1 && x.unit.kind === 'DRUM' && !carried.has(x.unit.id)).map((x) => x.unit);
     for (const x of placed) {
       if (x.unit.kind !== 'DRUM') continue;

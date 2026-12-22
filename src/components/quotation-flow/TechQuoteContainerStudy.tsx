@@ -104,10 +104,27 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
               ))}
             </ul>
           )}
-          {view && (!plan || !option) && !control.loading && (
+          {view && (!plan || !option) && !control.loading && view.units.length === 0 && (
             <p className="text-[13px] text-slate-600" data-testid="techquote-container-empty">
               No drums yet. Set the drums of each cable in Cutting &amp; Drums, then the containers are planned here.
             </p>
+          )}
+          {view && (!plan || !option) && !control.loading && view.units.length > 0 && (
+            <p className="text-[13px] font-semibold text-[#f05335]" role="status" data-testid="techquote-container-no-plan">
+              No plan passes the checks. The reasons are below; change the drums or the container data and the study is worked out again.
+            </p>
+          )}
+          {view && view.rejected.length > 0 && (
+            <div className="space-y-1 border border-[#f05335] bg-orange-50 p-2 text-[12px] text-slate-800" data-testid="techquote-container-rejected">
+              <p className="font-semibold text-[#f05335]">Plans the checks refused ({view.rejected.length}):</p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {view.rejected.map((r) => (
+                  <li key={r.key} data-testid="techquote-container-rejected-plan">
+                    <span className="font-semibold">{r.label}</span>: {r.violations.join(' ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {view && plan && option && (
             <>

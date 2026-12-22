@@ -673,3 +673,5 @@ src/domain/containerStudy/arrangementHistory.test.ts
 src/domain/containerStudy/arrangementScene.test.ts
 src/components/quotation-flow/TechQuoteContainerStudy.dom.test.tsx
 src/components/quotation-flow/TechQuoteContainerArrange.dom.test.tsx
+src/domain/containerStudy/recommendedChoice.test.ts
+src/components/quotation-flow/ContainerPlanSummaryViews.dom.test.tsx
