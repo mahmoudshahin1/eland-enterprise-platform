@@ -1682,7 +1682,7 @@ function hasAnyAdvancedFilter(query) {
   );
 }
 function toCableSearchHit(row2) {
-  const num19 = (v) => {
+  const num20 = (v) => {
     if (v == null || v === "") return null;
     const n2 = Number(v);
     return Number.isFinite(n2) ? n2 : null;
@@ -1702,8 +1702,8 @@ function toCableSearchHit(row2) {
     armour: row2.armour ?? null,
     sheath: row2.sheath ?? null,
     description: row2.description,
-    diameterMm: num19(row2.diameter),
-    weightKgKm: num19(row2.weight)
+    diameterMm: num20(row2.diameter),
+    weightKgKm: num20(row2.weight)
   };
 }
 function cableSearchHitHasCostingLeak(hit) {
@@ -1947,7 +1947,7 @@ function catalogProductHasCostingLeak(product) {
   return CABLE_SEARCH_FORBIDDEN_RESULT_KEYS.some((k) => keys.includes(k));
 }
 function toCustomerCatalogProduct(row2) {
-  const num19 = (v) => {
+  const num20 = (v) => {
     if (v == null || v === "") return null;
     const n2 = Number(v);
     return Number.isFinite(n2) ? n2 : null;
@@ -1968,8 +1968,8 @@ function toCustomerCatalogProduct(row2) {
     armour: row2.armour ?? null,
     sheath: row2.sheath ?? null,
     standard: row2.standard ?? null,
-    diameterMm: num19(row2.diameter),
-    weightKgKm: num19(row2.weight),
+    diameterMm: num20(row2.diameter),
+    weightKgKm: num20(row2.weight),
     display
   };
 }
@@ -2276,6 +2276,9 @@ function drumFromRow(row2) {
     maxWeight: decOrNull(row2.maxWeight),
     clearanceMm: decOrNull(row2.clearanceMm),
     emptyDrumNetWeightKg: decOrNull(row2.emptyDrumNetWeightKg),
+    laggedEmptyDrumNetWeightKg: decOrNull(row2.laggedEmptyDrumNetWeightKg),
+    laggedOuterDiameterMm: decOrNull(row2.laggedOuterDiameterMm),
+    laggedOuterWidthMm: decOrNull(row2.laggedOuterWidthMm),
     dimensionUnitNote: "SOURCE_UNIT_NOT_IN_FILE",
     capacityUom: "CONFIGURATION_REQUIRED",
     status: row2.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
@@ -7783,6 +7786,9 @@ async function persistImportTransaction(args) {
             maxWeight: drum.maxWeight ?? null,
             clearanceMm: drum.clearanceMm ?? null,
             emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null,
+            laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg ?? null,
+            laggedOuterDiameterMm: drum.laggedOuterDiameterMm ?? null,
+            laggedOuterWidthMm: drum.laggedOuterWidthMm ?? null,
             capacityUom: "CONFIGURATION_REQUIRED",
             dimensionUnitNote: "SOURCE_UNIT_NOT_IN_FILE",
             status: drum.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
@@ -7801,6 +7807,10 @@ async function persistImportTransaction(args) {
             ...drum.maxWeight != null ? { maxWeight: drum.maxWeight } : {},
             ...drum.clearanceMm != null ? { clearanceMm: drum.clearanceMm } : {},
             ...drum.emptyDrumNetWeightKg != null ? { emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg } : {},
+            // R13-7B: a blank lagged cell in the file leaves what is stored; a number replaces it.
+            ...drum.laggedEmptyDrumNetWeightKg != null ? { laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg } : {},
+            ...drum.laggedOuterDiameterMm != null ? { laggedOuterDiameterMm: drum.laggedOuterDiameterMm } : {},
+            ...drum.laggedOuterWidthMm != null ? { laggedOuterWidthMm: drum.laggedOuterWidthMm } : {},
             status: drum.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
             sourceBatch: drum.sourceBatch || null
           }
@@ -9101,7 +9111,7 @@ async function loginWithPassword(emailOrUsername, password, ip) {
     where: { OR: [{ email: { equals: ident, mode: "insensitive" } }, { username: { equals: ident, mode: "insensitive" } }] },
     include: { roles: { include: { role: true } } }
   });
-  const fail24 = async (userId) => {
+  const fail25 = async (userId) => {
     if (userId) {
       const updated = await prisma5.userAccount.update({
         where: { id: userId },
@@ -9124,7 +9134,7 @@ async function loginWithPassword(emailOrUsername, password, ip) {
     const err = Object.assign(new Error("Invalid email or password credentials."), { code: "UNAUTHORIZED", http: 401 });
     throw err;
   };
-  if (!user) await fail24();
+  if (!user) await fail25();
   if (!user.isActive || user.status === "INACTIVE") {
     await writeAudit2({ entity: "UserAccount", entityId: user.id, action: "LOGIN_FAILURE", message: "Inactive user" });
     throw Object.assign(new Error("Account is inactive."), { code: "UNAUTHORIZED", http: 401 });
@@ -9134,7 +9144,7 @@ async function loginWithPassword(emailOrUsername, password, ip) {
     throw Object.assign(new Error("Account is locked."), { code: "UNAUTHORIZED", http: 401 });
   }
   const ok2 = await verifyPassword(password, user.passwordHash);
-  if (!ok2) await fail24(user.id);
+  if (!ok2) await fail25(user.id);
   if (await customerCompanyClosesAccess(user.id, user.userType)) {
     await writeAudit2({ entity: "UserAccount", entityId: user.id, action: "LOGIN_FAILURE", message: "Customer company is inactive" });
     throw companyInactiveSignInError();
@@ -11297,11 +11307,11 @@ function inquiryDrumScheduleRowsEquivalent(left, right) {
   return a.every((row2, index) => {
     const other = b[index];
     if (!other) return false;
-    const positive11 = row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent;
+    const positive12 = row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent;
     const negative = row2.drumToleranceNegativePercent ?? row2.drumTolerancePercent;
     const otherPositive = other.drumTolerancePositivePercent ?? other.drumTolerancePercent;
     const otherNegative = other.drumToleranceNegativePercent ?? other.drumTolerancePercent;
-    return row2.drumCode === other.drumCode && row2.noOfDrums === other.noOfDrums && row2.cuttingLengthM === other.cuttingLengthM && positive11 === otherPositive && negative === otherNegative;
+    return row2.drumCode === other.drumCode && row2.noOfDrums === other.noOfDrums && row2.cuttingLengthM === other.cuttingLengthM && positive12 === otherPositive && negative === otherNegative;
   });
 }
 function expandPhysicalDrumsFromInquirySchedule(schedule, inquiryLineId) {
@@ -17393,8 +17403,8 @@ function parseAmount2(value) {
   if (value === null || value === void 0 || value === "") {
     fail2("INVALID_RATE_AMOUNT", "Rate amount is required and must be greater than zero.");
   }
-  const num19 = Number(value);
-  if (!Number.isFinite(num19) || num19 <= 0) {
+  const num20 = Number(value);
+  if (!Number.isFinite(num20) || num20 <= 0) {
     fail2("INVALID_RATE_AMOUNT", "Rate amount must be greater than zero.");
   }
   return new import_client6.Prisma.Decimal(String(value));
@@ -23020,13 +23030,13 @@ function pathData(segments, x, y, k) {
     return `${seg[0]}${px(seg[1])} ${py(seg[2])}`;
   }).join(" ");
 }
-function setWord(word, x, y, k, tracking, strokeWidth, accentBars) {
+function setWord(word2, x, y, k, tracking, strokeWidth, accentBars) {
   const shapes = [];
   let cursor = x;
-  [...word].forEach((letter, index) => {
+  [...word2].forEach((letter, index) => {
     const glyph = GLYPHS[letter];
     if (!glyph) return;
-    if (index > 0) cursor += (tracking + (KERNING[word[index - 1] + letter] ?? 0)) * k;
+    if (index > 0) cursor += (tracking + (KERNING[word2[index - 1] + letter] ?? 0)) * k;
     glyph.strokes.forEach((stroke) => {
       shapes.push({ kind: "stroke", d: pathData(stroke.segments, cursor, y, k), tone: accentBars && stroke.accent ? "accent" : "primary", width: strokeWidth });
     });
@@ -23034,8 +23044,8 @@ function setWord(word, x, y, k, tracking, strokeWidth, accentBars) {
   });
   return { shapes, width: cursor - x };
 }
-function wordWidth(word, k, tracking) {
-  const letters = [...word].filter((l) => GLYPHS[l]);
+function wordWidth(word2, k, tracking) {
+  const letters = [...word2].filter((l) => GLYPHS[l]);
   const gaps = letters.slice(1).reduce((sum, l, i) => sum + tracking + (KERNING[letters[i] + l] ?? 0), 0);
   return letters.reduce((sum, l) => sum + GLYPHS[l].width * k, 0) + gaps * k;
 }
@@ -23719,7 +23729,7 @@ function tableBlock(c, s2, columns, rows) {
   const headSize = (row2, w) => {
     for (let size = s2.th; size > MIN_HEAD_SIZE; size -= 0.05) {
       const fits = row2.cells.every(
-        (text18, i) => text18.split(" ").every((word) => c.textWidth(word, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
+        (text18, i) => text18.split(" ").every((word2) => c.textWidth(word2, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
       );
       if (fits) return size;
     }
@@ -27176,6 +27186,12 @@ function lineCreates(lines, options) {
     quantityUom: line.quantityUom,
     requestedLengthMeters: line.requestedLengthMeters,
     cuttingLengthMeters: line.cuttingLengthMeters,
+    // R13-7A: the Packing button of a cable goes with it to the new version (lagging travels in configurationPayload below).
+    packingEnabled: line.packingEnabled,
+    packingType: line.packingType,
+    coilType: line.coilType,
+    reelCode: line.reelCode,
+    packingPlan: line.packingPlan === null ? import_client10.Prisma.JsonNull : line.packingPlan,
     drumType: line.drumType,
     cableTolerancePercent: line.cableTolerancePercent,
     drumSchedule: line.drumSchedule === null ? import_client10.Prisma.JsonNull : line.drumSchedule,
@@ -28425,6 +28441,93 @@ var init_whatsAppNotifier = __esm({
   }
 });
 
+// src/domain/lagging/laggingChoice.ts
+function isLaggingChoice(value) {
+  return typeof value === "string" && LAGGING_CHOICES.includes(value);
+}
+function readStoredChoice(value) {
+  return value === "ON" || value === "OFF" ? value : "INHERIT";
+}
+function readQuotationLagging(value) {
+  return value === "ON" ? "ON" : "OFF";
+}
+function resolveLagging(levels) {
+  if (levels.drum === "ON" || levels.drum === "OFF") return { lagged: levels.drum === "ON", source: "DRUM" };
+  if (levels.line === "ON" || levels.line === "OFF") return { lagged: levels.line === "ON", source: "LINE" };
+  if (levels.quotation === "ON" || levels.quotation === "OFF") return { lagged: levels.quotation === "ON", source: "QUOTATION" };
+  return { lagged: false, source: "DEFAULT" };
+}
+function drumRowKey(drumCode, cuttingLengthM) {
+  return `${String(drumCode).trim()}@${Number(cuttingLengthM)}`;
+}
+function readDrumChoices(value) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [key2, v] of Object.entries(value)) if (v === "ON" || v === "OFF") out[key2] = v;
+  return out;
+}
+function resolveLineLagging(input) {
+  const line = resolveLagging({ quotation: input.quotation, line: input.lineChoice, drum: null });
+  const quotationLagged = input.quotation === "ON";
+  const rows = input.rows.map((row2, index) => {
+    const key2 = drumRowKey(row2.drumCode, row2.cuttingLengthM);
+    const choice = input.drumChoices[key2] ?? "INHERIT";
+    const resolved = resolveLagging({ quotation: input.quotation, line: input.lineChoice, drum: choice });
+    return { index, key: key2, drumCode: row2.drumCode, choice, lagged: resolved.lagged, source: resolved.source, changedHere: choice !== "INHERIT" && resolved.lagged !== line.lagged };
+  });
+  return {
+    choice: input.lineChoice,
+    lagged: line.lagged,
+    source: line.source,
+    changedHere: input.lineChoice !== "INHERIT" && line.lagged !== quotationLagged,
+    rows
+  };
+}
+var LAGGING_CHOICES;
+var init_laggingChoice = __esm({
+  "src/domain/lagging/laggingChoice.ts"() {
+    LAGGING_CHOICES = ["INHERIT", "ON", "OFF"];
+  }
+});
+
+// src/domain/lagging/laggingStorage.ts
+function readQuotationLaggingMode(commercialMetadata) {
+  return readQuotationLagging(asRecord2(commercialMetadata)[QUOTATION_LAGGING_KEY]);
+}
+function withQuotationLaggingMode(commercialMetadata, mode) {
+  const next = { ...asRecord2(commercialMetadata) };
+  if (mode === "ON") next[QUOTATION_LAGGING_KEY] = "ON";
+  else delete next[QUOTATION_LAGGING_KEY];
+  return next;
+}
+function readLineLaggingState(configurationPayload) {
+  const stored = asRecord2(asRecord2(configurationPayload)[LINE_LAGGING_KEY]);
+  return { choice: readStoredChoice(stored.choice), drumChoices: readDrumChoices(stored.drums) };
+}
+function withLineLaggingState(configurationPayload, state) {
+  const next = { ...asRecord2(configurationPayload) };
+  const hasDrums = Object.keys(state.drumChoices).length > 0;
+  if (state.choice === "INHERIT" && !hasDrums) delete next[LINE_LAGGING_KEY];
+  else next[LINE_LAGGING_KEY] = { choice: state.choice, drums: state.drumChoices };
+  return next;
+}
+function withoutLaggingState(configurationPayload) {
+  const record6 = asRecord2(configurationPayload);
+  if (!(LINE_LAGGING_KEY in record6)) return configurationPayload;
+  const next = { ...record6 };
+  delete next[LINE_LAGGING_KEY];
+  return next;
+}
+var QUOTATION_LAGGING_KEY, LINE_LAGGING_KEY, asRecord2;
+var init_laggingStorage = __esm({
+  "src/domain/lagging/laggingStorage.ts"() {
+    init_laggingChoice();
+    QUOTATION_LAGGING_KEY = "laggingMode";
+    LINE_LAGGING_KEY = "lagging";
+    asRecord2 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+});
+
 // src/server/technicalContainerStamp.ts
 function num5(value) {
   if (value === null || value === void 0) return null;
@@ -28435,11 +28538,11 @@ function technicalDrumFingerprint(lines) {
   const parts = [...lines].sort((a, b) => a.id.localeCompare(b.id)).map((l) => {
     const schedule = parseInquiryDrumSchedule(l.drumSchedule);
     const rows = (schedule?.rows ?? []).map((r) => `${r.drumCode}x${Number(r.noOfDrums)}@${Number(r.cuttingLengthM)}`).join(",");
-    return `${l.id}|${l.materialNumber ?? ""}|${num5(l.requestedLengthMeters) ?? ""}|d${num5(l.diameterMm) ?? ""}|w${num5(l.weightKgPerKm) ?? ""}|${rows}`;
+    return `${l.id}|${l.materialNumber ?? ""}|${num5(l.requestedLengthMeters) ?? ""}|d${num5(l.diameterMm) ?? ""}|w${num5(l.weightKgPerKm) ?? ""}|${rows}${l.laggedRowKeys ? `|g${l.laggedRowKeys}` : ""}`;
   });
   return (0, import_node_crypto14.createHash)("sha1").update(parts.join(";")).digest("hex");
 }
-function fingerprintLine(line, master) {
+function fingerprintLine(line, master, quotationLagging = "OFF") {
   const engineering = technicalLineEngineering({
     masterDiameterMm: master?.diameter,
     masterWeightKgPerKm: master?.weight,
@@ -28452,18 +28555,29 @@ function fingerprintLine(line, master) {
     requestedLengthMeters: line.requestedLengthMeters,
     drumSchedule: line.drumSchedule,
     diameterMm: engineering.diameterMm,
-    weightKgPerKm: engineering.weightKgPerKm
+    weightKgPerKm: engineering.weightKgPerKm,
+    laggedRowKeys: laggedRowKeysOf(line, quotationLagging)
   };
 }
+function laggedRowKeysOf(line, quotation) {
+  const rows = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, cuttingLengthM: Number(r.cuttingLengthM) }));
+  if (!rows.length) return "";
+  const state = readLineLaggingState(line.configurationPayload);
+  return resolveLineLagging({ quotation, lineChoice: state.choice, drumChoices: state.drumChoices, rows }).rows.filter((r) => r.lagged).map((r) => r.key).join(",");
+}
 async function loadFingerprintLines(prisma5, inquiryId) {
-  const lines = await prisma5.commercialInquiryLine.findMany({
-    where: { inquiryId },
-    select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, configurationPayload: true, cableDescription: true }
-  });
+  const [lines, header] = await Promise.all([
+    prisma5.commercialInquiryLine.findMany({
+      where: { inquiryId },
+      select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, configurationPayload: true, cableDescription: true }
+    }),
+    prisma5.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { commercialMetadata: true } })
+  ]);
+  const quotationLagging = readQuotationLaggingMode(header?.commercialMetadata);
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
   const cables = materials.length ? await prisma5.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, diameter: true, weight: true } }) : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
-  return lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null));
+  return lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null, quotationLagging));
 }
 function parseContainerStudyPlan(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -28493,6 +28607,8 @@ var init_technicalContainerStamp = __esm({
     import_node_crypto14 = require("node:crypto");
     init_inquiryDrumSchedule();
     init_technicalOfficeLine();
+    init_laggingChoice();
+    init_laggingStorage();
     CONTAINER_STUDY_STAMP_KEY = "technicalOfficeContainerStudy";
     CONTAINER_TYPE_CODES = ["20STD", "40STD", "40HQ", "40OT"];
   }
@@ -29062,7 +29178,7 @@ function normalizeAlarmApprovalLines(list) {
 function alarmApprovalMatches(stored, current) {
   return JSON.stringify(normalizeAlarmApprovalLines(asAlarmApprovalLineCodes(stored))) === JSON.stringify(normalizeAlarmApprovalLines(current));
 }
-var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
+var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, ALARM_LAGGING_NOT_PRICED, ALARM_LAGGING_WEIGHT_MISSING, ALARM_LAGGING_SIZE_MISSING, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
 var init_pricingAlarms = __esm({
   "src/domain/pricingAlarms.ts"() {
     ALARM_ZERO_MATERIAL_COST = "ZERO_MATERIAL_COST";
@@ -29074,6 +29190,9 @@ var init_pricingAlarms = __esm({
     ALARM_FX_NOT_CONFIGURED = "FX_NOT_CONFIGURED";
     ALARM_LME_NOT_PUBLISHED = "LME_NOT_PUBLISHED";
     ALARM_PACKING_NOT_PRICED = "PACKING_NOT_PRICED";
+    ALARM_LAGGING_NOT_PRICED = "LAGGING_NOT_PRICED";
+    ALARM_LAGGING_WEIGHT_MISSING = "LAGGING_WEIGHT_MISSING";
+    ALARM_LAGGING_SIZE_MISSING = "LAGGING_SIZE_MISSING";
     PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE];
     PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
       ALARM_FALLBACK_0PCT_MARGIN,
@@ -29094,7 +29213,10 @@ var init_pricingAlarms = __esm({
       [ALARM_BOM_UNIT_NOT_KG]: "A BOM line is not in kilograms.",
       [ALARM_FX_NOT_CONFIGURED]: "The exchange rate is not configured.",
       [ALARM_LME_NOT_PUBLISHED]: "The LME metal price has not been published.",
-      [ALARM_PACKING_NOT_PRICED]: "The chosen packing (spool or coil) has no price."
+      [ALARM_PACKING_NOT_PRICED]: "The chosen packing (spool or coil) has no price.",
+      [ALARM_LAGGING_NOT_PRICED]: "Lagging is not priced.",
+      [ALARM_LAGGING_WEIGHT_MISSING]: "The lagged weight of a lagged drum is missing; its weight without lagging was used.",
+      [ALARM_LAGGING_SIZE_MISSING]: "The lagged size of a lagged drum is missing; its size without lagging was used."
     };
     COST_GATE_CODE_TO_ALARM = {
       MISSING_PRICE: ALARM_UNPRICED_RAW_MATERIAL,
@@ -29430,13 +29552,13 @@ async function sendToTechnicalOffice(actor, inquiryId, input, deps) {
     });
   }
   const quantity = Number(input.quantity);
-  const positive11 = (v) => {
+  const positive12 = (v) => {
     const n2 = Number(v);
     return Number.isFinite(n2) && n2 > 0 ? n2 : null;
   };
-  const drums = positive11(input.drums);
-  const cuttingLengthMeters = positive11(input.cuttingLengthMeters);
-  const explicitTotal = positive11(input.totalLengthMeters);
+  const drums = positive12(input.drums);
+  const cuttingLengthMeters = positive12(input.cuttingLengthMeters);
+  const explicitTotal = positive12(input.totalLengthMeters);
   const legacyKm = Number.isFinite(quantity) && quantity > 0 ? quantity : null;
   const totalLengthMeters = explicitTotal ?? (drums && cuttingLengthMeters ? drums * cuttingLengthMeters : legacyKm != null ? legacyKm * 1e3 : 1e3);
   if (drums == null !== (cuttingLengthMeters == null)) {
@@ -30477,13 +30599,13 @@ function rowContentKey(row2) {
   const code = String(row2.drumCode || "").trim();
   const drums = positiveInt(row2.numberOfDrums ?? row2.noOfDrums);
   const cutting = positiveLength(row2.cuttingLengthM);
-  const positive11 = Number(row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent ?? 0);
+  const positive12 = Number(row2.drumTolerancePositivePercent ?? row2.drumTolerancePercent ?? 0);
   const negative = Number(row2.drumToleranceNegativePercent ?? row2.drumTolerancePercent ?? 0);
   return [
     code,
     drums,
     cutting,
-    Number.isFinite(positive11) ? positive11 : 0,
+    Number.isFinite(positive12) ? positive12 : 0,
     Number.isFinite(negative) ? negative : 0
   ].join("|");
 }
@@ -31563,11 +31685,11 @@ function tokenize2(expression) {
         if (src[i] === ".") hasDot = true;
         i++;
       }
-      const num19 = src.slice(start, i);
-      if (!/^\d+(\.\d+)?$/.test(num19)) {
-        throw new FormulaError("INVALID_SYNTAX", `Invalid number literal "${num19}".`, start);
+      const num20 = src.slice(start, i);
+      if (!/^\d+(\.\d+)?$/.test(num20)) {
+        throw new FormulaError("INVALID_SYNTAX", `Invalid number literal "${num20}".`, start);
       }
-      tokens.push({ type: "NUMBER", value: num19, position: start });
+      tokens.push({ type: "NUMBER", value: num20, position: start });
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
@@ -33235,7 +33357,7 @@ function csTierAdj(tiers, orderMeters) {
   return t ? +t.adj || 0 : 0;
 }
 function csMatKg(ctx, m2) {
-  const fail24 = (code, message) => ({
+  const fail25 = (code, message) => ({
     ok: false,
     error: { code, message, materialCode: m2.code }
   });
@@ -33243,27 +33365,27 @@ function csMatKg(ctx, m2) {
   if (m2.metal && ctx.metalBase.mode === "fixed") {
     const x = ctx.metalBase[m2.metal];
     if (!x || !(+x.v > 0)) {
-      return fail24("FIXED_METAL_BASE_MISSING", `Fixed metal base for ${m2.metal} is missing.`);
+      return fail25("FIXED_METAL_BASE_MISSING", `Fixed metal base for ${m2.metal} is missing.`);
     }
     fixed = x;
   }
   if (m2.metal && !fixed && !(+ctx.lme[m2.metal] > 0)) {
-    return fail24("MISSING_LME", `Missing LME ${m2.metal} cash price (USD per tonne).`);
+    return fail25("MISSING_LME", `Missing LME ${m2.metal} cash price (USD per tonne).`);
   }
   const ccy = m2.metal ? "USD" : m2.currency;
   const rateCcy = csRate(ctx, ccy);
   const fixedValue = fixed ? +fixed.v * csRate(ctx, fixed.ccy) / csRate(ctx, "USD") : 0;
   if (!Number.isFinite(rateCcy) || fixed && !Number.isFinite(fixedValue)) {
     const missing = fixed && !Number.isFinite(fixedValue) ? fixed.ccy : ccy;
-    return fail24("FX_NOT_CONFIGURED", `Missing exchange rate for ${missing}.`);
+    return fail25("FX_NOT_CONFIGURED", `Missing exchange rate for ${missing}.`);
   }
   if (!m2.metal && (m2.price == null || !Number.isFinite(+m2.price))) {
-    return fail24("MISSING_PRICE", `Missing price: ${m2.code}`);
+    return fail25("MISSING_PRICE", `Missing price: ${m2.code}`);
   }
   const p = m2.metal ? fixed ? fixedValue : +ctx.lme[m2.metal] : +m2.price;
   const b = p + +m2.addon * (1 + csTierAdj(ctx.tiers, ctx.orderMeters));
   const t = (b + +m2.clr + b * m2.clrPct) * m2.factor * rateCcy / 1e3;
-  if (!Number.isFinite(t)) return fail24("MISSING_PRICE", `Missing price: ${m2.code}`);
+  if (!Number.isFinite(t)) return fail25("MISSING_PRICE", `Missing price: ${m2.code}`);
   return { ok: true, value: t };
 }
 var init_costSheetMaterial = __esm({
@@ -33621,7 +33743,7 @@ var init_costSheetStaleness = __esm({
 });
 
 // src/domain/costing/costSheetDrumStandardLength.ts
-function drumRowKey(drumCode, cuttingLengthM) {
+function drumRowKey2(drumCode, cuttingLengthM) {
   return `${String(drumCode).trim().toUpperCase()}|${round3(Number(cuttingLengthM))}`;
 }
 function readDrumStandardLengths(metadata, inquiryLineId) {
@@ -33636,7 +33758,7 @@ function readDrumStandardLengths(metadata, inquiryLineId) {
   return out;
 }
 function standardLengthOf(lengths, drumCode, cuttingLengthM) {
-  const v = lengths[drumRowKey(drumCode, cuttingLengthM)];
+  const v = lengths[drumRowKey2(drumCode, cuttingLengthM)];
   return v != null && v >= round3(Number(cuttingLengthM)) ? v : null;
 }
 function withStandardLengths(rows, lengths) {
@@ -33657,8 +33779,8 @@ function checkDrumStandardLengthInput(body2, rows) {
   if (body2.cuttingLengthM === null || body2.cuttingLengthM === "" || !Number.isFinite(length) || length <= 0) {
     return { ok: false, error: "The drum length is required." };
   }
-  const key2 = drumRowKey(drumCode, length);
-  const row2 = rows.find((r) => drumRowKey(r.drumCode, r.cuttingLengthM) === key2);
+  const key2 = drumRowKey2(drumCode, length);
+  const row2 = rows.find((r) => drumRowKey2(r.drumCode, r.cuttingLengthM) === key2);
   if (!row2) return { ok: false, error: `Drum ${drumCode} with ${round3(length)} m is not in the drums of this cable.` };
   const raw = body2.standardLengthM;
   if (raw === null || raw === void 0 || raw === "") {
@@ -35009,6 +35131,234 @@ var init_packingAlarms = __esm({
   }
 });
 
+// src/domain/lagging/laggedDrum.ts
+function laggingIssueMessage(code, drumCode) {
+  if (code === LAGGING_ALARM.WEIGHT_MISSING) return `Lagging weight missing for drum ${drumCode}`;
+  if (code === LAGGING_ALARM.SIZE_MISSING) return "Lagging size missing";
+  return "Lagging not priced";
+}
+function drumValuesWithLagging(drum, lagged) {
+  if (!lagged) {
+    return { emptyWeightKg: drum.emptyWeightKg, outerDiameterMm: drum.outerDiameterMm, outerWidthMm: drum.outerWidthMm, lagged: false, issues: [], understated: false };
+  }
+  const issues = [];
+  const weightKnown = positive6(drum.laggedEmptyWeightKg);
+  const diameterKnown = positive6(drum.laggedOuterDiameterMm);
+  const widthKnown = positive6(drum.laggedOuterWidthMm);
+  if (!weightKnown) issues.push({ code: LAGGING_ALARM.WEIGHT_MISSING, drumCode: drum.drumCode, message: laggingIssueMessage(LAGGING_ALARM.WEIGHT_MISSING, drum.drumCode) });
+  if (!diameterKnown || !widthKnown) issues.push({ code: LAGGING_ALARM.SIZE_MISSING, drumCode: drum.drumCode, message: laggingIssueMessage(LAGGING_ALARM.SIZE_MISSING, drum.drumCode) });
+  return {
+    emptyWeightKg: weightKnown ? drum.laggedEmptyWeightKg : drum.emptyWeightKg,
+    outerDiameterMm: diameterKnown ? drum.laggedOuterDiameterMm : drum.outerDiameterMm,
+    outerWidthMm: widthKnown ? drum.laggedOuterWidthMm : drum.outerWidthMm,
+    lagged: true,
+    issues,
+    understated: issues.length > 0
+  };
+}
+function laggingAlarmCodes(issues, anyLagged) {
+  const codes = new Set(issues.map((i) => i.code));
+  if (anyLagged) codes.add(LAGGING_ALARM.NOT_PRICED);
+  return [...codes];
+}
+function uniqueIssues(issues) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const i of issues) {
+    const key2 = `${i.code}|${i.drumCode}`;
+    if (!seen.has(key2)) {
+      seen.add(key2);
+      out.push(i);
+    }
+  }
+  return out;
+}
+var LAGGING_ALARM, positive6;
+var init_laggedDrum = __esm({
+  "src/domain/lagging/laggedDrum.ts"() {
+    LAGGING_ALARM = {
+      WEIGHT_MISSING: "LAGGING_WEIGHT_MISSING",
+      SIZE_MISSING: "LAGGING_SIZE_MISSING",
+      NOT_PRICED: "LAGGING_NOT_PRICED"
+    };
+    positive6 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  }
+});
+
+// src/domain/lagging/lineLaggingView.ts
+function buildLineLaggingView(input) {
+  const facts = (code) => input.drums instanceof Map ? input.drums.get(code) : input.drums[code];
+  const resolved = resolveLineLagging({ quotation: input.quotation, lineChoice: input.state.choice, drumChoices: input.state.drumChoices, rows: input.rows });
+  const issues = [];
+  let understated = false;
+  let anyLagged = false;
+  let gross = 0;
+  let grossKnown = input.cableWeightKgPerKm !== null && input.rows.length > 0;
+  const rows = resolved.rows.map((r) => {
+    const row2 = input.rows[r.index];
+    const drum = facts(row2.drumCode);
+    const known = drum ?? { drumCode: row2.drumCode, emptyWeightKg: null, outerDiameterMm: null, outerWidthMm: null, laggedEmptyWeightKg: null, laggedOuterDiameterMm: null, laggedOuterWidthMm: null };
+    const values = drumValuesWithLagging(known, r.lagged);
+    if (r.lagged) anyLagged = true;
+    if (values.understated) understated = true;
+    issues.push(...values.issues);
+    if (grossKnown) {
+      const cableKg = input.cableWeightKgPerKm * row2.cuttingLengthM / 1e3;
+      if (values.emptyWeightKg === null) grossKnown = false;
+      else gross += row2.noOfDrums * (cableKg + values.emptyWeightKg);
+    }
+    return {
+      index: r.index,
+      key: r.key,
+      drumCode: row2.drumCode,
+      choice: r.choice,
+      lagged: r.lagged,
+      source: r.source,
+      changedHere: r.changedHere,
+      emptyWeightKg: values.emptyWeightKg,
+      outerDiameterMm: values.outerDiameterMm,
+      outerWidthMm: values.outerWidthMm,
+      issues: values.issues,
+      understated: values.understated
+    };
+  });
+  return {
+    choice: resolved.choice,
+    lagged: resolved.lagged,
+    source: resolved.source,
+    changedHere: resolved.changedHere,
+    rows,
+    issues: uniqueIssues(issues),
+    understated,
+    anyLagged,
+    grossWeightKg: grossKnown ? Math.round(gross * 10) / 10 : null
+  };
+}
+function buildQuotationLaggingView(mode, canChange, lines) {
+  const issues = uniqueIssues(lines.flatMap((l) => l.issues));
+  const anyLagged = lines.some((l) => l.anyLagged);
+  const withDrums = lines.filter((l) => l.rows.length > 0);
+  const grossKnown = withDrums.length > 0 && withDrums.every((l) => l.grossWeightKg !== null);
+  return {
+    mode,
+    canChange,
+    anyLagged,
+    issues,
+    understated: lines.some((l) => l.understated),
+    grossWeightKg: grossKnown ? Math.round(withDrums.reduce((n2, l) => n2 + l.grossWeightKg, 0) * 10) / 10 : null,
+    alarmCodes: laggingAlarmCodes(issues, anyLagged)
+  };
+}
+var num6;
+var init_lineLaggingView = __esm({
+  "src/domain/lagging/lineLaggingView.ts"() {
+    init_laggedDrum();
+    init_laggingChoice();
+    num6 = (v) => {
+      if (v === null || v === void 0 || v === "") return null;
+      const n2 = Number(v);
+      return Number.isFinite(n2) ? n2 : null;
+    };
+  }
+});
+
+// src/domain/lagging/quotationLagging.ts
+var quotationLagging_exports = {};
+__export(quotationLagging_exports, {
+  drumFactsFromMasterRows: () => drumFactsFromMasterRows,
+  laggingForQuotation: () => laggingForQuotation
+});
+function drumFactsFromMasterRows(rows) {
+  const out = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    out.set(r.drumCode, {
+      drumCode: r.drumCode,
+      emptyWeightKg: num6(r.emptyDrumNetWeightKg),
+      outerDiameterMm: num6(r.flange),
+      outerWidthMm: num6(r.outerWidth),
+      laggedEmptyWeightKg: num6(r.laggedEmptyDrumNetWeightKg),
+      laggedOuterDiameterMm: num6(r.laggedOuterDiameterMm),
+      laggedOuterWidthMm: num6(r.laggedOuterWidthMm)
+    });
+  }
+  return out;
+}
+function laggingForQuotation(input) {
+  const mode = readQuotationLaggingMode(input.commercialMetadata);
+  const byLine = /* @__PURE__ */ new Map();
+  for (const line of input.lines) {
+    const rows = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, noOfDrums: Number(r.noOfDrums), cuttingLengthM: Number(r.cuttingLengthM) }));
+    byLine.set(
+      line.id,
+      buildLineLaggingView({ quotation: mode, state: readLineLaggingState(line.configurationPayload), rows, drums: input.drums, cableWeightKgPerKm: line.cableWeightKgPerKm })
+    );
+  }
+  return { quotation: buildQuotationLaggingView(mode, input.canChange, [...byLine.values()]), byLine };
+}
+var init_quotationLagging = __esm({
+  "src/domain/lagging/quotationLagging.ts"() {
+    init_inquiryDrumSchedule();
+    init_laggingStorage();
+    init_lineLaggingView();
+  }
+});
+
+// src/server/lagging/laggingPlan.ts
+async function applyLaggingToPlanLines(db7, line, planLines) {
+  const state = readLineLaggingState(line.configurationPayload);
+  const quotation = readQuotationLaggingMode(line.inquiry?.commercialMetadata);
+  const rows = planLines.map((l) => ({ drumCode: l.drumCode, cuttingLengthM: Number(l.cuttingLengthM) }));
+  const resolved = resolveLineLagging({ quotation, lineChoice: state.choice, drumChoices: state.drumChoices, rows });
+  if (!resolved.rows.some((r) => r.lagged)) return [...planLines];
+  const codes = [...new Set(planLines.map((l) => l.drumCode))];
+  const facts = drumFactsFromMasterRows(await db7.drumMaster.findMany({ where: { drumCode: { in: codes } }, select: DRUM_SELECT }));
+  return planLines.map((l, i) => {
+    if (!resolved.rows[i].lagged) return l;
+    const drum = facts.get(l.drumCode);
+    if (!drum) return { ...l, lagged: true };
+    const values = drumValuesWithLagging(drum, true);
+    const empty = values.emptyWeightKg ?? l.emptyDrumNetWeightKg;
+    return {
+      ...l,
+      emptyDrumNetWeightKg: empty,
+      grossLoadedDrumWeightKg: l.cableWeightKg !== null && empty !== null ? l.cableWeightKg + empty : l.grossLoadedDrumWeightKg,
+      lagged: true,
+      laggingIssues: values.issues.length ? values.issues : null
+    };
+  });
+}
+async function laggingAlarmCodesOfLine(db7, lineId) {
+  const line = await db7.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { configurationPayload: true, drumSchedule: true, inquiry: { select: { commercialMetadata: true } } } });
+  if (!line) return [];
+  const rows = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, noOfDrums: Number(r.noOfDrums), cuttingLengthM: Number(r.cuttingLengthM) }));
+  if (!rows.length) return [];
+  const facts = drumFactsFromMasterRows(await db7.drumMaster.findMany({ where: { drumCode: { in: [...new Set(rows.map((r) => r.drumCode))] } }, select: DRUM_SELECT }));
+  const view = buildLineLaggingView({ quotation: readQuotationLaggingMode(line.inquiry?.commercialMetadata), state: readLineLaggingState(line.configurationPayload), rows, drums: facts, cableWeightKgPerKm: null });
+  return laggingAlarmCodes(view.issues, view.anyLagged);
+}
+var DRUM_SELECT;
+var init_laggingPlan = __esm({
+  "src/server/lagging/laggingPlan.ts"() {
+    init_inquiryDrumSchedule();
+    init_laggedDrum();
+    init_laggingChoice();
+    init_laggedDrum();
+    init_laggingChoice();
+    init_laggingStorage();
+    init_lineLaggingView();
+    init_quotationLagging();
+    DRUM_SELECT = {
+      drumCode: true,
+      emptyDrumNetWeightKg: true,
+      flange: true,
+      outerWidth: true,
+      laggedEmptyDrumNetWeightKg: true,
+      laggedOuterDiameterMm: true,
+      laggedOuterWidthMm: true
+    };
+  }
+});
+
 // src/server/costingOrchestrationService.ts
 function requirePrisma28() {
   const prisma5 = getPrisma();
@@ -35798,7 +36148,9 @@ async function persistInquiryLineCostingTx(tx, computed, actor, persistOptions =
         alarmCodes: mergeAlarmCodes(
           pricingAlarmsFromCostGates(preview.gates),
           materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : [],
-          packed2 ? costingPackingAlarmCodes(packed2) : []
+          packed2 ? costingPackingAlarmCodes(packed2) : [],
+          // R13-7B: a lagged drum with a missing lagged weight or size, and "Lagging not priced" (the price is not given).
+          await laggingAlarmCodesOfLine(tx, options.inquiryLineId)
         )
       }
     });
@@ -35909,6 +36261,7 @@ var init_costingOrchestrationService = __esm({
     init_costSheetCostingService();
     init_pricingAlarms();
     init_packingAlarms();
+    init_laggingPlan();
     SCRAP_SCOPE_SPECIFICITY = {
       BOM_LINE: 5,
       CABLE: 4,
@@ -36373,12 +36726,12 @@ var init_settingsRegistry = __esm({
 
 // src/domain/workflowRuntimeService.ts
 function validateWorkflowDefinition(input) {
-  const fail24 = (message, code = "INVALID_WORKFLOW_DEFINITION") => {
+  const fail25 = (message, code = "INVALID_WORKFLOW_DEFINITION") => {
     throw Object.assign(new Error(message), { http: 400, code });
   };
   const stepCodes = input.steps.map((step) => step.stepCode.trim().toUpperCase());
   const stepSet = new Set(stepCodes);
-  if (!stepSet.has("SUBMITTED")) fail24("Workflow definitions must declare a SUBMITTED entry step.");
+  if (!stepSet.has("SUBMITTED")) fail25("Workflow definitions must declare a SUBMITTED entry step.");
   const transitions = input.transitions.map((transition) => ({
     ...transition,
     transitionCode: transition.transitionCode.trim().toUpperCase(),
@@ -36387,11 +36740,11 @@ function validateWorkflowDefinition(input) {
   }));
   const starts = transitions.filter((transition) => transition.fromStepCode === "SUBMITTED" && transition.transitionCode === "START");
   if (starts.length !== 1) {
-    fail24("Workflow definitions must declare a START transition from SUBMITTED.");
+    fail25("Workflow definitions must declare a START transition from SUBMITTED.");
   }
   for (const transition of transitions) {
     if (transition.conditionJson != null && parseTransitionCondition(transition.conditionJson) == null) {
-      fail24(`Workflow transition ${transition.transitionCode} has an invalid condition.`, "INVALID_WORKFLOW_CONDITION");
+      fail25(`Workflow transition ${transition.transitionCode} has an invalid condition.`, "INVALID_WORKFLOW_CONDITION");
     }
   }
   for (const step of input.steps) {
@@ -36399,17 +36752,17 @@ function validateWorkflowDefinition(input) {
     const approvalLevel = String(step.approvalLevel || "NONE").trim().toUpperCase();
     const approverRoles = Array.isArray(step.approverRoleCodes) ? step.approverRoleCodes.map((role) => String(role).trim().toUpperCase()).filter(Boolean) : [];
     if (approvalLevel !== "NONE" && approverRoles.length === 0) {
-      fail24(`Approval step ${code} must declare at least one approver role.`, "INVALID_WORKFLOW_APPROVAL");
+      fail25(`Approval step ${code} must declare at least one approver role.`, "INVALID_WORKFLOW_APPROVAL");
     }
     for (const target of [step.rejectTargetStepCode, step.returnTargetStepCode]) {
       if (target && !stepSet.has(target.trim().toUpperCase())) {
-        fail24(`Workflow step ${code} references an undeclared return target.`);
+        fail25(`Workflow step ${code} references an undeclared return target.`);
       }
     }
     if (step.isTerminal && transitions.some(
       (transition) => transition.fromStepCode === code && !(transition.toStepCode === code && transition.transitionCode === "COMPLETE")
     )) {
-      fail24(`Terminal workflow step ${code} cannot have outgoing transitions except COMPLETE self-closure.`);
+      fail25(`Terminal workflow step ${code} cannot have outgoing transitions except COMPLETE self-closure.`);
     }
   }
   const reachable = /* @__PURE__ */ new Set(["SUBMITTED"]);
@@ -36424,9 +36777,9 @@ function validateWorkflowDefinition(input) {
     }
   }
   const unreachable = stepCodes.filter((code) => !reachable.has(code));
-  if (unreachable.length) fail24(`Workflow steps are unreachable from SUBMITTED: ${unreachable.join(", ")}.`);
+  if (unreachable.length) fail25(`Workflow steps are unreachable from SUBMITTED: ${unreachable.join(", ")}.`);
   const terminalCodes = new Set(input.steps.filter((step) => step.isTerminal === true).map((step) => step.stepCode.trim().toUpperCase()));
-  if (terminalCodes.size === 0) fail24("Workflow definitions must declare at least one terminal step.");
+  if (terminalCodes.size === 0) fail25("Workflow definitions must declare at least one terminal step.");
   const canReachTerminal = new Set(terminalCodes);
   let canReachChanged = true;
   while (canReachChanged) {
@@ -36439,7 +36792,7 @@ function validateWorkflowDefinition(input) {
     }
   }
   const deadEnd = stepCodes.filter((code) => !canReachTerminal.has(code));
-  if (deadEnd.length) fail24(`Workflow steps cannot reach a terminal step: ${deadEnd.join(", ")}.`);
+  if (deadEnd.length) fail25(`Workflow steps cannot reach a terminal step: ${deadEnd.join(", ")}.`);
 }
 function parseTransitionCondition(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -37698,7 +38051,7 @@ var init_quotationNewCableBinding = __esm({
 });
 
 // src/domain/rfqIntakeAgent.ts
-function num6(s2) {
+function num7(s2) {
   return Number(s2.replace(",", "."));
 }
 function firstMatch(text18, table2) {
@@ -37708,13 +38061,13 @@ function firstMatch(text18, table2) {
 function normaliseVoltage(text18) {
   const m2 = text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
   if (m2) {
-    const uo = num6(m2[1]);
-    const u = num6(m2[2]);
+    const uo = num7(m2[1]);
+    const u = num7(m2[2]);
     if (uo > 0 && u > uo && u <= 800) return `${trimNum(uo)}/${trimNum(u)}`;
   }
   const single = text18.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
   if (single) {
-    const u = num6(single[1]);
+    const u = num7(single[1]);
     const pairs = { "1": "0.6/1", "11": "6.35/11", "10": "6/10", "20": "12/20", "33": "19/33", "30": "18/30", "132": "76/132", "220": "127/220" };
     return pairs[trimNum(u)] || void 0;
   }
@@ -37731,8 +38084,8 @@ function parseCableRequest(raw) {
   const csa = text18.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text18.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
   if (csa) {
     out.cores = Number(csa[1]);
-    out.sizeMm2 = num6(csa[2]);
-    if (csa[3]) out.screenMm2 = num6(csa[3]);
+    out.sizeMm2 = num7(csa[2]);
+    if (csa[3]) out.screenMm2 = num7(csa[3]);
   }
   out.insulation = firstMatch(text18, INSULATIONS);
   out.armour = firstMatch(text18, ARMOURS);
@@ -37915,7 +38268,7 @@ function extractTextLines(text18, sourceName = "Pasted text") {
     lines.push({
       lineNo: lines.length + 1,
       text: q ? line.slice(0, q.index).trim() : line,
-      quantity: q ? num6(q[1]) : null,
+      quantity: q ? num7(q[1]) : null,
       uom: q ? q[2] : null,
       source: `${sourceName} \xB7 line ${i + 1}`
     });
@@ -37997,28 +38350,28 @@ function cableVoltageLabel(raw) {
   const kv = cableVoltageKv(raw);
   return kv ? `${kv} kV` : String(raw ?? "").trim();
 }
-function num7(text18) {
+function num8(text18) {
   const t = String(text18).trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
   return Number(t.replace(",", "."));
 }
-function positive6(value) {
+function positive7(value) {
   if (value === null || value === void 0 || value === "") return void 0;
-  const n2 = typeof value === "number" ? value : num7(String(value).trim().replace(/\s+/g, ""));
+  const n2 = typeof value === "number" ? value : num8(String(value).trim().replace(/\s+/g, ""));
   return Number.isFinite(n2) && n2 > 0 ? n2 : void 0;
 }
 function readCableFigures(raw) {
   const text18 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
   const out = {};
   const dia = text18.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text18.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
-  if (dia) out.outerDiameterMm = positive6(dia[1]);
+  if (dia) out.outerDiameterMm = positive7(dia[1]);
   const weight = text18.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
-  if (weight) out.approxWeightKgKm = positive6(weight[1]);
+  if (weight) out.approxWeightKgKm = positive7(weight[1]);
   const tolerance2 = text18.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
-  if (tolerance2) out.tolerancePercent = positive6(tolerance2[1]);
+  if (tolerance2) out.tolerancePercent = positive7(tolerance2[1]);
   const length = text18.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
   if (length) {
-    const value = positive6(length[1]);
+    const value = positive7(length[1]);
     if (value) out.lengthMeters = /^km/i.test(length[2]) ? value * 1e3 : value;
   }
   return out;
@@ -38047,47 +38400,47 @@ function headerUnit(label) {
 function applyCableField(params, field2, rawValue) {
   const value = String(rawValue ?? "").trim();
   if (!value || value === "-" || value === "\u2014") return false;
-  const word = ` ${value} `;
+  const word2 = ` ${value} `;
   switch (field2) {
     case "conductor": {
-      const c = parseCableRequest(word).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
+      const c = parseCableRequest(word2).conductor ?? (/^\s*(cu|copper)\s*$/i.test(value) ? "CU" : /^\s*(al|alu|aluminium|aluminum)\s*$/i.test(value) ? "AL" : void 0);
       if (c) params.conductor = c;
       return Boolean(c);
     }
     case "cores": {
-      const n2 = positive6(value.match(/\d+/)?.[0]);
+      const n2 = positive7(value.match(/\d+/)?.[0]);
       if (n2) params.cores = n2;
       return Boolean(n2);
     }
     case "sizeMm2": {
-      const csa = parseCableRequest(word);
+      const csa = parseCableRequest(word2);
       if (csa.cores && csa.sizeMm2) {
         params.cores = params.cores ?? csa.cores;
         params.sizeMm2 = csa.sizeMm2;
         if (csa.screenMm2) params.screenMm2 = csa.screenMm2;
         return true;
       }
-      const n2 = positive6(value.match(/\d+(?:[.,]\d+)?/)?.[0]);
+      const n2 = positive7(value.match(/\d+(?:[.,]\d+)?/)?.[0]);
       if (n2) params.sizeMm2 = n2;
       return Boolean(n2);
     }
     case "insulation": {
-      const v = firstMatch(word, INSULATIONS);
+      const v = firstMatch(word2, INSULATIONS);
       if (v) params.insulation = v;
       return Boolean(v);
     }
     case "armour": {
-      const v = firstMatch(word, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
+      const v = firstMatch(word2, ARMOURS) ?? (/^\s*(none|no|unarmou?red)\s*$/i.test(value) ? "NONE" : void 0);
       if (v) params.armour = v;
       return Boolean(v);
     }
     case "sheath": {
-      const v = firstMatch(word, SHEATHS);
+      const v = firstMatch(word2, SHEATHS);
       if (v) params.sheath = v;
       return Boolean(v);
     }
     case "screen": {
-      const v = firstMatch(word, SCREENS);
+      const v = firstMatch(word2, SCREENS);
       if (v) params.screen = v;
       return Boolean(v);
     }
@@ -38097,7 +38450,7 @@ function applyCableField(params, field2, rawValue) {
       return Boolean(v);
     }
     case "standard": {
-      const v = parseCableRequest(word).standard ?? value.toUpperCase().slice(0, 40);
+      const v = parseCableRequest(word2).standard ?? value.toUpperCase().slice(0, 40);
       params.standard = v;
       return true;
     }
@@ -38108,7 +38461,7 @@ function applyCableField(params, field2, rawValue) {
     case "outerDiameterMm":
     case "approxWeightKgKm":
     case "screenMm2": {
-      const n2 = positive6(value.match(/\d[\d,]*(?:\.\d+)?/)?.[0]);
+      const n2 = positive7(value.match(/\d[\d,]*(?:\.\d+)?/)?.[0]);
       if (n2) params[field2] = n2;
       return Boolean(n2);
     }
@@ -38130,7 +38483,7 @@ function cleanCableParams(input) {
     const v = src[f.key];
     if (v === null || v === void 0 || v === "") continue;
     if (f.kind === "number") {
-      const n2 = positive6(v);
+      const n2 = positive7(v);
       if (n2 !== void 0) out[f.key] = n2;
     } else {
       const text18 = String(v).trim().slice(0, 60);
@@ -38217,13 +38570,13 @@ var init_cableParameters = __esm({
 });
 
 // src/domain/cableLibrary/lineCableSpec.ts
-function asRecord2(value) {
+function asRecord3(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
 function readLineCableSpec(configurationPayload) {
-  const payload = asRecord2(configurationPayload);
+  const payload = asRecord3(configurationPayload);
   if (!payload) return null;
-  const spec = asRecord2(payload[LINE_SPEC_KEY]);
+  const spec = asRecord3(payload[LINE_SPEC_KEY]);
   const params = cleanCableParams({
     ...spec?.params && typeof spec.params === "object" ? spec.params : {},
     outerDiameterMm: payload.outerDiameterMm,
@@ -38235,13 +38588,13 @@ function readLineCableSpec(configurationPayload) {
     params,
     origin,
     fileName: typeof spec?.fileName === "string" ? spec.fileName : null,
-    matchedFrom: asRecord2(spec?.matchedFrom) ?? null,
+    matchedFrom: asRecord3(spec?.matchedFrom) ?? null,
     updatedAt: typeof spec?.updatedAt === "string" ? spec.updatedAt : void 0,
     updatedBy: typeof spec?.updatedBy === "string" ? spec.updatedBy : null
   };
 }
 function writeLineCableSpec(configurationPayload, spec) {
-  const payload = { ...asRecord2(configurationPayload) ?? {} };
+  const payload = { ...asRecord3(configurationPayload) ?? {} };
   const params = cleanCableParams(spec.params);
   const { outerDiameterMm, approxWeightKgKm, ...rest } = params;
   if (outerDiameterMm) payload.outerDiameterMm = outerDiameterMm;
@@ -38364,11 +38717,11 @@ var init_packingRuleMatch = __esm({
 });
 
 // src/domain/packing/packingDistribution.ts
-function positive7(value) {
+function positive8(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 function divides(whole, part) {
-  if (!positive7(whole) || !positive7(part) || part > whole + EPS) return false;
+  if (!positive8(whole) || !positive8(part) || part > whole + EPS) return false;
   const q = whole / part;
   return Math.abs(q - Math.round(q)) < 1e-7;
 }
@@ -38377,7 +38730,7 @@ function round4(value, digits = 3) {
   return Math.round(value * f) / f;
 }
 function piecesPerLayer(pallet, outerDiameterMm) {
-  if (!positive7(pallet.footprintLengthMm) || !positive7(pallet.footprintWidthMm) || !positive7(outerDiameterMm)) return null;
+  if (!positive8(pallet.footprintLengthMm) || !positive8(pallet.footprintWidthMm) || !positive8(outerDiameterMm)) return null;
   const n2 = Math.floor(pallet.footprintLengthMm / outerDiameterMm) * Math.floor(pallet.footprintWidthMm / outerDiameterMm);
   return n2 > 0 ? n2 : null;
 }
@@ -38402,7 +38755,7 @@ function buildRow(spec, totalLengthM, pallet, alarms) {
   const { item, pieceLengthM } = spec;
   let pieces = spec.pieces;
   let lastPieceLengthM = null;
-  if (pieces === null && positive7(totalLengthM) && positive7(pieceLengthM)) {
+  if (pieces === null && positive8(totalLengthM) && positive8(pieceLengthM)) {
     const full = Math.floor(totalLengthM / pieceLengthM + EPS);
     const rest = totalLengthM - full * pieceLengthM;
     if (rest > 1e-6) {
@@ -38418,7 +38771,7 @@ function buildRow(spec, totalLengthM, pallet, alarms) {
   let fullPallets = null;
   let lastPalletPieces = null;
   if (spec.packingKind === "COIL" && pieces !== null) {
-    if (positive7(ppp)) {
+    if (positive8(ppp)) {
       pallets = Math.ceil(pieces / ppp);
       fullPallets = Math.floor(pieces / ppp);
       lastPalletPieces = pieces - fullPallets * ppp;
@@ -38429,7 +38782,7 @@ function buildRow(spec, totalLengthM, pallet, alarms) {
   let perLayer = null;
   let heightFull = null;
   let heightLast = null;
-  if (spec.packingKind === "COIL" && item && positive7(ppp)) {
+  if (spec.packingKind === "COIL" && item && positive8(ppp)) {
     perLayer = piecesPerLayer(pallet, item.outerDiameterMm);
     if (perLayer === null) {
       pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_MISSING));
@@ -38451,7 +38804,7 @@ function buildRow(spec, totalLengthM, pallet, alarms) {
     pieceLengthM: pieceLengthM ?? null,
     pieces,
     lastPieceLengthM,
-    piecesPerPallet: positive7(ppp) ? ppp : null,
+    piecesPerPallet: positive8(ppp) ? ppp : null,
     pallets,
     fullPallets,
     lastPalletPieces,
@@ -38471,7 +38824,7 @@ function finishPlan(plan, line, pallet) {
   let complete = true;
   let cableWeight = null;
   const perKm = line.cable.weightKgPerKm;
-  if (positive7(perKm) && positive7(line.totalLengthM)) cableWeight = round4(perKm * line.totalLengthM / 1e3);
+  if (positive8(perKm) && positive8(line.totalLengthM)) cableWeight = round4(perKm * line.totalLengthM / 1e3);
   else {
     complete = false;
     pushUnique(alarms, packingAlarm(PACKING_ALARM.CABLE_WEIGHT_MISSING));
@@ -38497,9 +38850,9 @@ function finishPlan(plan, line, pallet) {
   plan.palletWeightKg = palletWeight;
   plan.weightComplete = complete && plan.rows.length > 0;
   plan.totalWeightKg = plan.rows.length ? round4((cableWeight ?? 0) + (coilRows.length ? packingWeight : 0) + (palletWeight ?? 0)) : null;
-  if (positive7(pallet.maxPayloadKg) && positive7(perKm)) {
+  if (positive8(pallet.maxPayloadKg) && positive8(perKm)) {
     for (const r of coilRows) {
-      if (!positive7(r.piecesPerPallet) || !positive7(r.pieceLengthM)) continue;
+      if (!positive8(r.piecesPerPallet) || !positive8(r.pieceLengthM)) continue;
       const load = r.piecesPerPallet * (perKm * r.pieceLengthM / 1e3 + (r.itemEmptyWeightKg ?? 0));
       if (load > pallet.maxPayloadKg + EPS) {
         plan.refusals.push(`A full pallet of ${r.code} would carry ${round4(load, 1)} kg, over the pallet payload of ${pallet.maxPayloadKg} kg.`);
@@ -38508,7 +38861,7 @@ function finishPlan(plan, line, pallet) {
   }
   if (coilRows.length) {
     if (pallet.footprintStatus === "PENDING_APPROVAL") pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_PENDING));
-    if (!positive7(pallet.footprintLengthMm) || !positive7(pallet.footprintWidthMm)) pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_MISSING));
+    if (!positive8(pallet.footprintLengthMm) || !positive8(pallet.footprintWidthMm)) pushUnique(alarms, packingAlarm(PACKING_ALARM.FOOTPRINT_MISSING));
   }
   const open = alarms.some((a) => a.level === "ALARM") || plan.refusals.length > 0;
   plan.finality = plan.rows.length > 0 && !open && pallet.footprintStatus === "APPROVED" ? "FINAL" : "PROVISIONAL";
@@ -38532,10 +38885,10 @@ function distributePacking(line, rules, pallet, at2 = /* @__PURE__ */ new Date()
   const alarms = [...match.alarms];
   const plan = emptyPlan("AUTO", alarms);
   plan.allowedDrumCodes = [...new Set(match.rules.filter((r) => r.packingKind === "DRUM" && r.drumCode).map((r) => r.drumCode))];
-  const coilRules = match.rules.filter((r) => r.packingKind === "COIL" && r.item && positive7(r.pieceLengthM));
+  const coilRules = match.rules.filter((r) => r.packingKind === "COIL" && r.item && positive8(r.pieceLengthM));
   if (match.rules.length === 0) return plan;
   if (coilRules.length === 0) return plan;
-  if (!positive7(line.cuttingLengthM)) {
+  if (!positive8(line.cuttingLengthM)) {
     pushUnique(alarms, packingAlarm(PACKING_ALARM.NO_CUTTING_LENGTH));
     return plan;
   }
@@ -38580,9 +38933,9 @@ function manualPackingPlan(line, chosen, catalog, pallet) {
       continue;
     }
     const item = catalog.items.find((i) => i.code === input.code) ?? null;
-    const pieceLength = positive7(input.pieceLengthM) ? input.pieceLengthM : positive7(line.cuttingLengthM) ? line.cuttingLengthM : null;
+    const pieceLength = positive8(input.pieceLengthM) ? input.pieceLengthM : positive8(line.cuttingLengthM) ? line.cuttingLengthM : null;
     const listed = catalog.rules.find(
-      (r) => r.packingKind === "COIL" && r.item?.code === input.code && positive7(r.piecesPerPallet) && pieceLength !== null && r.pieceLengthM === pieceLength
+      (r) => r.packingKind === "COIL" && r.item?.code === input.code && positive8(r.piecesPerPallet) && pieceLength !== null && r.pieceLengthM === pieceLength
     );
     plan.rows.push(
       buildRow(
@@ -38592,7 +38945,7 @@ function manualPackingPlan(line, chosen, catalog, pallet) {
           code: input.code,
           label: item?.label ?? input.label ?? input.code,
           pieceLengthM: pieceLength,
-          pieces: positive7(input.pieces) ? input.pieces : null,
+          pieces: positive8(input.pieces) ? input.pieces : null,
           piecesPerPallet: listed?.piecesPerPallet ?? null,
           item
         },
@@ -38604,7 +38957,7 @@ function manualPackingPlan(line, chosen, catalog, pallet) {
   }
   const covered = plan.rows.filter((r) => r.packingKind === "COIL" && r.pieces !== null && r.pieceLengthM !== null).reduce((s2, r) => s2 + r.pieces * r.pieceLengthM, 0);
   const onlyCoils = plan.rows.length > 0 && plan.rows.every((r) => r.packingKind === "COIL");
-  if (onlyCoils && positive7(line.totalLengthM) && Math.abs(covered - line.totalLengthM) > 1e-6) {
+  if (onlyCoils && positive8(line.totalLengthM) && Math.abs(covered - line.totalLengthM) > 1e-6) {
     pushUnique(alarms, packingAlarm(PACKING_ALARM.LENGTH_DIFFERS));
   }
   return finishPlan(plan, line, pallet);
@@ -38634,7 +38987,7 @@ var init_packingTypes = __esm({
 });
 
 // src/server/packing/packingCatalogRepository.ts
-function num8(value) {
+function num9(value) {
   if (value === null || value === void 0) return null;
   const n2 = Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -38646,9 +38999,9 @@ function itemView(row2) {
     itemType: row2.itemType,
     label: row2.label,
     outerDiameterMm: Number(row2.outerDiameterMm),
-    barrelMm: num8(row2.barrelMm),
+    barrelMm: num9(row2.barrelMm),
     heightMm: Number(row2.heightMm),
-    emptyWeightKg: num8(row2.emptyWeightKg)
+    emptyWeightKg: num9(row2.emptyWeightKg)
   };
 }
 function ruleView(row2) {
@@ -38659,18 +39012,18 @@ function ruleView(row2) {
     family: row2.family,
     construction: row2.construction,
     sizeLabel: row2.sizeLabel,
-    minConductorSizeMm2: num8(row2.minConductorSizeMm2),
-    maxConductorSizeMm2: num8(row2.maxConductorSizeMm2),
-    minDiameterMm: num8(row2.minDiameterMm),
-    maxDiameterMm: num8(row2.maxDiameterMm),
+    minConductorSizeMm2: num9(row2.minConductorSizeMm2),
+    maxConductorSizeMm2: num9(row2.maxConductorSizeMm2),
+    minDiameterMm: num9(row2.minDiameterMm),
+    maxDiameterMm: num9(row2.maxDiameterMm),
     packingKind: row2.packingKind,
     coilType: row2.coilType ?? null,
     drumCode: row2.drumCode,
     item: row2.packingItem ? itemView(row2.packingItem) : null,
-    pieceLengthM: num8(row2.pieceLengthM),
+    pieceLengthM: num9(row2.pieceLengthM),
     piecesPerPallet: row2.piecesPerPallet,
-    maxLengthM: num8(row2.maxLengthM),
-    maxWeightKg: num8(row2.maxWeightKg),
+    maxLengthM: num9(row2.maxLengthM),
+    maxWeightKg: num9(row2.maxWeightKg),
     isDefault: row2.isDefault,
     validFrom: row2.validFrom.toISOString(),
     validTo: row2.validTo ? row2.validTo.toISOString() : null
@@ -38680,12 +39033,12 @@ function palletView(row2) {
   return {
     versionNo: row2.versionNo,
     maxStackHeightMm: Number(row2.maxStackHeightMm),
-    footprintLengthMm: num8(row2.footprintLengthMm),
-    footprintWidthMm: num8(row2.footprintWidthMm),
+    footprintLengthMm: num9(row2.footprintLengthMm),
+    footprintWidthMm: num9(row2.footprintWidthMm),
     footprintStatus: row2.footprintStatus,
-    emptyWeightKg: num8(row2.emptyWeightKg),
-    ownHeightMm: num8(row2.ownHeightMm),
-    maxPayloadKg: num8(row2.maxPayloadKg)
+    emptyWeightKg: num9(row2.emptyWeightKg),
+    ownHeightMm: num9(row2.ownHeightMm),
+    maxPayloadKg: num9(row2.maxPayloadKg)
   };
 }
 async function loadPackingCatalog(prisma5, options = {}) {
@@ -38731,8 +39084,8 @@ function packingCableFromMaster(row2) {
     sheath: filled.sheath ?? null,
     screen: filled.screen ?? null,
     armour: filled.armour ?? null,
-    diameterMm: num8(row2.diameter),
-    weightKgPerKm: num8(row2.weight)
+    diameterMm: num9(row2.diameter),
+    weightKgPerKm: num9(row2.weight)
   };
 }
 function packingCableFromCustomLine(configurationPayload) {
@@ -38744,8 +39097,8 @@ function packingCableFromCustomLine(configurationPayload) {
     conductor: p.conductor ?? null,
     cores: p.cores !== void 0 && p.cores !== null ? String(p.cores) : null,
     conductorSize: p.sizeMm2 !== void 0 && p.sizeMm2 !== null ? String(p.sizeMm2) : null,
-    diameterMm: num8(p.outerDiameterMm ?? payload.outerDiameterMm),
-    weightKgPerKm: num8(p.approxWeightKgKm ?? payload.approxWeightKgKm)
+    diameterMm: num9(p.outerDiameterMm ?? payload.outerDiameterMm),
+    weightKgPerKm: num9(p.approxWeightKgKm ?? payload.approxWeightKgKm)
   };
 }
 function readStoredPacking(value) {
@@ -38762,14 +39115,14 @@ function readStoredPacking(value) {
       coilType: isCoilType(row2.coilType) ? row2.coilType : null,
       code: row2.code,
       label: typeof row2.label === "string" ? row2.label : null,
-      pieceLengthM: num8(row2.pieceLengthM),
-      pieces: num8(row2.pieces)
+      pieceLengthM: num9(row2.pieceLengthM),
+      pieces: num9(row2.pieces)
     });
   }
   return rows.length ? { source: "MANUAL", rows } : { source: "AUTO", rows: [] };
 }
 function planForLine(line, catalog, now) {
-  const input = { totalLengthM: num8(line.requestedLengthMeters), cuttingLengthM: num8(line.cuttingLengthMeters), cable: line.cable };
+  const input = { totalLengthM: num9(line.requestedLengthMeters), cuttingLengthM: num9(line.cuttingLengthMeters), cable: line.cable };
   const stored = readStoredPacking(line.packingPlan);
   return stored.source === "MANUAL" ? manualPackingPlan(input, stored.rows, { rules: catalog.rules, items: catalog.items }, catalog.pallet) : distributePacking(input, catalog.rules, catalog.pallet, now);
 }
@@ -38820,7 +39173,7 @@ var init_linePackingResolve = __esm({
 });
 
 // src/domain/commercialLinePricingDisplay.ts
-function num9(value) {
+function num10(value) {
   if (value == null || value === "") return null;
   const n2 = Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -38835,11 +39188,11 @@ function resolveCommercialLinePricing(input) {
     commercialLineTotal: null
   };
   if (!input.hasSnapshot) return empty;
-  const unit = num9(input.unitPrice);
-  const total = num9(input.lineTotal);
+  const unit = num10(input.unitPrice);
+  const total = num10(input.lineTotal);
   if (unit == null || total == null) return empty;
-  const quotedQty = num9(input.quotationQuantity);
-  const quotedLength = num9(input.quotationLengthMeters);
+  const quotedQty = num10(input.quotationQuantity);
+  const quotedLength = num10(input.quotationLengthMeters);
   const qtyMismatch = quotedQty != null && !close2(quotedQty, input.inquiryQuantity);
   const lengthMismatch = quotedLength != null && !close2(quotedLength, input.inquiryLengthMeters);
   const inquiryMaterial = (input.inquiryMaterialNumber || "").trim();
@@ -38865,7 +39218,7 @@ function commercialValueSummary(input) {
   if (!input.lineStates.length || input.lineStates.some((state) => state !== "PRICED")) {
     return { amount: null, recalculationRequired: false };
   }
-  const total = num9(input.productsTotal);
+  const total = num10(input.productsTotal);
   if (total == null) return { amount: null, recalculationRequired: false };
   return { amount: total, recalculationRequired: false };
 }
@@ -38881,7 +39234,7 @@ __export(commercialLinePricingAttach_exports, {
   attachInquiryCommercialPricing: () => attachInquiryCommercialPricing,
   attachInquiryCommercialPricingMany: () => attachInquiryCommercialPricingMany
 });
-function num10(value) {
+function num11(value) {
   if (value == null || value === "") return null;
   const n2 = Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -38913,20 +39266,20 @@ function applyCommercialPricing(inquiry, quotation, offer, freightCoverage) {
     const unit = product?.unitPrice ?? snapshot?.unitSellingPrice;
     const total = product?.lineTotal ?? snapshot?.finalSellingPrice;
     const view = resolveCommercialLinePricing({
-      inquiryQuantity: num10(line.requestedQuantity) ?? 0,
-      inquiryLengthMeters: num10(line.requestedLengthMeters) ?? 0,
+      inquiryQuantity: num11(line.requestedQuantity) ?? 0,
+      inquiryLengthMeters: num11(line.requestedLengthMeters) ?? 0,
       inquiryMaterialNumber: line.materialNumber,
-      quotationQuantity: quote ? num10(quote.quantity) : product ? num10(product.quantity) : null,
-      quotationLengthMeters: quote ? num10(quote.plannedLengthM ?? quote.lengthMeters) : product ? num10(product.lengthMeters) : null,
+      quotationQuantity: quote ? num11(quote.quantity) : product ? num11(product.quantity) : null,
+      quotationLengthMeters: quote ? num11(quote.plannedLengthM ?? quote.lengthMeters) : product ? num11(product.lengthMeters) : null,
       quotationMaterialNumber: quote?.materialNumber ?? product?.materialNumber,
-      unitPrice: unit == null ? null : num10(unit),
-      lineTotal: total == null ? null : num10(total),
+      unitPrice: unit == null ? null : num11(unit),
+      lineTotal: total == null ? null : num11(total),
       hasSnapshot: Boolean(snapshot || product)
     });
     return { ...line, ...view };
   });
   const summary = commercialValueSummary({
-    productsTotal: offer ? num10(offer.productsTotal) : null,
+    productsTotal: offer ? num11(offer.productsTotal) : null,
     lineStates: pricedLines.map((line) => line.commercialPricingState)
   });
   return {
@@ -38934,7 +39287,7 @@ function applyCommercialPricing(inquiry, quotation, offer, freightCoverage) {
     lines: pricedLines,
     commercialProductsTotal: summary.amount,
     commercialValueState: summary.recalculationRequired ? "RECALCULATION_REQUIRED" : summary.amount == null ? "UNPRICED" : "PRICED",
-    commercialOfferShipmentTotal: offer ? num10(offer.shipmentTotal) : null,
+    commercialOfferShipmentTotal: offer ? num11(offer.shipmentTotal) : null,
     commercialFreightCoverage: freightCoverage === void 0 ? offerFreightCoverage(offer) : freightCoverage
   };
 }
@@ -44586,19 +44939,19 @@ async function autoOptimizeInquiryLineDrumSchedule(inquiryId, lineId, input, act
   const prisma5 = requirePrisma35();
   const inquiry = await loadMutableInquiry(inquiryId, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
-  const fail24 = (code, message) => {
+  const fail25 = (code, message) => {
     const err = new Error(message);
     err.code = code;
     throw err;
   };
-  if (!line) return fail24("NOT_FOUND", `Inquiry line ${lineId} not found.`);
+  if (!line) return fail25("NOT_FOUND", `Inquiry line ${lineId} not found.`);
   const totalLengthM = parseAutoOptimizeTotalLength(input.totalLengthM);
-  if (totalLengthM == null) return fail24("VALIDATION_FAILED", "Enter a total length greater than zero before optimizing drums.");
-  if (!line.materialNumber) return fail24("VALIDATION_FAILED", "Select a cable on this line before optimizing drums.");
+  if (totalLengthM == null) return fail25("VALIDATION_FAILED", "Enter a total length greater than zero before optimizing drums.");
+  if (!line.materialNumber) return fail25("VALIDATION_FAILED", "Select a cable on this line before optimizing drums.");
   const stored = parseInquiryDrumSchedule(line.drumSchedule);
   const planSource = input.planSource === "MANUAL" ? "MANUAL" : "AUTO";
   if (inquiryDrumSchedulePlanSource(stored) === "MANUAL" && planSource === "AUTO") {
-    return fail24("INVALID_STATE", "A manual drum plan is already confirmed for this line and will not be replaced.");
+    return fail25("INVALID_STATE", "A manual drum plan is already confirmed for this line and will not be replaced.");
   }
   const cableMaster = await prisma5.cableMaster.findUnique({
     where: { materialNumber: line.materialNumber },
@@ -44607,7 +44960,7 @@ async function autoOptimizeInquiryLineDrumSchedule(inquiryId, lineId, input, act
   const diameter = Number(cableMaster?.diameter);
   const weight = Number(cableMaster?.weight);
   if (!(diameter > 0) || !(weight > 0)) {
-    return fail24(
+    return fail25(
       "VALIDATION_FAILED",
       "This cable has no outer diameter or weight in Cable Master, so drums cannot be sized yet."
     );
@@ -44622,7 +44975,7 @@ async function autoOptimizeInquiryLineDrumSchedule(inquiryId, lineId, input, act
     storedTolerancePercent: stored?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent
   });
-  if (built.ok === false) return fail24("VALIDATION_FAILED", built.reason);
+  if (built.ok === false) return fail25("VALIDATION_FAILED", built.reason);
   const confirmed = await confirmInquiryDrumSchedule(
     inquiryId,
     lineId,
@@ -45898,7 +46251,7 @@ function requireEngineer(actor) {
   if (!roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office changes the technical side of a quotation.", "FORBIDDEN");
   return roles;
 }
-function num11(value) {
+function num12(value) {
   if (value === null || value === void 0) return null;
   const n2 = Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -46036,22 +46389,32 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
   ];
   const drumRows = drumCodes.length ? await prisma5.drumMaster.findMany({
     where: { drumCode: { in: drumCodes } },
-    select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true, flange: true, outerWidth: true }
+    select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true, flange: true, outerWidth: true, laggedEmptyDrumNetWeightKg: true, laggedOuterDiameterMm: true, laggedOuterWidthMm: true }
   }) : [];
   const drums = {};
   for (const d of drumRows) {
     drums[d.drumCode] = {
       drumType: d.drumType,
       description: d.description,
-      emptyWeightKg: num11(d.emptyDrumNetWeightKg),
-      flangeMm: num11(d.flange),
-      widthMm: num11(d.outerWidth)
+      emptyWeightKg: num12(d.emptyDrumNetWeightKg),
+      flangeMm: num12(d.flange),
+      widthMm: num12(d.outerWidth)
     };
   }
   const stamp2 = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
-  const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null)));
+  const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null, readQuotationLaggingMode(inquiry.commercialMetadata))));
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);
   const lockedReason = inquiry.isCurrent ? closedReason(inquiry.status) ?? flowWriteLockedReason(lock, actor) : "This is an earlier version and is read-only.";
+  const lagging = laggingForQuotation({
+    commercialMetadata: inquiry.commercialMetadata,
+    canChange: lockedReason === null,
+    drums: drumFactsFromMasterRows(drumRows),
+    lines: inquiry.lines.map((l) => {
+      const master = l.materialNumber ? byMaterial.get(l.materialNumber) : void 0;
+      const eng = technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription });
+      return { id: l.id, configurationPayload: l.configurationPayload, drumSchedule: l.drumSchedule, cableWeightKgPerKm: eng.weightKgPerKm ?? null };
+    })
+  });
   return {
     inquiryId: inquiry.id,
     inquiryNumber: displayInquiryNumber(inquiry),
@@ -46070,6 +46433,8 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
     containerStudyHiddenReason: technicalContainerStudyHiddenReason(inquiry.marketRegion, inquiry.incoterms),
     containerStudy: stamp2 ? { calculatedAt: stamp2.calculatedAt, calculatedBy: stamp2.calculatedBy, stale: stamp2.fingerprint !== fingerprint, plan: stamp2.plan } : null,
     drums,
+    /** R13-7B: the lagging of the quotation as a whole. */
+    lagging: lagging.quotation,
     canEdit: lockedReason === null,
     lockedReason,
     adverseConnected: adverseCableSourceEnabled(),
@@ -46097,17 +46462,19 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
         size: cable?.conductorSize ?? null,
         cores: cable?.cores ?? null,
         colorCoding: formatCableColourCoding(cable?.coreColour, cable?.sheathColour),
-        diameterMm: num11(cable?.diameter),
-        weightKgPerKm: num11(cable?.weight),
-        requestedQuantity: num11(l.requestedQuantity),
+        diameterMm: num12(cable?.diameter),
+        weightKgPerKm: num12(cable?.weight),
+        requestedQuantity: num12(l.requestedQuantity),
         quantityUom: l.quantityUom,
-        requestedLengthMeters: num11(l.requestedLengthMeters),
-        cuttingLengthMeters: num11(l.cuttingLengthMeters),
+        requestedLengthMeters: num12(l.requestedLengthMeters),
+        cuttingLengthMeters: num12(l.cuttingLengthMeters),
         drumType: l.drumType,
-        cableTolerancePercent: num11(l.cableTolerancePercent),
+        cableTolerancePercent: num12(l.cableTolerancePercent),
         drumSchedule: l.drumSchedule,
         /** The Packing button of the cable (R13-7A): off by default; on = packing distributed by the packing rules or chosen by hand. */
         packing: packings.get(l.id) ?? PACKING_OFF,
+        /** R13-7B: the lagging of the cable and of each of its drum rows, resolved by the server. */
+        lagging: lagging.byLine.get(l.id) ?? null,
         notes: l.notes,
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
@@ -46126,7 +46493,7 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
           description: l.cableDescription
         }),
         // A custom cable's specs (read from its design file or typed by the engineer) fill the empty columns.
-        ...technicalLineSpecView(l.materialNumber, l.configurationPayload, { diameterMm: num11(cable?.diameter), weightKgPerKm: num11(cable?.weight) })
+        ...technicalLineSpecView(l.materialNumber, l.configurationPayload, { diameterMm: num12(cable?.diameter), weightKgPerKm: num12(cable?.weight) })
       };
     })
   };
@@ -46152,8 +46519,8 @@ async function loadPendingNewCables(quotation, records) {
       {
         description: c.description,
         itemCode: c.itemCode,
-        outerDiameterMm: num11(c.diameter),
-        weightKgKm: num11(c.weight),
+        outerDiameterMm: num12(c.diameter),
+        weightKgKm: num12(c.weight),
         attributes: Object.fromEntries(attributeKeys.map((k) => [k, c[k] ?? ""]).filter(([, v]) => v)),
         bomLines: bom.filter((b) => b.cableMaterialNumber === c.materialNumber).map((b) => ({ rawMaterialCode: b.rawMaterialCode, consumption: Number(b.consumption), uom: b.uom, stage: b.processStage || "OTHER" })),
         /** The approval names this, so a cable saved again after the manager opened it is not approved unseen. */
@@ -46270,7 +46637,7 @@ async function updateTechnicalOfficeLine(inquiryId, lineId, body2, actor) {
     if (next !== saved) data.drumSchedule = next;
   }
   if (patch.drumSchedule !== void 0) {
-    const required = patch.requestedLengthMeters ?? num11(line.requestedLengthMeters);
+    const required = patch.requestedLengthMeters ?? num12(line.requestedLengthMeters);
     if (required != null && required > 0) data.requestedLengthMeters = required;
   }
   if (Object.keys(data).length > 0) await prismaOrThrow5().commercialInquiryLine.update({ where: { id: lineId }, data });
@@ -46473,7 +46840,7 @@ async function suggestTechnicalOfficeDrums(inquiryId, lineId, body2, actor) {
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  return proposeDrums(line, body2.totalLengthM ?? num11(line.requestedLengthMeters), body2.cableTolerancePercent);
+  return proposeDrums(line, body2.totalLengthM ?? num12(line.requestedLengthMeters), body2.cableTolerancePercent);
 }
 async function recalculateTechnicalOfficeQuotation(inquiryId, actor) {
   requireEngineer(actor);
@@ -46500,7 +46867,7 @@ async function recalculateTechnicalOfficeQuotation(inquiryId, actor) {
       results.push({ ...base, status: "KEPT", message: "Drums set by hand were kept." });
       continue;
     }
-    const length = num11(line.requestedLengthMeters);
+    const length = num12(line.requestedLengthMeters);
     if (!line.materialNumber && !await knownLineEngineering(line)) {
       results.push({ ...base, status: "SKIPPED", message: "Not in the Cable Master and no diameter or weight on the line: set the drums by hand." });
       continue;
@@ -46624,7 +46991,7 @@ async function searchTechnicalCables(search, actor) {
   });
   const adverse = await lookupAdverseCable(text18);
   return {
-    cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num11(r.diameter), weight: num11(r.weight) })),
+    cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num12(r.diameter), weight: num12(r.weight) })),
     adverse: { status: adverse.status === "not_connected" ? "not_connected" : adverse.status }
   };
 }
@@ -46710,6 +47077,8 @@ var init_quotationFlowTechnicalRepository = __esm({
     init_cableLibraryAccess();
     init_lineNewCable();
     init_quotationNewCableBinding();
+    init_quotationLagging();
+    init_laggingStorage();
     init_linePackingResolve();
     LINE_ATTACHMENT_KIND_DESIGN_FILE = "DESIGN_FILE";
     AUDIT_ENTITY = "QuotationTechnical";
@@ -47623,8 +47992,8 @@ function technicalDrumRows(drumSchedule, tolerance2) {
   for (const [i, entry] of raw.entries()) {
     const r = entry && typeof entry === "object" ? entry : {};
     const drumCode = String(r.drumCode ?? "").trim();
-    const count3 = positive8(r.noOfDrums);
-    const length = positive8(r.cuttingLengthM);
+    const count3 = positive9(r.noOfDrums);
+    const length = positive9(r.cuttingLengthM);
     if (!drumCode && length === null && count3 === null) continue;
     if (!drumCode) return { rows: [], problem: `drum line ${i + 1} has no drum` };
     if (length === null) return { rows: [], problem: `drum line ${i + 1} (${drumCode}) has no cutting length` };
@@ -47663,10 +48032,10 @@ function costingDoneRefusalMessage(refusals) {
   if (lines.length === 0) return whole.join("\n");
   return [...whole, "Costing done was not saved. These cables cannot be costed yet:", ...lines.map((r) => `Line ${r.lineNumber}: ${r.reason}`)].join("\n");
 }
-var positive8, percent3, NO_CABLES_TO_COST;
+var positive9, percent3, NO_CABLES_TO_COST;
 var init_costingDonePlan = __esm({
   "src/domain/costingDonePlan.ts"() {
-    positive8 = (value) => {
+    positive9 = (value) => {
       if (value === null || value === void 0 || value === "") return null;
       const n2 = typeof value === "number" ? value : Number(String(value).replace(/,/g, "").trim());
       return Number.isFinite(n2) && n2 > 0 ? n2 : null;
@@ -47706,7 +48075,8 @@ async function loadCostingLines(db7, inquiryId) {
       v2CurrentSnapshotId: true,
       v2CurrentCuttingPlanId: true,
       v2CurrentDrumPlanId: true,
-      updatedAt: true
+      updatedAt: true,
+      inquiry: { select: { commercialMetadata: true } }
     }
   });
   return lines.filter((line) => !isLineAwaitingTechnicalOffice(line));
@@ -47819,7 +48189,7 @@ async function prepareLine(inquiryNumber, line, actor) {
   const weight = round33(engineering.weightKgPerKm);
   const current = line.v2CurrentSnapshotId ? await prisma5.v2ConfigurationSnapshot.findFirst({ where: { id: line.v2CurrentSnapshotId, inquiryLineId: line.id } }) : null;
   const gatesOpen = (gates, ...names) => Boolean(gates && typeof gates === "object" && names.every((n2) => gates[n2] === true));
-  const reusable = current && current.cableMaterialNumber === materialNumber && current.flowState === "VALID" && current.catalogAuthoritative && !current.bomGovernanceBlocked && current.engineeringStatus !== "ENGINEERING_BLOCKED" && gatesOpen(current.downstreamGates, "cuttingLength", "drumSelection", "costing") && round33(num12(current.estimatedDiameterMm)) === diameter && round33(num12(current.estimatedWeightKgKm)) === weight;
+  const reusable = current && current.cableMaterialNumber === materialNumber && current.flowState === "VALID" && current.catalogAuthoritative && !current.bomGovernanceBlocked && current.engineeringStatus !== "ENGINEERING_BLOCKED" && gatesOpen(current.downstreamGates, "cuttingLength", "drumSelection", "costing") && round33(num13(current.estimatedDiameterMm)) === diameter && round33(num13(current.estimatedWeightKgKm)) === weight;
   let snapshot;
   if (reusable && current) {
     snapshot = { id: current.id, snapshotId: current.snapshotId, versionNo: current.versionNo, create: null };
@@ -48031,6 +48401,7 @@ async function prepareLine(inquiryNumber, line, actor) {
     parts.push({ group, plan, mapped });
   }
   const merged = mergeDrumPlans(parts);
+  merged.mapped.lines = await applyLaggingToPlanLines(prisma5, line, merged.mapped.lines);
   const drumVersion = (latestDrum?.versionNo ?? 0) + 1;
   const drumPlanId = await freeLineScopedId(
     `v2drum-${inquiryNumber}-L${line.lineNumber}-v${drumVersion}`,
@@ -48315,6 +48686,8 @@ async function writeCostingDone(tx, prepared, actor) {
             cableWeightKg: l.cableWeightKg,
             emptyDrumNetWeightKg: l.emptyDrumNetWeightKg,
             grossLoadedDrumWeightKg: l.grossLoadedDrumWeightKg,
+            lagged: l.lagged === true,
+            ...l.laggingIssues ? { laggingIssues: l.laggingIssues } : {},
             lengthUtilizationPercent: l.lengthUtilizationPercent,
             loadUtilizationPercent: l.loadUtilizationPercent,
             validationStatus: l.validationStatus,
@@ -48392,7 +48765,7 @@ async function auditCostingDone(prepared, saved, actor) {
     });
   }
 }
-var import_node_crypto16, import_client14, SOURCE_NOTE, num12, round33, METAL_KEY, metalFields, COSTING_INPUTS_CHANGED_MESSAGE, CostingDoneChangedError;
+var import_node_crypto16, import_client14, SOURCE_NOTE, num13, round33, METAL_KEY, metalFields, COSTING_INPUTS_CHANGED_MESSAGE, CostingDoneChangedError;
 var init_quotationFlowCostingDone = __esm({
   "src/server/quotationFlowCostingDone.ts"() {
     import_node_crypto16 = require("node:crypto");
@@ -48401,6 +48774,7 @@ var init_quotationFlowCostingDone = __esm({
     init_serverAudit();
     init_lineScopedRecordId();
     init_v2DrumPlanRepository();
+    init_laggingPlan();
     init_importedCableCalculationEvidence();
     init_v2CableConfigurationService();
     init_v2CuttingLengthService();
@@ -48416,7 +48790,7 @@ var init_quotationFlowCostingDone = __esm({
     init_costSheetBomScrap();
     init_costingDonePlan();
     SOURCE_NOTE = "Built on Costing done from the Technical Office Cutting & Drums.";
-    num12 = (value) => {
+    num13 = (value) => {
       if (value === null || value === void 0) return null;
       const n2 = Number(value);
       return Number.isFinite(n2) ? n2 : null;
@@ -50625,11 +50999,11 @@ function parseAmount3(value) {
   if (value === null || value === void 0 || value === "") {
     fail9("INVALID_RATE_AMOUNT", "Shipping cost is required and must be greater than zero.");
   }
-  const num19 = Number(value);
-  if (!Number.isFinite(num19) || num19 <= 0) {
+  const num20 = Number(value);
+  if (!Number.isFinite(num20) || num20 <= 0) {
     fail9("INVALID_RATE_AMOUNT", "Shipping cost must be greater than zero.");
   }
-  return new import_client16.Prisma.Decimal(Number(num19).toFixed(2));
+  return new import_client16.Prisma.Decimal(Number(num20).toFixed(2));
 }
 function parseRequiredDate2(value, label) {
   const iso6 = parseDateOnly(value);
@@ -54546,8 +54920,8 @@ __export(drumScheduleDocument_exports, {
   buildDrumScheduleSection: () => buildDrumScheduleSection,
   drumTypeLabelFromCode: () => drumTypeLabelFromCode
 });
-function toleranceLabel(positive11, negative, symmetric) {
-  const pos = positive11 ?? symmetric ?? 0;
+function toleranceLabel(positive12, negative, symmetric) {
+  const pos = positive12 ?? symmetric ?? 0;
   const neg = negative ?? symmetric ?? 0;
   if (pos === 0 && neg === 0) return "0%";
   if (pos === neg) return `+/- ${pos}%`;
@@ -54561,6 +54935,10 @@ function drumTypeLabelFromCode(drumCode, masterType) {
   const fallback = String(masterType || "").trim();
   return fallback || null;
 }
+function laggingOfRow(lagging, drumCode, cuttingLengthM) {
+  const found = lagging?.rows.find((r) => r.key === drumRowKey(drumCode, cuttingLengthM));
+  return found?.lagged ? { lagged: true, emptyWeightKg: found.emptyWeightKg, understated: found.understated } : {};
+}
 function buildDrumScheduleSection(line) {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
   const rows = (schedule?.rows ?? []).map((row2) => {
@@ -54571,7 +54949,8 @@ function buildDrumScheduleSection(line) {
       noOfDrums: drums,
       cuttingLengthM: cutting,
       totalLengthM: Math.round(drums * cutting * 100) / 100,
-      toleranceLabel: toleranceLabel(row2.drumTolerancePositivePercent, row2.drumToleranceNegativePercent, row2.drumTolerancePercent)
+      toleranceLabel: toleranceLabel(row2.drumTolerancePositivePercent, row2.drumToleranceNegativePercent, row2.drumTolerancePercent),
+      ...laggingOfRow(line.lagging, row2.drumCode, cutting)
     };
   });
   const totalLengthM = Math.round(rows.reduce((sum, r) => sum + r.totalLengthM, 0) * 100) / 100;
@@ -54597,6 +54976,7 @@ function buildDrumScheduleDocument(lines) {
 var init_drumScheduleDocument = __esm({
   "src/domain/drumScheduleDocument.ts"() {
     init_inquiryDrumSchedule();
+    init_laggingChoice();
   }
 });
 
@@ -54664,13 +55044,13 @@ function drawDrum(doc, centreX, y, h, opts) {
   const ry = h / 2;
   const rx = ry * 0.4;
   const thick = Math.max(2.4, rx * 0.26);
-  const proportion = Math.max(0.35, Math.min(1.3, (positive10(opts.width) ?? 0.7) / (positive10(opts.flange) ?? 1)));
+  const proportion = Math.max(0.35, Math.min(1.3, (positive11(opts.width) ?? 0.7) / (positive11(opts.flange) ?? 1)));
   const axial = proportion * 2 * ry * 0.72;
   const span3 = rx + thick + axial + rx;
   const cy = y + ry;
   const cx0 = centreX - span3 / 2 + rx + thick - 8;
   const cx1 = cx0 + axial;
-  const barrelR = ry * Math.max(0.3, Math.min(0.7, (positive10(opts.barrel) ?? 0.5) / (positive10(opts.flange) ?? 1)));
+  const barrelR = ry * Math.max(0.3, Math.min(0.7, (positive11(opts.barrel) ?? 0.5) / (positive11(opts.flange) ?? 1)));
   const woundR = barrelR + (ry * 0.9 - barrelR) * Math.max(0.15, Math.min(1, opts.fillRatio || 0.7));
   const wrx = rx * (woundR / ry);
   const sx = (cx0 - thick - rx + cx1 + rx) / 2;
@@ -54743,16 +55123,16 @@ function renderDrumSchedulePdf(input) {
       return Number.isFinite(w) && w > 0;
     });
     const cableOf = (s2) => input.cables?.[s2.lineNumber] || null;
-    const rowFacts = (s2, drumCode, cut) => {
+    const rowFacts = (s2, drumCode, cut, laggedEmpty) => {
       const cable = cableOf(s2);
       const spec = specFor(drumCode);
-      const w = positive10(cable?.weightKgKm);
-      const od = positive10(cable?.outerDiameterMm);
+      const w = positive11(cable?.weightKgKm);
+      const od = positive11(cable?.outerDiameterMm);
       const cableKg = w ? cut * w / 1e3 : null;
-      const empty = positive10(spec?.emptyDrumNetWeightKg);
+      const empty = positive11(laggedEmpty ?? spec?.emptyDrumNetWeightKg);
       const gross = cableKg != null ? cableKg + (empty ?? 0) : null;
       let fill = null;
-      if (spec && w && od && positive10(spec.flange) && positive10(spec.barrel) && positive10(spec.innerWidth)) {
+      if (spec && w && od && positive11(spec.flange) && positive11(spec.barrel) && positive11(spec.innerWidth)) {
         const cap = calculateDrumCapacity(
           {
             drumCode,
@@ -54761,7 +55141,7 @@ function renderDrumSchedulePdf(input) {
             innerWidth: Number(spec.innerWidth),
             clearanceMm: spec.clearanceMm ?? null,
             maxLoadKg: spec.maxWeight ?? null,
-            emptyDrumNetWeightKg: spec.emptyDrumNetWeightKg ?? null
+            emptyDrumNetWeightKg: laggedEmpty ?? spec.emptyDrumNetWeightKg ?? null
           },
           { cableDiameterMm: od, approxWeightKgKm: w }
         ).maximumUsableLengthMeters;
@@ -54895,7 +55275,7 @@ function renderDrumSchedulePdf(input) {
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(7.5).text(String(section.lineNumber), LEFT2 + 7.5, top + CARD_HEAD / 2 - 3, { width: 15, align: "center", lineBreak: false });
       const title = `Line ${section.lineNumber}:  ${section.materialNumber ? `${section.materialNumber}   ` : ""}${section.cableDescription}`;
       doc.fillColor(NAVY2).font("Helvetica-Bold").fontSize(8.5).text(title, LEFT2 + 30, top + 7, { width: WIDTH2 - 250, lineBreak: false, ellipsis: true });
-      if (cable && (positive10(cable.outerDiameterMm) || positive10(cable.weightKgKm))) {
+      if (cable && (positive11(cable.outerDiameterMm) || positive11(cable.weightKgKm))) {
         const facts = `\xD8 ${fmtNum(cable.outerDiameterMm, 1)} mm \xB7 ${fmtNum(cable.weightKgKm, 0)} kg/km${cable.estimated ? " (estimated)" : ""}`;
         doc.font("Helvetica-Bold").fontSize(7);
         const fw = doc.widthOfString(facts) + 16;
@@ -54944,17 +55324,17 @@ function renderDrumSchedulePdf(input) {
       section.rows.forEach((row2, idx) => {
         if (ensureRoom(ROW_H)) drawColumnHeader();
         const spec = specFor(row2.drumCode);
-        const f = rowFacts(section, row2.drumCode, row2.cuttingLengthM);
+        const f = rowFacts(section, row2.drumCode, row2.cuttingLengthM, row2.lagged ? row2.emptyWeightKg ?? null : void 0);
         if (idx % 2 === 1) doc.rect(tableLeft, y - 3, tableWidth, ROW_H).fill("#F8FAFD");
         const values = {
-          code: row2.drumCode,
+          code: row2.lagged ? `${row2.drumCode}*` : row2.drumCode,
           type: spec ? drumTypeLabelFromCode(row2.drumCode, spec.drumType) || "n/a" : "not in drum master",
           drums: String(row2.noOfDrums),
           cut: fmtNum(row2.cuttingLengthM),
           total: fmtNum(row2.totalLengthM),
           tol: row2.toleranceLabel,
           maxLoad: spec ? fmtNum(spec.maxWeight) : "",
-          empty: spec ? fmtNum(spec.emptyDrumNetWeightKg) : "",
+          empty: spec ? fmtNum(row2.lagged && row2.emptyWeightKg != null ? row2.emptyWeightKg : spec.emptyDrumNetWeightKg) : "",
           cableKg: f.cableKg != null ? fmtNum(f.cableKg, 0) : "n/a",
           gross: f.gross != null ? `${fmtNum(f.gross, 0)}${f.grossKnown ? "" : " +drum"}` : "n/a",
           fill: ""
@@ -54984,6 +55364,10 @@ function renderDrumSchedulePdf(input) {
       const tw = doc.widthOfString(totalText) + 18;
       doc.roundedRect(tableRight - tw, y - 2, tw, 13, 6.5).fill(NAVY2);
       doc.fillColor("#ffffff").text(totalText, tableRight - tw + 9, y + 1.2, { width: tw - 18, align: "right", lineBreak: false });
+      if (section.rows.some((r) => r.lagged)) {
+        const note = `* Lagged drum: the weights include the lagging.${section.rows.some((r) => r.lagged && r.understated) ? " Where a lagged weight is not available the weight without lagging is shown." : ""}`;
+        doc.fillColor(MUTED2).font("Helvetica").fontSize(6.5).text(note, tableLeft, y + 1.5, { width: Math.max(60, tableWidth - tw - 10), lineBreak: false, ellipsis: true });
+      }
       y = fitsOnePage ? top + CARD_HEAD + bodyH + 10 : Math.max(y + 22, blockTop + MIN_BODY);
     });
     if (sections.length > 0) {
@@ -55040,7 +55424,7 @@ function renderDrumSchedulePdf(input) {
     doc.end();
   });
 }
-var import_node_fs11, import_node_path7, import_pdfkit3, NAVY2, BLUE, MID, LIGHT, PALE, ACCENT, INK2, MUTED2, RULE2, PAGE_W, LEFT2, WIDTH2, PAGE_BOTTOM2, DRAW_W, CARD_HEAD, ROW_H, MIN_BODY, fmtNum, positive10, SHEATH2, sheathHex, KAPPA;
+var import_node_fs11, import_node_path7, import_pdfkit3, NAVY2, BLUE, MID, LIGHT, PALE, ACCENT, INK2, MUTED2, RULE2, PAGE_W, LEFT2, WIDTH2, PAGE_BOTTOM2, DRAW_W, CARD_HEAD, ROW_H, MIN_BODY, fmtNum, positive11, SHEATH2, sheathHex, KAPPA;
 var init_drumSchedulePdfRenderer = __esm({
   "src/server/drumSchedulePdfRenderer.ts"() {
     import_node_fs11 = __toESM(require("node:fs"), 1);
@@ -55070,7 +55454,7 @@ var init_drumSchedulePdfRenderer = __esm({
       const n2 = Number(v);
       return Number.isFinite(n2) ? n2.toLocaleString("en-US", { maximumFractionDigits: digits }) : String(v);
     };
-    positive10 = (v) => {
+    positive11 = (v) => {
       const n2 = Number(v);
       return Number.isFinite(n2) && n2 > 0 ? n2 : null;
     };
@@ -57238,6 +57622,9 @@ var EMPTY_WEIGHT_KEYS = [
   "Tare Weight"
 ];
 var DESCRIPTION_KEYS = ["Description", "Drum Description"];
+var LAGGED_WEIGHT_KEYS = ["Lagged Empty Drum Net Weight Kg", "Lagged Empty Drum Net Weight", "Lagged Empty Weight", "Lagging Empty Weight"];
+var LAGGED_DIAMETER_KEYS = ["Lagged Outer Diameter Mm", "Lagged Outer Diameter", "Lagged Flange", "Lagged Flange Diameter"];
+var LAGGED_WIDTH_KEYS = ["Lagged Outer Width Mm", "Lagged Outer Width", "Lagged Overall Width"];
 var COMPARE_FIELDS = [
   { key: "drumCode", label: "Drum Code" },
   { key: "flange", label: "Flange" },
@@ -57248,6 +57635,9 @@ var COMPARE_FIELDS = [
   { key: "clearanceMm", label: "Clearance Mm" },
   { key: "maxWeight", label: "Max Load Kg" },
   { key: "emptyDrumNetWeightKg", label: "Empty Drum Net Weight Kg" },
+  { key: "laggedEmptyDrumNetWeightKg", label: "Lagged Empty Drum Net Weight Kg" },
+  { key: "laggedOuterDiameterMm", label: "Lagged Outer Diameter Mm" },
+  { key: "laggedOuterWidthMm", label: "Lagged Outer Width Mm" },
   { key: "description", label: "Description" }
 ];
 function normalizeHeader(value) {
@@ -57305,6 +57695,9 @@ function classifyDrumExcelRows(input) {
     const maxLoadRaw = parseOptionalNumber(getExcelVal(row2, MAX_LOAD_KEYS));
     const emptyWeightRaw = parseOptionalNumber(getExcelVal(row2, EMPTY_WEIGHT_KEYS));
     const descriptionRaw = asTrimmedString(getExcelVal(row2, DESCRIPTION_KEYS));
+    const laggedWeightRaw = parseOptionalNumber(getExcelVal(row2, LAGGED_WEIGHT_KEYS));
+    const laggedDiameterRaw = parseOptionalNumber(getExcelVal(row2, LAGGED_DIAMETER_KEYS));
+    const laggedWidthRaw = parseOptionalNumber(getExcelVal(row2, LAGGED_WIDTH_KEYS));
     const existing = drumCode ? findExisting(drumCode, input.existing) : null;
     const requireGeometry = !existing;
     [
@@ -57341,6 +57734,9 @@ function classifyDrumExcelRows(input) {
     checkOptional("Clearance Mm", clearanceRaw, false);
     checkOptional("Max Load Kg", maxLoadRaw, false);
     checkOptional("Empty Drum Net Weight Kg", emptyWeightRaw, true);
+    checkOptional("Lagged Empty Drum Net Weight Kg", laggedWeightRaw, false);
+    checkOptional("Lagged Outer Diameter Mm", laggedDiameterRaw, false);
+    checkOptional("Lagged Outer Width Mm", laggedWidthRaw, false);
     if (errors.length || !drumCode) {
       return {
         rowNumber,
@@ -57401,6 +57797,10 @@ function classifyDrumExcelRows(input) {
       clearanceMm: engineering.clearanceMm,
       maxWeight: engineering.maxWeight,
       emptyDrumNetWeightKg: engineering.emptyDrumNetWeightKg,
+      // A blank lagged cell keeps what the drum already has; nothing is estimated.
+      laggedEmptyDrumNetWeightKg: laggedWeightRaw.value ?? existing?.laggedEmptyDrumNetWeightKg ?? null,
+      laggedOuterDiameterMm: laggedDiameterRaw.value ?? existing?.laggedOuterDiameterMm ?? null,
+      laggedOuterWidthMm: laggedWidthRaw.value ?? existing?.laggedOuterWidthMm ?? null,
       dimensionUnitNote: "SOURCE_UNIT_NOT_IN_FILE",
       capacityUom: "CONFIGURATION_REQUIRED",
       status: existing?.status || "ACTIVE",
@@ -64075,13 +64475,13 @@ function parseLme(html) {
   const dm = /(\d{1,2})\.\s*([A-Za-zäÄ]+)\s+(\d{4})/.exec(part);
   if (!dm || !MONTHS2[dm[2].toLowerCase()]) throw new Error("The price date was not found.");
   const date2 = `${dm[3]}-${p2(MONTHS2[dm[2].toLowerCase()])}-${p2(+dm[1])}`;
-  const num19 = (name) => {
+  const num20 = (name) => {
     const m2 = new RegExp(name + "\\s+([\\d,]+(?:\\.\\d+)?)", "i").exec(part);
     const v = m2 ? +m2[1].replace(/,/g, "") : NaN;
     if (!(v > 0)) throw new Error(name + " cash price was not found.");
     return v;
   };
-  return { date: date2, AL: num19("Aluminium"), CU: num19("Copper") };
+  return { date: date2, AL: num20("Aluminium"), CU: num20("Copper") };
 }
 var defaultFetch = (url, init) => fetch(url, init);
 var MAX_PAGE_BYTES = 2 * 1024 * 1024;
@@ -64790,6 +65190,21 @@ function validateDrumGeometry(input) {
     throw err;
   }
 }
+function validateLaggedValues(drum) {
+  const fields = [
+    ["Lagged empty weight", drum.laggedEmptyDrumNetWeightKg],
+    ["Lagged outer diameter", drum.laggedOuterDiameterMm],
+    ["Lagged outer width", drum.laggedOuterWidthMm]
+  ];
+  for (const [label, value] of fields) {
+    if (value === null || value === void 0) continue;
+    if (!Number.isFinite(value) || value <= 0) {
+      const err = new Error(`${label} must be a number above zero, or left empty.`);
+      err.code = "VALIDATION";
+      throw err;
+    }
+  }
+}
 function drumWriteData(drum) {
   return {
     drumType: drum.drumType || null,
@@ -64804,6 +65219,9 @@ function drumWriteData(drum) {
     maxWeight: drum.maxWeight ?? null,
     clearanceMm: drum.clearanceMm ?? null,
     emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null,
+    laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg ?? null,
+    laggedOuterDiameterMm: drum.laggedOuterDiameterMm ?? null,
+    laggedOuterWidthMm: drum.laggedOuterWidthMm ?? null,
     capacityUom: "CONFIGURATION_REQUIRED",
     dimensionUnitNote: "SOURCE_UNIT_NOT_IN_FILE",
     status: drum.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
@@ -64849,6 +65267,7 @@ async function createDrum(input, actor) {
     throw err;
   }
   validateDrumGeometry(input);
+  validateLaggedValues(input);
   const engineering = resolveDrumEngineeringFields(input.capacity, {
     clearanceMm: input.clearanceMm,
     maxLoadKg: input.maxWeight,
@@ -64895,6 +65314,7 @@ async function updateDrum(drumCode, input, actor) {
     capacity: input.capacity ?? merged.capacity
   };
   validateDrumGeometry(next);
+  validateLaggedValues(next);
   const engineering = resolveDrumEngineeringFields(next.capacity, {
     clearanceMm: input.clearanceMm !== void 0 ? input.clearanceMm : next.clearanceMm,
     maxLoadKg: input.maxWeight !== void 0 ? input.maxWeight : next.maxWeight,
@@ -65250,6 +65670,9 @@ masterDataCutoverRouter.post("/drums", async (req, res) => {
         clearanceMm: body2.clearanceMm != null ? Number(body2.clearanceMm) : null,
         maxWeight: body2.maxWeight != null ? Number(body2.maxWeight) : null,
         emptyDrumNetWeightKg: body2.emptyDrumNetWeightKg != null ? Number(body2.emptyDrumNetWeightKg) : null,
+        laggedEmptyDrumNetWeightKg: body2.laggedEmptyDrumNetWeightKg != null && body2.laggedEmptyDrumNetWeightKg !== "" ? Number(body2.laggedEmptyDrumNetWeightKg) : null,
+        laggedOuterDiameterMm: body2.laggedOuterDiameterMm != null && body2.laggedOuterDiameterMm !== "" ? Number(body2.laggedOuterDiameterMm) : null,
+        laggedOuterWidthMm: body2.laggedOuterWidthMm != null && body2.laggedOuterWidthMm !== "" ? Number(body2.laggedOuterWidthMm) : null,
         dimensionUnitNote: "SOURCE_UNIT_NOT_IN_FILE",
         capacityUom: "CONFIGURATION_REQUIRED",
         status: body2.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
@@ -65267,10 +65690,20 @@ masterDataCutoverRouter.put("/drums/:drumCode", async (req, res) => {
   const actor = await requireCableWrite(req, res);
   if (!actor) return;
   const body2 = req.body || {};
-  const hasDimensions = body2.flange != null || body2.barrel != null || body2.innerWidth != null || body2.outerWidth != null || body2.capacity != null || body2.clearanceMm != null || body2.maxWeight != null || body2.emptyDrumNetWeightKg != null || body2.description != null || body2.drumType != null;
+  const hasDimensions = body2.flange != null || body2.barrel != null || body2.innerWidth != null || body2.outerWidth != null || body2.capacity != null || body2.clearanceMm != null || body2.maxWeight != null || body2.emptyDrumNetWeightKg != null || body2.laggedEmptyDrumNetWeightKg !== void 0 || body2.laggedOuterDiameterMm !== void 0 || body2.laggedOuterWidthMm !== void 0 || body2.description != null || body2.drumType != null;
   try {
     if (hasDimensions) {
-      const drum2 = await updateDrum(req.params.drumCode, body2, actor);
+      const laggedOf = (v) => v === void 0 ? void 0 : v === null || v === "" ? null : Number(v);
+      const drum2 = await updateDrum(
+        req.params.drumCode,
+        {
+          ...body2,
+          ...body2.laggedEmptyDrumNetWeightKg !== void 0 ? { laggedEmptyDrumNetWeightKg: laggedOf(body2.laggedEmptyDrumNetWeightKg) } : {},
+          ...body2.laggedOuterDiameterMm !== void 0 ? { laggedOuterDiameterMm: laggedOf(body2.laggedOuterDiameterMm) } : {},
+          ...body2.laggedOuterWidthMm !== void 0 ? { laggedOuterWidthMm: laggedOf(body2.laggedOuterWidthMm) } : {}
+        },
+        actor
+      );
       if (!drum2) return res.status(404).json({ error: "Drum not found." });
       return res.json({ drum: drum2 });
     }
@@ -66294,6 +66727,9 @@ async function exportMasterDataExcel(actor, entity, filter = {}) {
         "Clearance Mm",
         "Max Load Kg",
         "Empty Drum Net Weight Kg",
+        "Lagged Empty Drum Net Weight Kg",
+        "Lagged Outer Diameter Mm",
+        "Lagged Outer Width Mm",
         "Status",
         "Updated At"
       ],
@@ -66308,6 +66744,9 @@ async function exportMasterDataExcel(actor, entity, filter = {}) {
         excelNumber(row2.clearanceMm),
         excelNumber(row2.maxWeight),
         excelNumber(row2.emptyDrumNetWeightKg),
+        excelNumber(row2.laggedEmptyDrumNetWeightKg),
+        excelNumber(row2.laggedOuterDiameterMm),
+        excelNumber(row2.laggedOuterWidthMm),
         row2.status,
         excelDate(row2.updatedAt)
       ])
@@ -74886,13 +75325,10 @@ init_domainError();
 
 // src/domain/packing/packingAccess.ts
 init_quotationFlow();
-init_internalNavPolicy();
 function packingAccess(actor) {
   if (actor.userType === "customer") return { canRead: false, canEdit: false };
-  const roleList = [...actor.roles || [], actor.role || ""].filter(Boolean);
   const flow = flowActorRoles(actor);
-  const masterDataRole = allowedInternalTabs(roleList)?.includes("master_data") === true;
-  const canEdit = flow.technicalOfficeManager || masterDataRole;
+  const canEdit = flow.technicalOfficeManager;
   return { canRead: canEdit || flow.technicalOffice, canEdit };
 }
 
@@ -75023,6 +75459,69 @@ async function listLinePackingChoices(inquiryId, lineId, actor) {
   };
 }
 
+// src/server/lagging/laggingService.ts
+init_inquiryDrumSchedule();
+init_laggingChoice();
+init_laggingStorage();
+init_db();
+init_quotationFlowTechnicalRepository();
+init_quotationFlowService();
+var fail15 = (message, code = "VALIDATION_FAILED") => {
+  throw new QuotationFlowError(message, code);
+};
+var prismaOrThrow13 = () => {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma5;
+};
+var word = (choice) => choice === "INHERIT" ? "back to what it inherits" : choice === "ON" ? "on" : "off";
+async function setTechnicalLagging(inquiryId, body2, actor) {
+  requireEngineer(actor);
+  const inquiry = await loadWritableInquiry(inquiryId, actor);
+  const level = body2.level;
+  if (level !== "QUOTATION" && level !== "LINE" && level !== "DRUM") return fail15("Say whether the lagging is for the quotation, a cable or a drum.");
+  if (!isLaggingChoice(body2.choice)) return fail15("The lagging choice must be on, off or inherit.");
+  const choice = body2.choice;
+  const prisma5 = prismaOrThrow13();
+  if (level === "QUOTATION") {
+    if (choice === "INHERIT") return fail15("The quotation is either on or off.");
+    const before = readQuotationLaggingMode(inquiry.commercialMetadata);
+    await prisma5.$transaction(async (tx) => {
+      const fresh = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { commercialMetadata: true } });
+      await tx.commercialInquiry.update({ where: { id: inquiry.id }, data: { commercialMetadata: withQuotationLaggingMode(fresh.commercialMetadata, choice) } });
+    });
+    await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for the whole quotation turned ${choice === "ON" ? "on" : "off"} (it was ${before === "ON" ? "on" : "off"}).`);
+    return;
+  }
+  const lineId = typeof body2.lineId === "string" ? body2.lineId : "";
+  const line = lineId ? await prisma5.commercialInquiryLine.findFirst({ where: { id: lineId, inquiryId: inquiry.id }, select: { id: true, lineNumber: true, configurationPayload: true, drumSchedule: true } }) : null;
+  if (!line) return fail15("That cable is not on this quotation.", "NOT_FOUND");
+  if (level === "LINE") {
+    const before = readLineLaggingState(line.configurationPayload);
+    await prisma5.$transaction(async (tx) => {
+      const fresh = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id }, select: { configurationPayload: true } });
+      const state = readLineLaggingState(fresh.configurationPayload);
+      await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, choice }) } });
+    });
+    await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for cable ${line.lineNumber} set ${word(choice)} (it was ${before.choice === "INHERIT" ? "inheriting" : before.choice === "ON" ? "on" : "off"}).`);
+    return;
+  }
+  const key2 = typeof body2.drumKey === "string" ? body2.drumKey.trim() : "";
+  const rows = parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? [];
+  const row2 = rows.find((r) => drumRowKey(r.drumCode, Number(r.cuttingLengthM)) === key2);
+  if (!key2 || !row2) return fail15(`That drum is not in the drum schedule of cable ${line.lineNumber}.`, "NOT_FOUND");
+  const beforeDrum = readLineLaggingState(line.configurationPayload).drumChoices[key2] ?? "INHERIT";
+  await prisma5.$transaction(async (tx) => {
+    const fresh = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id }, select: { configurationPayload: true } });
+    const state = readLineLaggingState(fresh.configurationPayload);
+    const drumChoices = { ...state.drumChoices };
+    if (choice === "INHERIT") delete drumChoices[key2];
+    else drumChoices[key2] = choice;
+    await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: withLineLaggingState(fresh.configurationPayload, { ...state, drumChoices }) } });
+  });
+  await recordTechnicalActivity(inquiry.id, actor, "LAGGING_SET", `Lagging for drum ${row2.drumCode} (${Number(row2.cuttingLengthM)} m) of cable ${line.lineNumber} set ${word(choice)} (it was ${beforeDrum === "INHERIT" ? "inheriting" : beforeDrum === "ON" ? "on" : "off"}).`);
+}
+
 // src/server/quotationFlowRoutes.ts
 var quotationFlowRouter = (0, import_express12.Router)();
 quotationFlowRouter.param("id", resolveLegacyInquiryParam);
@@ -75049,7 +75548,7 @@ function flowErrorStatus(err) {
   if (typeof code === "string" && code === "UNAUTHORIZED") return { status: 403, body: { error: err.message, code: "FORBIDDEN" } };
   return null;
 }
-function fail15(res, err) {
+function fail16(res, err) {
   const mapped = flowErrorStatus(err);
   if (mapped) return res.status(mapped.status).json(mapped.body);
   return sendHttpError(res, err, { authenticated: true });
@@ -75074,7 +75573,7 @@ function route(handler) {
       const result = await handler(req, actor, res);
       if (!res.headersSent) res.json(result);
     } catch (err) {
-      fail15(res, err);
+      fail16(res, err);
     }
   };
 }
@@ -75127,6 +75626,13 @@ quotationFlowRouter.post(
 quotationFlowRouter.post(
   "/quotations/:id/technical/lines/:lineId/suggest",
   route((req, actor) => suggestTechnicalOfficeDrums(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+quotationFlowRouter.put(
+  "/quotations/:id/technical/lagging",
+  route(async (req, actor) => {
+    await setTechnicalLagging(req.params.id, req.body || {}, actor);
+    return { technical: await getTechnicalOfficeQuotation(req.params.id, actor) };
+  })
 );
 quotationFlowRouter.put(
   "/quotations/:id/technical/lines/:lineId/packing",
@@ -76630,7 +77136,7 @@ async function approveQuotationLineCable(inquiryId, lineId, body2, actor) {
 
 // src/server/cableLibrary/cableLibraryRoutes.ts
 var cableLibraryRouter = (0, import_express13.Router)();
-function fail16(res, err) {
+function fail17(res, err) {
   const mapped = flowErrorStatus(err);
   if (mapped) return res.status(mapped.status).json(mapped.body);
   return sendHttpError(res, err, { fallbackMessage: "The cable library request failed.", authenticated: true });
@@ -76643,7 +77149,7 @@ function route2(handler) {
       if (actor.userType === "customer") return res.status(403).json({ error: "The cable library is for the Technical Office.", code: "FORBIDDEN" });
       res.json(await handler(req, actor));
     } catch (err) {
-      fail16(res, err);
+      fail17(res, err);
     }
   };
 }
@@ -77099,6 +77605,7 @@ function inquiryHeader(row2) {
 }
 
 // src/server/commercialProjection.ts
+init_laggingStorage();
 init_calculationCompleteness();
 init_inquiryCancelRequest();
 init_quotationDraftNumber();
@@ -77304,6 +77811,7 @@ function projectInquiryForActor(inquiry, actor) {
       });
       next.costingCalculated = customerCosting.calculated;
       next.customerCostingStatus = customerCosting.status;
+      if ("configurationPayload" in next) next.configurationPayload = withoutLaggingState(next.configurationPayload);
       if (Array.isArray(next.attachments)) {
         next.attachments = visibleLineAttachments(actor, next.attachments);
       }
@@ -77396,12 +77904,12 @@ init_lineCostingAccess2();
 
 // src/domain/costing/drumReadiness.ts
 init_drumPriceWarning();
-var asRecord3 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
+var asRecord4 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
 var strings = (value) => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
 function drumFlagsFromCosting(costing) {
-  const result = asRecord3(costing);
+  const result = asRecord4(costing);
   if (!result) return { assumedDrumPlan: false, unpricedDrums: [] };
-  const sheet = asRecord3(result.costSheet);
+  const sheet = asRecord4(result.costSheet);
   const assumedDrumPlan = Boolean(sheet?.assumedDrumPlan ?? result.assumedDrumPlan);
   const codes = [...strings(sheet?.warnings), ...strings(result.calculationWarnings)].flatMap((w) => {
     return parseNoDrumPriceWarning(w) ?? [];
@@ -77519,18 +78027,18 @@ function countBySalesPill(states) {
 // src/server/salesWorkbenchService.ts
 init_customCableWorkflow();
 init_inquiryCancelRequest();
-var fail17 = (code, message) => {
+var fail18 = (code, message) => {
   throw Object.assign(new Error(message), { code });
 };
 var MANAGER_ROLES = ["SALES_MANAGER", "SYSTEM_ADMINISTRATOR"];
 var SALES_STATES2 = ["SALES_READY", "CUSTOMER_NOTIFIED"];
 function resolveSalesActor(actor) {
-  if (actor.userType === "customer") fail17("UNAUTHORIZED", "Customer users cannot use the Sales workbench.");
+  if (actor.userType === "customer") fail18("UNAUTHORIZED", "Customer users cannot use the Sales workbench.");
   assertCanManageQuotations(actor);
   const roles = actorRoleCodes(actor);
   const isManager = roles.some((r) => MANAGER_ROLES.includes(r));
-  if (!isManager && !customCableActorFrom(actor).canWorkSales) fail17("UNAUTHORIZED", "Your role is not authorized to use the Sales workbench.");
-  if (!actor.id) fail17("UNAUTHORIZED", "Sign in is required.");
+  if (!isManager && !customCableActorFrom(actor).canWorkSales) fail18("UNAUTHORIZED", "Your role is not authorized to use the Sales workbench.");
+  if (!actor.id) fail18("UNAUTHORIZED", "Sign in is required.");
   return { userId: actor.id, isManager };
 }
 async function listSalesWorkbench(actor) {
@@ -77550,10 +78058,10 @@ async function listSalesUsers(actor) {
 }
 async function loadVisible(idOrNumber, sales) {
   const row2 = await loadSalesInquiryRow(idOrNumber);
-  if (!row2) return fail17("NOT_FOUND", `Request ${idOrNumber} not found.`);
+  if (!row2) return fail18("NOT_FOUND", `Request ${idOrNumber} not found.`);
   if (!sales.isManager && row2.salesAssigneeUserId && row2.salesAssigneeUserId !== sales.userId) {
     const owned = row2.customerMasterId ? (await ownedCustomerIdsOf(sales.userId)).includes(row2.customerMasterId) : false;
-    if (!owned) fail17("NOT_FOUND", `Request ${idOrNumber} not found.`);
+    if (!owned) fail18("NOT_FOUND", `Request ${idOrNumber} not found.`);
   }
   return row2;
 }
@@ -77576,7 +78084,7 @@ function tcrReturnMoves(row2, action, reason, sales) {
     if (!t.customCableState || !SALES_STATES2.includes(t.customCableState)) continue;
     const actorCaps = { ...customCableActorFrom({ id: sales.userId, roles: ["SALES_MANAGER"] }) };
     const result = transitionCustomCable({ state: t.customCableState, holderUserId: t.assignedToUserId, processCode: t.processCode }, action, actorCaps, { reason });
-    if (result.ok === false) return fail17("INVALID_STATE", result.message);
+    if (result.ok === false) return fail18("INVALID_STATE", result.message);
     const to = tcrStatusForCustomCableState(result.next.state);
     moves.push({
       id: t.id,
@@ -77600,21 +78108,21 @@ async function performSalesAction(idOrNumber, action, input, actor) {
   const holder = row2.salesAssigneeUserId;
   const hasTcr = row2.technicalOfficeRequests.length > 0;
   const check = checkSalesAction(action, stateOf2(row2), holder, sales, hasTcr, input);
-  if (check.ok === false) return fail17(check.code, check.message);
+  if (check.ok === false) return fail18(check.code, check.message);
   const reason = (input.reason || "").trim() || null;
   const actorName6 = actor.name || actor.email || null;
   const assigneeId = action === "take" ? sales.userId : (input.assigneeUserId || "").trim();
   if (action === "assign") {
     const eligible = await listAssignableSalesUsers();
-    if (!eligible.some((u) => u.userId === assigneeId)) fail17("VALIDATION_FAILED", "Choose an active Sales user.");
+    if (!eligible.some((u) => u.userId === assigneeId)) fail18("VALIDATION_FAILED", "Choose an active Sales user.");
   }
   if (action === "assign" || action === "take") {
-    if (!await assignIfUnassigned(row2.id, assigneeId)) fail17("CONFLICT", SALES_ASSIGN_CONFLICT_MESSAGE);
+    if (!await assignIfUnassigned(row2.id, assigneeId)) fail18("CONFLICT", SALES_ASSIGN_CONFLICT_MESSAGE);
   } else if (action === "release") {
-    if (!await releaseIfHeldBy(row2.id, holder)) fail17("CONFLICT", "This request was changed by someone else. Refresh and try again.");
+    if (!await releaseIfHeldBy(row2.id, holder)) fail18("CONFLICT", "This request was changed by someone else. Refresh and try again.");
   } else if (action === "mark_won" || action === "mark_lost") {
     const outcome = action === "mark_won" ? "WON" : "LOST";
-    if (!await closeIfHeldBy(row2.id, holder, outcome, reason)) fail17("CONFLICT", "This request was changed by someone else. Refresh and try again.");
+    if (!await closeIfHeldBy(row2.id, holder, outcome, reason)) fail18("CONFLICT", "This request was changed by someone else. Refresh and try again.");
   } else {
     const tcrAction = action === "return_to_costing" ? "sales_return_to_costing" : "sales_return_to_to";
     await returnUpstream({
@@ -77658,8 +78166,8 @@ async function performSalesAction(idOrNumber, action, input, actor) {
 async function runQuotationStep(idOrNumber, step, actor) {
   const sales = resolveSalesActor(actor);
   const row2 = await loadVisible(idOrNumber, sales);
-  if (!row2.salesAssigneeUserId) fail17("CONFLICT", "Take the request before working on its quotation.");
-  if (!sales.isManager && row2.salesAssigneeUserId !== sales.userId) fail17("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can do this.");
+  if (!row2.salesAssigneeUserId) fail18("CONFLICT", "Take the request before working on its quotation.");
+  if (!sales.isManager && row2.salesAssigneeUserId !== sales.userId) fail18("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can do this.");
   if (step === "generate") await createV2QuotationDraft(row2.id, actor);
   else await issueV2Quotation(row2.id, actor);
   return getSalesRequestDetail(row2.id, actor);
@@ -77668,15 +78176,15 @@ async function decideCancelRequest(idOrNumber, decision, input, actor) {
   const sales = resolveSalesActor(actor);
   const row2 = await loadVisible(idOrNumber, sales);
   if (row2.salesAssigneeUserId && !sales.isManager && row2.salesAssigneeUserId !== sales.userId) {
-    fail17("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can answer this cancel request.");
+    fail18("UNAUTHORIZED", "Only the assigned Sales user or a Sales manager can answer this cancel request.");
   }
   const request = readCancelRequest(row2.commercialMetadata);
-  if (!request || request.status !== "PENDING") fail17("INVALID_STATE", "There is no cancel request waiting on this inquiry.");
+  if (!request || request.status !== "PENDING") fail18("INVALID_STATE", "There is no cancel request waiting on this inquiry.");
   const pending = request;
   const replyReason = normalizeCancelReason(input.reason);
   if (decision === "decline") {
     const problem = cancelReasonProblem(input.reason, "the reply to the customer");
-    if (problem) fail17("VALIDATION_FAILED", problem);
+    if (problem) fail18("VALIDATION_FAILED", problem);
   }
   const actorName6 = actor.name || actor.email || null;
   const decidedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -77688,10 +78196,10 @@ async function decideCancelRequest(idOrNumber, decision, input, actor) {
     replyReason: decision === "decline" ? replyReason : null
   };
   const prisma5 = (await Promise.resolve().then(() => (init_db(), db_exports))).getPrisma();
-  if (!prisma5) fail17("DB_UNAVAILABLE", "Database is not configured.");
+  if (!prisma5) fail18("DB_UNAVAILABLE", "Database is not configured.");
   const inquiry = await prisma5.commercialInquiry.findUniqueOrThrow({ where: { id: row2.id } });
   if (readCancelRequest(inquiry.commercialMetadata)?.status !== "PENDING" || inquiry.status === "CANCELLED") {
-    fail17("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
+    fail18("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
   }
   if (decision === "confirm") {
     const { applyInquiryCancellation: applyInquiryCancellation2 } = await Promise.resolve().then(() => (init_commercialRepository(), commercialRepository_exports));
@@ -77704,7 +78212,7 @@ async function decideCancelRequest(idOrNumber, decision, input, actor) {
       await tx.commercialInquiry.update({ where: { id: row2.id }, data: { commercialMetadata: { ...meta2, cancelRequest: decided } } });
       return true;
     });
-    if (!claimed) fail17("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
+    if (!claimed) fail18("CONFLICT", "This cancel request was answered by someone else. Refresh and try again.");
   }
   await appendServerAudit({
     actorId: actor.id,
@@ -80461,7 +80969,7 @@ function requirePrisma55() {
 function actorLabel13(actor) {
   return actor.name || actor.email || actor.id || "system";
 }
-function fail18(message, code = "VALIDATION_ERROR") {
+function fail19(message, code = "VALIDATION_ERROR") {
   throw Object.assign(new Error(message), { code });
 }
 async function appendAudit4(entityId, action, actor, oldValue, newValue) {
@@ -80503,8 +81011,8 @@ async function assertActiveCurrency(code) {
   const prisma5 = requirePrisma55();
   const normalized2 = normalizeCostingCurrency(code);
   const currency = await prisma5.costingCurrency.findUnique({ where: { code: normalized2 } });
-  if (!currency) fail18("Currency must exist on the Currency Master.");
-  if (currency.status !== "ACTIVE") fail18("Currency must be an active Currency Master record.");
+  if (!currency) fail19("Currency must exist on the Currency Master.");
+  if (currency.status !== "ACTIVE") fail19("Currency must be an active Currency Master record.");
   return currency.code;
 }
 async function assertNoActiveOverlap2(parsed3, excludeId) {
@@ -80522,7 +81030,7 @@ async function assertNoActiveOverlap2(parsed3, excludeId) {
     (row2) => periodsOverlap(parsed3.effectiveFrom, parsed3.effectiveTo, row2.effectiveFrom, row2.effectiveTo)
   );
   if (clash) {
-    fail18(
+    fail19(
       `An active ${parsed3.metal} ${parsed3.componentType} component already exists for an overlapping effective period.`,
       "OVERLAPPING_ACTIVE_PERIOD"
     );
@@ -80548,7 +81056,7 @@ async function persistParsed2(parsed3, actor, existingId, action) {
   };
   if (existingId) {
     const existing = await prisma5.costingMetalCostComponent.findUnique({ where: { id: existingId } });
-    if (!existing) fail18("Metal cost component not found.", "NOT_FOUND");
+    if (!existing) fail19("Metal cost component not found.", "NOT_FOUND");
     const updated = await prisma5.costingMetalCostComponent.update({
       where: { id: existingId },
       data,
@@ -80571,7 +81079,7 @@ async function createMetalCostComponent(input, actor) {
 async function updateMetalCostComponent(id, input, actor) {
   const prisma5 = requirePrisma55();
   const existing = await prisma5.costingMetalCostComponent.findUnique({ where: { id } });
-  if (!existing) fail18("Metal cost component not found.", "NOT_FOUND");
+  if (!existing) fail19("Metal cost component not found.", "NOT_FOUND");
   const parsed3 = parseMetalCostComponentInput({
     metal: input.metal ?? existing.metal,
     componentType: input.componentType ?? existing.componentType,
@@ -80589,7 +81097,7 @@ async function updateMetalCostComponent(id, input, actor) {
 async function setMetalCostComponentStatus(id, status, actor) {
   const prisma5 = requirePrisma55();
   const existing = await prisma5.costingMetalCostComponent.findUnique({ where: { id } });
-  if (!existing) fail18("Metal cost component not found.", "NOT_FOUND");
+  if (!existing) fail19("Metal cost component not found.", "NOT_FOUND");
   const parsed3 = parseMetalCostComponentInput({
     metal: existing.metal,
     componentType: existing.componentType,
@@ -80668,7 +81176,7 @@ function tokenUpper(value) {
 async function commitMetalCostComponentBulk(rows, sourceFile, actor) {
   const preview = previewMetalCostComponentBulk(rows, sourceFile);
   if (preview.batch.errorCount > 0) {
-    fail18("Import rejected. Fix validation errors before Apply. No rows were written.");
+    fail19("Import rejected. Fix validation errors before Apply. No rows were written.");
   }
   const created = [];
   for (const row2 of rows) {
@@ -82628,12 +83136,12 @@ var text13 = (value, label) => {
   if (!s2) throw new InputError(`${label} is required.`);
   return s2;
 };
-var num13 = (value, label, min = -Infinity) => {
+var num14 = (value, label, min = -Infinity) => {
   const n2 = typeof value === "string" && value.trim() === "" ? NaN : Number(value);
   if (!Number.isFinite(n2) || n2 < min) throw new InputError(`${label} must be a number${min > -Infinity ? ` of at least ${min}` : ""}.`);
   return n2;
 };
-var optionalNum = (value, label, min = -Infinity) => value === null || value === void 0 || value === "" ? null : num13(value, label, min);
+var optionalNum = (value, label, min = -Infinity) => value === null || value === void 0 || value === "" ? null : num14(value, label, min);
 var currencyCode = (value) => {
   const s2 = String(value ?? "").trim().toUpperCase();
   if (!s2) return null;
@@ -82658,7 +83166,7 @@ async function guard(req, res) {
   return actor;
 }
 var actorLabel14 = (actor) => actor.name || actor.email || actor.id || "costing-admin";
-function fail19(res, err) {
+function fail20(res, err) {
   if (err instanceof InputError) return res.status(400).json({ error: err.message, code: "VALIDATION_FAILED" });
   const e = err;
   if (e.code === "NOT_FOUND") return res.status(404).json({ error: e.message, code: e.code });
@@ -82671,7 +83179,7 @@ function table(path10, load, key2, save) {
     try {
       res.json({ [key2]: await load() });
     } catch (err) {
-      fail19(res, err);
+      fail20(res, err);
     }
   });
   costingCostSheetAdminRouter.put(path10, async (req, res) => {
@@ -82681,7 +83189,7 @@ function table(path10, load, key2, save) {
       await save(record4(req.body), actor);
       res.json({ [key2]: await load() });
     } catch (err) {
-      fail19(res, err);
+      fail20(res, err);
     }
   });
 }
@@ -82692,11 +83200,11 @@ table(
   (b, actor) => saveRawMaterialParameter(
     {
       rawMaterialCode: text13(b.rawMaterialCode, "Raw material code"),
-      addon: num13(b.addon, "Add-on", 0),
+      addon: num14(b.addon, "Add-on", 0),
       addonCurrency: currencyCode(b.addonCurrency),
-      clearance: num13(b.clearance, "Clearance", 0),
-      clearancePct: num13(b.clearancePct, "Clearance %", 0),
-      factor: num13(b.factor, "Factor", 1e-4)
+      clearance: num14(b.clearance, "Clearance", 0),
+      clearancePct: num14(b.clearancePct, "Clearance %", 0),
+      factor: num14(b.factor, "Factor", 1e-4)
     },
     actorLabel14(actor)
   )
@@ -82709,7 +83217,7 @@ function scrapParts(value) {
     const kind = String(p.kind || "").toUpperCase();
     if (!SCRAP_KINDS.includes(kind)) throw new InputError(`Part ${i + 1}: unknown scrap kind.`);
     const group = Array.isArray(p.materialGroup) ? p.materialGroup.map((c) => String(c).trim()).filter(Boolean) : [];
-    return { kind, value: num13(p.value, `Part ${i + 1} value`, 0), materialGroup: group };
+    return { kind, value: num14(p.value, `Part ${i + 1} value`, 0), materialGroup: group };
   });
 }
 table(
@@ -82732,7 +83240,7 @@ table(
   listVolumeTiers,
   "rows",
   (b, actor) => saveVolumeTier(
-    { id: b.id ? String(b.id) : void 0, minMeters: num13(b.minMeters, "Minimum meters", 0), adjFraction: num13(b.adjFraction, "Adjustment"), active: b.active !== false },
+    { id: b.id ? String(b.id) : void 0, minMeters: num14(b.minMeters, "Minimum meters", 0), adjFraction: num14(b.adjFraction, "Adjustment"), active: b.active !== false },
     actorLabel14(actor)
   )
 );
@@ -82745,10 +83253,10 @@ table("/estimate-settings", getEstimateSetting, "setting", (b, actor) => {
   if (margin !== null && marginMode === "MARGIN_ON_PRICE" && margin >= 1) throw new InputError("Margin on price must be below 100 %.");
   return saveEstimateSetting(
     {
-      mohPct: num13(b.mohPct, "Manufacturing overhead", 0),
-      finPct: num13(b.finPct, "Finance cost", 0),
-      gaPct: num13(b.gaPct, "G&A and marketing", 0),
-      insuranceRate: num13(b.insuranceRate, "Insurance rate", 0),
+      mohPct: num14(b.mohPct, "Manufacturing overhead", 0),
+      finPct: num14(b.finPct, "Finance cost", 0),
+      gaPct: num14(b.gaPct, "G&A and marketing", 0),
+      insuranceRate: num14(b.insuranceRate, "Insurance rate", 0),
       fxBasis,
       marginMode,
       defaultMarginPct: margin
@@ -82780,7 +83288,7 @@ costingCostSheetAdminRouter.get("/currencies", async (req, res) => {
   try {
     res.json({ currencies: await listActiveCurrencyCodes() });
   } catch (err) {
-    fail19(res, err);
+    fail20(res, err);
   }
 });
 
@@ -83381,13 +83889,13 @@ init_db();
 init_inquiryDrumSchedule();
 init_inquiryOrderState();
 var INQUIRY_STAGES = ["cables", "drums", "calculate", "offer", "submit"];
-function positive9(value) {
+function positive10(value) {
   if (value == null || value === "") return false;
   const n2 = Number(value);
   return Number.isFinite(n2) && n2 > 0;
 }
 function lineHasDrums(line) {
-  if (positive9(line.cuttingLengthMeters)) return true;
+  if (positive10(line.cuttingLengthMeters)) return true;
   let schedule = line.drumSchedule;
   if (typeof schedule === "string") {
     try {
@@ -83417,7 +83925,7 @@ function inquiryStage(input) {
   }
   const lines = input.lines || [];
   if (lines.length === 0) return "cables";
-  const calculated = positive9(input.commercialProductsTotal) || lines.some((line) => line.materialCost != null && line.materialCost !== "");
+  const calculated = positive10(input.commercialProductsTotal) || lines.some((line) => line.materialCost != null && line.materialCost !== "");
   if (calculated) return "offer";
   if (lines.every(lineHasDrums)) return "calculate";
   return "drums";
@@ -87163,7 +87671,7 @@ function requirePrisma61() {
 function actorId3(actor) {
   return actor.id || actor.email || null;
 }
-function fail20(issueCode, message, extra) {
+function fail21(issueCode, message, extra) {
   const code = issueCode === "OFFER_NOT_FOUND" || issueCode === "INQUIRY_NOT_FOUND" ? "NOT_FOUND" : issueCode === "OFFER_INPUT_MISMATCH" ? "CONFLICT" : "VALIDATION_FAILED";
   throw issue(code, message, { issueCode, ...extra });
 }
@@ -87316,14 +87824,14 @@ function pickConfirmedSnapshot(group) {
 async function createFinancialOfferSnapshot(input, actor) {
   const prisma5 = requirePrisma61();
   const inquiryId = String(input.inquiryId ?? "").trim();
-  if (!inquiryId) fail20("INQUIRY_NOT_FOUND", "inquiryId is required.");
+  if (!inquiryId) fail21("INQUIRY_NOT_FOUND", "inquiryId is required.");
   try {
     return await prisma5.$transaction(async (tx) => {
       const inquiry = await tx.commercialInquiry.findUnique({
         where: { id: inquiryId },
         include: { lines: true }
       });
-      if (!inquiry) fail20("INQUIRY_NOT_FOUND", "Inquiry was not found.");
+      if (!inquiry) fail21("INQUIRY_NOT_FOUND", "Inquiry was not found.");
       assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
       const process2 = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
       const vip = isVipFastTrack(process2?.processCode);
@@ -87334,26 +87842,26 @@ async function createFinancialOfferSnapshot(input, actor) {
         }
       });
       if (!quotation) {
-        fail20(
+        fail21(
           "PRICING_SNAPSHOT_REQUIRED",
           "Financial offer requires a current unissued quotation (DRAFT or OPEN) hosting CommercialPricingSnapshot rows."
         );
       }
       const inquiryLines = inquiry.lines.filter((line) => !isLineAwaitingTechnicalOffice(line)).sort((a, b) => a.lineNumber - b.lineNumber || a.id.localeCompare(b.id));
       if (!inquiryLines.length) {
-        fail20("PRICING_SNAPSHOT_REQUIRED", "Inquiry has no cable lines to price.");
+        fail21("PRICING_SNAPSHOT_REQUIRED", "Inquiry has no cable lines to price.");
       }
       const productLines = [];
       for (const inquiryLine of inquiryLines) {
         const quotationLine = quotation.lines.find((line) => line.inquiryLineId === inquiryLine.id);
         const snapshot = quotationLine?.pricingSnapshot;
         if (!quotationLine || !snapshot) {
-          fail20("PRICING_SNAPSHOT_REQUIRED", `Inquiry line ${inquiryLine.id} has no CommercialPricingSnapshot on the DRAFT quotation.`, {
+          fail21("PRICING_SNAPSHOT_REQUIRED", `Inquiry line ${inquiryLine.id} has no CommercialPricingSnapshot on the DRAFT quotation.`, {
             inquiryLineId: inquiryLine.id
           });
         }
         if (snapshot.quotationId !== quotation.id) {
-          fail20("PRICING_SNAPSHOT_STALE", "Pricing snapshot is not hosted by the current DRAFT quotation.", {
+          fail21("PRICING_SNAPSHOT_STALE", "Pricing snapshot is not hosted by the current DRAFT quotation.", {
             commercialPricingSnapshotId: snapshot.id
           });
         }
@@ -87379,12 +87887,12 @@ async function createFinancialOfferSnapshot(input, actor) {
         });
         const wrongInquiry = foreign.find((row2) => row2.quotationLine.quotation.inquiryId !== inquiryId);
         if (wrongInquiry) {
-          fail20("PRICING_SNAPSHOT_STALE", "Cannot aggregate a pricing snapshot from another inquiry.", {
+          fail21("PRICING_SNAPSHOT_STALE", "Cannot aggregate a pricing snapshot from another inquiry.", {
             commercialPricingSnapshotId: wrongInquiry.id,
             snapshotInquiryId: wrongInquiry.quotationLine.quotation.inquiryId
           });
         }
-        fail20("PRICING_SNAPSHOT_STALE", "Pinned pricing snapshot ids do not match the current DRAFT quotation lines.", {
+        fail21("PRICING_SNAPSHOT_STALE", "Pinned pricing snapshot ids do not match the current DRAFT quotation lines.", {
           expected: canonicalizeIdList(resolvedPricingIds),
           supplied
         });
@@ -87418,24 +87926,24 @@ async function createFinancialOfferSnapshot(input, actor) {
         if (picked) {
           const snapshot = picked.snapshot;
           if (snapshot.inquiryId !== inquiryId) {
-            fail20("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
+            fail21("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
               shipmentCostSnapshotId: snapshot.id,
               snapshotInquiryId: snapshot.inquiryId
             });
           }
           if (snapshot.shipmentGroupId !== group.id) {
-            fail20("INVALID_SHIPMENT_GROUP", "Shipment cost snapshot is not bound to the included group.", {
+            fail21("INVALID_SHIPMENT_GROUP", "Shipment cost snapshot is not bound to the included group.", {
               shipmentCostSnapshotId: snapshot.id,
               shipmentGroupId: group.id
             });
           }
           if (picked.result.unallocated.length > 0) {
-            fail20("UNALLOCATED_CONTAINERS", "Pinned shipment snapshot result has unallocated drums.", {
+            fail21("UNALLOCATED_CONTAINERS", "Pinned shipment snapshot result has unallocated drums.", {
               shipmentCostSnapshotId: snapshot.id
             });
           }
           if (picked.study.status !== "CONFIRMED" && picked.study.status !== "SUPERSEDED") {
-            fail20("RESULT_NOT_CONFIRMED", "Shipment snapshot must bind to a CONFIRMED packing result.", {
+            fail21("RESULT_NOT_CONFIRMED", "Shipment snapshot must bind to a CONFIRMED packing result.", {
               shipmentCostSnapshotId: snapshot.id
             });
           }
@@ -87503,19 +88011,19 @@ async function createFinancialOfferSnapshot(input, actor) {
         });
         const wrongInquiry = foreign.find((row2) => row2.inquiryId !== inquiryId);
         if (wrongInquiry) {
-          fail20("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
+          fail21("SHIPMENT_SNAPSHOT_STALE", "Cannot aggregate a shipment cost snapshot from another inquiry.", {
             shipmentCostSnapshotId: wrongInquiry.id,
             snapshotInquiryId: wrongInquiry.inquiryId
           });
         }
         const superseded = foreign.find((row2) => row2.shipmentGroup.status === "SUPERSEDED");
         if (superseded) {
-          fail20("INVALID_SHIPMENT_GROUP", "Cannot aggregate a SUPERSEDED shipment group.", {
+          fail21("INVALID_SHIPMENT_GROUP", "Cannot aggregate a SUPERSEDED shipment group.", {
             shipmentGroupId: superseded.shipmentGroupId,
             shipmentCostSnapshotId: superseded.id
           });
         }
-        fail20("SHIPMENT_SNAPSHOT_STALE", "Pinned shipment cost snapshot ids do not match the current included groups.", {
+        fail21("SHIPMENT_SNAPSHOT_STALE", "Pinned shipment cost snapshot ids do not match the current included groups.", {
           expected: canonicalizeIdList(resolvedShipmentIds),
           supplied
         });
@@ -87527,7 +88035,7 @@ async function createFinancialOfferSnapshot(input, actor) {
       ];
       const currency = assertHomogeneousOfferCurrency(currencyCodes);
       if (currency.ok === false) {
-        fail20("CURRENCY_INCOMPATIBLE", "Product, shipment, and inquiry currencies must match. No FX is performed.");
+        fail21("CURRENCY_INCOMPATIBLE", "Product, shipment, and inquiry currencies must match. No FX is performed.");
       }
       const pricedCalculations = inquiryLines.map((l) => {
         const quotationLine = quotation.lines.find((line) => line.inquiryLineId === l.id);
@@ -87679,7 +88187,7 @@ async function getFinancialOfferSnapshot(id, actor) {
       inquiry: { select: { customerId: true, customerMasterId: true } }
     }
   });
-  if (!row2) fail20("OFFER_NOT_FOUND", "Financial offer snapshot was not found.");
+  if (!row2) fail21("OFFER_NOT_FOUND", "Financial offer snapshot was not found.");
   assertCanAccessInquiryOwnership(actor, row2.inquiry.customerId, row2.inquiry.customerMasterId);
   return serializeOffer(row2);
 }
@@ -87689,13 +88197,13 @@ async function getCurrentFinancialOfferSnapshot(inquiryId, actor) {
     where: { id: inquiryId },
     select: { customerId: true, customerMasterId: true }
   });
-  if (!inquiry) fail20("INQUIRY_NOT_FOUND", "Inquiry was not found.");
+  if (!inquiry) fail21("INQUIRY_NOT_FOUND", "Inquiry was not found.");
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   const row2 = await prisma5.financialOfferSnapshot.findFirst({
     where: { inquiryId, isCurrent: true },
     include: offerInclude
   });
-  if (!row2) fail20("OFFER_NOT_FOUND", "No current financial offer snapshot exists for this inquiry.");
+  if (!row2) fail21("OFFER_NOT_FOUND", "No current financial offer snapshot exists for this inquiry.");
   return serializeOffer(row2);
 }
 async function drumsByPinnedPricing(view) {
@@ -87761,7 +88269,7 @@ async function getCustomerContainerStudyVisibility(inquiryId, actor) {
       currency: true
     }
   });
-  if (!inquiry) fail20("INQUIRY_NOT_FOUND", "Inquiry was not found.");
+  if (!inquiry) fail21("INQUIRY_NOT_FOUND", "Inquiry was not found.");
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   const process2 = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
   const inquiryCurrency = String(inquiry.currency || "").trim() || null;
@@ -89157,18 +89665,18 @@ function userRoleCodes(user) {
 init_salesQuotationNumber();
 init_v2QuotationService();
 init_customerDecisionOnBehalf();
-var fail21 = (code, message) => {
+var fail22 = (code, message) => {
   throw Object.assign(new Error(message), { code });
 };
 function requirePrisma63() {
   const prisma5 = getPrisma();
-  if (!prisma5) return fail21("DB_UNAVAILABLE", "Database is not configured.");
+  if (!prisma5) return fail22("DB_UNAVAILABLE", "Database is not configured.");
   return prisma5;
 }
 async function loadContext(inquiryId, actor) {
-  if (actor.userType === "customer") fail21("UNAUTHORIZED", "Customers record their decision themselves.");
-  if (!actor.id) fail21("UNAUTHORIZED", "Sign in is required.");
-  if (!flowActorRoles(actor).sales) fail21("UNAUTHORIZED", "Only Sales can record the customer's reply.");
+  if (actor.userType === "customer") fail22("UNAUTHORIZED", "Customers record their decision themselves.");
+  if (!actor.id) fail22("UNAUTHORIZED", "Sign in is required.");
+  if (!flowActorRoles(actor).sales) fail22("UNAUTHORIZED", "Only Sales can record the customer's reply.");
   const prisma5 = requirePrisma63();
   const inquiry = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
@@ -89185,7 +89693,7 @@ async function loadContext(inquiryId, actor) {
       salesOutcomeReason: true
     }
   });
-  if (!inquiry) return fail21("NOT_FOUND", `Quotation ${inquiryId} was not found.`);
+  if (!inquiry) return fail22("NOT_FOUND", `Quotation ${inquiryId} was not found.`);
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   const isSalesQuotation = isSalesQuotationRecord(inquiry.commercialMetadata);
   const roles = userRoleCodes(actor);
@@ -89245,11 +89753,11 @@ async function storeReplyAttachment(raw, ctx, actor) {
   if (raw == null) return null;
   const a = raw && typeof raw === "object" ? raw : {};
   const fileName = typeof a.fileName === "string" ? a.fileName.trim() : "";
-  if (!fileName) return fail21("VALIDATION", "The attached file has no name.");
+  if (!fileName) return fail22("VALIDATION", "The attached file has no name.");
   const contentBase64 = typeof a.contentBase64 === "string" ? a.contentBase64.replace(/^data:[^;]+;base64,/, "") : "";
   const content = Buffer.from(contentBase64, "base64");
   const refusal = customerReplyFileRefusal({ fileName, byteSize: content.length });
-  if (refusal) return fail21("VALIDATION", refusal);
+  if (refusal) return fail22("VALIDATION", refusal);
   const mimeType = customerReplyFileMime(fileName);
   const stored = await writeStoredFile(actor, {
     fileName,
@@ -89262,11 +89770,11 @@ async function storeReplyAttachment(raw, ctx, actor) {
 async function recordCustomerReplyOnBehalf(inquiryId, body2, actor) {
   const ctx = await loadContext(inquiryId, actor);
   const refusal = customerReplyRefusal(ctx);
-  if (refusal) fail21("UNAUTHORIZED", refusal);
+  if (refusal) fail22("UNAUTHORIZED", refusal);
   const state = stateOf3(ctx);
-  if (!state.canRecord) fail21("CONFLICT", state.recordRefusedReason ?? "The customer reply cannot be recorded now.");
+  if (!state.canRecord) fail22("CONFLICT", state.recordRefusedReason ?? "The customer reply cannot be recorded now.");
   const parsed3 = parseCustomerReplyInput(body2, cairoToday());
-  if (parsed3.ok === false) return fail21("VALIDATION", parsed3.message);
+  if (parsed3.ok === false) return fail22("VALIDATION", parsed3.message);
   const input = parsed3.value;
   const attachment = await storeReplyAttachment(body2?.attachment ?? null, ctx, actor);
   const record6 = {
@@ -89287,7 +89795,7 @@ async function recordCustomerReplyOnBehalf(inquiryId, body2, actor) {
 }
 async function closeSalesQuotationAsLost(inquiryId, body2, actor) {
   const ctx = await loadContext(inquiryId, actor);
-  if (!ctx.inquiry.isCurrent) fail21("CONFLICT", "This is an earlier version. Open the current version to close it.");
+  if (!ctx.inquiry.isCurrent) fail22("CONFLICT", "This is an earlier version. Open the current version to close it.");
   const refusal = closeAsLostRefusal({
     isSalesQuotation: ctx.isSalesQuotation,
     isSalesOwner: ctx.isSalesOwner,
@@ -89295,16 +89803,16 @@ async function closeSalesQuotationAsLost(inquiryId, body2, actor) {
     decision: ctx.quotation?.customerDecision ?? null,
     salesOutcome: ctx.inquiry.salesOutcome
   });
-  if (refusal) fail21(ctx.isSalesOwner || ctx.isSalesManager ? "CONFLICT" : "UNAUTHORIZED", refusal);
+  if (refusal) fail22(ctx.isSalesOwner || ctx.isSalesManager ? "CONFLICT" : "UNAUTHORIZED", refusal);
   const lost = lostReasonFor(body2?.reason, ctx.quotation?.customerDecisionReason);
-  if (lost.ok === false) return fail21("VALIDATION", lost.message);
+  if (lost.ok === false) return fail22("VALIDATION", lost.message);
   const reason = lost.reason;
   const prisma5 = requirePrisma63();
   const { count: count3 } = await prisma5.commercialInquiry.updateMany({
     where: { id: ctx.inquiry.id, salesOutcome: null },
     data: { salesOutcome: "LOST", salesOutcomeReason: reason, salesClosedAt: /* @__PURE__ */ new Date() }
   });
-  if (count3 === 0) fail21("CONFLICT", "This quotation is already closed in Sales.");
+  if (count3 === 0) fail22("CONFLICT", "This quotation is already closed in Sales.");
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -90399,7 +90907,7 @@ function compatibilityInquiryLineId(mode, memberLineIds) {
 }
 
 // src/domain/containerStudyLineage.ts
-function asRecord4(value) {
+function asRecord5(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
 function asString(value) {
@@ -90411,7 +90919,7 @@ function asNumber(value) {
   return Number.isFinite(n2) ? n2 : null;
 }
 function readPin(raw) {
-  const row2 = asRecord4(raw);
+  const row2 = asRecord5(raw);
   if (!row2) return null;
   const v2DrumPlanLineId = asString(row2.v2DrumPlanLineId);
   const inquiryLineId = asString(row2.inquiryLineId);
@@ -90432,13 +90940,13 @@ function readPin(raw) {
   };
 }
 function parseContainerStudyLineage(json2) {
-  const root = asRecord4(json2);
+  const root = asRecord5(json2);
   if (!root) return null;
   const fromPlans = [];
   const drumPlanVersions = [];
   const plans = Array.isArray(root.drumPlans) ? root.drumPlans : [];
   for (const plan of plans) {
-    const p = asRecord4(plan);
+    const p = asRecord5(plan);
     if (!p) continue;
     const drumPlanId = asString(p.drumPlanId);
     if (drumPlanId) {
@@ -90447,11 +90955,11 @@ function parseContainerStudyLineage(json2) {
     const nested = Array.isArray(p.drumLinePins) ? p.drumLinePins : [];
     for (const pin of nested) {
       const parsed3 = readPin({
-        ...asRecord4(pin) || {},
-        drumPlanId: asString(asRecord4(pin)?.drumPlanId) || drumPlanId,
-        cuttingLengthRequirementId: asString(asRecord4(pin)?.cuttingLengthRequirementId) || asString(p.cuttingLengthRequirementId),
-        inquiryLineId: asString(asRecord4(pin)?.inquiryLineId) || asString(p.inquiryLineId),
-        drumPlanVersionNo: asRecord4(pin)?.drumPlanVersionNo ?? p.drumPlanVersionNo
+        ...asRecord5(pin) || {},
+        drumPlanId: asString(asRecord5(pin)?.drumPlanId) || drumPlanId,
+        cuttingLengthRequirementId: asString(asRecord5(pin)?.cuttingLengthRequirementId) || asString(p.cuttingLengthRequirementId),
+        inquiryLineId: asString(asRecord5(pin)?.inquiryLineId) || asString(p.inquiryLineId),
+        drumPlanVersionNo: asRecord5(pin)?.drumPlanVersionNo ?? p.drumPlanVersionNo
       });
       if (parsed3) fromPlans.push(parsed3);
     }
@@ -90938,7 +91446,7 @@ function selectEligibleConfirmedDrumPlans(input) {
 
 // src/domain/inquiryShipmentGroupDelivery.ts
 init_domainError();
-function asRecord5(value) {
+function asRecord6(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
 function text14(value) {
@@ -90951,7 +91459,7 @@ function upper(value) {
 }
 function readSavedInquiryDeliveryCombination(inquiry) {
   void inquiry.deliveryTerms;
-  const meta2 = asRecord5(inquiry.commercialMetadata);
+  const meta2 = asRecord6(inquiry.commercialMetadata);
   const destinationPortCode = upper(text14(meta2?.destinationPortCode));
   const incotermCode2 = upper(text14(meta2?.incoterms) || text14(inquiry.incoterms));
   const deliveryDestination = text14(meta2?.deliveryDestination);
@@ -91881,7 +92389,7 @@ async function validateContainerStudy(studyId, actor) {
 async function confirmContainerStudy(studyId, actor) {
   const study = await loadStudyScoped(studyId, actor);
   if (study.status === "CONFIRMED") return study;
-  const fail24 = async (message, issues2) => {
+  const fail25 = async (message, issues2) => {
     await appendServerAudit({
       actorId: actor.id,
       actorName: actor.name || actor.email,
@@ -91901,26 +92409,26 @@ async function confirmContainerStudy(studyId, actor) {
   assertContainerStudyTransition(study.status, "CONFIRMED");
   const snapshot = study.currentSnapshot;
   if (!snapshot) {
-    await fail24("Cannot CONFIRM without an input snapshot.", [
+    await fail25("Cannot CONFIRM without an input snapshot.", [
       { code: "MISSING_SNAPSHOT", message: "No current snapshot." }
     ]);
     return study;
   }
   const result = study.currentResult;
   if (!result || !study.currentResultId) {
-    await fail24("Cannot CONFIRM without an immutable calculation result.", [
+    await fail25("Cannot CONFIRM without an immutable calculation result.", [
       { code: "CALCULATION_RESULT_REQUIRED", field: "currentResultId", message: "CONFIRMED requires an immutable calculation result for the current input snapshot." }
     ]);
     return study;
   }
   if (result.inputSnapshotId !== snapshot.id) {
-    await fail24("Cannot CONFIRM a result that does not belong to the current snapshot.", [
+    await fail25("Cannot CONFIRM a result that does not belong to the current snapshot.", [
       { code: "RESULT_SNAPSHOT_MISMATCH", field: "inputSnapshotId", message: "Calculation result does not belong to the current input snapshot." }
     ]);
   }
   const pinnedConfigurationStatus = readPinnedConfigurationStatus(snapshot.algorithmParameterPinJson);
   if (!pinnedConfigurationStatus) {
-    await fail24("Snapshot is missing pinned configuration status.", [
+    await fail25("Snapshot is missing pinned configuration status.", [
       { code: "CONFIGURATION_ERROR", message: "Re-capture snapshot before CONFIRM." }
     ]);
     return study;
@@ -91947,14 +92455,14 @@ async function confirmContainerStudy(studyId, actor) {
   });
   const issues = [...readiness.issues, ...hardening.issues, ...integrity.issues];
   if (issues.length > 0) {
-    await fail24("Container Study cannot be CONFIRMED.", issues);
+    await fail25("Container Study cannot be CONFIRMED.", issues);
   }
   try {
     await assertSnapshotDrumPlansCurrent(study, snapshot);
   } catch (err) {
     if (err && typeof err === "object" && "details" in err) {
       const details = err.details;
-      await fail24(
+      await fail25(
         err instanceof Error ? err.message : "Current CONFIRMED drum plans no longer match the snapshot lineage.",
         details?.issues || [{ code: "STALE_DRUM_PLAN", message: "Current CONFIRMED drum plans no longer match the snapshot lineage." }]
       );
@@ -93011,21 +93519,29 @@ v2InquiryConfigurationRouter.get("/:id/drum-schedule/pdf", async (req, res) => {
         };
       })
     );
-    const document2 = buildDrumScheduleDocument2(scheduleInputs);
     const masters = await prisma5.drumMaster.findMany({ where: { status: "ACTIVE" } });
-    const num19 = (v) => v === null || v === void 0 ? null : Number(v);
+    const { laggingForQuotation: laggingForQuotation2, drumFactsFromMasterRows: drumFactsFromMasterRows2 } = await Promise.resolve().then(() => (init_quotationLagging(), quotationLagging_exports));
+    const header = await prisma5.commercialInquiry.findUnique({ where: { id: req.params.id }, select: { commercialMetadata: true } });
+    const laggingOf = laggingForQuotation2({
+      commercialMetadata: header?.commercialMetadata,
+      canChange: false,
+      drums: drumFactsFromMasterRows2(masters),
+      lines: lines.map((l, i) => ({ id: l.id, configurationPayload: l.configurationPayload, drumSchedule: scheduleInputs[i].drumSchedule, cableWeightKgPerKm: null }))
+    });
+    const document2 = buildDrumScheduleDocument2(scheduleInputs.map((s2, i) => ({ ...s2, lagging: laggingOf.byLine.get(lines[i].id) ?? null })));
+    const num20 = (v) => v === null || v === void 0 ? null : Number(v);
     const drumSpecs = masters.map((m2) => ({
       ...m2,
       flange: Number(m2.flange),
       barrel: Number(m2.barrel),
-      barrelWidth: num19(m2.barrelWidth),
+      barrelWidth: num20(m2.barrelWidth),
       innerWidth: Number(m2.innerWidth),
       outerWidth: Number(m2.outerWidth),
-      usableWidth: num19(m2.usableWidth),
+      usableWidth: num20(m2.usableWidth),
       capacity: Number(m2.capacity),
-      maxWeight: num19(m2.maxWeight),
-      clearanceMm: num19(m2.clearanceMm),
-      emptyDrumNetWeightKg: num19(m2.emptyDrumNetWeightKg),
+      maxWeight: num20(m2.maxWeight),
+      clearanceMm: num20(m2.clearanceMm),
+      emptyDrumNetWeightKg: num20(m2.emptyDrumNetWeightKg),
       createdAt: m2.createdAt.toISOString(),
       updatedAt: m2.updatedAt.toISOString()
     }));
@@ -93350,7 +93866,7 @@ init_domainError();
 init_rbac();
 
 // src/domain/containerStudyDrumPlanSnapshot.ts
-function num14(value) {
+function num15(value) {
   if (value == null) return null;
   const n2 = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n2) ? n2 : null;
@@ -93362,9 +93878,9 @@ function readEngineeringPacked(engineering) {
   const e = engineering;
   const packing = e.packing;
   return {
-    packedLengthMm: num14(packing?.packedLengthMm ?? e.packedLengthMm),
-    packedWidthMm: num14(packing?.packedWidthMm ?? e.packedWidthMm),
-    packedHeightMm: num14(packing?.packedHeightMm ?? e.packedHeightMm)
+    packedLengthMm: num15(packing?.packedLengthMm ?? e.packedLengthMm),
+    packedWidthMm: num15(packing?.packedWidthMm ?? e.packedWidthMm),
+    packedHeightMm: num15(packing?.packedHeightMm ?? e.packedHeightMm)
   };
 }
 function resolveSnapshotDrumGeometry(input) {
@@ -94196,7 +94712,7 @@ function parseRegion(value) {
 }
 function toTypeView(type) {
   const current = (type.versions || []).find((v) => v.isCurrent) || (type.versions || [])[0];
-  const num19 = (value) => {
+  const num20 = (value) => {
     if (value == null) return null;
     const n2 = typeof value === "number" ? value : Number(value);
     return Number.isFinite(n2) ? n2 : null;
@@ -94207,9 +94723,9 @@ function toTypeView(type) {
     active: type.active,
     currentVersionId: current?.id ?? null,
     dimensionsStatus: current?.dimensionsStatus === "APPROVED" || current?.dimensionsStatus === "PENDING_APPROVAL" ? current.dimensionsStatus : null,
-    usableLengthMm: num19(current?.usableLengthMm),
-    internalWidthMm: num19(current?.internalWidthMm),
-    payloadCapacityKg: num19(current?.payloadCapacityKg),
+    usableLengthMm: num20(current?.usableLengthMm),
+    internalWidthMm: num20(current?.internalWidthMm),
+    payloadCapacityKg: num20(current?.payloadCapacityKg),
     volumeM3: null,
     internalHeightMm: null
   };
@@ -95279,7 +95795,7 @@ function requirePrisma71() {
 function actorId4(actor) {
   return actor.id || actor.email || null;
 }
-function fail22(issueCode, message, extra) {
+function fail23(issueCode, message, extra) {
   const code = issueCode === "RESULT_NOT_FOUND" || issueCode === "SNAPSHOT_NOT_FOUND" ? "NOT_FOUND" : issueCode === "SNAPSHOT_AS_OF_MISMATCH" ? "CONFLICT" : "VALIDATION_FAILED";
   throw issue(code, message, { issueCode, ...extra });
 }
@@ -95365,46 +95881,46 @@ async function recordCreateFailed2(input) {
 async function createShipmentCostSnapshot(input, actor) {
   const prisma5 = requirePrisma71();
   const requestedResultId = String(input.containerStudyResultId ?? "").trim();
-  if (!requestedResultId) fail22("RESULT_NOT_FOUND", "containerStudyResultId is required.");
+  if (!requestedResultId) fail23("RESULT_NOT_FOUND", "containerStudyResultId is required.");
   const requestedGroupId = String(input.shipmentGroupId ?? "").trim() || null;
   const callerSuppliedAsOf = input.rateAsOfDate !== void 0 && input.rateAsOfDate !== null && String(input.rateAsOfDate).trim() !== "";
   try {
     return await prisma5.$transaction(async (tx) => {
       const result = await loadResultGraph(tx, requestedResultId);
-      if (!result) fail22("RESULT_NOT_FOUND", "Container study result was not found.");
+      if (!result) fail23("RESULT_NOT_FOUND", "Container study result was not found.");
       const study = result.study;
       assertCanAccessInquiryOwnership(actor, study.inquiry.customerId, study.inquiry.customerMasterId);
       if (requestedGroupId && requestedGroupId !== study.shipmentGroupId) {
-        fail22("INVALID_SHIPMENT_GROUP", "shipmentGroupId does not match the result\u2019s study group.");
+        fail23("INVALID_SHIPMENT_GROUP", "shipmentGroupId does not match the result\u2019s study group.");
       }
       if (study.shipmentGroupId !== study.shipmentGroup.id || study.inquiryId !== study.inquiry.id) {
-        fail22("RESULT_INTEGRITY_FAILED", "Result/study/group/inquiry graph is inconsistent.");
+        fail23("RESULT_INTEGRITY_FAILED", "Result/study/group/inquiry graph is inconsistent.");
       }
       if (study.shipmentGroup.status === "SUPERSEDED") {
-        fail22("INVALID_SHIPMENT_GROUP", "Cannot snapshot a SUPERSEDED shipment group.");
+        fail23("INVALID_SHIPMENT_GROUP", "Cannot snapshot a SUPERSEDED shipment group.");
       }
       if (study.status === "SUPERSEDED") {
-        fail22("RESULT_SUPERSEDED", "Cannot snapshot a SUPERSEDED study. Confirm a successor result first.");
+        fail23("RESULT_SUPERSEDED", "Cannot snapshot a SUPERSEDED study. Confirm a successor result first.");
       }
       if (study.status !== "CONFIRMED") {
-        fail22("RESULT_NOT_CONFIRMED", "Shipment cost snapshot requires a CONFIRMED container study.");
+        fail23("RESULT_NOT_CONFIRMED", "Shipment cost snapshot requires a CONFIRMED container study.");
       }
       if (study.currentResultId !== result.id) {
-        fail22("RESULT_NOT_CONFIRMED", "Snapshot must bind to the study\u2019s current confirmed result.");
+        fail23("RESULT_NOT_CONFIRMED", "Snapshot must bind to the study\u2019s current confirmed result.");
       }
       if (result.inputSnapshotId !== study.currentSnapshotId) {
-        fail22("RESULT_INTEGRITY_FAILED", "Result input snapshot is not the study\u2019s current snapshot.");
+        fail23("RESULT_INTEGRITY_FAILED", "Result input snapshot is not the study\u2019s current snapshot.");
       }
       if (result.unallocated.length > 0) {
-        fail22("UNALLOCATED_CONTAINERS", "Unallocated drums block shipment cost snapshot creation.");
+        fail23("UNALLOCATED_CONTAINERS", "Unallocated drums block shipment cost snapshot creation.");
       }
       const destinationPortCode = canonicalizeCode(study.shipmentGroup.destinationPortCode);
       const incotermCode2 = canonicalizeCode(study.shipmentGroup.incotermCode);
       if (!destinationPortCode || !incotermCode2) {
-        fail22("INVALID_SHIPMENT_GROUP", "Shipment group destination port and incoterm are required.");
+        fail23("INVALID_SHIPMENT_GROUP", "Shipment group destination port and incoterm are required.");
       }
       let rateAsOfDate = callerSuppliedAsOf ? parseDateOnly(input.rateAsOfDate) : formatDateOnlyUtc(study.inquiry.inquiryDate);
-      if (!rateAsOfDate) fail22("INVALID_AS_OF_DATE", "rateAsOfDate must be a calendar date (YYYY-MM-DD).");
+      if (!rateAsOfDate) fail23("INVALID_AS_OF_DATE", "rateAsOfDate must be a calendar date (YYYY-MM-DD).");
       const existing = await tx.shipmentCostSnapshot.findUnique({
         where: { containerStudyResultId: result.id },
         include: snapshotInclude
@@ -95412,13 +95928,13 @@ async function createShipmentCostSnapshot(input, actor) {
       if (existing) {
         const view2 = serializeSnapshot(existing);
         if (callerSuppliedAsOf && view2.rateAsOfDate !== rateAsOfDate) {
-          fail22("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
+          fail23("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
         }
         return { snapshot: view2, created: false };
       }
       const aggregated = aggregateResultContainerQuantities(result.containers);
       if (aggregated.ok === false) {
-        fail22(
+        fail23(
           aggregated.issueCode,
           aggregated.issueCode === "CONTAINER_TYPE_NOT_FOUND" ? "Every result container must have a non-blank typeCode." : "Confirmed result has no shippable containers."
         );
@@ -95431,7 +95947,7 @@ async function createShipmentCostSnapshot(input, actor) {
       const known = new Set(knownTypes.map((row2) => row2.code));
       const unknown = typeCodes.filter((code) => !known.has(code));
       if (unknown.length) {
-        fail22("CONTAINER_TYPE_NOT_FOUND", `Unknown container type code(s): ${unknown.join(", ")}.`, {
+        fail23("CONTAINER_TYPE_NOT_FOUND", `Unknown container type code(s): ${unknown.join(", ")}.`, {
           containerTypeCodes: unknown
         });
       }
@@ -95444,7 +95960,7 @@ async function createShipmentCostSnapshot(input, actor) {
           asOfDate: rateAsOfDate
         });
         if (resolved.status === "RATE_NOT_FOUND") {
-          fail22("RATE_NOT_FOUND", `No shipping cost rate covers ${line.containerTypeCode} on ${rateAsOfDate}.`, {
+          fail23("RATE_NOT_FOUND", `No shipping cost rate covers ${line.containerTypeCode} on ${rateAsOfDate}.`, {
             containerTypeCode: line.containerTypeCode,
             destinationPortCode,
             incotermCode: incotermCode2,
@@ -95452,16 +95968,16 @@ async function createShipmentCostSnapshot(input, actor) {
           });
         }
         if (resolved.status === "RATE_AMBIGUOUS") {
-          fail22("RATE_AMBIGUOUS", `Multiple shipping cost rates cover ${line.containerTypeCode} on ${rateAsOfDate}.`, {
+          fail23("RATE_AMBIGUOUS", `Multiple shipping cost rates cover ${line.containerTypeCode} on ${rateAsOfDate}.`, {
             containerTypeCode: line.containerTypeCode,
             matchIds: resolved.matchIds,
             matchCount: resolved.matchCount
           });
         }
         const selected = resolved.rate;
-        if (!selected) fail22("RATE_NOT_FOUND", "Resolver returned SELECT without a rate.");
+        if (!selected) fail23("RATE_NOT_FOUND", "Resolver returned SELECT without a rate.");
         const dbRate = await tx.shippingCostRate.findUnique({ where: { id: selected.id } });
-        if (!dbRate) fail22("RATE_NOT_FOUND", "Selected shipping cost rate is no longer present.");
+        if (!dbRate) fail23("RATE_NOT_FOUND", "Selected shipping cost rate is no longer present.");
         const quantity = new import_client27.Prisma.Decimal(line.containerQuantity);
         const rateAmount = dbRate.rateAmount;
         resolvedLines.push({
@@ -95477,7 +95993,7 @@ async function createShipmentCostSnapshot(input, actor) {
       }
       const currency = assertHomogeneousCurrency(resolvedLines.map((line) => line.currencyCode));
       if (currency.ok === false) {
-        fail22("CURRENCY_INCOMPATIBLE", "Selected shipping rates do not share one currency. No FX is performed.");
+        fail23("CURRENCY_INCOMPATIBLE", "Selected shipping rates do not share one currency. No FX is performed.");
       }
       const totalAmount = resolvedLines.reduce((sum, line) => sum.add(line.lineTotal), new import_client27.Prisma.Decimal(0));
       const created = await tx.shipmentCostSnapshot.create({
@@ -95534,7 +96050,7 @@ async function createShipmentCostSnapshot(input, actor) {
       if (callerSuppliedAsOf) {
         const supplied = parseDateOnly(input.rateAsOfDate);
         if (supplied && view.rateAsOfDate !== supplied) {
-          fail22("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
+          fail23("SNAPSHOT_AS_OF_MISMATCH", "A snapshot already exists for this result with a different rateAsOfDate.");
         }
       }
       return { snapshot: view, created: false };
@@ -95564,7 +96080,7 @@ async function getShipmentCostSnapshot(id, actor) {
       inquiry: { select: { customerId: true, customerMasterId: true } }
     }
   });
-  if (!row2) fail22("SNAPSHOT_NOT_FOUND", "Shipment cost snapshot was not found.");
+  if (!row2) fail23("SNAPSHOT_NOT_FOUND", "Shipment cost snapshot was not found.");
   assertCanAccessInquiryOwnership(actor, row2.inquiry.customerId, row2.inquiry.customerMasterId);
   return serializeSnapshot(row2);
 }
@@ -95577,9 +96093,9 @@ async function getShipmentCostSnapshotByResult(containerStudyResultId, actor) {
       shipmentCostSnapshot: { include: snapshotInclude }
     }
   });
-  if (!result) fail22("RESULT_NOT_FOUND", "Container study result was not found.");
+  if (!result) fail23("RESULT_NOT_FOUND", "Container study result was not found.");
   assertCanAccessInquiryOwnership(actor, result.study.inquiry.customerId, result.study.inquiry.customerMasterId);
-  if (!result.shipmentCostSnapshot) fail22("SNAPSHOT_NOT_FOUND", "No shipment cost snapshot exists for this result.");
+  if (!result.shipmentCostSnapshot) fail23("SNAPSHOT_NOT_FOUND", "No shipment cost snapshot exists for this result.");
   return serializeSnapshot(result.shipmentCostSnapshot);
 }
 
@@ -101319,7 +101835,7 @@ function str5(v, max) {
   if (s2.length > max) throw issue("VALIDATION_FAILED", `Value is longer than ${max} characters.`);
   return s2 || null;
 }
-function num15(v, label) {
+function num16(v, label) {
   if (v == null || v === "") return null;
   const n2 = Number(String(v).replace(/,/g, ""));
   if (!Number.isFinite(n2) || n2 < 0) throw issue("VALIDATION_FAILED", `${label} must be zero or more.`);
@@ -101345,7 +101861,7 @@ function validateLeadInput(input) {
     segment: str5(input.segment, 60),
     source,
     need: str5(input.need, 4e3),
-    estimatedValue: num15(input.estimatedValue, "Estimated value"),
+    estimatedValue: num16(input.estimatedValue, "Estimated value"),
     currency,
     qualification,
     campaignId: str5(input.campaignId, 64)
@@ -102956,7 +103472,7 @@ function stageAge(stage, startedAt, now = /* @__PURE__ */ new Date()) {
 }
 
 // src/server/salesOrderReleaseService.ts
-var num16 = (v) => {
+var num17 = (v) => {
   if (v == null) return null;
   const n2 = Number(v);
   return Number.isFinite(n2) ? n2 : null;
@@ -102989,12 +103505,12 @@ function orderFigures(order) {
   let km = 0;
   let kmKnown = false;
   for (const l of order.lines) {
-    const amount = num16(l.lineAmount) ?? (num16(l.netPrice) != null && num16(l.quantity) != null ? num16(l.netPrice) * num16(l.quantity) : null);
+    const amount = num17(l.lineAmount) ?? (num17(l.netPrice) != null && num17(l.quantity) != null ? num17(l.netPrice) * num17(l.quantity) : null);
     if (amount != null) {
       value += amount;
       valueKnown = true;
     }
-    const q = num16(l.quantity);
+    const q = num17(l.quantity);
     if (q != null) {
       const uom = (l.quantityUom || "KM").toUpperCase();
       km += uom === "M" ? q / 1e3 : q;
@@ -103019,9 +103535,9 @@ async function latestFinance(customerMasterId) {
   return {
     asOfDate: snap.asOfDate,
     currency: snap.currency,
-    creditLimit: num16(snap.creditLimit),
-    creditUsed: num16(snap.creditUsed),
-    overdueAmount: num16(snap.overdueAmount),
+    creditLimit: num17(snap.creditLimit),
+    creditUsed: num17(snap.creditUsed),
+    overdueAmount: num17(snap.overdueAmount),
     paymentTerms: snap.paymentTerms,
     source: snap.source
   };
@@ -103046,7 +103562,7 @@ async function technicalChecksFor(order) {
         lineNumber: l.lineNumber,
         description: l.itemDescription,
         materialNumber: mat || null,
-        quantityKm: num16(l.quantity),
+        quantityKm: num17(l.quantity),
         inCableMaster: known.has(mat),
         bomLineCount: bomCounts.get(mat) ?? 0
       };
@@ -103074,12 +103590,12 @@ function presentRelease(order, extra) {
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num16(l.quantity),
+        quantity: num17(l.quantity),
         quantityUom: l.quantityUom,
-        lineAmount: num16(l.lineAmount),
+        lineAmount: num17(l.lineAmount),
         drumType: l.drumType,
-        drumQuantity: num16(l.drumQuantity),
-        cuttingLengthMeters: num16(l.cuttingLengthMeters)
+        drumQuantity: num17(l.drumQuantity),
+        cuttingLengthMeters: num17(l.cuttingLengthMeters)
       })),
       figures: orderFigures(order)
     },
@@ -103095,9 +103611,9 @@ function presentRelease(order, extra) {
       po: {
         poNumber: r.poNumber,
         poDate: r.poDate,
-        poValue: num16(r.poValue),
+        poValue: num17(r.poValue),
         poCurrency: r.poCurrency,
-        poQuantityKm: num16(r.poQuantityKm),
+        poQuantityKm: num17(r.poQuantityKm),
         poNote: r.poNote
       },
       workOrders: r.workOrdersJson || [],
@@ -103216,7 +103732,7 @@ async function present(order) {
   const figures2 = orderFigures(order);
   const finance = await latestFinance(order.customerMasterId);
   const poChecks = evaluatePoChecks(
-    { poNumber: r.poNumber, poDate: r.poDate, poValue: num16(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num16(r.poQuantityKm) },
+    { poNumber: r.poNumber, poDate: r.poDate, poValue: num17(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num17(r.poQuantityKm) },
     figures2
   );
   const financeChecks = evaluateFinanceChecks(figures2, finance);
@@ -103292,9 +103808,9 @@ function poData(input) {
   return {
     poNumber: input.poNumber?.toString().trim() || null,
     poDate: d && !Number.isNaN(d.getTime()) ? d : null,
-    poValue: num16(input.poValue),
+    poValue: num17(input.poValue),
     poCurrency: input.poCurrency?.toString().trim().toUpperCase() || null,
-    poQuantityKm: num16(input.poQuantityKm),
+    poQuantityKm: num17(input.poQuantityKm),
     poNote: input.poNote?.toString().trim() || null
   };
 }
@@ -103350,7 +103866,7 @@ async function validatePurchaseOrder(actor, salesOrderId, input) {
   return advance2(actor, salesOrderId, "PO_VALIDATION", "VALIDATE_PO", async (o) => {
     const r = o.release;
     return evaluatePoChecks(
-      { poNumber: r.poNumber, poDate: r.poDate, poValue: num16(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num16(r.poQuantityKm) },
+      { poNumber: r.poNumber, poDate: r.poDate, poValue: num17(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num17(r.poQuantityKm) },
       orderFigures(o)
     );
   }, input.overrideReason);
@@ -103382,9 +103898,9 @@ async function technicalRelease(actor, salesOrderId, input) {
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num16(l.quantity),
+        quantity: num17(l.quantity),
         quantityUom: l.quantityUom,
-        drums: l.drumType ? `${num16(l.drumQuantity) ?? ""} \xD7 ${l.drumType}`.trim() : null,
+        drums: l.drumType ? `${num17(l.drumQuantity) ?? ""} \xD7 ${l.drumType}`.trim() : null,
         plannedFinish: planned.get(l.lineNumber) || null
       }))
     })
@@ -103488,7 +104004,7 @@ async function listCommercialAudit(actor, input) {
 
 // src/server/salesOrderReleaseRoutes.ts
 var salesOrderReleaseRouter = (0, import_express43.Router)();
-function fail23(res, err) {
+function fail24(res, err) {
   if (err instanceof DomainError) {
     const status = err.code === "NOT_FOUND" ? 404 : err.code === "UNAUTHORIZED" ? 403 : err.code === "CONFLICT" ? 409 : 422;
     return res.status(status).json({ error: err.message, code: err.code });
@@ -103513,7 +104029,7 @@ salesOrderReleaseRouter.get("/", async (req, res) => {
   try {
     res.json(await listReleaseQueue(actor, typeof req.query.stage === "string" ? req.query.stage : void 0));
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 salesOrderReleaseRouter.get("/audit", async (req, res) => {
@@ -103533,7 +104049,7 @@ salesOrderReleaseRouter.get("/audit", async (req, res) => {
       })
     );
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 salesOrderReleaseRouter.get("/:salesOrderId", async (req, res) => {
@@ -103542,7 +104058,7 @@ salesOrderReleaseRouter.get("/:salesOrderId", async (req, res) => {
   try {
     res.json(await getRelease(actor, req.params.salesOrderId));
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 salesOrderReleaseRouter.put("/:salesOrderId/po", async (req, res) => {
@@ -103551,7 +104067,7 @@ salesOrderReleaseRouter.put("/:salesOrderId/po", async (req, res) => {
   try {
     res.json(await savePurchaseOrder(actor, req.params.salesOrderId, req.body || {}));
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/validate-po", async (req, res) => {
@@ -103560,7 +104076,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/validate-po", async (req, res) => {
   try {
     res.json(await validatePurchaseOrder(actor, req.params.salesOrderId, req.body || {}));
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/finance-release", async (req, res) => {
@@ -103569,7 +104085,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/finance-release", async (req, res) 
   try {
     res.json(await financeRelease(actor, req.params.salesOrderId, req.body?.overrideReason));
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/technical-release", async (req, res) => {
@@ -103578,7 +104094,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/technical-release", async (req, res
   try {
     res.json(await technicalRelease(actor, req.params.salesOrderId, req.body || {}));
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 salesOrderReleaseRouter.post("/:salesOrderId/return", async (req, res) => {
@@ -103587,7 +104103,7 @@ salesOrderReleaseRouter.post("/:salesOrderId/return", async (req, res) => {
   try {
     res.json(await returnRelease(actor, req.params.salesOrderId, String(req.body?.reason || "")));
   } catch (err) {
-    fail23(res, err);
+    fail24(res, err);
   }
 });
 
@@ -103596,7 +104112,7 @@ var import_express44 = require("express");
 init_auth();
 init_db();
 var logisticsRouter = (0, import_express44.Router)();
-var num17 = (v) => {
+var num18 = (v) => {
   if (v == null) return null;
   const n2 = Number(v);
   return Number.isFinite(n2) ? n2 : null;
@@ -103605,7 +104121,7 @@ function summarizeStudy(s2) {
   const containers = s2.currentResult?.containers || [];
   const types = {};
   for (const c of containers) types[c.typeCode || "Container"] = (types[c.typeCode || "Container"] || 0) + 1;
-  const util = containers.map((c) => num17(c.utilizationWeightPct)).filter((n2) => n2 != null);
+  const util = containers.map((c) => num18(c.utilizationWeightPct)).filter((n2) => n2 != null);
   return {
     id: s2.id,
     studyNumber: `${s2.studyNumber} V${s2.versionNo}`,
@@ -103618,7 +104134,7 @@ function summarizeStudy(s2) {
     containerCount: containers.length,
     containerTypes: Object.entries(types).map(([type, count3]) => `${count3} \xD7 ${type}`).join(", ") || null,
     drums: containers.reduce((sum, c) => sum + (c.drumCountQ3 || 0), 0),
-    loadedWeightKg: containers.reduce((sum, c) => sum + (num17(c.loadedWeightKg) || 0), 0),
+    loadedWeightKg: containers.reduce((sum, c) => sum + (num18(c.loadedWeightKg) || 0), 0),
     avgWeightUtilizationPct: util.length ? Math.round(util.reduce((a, b) => a + b, 0) / util.length * 10) / 10 : null,
     calculatedAt: s2.currentResult?.calculatedAt ?? null,
     updatedAt: s2.updatedAt
@@ -103711,7 +104227,7 @@ logisticsRouter.get("/overview", async (req, res) => {
         deliveryPoint: r.deliveryPoint,
         incoterm: r.incoterm?.code ?? null,
         containerType: r.containerType,
-        amount: num17(r.amount),
+        amount: num18(r.amount),
         currency: r.currency,
         effectiveFrom: r.effectiveFrom,
         effectiveTo: r.effectiveTo
@@ -105120,16 +105636,16 @@ function containerVersionView(row2) {
     status: row2.status,
     validFrom: row2.validFrom ? row2.validFrom.toISOString() : null,
     validTo: row2.validTo ? row2.validTo.toISOString() : null,
-    payloadKg: num8(row2.payloadKg),
-    internalLengthMm: num8(row2.internalLengthMm),
-    internalWidthMm: num8(row2.internalWidthMm),
-    internalHeightMm: num8(row2.internalHeightMm),
-    doorWidthMm: num8(row2.doorWidthMm),
-    doorHeightMm: num8(row2.doorHeightMm),
-    loadingClearanceMm: num8(row2.loadingClearanceMm),
-    floorUniformLoadRating: num8(row2.floorUniformLoadRating),
+    payloadKg: num9(row2.payloadKg),
+    internalLengthMm: num9(row2.internalLengthMm),
+    internalWidthMm: num9(row2.internalWidthMm),
+    internalHeightMm: num9(row2.internalHeightMm),
+    doorWidthMm: num9(row2.doorWidthMm),
+    doorHeightMm: num9(row2.doorHeightMm),
+    loadingClearanceMm: num9(row2.loadingClearanceMm),
+    floorUniformLoadRating: num9(row2.floorUniformLoadRating),
     floorUniformLoadUnit: row2.floorUniformLoadUnit,
-    floorConcentratedLoadRating: num8(row2.floorConcentratedLoadRating),
+    floorConcentratedLoadRating: num9(row2.floorConcentratedLoadRating),
     floorConcentratedLoadUnit: row2.floorConcentratedLoadUnit,
     loadTestBasis: row2.loadTestBasis,
     concentratedLoadMethodRef: row2.concentratedLoadMethodRef,
@@ -105239,7 +105755,7 @@ function drumVersionView(row2) {
     manufacturerModel: row2.manufacturerModel,
     stackingInstructionRef: row2.stackingInstructionRef,
     stackingPermitted: row2.stackingPermitted,
-    maxVerticalLoadKg: num8(row2.maxVerticalLoadKg),
+    maxVerticalLoadKg: num9(row2.maxVerticalLoadKg),
     supportArrangement: row2.supportArrangement,
     permittedOrientations: Array.isArray(row2.permittedOrientations) ? row2.permittedOrientations : null,
     maxTiers: row2.maxTiers,
@@ -105286,8 +105802,8 @@ async function listDrumSafety(actor) {
       drumCode: d.drumCode,
       drumType: d.drumType,
       description: d.description,
-      flangeMm: num8(d.flange),
-      outerWidthMm: num8(d.outerWidth),
+      flangeMm: num9(d.flange),
+      outerWidthMm: num9(d.outerWidth),
       versions: (byCode.get(d.drumCode)?.versions ?? []).map(drumVersionView)
     }))
   };
@@ -105360,7 +105876,7 @@ function text17(raw) {
   const v = typeof raw === "string" ? raw.trim() : "";
   return v === "" ? null : v;
 }
-function num18(raw, label, errors, opts = {}) {
+function num19(raw, label, errors, opts = {}) {
   if (raw === null || raw === void 0 || raw === "") return null;
   const n2 = typeof raw === "number" ? raw : Number(raw);
   const bad = !Number.isFinite(n2) || (opts.allowZero ? n2 < 0 : n2 <= 0) || opts.integer && !Number.isInteger(n2);
@@ -105404,18 +105920,18 @@ function validatePackingRule(raw) {
     family: text17(raw.family),
     construction: text17(raw.construction),
     sizeLabel,
-    minConductorSizeMm2: num18(raw.minConductorSizeMm2, "Smallest conductor size", errors),
-    maxConductorSizeMm2: num18(raw.maxConductorSizeMm2, "Largest conductor size", errors),
-    minDiameterMm: num18(raw.minDiameterMm, "Smallest diameter", errors),
-    maxDiameterMm: num18(raw.maxDiameterMm, "Largest diameter", errors),
+    minConductorSizeMm2: num19(raw.minConductorSizeMm2, "Smallest conductor size", errors),
+    maxConductorSizeMm2: num19(raw.maxConductorSizeMm2, "Largest conductor size", errors),
+    minDiameterMm: num19(raw.minDiameterMm, "Smallest diameter", errors),
+    maxDiameterMm: num19(raw.maxDiameterMm, "Largest diameter", errors),
     packingKind,
     coilType,
     drumCode,
     itemCode,
-    pieceLengthM: num18(raw.pieceLengthM, "Piece length", errors),
-    piecesPerPallet: num18(raw.piecesPerPallet, "Pieces per pallet", errors, { integer: true }),
-    maxLengthM: num18(raw.maxLengthM, "Maximum length", errors),
-    maxWeightKg: num18(raw.maxWeightKg, "Maximum weight", errors),
+    pieceLengthM: num19(raw.pieceLengthM, "Piece length", errors),
+    piecesPerPallet: num19(raw.piecesPerPallet, "Pieces per pallet", errors, { integer: true }),
+    maxLengthM: num19(raw.maxLengthM, "Maximum length", errors),
+    maxWeightKg: num19(raw.maxWeightKg, "Maximum weight", errors),
     isDefault: raw.isDefault === true,
     note: text17(raw.note),
     validFrom: date(raw.validFrom, "Valid from", errors),
@@ -105435,31 +105951,31 @@ function validatePackingItem(raw) {
   if (!code) errors.push("The code is required.");
   const itemType = text17(raw.itemType);
   if (!itemType || !isCoilType(itemType)) errors.push(`Type must be one of ${COIL_TYPES.join(", ")}.`);
-  const outerDiameterMm = num18(raw.outerDiameterMm, "Outer diameter", errors);
-  const heightMm = num18(raw.heightMm, "Height", errors);
-  const barrelMm = num18(raw.barrelMm, "Barrel", errors);
+  const outerDiameterMm = num19(raw.outerDiameterMm, "Outer diameter", errors);
+  const heightMm = num19(raw.heightMm, "Height", errors);
+  const barrelMm = num19(raw.barrelMm, "Barrel", errors);
   if (outerDiameterMm === null) errors.push("The outer diameter is required.");
   if (heightMm === null) errors.push("The height is required.");
   if (itemType === "AIR_COIL" && barrelMm !== null) errors.push("An air coil has no barrel: its size is outer diameter x height.");
   if (barrelMm !== null && outerDiameterMm !== null && barrelMm >= outerDiameterMm) errors.push("The barrel must be smaller than the outer diameter.");
-  const emptyWeightKg = num18(raw.emptyWeightKg, "Empty weight", errors, { allowZero: true });
+  const emptyWeightKg = num19(raw.emptyWeightKg, "Empty weight", errors, { allowZero: true });
   if (errors.length || !code || !itemType || outerDiameterMm === null || heightMm === null) return { ok: false, errors };
   const label = text17(raw.label) ?? code;
   return { ok: true, value: { code, itemType, label, outerDiameterMm, barrelMm, heightMm, emptyWeightKg } };
 }
 function validatePalletSetting(raw) {
   const errors = [];
-  const maxStackHeightMm = num18(raw.maxStackHeightMm, "Maximum stack height", errors);
+  const maxStackHeightMm = num19(raw.maxStackHeightMm, "Maximum stack height", errors);
   if (maxStackHeightMm === null) errors.push("The maximum stack height is required.");
-  const footprintLengthMm = num18(raw.footprintLengthMm, "Footprint length", errors);
-  const footprintWidthMm = num18(raw.footprintWidthMm, "Footprint width", errors);
+  const footprintLengthMm = num19(raw.footprintLengthMm, "Footprint length", errors);
+  const footprintWidthMm = num19(raw.footprintWidthMm, "Footprint width", errors);
   if (footprintLengthMm === null !== (footprintWidthMm === null)) errors.push("Enter both the footprint length and width, or neither.");
   const status = raw.footprintStatus === "APPROVED" ? "APPROVED" : "PENDING_APPROVAL";
   if (status === "APPROVED" && (footprintLengthMm === null || footprintWidthMm === null)) errors.push("A footprint cannot be approved without its length and width.");
   const data = {
-    emptyWeightKg: num18(raw.emptyWeightKg, "Pallet empty weight", errors, { allowZero: true }),
-    ownHeightMm: num18(raw.ownHeightMm, "Pallet height", errors),
-    maxPayloadKg: num18(raw.maxPayloadKg, "Pallet payload", errors)
+    emptyWeightKg: num19(raw.emptyWeightKg, "Pallet empty weight", errors, { allowZero: true }),
+    ownHeightMm: num19(raw.ownHeightMm, "Pallet height", errors),
+    maxPayloadKg: num19(raw.maxPayloadKg, "Pallet payload", errors)
   };
   if (errors.length || maxStackHeightMm === null) return { ok: false, errors };
   return { ok: true, value: { maxStackHeightMm, footprintLengthMm, footprintWidthMm, footprintStatus: status, footprintNote: text17(raw.footprintNote), ...data } };
