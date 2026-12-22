@@ -99,7 +99,7 @@ export async function loadPackingCatalog(
       include: { packingItem: true },
       orderBy: [{ sequence: 'asc' }, { createdAt: 'asc' }],
     }),
-    prisma.packingItem.findMany({ where: options.includeClosed ? {} : validNow, orderBy: [{ itemType: 'asc' }, { code: 'asc' }, { versionNo: 'desc' }] }),
+    prisma.packingItem.findMany({ where: options.includeClosed ? {} : validNow, orderBy: [{ itemType: 'asc' }, { code: 'asc' }] }),
     prisma.packingPalletSetting.findFirst({ where: { validTo: null }, orderBy: { versionNo: 'desc' } }),
   ]);
   return { rules: options_.map(ruleView), items: items.map(itemView), pallet: pallet ? palletView(pallet) : NO_PALLET_SETTING };

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
 import { TechQuotePackingManual } from './TechQuotePackingManual';
-import { alarmsOf, dash, packingIsOn, packingKindWord, PACKING_OFF_TEXT, palletsText, weightText } from './techQuotePackingModel';
+import { alarmsOf, dash, heightText, packingIsOn, packingKindWord, PACKING_OFF_TEXT, palletsText, weightText } from './techQuotePackingModel';
 import type { LinePackingControl } from './useLinePacking';
 
 /**
@@ -49,7 +49,7 @@ export const TechQuotePackingPanel: React.FC<{
                 <th className="text-right">Pieces</th>
                 <th className="text-right">Per pallet</th>
                 <th className="text-left">Pallets</th>
-                <th className="text-right">Full pallet height (mm)</th>
+                <th className="text-right">Loaded height (mm)</th>
               </tr>
             </thead>
             <tbody>
@@ -64,7 +64,7 @@ export const TechQuotePackingPanel: React.FC<{
                   </td>
                   <td className="text-right">{dash(r.piecesPerPallet)}</td>
                   <td>{palletsText(r)}</td>
-                  <td className="text-right">{dash(r.loadedHeightFullMm)}</td>
+                  <td className="text-right">{heightText(r)}</td>
                 </tr>
               ))}
             </tbody>

@@ -46,6 +46,7 @@ import { applyCostSheetEngine } from './costing/costSheetCostingService';
 import type { CostSheetBreakdownPayload } from './costing/costSheetCostingService';
 import type { CostSheetGateResult } from '../domain/costing/costSheetGates';
 import { ALARM_ZERO_MATERIAL_COST, mergeAlarmCodes, pricingAlarmsFromCostGates } from '../domain/pricingAlarms';
+import { costingPackingAlarmCodes } from '../domain/packing/packingAlarms';
 import type { CostSheetPlanDrumRow } from '../domain/costing/costSheetDrumStandardLength';
 
 export type CostingPreviewStatus = 'READY' | 'NOT_READY';
@@ -1207,6 +1208,8 @@ export async function persistInquiryLineCostingTx(
   });
 
   if (options.inquiryLineId) {
+    // R13-7A: a line packed in spools or coils is costed without a packing price and the alarm says so (never a refusal).
+    const packed = await tx.commercialInquiryLine.findUnique({ where: { id: options.inquiryLineId }, select: { packingEnabled: true, packingType: true } });
     await tx.commercialInquiryLine.update({
       where: { id: options.inquiryLineId },
       data: {
@@ -1222,7 +1225,8 @@ export async function persistInquiryLineCostingTx(
         // D12: the line's cost-side pricing-alarm codes (src/domain/pricingAlarms.ts), written as Prisma.JsonValue.
         alarmCodes: mergeAlarmCodes(
           pricingAlarmsFromCostGates(preview.gates),
-          materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : []
+          materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : [],
+          packed ? costingPackingAlarmCodes(packed) : []
         ) as unknown as Prisma.InputJsonValue,
       },
     });

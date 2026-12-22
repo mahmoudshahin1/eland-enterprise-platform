@@ -21,6 +21,8 @@ describe('R13-7A automatic distribution (positive)', () => {
     assert.equal(row.pallets, 1);
     assert.equal(row.fullPallets, 0);
     assert.equal(row.lastPalletPieces, 10);
+    assert.equal(row.loadedHeightFullMm, null, 'no full pallet, so none is measured');
+    assert.equal(row.loadedHeightLastMm, 2 * 150, '10 pieces: 2 layers of 8 and 2');
     assert.equal(plan.totalPieces, 10);
     assert.equal(plan.totalPallets, 1);
   });
@@ -74,7 +76,7 @@ describe('R13-7A automatic distribution (positive)', () => {
     assert.equal(plan.palletWeightKg, 20);
     assert.equal(plan.totalWeightKg, 190);
     assert.equal(plan.weightComplete, true);
-    assert.equal(plan.rows[0].loadedHeightFullMm, 6 * 150 + 100);
+    assert.equal(plan.rows[0].loadedHeightLastMm, 2 * 150 + 100, 'the one pallet holds 10 pieces: 2 layers, and the pallet\'s own height is added');
   });
 });
 

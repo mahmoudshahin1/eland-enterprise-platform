@@ -47,3 +47,10 @@ export function palletsText(row: PackingRowView): string {
   const partial = row.lastPalletPieces && row.lastPalletPieces > 0 ? ` (last pallet ${row.lastPalletPieces} pieces)` : '';
   return `${row.pallets}${partial}`;
 }
+
+/** The loaded height of the pallets of a row: the full pallet, and the last one when it is partly loaded. */
+export function heightText(row: PackingRowView): string {
+  if (row.loadedHeightFullMm === null && row.loadedHeightLastMm === null) return '-';
+  if (row.loadedHeightFullMm === null) return `${row.loadedHeightLastMm} (last pallet)`;
+  return row.loadedHeightLastMm === null ? String(row.loadedHeightFullMm) : `${row.loadedHeightFullMm} (last ${row.loadedHeightLastMm})`;
+}

@@ -122,7 +122,9 @@ export function matchPackingRules(rules: readonly PackingRule[], cable: PackingC
   const sheetRules = valid.filter((r) => r.sourceTable !== null);
   if (sheetRules.length) {
     if (klass === 'UNKNOWN') {
-      if (matched.length === 0) alarms.push(packingAlarm(PACKING_ALARM.CONSTRUCTION_UNKNOWN));
+      // A size the sheet does not list has no rule whatever the construction; only a listed size needs the construction.
+      const sizeOnSheet = sizeLabel !== null && sheetRules.some((r) => r.sizeLabel === sizeLabel);
+      if (matched.length === 0 && sizeOnSheet) alarms.push(packingAlarm(PACKING_ALARM.CONSTRUCTION_UNKNOWN));
     } else if (sizeLabel !== null && cores !== null) {
       const table = cores === 1 ? (klass === 'SHEET_COMMON' ? 3 : 1) : klass === 'SHEET_COMMON' ? 2 : null;
       if (table !== null) matched.push(...sheetRules.filter((r) => r.sourceTable === table && r.sizeLabel === sizeLabel));

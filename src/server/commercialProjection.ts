@@ -22,6 +22,10 @@ const CUSTOMER_HIDDEN_LINE_FIELDS = new Set([
   'margin',
   'marginPercent',
   'internalComments',
+  // R13-7A: a customer reads the packing type and the coil type of a cable; the reel, the plan (weights, pallets, alarms) stay internal.
+  'packingEnabled',
+  'packingPlan',
+  'reelCode',
 ]);
 
 const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([

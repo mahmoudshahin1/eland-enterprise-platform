@@ -83,6 +83,11 @@ describe('R13-7A matching a cable to the sheet (negative)', () => {
     assert.equal(m.rules.length, 0);
     assert.deepEqual(m.alarms.map((a) => a.code), [PACKING_ALARM.CONSTRUCTION_UNKNOWN]);
   });
+  it('an unknown construction of a size the sheet does not list is simply "no packing rule for this cable size"', () => {
+    const m = matchPackingRules(rules, { cores: '4', conductorSize: '50' });
+    assert.deepEqual(m.alarms.map((a) => a.code), [PACKING_ALARM.NO_RULE]);
+    assert.deepEqual(matchPackingRules(rules, { conductor: 'Copper' }).alarms.map((a) => a.code), [PACKING_ALARM.NO_RULE], 'no size either: no rule');
+  });
   it('a closed rule (valid to in the past) is not used', () => {
     const closed = rules.map((r) => ({ ...r, validTo: '2021-01-01T00:00:00.000Z' }));
     const m = matchPackingRules(closed, singleUnsheathed, new Date('2026-12-22T00:00:00Z'));

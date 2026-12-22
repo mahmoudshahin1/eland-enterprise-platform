@@ -631,3 +631,16 @@ src/domain/quotationLateNotice.test.ts
 src/server/quotationLate/lateNotice.db.test.ts
 src/server/quotationLate/lateBoxes.db.test.ts
 src/components/quotation-flow/LateBadge.dom.test.tsx
+src/domain/packing/packingRuleMatch.test.ts
+src/domain/packing/packingDistribution.test.ts
+src/domain/packing/packingInputValidation.test.ts
+src/domain/packing/packingAccess.test.ts
+src/domain/stackingSafety/drumStacking.test.ts
+src/domain/stackingSafety/containerLoadCheck.test.ts
+src/domain/stackingSafety/safetyDataValidation.test.ts
+src/server/packing/packingCustomerProjection.test.ts
+src/server/packing/packingMaster.db.test.ts
+src/server/packing/linePacking.db.test.ts
+src/components/quotation-flow/TechQuotePacking.dom.test.tsx
+src/components/internal/packing/PackingMasterPanels.dom.test.tsx
+src/server/packing/packingCostingAlarm.db.test.ts

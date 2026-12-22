@@ -35,7 +35,7 @@ export interface PackingRow {
   /** Pieces on the last, partly loaded pallet; 0 when every pallet is full. */
   lastPalletPieces: number | null;
   piecesPerLayer: number | null;
-  /** Loaded height of a full pallet and of the last pallet: layers x piece height + the pallet's own height. */
+  /** Loaded height of a full pallet (null when there is none) and of the last, partly loaded pallet: layers x piece height + the pallet's own height. */
   loadedHeightFullMm: number | null;
   loadedHeightLastMm: number | null;
   itemEmptyWeightKg: number | null;
@@ -167,7 +167,8 @@ function buildRow(spec: RowSpec, totalLengthM: number | null, pallet: PalletSett
       const own = pallet.ownHeightMm ?? 0;
       if (pallet.ownHeightMm === null) pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_HEIGHT_MISSING));
       const height = (n: number) => Math.ceil(n / (perLayer as number)) * item.heightMm + own;
-      heightFull = height(ppp);
+      // Only pallets that exist are measured: a full pallet when there is one, and the last, partly loaded one.
+      if (fullPallets && fullPallets > 0) heightFull = height(ppp);
       if (lastPalletPieces && lastPalletPieces > 0) heightLast = height(lastPalletPieces);
       const worst = Math.max(heightFull, heightLast ?? 0);
       if (worst > pallet.maxStackHeightMm + EPS) pushUnique(alarms, packingAlarm(PACKING_ALARM.PALLET_OVER_HEIGHT));

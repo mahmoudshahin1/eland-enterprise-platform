@@ -18,7 +18,8 @@ export const PalletSettingSection: React.FC<{
       maxStackHeightMm: f.maxStackHeightMm,
       footprintLengthMm: textOrNull(f.footprintLengthMm),
       footprintWidthMm: textOrNull(f.footprintWidthMm),
-      footprintStatus: f.approve ? 'APPROVED' : 'PENDING_APPROVAL',
+      // Only an approver can ask for APPROVED; the server keeps an approved footprint approved while it is not changed.
+      footprintStatus: canApproveFootprint && f.approve ? 'APPROVED' : 'PENDING_APPROVAL',
       emptyWeightKg: textOrNull(f.emptyWeightKg),
       ownHeightMm: textOrNull(f.ownHeightMm),
       maxPayloadKg: textOrNull(f.maxPayloadKg),
@@ -59,7 +60,9 @@ export const PalletSettingSection: React.FC<{
           <TextInput label="Pallet height (mm)" value={f.ownHeightMm} onChange={set('ownHeightMm')} inputMode="decimal" hint="Leave empty if not known" />
           <TextInput label="Pallet empty weight (kg)" value={f.emptyWeightKg} onChange={set('emptyWeightKg')} inputMode="decimal" hint="Leave empty if not known" />
           <TextInput label="Pallet payload (kg)" value={f.maxPayloadKg} onChange={set('maxPayloadKg')} inputMode="decimal" hint="Leave empty if not known" />
-          {canApproveFootprint ? (
+          {pallet.footprintStatus === 'APPROVED' ? (
+            <p className="text-[11px] text-slate-500">The footprint is approved. Changing its length or width sends it back for approval.</p>
+          ) : canApproveFootprint ? (
             <label className="flex items-center gap-2 text-[12px] font-semibold text-slate-700">
               <input type="checkbox" checked={f.approve} onChange={(e) => setF((s) => ({ ...s, approve: e.target.checked }))} data-testid="packing-pallet-approve" />
               Approve this footprint
@@ -86,6 +89,6 @@ function start(p: PackingMaster['pallet']) {
     ownHeightMm: str(p.ownHeightMm),
     emptyWeightKg: str(p.emptyWeightKg),
     maxPayloadKg: str(p.maxPayloadKg),
-    approve: p.footprintStatus === 'APPROVED',
+    approve: false,
   };
 }

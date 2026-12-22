@@ -63,3 +63,18 @@ describe('R13-7A pallet setting entry', () => {
     assert.equal(validatePalletSetting({ maxStackHeightMm: 0 }).ok, false);
   });
 });
+
+describe('R13-7A the packing alarm Costing records', () => {
+  it('a line packed in spools or coils is recorded as "the chosen packing has no price"; a drum line, an off line and a line with nothing are not', async () => {
+    const { costingPackingAlarmCodes } = await import('./packingAlarms');
+    const { ALARM_PACKING_NOT_PRICED, isPricingAlarmApprovalRequired, isPricingAlarmHardBlock, pricingAlarmLabel } = await import('../pricingAlarms');
+    assert.deepEqual(costingPackingAlarmCodes({ packingEnabled: true, packingType: 'COIL' }), ['PACKING_NOT_PRICED']);
+    assert.deepEqual(costingPackingAlarmCodes({ packingEnabled: true, packingType: 'DRUM' }), []);
+    assert.deepEqual(costingPackingAlarmCodes({ packingEnabled: false, packingType: 'COIL' }), []);
+    assert.deepEqual(costingPackingAlarmCodes({}), []);
+    assert.equal(ALARM_PACKING_NOT_PRICED, 'PACKING_NOT_PRICED', 'the two vocabularies agree');
+    assert.equal(isPricingAlarmHardBlock(ALARM_PACKING_NOT_PRICED), false, 'it never blocks');
+    assert.equal(isPricingAlarmApprovalRequired(ALARM_PACKING_NOT_PRICED), false, 'it needs no approval');
+    assert.match(pricingAlarmLabel(ALARM_PACKING_NOT_PRICED), /no price/);
+  });
+});

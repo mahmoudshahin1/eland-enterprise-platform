@@ -62,3 +62,12 @@ export function packingAlarmLabel(code: string): string {
 export function pushUnique(list: PackingAlarm[], alarm: PackingAlarm): void {
   if (!list.some((a) => a.code === alarm.code)) list.push(alarm);
 }
+
+/**
+ * Costing: the alarm codes the packing of a line adds to its cost record. A line packed in spools or coils has no packing
+ * price (no such price exists yet), so Costing computes the line without it and records "the chosen packing has no price".
+ * It is only a record: it never refuses Costing and needs no approval. A drum is priced as before (the drum price alarm).
+ */
+export function costingPackingAlarmCodes(line: { packingEnabled?: boolean | null; packingType?: string | null }): string[] {
+  return line.packingEnabled && line.packingType === 'COIL' ? [PACKING_ALARM.NOT_PRICED] : [];
+}
