@@ -13,6 +13,9 @@ import { masterDataRouter } from './masterDataRoutes';
 import { listBoms } from './masterDataRepository';
 import { exportMasterDataExcel } from './masterDataExportService';
 import { getCustomCableDetail } from './customCableDetailRepository';
+import { executeCostingForInquiryLine } from './costingOrchestrationService';
+import { getV2CostingRunLineage } from './v2CostingRunRepository';
+import { cleanupCostableMasters, seedCostableMasters, type CostableMasters } from './costingDoneTestFixture';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -154,6 +157,73 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
     it('a request without a line of its own shows the version in force, never two versions together', async () => {
       const row = await request('FORCE', null);
       assert.deepEqual(await detailBom(row.id), { version: { versionNo: 2, basis: 'IN_FORCE' }, lines: [`:${RM.a}=12`, `:${RM.c}=7`] });
+    });
+  });
+
+  describe('2 and 4. a costing run records the BOM rows and the cable version it used', () => {
+    let masters: CostableMasters | null = null;
+    let line = { id: '', inquiryId: '', cableVersionId: '' as string | null };
+    const governed: Record<number, string[]> = { 1: [], 2: [] };
+
+    before(async () => {
+      const prisma = getPrisma()!;
+      masters = await seedCostableMasters(stamp);
+      const m = masters.material;
+      materials.push(m);
+      const first = await bomVersion(m, 1);
+      await prisma.cableVersion.updateMany({ where: { cableMaterialNumber: m, validTo: null }, data: { bomVersionId: first.id } });
+      const made = await quotationLine(m);
+      line = { id: made.id, inquiryId: made.inquiryId, cableVersionId: made.cableVersionId };
+      await bomVersion(m, 2);
+      const code = masters.rawMaterials[0];
+      await prisma.cableBomLine.create({ data: { cableMaterialNumber: m, rawMaterialCode: code, consumption: 5, uom: 'kg', bomVersion: 2, processStage: 'CONDUCTOR' } });
+      for (const version of [1, 2]) {
+        const row = await prisma.governedBomLine.create({ data: { cableMaterialNumber: m, rawMaterialCode: code, consumption: version === 1 ? 2.69 : 5, uom: 'kg', bomVersion: version, processStage: 'CONDUCTOR', status: 'APPROVED' } as never });
+        governed[version].push(row.id);
+      }
+    });
+
+    after(async () => {
+      const prisma = getPrisma()!;
+      const m = masters!.material;
+      await prisma.costingCalculationSnapshot.deleteMany({ where: { calculation: { materialNumber: m } } }).catch(() => undefined);
+      await prisma.governedBomLine.deleteMany({ where: { cableMaterialNumber: m } });
+      await prisma.costingCalculation.deleteMany({ where: { materialNumber: m } }).catch(() => undefined);
+      await cleanupCostableMasters(stamp, masters).catch(() => undefined);
+    });
+
+    const run = async (inquiryLineId?: string) => {
+      const result = await executeCostingForInquiryLine(
+        { materialNumber: masters!.material, costingDate: '2026-12-23', quantity: 1, lengthMeters: 1000, currency: 'USD' },
+        { id: people.admin.id, name: people.admin.name },
+        { persist: true, ...(inquiryLineId ? { inquiryLineId, inquiryId: line.inquiryId } : {}) }
+      );
+      assert.ok(result.calculationId, `saved: ${result.blockingReasons.join('; ')}`);
+      const saved = await getPrisma()!.costingCalculation.findUniqueOrThrow({ where: { id: result.calculationId } });
+      return { id: saved.id, input: saved.inputSnapshot as Record<string, unknown>, reference: saved.referenceSnapshot as { bomVersion?: number; governedBomLineIds: string[] } };
+    };
+
+    it('a line of an older cable version: only the governed rows of its BOM, and its cable version id', async () => {
+      const saved = await run(line.id);
+      assert.equal(saved.reference.bomVersion, 1);
+      assert.deepEqual(saved.reference.governedBomLineIds, governed[1], 'not the rows of BOM 2');
+      assert.equal(saved.input.cableVersionId, line.cableVersionId);
+    });
+
+    it('a run that names no line: the rows of the BOM in force, and no cable version', async () => {
+      const saved = await run();
+      assert.deepEqual(saved.reference.governedBomLineIds, governed[2]);
+      assert.equal(saved.input.cableVersionId, null);
+    });
+
+    it('a run saved before the cable version was recorded is still read', async () => {
+      const prisma = getPrisma()!;
+      const saved = await run(line.id);
+      const { cableVersionId: _gone, ...older } = saved.input;
+      await prisma.costingCalculation.update({ where: { id: saved.id }, data: { inputSnapshot: older as never, workflowChannel: 'V2_CONFIGURATION' } });
+      await prisma.commercialInquiry.update({ where: { id: line.inquiryId }, data: { commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' } } });
+      const read = await getV2CostingRunLineage(line.inquiryId, line.id, saved.id, people.admin);
+      assert.deepEqual(read.lineage.governedBomLineIds, governed[1]);
     });
   });
 });

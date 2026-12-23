@@ -1033,6 +1033,8 @@ export async function computeInquiryLineCosting(
     containerStudyResultId: csPin?.containerStudyResultId ?? null,
     containerStudyShipping: csPin?.shipping ?? null,
     containerStudyPinWarnings: csPin?.warnings ?? [],
+    // The cable version this run read (its design, weight and BOM); null when none. Runs saved before this have no such key.
+    cableVersionId: usedCable?.id ?? null,
   };
 
   const referenceSnapshot = {
