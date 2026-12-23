@@ -21,6 +21,8 @@ export interface CableImportDecisionResult {
   rejected: number;
   createdCables: string[];
   notApplied: string[];
+  /** R13-10A: the existing cables that got a new version from this decision. */
+  versioned?: Array<{ materialNumber: string; versionNo: number | null; changedFields: string[] }>;
 }
 
 export const cableImportApi = {

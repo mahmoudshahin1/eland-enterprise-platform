@@ -1,7 +1,7 @@
 /**
  * R13-9 (D6), pressed in a real DOM (jsdom): the cable import screen. Download the template, upload a filled one (staged), and the approval
  * queue with Approve and Reject: shown only where the server says the viewer may decide (never on their own upload, never for an engineer),
- * a rejection needs a reason, rows can be picked one by one, and approved changes to existing cables are listed as not applied.
+ * a rejection needs a reason, rows can be picked one by one, and approved changes to existing cables become new cable versions (rows approved before versions existed are listed as waiting).
  */
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
@@ -42,7 +42,7 @@ describe('the cable import screen in the browser', { skip }, () => {
         if (answers.uploadError) return { status: 400, body: { error: answers.uploadError, code: 'VALIDATION_FAILED' } };
         return { status: 201, body: { batchId: 'b9', fileName: 'filled.xlsx', rows: 3, existingMaterials: 1, managersNotified: 2 } };
       }
-      if (call.method === 'POST' && call.url.includes('/decision')) return { body: { batchId: 'b1', status: 'APPROVED', approved: 2, rejected: 0, createdCables: ['NEW-1'], notApplied: ['NEW-2'], ...(answers.decision as object) } };
+      if (call.method === 'POST' && call.url.includes('/decision')) return { body: { batchId: 'b1', status: 'APPROVED', approved: 2, rejected: 0, createdCables: ['NEW-1'], notApplied: [], versioned: [{ materialNumber: 'NEW-2', versionNo: 2, changedFields: ['sheath'] }], ...(answers.decision as object) } };
       return undefined;
     });
     const g = globalThis as Record<string, any>;
@@ -102,7 +102,7 @@ describe('the cable import screen in the browser', { skip }, () => {
     await ui!.click(ui!.byTestId('cable-import-approve'));
     const sent = calls().find((c) => c.url.endsWith('/imports/b1/decision'))!.body;
     assert.deepEqual(sent, { decision: 'APPROVE' });
-    assert.match(ui!.byTestId('cable-import-notice').textContent ?? '', /1 new cable created, 1 change to existing cables kept for the cable version step/);
+    assert.match(ui!.byTestId('cable-import-notice').textContent ?? '', /1 new cable created, 1 existing cable got a new version/);
   });
 
   it('Reject needs a reason: the Reject button stays off until one is typed, then the reason is sent', async () => {
@@ -141,7 +141,7 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.match(ui!.byTestId('cable-import-cannot-decide').textContent ?? '', /Waiting for a Technical Office manager/);
   });
 
-  it('a decided batch shows who decided, when and why; approved changes to existing cables are listed as not applied', async () => {
+  it('a decided batch shows who decided, when and why; changes approved before versions existed are listed as waiting to be applied', async () => {
     const decided = batch({
       status: 'APPROVED', canDecide: false, pendingRows: 0, decidedByName: 'Aya Head', decidedAt: '2026-12-23T09:30:00Z',
       rows: [row(1, { status: 'APPROVED_APPLIED', appliedMaterialNumber: 'NEW-1' }), row(2, { existingMaterial: true, proposedChange: { sheath: { from: 'PVC', to: 'LSHF' } }, status: 'APPROVED_NOT_APPLIED' })],

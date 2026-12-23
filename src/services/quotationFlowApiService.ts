@@ -425,6 +425,8 @@ export interface TechnicalLine {
   id: string;
   lineNumber: number;
   materialNumber: string | null;
+  /** R13-10A: the cable version the line is made with, and whether a newer one exists. Null for a line without a Cable Master cable. */
+  cableVersion?: { versionNo: number; latestVersionNo: number; isLatest: boolean; validFrom: string; validTo: string | null } | null;
   itemCode: string | null;
   customerCode: string | null;
   description: string | null;

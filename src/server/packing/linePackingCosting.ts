@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { cableAsOfVersion, lineCableVersionInfo } from '../cableVersions/cableVersionService';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
 import { ALARM_PACKING_DRUM_NOT_PRICED, pricingAlarmLabel } from '../../domain/pricingAlarms';
 import { costingPackingAlarmCodes } from '../../domain/packing/packingAlarms';
@@ -20,7 +21,7 @@ export interface PackingCostingFacts {
   drumRows: Array<{ drumCode: string; pieces: number | null; pieceLengthM: number | null }>;
 }
 
-const LINE_SELECT = { id: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true, drumSchedule: true } as const;
+const LINE_SELECT = { id: true, materialNumber: true, cableVersionId: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true, drumSchedule: true } as const;
 
 /** The facts of many lines at once: the packing catalog is read once for all of them. Lines with Packing off have no entry. */
 export async function packingCostingFactsMany(db: Db, lineIds: readonly string[], now: Date = new Date()): Promise<Map<string, PackingCostingFacts>> {
@@ -34,9 +35,11 @@ export async function packingCostingFactsMany(db: Db, lineIds: readonly string[]
     materials.length ? db.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, ...CABLE_PACKING_SELECT } }) : Promise.resolve([]),
   ]);
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  // R13-10A: a line is planned with the weight of the cable version it was made with.
+  const cableVersions = await lineCableVersionInfo(lines, db as never);
   for (const line of lines) {
     const plan = planForLine(
-      { id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, line.materialNumber ? byMaterial.get(line.materialNumber) ?? null : null) },
+      { id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, line.materialNumber ? cableAsOfVersion(byMaterial.get(line.materialNumber), cableVersions.get(line.id)) ?? null : null) },
       catalog,
       now
     );

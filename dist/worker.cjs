@@ -562,6 +562,24 @@ var init_jobQueue = __esm({
   }
 });
 
+// src/platform/errors/domainError.ts
+function issue(code, message, details) {
+  return new DomainError(code, message, details);
+}
+var DomainError;
+var init_domainError = __esm({
+  "src/platform/errors/domainError.ts"() {
+    DomainError = class extends Error {
+      constructor(code, message, details) {
+        super(message);
+        this.name = "DomainError";
+        this.code = code;
+        this.details = details;
+      }
+    };
+  }
+});
+
 // src/platform/audit/auditLogService.ts
 function readStore() {
   if (typeof window === "undefined") return memoryStore;
@@ -613,6 +631,96 @@ var init_v2AdvancedCableSearch = __esm({
   }
 });
 
+// src/server/cableVersions/cableVersionContext.ts
+async function setCableVersionContext(tx, ctx) {
+  const settings = [
+    ["app.cable_version_by", ctx.by?.trim() ?? ""],
+    ["app.cable_version_reason", ctx.reason?.trim().slice(0, 500) ?? ""],
+    ["app.cable_version_batch", ctx.batch?.trim() ?? ""],
+    ["app.cable_version_bom", ctx.bomVersionId?.trim() ?? ""]
+  ];
+  for (const [name, value] of settings) {
+    await tx.$queryRaw`SELECT set_config(${name}, ${value}, true)`;
+  }
+}
+var init_cableVersionContext = __esm({
+  "src/server/cableVersions/cableVersionContext.ts"() {
+  }
+});
+
+// src/server/cableVersions/bomUseGuard.ts
+async function bomVersionIsUsed(tx, materialNumber, bomVersionNo) {
+  const bom = await tx.bomVersion.findUnique({ where: { cableMaterialNumber_versionNo: { cableMaterialNumber: materialNumber, versionNo: bomVersionNo } }, select: { id: true } });
+  if (bom) {
+    const readers = await tx.cableVersion.findMany({ where: { bomVersionId: bom.id }, select: { id: true, validTo: true } });
+    if (readers.some((v) => v.validTo !== null)) return true;
+    if (readers.length === 0) return false;
+    const ids = readers.map((v) => v.id);
+    const pins = await tx.commercialInquiryLine.count({ where: { cableVersionId: { in: ids } } }) + await tx.commercialQuotationLine.count({ where: { cableVersionId: { in: ids } } });
+    return pins > 0;
+  }
+  const named = await tx.commercialInquiryLine.count({ where: { materialNumber } }) + await tx.commercialQuotationLine.count({ where: { materialNumber } });
+  return named > 0;
+}
+var init_bomUseGuard = __esm({
+  "src/server/cableVersions/bomUseGuard.ts"() {
+    init_domainError();
+  }
+});
+
+// src/domain/customCableBom.ts
+function normalizeBomStage(stage) {
+  const value = String(stage || "OTHER").trim().toUpperCase();
+  return value;
+}
+function normalizeGovernedProcessStage(raw) {
+  const value = String(raw ?? "").trim().toUpperCase();
+  if (value === "") return { ok: true, stage: "" };
+  if (CUSTOM_CABLE_BOM_STAGES.includes(value)) return { ok: true, stage: value };
+  return { ok: false, message: `Unknown process stage ${value}.` };
+}
+var CUSTOM_CABLE_BOM_STAGES;
+var init_customCableBom = __esm({
+  "src/domain/customCableBom.ts"() {
+    CUSTOM_CABLE_BOM_STAGES = ["CONDUCTOR", "INSULATION", "ASSEMBLY", "BEDDING", "ARMOUR", "SHEATH", "SCREEN", "OTHER"];
+  }
+});
+
+// src/server/cableVersions/bomVersionEnsure.ts
+async function ensureFirstBomVersion(tx, materialNumber) {
+  const existing = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber }, orderBy: { versionNo: "asc" }, select: { id: true, versionNo: true } });
+  if (existing) {
+    const inForce = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { id: true, versionNo: true } }) ?? existing;
+    await tx.cableVersion.updateMany({ where: { cableMaterialNumber: materialNumber, bomVersionId: null }, data: { bomVersionId: inForce.id } });
+    return inForce;
+  }
+  const [source, governed] = await Promise.all([
+    tx.cableBomLine.groupBy({ by: ["bomVersion"], where: { cableMaterialNumber: materialNumber } }),
+    tx.governedBomLine.groupBy({ by: ["bomVersion"], where: { cableMaterialNumber: materialNumber } })
+  ]);
+  const numbers = new Set([...source, ...governed].map((r) => r.bomVersion));
+  if (numbers.size !== 1) return null;
+  const versionNo = [...numbers][0];
+  const created = await tx.bomVersion.create({
+    data: { cableMaterialNumber: materialNumber, versionNo, label: `Version ${versionNo} (written down when the next BOM was added)`, status: "APPROVED", source: "R13_10A_BACKFILL", approvedAt: /* @__PURE__ */ new Date() },
+    select: { id: true, versionNo: true }
+  });
+  await tx.cableVersion.updateMany({ where: { cableMaterialNumber: materialNumber, bomVersionId: null }, data: { bomVersionId: created.id } });
+  return created;
+}
+async function nextBomVersionNo(tx, materialNumber) {
+  const [v, s, g] = await Promise.all([
+    tx.bomVersion.aggregate({ where: { cableMaterialNumber: materialNumber }, _max: { versionNo: true } }),
+    tx.cableBomLine.aggregate({ where: { cableMaterialNumber: materialNumber }, _max: { bomVersion: true } }),
+    tx.governedBomLine.aggregate({ where: { cableMaterialNumber: materialNumber }, _max: { bomVersion: true } })
+  ]);
+  return Math.max(v._max.versionNo ?? 0, s._max.bomVersion ?? 0, g._max.bomVersion ?? 0) + 1;
+}
+var init_bomVersionEnsure = __esm({
+  "src/server/cableVersions/bomVersionEnsure.ts"() {
+  }
+});
+
 // src/domain/importedCableCalculationAuthority.ts
 function isOfficialEnergyaCableMasterSource(sourceFile) {
   const n = String(sourceFile || "").toLowerCase();
@@ -627,6 +735,59 @@ var init_importedCableCalculationAuthority = __esm({
   "src/domain/importedCableCalculationAuthority.ts"() {
     OFFICIAL_CABLE_MASTER_SOURCE_MARKERS = ["energya cable master data"];
     CABLE_MASTER_APPROVAL_VALIDATED = "APPROVED";
+  }
+});
+
+// src/server/cableVersions/nextBomVersionForEdit.ts
+async function newestBomVersionNo(tx, material, fallback) {
+  const newest = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: material, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } });
+  return newest && newest.versionNo > fallback ? newest.versionNo : fallback;
+}
+async function bomVersionForEdit(tx, material, requestedVersionNo, ctx) {
+  const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${material} FOR UPDATE`;
+  if (locked.length === 0) return { bomVersionNo: requestedVersionNo, wroteNext: false };
+  await ensureFirstBomVersion(tx, material);
+  const bomVersionNo = await newestBomVersionNo(tx, material, requestedVersionNo);
+  if (!await bomVersionIsUsed(tx, material, bomVersionNo)) return { bomVersionNo, wroteNext: false };
+  const next = await nextBomVersionNo(tx, material);
+  const today = /* @__PURE__ */ new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const created = await tx.bomVersion.create({
+    data: {
+      cableMaterialNumber: material,
+      versionNo: next,
+      label: `${ctx.source === "BOM_SCRAP" ? "Scrap edit" : "BOM governance"} of version ${bomVersionNo}`,
+      status: "APPROVED",
+      effectiveFrom: today,
+      source: ctx.source,
+      approvedById: ctx.approverId ?? null,
+      approvedAt: /* @__PURE__ */ new Date()
+    },
+    select: { id: true }
+  });
+  const [source, governed] = await Promise.all([
+    tx.cableBomLine.findMany({ where: { cableMaterialNumber: material, bomVersion: bomVersionNo, status: "ACTIVE" } }),
+    tx.governedBomLine.findMany({ where: { cableMaterialNumber: material, bomVersion: bomVersionNo } })
+  ]);
+  if (source.length > 0) {
+    await tx.cableBomLine.createMany({
+      data: source.map(({ id: _id, createdAt: _c, updatedAt: _u, ...line }) => ({ ...line, bomVersion: next }))
+    });
+  }
+  if (governed.length > 0) {
+    await tx.governedBomLine.createMany({
+      data: governed.map(({ id: _id, createdAt: _c, updatedAt: _u, ...line }) => ({ ...line, bomVersion: next }))
+    });
+  }
+  await setCableVersionContext(tx, { by: ctx.by, reason: ctx.reason.slice(0, 500), batch: "", bomVersionId: created.id });
+  await tx.$queryRaw`SELECT r13_open_next_cable_version(c) FROM "CableMaster" c WHERE c."materialNumber" = ${material}`;
+  return { bomVersionNo: next, wroteNext: true };
+}
+var init_nextBomVersionForEdit = __esm({
+  "src/server/cableVersions/nextBomVersionForEdit.ts"() {
+    init_cableVersionContext();
+    init_bomVersionEnsure();
+    init_bomUseGuard();
   }
 });
 
@@ -920,20 +1081,6 @@ var KG_PER_MT;
 var init_priceUom = __esm({
   "src/domain/priceUom.ts"() {
     KG_PER_MT = 1e3;
-  }
-});
-
-// src/domain/customCableBom.ts
-function normalizeGovernedProcessStage(raw) {
-  const value = String(raw ?? "").trim().toUpperCase();
-  if (value === "") return { ok: true, stage: "" };
-  if (CUSTOM_CABLE_BOM_STAGES.includes(value)) return { ok: true, stage: value };
-  return { ok: false, message: `Unknown process stage ${value}.` };
-}
-var CUSTOM_CABLE_BOM_STAGES;
-var init_customCableBom = __esm({
-  "src/domain/customCableBom.ts"() {
-    CUSTOM_CABLE_BOM_STAGES = ["CONDUCTOR", "INSULATION", "ASSEMBLY", "BEDDING", "ARMOUR", "SHEATH", "SCREEN", "OTHER"];
   }
 });
 
@@ -2482,34 +2629,48 @@ async function upsertGovernedBomFromSource(materialNumber, actorName2, decisionR
   const bomLines = await prisma2.cableBomLine.findMany({
     where: { cableMaterialNumber: materialNumber, status: "ACTIVE" }
   });
-  for (const line of bomLines) {
-    await prisma2.governedBomLine.upsert({
-      where: {
-        cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+  await prisma2.$transaction(async (tx) => {
+    const atVersion = /* @__PURE__ */ new Map();
+    for (const line of bomLines) {
+      let at = atVersion.get(line.bomVersion);
+      if (at == null) {
+        const target = await newestBomVersionNo(tx, materialNumber, line.bomVersion);
+        const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: target } });
+        const changes = bomLines.filter((l) => l.bomVersion === line.bomVersion).some((l) => {
+          const g = existingGoverned.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
+          return g != null && (Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== "APPROVED");
+        });
+        at = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName2, reason: `BOM published as governed lines (${decisionReference})`, source: "BOM_GOVERNANCE" })).bomVersionNo : target;
+        atVersion.set(line.bomVersion, at);
+      }
+      await tx.governedBomLine.upsert({
+        where: {
+          cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+            cableMaterialNumber: line.cableMaterialNumber,
+            rawMaterialCode: line.rawMaterialCode,
+            bomVersion: at,
+            processStage: line.processStage
+          }
+        },
+        create: {
           cableMaterialNumber: line.cableMaterialNumber,
           rawMaterialCode: line.rawMaterialCode,
-          bomVersion: line.bomVersion,
-          processStage: line.processStage
+          consumption: line.consumption,
+          uom: line.uom,
+          bomVersion: at,
+          processStage: line.processStage,
+          status: "APPROVED",
+          approvedBy: actorName2,
+          decisionReference
+        },
+        update: {
+          consumption: line.consumption,
+          uom: line.uom,
+          status: "APPROVED"
         }
-      },
-      create: {
-        cableMaterialNumber: line.cableMaterialNumber,
-        rawMaterialCode: line.rawMaterialCode,
-        consumption: line.consumption,
-        uom: line.uom,
-        bomVersion: line.bomVersion,
-        processStage: line.processStage,
-        status: "APPROVED",
-        approvedBy: actorName2,
-        decisionReference
-      },
-      update: {
-        consumption: line.consumption,
-        uom: line.uom,
-        status: "APPROVED"
-      }
-    });
-  }
+      });
+    }
+  }, { timeout: 3e4 });
   return bomLines.length;
 }
 async function approveCustomCableForCosting(materialNumber, actor, requestNumber) {
@@ -2782,46 +2943,49 @@ async function processBomGovernanceWorkflowAction(conflictId, action, input, act
     const finalWeight = input.selectedWeight != null ? input.selectedWeight : Number(current.selectedWeight);
     const finalUom = input.governedUom || current.governedUom || current.uom;
     const finalVersion = input.bomVersion || current.bomVersion || 1;
-    await prisma2.governedBomLine.upsert({
-      where: {
-        cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+    await prisma2.$transaction(async (tx) => {
+      const atVersion = (await bomVersionForEdit(tx, current.cableMaterialNumber, finalVersion, { by: actor.name || actor.email || null, reason: `BOM governance ${conflictId} approved`, source: "BOM_GOVERNANCE", approverId: actor.id ?? null })).bomVersionNo;
+      await tx.governedBomLine.upsert({
+        where: {
+          cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+            cableMaterialNumber: current.cableMaterialNumber,
+            rawMaterialCode: current.rawMaterialCode,
+            bomVersion: atVersion,
+            processStage: finalStage
+          }
+        },
+        create: {
           cableMaterialNumber: current.cableMaterialNumber,
           rawMaterialCode: current.rawMaterialCode,
-          bomVersion: finalVersion,
-          processStage: finalStage
+          consumption: finalWeight,
+          uom: finalUom,
+          bomVersion: atVersion,
+          processStage: finalStage,
+          plant: input.plant || current.plant || null,
+          manufacturingRoute: input.manufacturingRoute || current.manufacturingRoute || null,
+          effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : current.effectiveFrom,
+          effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : current.effectiveTo,
+          status: "APPROVED",
+          conflictId: current.conflictId,
+          decisionReference: input.decisionCategory || current.classification,
+          reviewer: current.reviewer || actor.name || actor.email,
+          approvedBy: actor.name || actor.email,
+          approvedAt: /* @__PURE__ */ new Date()
+        },
+        update: {
+          consumption: finalWeight,
+          uom: finalUom,
+          plant: input.plant || current.plant || null,
+          manufacturingRoute: input.manufacturingRoute || current.manufacturingRoute || null,
+          effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : current.effectiveFrom,
+          effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : current.effectiveTo,
+          status: "APPROVED",
+          decisionReference: input.decisionCategory || current.classification,
+          approvedBy: actor.name || actor.email,
+          approvedAt: /* @__PURE__ */ new Date()
         }
-      },
-      create: {
-        cableMaterialNumber: current.cableMaterialNumber,
-        rawMaterialCode: current.rawMaterialCode,
-        consumption: finalWeight,
-        uom: finalUom,
-        bomVersion: finalVersion,
-        processStage: finalStage,
-        plant: input.plant || current.plant || null,
-        manufacturingRoute: input.manufacturingRoute || current.manufacturingRoute || null,
-        effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : current.effectiveFrom,
-        effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : current.effectiveTo,
-        status: "APPROVED",
-        conflictId: current.conflictId,
-        decisionReference: input.decisionCategory || current.classification,
-        reviewer: current.reviewer || actor.name || actor.email,
-        approvedBy: actor.name || actor.email,
-        approvedAt: /* @__PURE__ */ new Date()
-      },
-      update: {
-        consumption: finalWeight,
-        uom: finalUom,
-        plant: input.plant || current.plant || null,
-        manufacturingRoute: input.manufacturingRoute || current.manufacturingRoute || null,
-        effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : current.effectiveFrom,
-        effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : current.effectiveTo,
-        status: "APPROVED",
-        decisionReference: input.decisionCategory || current.classification,
-        approvedBy: actor.name || actor.email,
-        approvedAt: /* @__PURE__ */ new Date()
-      }
-    });
+      });
+    }, { timeout: 3e4 });
   } else if (action === "REJECT") {
     targetStatus = "REJECTED";
     updates.rejectedBy = actor.name || actor.email;
@@ -2833,10 +2997,16 @@ async function processBomGovernanceWorkflowAction(conflictId, action, input, act
     updates.rejectedBy = null;
     updates.rejectedAt = null;
     if (current.conflictId) {
-      await prisma2.governedBomLine.updateMany({
-        where: { conflictId: current.conflictId },
-        data: { status: "UNDER_REVIEW" }
-      });
+      await prisma2.$transaction(async (tx) => {
+        const lines = await tx.governedBomLine.findMany({ where: { conflictId: current.conflictId }, select: { cableMaterialNumber: true, bomVersion: true, rawMaterialCode: true, processStage: true } });
+        for (const line of lines) {
+          const at = (await bomVersionForEdit(tx, line.cableMaterialNumber, line.bomVersion, { by: actor.name || actor.email || null, reason: `BOM governance ${conflictId} reopened`, source: "BOM_GOVERNANCE", approverId: actor.id ?? null })).bomVersionNo;
+          await tx.governedBomLine.updateMany({
+            where: { cableMaterialNumber: line.cableMaterialNumber, rawMaterialCode: line.rawMaterialCode, bomVersion: at, processStage: line.processStage },
+            data: { status: "UNDER_REVIEW" }
+          });
+        }
+      }, { timeout: 3e4 });
     }
   }
   const trans = validateBomWorkflowTransition2(current.investigationStatus, targetStatus);
@@ -3598,6 +3768,7 @@ var import_node_crypto, PENDING_PRICE_APPROVAL_STATUSES;
 var init_governanceRepository = __esm({
   "src/server/governanceRepository.ts"() {
     import_node_crypto = require("node:crypto");
+    init_nextBomVersionForEdit();
     init_engineeringMapping();
     init_auditLogService();
     init_db();
@@ -3995,20 +4166,8 @@ function notificationRecordPath(input, portal, viewerRoles = []) {
   return DEPARTMENT_HOME[department];
 }
 
-// src/platform/errors/domainError.ts
-var DomainError = class extends Error {
-  constructor(code, message, details) {
-    super(message);
-    this.name = "DomainError";
-    this.code = code;
-    this.details = details;
-  }
-};
-function issue(code, message, details) {
-  return new DomainError(code, message, details);
-}
-
 // src/server/customerCompanyStatus.ts
+init_domainError();
 var ACTIVE_COMPANY_LINK = {
   status: "ACTIVE",
   customer: { status: "ACTIVE" }
@@ -5163,6 +5322,9 @@ init_db();
 // src/services/drumMasterService.ts
 var XLSX = __toESM(require("xlsx"), 1);
 
+// src/server/packing/containerSafetyService.ts
+init_domainError();
+
 // src/server/serverAudit.ts
 init_db();
 init_auditLogService();
@@ -5198,6 +5360,7 @@ var AUDIT_MIGRATION_NOTE = {
 
 // src/server/packing/packingAuth.ts
 init_db();
+init_domainError();
 
 // src/server/packing/packingCatalogRepository.ts
 var NO_PALLET_SETTING = {
@@ -5210,6 +5373,10 @@ var NO_PALLET_SETTING = {
   ownHeightMm: null,
   maxPayloadKg: null
 };
+
+// src/server/cableVersions/cableVersionService.ts
+init_db();
+init_domainError();
 
 // src/domain/customerCableCatalog.ts
 init_v2AdvancedCableSearch();
@@ -5716,6 +5883,7 @@ var SHARED_COUNTERS = {
 init_db();
 
 // src/server/salesOfferOwnerGuard.ts
+init_domainError();
 init_db();
 
 // src/server/salesPricingApproval.ts
@@ -6044,6 +6212,173 @@ async function writeImportedBomLines(args) {
 // src/server/masterDataRepository.ts
 init_auditLogService();
 init_db();
+init_cableVersionContext();
+init_bomUseGuard();
+
+// src/server/cableLibrary/cableImportApply.ts
+var import_client3 = require("@prisma/client");
+init_domainError();
+init_customCableBom();
+
+// src/domain/cableLibrary/cableImport.ts
+var cell = (v) => v === null || v === void 0 ? "" : String(v).replace(/\s+/g, " ").trim();
+var IMPORT_COMPARED_FIELDS = [
+  { column: "Designation", field: "description" },
+  { column: "Family", field: "family" },
+  { column: "Voltage", field: "voltage" },
+  { column: "Conductor", field: "conductor" },
+  { column: "Size mm2", field: "conductorSize" },
+  { column: "Cores", field: "cores" },
+  { column: "Insulation", field: "insulation" },
+  { column: "Screen", field: "screen" },
+  { column: "Armour", field: "armour" },
+  { column: "Sheath", field: "sheath" },
+  { column: "Standard", field: "standard" },
+  { column: "Outer Diameter mm", field: "diameter" },
+  { column: "Weight kg/km", field: "weight" }
+];
+var same = (a, b) => {
+  const x = cell(a).toUpperCase();
+  const y = cell(b).toUpperCase();
+  if (!x || !y) return x === y;
+  const nx = Number(x.replace(",", "."));
+  const ny = Number(y.replace(",", "."));
+  return Number.isFinite(nx) && Number.isFinite(ny) && /^[\d.,\s-]+$/.test(x) && /^[\d.,\s-]+$/.test(y) ? Math.abs(nx - ny) < 1e-6 : x === y;
+};
+function proposedChangeOf(row, existing) {
+  const out = {};
+  for (const { column, field: field2 } of IMPORT_COMPARED_FIELDS) {
+    const to = row.values[column];
+    if (!to) continue;
+    if (!same(existing[field2], to)) out[field2] = { from: cell(existing[field2]), to };
+  }
+  return out;
+}
+function importChangeForExistingCable(values, existing) {
+  const row = { sheetRow: 0, materialNumber: "", c2No: null, designation: values.Designation ?? "", values };
+  const diff = proposedChangeOf(row, existing);
+  const data = {};
+  for (const [field2, { to }] of Object.entries(diff)) {
+    if (field2 === "diameter" || field2 === "weight") {
+      const n = Number(String(to).replace(",", "."));
+      if (Number.isFinite(n) && n > 0) data[field2] = n;
+    } else {
+      data[field2] = to;
+    }
+  }
+  return { data, changedFields: Object.keys(data) };
+}
+function sameImportBom(a, b) {
+  const key = (l) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${String(l.processStage ?? "").trim().toUpperCase()}`;
+  const x = a.map(key).sort();
+  const y = b.map(key).sort();
+  return x.length === y.length && x.every((k, i) => k === y[i]);
+}
+
+// src/server/cableLibrary/cableImportApply.ts
+init_cableVersionContext();
+init_bomVersionEnsure();
+var IMPORT_BATCH_PREFIX = "CABLE_IMPORT:";
+async function applyImportRowToExistingCable(tx, row, approver, note) {
+  const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR UPDATE`;
+  if (locked.length === 0) throw issue("CONFLICT", `Cable ${row.materialNumber} is no longer in the Cable Master.`);
+  const existing = await tx.cableMaster.findUniqueOrThrow({ where: { materialNumber: row.materialNumber } });
+  const values = row.params ?? {};
+  const change = importChangeForExistingCable(values, existing);
+  const fileLines = Array.isArray(row.bom) ? row.bom : [];
+  let newBomVersion = null;
+  if (fileLines.length > 0) {
+    const first = await ensureFirstBomVersion(tx, row.materialNumber);
+    const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: row.materialNumber, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+    const currentLines = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: row.materialNumber, ...currentNo != null ? { bomVersion: currentNo } : {} } });
+    const differs = !sameImportBom(
+      currentLines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom, processStage: String(l.processStage ?? "") })),
+      fileLines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: l.consumption, uom: l.uom, processStage: normalizeBomStage(l.processStage) }))
+    );
+    if (differs) {
+      const versionNo = await nextBomVersionNo(tx, row.materialNumber);
+      const today = /* @__PURE__ */ new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const created = await tx.bomVersion.create({
+        data: {
+          cableMaterialNumber: row.materialNumber,
+          versionNo,
+          label: `Import ${note.fileName}`,
+          status: "APPROVED",
+          // From today: a costing dated before today keeps the earlier BOM, one dated today or later reads this one.
+          effectiveFrom: today,
+          source: "CABLE_IMPORT",
+          sourceJobId: row.batchId,
+          approvedById: approver.id,
+          approvedAt: /* @__PURE__ */ new Date()
+        },
+        select: { id: true, versionNo: true }
+      });
+      await tx.cableBomLine.createMany({
+        data: fileLines.map((l) => ({
+          cableMaterialNumber: row.materialNumber,
+          rawMaterialCode: l.rawMaterialCode,
+          consumption: new import_client3.Prisma.Decimal(l.consumption),
+          uom: String(l.uom).toLowerCase(),
+          bomVersion: versionNo,
+          processStage: normalizeBomStage(l.processStage),
+          sourceBatch: `${IMPORT_BATCH_PREFIX}${row.batchId}`
+        }))
+      });
+      newBomVersion = created;
+    }
+  }
+  if (change.changedFields.length === 0 && !newBomVersion) {
+    return { materialNumber: row.materialNumber, versionNo: null, changedFields: [], bomVersionNo: null };
+  }
+  const what = [...change.changedFields, ...newBomVersion ? ["BOM"] : []].join(", ");
+  await setCableVersionContext(tx, {
+    by: approver.name,
+    reason: `Cable import ${note.fileName} approved: ${what}`.slice(0, 500),
+    batch: `${IMPORT_BATCH_PREFIX}${row.batchId}`,
+    bomVersionId: newBomVersion?.id ?? null
+  });
+  if (change.changedFields.length > 0) {
+    const data = { updatedBy: approver.name };
+    for (const [field2, value] of Object.entries(change.data)) data[field2] = field2 === "diameter" || field2 === "weight" ? new import_client3.Prisma.Decimal(value) : value;
+    await tx.cableMaster.update({ where: { materialNumber: row.materialNumber }, data });
+  } else {
+    await tx.$queryRaw`SELECT r13_open_next_cable_version(c) FROM "CableMaster" c WHERE c."materialNumber" = ${row.materialNumber}`;
+  }
+  const now = await tx.cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: row.materialNumber, validTo: null }, select: { versionNo: true } });
+  return { materialNumber: row.materialNumber, versionNo: now.versionNo, changedFields: change.changedFields, bomVersionNo: newBomVersion?.versionNo ?? null };
+}
+async function applyLegacyBomToExistingCable(tx, material, fileLines, batch, approver) {
+  const first = await ensureFirstBomVersion(tx, material);
+  const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: material, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+  const current = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: material, status: "ACTIVE", ...currentNo != null ? { bomVersion: currentNo } : {} } });
+  const total = (lines) => {
+    const sums = /* @__PURE__ */ new Map();
+    for (const l of lines) {
+      const key = `${String(l.rawMaterialCode).trim().toUpperCase()}|${String(l.uom).trim().toLowerCase()}`;
+      sums.set(key, (sums.get(key) ?? 0) + Number(l.consumption));
+    }
+    return sums;
+  };
+  const a = total(current.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom })));
+  const b = total(fileLines);
+  const same2 = a.size === b.size && [...b].every(([k, v]) => Math.abs((a.get(k) ?? NaN) - v) < 1e-6);
+  if (same2) return { outcome: "UNCHANGED", bomVersionNo: null };
+  const applied = await applyImportRowToExistingCable(
+    tx,
+    {
+      materialNumber: material,
+      batchId: batch.id,
+      params: {},
+      bom: fileLines.map((l, i) => ({ sheetRow: i + 1, materialNumber: material, rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: String(l.uom).toLowerCase(), processStage: "" }))
+    },
+    approver,
+    { fileName: batch.fileName }
+  );
+  return { outcome: "NEW_VERSION", bomVersionNo: applied.bomVersionNo };
+}
+
+// src/server/masterDataRepository.ts
 init_importedCableCalculationAuthority();
 
 // src/server/cableDerivedFields.ts
@@ -6138,7 +6473,11 @@ async function backfillCableConstructionFromDescriptions(options = {}) {
     const entries = [...patches.entries()];
     for (let i = 0; i < entries.length; i += 200) {
       await prisma2.$transaction(
-        entries.slice(i, i + 200).map(([materialNumber, data]) => prisma2.cableMaster.update({ where: { materialNumber }, data }))
+        async (tx) => {
+          await setCableVersionContext(tx, { by: "System (construction backfill)", reason: "Construction values filled from the cable description" });
+          for (const [materialNumber, data] of entries.slice(i, i + 200)) await tx.cableMaster.update({ where: { materialNumber }, data });
+        },
+        { timeout: 12e4 }
       );
     }
     const recordWrites = [...records.entries()].map(([materialNumber, record]) => cableDerivedRecordWrite(prisma2, materialNumber, record, previousRecords.get(materialNumber) ?? null)).filter((w) => w !== null);
@@ -6203,6 +6542,9 @@ async function persistImportTransaction(args) {
     const committedBatch = await tx.importBatch.create({
       data: importBatchData(args.batch, "COMMITTED")
     });
+    if (args.kind === "cables") {
+      await setCableVersionContext(tx, { by: args.actor.name || args.actor.id || null, reason: `Import ${args.batch.batchNumber}`, batch: args.batch.batchNumber });
+    }
     if (args.kind === "cables" && args.cables) {
       const derivedRecords = await readCableDerivedRecords(tx, args.cables.map((c) => c.cableCode));
       for (const cable of args.cables) {
@@ -6328,8 +6670,20 @@ async function persistImportTransaction(args) {
       }
     }
     if (args.kind === "boms" && args.boms) {
+      const withBom = new Set((await tx.cableBomLine.findMany({ where: { cableMaterialNumber: { in: [...new Set(args.boms.map((b) => b.cableMaterialNumber))] } }, select: { cableMaterialNumber: true }, distinct: ["cableMaterialNumber"] })).map((l) => l.cableMaterialNumber));
+      const existingByCable = /* @__PURE__ */ new Map();
+      for (const line of args.boms) if (withBom.has(line.cableMaterialNumber)) existingByCable.set(line.cableMaterialNumber, [...existingByCable.get(line.cableMaterialNumber) ?? [], line]);
+      for (const [material, lines] of existingByCable) {
+        await applyLegacyBomToExistingCable(
+          tx,
+          material,
+          lines.filter((l) => l.status !== "INACTIVE").map((l) => ({ rawMaterialCode: l.rawMaterial, consumption: l.weight, uom: l.unitKm })),
+          { id: committedBatch.id, fileName: args.batch.sourceFile || args.batch.batchNumber },
+          { name: args.actor.name ?? null, id: args.actor.id ?? null }
+        );
+      }
       await writeImportedBomLines({
-        boms: args.boms,
+        boms: args.boms.filter((b) => !withBom.has(b.cableMaterialNumber)),
         batchNumber: args.batch.batchNumber,
         createChunk: (data) => tx.cableBomLine.createMany({ data, skipDuplicates: true }),
         readBatchLines: (sourceBatch) => tx.cableBomLine.findMany({ where: { sourceBatch } }),
@@ -7047,7 +7401,7 @@ async function runLme(deps, actor) {
 init_db();
 
 // src/server/costingExchangeRateRepository.ts
-var import_client3 = require("@prisma/client");
+var import_client4 = require("@prisma/client");
 init_db();
 
 // src/server/costingDocumentSequence.ts
@@ -7194,7 +7548,7 @@ function buyRateOrThrow(value) {
 }
 function buyRateData(value) {
   if (value === void 0) return {};
-  return { buyRate: value === null ? null : new import_client3.Prisma.Decimal(String(value)) };
+  return { buyRate: value === null ? null : new import_client4.Prisma.Decimal(String(value)) };
 }
 function requirePrisma9() {
   const prisma2 = getPrisma();
@@ -7253,7 +7607,7 @@ async function createCostingExchangeRate(data, actor) {
           description: data.description,
           fromCurrency,
           toCurrency,
-          rate: new import_client3.Prisma.Decimal(String(rateNum)),
+          rate: new import_client4.Prisma.Decimal(String(rateNum)),
           ...buyRateData(buyRate),
           effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
           effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
@@ -7321,6 +7675,7 @@ var import_node_path = __toESM(require("node:path"), 1);
 var import_node_fs = require("node:fs");
 var import_node_crypto3 = __toESM(require("node:crypto"), 1);
 init_db();
+init_domainError();
 var STORAGE_ROOT = import_node_path.default.resolve(process.env.STORAGE_ROOT || import_node_path.default.join(process.cwd(), ".storage"));
 function safeStoragePath(storageKey) {
   const key = String(storageKey || "").trim();
@@ -8153,10 +8508,12 @@ function isRawSourceType(value) {
 }
 
 // src/server/importCenter/jobs.ts
-var import_client5 = require("@prisma/client");
+var import_client6 = require("@prisma/client");
 init_db();
+init_domainError();
 
 // src/server/importCenter/lifecycle.ts
+init_domainError();
 var ALLOWED_TRANSITIONS = {
   DRAFT: ["VALIDATED", "CANCELLED", "FAILED"],
   VALIDATED: ["DRAFT", "AWAITING_APPROVAL", "CANCELLED"],
@@ -8183,11 +8540,13 @@ function assertTransition(from, to) {
 
 // src/server/importCenter/stagingService.ts
 init_db();
+init_domainError();
 init_jobQueue();
 
 // src/server/importCenter/fileIntake.ts
 var import_node_path2 = __toESM(require("node:path"), 1);
 init_db();
+init_domainError();
 
 // src/services/importFileSecurity.ts
 var IMPORT_FILE_LIMITS = {
@@ -8554,6 +8913,7 @@ async function markDuplicates(batchId, sheetId) {
 
 // src/server/importCenter/relations.ts
 init_db();
+init_domainError();
 var PAGE_SIZE = 5e3;
 async function* stagedNormalizedRows(batchId, selectedDataType) {
   const prisma2 = getPrisma();
@@ -8823,6 +9183,7 @@ init_jobQueue();
 // src/server/importCenter/batchService.ts
 var import_node_crypto5 = __toESM(require("node:crypto"), 1);
 init_db();
+init_domainError();
 init_jobQueue();
 
 // src/server/importCenter/discovery.ts
@@ -8943,11 +9304,13 @@ var TYPE_SIGNATURES = {
 
 // src/server/importCenter/profileRepository.ts
 init_db();
+init_domainError();
 
 // src/server/importCenter/promotion.ts
 var import_node_crypto4 = __toESM(require("node:crypto"), 1);
-var import_client4 = require("@prisma/client");
+var import_client5 = require("@prisma/client");
 init_db();
+init_domainError();
 init_jobQueue();
 var PROMOTION_CHUNK_SIZE = 1e3;
 var SOURCE_MATERIAL_CHUNK = 5e3;
@@ -9222,7 +9585,7 @@ async function loadGroupFlags(sheetIds, mField, vField) {
   const out = /* @__PURE__ */ new Map();
   if (sheetIds.length === 0) return out;
   const prisma2 = getPrisma();
-  const rows = await prisma2.$queryRaw(import_client4.Prisma.sql`
+  const rows = await prisma2.$queryRaw(import_client5.Prisma.sql`
     SELECT r."normalizedJson"->>${mField} AS m,
            COALESCE(NULLIF(r."normalizedJson"->>${vField}, ''), '0') AS v,
            bool_or(r.status IN ('ERROR', 'SKIPPED')) AS has_error,
@@ -9231,7 +9594,7 @@ async function loadGroupFlags(sheetIds, mField, vField) {
              SELECT 1 FROM "ValidationIssue" vi WHERE vi."rowId" = r.id AND vi.code = 'NEGATIVE_VALUE'
            )) AS has_neg
     FROM "ImportSourceRow" r
-    WHERE r."sheetId" IN (${import_client4.Prisma.join(sheetIds)}) AND NULLIF(r."normalizedJson"->>${mField}, '') IS NOT NULL
+    WHERE r."sheetId" IN (${import_client5.Prisma.join(sheetIds)}) AND NULLIF(r."normalizedJson"->>${mField}, '') IS NOT NULL
     GROUP BY 1, 2`);
   for (const r of rows) out.set(`${r.m}|${r.v}`, r);
   return out;
@@ -9775,16 +10138,16 @@ async function processChunk(env, stage, rows, result, cp) {
 async function listSourceMaterials(batchId, mode) {
   const prisma2 = getPrisma();
   const outcomes = mode === "dry" ? [OUTCOME.dry.insert, OUTCOME.dry.unchanged] : [OUTCOME.execute.insert, OUTCOME.execute.unchanged];
-  const rows = await prisma2.$queryRaw(import_client4.Prisma.sql`
+  const rows = await prisma2.$queryRaw(import_client5.Prisma.sql`
     SELECT m FROM (
       SELECT r."normalizedJson"->>'materialNumber' AS m
       FROM "ImportSourceRow" r JOIN "ImportSourceSheet" s ON s.id = r."sheetId"
-      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client4.Prisma.join(outcomes)})
+      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client5.Prisma.join(outcomes)})
         AND s."selectedDataType" IN ('c2_cable','c2_drum_usage','c2_dbom','c2_dbom_item','c2_routing','c2_mbom')
       UNION
       SELECT r."normalizedJson"->>'componentNo' AS m
       FROM "ImportSourceRow" r JOIN "ImportSourceSheet" s ON s.id = r."sheetId"
-      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client4.Prisma.join(outcomes)})
+      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client5.Prisma.join(outcomes)})
         AND s."selectedDataType" IN ('c2_dbom_item','c2_mbom')
         AND NOT EXISTS (SELECT 1 FROM "RawMaterial" rm WHERE rm.code = r."normalizedJson"->>'componentNo')
     ) q WHERE m IS NOT NULL AND m <> '' ORDER BY m`);
@@ -9979,6 +10342,7 @@ async function computeStagedFingerprint(batchId) {
 
 // src/server/importCenter/rollback.ts
 init_db();
+init_domainError();
 async function rollbackBatch(batchId, actor) {
   const prisma2 = getPrisma();
   if (!prisma2) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
@@ -10432,7 +10796,7 @@ async function runExecuteBatchJob(payload, ctx = {}) {
     assertTransition(status, "PROCESSING");
     await auditTransition(
       batch0.id,
-      { lifecycleStatus: "PROCESSING", startedAt: /* @__PURE__ */ new Date(), stageLabel: "PROMOTING", progressPercent: 0, failureJson: import_client5.Prisma.DbNull },
+      { lifecycleStatus: "PROCESSING", startedAt: /* @__PURE__ */ new Date(), stageLabel: "PROMOTING", progressPercent: 0, failureJson: import_client6.Prisma.DbNull },
       "IMPORT_PROCESSING",
       { jobId: ctx.jobId ?? null },
       actor

@@ -1,4 +1,5 @@
 import { currentContainerInputsHash } from './containerInputsHash';
+import { cableAsOfVersion, lineCableVersionInfo } from '../cableVersions/cableVersionService';
 import type { PrismaClient } from '@prisma/client';
 import { drumFactsFromMasterRows, laggingForQuotation } from '../../domain/lagging/quotationLagging';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
@@ -49,6 +50,7 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
           id: true,
           lineNumber: true,
           materialNumber: true,
+          cableVersionId: true,
           itemCode: true,
           cableDescription: true,
           drumSchedule: true,
@@ -71,9 +73,12 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
       })
     : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  // R13-10A: each line is planned with the cable version it was made with.
+  const cableVersions = await lineCableVersionInfo(inquiry.lines, prisma);
+  const cableOf = (l: { id: string; materialNumber: string | null }) => (l.materialNumber ? cableAsOfVersion(byMaterial.get(l.materialNumber), cableVersions.get(l.id)) : undefined);
   const kgPerKm = new Map(
     inquiry.lines.map((l) => {
-      const master = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
+      const master = cableOf(l);
       const eng = technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription });
       return [l.id, eng.weightKgPerKm ?? null] as const;
     })
@@ -88,7 +93,7 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
       packingPlan: l.packingPlan,
       requestedLengthMeters: l.requestedLengthMeters,
       cuttingLengthMeters: l.cuttingLengthMeters,
-      cable: packingCableForLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null),
+      cable: packingCableForLine(l, cableOf(l) ?? null),
     })),
     now
   );

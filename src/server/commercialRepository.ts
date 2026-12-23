@@ -2217,6 +2217,8 @@ export async function duplicateInquiryLine(inquiryId: string, lineId: string, ac
       inquiryId: inquiry.id,
       lineNumber: nextLineNumber,
       materialNumber: line.materialNumber,
+      // R13-10A: a copied line keeps the cable version of the line it was copied from.
+      cableVersionId: line.cableVersionId,
       customerCode: line.customerCode,
       itemCode: line.itemCode,
       cableDescription: line.cableDescription,
@@ -2375,6 +2377,7 @@ export async function createQuotationFromInquiry(
           lineNumber: l.lineNumber,
           inquiryLineId: l.id || null,
           materialNumber: l.materialNumber,
+          cableVersionId: l.cableVersionId,
           itemDescription: l.cableDescription,
           quantity: l.requestedQuantity,
           quantityUom: l.quantityUom,
@@ -2562,6 +2565,7 @@ export async function createQuotationRevision(
             lineNumber: l.lineNumber,
             inquiryLineId: l.inquiryLineId || null,
             materialNumber: l.materialNumber,
+            cableVersionId: l.cableVersionId,
             itemDescription: l.itemDescription,
             quantity: l.quantity,
             quantityUom: l.quantityUom,
@@ -2820,6 +2824,7 @@ export async function calculateInquiryLineCost(
   const built = buildCostingRequestFromInquiryLine(
     {
       materialNumber: line.materialNumber,
+      cableVersionId: line.cableVersionId,
       requestedQuantity: Number(line.requestedQuantity),
       requestedLengthMeters: Number(line.requestedLengthMeters),
       cuttingLengthMeters: line.cuttingLengthMeters != null ? Number(line.cuttingLengthMeters) : null,

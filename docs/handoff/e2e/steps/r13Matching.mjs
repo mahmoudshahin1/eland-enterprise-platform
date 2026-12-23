@@ -13,7 +13,7 @@
 //                         by name, a good one is staged (a new cable and a change to an existing one); no Approve or Reject for the uploader.
 //   r13ImportOwnBatch     Manager Musab uploads a file of his own: there is no Approve or Reject on it (another manager decides).
 //   r13ImportManager      Manager Aya: Approve and Reject on the engineer's batch; Reject needs a reason (the button waits); she
-//                         approves: the new cable is created, the change to the existing one is listed as not applied.
+//                         approves: the new cable is created and the change to the existing one becomes its next version (R13-10A).
 //   r13ImportAdmin        Admin: sets the "Technical Office Section Head" label on a user in Administration (audited badge); on Cable import
 //                         Admin has no queue and no Approve (Admin has no import approval).
 //   r13ImportAfter        The engineer again: the approved cable is in the search and can be bound; the open items were rematched and the
@@ -201,9 +201,8 @@ export async function r13ImportManager(ctx, report) {
   await s.click(s.all('[data-testid="cable-import-approve"]', batch)[0], { settle: 2500 });
   await s.waitFor(() => /new cable created/.test(q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : ''), { what: 'the approval notice', timeout: 20000 }).catch(() => {});
   const notice = q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : '';
-  report.check('R13-9 manager (Aya): Approve created the new cable and kept the change to the existing one', /1 new cable created, 1 change to existing cables kept for the cable version step/.test(notice), notice);
-  const notApplied = q(s, 'cable-import-not-applied');
-  report.check('R13-9 manager (Aya): the change to the existing cable is listed as approved but not applied', Boolean(notApplied) && /E2E9-C/.test(s.text(notApplied)) && /never overwritten/.test(s.text(notApplied)), notApplied ? s.text(notApplied).slice(0, 200) : 'no list');
+  report.check('R13-9 manager (Aya): Approve created the new cable and gave the existing one a new version', /1 new cable created, 1 existing cable got a new version/.test(notice), notice);
+  report.check('R13-10A manager (Aya): nothing is left "waiting to be applied" (the change became a version, nothing was overwritten)', !q(s, 'cable-import-not-applied'), q(s, 'cable-import-not-applied') ? s.text(q(s, 'cable-import-not-applied')).slice(0, 160) : '');
   const done = qa(s, 'cable-import-batch').find((b) => /c2-import\.xlsx/.test(s.text(b)));
   report.check('R13-9 manager (Aya): the batch now reads Approved, by her', Boolean(done) && /Approved/.test(s.text(done)) && /Decided by/.test(s.text(done)), done ? s.text(done).slice(0, 160) : '');
 }

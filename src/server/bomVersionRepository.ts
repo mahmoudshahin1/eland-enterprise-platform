@@ -30,8 +30,22 @@ export async function resolveEffectiveBomVersion(materialNumber: string, costing
         },
         orderBy: { versionNo: 'desc' },
       });
-  if (requestedVersion != null && !version) throw issue('DATA_REQUIRED', `Approved BOM version ${requestedVersion} is not available for ${materialNumber}.`);
+  if (requestedVersion != null && !version) {
+    // A line pinned to a cable version reads the BOM version that cable version was made with, by its number, whatever its status is now
+    // (Costing computes with an alarm; it does not refuse). Only a BOM version that does not exist at all stops the costing.
+    const byNumber = await prisma.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: requestedVersion }, select: { versionNo: true } });
+    if (!byNumber) throw issue('DATA_REQUIRED', `BOM version ${requestedVersion} does not exist for ${materialNumber}.`);
+    return byNumber.versionNo;
+  }
   return version?.versionNo ?? null;
+}
+
+/** The alarm text for a pinned BOM version that is no longer approved (null when it is). Costing shows it and goes on. */
+export async function pinnedBomVersionAlarm(materialNumber: string, versionNo: number | null | undefined): Promise<string | null> {
+  if (versionNo == null) return null;
+  const row = await prismaOrThrow().bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo }, select: { status: true } });
+  if (!row || ['APPROVED', 'PUBLISHED'].includes(row.status)) return null;
+  return `ALARM: BOM version ${versionNo} of ${materialNumber} is ${row.status.toLowerCase()} now. The line was made with it, so it is read as it was; please check it.`;
 }
 
 export async function updateBomVersion(actor: RequestActor, input: {
@@ -45,6 +59,11 @@ export async function updateBomVersion(actor: RequestActor, input: {
   const existing = await prisma.bomVersion.findUnique({ where: { id: input.id } });
   if (!existing) throw issue('NOT_FOUND', 'BOM version not found.');
   const status = input.status?.toUpperCase();
+  // A BOM version that a cable version reads is history: it stays approved with its dates. Its label can still be written.
+  const changesStanding = (status && status !== existing.status) || input.effectiveFrom !== undefined || input.effectiveTo !== undefined;
+  if (changesStanding && (await prisma.cableVersion.count({ where: { bomVersionId: existing.id } })) > 0) {
+    throw issue('INVALID_STATE', `BOM version ${existing.versionNo} of ${existing.cableMaterialNumber} is read by cable versions (and the quotations made with them), so its status and dates are not changed. Add the next BOM version instead.`);
+  }
   if (status && !['DRAFT', 'APPROVED', 'SUPERSEDED', 'RETIRED'].includes(status)) throw issue('VALIDATION_FAILED', 'Invalid BOM version status.');
   if (status === 'APPROVED') {
     const overlap = await prisma.bomVersion.findFirst({ where: { cableMaterialNumber: existing.cableMaterialNumber, status: 'APPROVED', id: { not: existing.id }, OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: input.effectiveTo ? new Date(input.effectiveTo) : new Date('2999-12-31') } }] } });

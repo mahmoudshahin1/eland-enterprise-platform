@@ -5,6 +5,7 @@ import { CableSpecForm, paramsFromDraft, specDraftFrom, type CableSpecDraft } fr
 import { RematchResults } from '../cable-build/RematchResults';
 import { CableHistoryPanel } from '../cable-build/CableHistoryPanel';
 import { paramPairs } from '../cable-build/cableBuildFormat';
+import { LineCableVersion } from '../cable-versions/LineCableVersion';
 import { CustomCableBomForm } from '../custom-cable/CustomCableBomForm';
 import type { CustomCableMatchPrefill } from '../../domain/designBomCableMatch';
 import type { CreateCustomCableInput } from '../../services/customCableRequestApiService';
@@ -199,6 +200,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
       ) : spec && paramPairs(spec.params).length > 0 ? (
         <div className="text-slate-600">Specs: {paramPairs(spec.params).map(([k, v]) => `${k} ${v}`).join(' · ')}</div>
       ) : null}
+      <LineCableVersion token={token} inquiryId={inquiryId} line={line} canChange={canEdit && Boolean(canRematch)} onChanged={onChanged} />
       <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canEdit && canApproveNewCable} onChanged={onChanged} />
       {canRematch && (
         <div className="flex items-center gap-2">

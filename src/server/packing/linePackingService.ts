@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { cableAsOfVersion, lineCableVersionInfo } from '../cableVersions/cableVersionService';
 import { isCoilType, isPackingKind, type CoilType, type PackingKind } from '../../domain/packing/packingTypes';
 import type { ManualPackingRowInput } from '../../domain/packing/packingDistribution';
 import type { RequestActor } from '../auth';
@@ -23,7 +24,7 @@ async function loadLine(inquiryId: string, lineId: string) {
   const prisma = requirePrisma();
   const line = await prisma.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiry: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] } },
-    select: { id: true, inquiryId: true, lineNumber: true, materialNumber: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true },
+    select: { id: true, inquiryId: true, lineNumber: true, materialNumber: true, cableVersionId: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true },
   });
   if (!line) throw new QuotationFlowError('That cable line is not on this quotation.', 'NOT_FOUND');
   return line;
@@ -84,7 +85,7 @@ export async function setTechnicalLinePacking(inquiryId: string, lineId: string,
     loadPackingCatalog(prisma),
     line.materialNumber ? prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : Promise.resolve(null),
   ]);
-  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: stored, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, cableRow) }, catalog, new Date());
+  const plan = planForLine({ id: line.id, packingEnabled: true, packingPlan: stored, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, cableAsOfVersion(cableRow ?? undefined, (await lineCableVersionInfo([line], prisma)).get(line.id)) ?? null) }, catalog, new Date());
   // A pallet that would be overloaded is refused; a missing weight, price or rule never is.
   if (plan.refusals.length) throw new QuotationFlowError(plan.refusals.join(' '), 'VALIDATION_FAILED');
   const view = viewFromPlan(plan);

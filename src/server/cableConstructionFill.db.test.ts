@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { repinLinesToLatest } from './cableVersions/cableVersionTestSupport';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -268,6 +269,10 @@ describe('Cable construction filled from the description', { skip: !hasDb && 'DA
     assert.equal(blank.colorCoding, null, 'no colour is shown before the backfill copies it');
     assert.equal(filled.colorCoding, 'Cores Blue, Brown, Black, Grey, Y/G · Sheath Black');
     await backfillCableConstructionFromDescriptions({ actor });
+    // R13-10A: the backfill is a change of the cable (a new version); the line shows it once it is on the latest version.
+    const stillOld = await getTechnicalOfficeQuotation(inquiry.id, people.eng);
+    assert.equal(stillOld.lines[0].colorCoding, null, 'the line keeps the version it was made with');
+    await repinLinesToLatest(prisma, mat('GRID'));
     const after = await getTechnicalOfficeQuotation(inquiry.id, people.eng);
     assert.equal(after.lines[0].colorCoding, 'Cores Blue, Brown, Black, Grey, Y/G · Sheath Black');
   });

@@ -11,6 +11,8 @@
  *
  * The VIP custom-cable request flow (customCableRequestRepository) is separate and is not touched here.
  */
+import { setCableVersionContext } from '../cableVersions/cableVersionContext';
+import { repinLinesOfPendingCable } from '../cableVersions/cableVersionService';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
@@ -166,10 +168,13 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
       updatedBy: actorName(actor),
     };
 
+    await setCableVersionContext(tx, { by: actorName(actor), reason: 'New cable built on the quotation', batch: sourceBatch });
     if (ownPending) {
       // Conditional on the state read above: an approval that slipped in between leaves nothing to replace.
       const updated = await tx.cableMaster.updateMany({ where: { materialNumber, approvalStatus: 'PENDING_TO_APPROVAL' }, data: cableData });
       if (updated.count !== 1) throw issue('CONFLICT', `Cable ${materialNumber} changed while you saved it. Reload and try again.`);
+      // The draft's lines follow the draft (it has no earlier approved design to stay priced with).
+      await repinLinesOfPendingCable(tx, materialNumber);
       await tx.cableBomLine.deleteMany({ where: { cableMaterialNumber: materialNumber } });
     } else {
       await tx.cableMaster.create({ data: { materialNumber, ...cableData, createdBy: actorName(actor) } });

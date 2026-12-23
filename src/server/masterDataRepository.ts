@@ -36,6 +36,9 @@ import {
   type CatalogFacetValues,
 } from '../domain/customerCatalogFacetFilter';
 import { getPrisma } from './db';
+import { setCableVersionContext, withCableVersionContext } from './cableVersions/cableVersionContext';
+import { assertUsedBomUnchanged, bomVersionIsUsed } from './cableVersions/bomUseGuard';
+import { applyLegacyBomToExistingCable } from './cableLibrary/cableImportApply';
 import { bomFromRow, cableFromRow, drumFromRow, rmFromRow } from './masterDataDto';
 import { isOfficialEnergyaCableMasterSource } from '../domain/importedCableCalculationAuthority';
 import { excludeTestCablesWhere } from '../domain/catalogTestCableExclusion';
@@ -959,6 +962,22 @@ export async function persistCableBomExcelCommit(args: {
 
   await prisma.$transaction(
     async (tx) => {
+      // R13-10A: a BOM that a quotation or an earlier cable version used is history: a file that would change or replace it is refused.
+      const byCable = new Map<string, Array<{ rawMaterialCode: string; consumption: number; uom: string }>>();
+      for (const line of args.lines) {
+        const list = byCable.get(line.cableMaterialNumber) ?? [];
+        list.push({ rawMaterialCode: line.rawMaterial, consumption: line.weight, uom: line.unitKm || 'kg' });
+        byCable.set(line.cableMaterialNumber, list);
+      }
+      for (const material of new Set([...replaceSet, ...byCable.keys()])) {
+        // Replacing deletes what the file does not list; adding to a cable without replacing it changes only the lines it names.
+        if (replaceSet.includes(material)) await assertUsedBomUnchanged(tx, material, 1, byCable.get(material) ?? null);
+        else if (await bomVersionIsUsed(tx, material, 1)) {
+          const stored = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: material, bomVersion: 1 }, select: { rawMaterialCode: true, consumption: true, uom: true } });
+          const same = (byCable.get(material) ?? []).every((l) => stored.some((s) => s.rawMaterialCode.toUpperCase() === l.rawMaterialCode.toUpperCase() && Math.abs(Number(s.consumption) - l.consumption) < 1e-9 && s.uom.toLowerCase() === l.uom.toLowerCase()));
+          if (!same) await assertUsedBomUnchanged(tx, material, 1, []);
+        }
+      }
       if (replaceSet.length) {
         await tx.cableBomLine.deleteMany({
           where: {
@@ -1244,14 +1263,17 @@ export async function updateCable(
   const sheet = cableSheetWriteData(merged);
   const previous = await readCableDerivedRecord(prisma, materialNumber);
   const { values, record } = rederiveCableConstruction(sheet, previous, sentConstructionKeys(input));
-  const updated = await prisma.cableMaster.update({
-    where: { materialNumber },
-    data: {
-      ...sheet,
-      ...values,
-      status: input.status === 'INACTIVE' ? 'INACTIVE' : input.status === 'ACTIVE' ? 'ACTIVE' : existing.status,
-    },
-  });
+  // R13-10A: a change of the design or weight opens the next cable version (the database does it); who and why are handed to it here.
+  const updated = await withCableVersionContext(prisma, { by: actor.name || actor.id || null, reason: 'Edited in the Cable Master' }, (tx) =>
+    tx.cableMaster.update({
+      where: { materialNumber },
+      data: {
+        ...sheet,
+        ...values,
+        status: input.status === 'INACTIVE' ? 'INACTIVE' : input.status === 'ACTIVE' ? 'ACTIVE' : existing.status,
+      },
+    })
+  );
   await writeCableDerivedRecord(prisma, materialNumber, record, previous);
   const action =
     existing.status !== updated.status
@@ -1392,7 +1414,11 @@ export async function backfillCableConstructionFromDescriptions(
     const entries = [...patches.entries()];
     for (let i = 0; i < entries.length; i += 200) {
       await prisma.$transaction(
-        entries.slice(i, i + 200).map(([materialNumber, data]) => prisma.cableMaster.update({ where: { materialNumber }, data }))
+        async (tx) => {
+          await setCableVersionContext(tx, { by: 'System (construction backfill)', reason: 'Construction values filled from the cable description' });
+          for (const [materialNumber, data] of entries.slice(i, i + 200)) await tx.cableMaster.update({ where: { materialNumber }, data });
+        },
+        { timeout: 120_000 }
       );
     }
     const recordWrites = [...records.entries()]
@@ -1455,6 +1481,16 @@ function cableSheetWriteData(input: MasterCableCatalogItem) {
   } satisfies Prisma.CableMasterUncheckedCreateInput;
 }
 
+/** R13-10A: a cable with more than its first version, or named by an inquiry or quotation line, is never deleted. */
+async function cableHasHistoryOrUse(tx: Prisma.TransactionClient, materialNumber: string): Promise<boolean> {
+  const [versions, inquiryLines, quotationLines] = await Promise.all([
+    tx.cableVersion.count({ where: { cableMaterialNumber: materialNumber } }),
+    tx.commercialInquiryLine.count({ where: { materialNumber } }),
+    tx.commercialQuotationLine.count({ where: { materialNumber } }),
+  ]);
+  return versions > 1 || inquiryLines > 0 || quotationLines > 0;
+}
+
 export async function persistImportTransaction(args: {
   kind: 'cables' | 'boms' | 'drums' | 'raw_materials';
   batch: ImportBatchRecord;
@@ -1493,6 +1529,9 @@ export async function persistImportTransaction(args: {
     const committedBatch = await tx.importBatch.create({
       data: importBatchData(args.batch, 'COMMITTED'),
     });
+    if (args.kind === 'cables') {
+      await setCableVersionContext(tx, { by: args.actor.name || args.actor.id || null, reason: `Import ${args.batch.batchNumber}`, batch: args.batch.batchNumber });
+    }
     if (args.kind === 'cables' && args.cables) {
       const derivedRecords = await readCableDerivedRecords(tx, args.cables.map((c) => c.cableCode));
       for (const cable of args.cables) {
@@ -1624,8 +1663,21 @@ export async function persistImportTransaction(args: {
       }
     }
     if (args.kind === 'boms' && args.boms) {
+      // A cable that already has a BOM is never edited in place: the same lines change nothing, different lines become the next BOM version.
+      const withBom = new Set((await tx.cableBomLine.findMany({ where: { cableMaterialNumber: { in: [...new Set(args.boms.map((b) => b.cableMaterialNumber))] } }, select: { cableMaterialNumber: true }, distinct: ['cableMaterialNumber'] })).map((l) => l.cableMaterialNumber));
+      const existingByCable = new Map<string, CableBomRawMaterial[]>();
+      for (const line of args.boms) if (withBom.has(line.cableMaterialNumber)) existingByCable.set(line.cableMaterialNumber, [...(existingByCable.get(line.cableMaterialNumber) ?? []), line]);
+      for (const [material, lines] of existingByCable) {
+        await applyLegacyBomToExistingCable(
+          tx,
+          material,
+          lines.filter((l) => l.status !== 'INACTIVE').map((l) => ({ rawMaterialCode: l.rawMaterial, consumption: l.weight, uom: l.unitKm })),
+          { id: committedBatch.id, fileName: args.batch.sourceFile || args.batch.batchNumber },
+          { name: args.actor.name ?? null, id: args.actor.id ?? null }
+        );
+      }
       await writeImportedBomLines({
-        boms: args.boms,
+        boms: args.boms.filter((b) => !withBom.has(b.cableMaterialNumber)),
         batchNumber: args.batch.batchNumber,
         createChunk: (data) => tx.cableBomLine.createMany({ data, skipDuplicates: true }),
         readBatchLines: (sourceBatch) => tx.cableBomLine.findMany({ where: { sourceBatch } }),
@@ -1922,6 +1974,7 @@ export async function rollbackImportBatch(batchNumber: string, actor: { id?: str
   const result = await prisma.$transaction(async (tx) => {
     let restored = 0;
     const conflicts: Array<{ entityType: string; entityId: string; reason: string }> = [];
+    await setCableVersionContext(tx, { by: 'Import rollback', reason: `Import ${batchNumber} rolled back`, batch: batchNumber });
     for (const link of batch.recordLinks) {
       const current = link.entityType === 'CableMaster'
         ? await tx.cableMaster.findUnique({ where: { materialNumber: link.entityId } })
@@ -1935,8 +1988,19 @@ export async function rollbackImportBatch(batchNumber: string, actor: { id?: str
         continue;
       }
       if (link.operation === 'CREATE') {
-        if (link.entityType === 'CableMaster') await tx.cableMaster.delete({ where: { materialNumber: link.entityId } });
-        else if (link.entityType === 'RawMaterial') await tx.rawMaterial.delete({ where: { code: link.entityId } });
+        if (link.entityType === 'CableBomLine' && (await bomVersionIsUsed(tx, (current as { cableMaterialNumber: string }).cableMaterialNumber, (current as { bomVersion: number }).bomVersion))) {
+          conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: 'The BOM is used by a quotation or an earlier cable version, so it is kept.' });
+          continue;
+        }
+        if (link.entityType === 'CableMaster' && (await cableHasHistoryOrUse(tx, link.entityId))) {
+          // R13-10A: a cable that has been changed or used (versions, lines, quotations) is history: it is never deleted.
+          conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: 'The cable has versions or is used on a quotation, so it is kept.' });
+          continue;
+        }
+        if (link.entityType === 'CableMaster') {
+          // O51 (23 Dec): the round has no deletes. A cable the rolled-back import created is set INACTIVE and keeps its version 1 (and its BOM link).
+          await tx.cableMaster.update({ where: { materialNumber: link.entityId }, data: { status: 'INACTIVE', updatedBy: actor.name || 'Import rollback' } });
+        } else if (link.entityType === 'RawMaterial') await tx.rawMaterial.delete({ where: { code: link.entityId } });
         else if (link.entityType === 'DrumMaster') await tx.drumMaster.delete({ where: { drumCode: link.entityId } });
         else await tx.cableBomLine.delete({ where: { id: link.entityId } });
       } else if (link.beforeJson) {

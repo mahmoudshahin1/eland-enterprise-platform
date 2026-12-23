@@ -10,6 +10,7 @@ import { checkBomScrapInput, readBomScrapChoices, withBomScrapChoice, type CostS
 import { hasDrumStandardLength, readDrumStandardLengths, withStandardLengths } from '../../domain/costing/costSheetDrumStandardLength';
 import { loadLineWithDrumRows } from './costSheetDrumStandardLengthService';
 import { resolveEffectiveBomVersion } from '../bomVersionRepository';
+import { loadPinnedCableVersion } from '../cableVersions/cableVersionService';
 import { loadVersionWithCosting } from '../costingPreviewService';
 import { CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, isConcurrentChangeAbort } from '../quotationFlowService';
 import { ACTIVE_WORKFLOW } from './costSheetReferenceLoaders';
@@ -31,9 +32,11 @@ const effectiveOn = (r: { effectiveFrom: Date | null; effectiveTo: Date | null }
   (!r.effectiveFrom || r.effectiveFrom <= d) && (!r.effectiveTo || r.effectiveTo >= d);
 
 /** The raw material codes of the cable's BOM, as the costing reads it (approved governed lines, else source lines). */
-async function bomCodesOf(materialNumber: string, today: Date): Promise<string[]> {
+async function bomCodesOf(materialNumber: string, today: Date, cableVersionId?: string | null): Promise<string[]> {
   const prisma = prismaOrThrow();
-  const version = await resolveEffectiveBomVersion(materialNumber, today, undefined);
+  // R13-10A: the line's cable version decides which BOM version is read.
+  const pinned = await loadPinnedCableVersion(materialNumber, cableVersionId);
+  const version = await resolveEffectiveBomVersion(materialNumber, today, pinned?.bomVersionNo ?? undefined);
   const where = { cableMaterialNumber: materialNumber, ...(version != null ? { bomVersion: version } : {}) };
   const governed = await prisma.governedBomLine.findMany({ where: { ...where, status: 'APPROVED' }, select: { rawMaterialCode: true } });
   const rows = governed.length > 0 ? governed : await prisma.cableBomLine.findMany({ where, select: { rawMaterialCode: true } });
@@ -59,7 +62,7 @@ export async function setCostingBomScrapChoice(
   const { line, drumRows } = await loadLineWithDrumRows(version.id, lineId);
   if (!line.materialNumber) throw new QuotationFlowError('This line has no cable chosen, so it has no BOM.', 'INVALID_STATE');
   const today = new Date();
-  const [bomCodes, ruleNames] = await Promise.all([bomCodesOf(line.materialNumber.trim(), today), activeScrapRuleNames(today)]);
+  const [bomCodes, ruleNames] = await Promise.all([bomCodesOf(line.materialNumber.trim(), today, line.cableVersionId), activeScrapRuleNames(today)]);
   // Scrap from drums only once a drum of the line has a standard production length (else it would cost 0 % scrap).
   // A line already ticked keeps its tick (and may change its rule) after the lengths were cleared: only a new tick is refused.
   const drumScrapAvailable = (metadata: unknown) => hasDrumStandardLength(withStandardLengths(drumRows, readDrumStandardLengths(metadata, line.id)));
