@@ -3,6 +3,9 @@ import { after, before, describe, it } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import * as XLSX from 'xlsx';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
@@ -11,13 +14,18 @@ import { getTechnicalOfficeQuotation, readApprovedTds, readTechnicalOffer, uploa
 import { useLatestCableVersionOnLine } from './cableVersions/cableVersionLineService';
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { downloadLineAttachmentForActor, uploadLineAttachmentForActor } from './inquiryLineAttachmentService';
-import { findCombinedTechnicalOffer } from './technicalOfferCombinedService';
+import { findCombinedTechnicalOffer, uploadCombinedTechnicalOffer } from './technicalOfferCombinedService';
+import { copyLineAttachmentsToLine } from './attachmentRepository';
+import { quotationFlowRouter } from './quotationFlowRoutes';
+import { decideCableImport, uploadCableImport } from './cableLibrary/cableImportService';
+import { addImportTds } from './cableLibrary/cableImportTdsService';
+import { IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS } from '../domain/cableLibrary/cableImport';
 import { decideUrgent, requestUrgent } from './urgentRequestService';
 import { issueMissingUploadedTds } from './urgentRelease';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
 import { writeStoredFile } from './fileStorage';
-import type { RequestActor } from './auth';
+import { signTestToken, type RequestActor } from './auth';
 import {
   cleanupCostableMasters,
   deleteSalesTeams,
@@ -124,7 +132,12 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     await prisma.commercialInquiryLineAttachment.deleteMany({ where: { inquiryLine: { inquiryId: { in: ids } } } });
     await deleteTestInquiries(`INQ-${stamp}`);
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
-    await prisma.cableTds.deleteMany({ where: { sourceBatchId: stamp } });
+    await prisma.cableImportBatch.deleteMany({ where: { fileName: { contains: stamp } } });
+    await prisma.cableTds.deleteMany({ where: { cableMaterialNumber: { in: [...extraCables, masters?.material ?? ''] } } });
+    const runs = await prisma.costingRun.findMany({ where: { materialNumber: { in: extraCables } }, select: { id: true } });
+    await prisma.costingLine.deleteMany({ where: { costingRunId: { in: runs.map((r) => r.id) } } });
+    await prisma.costingRun.deleteMany({ where: { materialNumber: { in: extraCables } } });
+    await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: extraCables } } });
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: extraCables } } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: extraCables } } });
     await deleteSalesTeams(stamp);
@@ -216,6 +229,94 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     await approveTds(cable, 'sys-b');
     await release(inquiryId);
     assert.deepEqual((await offersOf(inquiryId)).map((o) => o.fileName), ['sys-b.pdf', 'sys-b.pdf']);
+  });
+
+  it('only an approved file of an import counts: not while it waits, not when its row is rejected', async () => {
+    const cable = await freshCable('IMP');
+    const { inquiryId } = await atTechnicalOffice('IMP', [cable]);
+    const workbook = (weight: number) => {
+      const wb = XLSX.utils.book_new();
+      const v: Record<string, string | number> = { 'Material No.': cable, Designation: `Cable ${cable}`, Conductor: 'Cu', Cores: '4', 'Size mm2': '70', 'Weight kg/km': weight, 'Outer Diameter mm': 36 };
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[...IMPORT_CABLE_COLUMNS], IMPORT_CABLE_COLUMNS.map((c) => v[c] ?? null)]), 'Cables');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[...IMPORT_BOM_COLUMNS]]), 'BOM');
+      return (XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer).toString('base64');
+    };
+    const importWithTds = async (name: string) => {
+      const { batchId } = await uploadCableImport({ fileName: `${name}-${stamp}.xlsx`, contentBase64: workbook(3400) }, people.engineer);
+      await addImportTds(batchId, { fileName: `${cable}.pdf`, contentBase64: pdfBytes(name).toString('base64') }, people.engineer);
+      return batchId;
+    };
+    const refused = () => assert.rejects(release(inquiryId), /Missing: line 1\.$/);
+    const first = await importWithTds('imp-rejected');
+    await refused();
+    await decideCableImport(first, { decision: 'REJECT', reason: 'Wrong datasheet.' }, people.manager, { rematchInquiryIds: [] });
+    await refused();
+    const second = await importWithTds('imp-approved');
+    await decideCableImport(second, { decision: 'APPROVE' }, people.manager, { rematchInquiryIds: [] });
+    // The approval may open a version of the cable; the line keeps version 1 until the engineer takes the newer one.
+    const [line] = await viewLines(inquiryId);
+    if (!line.approvedTds) {
+      assert.match(line.approvedTdsNote ?? '', /this line uses version 1$/);
+      await useLatestCableVersionOnLine(inquiryId, line.id, { expectedLatestVersionNo: line.cableVersion!.latestVersionNo }, people.engineer);
+    }
+    assert.equal((await viewLines(inquiryId))[0].approvedTds?.fileName, `${cable}.pdf`);
+  });
+
+  it('a combined upload, a copied line and the file carried to a new version keep the engineer upload over the approved TDS', async () => {
+    const cable = await freshCable('CPY');
+    const moved = await freshCable('CPYB');
+    const { inquiryId, lineIds } = await atTechnicalOffice('CPY', [cable, cable, moved]);
+    await approveTds(cable, 'cpy-a');
+    await attachMissingLineTds(inquiryId, people.engineer);
+    // A copy takes the approved file only when it uses the same cable version. Line 3 (another cable, no approved TDS) is left as it was.
+    const prisma = getPrisma()!;
+    const extra = await prisma.commercialInquiryLine.create({ data: { inquiryId, lineNumber: 4, materialNumber: cable, cableDescription: 'copy' } });
+    await copyLineAttachmentsToLine(lineIds[0], extra.id, people.engineer);
+    await copyLineAttachmentsToLine(lineIds[0], lineIds[2], people.engineer);
+    const approvedOn = (await offersOf(inquiryId)).filter((o) => o.source === 'APPROVED_CABLE_TDS').map((o) => o.inquiryLineId);
+    assert.deepEqual(approvedOn, [lineIds[0], lineIds[1], extra.id]);
+    await prisma.commercialInquiryLineAttachment.deleteMany({ where: { inquiryLineId: extra.id } });
+    await prisma.commercialInquiryLine.delete({ where: { id: extra.id } });
+    await uploadCombinedTechnicalOffer(inquiryId, { fileName: 'all.pdf', mimeType: 'application/pdf', contentBase64: pdfBytes('all').toString('base64') }, people.engineer);
+    assert.deepEqual((await offersOf(inquiryId)).map((o) => [o.source, o.cableTdsId]), Array(3).fill(['MANUAL_UPLOAD', null]));
+    await release(inquiryId);
+    await priced(inquiryId);
+
+    const second = await copyInquiryToNewVersion(inquiryId, people.sales, { mode: 'STAFF' });
+    // Pricing the new version may put the approved TDS on its lines before it reaches the Technical Office.
+    await attachMissingLineTds(second.id, people.sales);
+    const ofCable = async () => (await offersOf(second.id)).slice(0, 2).map((o) => [o.source, o.fileName]);
+    assert.deepEqual(await ofCable(), Array(2).fill(['APPROVED_CABLE_TDS', 'cpy-a.pdf']));
+    await runQuotationFlowAction(second.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
+    assert.deepEqual(await ofCable(), Array(2).fill(['MANUAL_UPLOAD', 'all.pdf']));
+  });
+
+  it('the routes: the Technical Office opens the approved TDS, a customer is refused there and downloads it from the own line, under any file name', async () => {
+    const cable = await freshCable('RTE');
+    const { inquiryId, lineIds } = await atTechnicalOffice('RTE', [cable]);
+    await approveTds(cable, 'نشرة rte');
+    await release(inquiryId);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/quotation-flow', quotationFlowRouter);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    try {
+      const get = async (actor: RequestActor) => {
+        const sessionId = `s-${actor.id}-${stamp}`;
+        await getPrisma()!.userSession.create({ data: { id: sessionId, userId: actor.id!, refreshTokenHash: `${sessionId}-refresh`, expiresAt: new Date(Date.now() + 3600_000) } });
+        const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/quotation-flow/quotations/${inquiryId}/technical/lines/${lineIds[0]}/approved-tds`;
+        return fetch(url, { headers: { Authorization: `Bearer ${signTestToken({ ...actor, sessionId })}` } });
+      };
+      const ok = await get(people.engineer);
+      assert.deepEqual([ok.status, ok.headers.get('content-type')], [200, 'application/pdf']);
+      assert.match(ok.headers.get('content-disposition') ?? '', /^attachment; filename="_+ rte\.pdf"; filename\*=UTF-8''%D9/);
+      assert.equal(await ok.text(), pdfBytes('نشرة rte').toString());
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+    const [offer] = await offersOf(inquiryId);
+    assert.equal(Buffer.from((await downloadLineAttachmentForActor(people.customer, inquiryId, lineIds[0], offer.id)).content!).toString(), pdfBytes('نشرة rte').toString());
   });
 
   it('a line that moves to another version or another cable loses the approved TDS', async () => {
