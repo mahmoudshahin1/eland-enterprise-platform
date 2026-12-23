@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS, cableImportDecisionGate, canUploadCableImport, missingColumns, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows,
-  repeatedBomLineProblems, sameImportBom,
+  importApprovalBlockers, importChangeForExistingCable, repeatedBomLineProblems, sameImportBom, storedImportNumber,
 } from './cableImport';
 
 const header = [...IMPORT_CABLE_COLUMNS];
@@ -91,5 +91,33 @@ describe('R13-9 the import workbook (pure rules)', () => {
     assert.deepEqual(proposedBomChangeOf([line('', 2)], [{ rawMaterialCode: 'RM', processStage: 'OTHER', consumption: 1, uom: 'kg' }]), {});
     assert.equal(sameImportBom([line('', 2)], [line('OTHER', 2)]), true);
     assert.equal(sameImportBom([line('', 2)], [line('SHEATH', 2)]), false);
+  });
+
+  it('R13-14.1: a stored figure means one number or is refused, for the review and for approval alike', () => {
+    for (const [stored, value] of [['1234.5', 1234.5], ['1,234.5', 1234.5], ['1.234', 1.234], ['1e-7', 1e-7], [0.004, 0.004]] as const) assert.deepEqual(storedImportNumber(stored), { ok: true, value }, String(stored));
+    for (const stored of ['1,235', 'heavy', '0', '-2']) assert.equal(storedImportNumber(stored).ok, false, stored);
+    assert.deepEqual(importChangeForExistingCable({ 'Weight kg/km': '1,234.5' }, { weight: 1000 }).data, { weight: 1234.5 });
+    assert.deepEqual(importChangeForExistingCable({ 'Weight kg/km': '1,234.5' }, { weight: 1234.5 }).changedFields, []);
+    assert.deepEqual(importChangeForExistingCable({ 'Weight kg/km': '1,235' }, { weight: 1000 }).data, {});
+  });
+
+  it('R13-14.1: why approval would refuse a row, and nothing for a row it would take', () => {
+    const bom = [{ sheetRow: 3, materialNumber: 'M', rawMaterialCode: 'RM', consumption: 0, uom: 'kg', processStage: '' }];
+    const row = (over: Partial<Parameters<typeof importApprovalBlockers>[0]> = {}) => ({ materialNumber: 'm', existingMaterial: false, values: {}, bom: [], ...over });
+    assert.deepEqual(importApprovalBlockers(row(), null), []);
+    assert.deepEqual(importApprovalBlockers(row({ existingMaterial: true }), 'M'), []);
+    assert.match(importApprovalBlockers(row(), 'M')[0], /^Material number M entered the Cable Master after/);
+    assert.match(importApprovalBlockers(row({ existingMaterial: true }), null)[0], /^Cable m is no longer/);
+    assert.match(importApprovalBlockers(row({ values: { 'Weight kg/km': '1,235' }, bom }), null)[0], /column Weight kg\/km: "1,235".*BOM row 3, column Consumption.*Reject it and upload the file again\.$/);
+  });
+
+  it('R13-14.1: the list of BOM changes and approval use one rule of "the same quantity" (six decimals) and pair repeated lines', () => {
+    const line = (consumption: number) => ({ sheetRow: 2, materialNumber: 'M', rawMaterialCode: 'RM', consumption, uom: 'kg', processStage: 'SHEATH' });
+    const now = (consumption: number, processStage = 'SHEATH') => ({ rawMaterialCode: 'RM', consumption, uom: 'KG', processStage });
+    for (const [file, held] of [[0.0000104, 0.00001], [0.0000109, 0.00001], [2, 2.0000001], [2, 2.000001]]) {
+      assert.equal(Object.keys(proposedBomChangeOf([line(file)], [now(held)])).length === 0, sameImportBom([line(file)], [{ ...now(held) }]), `${file} ${held}`);
+    }
+    assert.deepEqual(proposedBomChangeOf([line(2), line(1)], [now(1, ''), now(2, 'SHEATH')]), { 'BOM RM (sheath)': { from: '—', to: '1 kg' }, 'BOM RM': { from: '1 KG', to: 'removed' } });
+    assert.deepEqual(proposedBomChangeOf([{ ...line(2), processStage: 'OTHER' }, { ...line(1), processStage: 'SHEATH' }], [now(2, ''), now(1, 'SHEATH')]), {});
   });
 });

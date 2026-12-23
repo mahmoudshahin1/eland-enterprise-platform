@@ -13,6 +13,8 @@ export interface ImportCell {
   formulaWithoutValue?: boolean;
   /** An Excel error cell (#N/A, #REF!); `text` names the error. */
   error?: boolean;
+  /** A number cell whose format changes what was typed: Excel makes 6/10 a date. */
+  format?: 'date' | 'percent';
 }
 
 export type CellNumber = { ok: true; value: number | null } | { ok: false; reason: string; ambiguous?: boolean };
@@ -33,7 +35,7 @@ const realNumber = (n: number) => Number(n.toPrecision(15));
 /** The cell as text, for the text columns. A material number formatted "000000" keeps its leading zeros. */
 export function cellText(raw: unknown): string {
   const cell = asImportCell(raw);
-  if (cell.error || cell.formulaWithoutValue || cell.value === null) return '';
+  if (cell.error || cell.formulaWithoutValue || cell.format === 'date' || cell.value === null) return '';
   if (typeof cell.value === 'number') {
     const shown = cell.text.trim();
     if (/^0\d+$/.test(shown) && Number(shown) === cell.value) return shown;
@@ -46,7 +48,7 @@ export function cellText(raw: unknown): string {
 /** Whether nothing at all is in the cell (an error or a formula with no result is something). */
 export function isBlankCell(raw: unknown): boolean {
   const cell = asImportCell(raw);
-  return !cell.error && !cell.formulaWithoutValue && cellText(cell) === '';
+  return !cell.error && !cell.formulaWithoutValue && cell.format !== 'date' && cellText(cell) === '';
 }
 
 /** Why this cell cannot be read at all, or null. */
@@ -54,7 +56,17 @@ export function cellFault(raw: unknown): string | null {
   const cell = asImportCell(raw);
   if (cell.error) return `the cell holds the Excel error ${cell.text || '#VALUE!'}.`;
   if (cell.formulaWithoutValue) return 'the formula has no saved result. Open the file in Excel, save it and upload it again.';
+  if (cell.format === 'date') return `the cell holds a date or a time${cell.text ? ` (shown as ${cell.text})` : ''}. Format the cell as Text and type the value again.`;
   return null;
+}
+
+/** An identifier typed as a number is taken only when it is shown as exactly its digits (leading zeros included); anything else is never guessed. */
+export function identifierFault(raw: unknown): string | null {
+  const cell = asImportCell(raw);
+  if (typeof cell.value !== 'number') return null;
+  const shown = cell.text.trim();
+  if (/^\d+$/.test(shown) && Number(shown) === cell.value) return null;
+  return `the code is a number shown as "${shown}". Format the cell as Text and type the code as text.`;
 }
 
 function parseNumberText(s: string): number | null {
@@ -81,6 +93,7 @@ export function cellNumber(raw: unknown): CellNumber {
   const cell = asImportCell(raw);
   const fault = cellFault(cell);
   if (fault) return { ok: false, reason: fault };
+  if (cell.format === 'percent') return { ok: false, ambiguous: true, reason: `the cell is formatted as a percentage (shown as ${cell.text}). Format it as a number and type the value again.` };
   if (typeof cell.value === 'number') return Number.isFinite(cell.value) ? { ok: true, value: realNumber(cell.value) } : { ok: false, reason: `"${cell.text}" is not a number.` };
   const s = cellText(cell);
   if (!s) return { ok: true, value: null };

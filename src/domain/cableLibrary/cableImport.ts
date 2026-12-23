@@ -12,7 +12,7 @@
  */
 
 import { normalizeBomStage } from '../customCableBom';
-import { cellFault, cellNumber, cellText, isBlankCell } from './importCells';
+import { cellFault, cellNumber, cellText, identifierFault, isBlankCell, type CellNumber } from './importCells';
 
 export const IMPORT_CABLES_SHEET = 'Cables';
 export const IMPORT_BOM_SHEET = 'BOM';
@@ -54,7 +54,7 @@ export interface ImportBomLine {
 }
 
 const cell = cellText;
-const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]/g, '');
+export const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The template columns the header lacks, by their names (the match ignores case, spaces and punctuation). */
 export function missingColumns(header: readonly unknown[], expected: readonly string[]): string[] {
@@ -68,7 +68,7 @@ function columnIndex(header: readonly unknown[]): (label: string) => number {
 }
 
 /** The header is the first row that holds anything; `at` is its index, so a row's number is always its Excel row number. */
-function headerOf(table: ReadonlyArray<readonly unknown[]>): { header: readonly unknown[]; at: number } {
+export function headerOf(table: ReadonlyArray<readonly unknown[]>): { header: readonly unknown[]; at: number } {
   const at = Math.max(0, table.findIndex((r) => (r ?? []).some((c) => !isBlankCell(c))));
   return { header: table[at] ?? [], at };
 }
@@ -93,12 +93,52 @@ function unreadColumnNotes(table: ReadonlyArray<readonly unknown[]>, headerAt: n
     .map((i) => `${prefix}olumn ${cell(header[i]) || `${columnLetter(i)} (no heading)`} is not in the template and was not read.`);
 }
 
-/** The cells of one row that cannot be read at all (an Excel error, a formula with no result), named by sheet, row and column. */
+const IDENTIFIER_COLUMNS = new Set(['Material No.', 'C2 No.', 'Raw Material Code']);
+
+/** The cells of one row that cannot be read at all (an Excel error, a formula with no result, a date, a reformatted code), named by sheet, row and column. */
 function faultsOfRow(raw: readonly unknown[], columns: readonly string[], at: (label: string) => number, sheet: string, sheetRow: number): string[] {
   return columns.flatMap((column) => {
-    const fault = cellFault(raw[at(column)]);
+    const fault = cellFault(raw[at(column)]) ?? (IDENTIFIER_COLUMNS.has(column) ? identifierFault(raw[at(column)]) : null);
     return fault ? [`Sheet "${sheet}", row ${sheetRow}, column ${column}: ${fault}`] : [];
   });
+}
+
+/**
+ * The number a stored weight, outer diameter or consumption means. The review and the approval both use it: a row staged before the reading
+ * was corrected may hold the displayed text ("1,235"), which is refused rather than guessed.
+ */
+export function storedImportNumber(stored: unknown): CellNumber {
+  const t = cellText(stored);
+  if (!t) return { ok: true, value: null };
+  // What this step stages is the number itself; anything else is read like a number typed as text.
+  const plain = Number(t);
+  const read: CellNumber = Number.isFinite(plain) && String(plain) === t ? { ok: true, value: plain } : cellNumber(t);
+  if (read.ok && read.value !== null && !(read.value > 0)) return { ok: false, reason: `"${t}" is not a number above zero.` };
+  return read;
+}
+
+export const enteredLaterMessage = (materialNumber: string) => `Material number ${materialNumber} entered the Cable Master after the file was uploaded. Upload the file again.`;
+export const cableGoneMessage = (materialNumber: string) => `Cable ${materialNumber} is no longer in the Cable Master.`;
+
+/**
+ * Why approval would refuse a waiting row, in the words both the screen and the server use. `masterNumber` is the number of the cable in the
+ * Cable Master that the row's material number means now (null: none).
+ */
+export function importApprovalBlockers(row: { materialNumber: string; existingMaterial: boolean; values: Record<string, string | undefined>; bom: readonly ImportBomLine[] }, masterNumber: string | null): string[] {
+  const out: string[] = [];
+  if (!row.existingMaterial && masterNumber !== null) out.push(enteredLaterMessage(masterNumber));
+  if (row.existingMaterial && masterNumber === null) out.push(cableGoneMessage(row.materialNumber));
+  const unreadable: string[] = [];
+  for (const column of IMPORT_NUMBER_COLUMNS) {
+    const n = storedImportNumber(row.values[column]);
+    if (n.ok === false) unreadable.push(`column ${column}: ${n.reason}`);
+  }
+  for (const line of row.bom) {
+    const n = storedImportNumber(line.consumption);
+    if (n.ok === false || n.value === null) unreadable.push(`BOM row ${line.sheetRow}, column Consumption: ${n.ok === false ? n.reason : 'it is empty.'}`);
+  }
+  if (unreadable.length) out.push(`${unreadable.join(' ')} Reject it and upload the file again.`);
+  return out;
 }
 
 export interface ReadCablesResult {
@@ -265,8 +305,17 @@ const same = (a: unknown, b: unknown): boolean => {
 export function proposedChangeOf(row: ImportCableRow, existing: Record<string, unknown>): Record<string, { from: string; to: string }> {
   const out: Record<string, { from: string; to: string }> = {};
   for (const { column, field } of IMPORT_COMPARED_FIELDS) {
-    const to = row.values[column];
+    let to = row.values[column];
     if (!to) continue;
+    if (IMPORT_NUMBER_COLUMNS.includes(column)) {
+      const n = storedImportNumber(to);
+      if (n.ok && n.value !== null) to = String(n.value);
+      // A figure that cannot be read one way is shown as it is stored, and is a difference: approval refuses the row.
+      else {
+        out[field] = { from: cell(existing[field]), to };
+        continue;
+      }
+    }
     if (!same(existing[field], to)) out[field] = { from: cell(existing[field]), to };
   }
   return out;
@@ -284,6 +333,35 @@ export const bomKey = (code: string, stage: string) => `${String(code).trim().to
 export const bomLabel = (code: string, stage: string) => `BOM ${String(code).trim()}${stage ? ` (${String(stage).trim().toLowerCase()})` : ''}`;
 const bomFigure = (consumption: number, uom: string) => `${Number(consumption.toFixed(6))} ${uom}`.trim();
 
+/** One rule of "the same quantity", for the screen and for approval: six decimals, and the unit whatever its case. */
+export function sameBomQuantity(a: number, aUom: string, b: number, bUom: string): boolean {
+  const six = (n: number) => Math.round(Number(n) * 1e6);
+  return six(a) === six(b) && String(aUom).trim().toLowerCase() === String(bUom).trim().toLowerCase();
+}
+
+export interface PairedBomLine {
+  line: ImportBomLine | null;
+  now: CurrentBomLine | null;
+  state: 'ADDED' | 'REMOVED' | 'CHANGED' | 'SAME';
+}
+
+/** The file's lines beside the lines in force, paired on raw material and stage: every line of the file, then every line the file drops. */
+export function pairImportBom(fileLines: readonly ImportBomLine[], current: readonly CurrentBomLine[]): PairedBomLine[] {
+  const waiting = new Map<string, CurrentBomLine[]>();
+  for (const l of current) {
+    const key = bomKey(l.rawMaterialCode, l.processStage);
+    waiting.set(key, [...(waiting.get(key) ?? []), l]);
+  }
+  const pairs = fileLines.map((line): PairedBomLine => {
+    const held = waiting.get(bomKey(line.rawMaterialCode, line.processStage)) ?? [];
+    // Where one stage holds a material twice (old data), the equal line is the pair.
+    const equal = held.findIndex((h) => sameBomQuantity(h.consumption, h.uom, line.consumption, line.uom));
+    const now = held.splice(Math.max(equal, 0), 1)[0] ?? null;
+    return { line, now, state: !now ? 'ADDED' : equal >= 0 ? 'SAME' : 'CHANGED' };
+  });
+  return [...pairs, ...[...waiting.values()].flat().map((now): PairedBomLine => ({ line: null, now, state: 'REMOVED' }))];
+}
+
 /**
  * What the file's BOM would change on a cable that already has one, line by line, for the approver: a raw material the file adds, one it
  * drops (the file's BOM replaces the cable's BOM as a new BOM version) and one whose quantity or unit differs. A file with no BOM lines for
@@ -292,16 +370,11 @@ const bomFigure = (consumption: number, uom: string) => `${Number(consumption.to
 export function proposedBomChangeOf(fileLines: readonly ImportBomLine[], current: readonly CurrentBomLine[]): Record<string, { from: string; to: string }> {
   const out: Record<string, { from: string; to: string }> = {};
   if (fileLines.length === 0) return out;
-  const now = new Map(current.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
-  const file = new Map(fileLines.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
-  for (const [key, l] of file) {
-    const has = now.get(key);
-    if (!has) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: '—', to: bomFigure(l.consumption, l.uom) };
-    else if (Math.abs(has.consumption - l.consumption) > 1e-9 || String(has.uom).toUpperCase() !== String(l.uom).toUpperCase()) {
-      out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(has.consumption, has.uom), to: bomFigure(l.consumption, l.uom) };
-    }
+  for (const { line, now, state } of pairImportBom(fileLines, current)) {
+    if (state === 'SAME') continue;
+    const of = line ?? now!;
+    out[bomLabel(of.rawMaterialCode, of.processStage)] = { from: now ? bomFigure(now.consumption, now.uom) : '—', to: line ? bomFigure(line.consumption, line.uom) : 'removed' };
   }
-  for (const [key, l] of now) if (!file.has(key)) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(l.consumption, l.uom), to: 'removed' };
   return out;
 }
 
@@ -349,6 +422,8 @@ export interface CableImportRowView {
   status: string;
   appliedMaterialNumber: string | null;
   decisionReason: string | null;
+  /** For a waiting row: why approval would refuse it. */
+  cannotApprove?: string[];
 }
 
 export interface CableImportBatchView {
@@ -390,8 +465,8 @@ export function importChangeForExistingCable(values: Record<string, string | und
   const data: Record<string, string | number> = {};
   for (const [field, { to }] of Object.entries(diff)) {
     if (field === 'diameter' || field === 'weight') {
-      const n = Number(String(to).replace(',', '.'));
-      if (Number.isFinite(n) && n > 0) data[field] = n;
+      const n = storedImportNumber(to);
+      if (n.ok && n.value !== null) data[field] = n.value;
     } else {
       data[field] = to;
     }

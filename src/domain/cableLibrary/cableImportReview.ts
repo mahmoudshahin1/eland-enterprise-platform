@@ -5,7 +5,7 @@
  * values and the change that was stored at upload; it is not compared with anything live.
  */
 import {
-  IMPORT_CABLE_COLUMNS, IMPORT_COMPARED_FIELDS, bomKey, bomLabel, importBomStage, proposedChangeOf, type CurrentBomLine, type ImportBomLine, type ImportCableColumn,
+  IMPORT_CABLE_COLUMNS, IMPORT_COMPARED_FIELDS, bomLabel, importApprovalBlockers, importBomStage, pairImportBom, proposedBomChangeOf, proposedChangeOf, type CurrentBomLine, type ImportBomLine, type ImportCableColumn,
   type ImportCableRow,
 } from './cableImport';
 
@@ -43,6 +43,8 @@ export interface ImportRowReview {
   bom: ImportReviewBomLine[];
   /** The file gives no BOM for a cable that is already there: its BOM stays. */
   bomKept: boolean;
+  /** For a waiting row: why approval would refuse it ("Cannot be approved: ..."). */
+  blockers?: string[];
 }
 
 export interface StagedRowForReview {
@@ -88,28 +90,21 @@ function fieldsOf(row: StagedRowForReview, current: CurrentCable | null, live: b
   });
 }
 
-const sameQuantity = (a: number, aUom: string, b: number, bUom: string) => Math.abs(a - b) <= 1e-9 && aUom.trim().toUpperCase() === bUom.trim().toUpperCase();
-
-/** Every line of the file and every line the file drops, paired on raw material and stage. */
+/** Every line of the file and every line the file drops. */
 function liveBomOf(file: readonly ImportBomLine[], current: readonly CurrentBomLine[]): ImportReviewBomLine[] {
-  const waiting = new Map<string, CurrentBomLine[]>();
-  for (const l of current) {
-    const key = bomKey(l.rawMaterialCode, l.processStage);
-    waiting.set(key, [...(waiting.get(key) ?? []), l]);
-  }
-  const lines = file.map((l): ImportReviewBomLine => {
-    const has = waiting.get(bomKey(l.rawMaterialCode, l.processStage))?.shift();
+  return pairImportBom(file, current).map(({ line, now, state }): ImportReviewBomLine => {
+    const of = line ?? now!;
     return {
-      rawMaterialCode: l.rawMaterialCode, description: null, processStage: importBomStage(l.processStage), consumption: l.consumption, uom: l.uom,
-      currentConsumption: has ? has.consumption : null, currentUom: has ? has.uom : null,
-      state: !has ? 'ADDED' : sameQuantity(has.consumption, has.uom, l.consumption, l.uom) ? 'SAME' : 'CHANGED',
+      rawMaterialCode: of.rawMaterialCode, description: null, processStage: importBomStage(of.processStage), consumption: line ? line.consumption : null, uom: line ? line.uom : null,
+      currentConsumption: now ? now.consumption : null, currentUom: now ? now.uom : null, state,
     };
   });
-  const dropped = [...waiting.values()].flat().map((l): ImportReviewBomLine => ({
-    rawMaterialCode: l.rawMaterialCode, description: null, processStage: importBomStage(l.processStage), consumption: null, uom: null,
-    currentConsumption: l.consumption, currentUom: l.uom, state: 'REMOVED',
-  }));
-  return [...lines, ...dropped];
+}
+
+/** What a waiting row would change on a cable that is there: the same reading approval uses. The queue's "What changes" is this. */
+export function liveImportChange(values: Record<string, string | undefined>, bom: readonly ImportBomLine[], current: CurrentCable): Record<string, { from: string; to: string }> {
+  const row: ImportCableRow = { sheetRow: 0, materialNumber: '', c2No: null, designation: text(values.Designation), values: values as Record<ImportCableColumn, string> };
+  return { ...proposedChangeOf(row, current.cable), ...proposedBomChangeOf(bom, current.bom) };
 }
 
 /** "2.5 kg" as stored in a change. */
@@ -143,8 +138,11 @@ function storedBomOf(row: StagedRowForReview): ImportReviewBomLine[] {
   return [...lines, ...dropped];
 }
 
-/** One staged row for the approver. `current` is null for a new cable and for a decided row. */
-export function buildImportRowReview(row: StagedRowForReview, current: CurrentCable | null, descriptions: ReadonlyMap<string, string>): ImportRowReview {
+/**
+ * One staged row for the approver. `current` is null for a new cable and for a decided row. `masterNumber` is the number of the cable in the
+ * Cable Master the row means now (null: none); left out, a waiting row is checked against `current`.
+ */
+export function buildImportRowReview(row: StagedRowForReview, current: CurrentCable | null, descriptions: ReadonlyMap<string, string>, masterNumber?: string | null): ImportRowReview {
   const live = row.status === 'PENDING_APPROVAL';
   const bomKept = row.existingMaterial && row.bom.length === 0;
   const lines = bomKept ? [] : live ? liveBomOf(row.bom, current?.bom ?? []) : storedBomOf(row);
@@ -152,5 +150,6 @@ export function buildImportRowReview(row: StagedRowForReview, current: CurrentCa
     rowId: row.id, live, bomKept,
     fields: fieldsOf(row, live ? current : null, live),
     bom: lines.map((l) => ({ ...l, description: descriptions.get(l.rawMaterialCode) ?? null })),
+    blockers: live ? importApprovalBlockers(row, masterNumber !== undefined ? masterNumber : current ? row.materialNumber : null).map((b) => `Cannot be approved: ${b}`) : [],
   };
 }
