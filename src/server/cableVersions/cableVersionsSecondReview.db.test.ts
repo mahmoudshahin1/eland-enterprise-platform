@@ -170,4 +170,125 @@ describe('R13-10A second review: cable versions', { skip: !hasDb && 'DATABASE_UR
       assert.deepEqual(await bomOf(m, line.id), { [RM.a]: 10 });
     });
   });
+
+  describe('2. Costing BOM scrap', () => {
+    it('after a BOM change lists and saves the version in force only; a line of an earlier version is refused and nothing is written', async () => {
+      const m = await cable();
+      await sourceLines(m, [[RM.a, 10], [RM.b, 5]]);
+      await quotationLine(m);
+      const old = (await getBomScrapLines(m)).lines;
+      await nextBom(m, [[RM.a, 20], [RM.c, 3]]);
+      const now = (await getBomScrapLines(m)).lines;
+      assert.deepEqual(listed(now), [[RM.a, 2, 20, null], [RM.c, 2, 3, null]]);
+
+      const oldB = old.find((l) => l.rawMaterialCode === RM.b)!;
+      const err = await refusal(bulkUpdateBomScrap(m, [{ id: now[0].id, source: 'SOURCE', scrapPercent: 4 }, { id: oldB.id, source: 'SOURCE', scrapPercent: 4 }], actor));
+      assert.equal(err.code, 'BOM_VERSION_CONFLICT');
+      assert.match(err.message, /BOM version 1\b.*is now version 2\. Reload/);
+      assert.equal(await db().governedBomLine.count({ where: { cableMaterialNumber: m } }), 0, 'nothing written');
+
+      const app = express();
+      app.use(express.json());
+      app.use('/api/admin/costing', costingAdminRouter);
+      const server = await new Promise<Server>((resolve) => {
+        const s = app.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      try {
+        const token = signTestToken({ id: actor.id, name: actor.name, userType: 'internal', permissions: { costingPricing: true }, permissionCodes: ['COSTING:FORMULA:VIEW', 'COSTING:SCRAP_RULE:VIEW', 'COSTING:SCRAP_RULE:CREATE', 'COSTING:SCRAP_RULE:UPDATE'] });
+        const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/admin/costing/bom-scrap`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cableMaterialNumber: m, updates: [{ id: oldB.id, source: 'SOURCE', scrapPercent: 4 }] }),
+        });
+        assert.equal(response.status, 409);
+        assert.match(((await response.json()) as { error: string }).error, /Reload the BOM/);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+
+      await save(m, now, 4);
+      assert.deepEqual(await governedAt(m, 2), [[RM.a, 20, 0.04], [RM.c, 3, 0.04]]);
+      assert.deepEqual(await governedAt(m, 1), [], 'the earlier version is untouched');
+      assert.deepEqual(await sourceAt(m, 1), [[RM.a, 10], [RM.b, 5]]);
+    });
+
+    it('a governed cable whose newer BOM dropped a material can still be edited, and the sheet import goes through', async () => {
+      const make = async () => {
+        const m = await cable();
+        await sourceLines(m, [[RM.a, 10], [RM.b, 5]]);
+        await governedLines(m, [[RM.a, 10], [RM.b, 5]]);
+        await quotationLine(m);
+        const old = (await getBomScrapLines(m)).lines;
+        await nextBom(m, [[RM.a, 20]]);
+        return { m, old };
+      };
+      const { m, old } = await make();
+      const now = (await getBomScrapLines(m)).lines;
+      assert.deepEqual(listed(now), [[RM.a, 2, 20, null]]);
+      const err = await refusal(bulkUpdateBomScrap(m, [{ id: old.find((l) => l.rawMaterialCode === RM.b)!.id, source: 'GOVERNED', scrapPercent: 4 }], actor));
+      assert.equal(err.code, 'BOM_VERSION_CONFLICT', 'the dropped material is refused in words, not by a database error');
+      await save(m, now, 4);
+      assert.deepEqual(await governedAt(m, 2), [[RM.a, 20, 0.04]]);
+      assert.deepEqual(await governedAt(m, 1), [[RM.a, 10, 0.02], [RM.b, 5, 0.02]]);
+
+      const dropped = (await make()).m;
+      const plain = await cable();
+      await sourceLines(plain, [[RM.a, 1]]);
+      const result = await commitCableScrapImport([{ 'Cable Material Number': dropped, 'Scrap %': '3' }, { 'Cable Material Number': plain, 'Scrap %': '3' }], actor);
+      assert.deepEqual([result.updatedCables, result.errors], [2, []]);
+      assert.deepEqual(await governedAt(dropped, 2), [[RM.a, 20, 0.03]]);
+      assert.deepEqual(await governedAt(plain, 1), [[RM.a, 1, 0.03]]);
+    });
+
+    it('two edits in a row keep the last value, on one new version; the used one keeps its scrap', async () => {
+      const m = await cable();
+      await sourceLines(m, [[RM.a, 10]]);
+      await governedLines(m, [[RM.a, 10]]);
+      await quotationLine(m);
+      await save(m, (await getBomScrapLines(m)).lines, 7);
+      const after = (await getBomScrapLines(m)).lines;
+      assert.deepEqual(listed(after), [[RM.a, 2, 10, 7]], 'one line per material: the version in force');
+      await save(m, after, 9);
+      assert.deepEqual(listed((await getBomScrapLines(m)).lines), [[RM.a, 2, 10, 9]]);
+      assert.deepEqual(await governedAt(m, 1), [[RM.a, 10, 0.02]]);
+      assert.deepEqual(await bomVersionNos(m), [1, 2]);
+    });
+
+    it('a version approved for a later date is not listed and not edited', async () => {
+      const m = await cable();
+      await sourceLines(m, [[RM.a, 10]]);
+      await governedLines(m, [[RM.a, 10]]);
+      await db().$transaction((tx) => ensureFirstBomVersion(tx, m));
+      const nextMonth = new Date(Date.now() + 30 * 86_400_000);
+      await db().bomVersion.create({ data: { cableMaterialNumber: m, versionNo: 2, status: 'APPROVED', effectiveFrom: nextMonth, source: stamp } });
+      await sourceLines(m, [[RM.a, 50]], 2);
+      await governedLines(m, [[RM.a, 50]], 2);
+      const now = (await getBomScrapLines(m)).lines;
+      assert.deepEqual(listed(now), [[RM.a, 1, 10, 2]]);
+      await save(m, now, 5);
+      assert.deepEqual([await governedAt(m, 1), await governedAt(m, 2)], [[[RM.a, 10, 0.05]], [[RM.a, 50, 0.02]]]);
+    });
+
+    it('lines of several versions with none in force, on a used BOM, are refused in words: nothing is written and the sheet import goes on', async () => {
+      const m = await cable();
+      await sourceLines(m, [[RM.a, 10]]);
+      await sourceLines(m, [[RM.b, 5]], 2);
+      await quotationLine(m);
+      const now = (await getBomScrapLines(m)).lines;
+      assert.deepEqual(listed(now).map((l) => l.slice(0, 2)), [[RM.a, 1], [RM.b, 2]], 'what Costing reads');
+      const err = await refusal(save(m, now, 4));
+      assert.equal(err.code, 'BOM_VERSION_CONFLICT');
+      assert.match(err.message, /none is in force/);
+      assert.equal(await upsertGovernedBomFromSource(m, actor.name, 'REF'), 0, 'the stamp leaves it too');
+      assert.deepEqual([await db().governedBomLine.count({ where: { cableMaterialNumber: m } }), await bomVersionNos(m)], [0, []]);
+
+      const plain = await cable();
+      await sourceLines(plain, [[RM.a, 1]]);
+      const result = await commitCableScrapImport([{ 'Cable Material Number': m, 'Scrap %': '3' }, { 'Cable Material Number': plain, 'Scrap %': '3' }], actor);
+      assert.equal(result.updatedCables, 1);
+      assert.equal(result.errors.length, 1);
+      assert.match(result.errors[0].message, /none is in force/);
+      assert.deepEqual(await governedAt(plain, 1), [[RM.a, 1, 0.03]]);
+    });
+  });
 });
