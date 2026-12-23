@@ -13,6 +13,8 @@ import { masterDataRouter } from './masterDataRoutes';
 import { listBoms } from './masterDataRepository';
 import { exportMasterDataExcel } from './masterDataExportService';
 import { getCustomCableDetail } from './customCableDetailRepository';
+import { findCablesWithIdenticalBom, listIdenticalBomPairs } from './bomIdenticalRepository';
+import { getNearestCable } from './nearestCableRepository';
 import { executeCostingForInquiryLine } from './costingOrchestrationService';
 import { getV2CostingRunLineage } from './v2CostingRunRepository';
 import { cleanupCostableMasters, seedCostableMasters, type CostableMasters } from './costingDoneTestFixture';
@@ -224,6 +226,32 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
       await prisma.commercialInquiry.update({ where: { id: line.inquiryId }, data: { commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' } } });
       const read = await getV2CostingRunLineage(line.inquiryId, line.id, saved.id, people.admin);
       assert.deepEqual(read.lineage.governedBomLineIds, governed[1]);
+    });
+  });
+
+  describe('3. suggestions compare the BOM version in force only', () => {
+    /** Same BOM as `two` has in force (version 2); and the same as its old version 1. */
+    const sameAsNew = `NEW-${stamp}`;
+    const sameAsOld = `WAS-${stamp}`;
+
+    before(async () => {
+      await cable(sameAsNew);
+      await cable(sameAsOld);
+      await lines(sameAsNew, 1, [[RM.a, 12], [RM.c, 7]]);
+      await lines(sameAsOld, 1, [[RM.a, 10], [RM.b, 5]]);
+    });
+
+    it('identical BOM: the cable equal to the version in force is found, the one equal to an old version is not', async () => {
+      assert.deepEqual(await findCablesWithIdenticalBom(two), [sameAsNew]);
+      const pairs = (await listIdenticalBomPairs()).filter((p) => p.a === two || p.b === two).map((p) => [p.a, p.b].sort());
+      assert.deepEqual(pairs, [[two, sameAsNew].sort()]);
+    });
+
+    it('nearest cable: the BOM overlap is measured with the version in force', async () => {
+      const row = await request('NEAR', null);
+      const view = await getNearestCable(row.id, people.admin);
+      assert.equal(view.nearest?.materialNumber, sameAsNew, 'not the cable that has the old version\'s materials');
+      assert.equal(view.nearest?.bomOverlapPercent, 100);
     });
   });
 });
