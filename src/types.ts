@@ -195,6 +195,10 @@ export interface CableBomRawMaterial {
   scrapPercent?: number | null;
   sourceBatch?: string;
   status?: 'ACTIVE' | 'INACTIVE' | 'SUPERSEDED';
+  /** The BOM version the line belongs to (set by the server's BOM lists). */
+  bomVersion?: number;
+  /** The cable has no BOM version in force, so all its lines are listed (set by the BOM grid's list). */
+  noBomVersionInForce?: boolean;
 }
 
 export interface MasterCableCatalogItem {

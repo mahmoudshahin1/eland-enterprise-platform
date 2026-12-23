@@ -73,7 +73,7 @@ export const MoreOnThisPage: React.FC<{ children: React.ReactNode }> = ({ childr
 
 /** "1 d 6 h" since it came, and beside it the working days the Late rule counts. */
 export const WorkAge: React.FC<{ row: Pick<DashboardWorkRow, 'ageMs' | 'workingDays' | 'dueWorkingDays'> }> = ({ row }) => (
-  <span className="shrink-0 whitespace-nowrap text-right">
+  <span className="dl-age shrink-0 whitespace-nowrap text-right">
     <span className="block font-semibold tabular-nums">{formatElapsed(row.ageMs)}</span>
     <span className="dl-quiet block tabular-nums">{workingDaysOfLimit(row.workingDays, row.dueWorkingDays)}</span>
   </span>
@@ -81,7 +81,7 @@ export const WorkAge: React.FC<{ row: Pick<DashboardWorkRow, 'ageMs' | 'workingD
 
 /** One quotation: its number opens it, then who it is for; under them its status, who has it and how long it has been here. */
 export const WorkRowLine: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: string) => void; showHolder?: boolean; children?: React.ReactNode }> = ({ row, onOpen, showHolder = true, children }) => (
-  <li className={`dl-row flex items-center gap-3 ${row.late ? 'dl-row-late' : ''}`} data-testid="work-row">
+  <li className={`dl-row flex items-center gap-3 ${children ? 'dl-row-stack' : ''} ${row.late ? 'dl-row-late' : ''}`} data-testid="work-row">
     <div className="min-w-0 flex-1">
       <p className="flex gap-2">
         <button type="button" className="dl-link shrink-0" onClick={() => onOpen(row.inquiryId)}>

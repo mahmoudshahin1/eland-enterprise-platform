@@ -82,10 +82,20 @@ export const CableSpecs: React.FC<{ cable: CustomCableDetailDto['cable'] }> = ({
   );
 };
 
-export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom'] }> = ({ bom }) =>
+/** Which BOM the table shows: the line's own version, the one in force, the only one, or (none in force) every line with its version. */
+const bomVersionText = (v: NonNullable<CustomCableDetailDto['bomVersion']>) =>
+  v.basis === 'NONE_IN_FORCE'
+    ? 'No BOM version in force: all lines of this cable are shown.'
+    : v.basis === 'ONLY'
+      ? `BOM version ${v.versionNo}.`
+      : `BOM version ${v.versionNo}: ${v.basis === 'LINE' ? 'the one this quotation line is made with' : 'the one in force'}.`;
+
+export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: CustomCableDetailDto['bomVersion'] }> = ({ bom, version }) =>
   bom.length === 0 ? (
     <p className="text-xs text-slate-500">No BOM lines yet.</p>
   ) : (
+    <>
+    {version && <p className="mb-1 text-[11px] text-slate-500" data-testid="bom-version-shown">{bomVersionText(version)}</p>}
     <table className="w-full text-left text-[11px]">
       <thead className="text-[10px] uppercase text-slate-500">
         <tr>
@@ -94,6 +104,7 @@ export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom'] }> = ({ bom }
           <th className="py-1 pr-2 text-right">Qty</th>
           <th className="py-1 pr-2">Unit</th>
           <th className="py-1">Stage</th>
+          {version?.basis === 'NONE_IN_FORCE' && <th className="py-1 pl-2 text-right">Version</th>}
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
@@ -104,10 +115,12 @@ export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom'] }> = ({ bom }
             <td className="py-1 pr-2 text-right tabular-nums">{line.quantity}</td>
             <td className="py-1 pr-2">{line.unit}</td>
             <td className="py-1">{line.processStage ? line.processStage.charAt(0) + line.processStage.slice(1).toLowerCase() : '—'}</td>
+            {version?.basis === 'NONE_IN_FORCE' && <td className="py-1 pl-2 text-right tabular-nums">{line.bomVersion ?? '—'}</td>}
           </tr>
         ))}
       </tbody>
     </table>
+    </>
   );
 
 export const CommentsList: React.FC<{ comments: CustomCableDetailDto['comments'] }> = ({ comments }) =>

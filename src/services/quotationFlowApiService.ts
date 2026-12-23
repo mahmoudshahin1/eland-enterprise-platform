@@ -176,7 +176,7 @@ export interface FlowListRow {
   /** R13-3: the one department that owns the quotation now. */
   owner?: FlowOwner;
   /** Planning list (R13-4): the quotation's newest Sales Order, or null. */
-  salesOrder?: { id: string; salesOrderNumber: string; status: string; revisionNo: number } | null;
+  salesOrder?: { id: string; salesOrderNumber: string; status: string; revisionNo: number; amendmentPending?: boolean } | null;
   /** R13-3: "Read only — owned by {department}" when the viewer's department is not the owner. */
   readOnlyBanner?: string | null;
   /** Who holds it, or for a finished or returned one who worked on it last; null in the box. */

@@ -48,5 +48,12 @@ if (prepared) await notifyOwnersOfAmendment(prepared, inq2.id);
 // existing behaviour of that page, not part of this step).
 const release = await prisma.salesOrderRelease.create({ data: { salesOrderId: order.id, stage: 'PO_VALIDATION', createdBy: rep.fullName } });
 await prisma.salesOrderReleaseEvent.create({ data: { releaseId: release.id, action: 'STARTED', toStage: 'PO_VALIDATION', actorId: rep.id, actorName: rep.fullName } });
+// R13-16: the row Planning's list shows for this quotation (the list reads the quotation flow).
+await prisma.quotationFlow.create({
+  data: { inquiryId: inq1.id, inquiryGroupKey: inq1.inquiryGroupKey, stage: 'COSTING', toStatus: 'RELEASED', sentToTechnicalOfficeAt: new Date(), releasedAt: new Date(), lastActionAt: new Date(), stageEnteredAt: new Date() },
+});
+// "cancelled" / "superseded": the order is closed after its amendment was prepared, so the approval must not be offered (R13-16).
+const closedAs = { cancelled: 'CANCELLED', superseded: 'SUPERSEDED' }[process.argv[2] as 'cancelled' | 'superseded'];
+if (closedAs) await prisma.epcSalesOrder.update({ where: { id: order.id }, data: { status: closedAs } });
 console.log(JSON.stringify({ orderId: order.id, orderNumber: order.salesOrderNumber, quotationNumber, stamp }));
 await disconnectPrisma();

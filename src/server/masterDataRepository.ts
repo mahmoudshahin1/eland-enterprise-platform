@@ -40,6 +40,7 @@ import { setCableVersionContext, withCableVersionContext } from './cableVersions
 import { assertUsedBomUnchanged, bomVersionIsUsed } from './cableVersions/bomUseGuard';
 import { applyLegacyBomToExistingCable } from './cableLibrary/cableImportApply';
 import { bomFromRow, cableFromRow, drumFromRow, rmFromRow } from './masterDataDto';
+import { bomLinesCostingReads } from './bomVersionRepository';
 import { isOfficialEnergyaCableMasterSource } from '../domain/importedCableCalculationAuthority';
 import { excludeTestCablesWhere } from '../domain/catalogTestCableExclusion';
 import { overlayApprovedMapping } from '../domain/cableApprovedMapping';
@@ -890,11 +891,22 @@ export async function listBoms() {
 
   return rows.map((row) => {
     const key = `${row.cableMaterialNumber}|${row.rawMaterialCode}|${row.bomVersion}`;
-    return bomFromRow({
-      ...row,
-      scrapPercent: scrapByLine.get(key) ?? null,
-    });
+    return {
+      ...bomFromRow({
+        ...row,
+        scrapPercent: scrapByLine.get(key) ?? null,
+      }),
+      bomVersion: row.bomVersion,
+    };
   });
+}
+
+/**
+ * The Master Data BOM grid: the lines Costing reads for each cable (its BOM version in force; all its lines, marked, when it has none).
+ * `listBoms` (every version) stays for the import checks.
+ */
+export async function listBomsInForce() {
+  return (await bomLinesCostingReads(await listBoms())).map(({ versionInForce: _inForce, noVersionInForce, ...line }) => ({ ...line, noBomVersionInForce: noVersionInForce }));
 }
 
 export async function persistCableBomExcelCommit(args: {
