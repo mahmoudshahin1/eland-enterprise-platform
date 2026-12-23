@@ -317,4 +317,24 @@ describe('R13-10A second review: cable versions', { skip: !hasDb && 'DATABASE_UR
       assert.deepEqual([current.diameterMm, current.weightKgPerKm], [25, 1500]);
     });
   });
+
+  describe('4. the rollback of a legacy BOM import', () => {
+    it('lists the cables that already had a BOM and stay on the imported version; a BOM of a new cable is removed', async () => {
+      const existing = await cable();
+      await sourceLines(existing, [[RM.a, 10]]);
+      const bare = await cable();
+      await importBoms(`${stamp}-RB`, 'bom-sheet.xlsx', [[existing, RM.a, 99], [bare, RM.a, 1]]);
+      const result = await rollbackImportBatch(`${stamp}-RB`, actor);
+      assert.deepEqual(result.keptBomVersions, [{ materialNumber: existing, bomVersionNo: 2 }]);
+      assert.deepEqual(result.conflicts, []);
+      assert.equal(await db().cableBomLine.count({ where: { cableMaterialNumber: bare } }), 0);
+      assert.deepEqual(await sourceAt(existing, 2), [[RM.a, 99]]);
+      const batch = await db().importBatch.findUniqueOrThrow({ where: { batchNumber: `${stamp}-RB` } });
+      assert.deepEqual((batch.rollbackSummary as { keptBomVersions?: unknown }).keptBomVersions, result.keptBomVersions, 'kept with the batch');
+
+      const other = await cable();
+      await importBoms(`${stamp}-RB2`, 'bom-sheet.xlsx', [[other, RM.a, 7]]);
+      assert.deepEqual((await rollbackImportBatch(`${stamp}-RB2`, actor)).keptBomVersions, [], 'nothing to list');
+    });
+  });
 });

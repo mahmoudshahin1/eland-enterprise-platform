@@ -12,6 +12,7 @@ import {
   RawMaterialMasterRecord,
 } from '../types';
 import type { MasterDataQualityResult } from './masterDataQualityService';
+import type { KeptBomVersion } from '../domain/masterImportRollback';
 import { preferPostgresMasterData } from '../platform/masterDataSoT';
 import { getStoredCableCatalog, saveCableCatalog } from './cableCatalogService';
 import { getStoredCableBoms, saveCableBoms } from './cableBomService';
@@ -136,7 +137,7 @@ export async function downloadMasterImportReport(batchNumber: string, jwtToken?:
 export async function rollbackMasterImport(
   batchNumber: string,
   jwtToken?: string | null,
-): Promise<{ ok: true; restored: number; conflicts: Array<{ entityType: string; entityId: string; reason: string }> } | { ok: false; error: string }> {
+): Promise<{ ok: true; restored: number; conflicts: Array<{ entityType: string; entityId: string; reason: string }>; keptBomVersions: KeptBomVersion[] } | { ok: false; error: string }> {
   try {
     const res = await fetch(`/api/master/imports/${encodeURIComponent(batchNumber)}/rollback`, {
       method: 'POST',
@@ -145,7 +146,7 @@ export async function rollbackMasterImport(
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, error: body.error || `rollback ${res.status}` };
-    return { ok: true, restored: Number(body.restored || 0), conflicts: Array.isArray(body.conflicts) ? body.conflicts : [] };
+    return { ok: true, restored: Number(body.restored || 0), conflicts: Array.isArray(body.conflicts) ? body.conflicts : [], keptBomVersions: Array.isArray(body.keptBomVersions) ? body.keptBomVersions : [] };
   } catch (e: any) {
     return { ok: false, error: e?.message || 'rollback unavailable' };
   }

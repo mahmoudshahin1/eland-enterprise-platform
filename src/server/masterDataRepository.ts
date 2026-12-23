@@ -2024,15 +2024,24 @@ export async function rollbackImportBatch(batchNumber: string, actor: { id?: str
       await tx.importRecordLink.update({ where: { id: link.id }, data: { rolledBackAt: new Date() } });
       restored += 1;
     }
+    // R13-10A: a cable that already had a BOM got the next BOM version from this import (never an edit in place). No record link
+    // undoes that, so the rollback names those cables.
+    const keptBomVersions = (
+      await tx.bomVersion.findMany({
+        where: { source: 'CABLE_IMPORT', sourceJobId: batch.id },
+        orderBy: [{ cableMaterialNumber: 'asc' }, { versionNo: 'asc' }],
+        select: { cableMaterialNumber: true, versionNo: true },
+      })
+    ).map((v) => ({ materialNumber: v.cableMaterialNumber, bomVersionNo: v.versionNo }));
     await tx.importBatch.update({
       where: { id: batch.id },
       data: {
         status: 'ROLLED_BACK',
         rolledBackAt: new Date(),
-        rollbackSummary: { restored, conflicts },
+        rollbackSummary: { restored, conflicts, keptBomVersions },
       },
     });
-    return { restored, conflicts };
+    return { restored, conflicts, keptBomVersions };
   });
   await writeAudit({
     actorId: actor.id,
