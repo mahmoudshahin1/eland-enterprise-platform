@@ -26452,6 +26452,43 @@ var init_freightCoverageLoader = __esm({
   }
 });
 
+// src/server/salesOrderRevisions/salesOrderFamily.ts
+var salesOrderFamily_exports = {};
+__export(salesOrderFamily_exports, {
+  assertNoOtherFamilyOrder: () => assertNoOtherFamilyOrder,
+  familyInquiryIds: () => familyInquiryIds,
+  findFamilyLiveOrder: () => findFamilyLiveOrder
+});
+async function familyInquiryIds(db13, inquiryId) {
+  const row2 = await db13.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true } });
+  const key2 = row2?.inquiryGroupKey;
+  if (!key2) return [inquiryId];
+  const versions = await db13.commercialInquiry.findMany({ where: { inquiryGroupKey: key2 }, select: { id: true } });
+  return [.../* @__PURE__ */ new Set([inquiryId, ...versions.map((v) => v.id)])];
+}
+async function findFamilyLiveOrder(db13, inquiryId) {
+  const ids = await familyInquiryIds(db13, inquiryId);
+  return db13.epcSalesOrder.findFirst({
+    where: { status: { notIn: ["SUPERSEDED", "CANCELLED"] }, OR: [{ inquiryId: { in: ids } }, { quotation: { inquiryId: { in: ids } } }] },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, salesOrderNumber: true, status: true, quotationId: true, inquiryId: true, revisionNo: true }
+  });
+}
+async function assertNoOtherFamilyOrder(db13, input) {
+  const order = await findFamilyLiveOrder(db13, input.inquiryId);
+  if (!order || input.quotationId && order.quotationId === input.quotationId) return;
+  throw issue(
+    "CONFLICT",
+    `Sales Order ${order.salesOrderNumber} already exists for this inquiry (made from an earlier version). A revised version does not open a second Sales Order: it amends this one, and the quotation's Sales owner approves the amendment.`,
+    { reason: "ALREADY_ORDERED", salesOrderNumber: order.salesOrderNumber }
+  );
+}
+var init_salesOrderFamily = __esm({
+  "src/server/salesOrderRevisions/salesOrderFamily.ts"() {
+    init_domainError();
+  }
+});
+
 // src/domain/vipCommercialRelease.ts
 function vipSalesReleaseAcceptsCalculatedPrice(input) {
   return input.commercialPricingStatus === "PRICING_CALCULATED" && isV2InquiryMetadata(input.inquiryMetadata);
@@ -26696,6 +26733,7 @@ function amendmentApprovalRefusal(input) {
     return { code: "NOT_PENDING", message: input.amendmentStatus === "APPROVED" ? "This amendment was already approved." : "A newer revised version replaced this amendment." };
   }
   if (input.orderStatus === "CANCELLED") return { code: "ORDER_CANCELLED", message: "The Sales Order is cancelled, so it cannot be amended." };
+  if (input.orderStatus === "SUPERSEDED") return { code: "ORDER_CANCELLED", message: "The Sales Order was replaced by another order, so it cannot be amended." };
   if (input.integrationStatus !== "NOT_SENT") return { code: "ORDER_SENT_TO_ERP", message: "Order already sent to the ERP: the amendment stays pending and nothing is sent." };
   if (!input.quotationStillAccepted) return { code: "QUOTATION_NOT_CURRENT", message: "The revised quotation version is no longer the accepted or released version that prepared this amendment." };
   const reason = input.reason.trim();
@@ -27678,7 +27716,21 @@ async function loadOrderForRevisions(client3, idOrNumber, actor) {
 }
 async function ensureRevisionZero(client3, orderId) {
   const count3 = await client3.epcSalesOrderRevision.count({ where: { salesOrderId: orderId } });
-  if (count3 === 0) await client3.$queryRaw`SELECT r13_so_record_rev0(${orderId})`;
+  if (count3 > 0) return;
+  try {
+    await client3.$queryRaw`SELECT r13_so_record_rev0(${orderId})`;
+  } catch (err) {
+    const again = await client3.epcSalesOrderRevision.count({ where: { salesOrderId: orderId } });
+    if (again === 0) throw err;
+  }
+}
+async function salesOrderOfInquiryFamily(inquiryId, actor) {
+  assertCanReadRevisions(actor);
+  const prisma5 = db3();
+  const order = await findFamilyLiveOrder(prisma5, inquiryId);
+  if (!order) return null;
+  await loadOrderForRevisions(prisma5, order.id, actor);
+  return { salesOrderNumber: order.salesOrderNumber, status: order.status };
 }
 async function loadSalesOrderRevisionsView(idOrNumber, actor) {
   const prisma5 = db3();
@@ -27723,6 +27775,11 @@ async function revisionContent(client3, orderId, revNo) {
     content: { header: readHeaderSnapshot(rev.headerSnapshot), lines: rev.lines.map((l) => readLineSnapshot(l)) }
   };
 }
+async function versionHeaderFields(client3, inquiryId) {
+  if (!inquiryId) return {};
+  const inq = await client3.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { customerReference: true, currency: true, paymentTerms: true, deliveryTerms: true, incoterms: true } });
+  return inq ? { customerReference: inq.customerReference, currency: inq.currency, paymentTerms: inq.paymentTerms, deliveryTerms: inq.deliveryTerms, incoterms: inq.incoterms } : {};
+}
 async function pendingContent(client3, orderId) {
   const amendment = await client3.salesOrderAmendment.findFirst({ where: { salesOrderId: orderId, status: "PENDING_APPROVAL" } });
   if (!amendment) throw issue("NOT_FOUND", "No amendment is waiting for approval.");
@@ -27732,7 +27789,7 @@ async function pendingContent(client3, orderId) {
     include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: "asc" } } }
   });
   if (!quotation) throw issue("NOT_FOUND", "The prepared quotation version is no longer there.");
-  const header = readHeaderSnapshot({ ...order, quotationId: quotation.id, inquiryId: amendment.toInquiryId ?? order.inquiryId });
+  const header = readHeaderSnapshot({ ...order, ...await versionHeaderFields(client3, amendment.toInquiryId), quotationId: quotation.id, inquiryId: amendment.toInquiryId ?? order.inquiryId });
   const lines = salesOrderLineData(quotation.lines).map((l, i) => readLineSnapshot({ ...l, lineNumber: l.lineNumber ?? i + 1 }));
   return { label: `${order.salesOrderNumber} prepared from ${quotation.quotationNumber} V${quotation.versionNo}`, content: { header, lines } };
 }
@@ -27754,6 +27811,7 @@ var init_salesOrderRevisionService = __esm({
     init_salesOfferOwnerGuard();
     init_inquiryPortalLifecycleRepository();
     init_salesOrderReleaseService();
+    init_salesOrderFamily();
     init_salesOrderRevisionRules();
     toRevisionSummary = (r) => ({
       id: r.id,
@@ -27910,12 +27968,14 @@ async function approveSalesOrderAmendment(amendmentId, body2, actor) {
     const next = latest2.revNo + 1;
     const lineData = salesOrderLineData(quotation.lines);
     await tx.epcSalesOrderLine.deleteMany({ where: { salesOrderId: order.id } });
+    const versionHeader = await versionHeaderFields(tx, amendment.toInquiryId);
     await tx.epcSalesOrder.update({
       where: { id: order.id },
       data: {
         inquiryId: amendment.toInquiryId ?? order.inquiryId,
         quotationId: quotation.id,
         revisionNo: next + 1,
+        ...versionHeader,
         lines: { create: lineData }
       }
     });
@@ -28446,6 +28506,7 @@ async function createSalesOrderFromCommitment(commitmentId, input, actor) {
   if (!commitment) throw issue("NOT_FOUND", `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
   await assertSalesOfferOwnerOfInquiryDomain(commitment.quotation.inquiryId, actor, "CREATE_SALES_ORDER");
+  await assertNoOtherFamilyOrder(prisma5, { inquiryId: commitment.quotation.inquiryId, quotationId: commitment.quotation.id });
   if (commitment.status !== "ACTIVE" && commitment.status !== "COMPLETED") {
     throw issue("BUSINESS_RULE_REQUIRED", `Commitment ${commitment.commitmentNumber} is not ACTIVE.`);
   }
@@ -29097,6 +29158,10 @@ async function createSalesOrderFromApprovedQuotation(quotationRevisionId, input,
     );
   }
   const familyOrder = await findOrderToAmend(quotation);
+  if (!familyOrder) {
+    const own = await findFamilyLiveOrder(prisma5, quotation.inquiryId);
+    if (own && own.quotationId === quotation.id) return prisma5.epcSalesOrder.findUniqueOrThrow({ where: { id: own.id }, include: { lines: true } });
+  }
   if (familyOrder) {
     const { prepareSalesOrderAmendment: prepareSalesOrderAmendment2, notifyOwnersOfAmendment: notifyOwnersOfAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
     const prepared = await prisma5.$transaction((tx) => prepareSalesOrderAmendment2(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: "B", actor }));
@@ -29134,19 +29199,9 @@ async function createSalesOrderFromApprovedQuotation(quotationRevisionId, input,
   return created;
 }
 async function findOrderToAmend(quotation) {
-  const prisma5 = requirePrisma23();
-  const own = await prisma5.epcSalesOrder.findFirst({ where: { quotationId: quotation.id, status: { not: "CANCELLED" } }, select: { id: true } });
-  if (own) return null;
-  const earlier = await prisma5.commercialQuotation.findMany({
-    where: { quotationNumber: quotation.quotationNumber, versionNo: { lt: quotation.versionNo } },
-    select: { id: true }
-  });
-  if (earlier.length === 0) return null;
-  return prisma5.epcSalesOrder.findFirst({
-    where: { quotationId: { in: earlier.map((q) => q.id) }, status: { notIn: ["SUPERSEDED", "CANCELLED"] } },
-    orderBy: { createdAt: "desc" },
-    select: { id: true, salesOrderNumber: true }
-  });
+  const family = await findFamilyLiveOrder(requirePrisma23(), quotation.inquiryId);
+  if (!family || family.quotationId === quotation.id) return null;
+  return { id: family.id, salesOrderNumber: family.salesOrderNumber };
 }
 async function supersedeEarlierSalesOrders(quotation, newOrderId, actor) {
   const prisma5 = requirePrisma23();
@@ -29514,6 +29569,7 @@ var init_commercialCommitmentRepository = __esm({
     init_auditLogService();
     init_domainError();
     init_db();
+    init_salesOrderFamily();
     init_customerCompanyStatus();
     init_demoMode();
     init_rbac();
@@ -30168,6 +30224,7 @@ async function acceptPortalInquiry(inquiryId, actor, fulfillmentType = "DIRECT_O
   const prisma5 = requirePrisma24();
   const acceptedAt = (/* @__PURE__ */ new Date()).toISOString();
   let releasedAgreementId = null;
+  let amendmentToAnnounce = null;
   if (fulfillmentType === "SALES_AGREEMENT") {
     const { approveCommercialQuotation: approveCommercialQuotation2, createSalesAgreementFromApprovedQuotation: createSalesAgreementFromApprovedQuotation2 } = await Promise.resolve().then(() => (init_commercialCommitmentRepository(), commercialCommitmentRepository_exports));
     if (quotation.commercialApprovalStatus !== "APPROVED") {
@@ -30202,7 +30259,7 @@ async function acceptPortalInquiry(inquiryId, actor, fulfillmentType = "DIRECT_O
     }
     const { prepareSalesOrderAmendment: prepareSalesOrderAmendment2, notifyOwnersOfAmendment: notifyOwnersOfAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
     const prepared = await prisma5.$transaction((tx) => prepareSalesOrderAmendment2(tx, { orderId: existing.id, toQuotationId: quotation.id, path: "A", actor }));
-    if (prepared) await notifyOwnersOfAmendment2(prepared, current.id);
+    if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
   } else {
     await createPortalSalesOrder(prisma5, {
       current,
@@ -30273,6 +30330,10 @@ async function acceptPortalInquiry(inquiryId, actor, fulfillmentType = "DIRECT_O
     },
     include: inquiryInclude()
   });
+  if (amendmentToAnnounce) {
+    const { notifyOwnersOfAmendment: notifyOwnersOfAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+    await notifyOwnersOfAmendment2(amendmentToAnnounce.prepared, amendmentToAnnounce.inquiryId);
+  }
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -58685,6 +58746,7 @@ async function recordCustomerQuotationDecision(inquiryId, actor, input, options 
     const { allocateSalesOrderNumber: allocateSalesOrderNumber2 } = await Promise.resolve().then(() => (init_salesOrderNumbering(), salesOrderNumbering_exports));
     const salesOrderNumber = await allocateSalesOrderNumber2(actor);
     const acceptedAt = decidedAt.toISOString();
+    let preparedAmendment = null;
     try {
       updated = await prisma5.$transaction(async (tx) => {
         const gated = await tx.commercialQuotation.updateMany({
@@ -58707,16 +58769,23 @@ async function recordCustomerQuotationDecision(inquiryId, actor, input, options 
           include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: "asc" } } }
         });
         const inquiryRow = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
-        await createPortalSalesOrder2(tx, {
-          // A reply Sales recorded carries the customer's PO: it goes onto the draft Sales Order only (the inquiry's
-          // own customer reference is unchanged). The customer's portal Accept is unchanged.
-          current: onBehalf?.record.customerReference ? { ...inquiryRow, customerReference: onBehalf.record.customerReference } : inquiryRow,
-          quotation: quoteRow,
-          createdBy: decidedBy,
-          status: "DRAFT",
-          salesOrderNumber,
-          idempotencyKey: draftOrderIdempotencyKey2(quotation.id)
-        });
+        const { findFamilyLiveOrder: findFamilyLiveOrder2 } = await Promise.resolve().then(() => (init_salesOrderFamily(), salesOrderFamily_exports));
+        const familyOrder = await findFamilyLiveOrder2(tx, inquiry.id);
+        if (familyOrder && familyOrder.quotationId !== quotation.id) {
+          const { prepareSalesOrderAmendment: prepareSalesOrderAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+          preparedAmendment = await prepareSalesOrderAmendment2(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: "A", actor });
+        } else {
+          await createPortalSalesOrder2(tx, {
+            // A reply Sales recorded carries the customer's PO: it goes onto the draft Sales Order only (the inquiry's
+            // own customer reference is unchanged). The customer's portal Accept is unchanged.
+            current: onBehalf?.record.customerReference ? { ...inquiryRow, customerReference: onBehalf.record.customerReference } : inquiryRow,
+            quotation: quoteRow,
+            createdBy: decidedBy,
+            status: "DRAFT",
+            salesOrderNumber,
+            idempotencyKey: draftOrderIdempotencyKey2(quotation.id)
+          });
+        }
         await tx.commercialInquiry.update({
           where: { id: inquiry.id },
           data: {
@@ -58739,6 +58808,10 @@ async function recordCustomerQuotationDecision(inquiryId, actor, input, options 
         throwCode2("Quotation already ACCEPT.", "CONFLICT");
       }
       throw err;
+    }
+    if (preparedAmendment) {
+      const { notifyOwnersOfAmendment: notifyOwnersOfAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+      await notifyOwnersOfAmendment2(preparedAmendment, inquiry.id);
     }
   } else {
     const decideOpen = async (db13) => {
@@ -61417,7 +61490,7 @@ function buildSalesOrderDocument(input, context) {
   }, 0);
   const discounts = lines.map((line) => toNumber4(line.discountPercent)).filter((d) => d != null && d > 0);
   const special = discounts.length ? Math.max(...discounts) : null;
-  const soLabel = `${input.salesOrderNumber}${input.revisionNo && input.revisionNo > 1 ? ` (Rev. ${input.revisionNo})` : ""}`;
+  const soLabel = `${input.salesOrderNumber}${input.revisionNo && input.revisionNo > 1 ? ` (Rev. ${input.revisionNo - 1})` : ""}`;
   return {
     title: "SALES ORDER",
     stage: input.documentApprovedAt ? "APPROVED" : "PRELIMINARY",
@@ -74664,6 +74737,7 @@ async function createSalesOrderForQuotation(actor, quotationRef, deps) {
 // src/server/salesOrderCreationDeps.ts
 init_inquiryPortalLifecycle();
 init_db();
+init_salesOrderFamily();
 init_rbac();
 init_serverAudit();
 init_salesOrderNumbering();
@@ -74721,6 +74795,7 @@ var prismaSalesOrderCreationDeps = {
     return prisma5.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotation.id} FOR UPDATE`;
       await assertSalesOfferOwnerDomainInTx(tx, { inquiry: current, actor, step: "CREATE_SALES_ORDER" });
+      await assertNoOtherFamilyOrder(tx, { inquiryId: current.id, quotationId: quotation.id });
       let order;
       let adopted = false;
       if (existing) {
@@ -107201,6 +107276,15 @@ async function signedIn4(req, res) {
   }
   return actor;
 }
+salesOrderRevisionRouter.get("/by-inquiry/:inquiryId", async (req, res) => {
+  try {
+    const actor = await signedIn4(req, res);
+    if (!actor) return;
+    res.json({ salesOrder: await salesOrderOfInquiryFamily(req.params.inquiryId, actor) });
+  } catch (err) {
+    fail27(res, err);
+  }
+});
 salesOrderRevisionRouter.get("/:id/revisions", async (req, res) => {
   try {
     const actor = await signedIn4(req, res);
