@@ -21,7 +21,7 @@ export interface PackingMaster {
   drums: Array<{ drumCode: string; drumType: string | null; description: string | null }>;
 }
 
-export type VersionRecord<T> = T & { id: string; verifiedBy: string | null; verifiedAt: string | null; createdBy: string | null; createdAt: string };
+export type VersionRecord<T> = T & { id: string; verifiedBy: string | null; verifiedByName: string | null; verifiedAt: string | null; createdBy: string | null; createdAt: string };
 
 export interface DrumSafetyList {
   access: PackingAccessView;

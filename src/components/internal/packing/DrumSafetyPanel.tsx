@@ -112,7 +112,7 @@ export const DrumSafetyPanel: React.FC = () => {
                   <li key={v.versionNo} className="border border-[#e2ebf5] p-2 text-[12px]" data-testid="drum-safety-version">
                     <div className="mb-1 flex flex-wrap items-center gap-2">
                       <strong>Version {v.versionNo}</strong>
-                      <SafetyVersionActions label={`drum ${drum.drumCode}`} versionNo={v.versionNo} status={v.status} verifiedBy={v.verifiedBy} verifiedAt={v.verifiedAt} canEdit={canEdit} busy={busy}
+                      <SafetyVersionActions label={`drum ${drum.drumCode}`} versionNo={v.versionNo} status={v.status} verifiedBy={v.verifiedByName} verifiedAt={v.verifiedAt} canEdit={canEdit} busy={busy}
                         onEdit={() => setForm({ versionNo: v.versionNo, f: formOf(v) })}
                         onVerify={() => void run(() => packingMasterApi.verifyDrum(token, drum.drumCode, v.versionNo), 'The version was not verified.')}
                         onRetire={() => void run(() => packingMasterApi.retireDrum(token, drum.drumCode, v.versionNo), 'The version was not retired.')} />

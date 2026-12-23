@@ -4,7 +4,7 @@ import { drumVersionVerifyErrors, validateDrumSafetyData, type DrumSafetyData } 
 import type { DrumOrientation, DrumSafetyVersionView, SafetyStatus } from '../../domain/stackingSafety/safetyTypes';
 import type { RequestActor } from '../auth';
 import { appendServerAuditTx } from '../serverAudit';
-import { actorLabel, requirePackingEdit, requirePackingRead, requirePrisma } from './packingAuth';
+import { actorLabel, requirePackingEdit, requirePackingRead, requirePrisma, verifierName, verifierNames } from './packingAuth';
 import { num } from './packingCatalogRepository';
 
 /**
@@ -19,13 +19,16 @@ type VersionRow = Prisma.DrumSafetyProfileVersionGetPayload<Record<string, never
 
 export interface DrumSafetyVersionRecord extends DrumSafetyVersionView {
   id: string;
+  /** The verifying user's id (an older value may be a name). */
   verifiedBy: string | null;
+  /** The verifier's name, looked up from the id. */
+  verifiedByName: string | null;
   verifiedAt: string | null;
   createdBy: string | null;
   createdAt: string;
 }
 
-export function drumVersionView(row: VersionRow): DrumSafetyVersionRecord {
+export function drumVersionView(row: VersionRow, names?: Map<string, string>): DrumSafetyVersionRecord {
   return {
     id: row.id,
     versionNo: row.versionNo,
@@ -43,6 +46,7 @@ export function drumVersionView(row: VersionRow): DrumSafetyVersionRecord {
     canBeStackedOn: Array.isArray(row.canBeStackedOn) ? (row.canBeStackedOn as string[]) : null,
     approvedSecuringMethod: row.approvedSecuringMethod,
     verifiedBy: row.verifiedBy,
+    verifiedByName: verifierName(names, row.verifiedBy),
     verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
@@ -82,6 +86,7 @@ export async function listDrumSafety(actor: RequestActor) {
     prisma.drumSafetyProfile.findMany({ include: { versions: { orderBy: { versionNo: 'desc' } } } }),
   ]);
   const byCode = new Map(profiles.map((p) => [p.drumCode, p]));
+  const names = await verifierNames(prisma, profiles.flatMap((p) => p.versions.map((v) => v.verifiedBy)));
   return {
     access,
     drums: drums.map((d) => ({
@@ -90,7 +95,7 @@ export async function listDrumSafety(actor: RequestActor) {
       description: d.description,
       flangeMm: num(d.flange),
       outerWidthMm: num(d.outerWidth),
-      versions: (byCode.get(d.drumCode)?.versions ?? []).map(drumVersionView),
+      versions: (byCode.get(d.drumCode)?.versions ?? []).map((v) => drumVersionView(v, names)),
     })),
   };
 }
@@ -108,7 +113,7 @@ export async function addDrumSafetyVersion(drumCode: string, raw: Record<string,
       data: { profileId: profile.id, versionNo: (last._max.versionNo ?? 0) + 1, status: 'DRAFT', createdBy: actor.id ?? null, ...versionData(data) },
     });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${drumCode}#${row.versionNo}`, action: 'DRUM_SAFETY_VERSION_ADDED', newValue: drumVersionView(row) as unknown as object });
-    return drumVersionView(row);
+    return drumVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
 
@@ -128,7 +133,7 @@ export async function updateDrumSafetyDraft(drumCode: string, versionNo: number,
     if (old.status !== 'DRAFT') throw issue('CONFLICT', 'Only a draft version is edited. Add a new version to change a verified one.');
     const row = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: versionData(data) });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${drumCode}#${versionNo}`, action: 'DRUM_SAFETY_DRAFT_CHANGED', oldValue: drumVersionView(old) as unknown as object, newValue: drumVersionView(row) as unknown as object });
-    return drumVersionView(row);
+    return drumVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
 
@@ -140,9 +145,9 @@ export async function verifyDrumSafetyVersion(drumCode: string, versionNo: numbe
     if (old.status !== 'DRAFT') throw issue('CONFLICT', 'Only a draft version is verified.');
     const errors = drumVersionVerifyErrors(parsed(drumVersionView(old) as unknown as Record<string, unknown>));
     if (errors.length) throw issue('VALIDATION_FAILED', errors.join(' '), { errors });
-    const row = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: 'VERIFIED', verifiedBy: actorLabel(actor), verifiedAt: new Date() } });
+    const row = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: 'VERIFIED', verifiedBy: actor.id, verifiedAt: new Date() } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${drumCode}#${versionNo}`, action: 'DRUM_SAFETY_VERIFIED', oldValue: drumVersionView(old) as unknown as object, newValue: drumVersionView(row) as unknown as object });
-    return drumVersionView(row);
+    return drumVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
 
@@ -154,6 +159,6 @@ export async function retireDrumSafetyVersion(drumCode: string, versionNo: numbe
     if (old.status === 'RETIRED') throw issue('CONFLICT', 'The version is already retired.');
     const row = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: 'RETIRED' } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${drumCode}#${versionNo}`, action: 'DRUM_SAFETY_RETIRED', oldValue: drumVersionView(old) as unknown as object, newValue: drumVersionView(row) as unknown as object });
-    return drumVersionView(row);
+    return drumVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
