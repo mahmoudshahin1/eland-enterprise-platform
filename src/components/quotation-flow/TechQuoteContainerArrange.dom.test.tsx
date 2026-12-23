@@ -107,7 +107,7 @@ describe('R13-8B Technical Office: arranging the containers by hand', { skip }, 
     await page.click(q(page, 'techquote-show-container')!);
     await page.waitFor(() => Boolean(q(page, 'techquote-container-totals')), 'the study');
     await page.click(q(page, 'techquote-arrange-open')!);
-    await page.waitFor(() => Boolean(q(page, 'techquote-arrange-state')), 'the arranging panel and its first check');
+    await page.waitFor(() => Boolean(q(page, canEdit ? 'techquote-arrange-state' : 'techquote-arrange-readonly')), 'the arranging panel and its first check');
     return page;
   };
   const checks = () => env!.calls.filter((c) => c.method === 'POST' && path(c) === CHECK);
@@ -376,7 +376,7 @@ describe('R13-8B Technical Office: arranging the containers by hand', { skip }, 
     assert.match(q(page, 'techquote-arrange-started')!.textContent ?? '', /out of date .*start from the calculated plan/);
   });
 
-  it('a reader (not the holding engineer): the panel can be opened and moves tried, but Save arrangement and the box and fields to change are not offered', async () => {
+  it('a reader (not the holding engineer): the panel can be opened, but nothing is asked of the server and Save arrangement and the box and fields to change are not offered', async () => {
     const page = await open(false);
     assert.ok(q(page, 'techquote-arrange-readonly'));
     assert.equal(q(page, 'techquote-arrange-save'), null);
@@ -385,7 +385,9 @@ describe('R13-8B Technical Office: arranging the containers by hand', { skip }, 
     assert.equal((q(page, 'techquote-arrange-move-here') as HTMLButtonElement).disabled, true);
     assert.equal((q(page, 'techquote-arrange-nudge-right') as HTMLButtonElement).disabled, true);
     await key(page, 'ArrowRight');
-    assert.equal(checks().length, 1, 'no move was tried');
+    assert.equal(checks().length, 0, 'the arrangement check is for those who arrange: nothing was sent, no move was tried');
+    assert.equal(q(page, 'techquote-arrange-state'), null, 'no state badge without a check');
+    assert.match(q(page, 'techquote-arrange-readonly')!.textContent ?? '', /not checked or made from here/);
   });
 
   it('a save the server refuses shows its words and the broken rules; the arrangement on screen is kept and the saved notice is not shown', async () => {

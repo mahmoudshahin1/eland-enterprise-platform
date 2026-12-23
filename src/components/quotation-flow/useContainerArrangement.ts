@@ -71,9 +71,11 @@ export interface ContainerArrangeInput {
   plan: StudyPlanView;
   adoptView: (v: ContainerStudyView) => void;
   onSaved: () => Promise<void> | void;
+  /** Only the engineer who holds the quotation and a Technical Office manager arrange: for anyone else nothing is asked of the server. */
+  enabled?: boolean;
 }
 
-export function useContainerArrangement({ token, inquiryId, view, plan, adoptView, onSaved }: ContainerArrangeInput): ContainerArrangeControl {
+export function useContainerArrangement({ token, inquiryId, view, plan, adoptView, onSaved, enabled = true }: ContainerArrangeInput): ContainerArrangeControl {
   const units = useMemo(() => view.units.map(loadUnitOfView), [view.units]);
   const unitById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
   const calculated = useMemo(() => withLayout(plan.arrangement, new Map(plan.layout.map((p) => [p.unitId, { containerIndex: p.containerIndex, xMm: p.xMm, yMm: p.yMm }]))), [plan]);
@@ -102,6 +104,7 @@ export function useContainerArrangement({ token, inquiryId, view, plan, adoptVie
   /** Asks the server about an arrangement on its own (no move): the state badge and the list of what is missing. */
   const askState = useCallback(
     async (arr: Arrangement) => {
+      if (!enabled) return;
       try {
         // An empty container is left out when the arrangement is saved, so it is left out of the check too.
         setCheck(await quotationFlowApi.checkContainerArrangement(token, inquiryId, { arrangement: withoutEmptyContainers(arr) }));
@@ -110,7 +113,7 @@ export function useContainerArrangement({ token, inquiryId, view, plan, adoptVie
         setRefusal({ message: flowErrorMessage(e, 'The arrangement could not be checked.'), unitId: null });
       }
     },
-    [token, inquiryId]
+    [token, inquiryId, enabled]
   );
 
   useEffect(() => {
@@ -119,7 +122,7 @@ export function useContainerArrangement({ token, inquiryId, view, plan, adoptVie
 
   const attempt = useCallback(
     async (unitId: string | null, run: (s: ArrangeSession) => MoveResult) => {
-      if (busyRef.current) return;
+      if (!enabled || busyRef.current) return;
       const s = sessionRef.current;
       const r = run(s);
       if (!r.ok) {
@@ -146,7 +149,7 @@ export function useContainerArrangement({ token, inquiryId, view, plan, adoptVie
         setBusy(false);
       }
     },
-    [token, inquiryId]
+    [token, inquiryId, enabled]
   );
 
   const place = (s: ArrangeSession) => ({ arr: s.present, boxes: floorBoxesFor(s.present, view.containerFloors) });

@@ -34,7 +34,7 @@ const STARTED: Record<'SAVED_MANUAL' | 'CALCULATED' | 'CALCULATED_SAVED_OUT_OF_D
  * Reset to calculated are always there; Save arrangement keeps who saved it and when. The recommended plan is never changed by this.
  */
 export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps> = ({ token, inquiryId, view, plan, canEdit, adoptView, onSaved, onClose }) => {
-  const control = useContainerArrangement({ token, inquiryId, view, plan, adoptView, onSaved });
+  const control = useContainerArrangement({ token, inquiryId, view, plan, adoptView, onSaved, enabled: canEdit });
   const webgl = useMemo(() => canUseWebGL(), []);
   const [newType, setNewType] = useState<ContainerTypeCode>('40HQ');
   const { arrangement, check } = control;
