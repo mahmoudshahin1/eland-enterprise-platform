@@ -44,6 +44,14 @@ async function scope(s, which) {
 /** Opens the quotation's page from the list (the list must be on screen). */
 const selectRow = (s, number) => openFromList(s, number);
 
+/** The Sales list as the server answers it for this session (the scope the manager's regions give). */
+async function salesListApi(s, query = '') {
+  const token = s.window.localStorage.getItem('jwt_access_token');
+  const res = await s.window.fetch(`/api/quotation-flow/sales/quotations?scope=all&pageSize=100${query}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const body = await res.json().catch(() => ({}));
+  return { status: res.status, rows: Array.isArray(body.rows) ? body.rows : [] };
+}
+
 export async function r2SalesManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('sales.local.manager');
@@ -88,7 +96,15 @@ export async function r2SalesManager(ctx, report) {
   await m.waitFor(() => pathTable(m), { what: 'table', timeout: 15000 });
   const all = pathRows(m).map((r) => m.text(r));
   const owners = new Set(all.map((r) => (/(Mai Ezzat|Ahmed Samir|Heba Lotfy|Khaled Mansour|Mahmoud Zaki|Nadia Wagdy|Sara Galal|Wael Tawfik)/.exec(r) || [])[1]).filter(Boolean));
-  report.check('SM5. All: the team list shows every team quotation', all.length >= 8, `${all.length} rows`);
+  // Owner answer (23 Dec): a Sales manager lists the regions they manage (the dashboard's scope), enforced on the server. This manager manages Local.
+  const mine = await salesListApi(m);
+  const numbersOf = (rows) => rows.map((r) => r.inquiryNumber);
+  report.check('SM5. All: the Local manager’s team list shows the Local quotations (qa, qd), screen and server', mine.status === 200 && [q.qa.number, q.qd.number].every((n) => numbersOf(mine.rows).includes(n)) && [q.qa.number, q.qd.number].every((n) => all.some((r) => r.includes(n))), `${all.length} rows; api ${mine.status} ${numbersOf(mine.rows).join(',')}`);
+  report.check('SM5c. The Local manager’s list holds no quotation of another region (qb Europe, qc Africa), screen and server', mine.rows.every((r) => r.marketRegion === 'LOCAL') && [q.qb.number, q.qc.number].every((n) => !numbersOf(mine.rows).includes(n) && !all.some((r) => r.includes(n))), `regions ${[...new Set(mine.rows.map((r) => r.marketRegion))].join(',')}`);
+  const adminSession = await loginAs('admin.test');
+  ctx.sessions.push(adminSession);
+  const adminAll = await salesListApi(adminSession);
+  report.check('SM5d. The administrator lists every region (qa Local, qb Europe, qc Africa)', adminAll.status === 200 && [q.qa.number, q.qb.number, q.qc.number].every((n) => numbersOf(adminAll.rows).includes(n)), `${adminAll.status} ${adminAll.rows.length} rows`);
   const heads = m.all('thead th', pathTable(m)).map((th) => m.text(th));
   report.check('SM5b. The team list says whose quotation each row is (owner / Sales rep column)', heads.some((h) => /Owner|Sales/i.test(h)) || owners.size > 0, heads.join(' | '));
 
@@ -120,26 +136,30 @@ export async function r2SalesManager(ctx, report) {
     } else report.check('SM7. Owner list offers another Sales rep', false, options.join(' | '));
   }
 
-  // Copy to new version on a rep’s quotation: qc (rejected by the TO). Its page's header offers it (one Copy button).
-  await m.go('/internal/quotations?tab=technical_path&scope=all');
-  await m.waitFor(() => pathTable(m), { what: 'table', timeout: 15000 });
-  await selectRow(m, q.qc.number);
-  const copy = await m.waitFor(() => stepButton(m, 'Copy to new version'), { what: 'Copy to new version', timeout: 20000 }).catch(() => null);
-  report.check('SM9. On a rep’s rejected quotation (qc) the Sales manager sees Copy to new version, enabled', Boolean(copy) && !copy.disabled, copy ? `disabled=${copy.disabled} title=${copy.title}` : `${headerTitle(m)} steps ${stepLabels(m).join('|')} :: ${mainText(m).slice(0, 300)}`);
+  // Copy to new version on a rep’s quotation: qc (Export Africa, rejected by the TO). A Sales manager lists the regions they manage, so the Africa manager opens it.
+  const ma = await loginAs('sales.africa.manager');
+  ctx.sessions.push(ma);
+  const africa = await salesListApi(ma);
+  report.check('SM8b. The Africa manager lists qc (Export Africa) and no Local quotation', africa.status === 200 && africa.rows.some((r) => r.inquiryNumber === q.qc.number) && africa.rows.every((r) => r.marketRegion === 'EXPORT_AFRICA'), `${africa.status} ${africa.rows.map((r) => `${r.inquiryNumber}:${r.marketRegion}`).join(',')}`);
+  await ma.go('/internal/quotations?tab=technical_path&scope=all');
+  await ma.waitFor(() => pathTable(ma), { what: 'table', timeout: 15000 });
+  await selectRow(ma, q.qc.number);
+  const copy = await ma.waitFor(() => stepButton(ma, 'Copy to new version'), { what: 'Copy to new version', timeout: 20000 }).catch(() => null);
+  report.check('SM9. On a rep’s rejected quotation (qc) the Sales manager of its region sees Copy to new version, enabled', Boolean(copy) && !copy.disabled, copy ? `disabled=${copy.disabled} title=${copy.title}` : `${headerTitle(ma)} steps ${stepLabels(ma).join('|')} :: ${mainText(ma).slice(0, 300)}`);
   if (copy && !copy.disabled) {
-    await m.click(copy, { settle: 400 });
-    const box = await m.waitFor(() => m.document.querySelector('[data-testid="copy-version-dialog"]'), { what: 'copy dialog', timeout: 8000 }).catch(() => null);
+    await ma.click(copy, { settle: 400 });
+    const box = await ma.waitFor(() => ma.document.querySelector('[data-testid="copy-version-dialog"]'), { what: 'copy dialog', timeout: 8000 }).catch(() => null);
     const reason = box && box.querySelector('textarea[placeholder="Reason"]');
     if (reason) {
-      await m.type(reason, 'Manager copy: customer accepted the alternative construction.');
-      const n0 = m.requests.length;
-      await m.click(m.all('button', box).find((b) => m.text(b) === 'Copy to new version'), { settle: 2500 });
-      const note = await m.waitFor(() => m.all('[role="status"], [role="alert"], .fixed').map((e) => m.text(e)).find((t) => /V2|Copied|could not|not allowed/i.test(t)), { what: 'copy notice', timeout: 10000 }).catch(() => '');
-      const post = m.requests.slice(n0).filter((r) => r.method === 'POST').map((r) => `${r.url.split('?')[0]} ${r.status}`);
-      const onV2 = await waitPage(m, q.qc.number, 2).then(() => true, () => false);
-      report.check('SM10. Manager copies qc to V2 (POST new-version 201, the page header on V2)', post.some((p) => /new-version 201/.test(p)) && onV2, `notice="${note}" header="${headerTitle(m)}" :: ${post.join(', ')}`);
-      report.check('SM10b. A notice confirms the copy', /V2|Copied|new version/i.test(note) || /V2|Copied|new version/i.test(notices(m)), notices(m).slice(0, 200));
-    } else report.check('SM10. Copy dialog opens with a reason box', false, mainText(m).slice(0, 300));
+      await ma.type(reason, 'Manager copy: customer accepted the alternative construction.');
+      const n0 = ma.requests.length;
+      await ma.click(ma.all('button', box).find((b) => ma.text(b) === 'Copy to new version'), { settle: 2500 });
+      const note = await ma.waitFor(() => ma.all('[role="status"], [role="alert"], .fixed').map((e) => ma.text(e)).find((t) => /V2|Copied|could not|not allowed/i.test(t)), { what: 'copy notice', timeout: 10000 }).catch(() => '');
+      const post = ma.requests.slice(n0).filter((r) => r.method === 'POST').map((r) => `${r.url.split('?')[0]} ${r.status}`);
+      const onV2 = await waitPage(ma, q.qc.number, 2).then(() => true, () => false);
+      report.check('SM10. Manager copies qc to V2 (POST new-version 201, the page header on V2)', post.some((p) => /new-version 201/.test(p)) && onV2, `notice="${note}" header="${headerTitle(ma)}" :: ${post.join(', ')}`);
+      report.check('SM10b. A notice confirms the copy', /V2|Copied|new version/i.test(note) || /V2|Copied|new version/i.test(notices(ma)), notices(ma).slice(0, 200));
+    } else report.check('SM10. Copy dialog opens with a reason box', false, mainText(ma).slice(0, 300));
   }
 }
 

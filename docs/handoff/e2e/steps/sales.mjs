@@ -122,7 +122,8 @@ export async function salesSendTO(ctx, report) {
 export async function salesSendCosting(ctx, report) {
   const s = await loginAs('sales.local.1');
   ctx.sessions.push(s);
-  await fillNewQuotation(s, { project: `E2E QE costing ${ctx.stamp}`, ref: `PO-qe-${ctx.stamp}`, lines: ['NYY 0.6/1kV 4x50 sqmm Cu PVC - 5 km'] });
+  // Local: a Sales manager lists the regions they manage, so the Local manager can find this draft to change its owner.
+  await fillNewQuotation(s, { project: `E2E QE costing ${ctx.stamp}`, ref: `PO-qe-${ctx.stamp}`, lines: ['NYY 0.6/1kV 4x50 sqmm Cu PVC - 5 km'], region: 'Local' });
   await s.click(s.document.querySelector('[data-testid="intake-send-costing"]'));
   await s.waitFor(() => s.document.querySelector('[data-testid="intake-costing-question"]'), { what: 'costing question box' });
   const create = s.findClickable('Create and send to Costing');
