@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { bomVersionForEdit } from './cableVersions/nextBomVersionForEdit';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -181,7 +182,19 @@ export async function bulkUpdateBomScrap(
   const prisma = requirePrisma();
   const matNo = cableMaterialNumber.trim();
   const results: BomScrapLineDto[] = [];
+  const audits: Array<Parameters<typeof appendBomScrapAudit>> = [];
 
+  // O50: a scrap edit of a BOM that a quotation or an earlier cable version used is written as the NEXT BOM version (the lines are copied),
+  // never in place. One new version serves every row of this save.
+  await prisma.$transaction(async (tx) => {
+  const forEdit = new Map<number, number>();
+  const versionFor = async (bomVersion: number) => {
+    const known = forEdit.get(bomVersion);
+    if (known != null) return known;
+    const r = await bomVersionForEdit(tx, matNo, bomVersion, { by: actorLabel(actor), reason: 'Scrap edited', source: 'BOM_SCRAP', approverId: actor.id ?? null });
+    forEdit.set(bomVersion, r.bomVersionNo);
+    return r.bomVersionNo;
+  };
   for (const row of updates) {
     const err = validateScrapPercent(row.scrapPercent);
     if (err) {
@@ -190,26 +203,29 @@ export async function bulkUpdateBomScrap(
     const scrapDecimal = row.scrapPercent != null ? fromDisplayPercent(row.scrapPercent) : null;
 
     if (row.source === 'GOVERNED') {
-      const existing = await prisma.governedBomLine.findUnique({ where: { id: row.id } });
+      const existing = await tx.governedBomLine.findUnique({ where: { id: row.id } });
       if (!existing || existing.cableMaterialNumber !== matNo) {
         throw Object.assign(new Error(`Governed BOM line not found: ${row.id}`), { code: 'NOT_FOUND' });
       }
-      const updated = await prisma.governedBomLine.update({
-        where: { id: row.id },
+      const atVersion = await versionFor(existing.bomVersion);
+      const updated = await tx.governedBomLine.update({
+        where: atVersion === existing.bomVersion ? { id: row.id } : {
+          cableMaterialNumber_rawMaterialCode_bomVersion_processStage: { cableMaterialNumber: matNo, rawMaterialCode: existing.rawMaterialCode, bomVersion: atVersion, processStage: existing.processStage },
+        },
         data: {
           scrapPercentage: scrapDecimal,
           reviewer: actorLabel(actor),
         },
         include: { rawMaterial: { select: { description: true } } },
       });
-      await appendBomScrapAudit(
+      audits.push([
         updated.id,
         'BOM_SCRAP_UPDATED',
         actor,
-        { scrapPercent: toDisplayPercent(existing.scrapPercentage) },
-        { scrapPercent: row.scrapPercent },
-        `Cable ${matNo} / RM ${updated.rawMaterialCode}`
-      );
+        { scrapPercent: toDisplayPercent(existing.scrapPercentage), bomVersion: existing.bomVersion },
+        { scrapPercent: row.scrapPercent, bomVersion: atVersion },
+        `Cable ${matNo} / RM ${updated.rawMaterialCode}${atVersion !== existing.bomVersion ? ` (written as BOM version ${atVersion}, version ${existing.bomVersion} is in use)` : ''}`,
+      ]);
       results.push({
         id: updated.id,
         source: 'GOVERNED',
@@ -224,17 +240,18 @@ export async function bulkUpdateBomScrap(
       continue;
     }
 
-    const source = await prisma.cableBomLine.findUnique({ where: { id: row.id } });
+    const source = await tx.cableBomLine.findUnique({ where: { id: row.id } });
     if (!source || source.cableMaterialNumber !== matNo) {
       throw Object.assign(new Error(`Source BOM line not found: ${row.id}`), { code: 'NOT_FOUND' });
     }
+    const atVersion = await versionFor(source.bomVersion);
 
-    const upserted = await prisma.governedBomLine.upsert({
+    const upserted = await tx.governedBomLine.upsert({
       where: {
         cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
           cableMaterialNumber: matNo,
           rawMaterialCode: source.rawMaterialCode,
-          bomVersion: source.bomVersion,
+          bomVersion: atVersion,
           processStage: source.processStage,
         },
       },
@@ -244,7 +261,7 @@ export async function bulkUpdateBomScrap(
         consumption: source.consumption,
         uom: source.uom,
         scrapPercentage: scrapDecimal,
-        bomVersion: source.bomVersion,
+        bomVersion: atVersion,
         processStage: source.processStage,
         status: 'APPROVED',
         approvedBy: actorLabel(actor),
@@ -257,14 +274,14 @@ export async function bulkUpdateBomScrap(
       include: { rawMaterial: { select: { description: true } } },
     });
 
-    await appendBomScrapAudit(
+    audits.push([
       upserted.id,
       'BOM_SCRAP_GOVERNED_FROM_SOURCE',
       actor,
       undefined,
-      { scrapPercent: row.scrapPercent, sourceLineId: row.id },
-      `Cable ${matNo} / RM ${upserted.rawMaterialCode}`
-    );
+      { scrapPercent: row.scrapPercent, sourceLineId: row.id, bomVersion: atVersion },
+      `Cable ${matNo} / RM ${upserted.rawMaterialCode}${atVersion !== source.bomVersion ? ` (written as BOM version ${atVersion}, version ${source.bomVersion} is in use)` : ''}`,
+    ]);
 
     results.push({
       id: upserted.id,
@@ -278,6 +295,8 @@ export async function bulkUpdateBomScrap(
       status: upserted.status,
     });
   }
+  }, { timeout: 30000 });
+  for (const a of audits) await appendBomScrapAudit(...a);
 
   return { cableMaterialNumber: matNo, lines: results };
 }

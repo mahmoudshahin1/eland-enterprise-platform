@@ -1997,8 +1997,10 @@ export async function rollbackImportBatch(batchNumber: string, actor: { id?: str
           conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: 'The cable has versions or is used on a quotation, so it is kept.' });
           continue;
         }
-        if (link.entityType === 'CableMaster') await tx.cableMaster.delete({ where: { materialNumber: link.entityId } });
-        else if (link.entityType === 'RawMaterial') await tx.rawMaterial.delete({ where: { code: link.entityId } });
+        if (link.entityType === 'CableMaster') {
+          // O51 (23 Dec): the round has no deletes. A cable the rolled-back import created is set INACTIVE and keeps its version 1 (and its BOM link).
+          await tx.cableMaster.update({ where: { materialNumber: link.entityId }, data: { status: 'INACTIVE', updatedBy: actor.name || 'Import rollback' } });
+        } else if (link.entityType === 'RawMaterial') await tx.rawMaterial.delete({ where: { code: link.entityId } });
         else if (link.entityType === 'DrumMaster') await tx.drumMaster.delete({ where: { drumCode: link.entityId } });
         else await tx.cableBomLine.delete({ where: { id: link.entityId } });
       } else if (link.beforeJson) {
