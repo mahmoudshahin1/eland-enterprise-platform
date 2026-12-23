@@ -11,6 +11,7 @@
  * - ENTIRE_INQUIRY membership must include every current inquiry line's drums.
  */
 
+import { lineCableVersionInfo } from './cableVersions/cableVersionService';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { issue } from '../platform/errors/domainError';
@@ -42,6 +43,7 @@ const containerStudyInquiryInclude = {
       lineNumber: true,
       drumSchedule: true,
       materialNumber: true,
+      cableVersionId: true,
       cuttingLengthMeters: true,
       requestedLengthMeters: true,
       v2CurrentDrumPlanId: true,
@@ -143,6 +145,7 @@ export async function resolveContainerStudyPhysicalDrums(
       lineNumber: true,
       drumSchedule: true,
       materialNumber: true,
+      cableVersionId: true,
       cuttingLengthMeters: true,
       requestedLengthMeters: true,
       v2CurrentDrumPlanId: true,
@@ -264,9 +267,13 @@ export async function resolveContainerStudyPhysicalDrums(
     })
   );
   const cableWeightKgPerKmByLine: Record<string, number | null> = {};
+  // R13-10A: a line's cable weighs what the version it was made with says.
+  const cableVersions = await lineCableVersionInfo(commercialLines.filter((l) => lineIds.has(l.id)), prisma);
   for (const line of commercialLines) {
     if (!lineIds.has(line.id) || !line.materialNumber) continue;
-    cableWeightKgPerKmByLine[line.id] = weightByMaterial.get(line.materialNumber) ?? null;
+    const pinned = cableVersions.get(line.id);
+    const pinnedKg = pinned && !pinned.isLatest ? Number(pinned.snapshot.weight) : null;
+    cableWeightKgPerKmByLine[line.id] = pinnedKg != null && Number.isFinite(pinnedKg) && pinnedKg > 0 ? pinnedKg : weightByMaterial.get(line.materialNumber) ?? null;
   }
   const hasV2 = confirmed.length > 0;
   const hasVersionA = versionAPhysical.length > 0 || versionAPlans.length > 0;

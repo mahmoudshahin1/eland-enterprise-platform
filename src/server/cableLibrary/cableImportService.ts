@@ -7,8 +7,9 @@
  *   listCableImports         the queue: what waits, what was decided, and whether the viewer may decide each batch
  *   decideCableImport        approve or reject a batch or some of its rows; roles and "not your own upload" are checked here
  *
- * An approved NEW material becomes a cable (with its BOM). An approved change to an EXISTING material is never applied in place: it is
- * stored as APPROVED_NOT_APPLIED and listed, for R13-10A to apply as a new version. The Import Center's own C2 staging is untouched.
+ * An approved NEW material becomes a cable (with its BOM). An approved change to an EXISTING material is never applied in place: it becomes
+ * the next VERSION of that cable (R13-10A, cableImportApply). Rows approved before versions existed (APPROVED_NOT_APPLIED) are applied by
+ * applyHeldCableImportRows. The Import Center's own C2 staging is untouched.
  */
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
@@ -26,6 +27,8 @@ import {
 } from '../../domain/cableLibrary/cableImport';
 import { XLSX_READ_OPTIONS } from './cableDocumentReader';
 import { afterCableImportApproved } from './cableProposalService';
+import { applyImportRowToExistingCable, recordFirstBomVersionOfNewCable, IMPORT_BATCH_PREFIX } from './cableImportApply';
+import { setCableVersionContext } from '../cableVersions/cableVersionContext';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 
@@ -222,13 +225,16 @@ export interface CableImportDecision {
   approved: number;
   rejected: number;
   createdCables: string[];
+  /** Always empty now (kept for older callers): a change to an existing cable becomes its next version. */
   notApplied: string[];
+  /** R13-10A: the cables that got a new version from this decision (versionNo null: the file changed nothing). */
+  versioned: Array<{ materialNumber: string; versionNo: number | null; changedFields: string[] }>;
 }
 
 /**
  * Approve or reject a batch, or only some of its rows (`rowIds`). The role and "not your own upload" are checked first; a rejection
- * needs a reason. Approving a new material creates the cable and its BOM; approving a change to an existing material records it as
- * APPROVED_NOT_APPLIED (nothing is overwritten).
+ * needs a reason. Approving a new material creates the cable and its BOM; approving a change to an existing material writes the next
+ * version of that cable (the earlier version is kept, closed, with its BOM).
  */
 export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor): Promise<CableImportDecision> {
   assertSignedIn(actor);
@@ -248,7 +254,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
     await tx.$queryRaw`SELECT id FROM "CableImportBatch" WHERE id = ${batchId} FOR UPDATE`;
     const rows = await tx.cableImportRow.findMany({ where: { batchId, status: 'PENDING_APPROVAL', ...(wanted ? { id: { in: [...wanted] } } : {}) }, orderBy: { sheetRow: 'asc' } });
     if (rows.length === 0) throw issue('INVALID_STATE', wanted ? 'None of those rows is waiting for a decision.' : 'Nothing in this import is waiting for a decision.');
-    const out: CableImportDecision = { batchId, status: 'PENDING_APPROVAL', approved: 0, rejected: 0, createdCables: [], notApplied: [] };
+    const out: CableImportDecision = { batchId, status: 'PENDING_APPROVAL', approved: 0, rejected: 0, createdCables: [], notApplied: [], versioned: [] };
     const now = new Date();
     for (const row of rows) {
       const stamp = { decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null };
@@ -258,10 +264,12 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
         continue;
       }
       if (row.existingMaterial) {
-        // Never in place: the change waits for the cable version step.
-        await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_NOT_APPLIED', ...stamp } });
-        out.notApplied.push(row.materialNumber);
+        // Never in place: the cable gets its next version, with the approver and the batch on it.
+        const applied = await applyImportRowToExistingCable(tx, row, { id: actor.id ?? null, name: actor.name || actor.email || null }, { fileName: batch.fileName });
+        await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: row.materialNumber, ...stamp } });
+        out.versioned.push({ materialNumber: row.materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields });
       } else {
+        await setCableVersionContext(tx, { by: actor.name || actor.email || null, reason: `Cable import ${batch.fileName} approved`, batch: `${IMPORT_BATCH_PREFIX}${row.batchId}` });
         const created = await applyNewCable(tx, row, actor);
         await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: created, ...stamp } });
         out.createdCables.push(created);
@@ -280,7 +288,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       entity: 'CableImportBatch',
       entityId: batchId,
       action: decision === 'APPROVE' ? 'CABLE_IMPORT_APPROVED' : 'CABLE_IMPORT_REJECTED',
-      newValue: { fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, notApplied: out.notApplied },
+      newValue: { fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, newVersions: out.versioned },
     });
     return out;
   });
@@ -295,7 +303,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
     link: '/internal/cable-imports',
   });
   // New cables are in the library now: the open proposals are worked out again and the ones that changed are marked.
-  if (result.createdCables.length) await afterCableImportApproved(actor);
+  if (result.createdCables.length || result.versioned.some((v) => v.versionNo != null)) await afterCableImportApproved(actor);
   return result;
 }
 
@@ -348,6 +356,37 @@ async function applyNewCable(tx: Tx, row: { materialNumber: string; designation:
         sourceBatch: `CABLE_IMPORT:${row.batchId}`,
       })),
     });
+    await recordFirstBomVersionOfNewCable(tx, row.materialNumber);
   }
   return row.materialNumber;
+}
+
+/**
+ * Rows approved before cable versions existed (APPROVED_NOT_APPLIED) become the next version of their cable, in approval order, keeping the
+ * approver and the batch. Safe to run again: a row is applied once (its status changes in the same transaction). Run by
+ * `scripts/applyHeldCableImportRows.ts` after the cable versions migration.
+ */
+export async function applyHeldCableImportRows(): Promise<Array<{ materialNumber: string; versionNo: number | null; approvedBy: string | null }>> {
+  const prisma = db();
+  const held = await prisma.cableImportRow.findMany({ where: { status: 'APPROVED_NOT_APPLIED' }, orderBy: [{ decidedAt: 'asc' }, { sheetRow: 'asc' }], select: { id: true } });
+  const done: Array<{ materialNumber: string; versionNo: number | null; approvedBy: string | null }> = [];
+  for (const { id } of held) {
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CableImportRow" WHERE id = ${id} FOR UPDATE`;
+      const row = await tx.cableImportRow.findUnique({ where: { id }, include: { batch: { select: { fileName: true } } } });
+      if (!row || row.status !== 'APPROVED_NOT_APPLIED') return;
+      const applied = await applyImportRowToExistingCable(tx, row, { id: row.decidedByUserId, name: row.decidedByName }, { fileName: row.batch.fileName });
+      await tx.cableImportRow.update({ where: { id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: row.materialNumber } });
+      await appendServerAuditTx(tx, {
+        actorId: row.decidedByUserId ?? undefined,
+        actorName: row.decidedByName ?? undefined,
+        entity: 'CableImportBatch',
+        entityId: row.batchId,
+        action: 'CABLE_IMPORT_ROW_APPLIED_AS_VERSION',
+        newValue: { materialNumber: row.materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields },
+      });
+      done.push({ materialNumber: row.materialNumber, versionNo: applied.versionNo, approvedBy: row.decidedByName });
+    });
+  }
+  return done;
 }

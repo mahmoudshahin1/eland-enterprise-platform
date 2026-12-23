@@ -4,6 +4,7 @@
  * functions Sales uses, so the version lock (only the engineer holding it may change it) applies.
  */
 
+import { cableAsOfVersion, lineCableVersionInfo } from './cableVersions/cableVersionService';
 import { getPrisma } from './db';
 import { liveHub } from './live/liveHub';
 import type { RequestActor } from './auth';
@@ -178,6 +179,7 @@ async function loadInquiryForTechnical(inquiryId: string) {
           id: true,
           lineNumber: true,
           materialNumber: true,
+          cableVersionId: true,
           itemCode: true,
           customerCode: true,
           cableDescription: true,
@@ -248,6 +250,9 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       })
     : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
+  // R13-10A: each line shows and plans with the cable version it was made with (its design and weight as they were), not the cable's latest.
+  const cableVersions = await lineCableVersionInfo(inquiry.lines);
+  const cableOf = (l: { id: string; materialNumber: string | null }) => (l.materialNumber ? cableAsOfVersion(byMaterial.get(l.materialNumber), cableVersions.get(l.id)) : undefined);
   // R13-7A: the packing of each cable whose Packing button is on (lines with it off cost no query).
   const packings = await resolveLinePackings(
     prisma,
@@ -257,7 +262,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       packingPlan: l.packingPlan,
       requestedLengthMeters: l.requestedLengthMeters,
       cuttingLengthMeters: l.cuttingLengthMeters,
-      cable: packingCableForLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null),
+      cable: packingCableForLine(l, cableOf(l) ?? null),
     }))
   );
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
@@ -287,7 +292,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const stamp = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
   // A plan saved with the Drum Master hash is also out of date when those values changed (only then is the hash worked out).
   const inputsHashNow = stamp?.record?.inputsHash ? await currentContainerInputsHash(prisma, inquiry.id) : null;
-  const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null, readQuotationLaggingMode(inquiry.commercialMetadata))));
+  const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, cableOf(l) ?? null, readQuotationLaggingMode(inquiry.commercialMetadata))));
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);
   const lockedReason = inquiry.isCurrent ? closedReason(inquiry.status) ?? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
   // R13-7B: the lagging of each cable and of the quotation (the server decides; the screens only show it).
@@ -296,7 +301,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     canChange: lockedReason === null,
     drums: drumFactsFromMasterRows(drumRows),
     lines: inquiry.lines.map((l) => {
-      const master = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
+      const master = cableOf(l);
       const eng = technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription });
       return { id: l.id, configurationPayload: l.configurationPayload, drumSchedule: l.drumSchedule, cableWeightKgPerKm: eng.weightKgPerKm ?? null };
     }),
@@ -340,7 +345,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     /** A new cable an engineer built on a line is approved by a Technical Office manager. */
     canApproveNewCables: flowActorRoles(actor).technicalOfficeManager,
     lines: inquiry.lines.map((l) => {
-      const stored = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
+      const stored = cableOf(l);
+      const cableVersion = cableVersions.get(l.id) ?? null;
       // Blank Cable Master construction columns show what the cable's description states.
       const cable = stored ? withCableConstructionFill(stored) : undefined;
       const engineerFile =
@@ -352,6 +358,10 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         id: l.id,
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
+        /** R13-10A: the cable version this line is made with, and whether a newer one exists (the engineer may "Use latest" after seeing the difference). */
+        cableVersion: cableVersion
+          ? { versionNo: cableVersion.versionNo, latestVersionNo: cableVersion.latestVersionNo, isLatest: cableVersion.isLatest, validFrom: cableVersion.validFrom, validTo: cableVersion.validTo }
+          : null,
         itemCode: l.itemCode || cable?.itemCode || null,
         customerCode: l.customerCode,
         description: l.cableDescription,
@@ -465,6 +475,7 @@ export async function assertLineOfInquiry(inquiryId: string, lineId: string) {
       inquiryId: true,
       lineNumber: true,
       materialNumber: true,
+      cableVersionId: true,
       cableDescription: true,
       drumSchedule: true,
       cableTolerancePercent: true,

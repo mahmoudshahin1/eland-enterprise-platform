@@ -80,6 +80,8 @@ function lineCreates(
   return lines.map((line) => ({
     lineNumber: line.lineNumber,
     materialNumber: line.materialNumber,
+    // R13-10A: a revised version keeps the cable version its line was priced with.
+    cableVersionId: line.cableVersionId,
     customerCode: line.customerCode,
     itemCode: line.itemCode,
     cableDescription: line.cableDescription,

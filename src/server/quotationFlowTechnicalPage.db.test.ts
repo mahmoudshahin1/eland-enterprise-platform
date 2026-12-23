@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { repinLinesToLatest } from './cableVersions/cableVersionTestSupport';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -357,7 +358,11 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, false);
     await prisma.cableMaster.update({ where: { materialNumber: material }, data: { weight: 950 } });
     try {
-      assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, true, 'a new weight makes it out of date');
+      // R13-10A: the line keeps the cable version it was made with, so its container count stays current while the Cable Master weight changes...
+      assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, false, 'the line keeps the weight of its cable version');
+      // ...until the engineer moves the line to the latest version (Use latest).
+      await repinLinesToLatest(prisma, material);
+      assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, true, 'a new weight (the line on the latest version) makes it out of date');
       assert.equal((await getQuotationTechnicalSummary(row.id))?.containers, null);
     } finally {
       await prisma.cableMaster.update({ where: { materialNumber: material }, data: { weight: 900 } });

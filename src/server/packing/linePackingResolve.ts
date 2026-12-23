@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { cableAsOfVersion, lineCableVersionInfo } from '../cableVersions/cableVersionService';
 import { withCableConstructionFill } from '../../domain/cableConstructionFill';
 import { readLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
 import { distributePacking, manualPackingPlan, type ManualPackingRowInput, type PackingPlan } from '../../domain/packing/packingDistribution';
@@ -153,9 +154,11 @@ export async function resolveLinePackings(
  * Packing toggle is on and such a rule exists. Null = no restriction (toggle off, or no drum rule): today's suggestion.
  */
 export async function allowedDrumCodesForLine(prisma: PrismaClient, lineId: string): Promise<string[] | null> {
-  const line = await prisma.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { packingEnabled: true, materialNumber: true, configurationPayload: true } });
+  const line = await prisma.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { id: true, packingEnabled: true, materialNumber: true, cableVersionId: true, configurationPayload: true } });
   if (!line?.packingEnabled) return null;
-  const cable = packingCableForLine(line, line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : null);
+  const cableRow = line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: CABLE_PACKING_SELECT }) : null;
+  // R13-10A: the cable as of the version the line was made with.
+  const cable = packingCableForLine(line, cableAsOfVersion(cableRow ?? undefined, (await lineCableVersionInfo([line], prisma)).get(line.id)) ?? null);
   const catalog = await loadPackingCatalog(prisma);
   const codes = matchPackingRules(catalog.rules, cable)
     .rules.filter((r) => r.packingKind === 'DRUM' && r.drumCode)

@@ -459,6 +459,7 @@ async function calculateInquiryOnTarget(
         const built = buildCostingRequestFromInquiryLine(
           {
             materialNumber: line.materialNumber,
+            cableVersionId: line.cableVersionId,
             requestedQuantity: Number(line.requestedQuantity),
             requestedLengthMeters: Number(line.requestedLengthMeters),
             cuttingLengthMeters: line.cuttingLengthMeters != null ? Number(line.cuttingLengthMeters) : null,

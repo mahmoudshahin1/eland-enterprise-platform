@@ -31,6 +31,7 @@ import {
   resolveFxTable,
 } from './costSheetReferenceLoaders';
 import { resolveEffectiveBomVersion } from '../bomVersionRepository';
+import { loadPinnedCableVersion } from '../cableVersions/cableVersionService';
 
 export interface CostSheetLoadArgs {
   request: StructuredCostingRequest;
@@ -100,7 +101,9 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     input: null, loadErrors, warnings, assumedDrumPlan: false, drumPriceMissing: false, drumSource: 'DEFAULT_PLAN',
     freightIncluded: false, bomSource, marginSource: 'NONE', incoterm: null,
   });
-  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, costingDate, request.bomVersion);
+  // R13-10A: a line pinned to a cable version is costed with that version's BOM version and its design and weight as they were.
+  const pinnedCable = await loadPinnedCableVersion(matNo, request.cableVersionId);
+  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, costingDate, pinnedCable?.bomVersionNo ?? request.bomVersion);
 
   const [cable, mapping, governed, source, settingRow] = await Promise.all([
     prisma.cableMaster.findUnique({ where: { materialNumber: matNo } }),
@@ -219,8 +222,8 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   const line = args.inquiryLineId
     ? await prisma.commercialInquiryLine.findUnique({ where: { id: args.inquiryLineId }, select: { drumType: true, cableTolerancePercent: true } })
     : null;
-  const diameter = Number(cable?.diameter);
-  const weight = Number(cable?.weight);
+  const diameter = Number(pinnedCable ? pinnedCable.snapshot.diameter : cable?.diameter);
+  const weight = Number(pinnedCable ? pinnedCable.snapshot.weight : cable?.weight);
   const drumPlan = await loadDrumPlan({
     drumPlanId: args.drumPlanId,
     rows: args.drumPlanRows,

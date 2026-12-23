@@ -34,6 +34,7 @@ export async function loadLineWithDrumRows(versionId: string, lineId: string) {
     select: {
       id: true,
       materialNumber: true,
+      cableVersionId: true,
       drumSchedule: true,
       cableTolerancePercent: true,
       configurationPayload: true,

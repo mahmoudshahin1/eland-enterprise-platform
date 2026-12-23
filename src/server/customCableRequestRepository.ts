@@ -7,6 +7,8 @@
  * in-app bell AND email after each committed transition (a delivery failure never rolls it back).
  */
 
+import { setCableVersionContext } from './cableVersions/cableVersionContext';
+import { repinLinesOfPendingCable } from './cableVersions/cableVersionService';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
@@ -495,8 +497,10 @@ export async function createCustomCableMaster(requestId: string, input: CreateCu
   };
 
   await prisma.$transaction(async (tx) => {
+    await setCableVersionContext(tx, { by: actor.name || actor.email || null, reason: `Custom cable request ${row.requestNumber}`, batch: `CUSTOM:${row.requestNumber}` });
     if (existing) {
       await tx.cableMaster.update({ where: { materialNumber }, data: cableData });
+      await repinLinesOfPendingCable(tx, materialNumber);
       await tx.cableBomLine.deleteMany({ where: { cableMaterialNumber: materialNumber } });
     } else {
       await tx.cableMaster.create({ data: { materialNumber, ...cableData, createdBy: actor.name || actor.email || null } });

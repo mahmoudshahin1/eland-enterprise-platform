@@ -196,6 +196,15 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
                         <span className="text-[11px] font-normal text-slate-500">({line.materialNumber})</span>
                       )}
+                      {line.cableVersion && (
+                        <span
+                          className="inline-flex border border-[#ccdcec] px-1.5 py-0.5 text-[11px] font-normal text-slate-700"
+                          title={line.cableVersion.isLatest ? 'The line is made with the latest version of this cable.' : `Version ${line.cableVersion.latestVersionNo} of this cable is available.`}
+                          data-testid={`line-cable-version-chip-${line.lineNumber}`}
+                        >
+                          Version {line.cableVersion.versionNo}{line.cableVersion.isLatest ? '' : ' (newer available)'}
+                        </span>
+                      )}
                       {line.designFile && onDownloadDesign && (
                         <button
                           type="button"

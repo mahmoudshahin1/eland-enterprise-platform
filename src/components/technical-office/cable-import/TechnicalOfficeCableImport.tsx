@@ -10,8 +10,8 @@ const STATUS_LABEL: Record<string, string> = {
   PENDING_APPROVAL: 'Waiting for approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
-  APPROVED_APPLIED: 'Approved: cable created',
-  APPROVED_NOT_APPLIED: 'Approved: change kept for the cable version step',
+  APPROVED_APPLIED: 'Approved: applied (new cable or new cable version)',
+  APPROVED_NOT_APPLIED: 'Approved: waiting to be applied as a new cable version',
 };
 
 const fieldNames: Record<string, string> = { description: 'Designation', family: 'Family', voltage: 'Voltage', conductor: 'Conductor', conductorSize: 'Size', cores: 'Cores', insulation: 'Insulation', screen: 'Screen', armour: 'Armour', sheath: 'Sheath', standard: 'Standard', diameter: 'Outer diameter', weight: 'Weight' };
@@ -168,7 +168,7 @@ export const TechnicalOfficeCableImport: React.FC = () => {
       const r = await cableImportApi.decide(token, b.id, { decision, ...(reason ? { reason } : {}), ...(rowIds.length ? { rowIds } : {}) });
       setNotice(
         decision === 'APPROVE'
-          ? `Approved: ${r.createdCables.length} new cable${r.createdCables.length === 1 ? '' : 's'} created${r.notApplied.length ? `, ${r.notApplied.length} change${r.notApplied.length === 1 ? '' : 's'} to existing cables kept for the cable version step` : ''}.`
+          ? `Approved: ${r.createdCables.length} new cable${r.createdCables.length === 1 ? '' : 's'} created${(r.versioned ?? []).length ? `, ${(r.versioned ?? []).length} existing cable${(r.versioned ?? []).length === 1 ? '' : 's'} got a new version` : ''}.`
           : `Rejected ${r.rejected} row${r.rejected === 1 ? '' : 's'}.`
       );
       await load();
@@ -219,8 +219,8 @@ export const TechnicalOfficeCableImport: React.FC = () => {
 
       {queue && queue.notAppliedChanges.length > 0 && (
         <section className="border border-[#ccdcec] bg-white p-3 space-y-2" data-testid="cable-import-not-applied">
-          <h3 className="font-bold text-[#002f60]">Approved changes to existing cables (not applied)</h3>
-          <p className="text-[12px] text-slate-600">An existing cable is never overwritten. These approved changes wait to become a new version of the cable.</p>
+          <h3 className="font-bold text-[#002f60]">Approved changes still waiting to be applied</h3>
+          <p className="text-[12px] text-slate-600">An existing cable is never overwritten: an approved change becomes a new version of the cable. These were approved before versions existed and are applied by the cable versions script.</p>
           <ul className="m-0 list-disc pl-5 text-[12px]">
             {queue.notAppliedChanges.map((r) => (
               <li key={r.id}>

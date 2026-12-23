@@ -681,3 +681,6 @@ src/components/quotation-flow/ContainerPlanSummaryViews.dom.test.tsx
 src/components/quotation-flow/TechQuoteItemProposals.dom.test.tsx
 src/components/quotation-flow/TechQuoteCableSearch.dom.test.tsx
 src/components/technical-office/cable-import/TechnicalOfficeCableImport.dom.test.tsx
+src/domain/cableVersions/cableVersionDiff.test.ts
+src/server/cableVersions/cableVersions.db.test.ts
+src/components/cable-versions/CableVersions.dom.test.tsx

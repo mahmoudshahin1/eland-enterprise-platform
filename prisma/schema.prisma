@@ -121,6 +121,7 @@ model CableMaster {
   serviceCases        CustomerServiceCase[]
   customerAssignments CustomerCableAssignment[]
   bomVersions         BomVersion[]
+  cableVersions       CableVersion[]
   cableStandards      CableStandard[]
 
   @@index([fulfillmentPolicy])
@@ -164,6 +165,7 @@ model BomVersion {
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
   cable               CableMaster @relation(fields: [cableMaterialNumber], references: [materialNumber], onDelete: Restrict)
+  cableVersions       CableVersion[]
 
   @@unique([cableMaterialNumber, versionNo])
   @@index([cableMaterialNumber, status])
@@ -1910,6 +1912,9 @@ model CommercialInquiryLine {
 
   // Cable Master Link or Unmapped Configuration
   materialNumber   String?
+  /// R13-10A: the version of the cable this line is priced and quoted with (set by the database when the cable is bound; a copy keeps it).
+  cableVersionId   String?
+  cableVersion     CableVersion? @relation(fields: [cableVersionId], references: [id], onDelete: Restrict)
   customerCode     String?
   itemCode         String?
   cableDescription String
@@ -2315,6 +2320,9 @@ model CommercialQuotationLine {
   lineNumber    Int                    @default(1)
   inquiryLineId String?
   inquiryLine   CommercialInquiryLine? @relation(fields: [inquiryLineId], references: [id])
+  /// R13-10A: the cable version this quotation line was made with (set by the database from the inquiry line; a copy keeps it).
+  cableVersionId String?
+  cableVersion   CableVersion?         @relation(fields: [cableVersionId], references: [id], onDelete: Restrict)
 
   materialNumber  String?
   itemDescription String
@@ -6157,4 +6165,32 @@ model CableImportRow {
   @@unique([batchId, sheetRow])
   @@index([materialNumber])
   @@index([status])
+}
+
+/// R13-10A: a version of a cable (its design and weight as they were, the BOM version it used, who and why). Opened by database triggers on
+/// every insert and every design or weight change of CableMaster, so no code path can change a cable without a new version. Never changed
+/// or deleted while the cable exists (guard triggers); at most one CURRENT row per cable (partial unique index in the migration).
+model CableVersion {
+  id                  String                  @id @default(cuid())
+  cableMaterialNumber String
+  cable               CableMaster             @relation(fields: [cableMaterialNumber], references: [materialNumber], onDelete: Cascade)
+  versionNo           Int
+  validFrom           DateTime
+  /// Null = the current version.
+  validTo             DateTime?
+  /// CURRENT or SUPERSEDED.
+  status              String                  @default("CURRENT")
+  /// description, family, voltage, conductor, conductorSize, cores, insulation, screen, armour, sheath, colours, standard, additives, diameter, weight, uom.
+  snapshot            Json
+  bomVersionId        String?
+  bomVersion          BomVersion?             @relation(fields: [bomVersionId], references: [id], onDelete: SetNull)
+  reason              String
+  createdBy           String?
+  sourceBatch         String?
+  createdAt           DateTime                @default(now())
+  lines               CommercialInquiryLine[]
+  quotationLines      CommercialQuotationLine[]
+
+  @@unique([cableMaterialNumber, versionNo])
+  @@index([cableMaterialNumber, status])
 }

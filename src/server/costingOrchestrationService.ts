@@ -14,6 +14,7 @@ import { previewFormula } from '../domain/costingFormulaEngine';
 import { selectFormulasForCable } from '../domain/costingFormulaAssignment';
 import { StructuredCostingRequest } from '../services/costingRequestService';
 import { resolveEffectiveBomVersion } from './bomVersionRepository';
+import { cableVersionIdOfLine, loadPinnedCableVersion } from './cableVersions/cableVersionService';
 import {
   buildFxContextFromCommercialMetadata,
   FxSnapshotEntry,
@@ -317,7 +318,9 @@ export async function executeCostingPreview(
 ): Promise<CostingPreviewResult> {
   const prisma = requirePrisma();
   const matNo = request.materialNumber.trim();
-  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, new Date(request.costingDate), request.bomVersion);
+  // R13-10A: a line pinned to a cable version is costed with that version's BOM version.
+  const pinnedCable = await loadPinnedCableVersion(matNo, request.cableVersionId);
+  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, new Date(request.costingDate), pinnedCable?.bomVersionNo ?? request.bomVersion);
 
   const costingReq: CostingRequest = {
     materialNumber: matNo,
@@ -868,8 +871,11 @@ export async function computeInquiryLineCosting(
     configVersionId = await resolveActiveConfigurationVersion(costingDate);
   }
 
+  // R13-10A: a line is costed with the cable version it was made with, whichever path built the request.
+  const cableVersionId = request.cableVersionId ?? (await cableVersionIdOfLine(options.inquiryLineId, request.materialNumber.trim()));
   const previewRequest: StructuredCostingRequest = {
     ...request,
+    ...(cableVersionId ? { cableVersionId } : {}),
     configurationVersionId: configVersionId,
     inquiryLineId: options.inquiryLineId,
     previewOnly: request.previewOnly,
@@ -892,7 +898,8 @@ export async function computeInquiryLineCosting(
   const costSheetDate = new Date(preview.costingDate);
   const costSheetFx = buildFxContextForRequest(request, costSheetDate, await loadGovernedExchangeRates(costSheetDate));
   const costSheet = await applyCostSheetEngine(preview, {
-    request,
+    // previewRequest: the same request with the line's cable version, so the cost sheet reads the BOM and weight of that version too.
+    request: previewRequest,
     inquiryId: options.inquiryId,
     inquiryLineId: options.inquiryLineId,
     drumPlanId: options.v2Lineage?.drumPlanId,

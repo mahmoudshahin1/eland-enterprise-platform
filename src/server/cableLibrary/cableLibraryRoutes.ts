@@ -16,6 +16,8 @@
  *   PUT  /quotations/:inquiryId/lines/:lineId/spec     save a custom cable's specs on its line
  *   PUT  /quotations/:inquiryId/lines/:lineId/colour   the line's colour coding (any cable)
  *   POST /quotations/:inquiryId/lines/:lineId/use      "Use this" from a rematch
+ *   GET  /quotations/:inquiryId/lines/:lineId/cable-version               the cable version the line uses, the latest, and what differs (R13-10A)
+ *   POST /quotations/:inquiryId/lines/:lineId/cable-version/use-latest    "Use latest": { expectedLatestVersionNo } (the engineer has seen the difference)
  *   POST /quotations/:inquiryId/lines/bulk             add the cables of an uploaded file as lines
  *   POST /quotations/:inquiryId/lines/:lineId/new-cable          save a custom line's cable as a new cable (waits for the manager)
  *   POST /quotations/:inquiryId/lines/:lineId/new-cable/approve  the Technical Office manager approves it
@@ -40,6 +42,7 @@ import { getVipBuildGroup, vipCablePrefill } from './vipCableBuildService';
 import { bindSearchedCable, searchCables } from './cableSearchService';
 import { acceptExactItemProposals, bindItemProposal, listItemProposals, readItemListNow, refreshItemProposals } from './cableProposalService';
 import { approveQuotationLineCable, buildQuotationLineCable } from './quotationNewCableService';
+import { describeLineCableVersion, useLatestCableVersionOnLine } from '../cableVersions/cableVersionLineService';
 import type { CableLibraryContext } from './cableLibraryRepository';
 import type { CableDocumentFile } from './cableDocumentReader';
 
@@ -133,3 +136,13 @@ cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/new-cable/approve'
 
 cableLibraryRouter.post('/vip/prefill', route((req, actor) => vipCablePrefill(req.body || {}, actor)));
 cableLibraryRouter.get('/vip/:groupKey', route((req, actor) => getVipBuildGroup(req.params.groupKey, actor)));
+
+cableLibraryRouter.get(
+  '/quotations/:inquiryId/lines/:lineId/cable-version',
+  route((req, actor) => describeLineCableVersion(req.params.inquiryId, req.params.lineId, actor))
+);
+
+cableLibraryRouter.post(
+  '/quotations/:inquiryId/lines/:lineId/cable-version/use-latest',
+  route((req, actor) => useLatestCableVersionOnLine(req.params.inquiryId, req.params.lineId, (req.body || {}) as Record<string, unknown>, actor))
+);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { repinLinesToLatest } from '../cableVersions/cableVersionTestSupport';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { PACKING_ALARM } from '../../domain/packing/packingAlarms';
@@ -154,12 +155,14 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
   it('a size with no rule: still usable, the alarm "No packing rule for this cable size", and the engineer chooses by hand', async () => {
     const prisma = getPrisma()!;
     await prisma.cableMaster.update({ where: { materialNumber: masters!.material }, data: { conductorSize: '300' } });
+    await repinLinesToLatest(prisma, masters!.material); // R13-10A: the line follows the cable only when it is moved to the latest version
     const l = await line();
     assert.equal(l.packing?.plan?.rows.length, 0);
     assert.equal(l.packing?.plan?.alarms[0].message, 'No packing rule for this cable size');
     const manual = await setTechnicalLinePacking(inquiryId, lineId, { enabled: true, rows: [{ packingKind: 'COIL', code: 'PWD02', pieceLengthM: 500, pieces: 10 }] }, people.engineer);
     assert.equal(manual.plan?.rows.length, 1);
     await prisma.cableMaster.update({ where: { materialNumber: masters!.material }, data: { conductorSize: '2.5' } });
+    await repinLinesToLatest(prisma, masters!.material); // R13-10A: the line follows the cable only when it is moved to the latest version
     await setTechnicalLinePacking(inquiryId, lineId, { enabled: true }, people.engineer);
   });
 
@@ -188,6 +191,7 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
   it('by hand: pieces per pallet come from the rules of THIS cable (1x16 with PWD04 at 100 m is 56 a pallet)', async () => {
     const prisma = getPrisma()!;
     await prisma.cableMaster.update({ where: { materialNumber: masters!.material }, data: { conductorSize: '16' } });
+    await repinLinesToLatest(prisma, masters!.material); // R13-10A: the line follows the cable only when it is moved to the latest version
     await prisma.commercialInquiryLine.update({ where: { id: lineId }, data: { requestedLengthMeters: 5600, cuttingLengthMeters: 100 } });
     try {
       const view = await setTechnicalLinePacking(inquiryId, lineId, { enabled: true, rows: [{ packingKind: 'COIL', code: 'PWD04', pieceLengthM: 100, pieces: 56 }] }, people.engineer);
@@ -199,6 +203,7 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
       assert.ok(codes(other.plan).includes(PACKING_ALARM.PIECES_PER_PALLET_MISSING));
     } finally {
       await prisma.cableMaster.update({ where: { materialNumber: masters!.material }, data: { conductorSize: '2.5' } });
+      await repinLinesToLatest(prisma, masters!.material); // R13-10A: the line follows the cable only when it is moved to the latest version
       await prisma.commercialInquiryLine.update({ where: { id: lineId }, data: { requestedLengthMeters: 5000, cuttingLengthMeters: 500 } });
       await setTechnicalLinePacking(inquiryId, lineId, { enabled: true }, people.engineer);
     }

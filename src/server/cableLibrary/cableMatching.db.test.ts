@@ -464,24 +464,29 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       assert.equal(await getPrisma()!.userNotification.count({ where: { userAccountId: people.eng1.id, eventCode: 'CABLE_IMPORT_REJECTED', entityId: batch.batchId } }), 1);
     });
 
-    it('a change to an EXISTING material is staged with the change, approved as APPROVED_NOT_APPLIED, and the existing cable is not touched', async () => {
-      const before = await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: materials.A } });
-      const batch = await upload([row(materials.A, { Designation: `Changed designation ${stamp}`, Sheath: 'LSHF' })]);
+    it('a change to an EXISTING material is staged with the change, and approving it writes the NEXT VERSION of that cable (R13-10A): version 1 keeps the old design', async () => {
+      const target = await cable('CHG', { sheath: 'PVC' });
+      const before = await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: target } });
+      const batch = await upload([row(target, { Designation: `Changed designation ${stamp}`, Sheath: 'LSHF' })]);
       const staged = await getPrisma()!.cableImportRow.findFirstOrThrow({ where: { batchId: batch.batchId } });
       assert.equal(staged.existingMaterial, true);
       const change = staged.proposedChange as Record<string, { from: string; to: string }>;
       assert.deepEqual(change.sheath, { from: 'PVC', to: 'LSHF' });
       assert.equal(change.description.to, `Changed designation ${stamp}`);
       // while it waits, the existing cable is untouched
-      assert.equal((await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: materials.A } })).description, before.description);
+      assert.equal((await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: target } })).description, before.description);
       const done = await decideCableImport(batch.batchId, { decision: 'APPROVE' }, people.mgr2);
-      assert.deepEqual([done.createdCables, done.notApplied], [[], [materials.A]]);
-      const after = await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: materials.A } });
-      assert.deepEqual([after.description, after.sheath, after.updatedAt.getTime()], [before.description, before.sheath, before.updatedAt.getTime()], 'nothing was overwritten in place');
+      assert.deepEqual([done.createdCables, done.notApplied, done.versioned.map((v) => [v.materialNumber, v.versionNo])], [[], [], [[target, 2]]]);
+      const after = await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: target } });
+      assert.deepEqual([after.description, after.sheath], [`Changed designation ${stamp}`, 'LSHF'], 'the cable holds the current values');
+      const versions = await getPrisma()!.cableVersion.findMany({ where: { cableMaterialNumber: target }, orderBy: { versionNo: 'asc' } });
+      assert.deepEqual(versions.map((v) => [v.versionNo, (v.snapshot as Record<string, unknown>).sheath, v.validTo !== null]), [[1, 'PVC', true], [2, 'LSHF', false]], 'nothing was overwritten: version 1 still shows PVC');
+      assert.equal(versions[1].createdBy, people.mgr2.name);
+      assert.equal(versions[1].sourceBatch, `CABLE_IMPORT:${batch.batchId}`);
       const final = await getPrisma()!.cableImportRow.findFirstOrThrow({ where: { batchId: batch.batchId } });
-      assert.equal(final.status, 'APPROVED_NOT_APPLIED');
+      assert.equal(final.status, 'APPROVED_APPLIED');
       const queue = await listCableImports(people.eng1);
-      assert.ok(queue.notAppliedChanges.some((r) => r.materialNumber === materials.A), 'it is listed on the import screen');
+      assert.equal(queue.notAppliedChanges.some((r) => r.materialNumber === target), false, 'nothing is left waiting');
     });
 
     it('the queue says who may decide: not on your own upload, not for engineers; rows can be decided one by one', async () => {

@@ -48,6 +48,7 @@ import { ContainerSafetyPanel } from './packing/ContainerSafetyPanel';
 import { ShippingCostMasterPanel } from './ShippingCostMasterPanel';
 import { MasterDataReadinessPanel } from './MasterDataReadinessPanel';
 import { CableMasterAttachmentsButton } from './CableMasterAttachmentsPanel';
+import { CableVersionsButton } from './CableVersionsPanel';
 import { canEditLineTechnicalAttachments } from '../../domain/inquiryLineAttachments';
 import {
   CableBomRawMaterial,
@@ -527,6 +528,7 @@ function CableGrid({
               <th className="p-2 text-right">Ø</th>
               <th className="p-2 text-left">Price</th>
               <th className="p-2 text-center">Attachments</th>
+              <th className="p-2 text-center">Versions</th>
             </tr>
           </thead>
           <tbody>
@@ -552,6 +554,9 @@ function CableGrid({
                     jwtToken={jwtToken}
                     canEdit={canEditAttachments}
                   />
+                </td>
+                <td className="p-2 text-center">
+                  <CableVersionsButton materialNumber={c.cableCode} jwtToken={jwtToken} />
                 </td>
               </tr>
             ))}

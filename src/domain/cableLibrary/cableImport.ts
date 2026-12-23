@@ -245,3 +245,43 @@ export interface CableImportBatchView {
   pendingRows: number;
   rows: CableImportRowView[];
 }
+
+/* ------------------- what an approved row changes on an existing cable (R13-10A) ------------------- */
+
+export interface ImportCableColumnsChange {
+  /** The Cable Master columns the file changes (numbers for the outer diameter and the weight, text for the rest). */
+  data: Record<string, string | number>;
+  /** The compared fields that differ, for the version's reason and the audit. */
+  changedFields: string[];
+}
+
+/**
+ * The Cable Master columns a staged row changes on a cable that is already there, worked out at approval time against the cable as it is
+ * then. A field the file leaves empty changes nothing; an outer diameter or weight that is not a positive number is not applied.
+ */
+export function importChangeForExistingCable(values: Record<string, string | undefined>, existing: Record<string, unknown>): ImportCableColumnsChange {
+  const row = { sheetRow: 0, materialNumber: '', c2No: null, designation: values.Designation ?? '', values: values as Record<ImportCableColumn, string> } as ImportCableRow;
+  const diff = proposedChangeOf(row, existing);
+  const data: Record<string, string | number> = {};
+  for (const [field, { to }] of Object.entries(diff)) {
+    if (field === 'diameter' || field === 'weight') {
+      const n = Number(String(to).replace(',', '.'));
+      if (Number.isFinite(n) && n > 0) data[field] = n;
+    } else {
+      data[field] = to;
+    }
+  }
+  return { data, changedFields: Object.keys(data) };
+}
+
+/** Two BOMs are the same when they hold the same lines (raw material, consumption, unit and stage), whatever the order. */
+export function sameImportBom(
+  a: ReadonlyArray<{ rawMaterialCode: string; consumption: number; uom: string; processStage: string }>,
+  b: ReadonlyArray<{ rawMaterialCode: string; consumption: number; uom: string; processStage: string }>
+): boolean {
+  const key = (l: { rawMaterialCode: string; consumption: number; uom: string; processStage: string }) =>
+    `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${String(l.processStage ?? '').trim().toUpperCase()}`;
+  const x = a.map(key).sort();
+  const y = b.map(key).sort();
+  return x.length === y.length && x.every((k, i) => k === y[i]);
+}
