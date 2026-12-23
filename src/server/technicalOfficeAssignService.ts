@@ -305,8 +305,9 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, 
   // VIP requests are never on hold or at Procurement, and a Sales-only filter keeps them out.
   if (source !== 'VIP') {
     const args: { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } = received ? salesListArgsForReceived(received) : salesListArgsForView(view, due);
+    // `state` is a dashboard card's list (R13-15): the Assign screen keeps its own.
     const window = await technicalOfficeListWindow(
-      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false, holderIds, doneSince: doneSinceOf(view, now) },
+      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false, holderIds, doneSince: doneSinceOf(view, now), state: undefined, period: undefined },
       who,
       0,
       skip + pageSize
