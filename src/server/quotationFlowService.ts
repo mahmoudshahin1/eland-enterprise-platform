@@ -1945,14 +1945,26 @@ export interface PlanningSalesOrder {
   amendmentPending: boolean;
 }
 
-/** The newest Sales Order of each row's quotation (any of its versions), keyed by the row's version id. */
-async function salesOrdersOfRows(rows: Array<{ inquiryId: string; inquiryGroupKey: string | null }>): Promise<Map<string, PlanningSalesOrder>> {
+/**
+ * The newest Sales Order of each row's quotation (any of its versions), keyed by the row's version id. The versions of a quotation are those
+ * familyInquiryIds names (the group key AND the customer: another customer can share an old key), read here for the whole list at once.
+ */
+async function salesOrdersOfRows(rows: Array<{ inquiryId: string }>): Promise<Map<string, PlanningSalesOrder>> {
   const prisma = prismaOrThrow();
-  const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
-  const family = groupKeys.length ? await prisma.commercialInquiry.findMany({ where: { inquiryGroupKey: { in: groupKeys } }, select: { id: true, inquiryGroupKey: true } }) : [];
-  const versionsOf = new Map<string, string[]>();
-  for (const v of family) versionsOf.set(v.inquiryGroupKey as string, [...(versionsOf.get(v.inquiryGroupKey as string) ?? []), v.id]);
-  const idsOf = (r: { inquiryId: string; inquiryGroupKey: string | null }) => (r.inquiryGroupKey ? versionsOf.get(r.inquiryGroupKey) ?? [r.inquiryId] : [r.inquiryId]);
+  const select = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true } as const;
+  const own = rows.length ? await prisma.commercialInquiry.findMany({ where: { id: { in: rows.map((r) => r.inquiryId) } }, select }) : [];
+  const groupOf = (v: { inquiryGroupKey: string | null; inquiryNumber: string }) => v.inquiryGroupKey || v.inquiryNumber;
+  const groups = [...new Set(own.map(groupOf))];
+  const family = groups.length
+    ? await prisma.commercialInquiry.findMany({ where: { customerId: { in: own.map((o) => o.customerId) }, OR: [{ inquiryGroupKey: { in: groups } }, { inquiryNumber: { in: groups } }] }, select })
+    : [];
+  const ownById = new Map(own.map((o) => [o.id, o]));
+  const idsOf = (r: { inquiryId: string }) => {
+    const me = ownById.get(r.inquiryId);
+    if (!me) return [r.inquiryId];
+    const group = groupOf(me);
+    return [r.inquiryId, ...family.filter((v) => v.customerId === me.customerId && (v.inquiryGroupKey === group || v.inquiryNumber === group)).map((v) => v.id)];
+  };
   const allIds = [...new Set(rows.flatMap(idsOf))];
   const orders = allIds.length
     ? await prisma.epcSalesOrder.findMany({

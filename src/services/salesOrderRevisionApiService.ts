@@ -47,6 +47,8 @@ export interface SalesOrderRevisionsDto {
   pending: AmendmentDto | null;
   canApprove: boolean;
   approveBlockedReason: string | null;
+  /** Why the order itself can no longer be amended (server's words), or null. */
+  orderRefusal?: string | null;
 }
 
 export interface RevisionComparisonDto {

@@ -372,17 +372,21 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
     // R13-16: the screen offers the button only where this answer says so.
     it('the view offers no approval on an order that can no longer be amended, and says why in the words the approval refuses with', async () => {
       const prisma = getPrisma()!;
-      for (const status of ['SUPERSEDED', 'CANCELLED'] as const) {
+      for (const change of [{ status: 'SUPERSEDED' as const }, { status: 'CANCELLED' as const }, { integrationStatus: 'SYNCED' as const }]) {
+        const status = JSON.stringify(change);
         const f = await family();
         const q2 = await f.revised(2);
         const prepared = await prepare(f.order.id, q2.id);
         const open = await loadSalesOrderRevisionsView(f.order.id, people.owner);
         assert.deepEqual([open.canApprove, open.approveBlockedReason], [true, null], 'a confirmed order is offered');
-        await prisma.epcSalesOrder.update({ where: { id: f.order.id }, data: { status } });
+        assert.equal(open.orderRefusal, null);
+        await prisma.epcSalesOrder.update({ where: { id: f.order.id }, data: change });
         const view = await loadSalesOrderRevisionsView(f.order.id, people.owner);
         const refused = await refusal(approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Try.' }, people.owner));
         assert.equal(view.canApprove, false, status);
         assert.equal(view.approveBlockedReason, refused.message, status);
+        assert.equal(view.orderRefusal, refused.message, status);
+        assert.equal((await loadSalesOrderRevisionsView(f.order.id, people.manager)).orderRefusal, refused.message, `${status}: whoever reads`);
         assert.equal(await prisma.epcSalesOrderRevision.count({ where: { salesOrderId: f.order.id } }), 1, 'nothing was approved');
       }
     });
@@ -423,6 +427,48 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       assert.deepEqual([after.revisionNo, after.amendmentPending], [1, false]);
       assert.deepEqual([queue.revisionNo, queue.amendmentPending], [after.revisionNo, after.amendmentPending]);
       assert.equal((await row(bare.inq1)).salesOrder, null);
+    });
+
+    const flowRow = (inq: { id: string; inquiryGroupKey: string | null }) =>
+      getPrisma()!.quotationFlow.create({
+        data: { inquiryId: inq.id, inquiryGroupKey: inq.inquiryGroupKey, stage: 'COSTING', toStatus: 'RELEASED', sentToTechnicalOfficeAt: new Date(), lastActionAt: new Date(), stageEnteredAt: new Date() },
+      });
+    const planningRow = async (inq: { id: string; inquiryNumber: string }) =>
+      (await listDepartmentQuotations('planning', { search: inq.inquiryNumber, pageSize: 100 }, people.planning)).rows.find((r) => r.inquiryId === inq.id)!;
+
+    it('neither list says "Amendment waiting" on an order that can no longer be amended (cancelled, superseded, sent to the ERP)', async () => {
+      const prisma = getPrisma()!;
+      for (const change of [{ status: 'CANCELLED' as const }, { status: 'SUPERSEDED' as const }, { integrationStatus: 'SYNCED' as const }]) {
+        const what = JSON.stringify(change);
+        const f = await family();
+        await flowRow(f.inq1);
+        await prepare(f.order.id, (await f.revised(2)).id);
+        assert.equal((await planningRow(f.inq1)).salesOrder!.amendmentPending, true, `${what}: waiting while it can be amended`);
+        await prisma.epcSalesOrder.update({ where: { id: f.order.id }, data: change });
+        assert.equal((await planningRow(f.inq1)).salesOrder!.amendmentPending, false, what);
+        const queued = (await listReleaseQueue(people.owner)).rows.find((r) => r.salesOrderId === f.order.id);
+        // The queue lists confirmed orders only; the one sent to the ERP stays in it.
+        assert.equal(queued?.amendmentPending, 'integrationStatus' in change ? false : undefined, what);
+      }
+    });
+
+    it('Planning\'s row never shows another customer\'s order when the two share a group key', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      await flowRow(f.inq1);
+      const number = `${f.group}-OTHER`;
+      inquiryNumbers.push(number);
+      const other = await prisma.commercialInquiry.create({
+        data: { inquiryNumber: number, inquiryGroupKey: f.group, versionNo: 1, customerId: `C-OTHER-${stamp}`, customerName: `Other ${stamp}`, status: 'QUOTED', createdBy: people.owner.name, currency: 'USD' },
+      });
+      await flowRow(other);
+      assert.equal((await planningRow(other)).salesOrder, null, 'the other customer has no order');
+      const order = await prisma.epcSalesOrder.create({
+        data: { salesOrderNumber: `SO-OTHER-${stamp}`, inquiryId: other.id, orderOrigin: 'QUOTATION', orderFulfillmentMode: 'MTO', customerId: `C-OTHER-${stamp}`, customerName: `Other ${stamp}`, status: 'CONFIRMED' },
+      });
+      orderIds.push(order.id);
+      assert.equal((await planningRow(other)).salesOrder!.salesOrderNumber, order.salesOrderNumber);
+      assert.equal((await planningRow(f.inq1)).salesOrder!.salesOrderNumber, f.order.salesOrderNumber, 'the newer order of the other customer is not ours');
     });
 
     it('a customer reads no revisions or amendments', async () => {

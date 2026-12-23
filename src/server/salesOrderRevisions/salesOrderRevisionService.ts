@@ -75,6 +75,8 @@ export interface SalesOrderRevisionsView {
   canApprove: boolean;
   /** Why the viewer cannot approve (shown beside a pending amendment), or null. */
   approveBlockedReason: string | null;
+  /** Why the order itself can no longer be amended, whoever is looking, or null. */
+  orderRefusal: string | null;
 }
 
 /** Internal users who may read the order. Customers never read revisions. */
@@ -165,6 +167,7 @@ export async function loadSalesOrderRevisionsView(idOrNumber: string, actor: Req
   const current = revisions[revisions.length - 1];
   let canApprove = false;
   let approveBlockedReason: string | null = null;
+  const orderRefusal = amendmentOrderRefusal({ orderStatus: order.status, integrationStatus: order.integrationStatus })?.message ?? null;
   if (pending) {
     const inquiry = order.inquiryId
       ? await prisma.commercialInquiry.findUnique({ where: { id: order.inquiryId }, select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true } })
@@ -172,7 +175,7 @@ export async function loadSalesOrderRevisionsView(idOrNumber: string, actor: Req
     approveBlockedReason = inquiry
       ? await salesOfferOwnerRefusalFor(inquiry, { id: actor.id, roles: actor.roles, role: actor.role }, 'SO_AMENDMENT')
       : 'The order has no quotation, so nobody can be named its Sales owner.';
-    approveBlockedReason ??= amendmentOrderRefusal({ orderStatus: order.status, integrationStatus: order.integrationStatus })?.message ?? null;
+    approveBlockedReason ??= orderRefusal;
     canApprove = approveBlockedReason === null;
   }
   return {
@@ -187,6 +190,7 @@ export async function loadSalesOrderRevisionsView(idOrNumber: string, actor: Req
     pending,
     canApprove,
     approveBlockedReason,
+    orderRefusal,
   };
 }
 

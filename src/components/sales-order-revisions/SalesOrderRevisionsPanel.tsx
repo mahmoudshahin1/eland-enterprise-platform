@@ -95,7 +95,11 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
         </tbody>
       </table>
 
-      {pending && (
+      {pending && view.orderRefusal && (
+        <p className="border border-[#ccdcec] bg-slate-50 p-3 text-slate-700" data-testid="so-amendment-blocked">{view.orderRefusal}</p>
+      )}
+
+      {pending && !view.orderRefusal && (
         <div className="border border-[#f05335] bg-[#fff6f3] p-3 space-y-2" data-testid="so-amendment-pending">
           <p className="font-semibold text-[#002f60]">
             Amendment waiting: {view.salesOrderNumber} would become Rev.{(view.currentRevNo ?? 0) + 1} from {pending.toQuotationNumber ?? 'the revised quotation'}{pending.toQuotationVersionNo ? ` V${pending.toQuotationVersionNo}` : ''}.
@@ -142,7 +146,7 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
             <label className="font-semibold text-slate-700">with
               <select className="ml-1 border border-slate-300 px-1 py-1" value={String(to)} onChange={(e) => setTo(e.target.value === 'pending' ? 'pending' : Number(e.target.value))} aria-label="Compare to revision">
                 {view.revisions.map((r) => <option key={r.id} value={r.revNo}>Rev.{r.revNo}</option>)}
-                {pending && <option value="pending">Prepared version (waiting)</option>}
+                {pending && <option value="pending">{view.orderRefusal ? 'Prepared version' : 'Prepared version (waiting)'}</option>}
               </select>
             </label>
             <button type="button" className="eq-btn2" disabled={busy} onClick={() => void compare()} data-testid="so-revisions-compare-button">Compare</button>

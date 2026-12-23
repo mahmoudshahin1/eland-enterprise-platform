@@ -79,12 +79,21 @@ describe('R13-10B Sales Order revisions in the browser', { skip }, () => {
     assert.match(ui!.byTestId('so-amendment-blocked').textContent ?? '', /Only the quotation's Sales owner/);
   });
 
+  it('on an order that can no longer be amended a reader who is not the owner reads that reason too, not who would approve', async () => {
+    const why = 'The Sales Order is cancelled, so it cannot be amended.';
+    await open([view({ status: 'CANCELLED', canApprove: false, approveBlockedReason: "Only the quotation's Sales owner can approve.", orderRefusal: why })]);
+    assert.equal(ui!.byTestId('so-amendment-blocked').textContent, why);
+    assert.ok(!/Sales owner/.test(ui!.byTestId('so-revisions').textContent ?? ''));
+  });
+
   it('on an order that can no longer be amended the owner has no Approve button and no reason box, and reads why as the server says it', async () => {
     const why = 'The Sales Order was replaced by another order, so it cannot be amended.';
-    await open([view({ status: 'SUPERSEDED', canApprove: false, approveBlockedReason: why })]);
+    await open([view({ status: 'SUPERSEDED', canApprove: false, approveBlockedReason: why, orderRefusal: why })]);
     assert.equal(ui!.host.querySelector('[data-testid="so-amendment-approve"]'), null);
     assert.equal(ui!.host.querySelector('textarea'), null);
     assert.equal(ui!.byTestId('so-amendment-blocked').textContent, why);
+    assert.equal(ui!.host.querySelector('[data-testid="so-amendment-pending"]'), null);
+    assert.ok(!/waiting|until the quotation|would become/i.test(ui!.byTestId('so-revisions').textContent ?? ''), 'nothing says it still waits');
   });
 
   it('Compare asks the server for the chosen revisions or the prepared version and lists the differences', async () => {
