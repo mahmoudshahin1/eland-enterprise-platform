@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CABLE_DOCUMENT_MAX_ENTRIES, readCableDocuments, readIntakeFileLines } from './cableDocumentReader';
+import { CABLE_DOCUMENT_MAX_ENTRIES, readCableDocuments, readIntakeFileLines, readItemListLines } from './cableDocumentReader';
 import { CABLE_UPLOAD_MAX_CABLES } from '../../domain/cableLibrary/cableDocumentSplit';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -109,3 +109,29 @@ describe('reading limits', () => {
     assert.equal(rows.length, 5000);
   });
 });
+
+describe('R13-9 reading the items of an item list (the proposals job)', () => {
+  const bytes = (name: string) => readFileSync(path.join(here, 'fixtures', name));
+
+  it('a text PDF gives its item lines; an Excel list gives the same kind of lines', async () => {
+    const warnings: string[] = [];
+    const pdf = await readItemListLines({ name: 'customer-cable-list.pdf', bytes: bytes('customer-cable-list.pdf') }, warnings);
+    assert.ok(pdf.length >= 4, `${pdf.length} lines read from the PDF`);
+    assert.ok(pdf.some((l) => /240/.test(l.text)), 'a cable of the list is among them');
+    assert.deepEqual(warnings, []);
+    const xlsx = await readItemListLines({ name: 'customer-cable-list.xlsx', bytes: bytes('customer-cable-list.xlsx') }, warnings);
+    assert.ok(xlsx.length >= 4);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('a PDF with no text (a scan) says so in plain words and makes up no item; an empty file says it is empty', async () => {
+    const warnings: string[] = [];
+    const scan = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
+    assert.deepEqual(await readItemListLines({ name: 'scan.pdf', bytes: scan }, warnings), []);
+    assert.ok(warnings.some((w) => /no cable text was found\. A scanned PDF has no text to read/.test(w) || /could not be read/.test(w)), warnings.join(' | '));
+    const empty: string[] = [];
+    assert.deepEqual(await readItemListLines({ name: 'empty.pdf', bytes: Buffer.alloc(0) }, empty), []);
+    assert.match(empty[0], /the file is empty/);
+  });
+});
+

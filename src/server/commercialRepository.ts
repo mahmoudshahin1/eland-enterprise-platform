@@ -3277,6 +3277,11 @@ export async function addInquiryAttachment(
     action: 'CREATE',
     message: `Attached ${fileName} to ${inquiry.inquiryNumber}`,
   });
+  // R13-9: an item list Sales attached (Excel, CSV, text PDF) gets its cable proposals in the background; nothing is bound and the upload
+  // never waits for it. (Loaded when needed: the proposals read the cable library, which reads this module.)
+  if (department === 'SALES') {
+    void import('./cableLibrary/cableProposalService').then((m) => m.scheduleItemListProposals(inquiry.id, row.id, row.fileName, row.uploadedByDepartment, actor));
+  }
   return {
     id: row.id,
     fileName: row.fileName,

@@ -1,9 +1,11 @@
 import React from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw, Search } from 'lucide-react';
 import { quotationFlowApi, type RecalculateLineResult } from '../../services/quotationFlowApiService';
 import { cableLibraryApi } from '../../services/cableLibraryApiService';
 import { CombinedOfferPanel } from './CombinedOfferPanel';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
+import { TechQuoteCableSearch } from './TechQuoteCableSearch';
+import { TechQuoteItemProposals } from './TechQuoteItemProposals';
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteLaggingAlarms } from './TechQuoteLaggingAlarms';
 import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
@@ -23,6 +25,7 @@ const RESULT_TONE: Record<RecalculateLineResult['status'], string> = {
  * form and the cable grid with its inline cutting rows. `pilot` only swaps the button style; nothing else differs.
  */
 export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boolean }> = ({ page, pilot = false }) => {
+  const [searching, setSearching] = React.useState(false);
   const {
     token, detail, technical, canEdit, tds, drumMaster, recalcBusy, recalcResults, setRecalcResults, addingCable, setAddingCable,
     setConfirm, recalculateAll, activityKey, bumpActivity, setTechnical, setNotice, setOpError, busyLineId, lineOp, onCableChanged,
@@ -65,6 +68,11 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
               <RefreshCw className={`h-3.5 w-3.5 ${recalcBusy ? 'animate-spin' : ''}`} /> {recalcBusy ? 'Recalculating…' : 'Recalculate drums'}
             </button>
             <TechQuoteRematchAll token={token} inquiryId={detail.inquiryId} canEdit={canEdit} disabled={technical.lines.length === 0} onChanged={onCableChanged} />
+            {technical.canUseCableLibrary === true && !searching && (
+              <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setSearching(true)} data-testid="techquote-open-cable-search">
+                <Search className="h-3.5 w-3.5" /> Search cables
+              </button>
+            )}
             {!addingCable && (
               <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
                 <Plus className="h-3.5 w-3.5" /> Add cable
@@ -114,6 +122,35 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           onAdded={(next) => {
             setTechnical(next);
             setNotice('Cable added.');
+            setOpError(null);
+            bumpActivity();
+          }}
+        />
+      )}
+
+      {canEdit && searching && (
+        <TechQuoteCableSearch
+          token={token}
+          inquiryId={detail.inquiryId}
+          canEdit={canEdit}
+          onClose={() => setSearching(false)}
+          onBound={(next, text) => {
+            setTechnical(next);
+            setNotice(text);
+            setOpError(null);
+            bumpActivity();
+          }}
+        />
+      )}
+      {technical.canUseCableLibrary === true && (
+        <TechQuoteItemProposals
+          token={token}
+          inquiryId={detail.inquiryId}
+          canEdit={canEdit}
+          reloadKey={activityKey}
+          onBound={(next, text) => {
+            setTechnical(next);
+            setNotice(text);
             setOpError(null);
             bumpActivity();
           }}

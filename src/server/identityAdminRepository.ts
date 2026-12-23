@@ -184,6 +184,8 @@ export async function updateUser(
     isTechnicalOfficeDepartmentHead?: boolean;
     /** D8: Admin-only, audited below. The Head of Sales dashboard scope is Admin or this flag; no other heuristic. */
     isHeadOfSales?: boolean;
+    /** R13-9 (D6): Admin-only label, audited below; it carries no permission (import approval is the TECHNICAL_OFFICE_MANAGER role). */
+    isTechnicalOfficeSectionHead?: boolean;
     customerId?: string | null;
   },
   actor: RequestActor
@@ -223,6 +225,8 @@ export async function updateUser(
             ? Boolean(input.isTechnicalOfficeDepartmentHead)
             : prev.isTechnicalOfficeDepartmentHead,
         isHeadOfSales: input.isHeadOfSales !== undefined ? Boolean(input.isHeadOfSales) : prev.isHeadOfSales,
+        isTechnicalOfficeSectionHead:
+          input.isTechnicalOfficeSectionHead !== undefined ? Boolean(input.isTechnicalOfficeSectionHead) : prev.isTechnicalOfficeSectionHead,
         customerId: input.customerId !== undefined ? input.customerId : prev.customerId,
       },
     });
@@ -242,6 +246,7 @@ export async function updateUser(
       reportToUserId: previous.reportToUserId,
       isTechnicalOfficeDepartmentHead: previous.isTechnicalOfficeDepartmentHead,
       isHeadOfSales: previous.isHeadOfSales,
+      isTechnicalOfficeSectionHead: previous.isTechnicalOfficeSectionHead,
     },
     newValue: {
       fullName: updated.fullName,
@@ -251,6 +256,7 @@ export async function updateUser(
       reportToUserId: updated.reportToUserId,
       isTechnicalOfficeDepartmentHead: updated.isTechnicalOfficeDepartmentHead,
       isHeadOfSales: updated.isHeadOfSales,
+      isTechnicalOfficeSectionHead: updated.isTechnicalOfficeSectionHead,
     },
   });
   return getUserById(id);

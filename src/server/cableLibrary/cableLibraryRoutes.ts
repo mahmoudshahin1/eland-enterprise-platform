@@ -5,6 +5,13 @@
  *   POST /read                                         split uploaded files into cables, rematch each one
  *   POST /rematch                                      rematch typed specs (one or more cables)
  *   GET  /cables?q=&page=&pageSize=                    every Cable Master cable, a page at a time
+ *   GET  /search?q=&conductor=&cores=&sizeMm2=&...     manual search (text or parameters), paged, active and in scope
+ *   POST /quotations/:inquiryId/lines/bind-searched    Bind: a searched Cable Master cable becomes a line (the server works the match out)
+ *   GET  /quotations/:inquiryId/proposals              the proposals for the item lists Sales attached
+ *   POST /quotations/:inquiryId/proposals/read         read one attached item list now
+ *   POST /quotations/:inquiryId/proposals/refresh      rematch the item lists (after an import)
+ *   POST /quotations/:inquiryId/proposals/accept-exact the one button: items whose file names a material number of the library
+ *   POST /quotations/:inquiryId/proposals/:id/use      Use this on one proposed cable
  *   POST /quotations/:inquiryId/rematch                Rematch all (or { lineId } for one cable)
  *   PUT  /quotations/:inquiryId/lines/:lineId/spec     save a custom cable's specs on its line
  *   PUT  /quotations/:inquiryId/lines/:lineId/colour   the line's colour coding (any cable)
@@ -30,6 +37,8 @@ import {
   useCableMatchOnLine,
 } from './technicalQuotationCableService';
 import { getVipBuildGroup, vipCablePrefill } from './vipCableBuildService';
+import { bindSearchedCable, searchCables } from './cableSearchService';
+import { acceptExactItemProposals, bindItemProposal, listItemProposals, readItemListNow, refreshItemProposals } from './cableProposalService';
 import { approveQuotationLineCable, buildQuotationLineCable } from './quotationNewCableService';
 import type { CableLibraryContext } from './cableLibraryRepository';
 import type { CableDocumentFile } from './cableDocumentReader';
@@ -94,6 +103,22 @@ cableLibraryRouter.get(
     return browseCables(req.query, actor, owners, req.query.forQuotationLine === 'true');
   })
 );
+
+cableLibraryRouter.get(
+  '/search',
+  route(async (req, actor) => {
+    assertCanUseCableLibrary(actor);
+    const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : '';
+    const owners = inquiryId ? (await quotationLibraryContext(inquiryId)).customerMasterIds ?? [] : [];
+    return searchCables(req.query, actor, owners, req.query.forQuotationLine === 'true');
+  })
+);
+cableLibraryRouter.post('/quotations/:inquiryId/lines/bind-searched', route((req, actor) => bindSearchedCable(req.params.inquiryId, req.body || {}, actor)));
+cableLibraryRouter.get('/quotations/:inquiryId/proposals', route((req, actor) => listItemProposals(req.params.inquiryId, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/proposals/read', route((req, actor) => readItemListNow(req.params.inquiryId, String(req.body?.attachmentId ?? ''), actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/proposals/refresh', route((req, actor) => refreshItemProposals(req.params.inquiryId, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/proposals/accept-exact', route((req, actor) => acceptExactItemProposals(req.params.inquiryId, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/proposals/:proposalId/use', route((req, actor) => bindItemProposal(req.params.inquiryId, req.params.proposalId, req.body || {}, actor)));
 
 cableLibraryRouter.post(
   '/quotations/:inquiryId/rematch',

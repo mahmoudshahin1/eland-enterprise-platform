@@ -40,6 +40,7 @@ export function toSafeUser(user: {
   reportToUserId?: string | null;
   isTechnicalOfficeDepartmentHead?: boolean | null;
   isHeadOfSales?: boolean | null;
+  isTechnicalOfficeSectionHead?: boolean | null;
   customerId?: string | null;
   userType: string;
   status: string;
@@ -69,6 +70,7 @@ export function toSafeUser(user: {
     reportToUserId: user.reportToUserId || null,
     isTechnicalOfficeDepartmentHead: Boolean(user.isTechnicalOfficeDepartmentHead),
     isHeadOfSales: Boolean(user.isHeadOfSales),
+    isTechnicalOfficeSectionHead: Boolean(user.isTechnicalOfficeSectionHead),
     customerId: user.customerId || undefined,
     customerCode: user.customerId || undefined,
     userType: user.userType,

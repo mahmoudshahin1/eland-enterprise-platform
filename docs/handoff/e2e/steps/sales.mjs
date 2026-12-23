@@ -31,11 +31,20 @@ export async function fillNewQuotation(s, { project, ref, lines, region, priorit
   await s.type(s.input('Or paste cable lines', 'textarea'), lines.join('\n'));
   await s.click('Read with agent');
   await s.waitFor(() => s.all('[data-testid="intake-lines"] [role="status"]').some((e) => /^Read \d+ line/.test(s.text(e))), { timeout: 30000, what: 'agent read' });
-  // Confirm a quantity for every chosen line.
-  for (const box of s.all('input[type="checkbox"][aria-label^="Use line"]')) {
-    if (!box.checked) {
-      const row = box.closest('tr');
-      s.log('[agent] unticked line', s.text(row).slice(0, 200));
+  // R13-9: the agent chooses nothing. Like the Sales rep, press Use this on the first proposed cable of every line that EXISTS or is CLOSE, ask
+  // for the design of a NEW DESIGN line, and tick every other line (then confirm a quantity for every chosen line).
+  for (const row of s.all('[data-testid="intake-lines"] tbody tr')) {
+    const use = s.all('button', row).find((b) => /^Use .+ for line \d+$/.test(b.getAttribute('aria-label') || ''));
+    if (use && /EXISTS|CLOSE/.test(s.text(row))) {
+      s.log('[agent] Use this', s.text(row).slice(0, 120));
+      await s.click(use);
+      continue;
+    }
+    const design = s.all('input[type="checkbox"]', row).find((c) => /Request design/.test(s.text(c.closest('label') || row)));
+    if (design && !design.checked) await s.click(design);
+    const box = s.all('input[type="checkbox"][aria-label^="Use line"]', row)[0];
+    if (box && !box.checked) {
+      s.log('[agent] ticked line', s.text(row).slice(0, 200));
       await s.click(box);
     }
   }

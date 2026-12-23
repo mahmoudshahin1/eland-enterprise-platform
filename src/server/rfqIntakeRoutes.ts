@@ -13,29 +13,11 @@ import { DomainError, issue } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { assertCanManageInquiry, assertCanWriteCommercialRecords } from './rbac';
 import { getPrisma } from './db';
-import { appendServerAudit } from './serverAudit';
-import { assertCustomerActiveForQuoting, isCustomerInactiveForQuotingError } from './customerCompanyStatus';
-import { addInquiryLine } from './commercialRepository';
-import { createTechnicalOfficeRequest } from './masterDataRepository';
-import { toCanonicalTcrStatus } from '../domain/tcrStatus';
-import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNumbering';
-import { notifyWorkflowTransition } from './workflowNotificationService';
-import { readIntakeFileLines } from './cableLibrary/cableDocumentReader';
+import { isCustomerInactiveForQuotingError } from './customerCompanyStatus';
 import { searchIntakeCustomerOptions } from './rfqIntakeCustomers';
-import {
-  intakeLineLengthMeters,
-  intakeLineSourceNote,
-  extractTextLines,
-  proposeLines,
-  type CableMasterCandidate,
-  type IntakeLineInput,
-  type ParsedCableRequest,
-} from '../domain/rfqIntakeAgent';
+import { commitIntake, previewIntake } from './rfqIntakeService';
 
 export const rfqIntakeRouter = Router();
-
-const MAX_FILES = 5;
-const MAX_LINES = 500;
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -80,45 +62,10 @@ rfqIntakeRouter.get('/customers', async (req, res) => {
 
 /* ---------------- preview (read-only) ---------------- */
 
-interface PreviewFile {
-  name?: string;
-  contentBase64?: string;
-}
-
-const readFileLines = (file: PreviewFile, warnings: string[]): IntakeLineInput[] => readIntakeFileLines(file, warnings);
-
-async function loadCatalogue(): Promise<CableMasterCandidate[]> {
-  const prisma = requirePrisma();
-  return prisma.cableMaster.findMany({
-    where: { status: 'ACTIVE' },
-    select: {
-      materialNumber: true, description: true, conductor: true, cores: true, conductorSize: true, voltage: true,
-      insulation: true, screen: true, armour: true, sheath: true, sheathColour: true, standard: true,
-    },
-  });
-}
-
 rfqIntakeRouter.post('/preview', async (req, res) => {
   try {
-    await requireInternalSales(req);
-    const body = req.body || {};
-    const files: PreviewFile[] = Array.isArray(body.files) ? body.files.slice(0, MAX_FILES) : [];
-    const warnings: string[] = [];
-    let lines: IntakeLineInput[] = [];
-    for (const f of files) lines.push(...readFileLines(f, warnings));
-    if (typeof body.text === 'string' && body.text.trim()) {
-      const out = extractTextLines(body.text);
-      lines.push(...out.lines);
-      warnings.push(...out.warnings);
-    }
-    if (lines.length > MAX_LINES) {
-      warnings.push(`Only the first ${MAX_LINES} lines were read.`);
-      lines = lines.slice(0, MAX_LINES);
-    }
-    lines = lines.map((l, i) => ({ ...l, lineNo: i + 1 }));
-    const catalogue = await loadCatalogue();
-    const result = proposeLines(lines, catalogue);
-    res.json({ ...result, warnings, catalogueSize: catalogue.length });
+    const actor = await requireInternalSales(req);
+    res.json(await previewIntake(req.body || {}, actor));
   } catch (err) {
     send(res, err);
   }
@@ -126,97 +73,10 @@ rfqIntakeRouter.post('/preview', async (req, res) => {
 
 /* ---------------- commit (person-confirmed) ---------------- */
 
-interface CommitLine {
-  lineNo?: number;
-  text?: string;
-  quantity?: number | null;
-  uom?: string | null;
-  outcome?: string;
-  materialNumber?: string | null;
-  requestDesign?: boolean;
-  parsed?: ParsedCableRequest;
-  source?: string;
-}
-
 rfqIntakeRouter.post('/inquiries/:id/commit', async (req, res) => {
   try {
     const actor = await requireInternalSales(req);
-    const prisma = requirePrisma();
-    const inquiry = await prisma.commercialInquiry.findFirst({
-      where: { OR: [{ id: req.params.id }, { inquiryNumber: req.params.id }] },
-      select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true },
-    });
-    if (!inquiry) throw issue('NOT_FOUND', `Inquiry ${req.params.id} not found.`);
-    // A6: no quotation lines are added for an INACTIVE company.
-    await assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId);
-
-    const lines: CommitLine[] = Array.isArray(req.body?.lines) ? req.body.lines.slice(0, MAX_LINES) : [];
-    if (lines.length === 0) throw issue('VALIDATION_FAILED', 'Choose at least one line to add.');
-    const missingQty = lines.filter((l) => !(typeof l.quantity === 'number' && l.quantity > 0));
-    if (missingQty.length) {
-      throw issue('VALIDATION_FAILED', 'Every chosen line needs a confirmed quantity. The agent does not guess quantities.', {
-        lines: missingQty.map((l) => l.lineNo),
-      });
-    }
-
-    const added: Array<{ lineNo?: number; materialNumber: string | null; technicalOfficeRequest?: string }> = [];
-    for (const l of lines) {
-      const uom = String(l.uom || 'KM').toUpperCase() === 'M' ? 'M' : 'KM';
-      const useCatalogue = (l.outcome === 'EXISTS' || l.outcome === 'CLOSE') && l.materialNumber;
-      let tcrNumber: string | undefined;
-      let tcrId: string | null = null;
-      if (!useCatalogue && l.requestDesign) {
-        tcrNumber = await allocateTechnicalOfficeRequestNumber(actor);
-        const tcr = await createTechnicalOfficeRequest({
-          requestNumber: tcrNumber,
-          canonicalStatus: toCanonicalTcrStatus('Submitted'),
-          displayStatus: 'Submitted',
-          configuration: { source: 'RFQ_INTAKE_AGENT', inquiryNumber: inquiry.inquiryNumber, requestedText: l.text, parsed: l.parsed ?? null, origin: l.source ?? null },
-          customer: inquiry.customerName ?? undefined,
-          quantity: `${l.quantity} ${uom}`,
-          requesterId: actor.id,
-          requesterName: actor.name,
-          requesterEmail: actor.email,
-          reason: 'RFQ intake: no released Cable Master record matches the requested conductor, cores, size and voltage.',
-        });
-        tcrId = tcr.id;
-      }
-      await addInquiryLine(
-        inquiry.id,
-        {
-          materialNumber: useCatalogue ? String(l.materialNumber) : undefined,
-          cableDescription: String(l.text || '').slice(0, 500),
-          requestedQuantity: Number(l.quantity),
-          quantityUom: uom,
-          // The required length the Technical Office cuts drums for: 2 km is 2000 m, not the 1000 m default.
-          requestedLengthMeters: intakeLineLengthMeters(Number(l.quantity), uom),
-          notes: [intakeLineSourceNote(l.source ? String(l.source) : null), tcrNumber ? `Design requested: ${tcrNumber}` : null].filter(Boolean).join(' · ') || undefined,
-        },
-        actor
-      );
-      if (tcrNumber) {
-        await notifyWorkflowTransition('CUSTOMER_TO_TO', {
-          inquiryId: inquiry.id,
-          inquiryNumber: inquiry.inquiryNumber,
-          requestNumber: tcrNumber,
-          requestId: tcrId,
-          customerName: inquiry.customerName,
-          customerMasterId: inquiry.customerMasterId,
-          constructionDescription: String(l.text || '').slice(0, 200),
-        });
-      }
-      added.push({ lineNo: l.lineNo, materialNumber: useCatalogue ? String(l.materialNumber) : null, technicalOfficeRequest: tcrNumber });
-    }
-
-    await appendServerAudit({
-      actorId: actor.id,
-      actorName: actor.name || actor.email,
-      entity: 'CommercialInquiry',
-      entityId: inquiry.inquiryNumber,
-      action: 'RFQ_INTAKE_COMMIT',
-      newValue: { added },
-    });
-    res.status(201).json({ inquiryNumber: inquiry.inquiryNumber, added });
+    res.status(201).json(await commitIntake(req.params.id, req.body || {}, actor));
   } catch (err) {
     send(res, err);
   }

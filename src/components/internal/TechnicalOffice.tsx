@@ -29,6 +29,7 @@ import { internalPathForTab } from '../../app/shellRoutes';
 import { PageHeader } from '../ui/PageHeader';
 import { Tabs } from '../ui/Tabs';
 import { TechnicalOfficePackingData } from './packing/TechnicalOfficePackingData';
+import { TechnicalOfficeCableImport } from '../technical-office/cable-import/TechnicalOfficeCableImport';
 
 type V3Tab = TechnicalOfficeTabId;
 
@@ -156,6 +157,8 @@ export const TechnicalOffice: React.FC = () => {
       {activeTab === 'manager-dashboard' && can('manager-dashboard') && <TechnicalOfficeManagerDashboard />}
       {/* R13-7A: the packing list and the drum and container safety data, to read (engineers) or work on (those who may). */}
       {activeTab === 'packing-data' && can('packing-data') && <TechnicalOfficePackingData />}
+      {/* R13-9: the cable import template, the upload and the approval queue. */}
+      {activeTab === 'cable-import' && can('cable-import') && <TechnicalOfficeCableImport />}
       {/* A link to other filters opens the page afresh (it reads its filters from the link once). */}
       {activeTab === 'incoming' && can('incoming') && (
         <div className="space-y-4">

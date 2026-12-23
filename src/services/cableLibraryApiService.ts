@@ -7,12 +7,13 @@ import { fileToBase64 } from './rfqIntakeApiService';
 import type { TechnicalLine, TechnicalQuotation } from './quotationFlowApiService';
 import type { CableParams } from '../domain/cableLibrary/cableParameters';
 import type { CableHistory, CableLibrarySourceKind, RematchCandidate } from '../domain/cableLibrary/cableRematch';
+import type { CableCandidateView } from '../domain/cableLibrary/cableCandidates';
 import type { CableDocumentEntry } from '../domain/cableLibrary/cableDocumentSplit';
 import type { LineCableSpec } from '../domain/cableLibrary/lineCableSpec';
 import type { CustomCableMatchPrefill } from '../domain/designBomCableMatch';
 import type { CreateCustomCableInput, CustomCableRequestDto } from './customCableRequestApiService';
 
-export type { CableParams, CableHistory, CableLibrarySourceKind, RematchCandidate, CableDocumentEntry, LineCableSpec };
+export type { CableParams, CableHistory, CableLibrarySourceKind, RematchCandidate, CableDocumentEntry, LineCableSpec, CableCandidateView };
 
 export interface CableMatchResult {
   candidates: RematchCandidate[];
@@ -45,13 +46,62 @@ export interface QuotationLineMatch extends CableMatchResult {
   params: CableParams;
 }
 
+/** One result of the manual search (R13-9): a Cable Master cable with the library's figures against what was typed. */
+export interface CableSearchRow {
+  materialNumber: string;
+  itemCode: string;
+  customerCode: string;
+  description: string;
+  params: CableParams;
+  parameterScore: number | null;
+  textSimilarity: number | null;
+}
+
+export interface CableSearchQuery {
+  q?: string;
+  conductor?: string;
+  cores?: string;
+  sizeMm2?: string;
+  voltage?: string;
+  insulation?: string;
+  armour?: string;
+  sheath?: string;
+  page?: number;
+  pageSize?: number;
+  inquiryId?: string;
+  forQuotationLine?: boolean;
+}
+
+/** One item of an item list Sales attached, with its proposals (up to three, separate scores). Nothing is chosen until Use this. */
+export interface ItemProposal {
+  id: string;
+  attachmentId: string;
+  itemNo: number;
+  sourceRef: string | null;
+  text: string;
+  materialNumber: string | null;
+  quantity: number | null;
+  uom: string | null;
+  status: 'OPEN' | 'BOUND' | string;
+  boundLineId: string | null;
+  changedAt: string | null;
+  changeNote: string | null;
+  candidates: CableCandidateView[];
+}
+
+export interface ItemProposalList {
+  proposals: ItemProposal[];
+  itemLists: Array<{ id: string; fileName: string; items: number }>;
+}
+
 export interface BulkCableInput {
   description: string;
   lengthMeters: number | null;
   tolerancePercent?: number | null;
   params: CableParams;
   fileIndex?: number;
-  use?: { source: CableLibrarySourceKind; id: string; materialNumber: string | null; reference?: string | null; matchPercent?: number } | null;
+  /** Which cable was chosen. The server looks it up and works the match and the reference out itself. */
+  use?: { source: CableLibrarySourceKind; id: string; materialNumber: string | null } | null;
 }
 
 export interface VipUploadedDesign {
@@ -120,7 +170,8 @@ export const cableLibraryApi = {
     httpClient.put<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/spec`, input, { token }),
   saveLineColour: (token: string, inquiryId: string, lineId: string, colour: string) =>
     httpClient.put<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/colour`, { colour }, { token }),
-  useMatch: (token: string, inquiryId: string, lineId: string, candidate: { source: CableLibrarySourceKind; id: string; matchPercent?: number }) =>
+  /** Which cable was chosen (source and id): the server looks it up and works the match out itself; no percent is sent. */
+  useMatch: (token: string, inquiryId: string, lineId: string, candidate: { source: CableLibrarySourceKind; id: string }) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/use`, candidate, { token }),
   buildNewCable: (token: string, inquiryId: string, lineId: string, input: CreateCustomCableInput) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/new-cable`, input, { token }),
@@ -133,6 +184,25 @@ export const cableLibraryApi = {
       { cables, files },
       { token }
     ),
+
+  /** Manual search (R13-9): reads only. */
+  search: (token: string, query: CableSearchQuery) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') p.set(k, String(v));
+    return httpClient.get<{ total: number; page: number; pageSize: number; hits: CableSearchRow[] }>(`${BASE}/search?${p.toString()}`, { token });
+  },
+  /** Bind: the searched cable becomes a line. The server works the match out from the criteria. */
+  bindSearched: (token: string, inquiryId: string, input: { materialNumber: string; lengthMeters: number; criteria: Omit<CableSearchQuery, 'page' | 'pageSize' | 'inquiryId' | 'forQuotationLine'> }) =>
+    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/bind-searched`, input, { token }),
+
+  proposals: (token: string, inquiryId: string) => httpClient.get<ItemProposalList>(`${BASE}/quotations/${id(inquiryId)}/proposals`, { token }),
+  readItemList: (token: string, inquiryId: string, attachmentId: string) =>
+    httpClient.post<ItemProposalList & { items: number; warnings: string[] }>(`${BASE}/quotations/${id(inquiryId)}/proposals/read`, { attachmentId }, { token }),
+  refreshProposals: (token: string, inquiryId: string) => httpClient.post<ItemProposalList & { changed: number }>(`${BASE}/quotations/${id(inquiryId)}/proposals/refresh`, {}, { token }),
+  acceptExactProposals: (token: string, inquiryId: string) =>
+    httpClient.post<ItemProposalList & { accepted: number; skipped: Array<{ itemNo: number; reason: string }>; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/proposals/accept-exact`, {}, { token }),
+  useProposal: (token: string, inquiryId: string, proposalId: string, input: { source: CableLibrarySourceKind; id: string; lengthMeters?: number }) =>
+    httpClient.post<ItemProposalList & { technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/proposals/${id(proposalId)}/use`, input, { token }),
 
   vipGroup: (token: string, groupKey: string) => httpClient.get<VipBuildGroup>(`${BASE}/vip/${id(groupKey)}`, { token }),
   vipPrefill: (token: string, source: CableLibrarySourceKind, candidateId: string) =>

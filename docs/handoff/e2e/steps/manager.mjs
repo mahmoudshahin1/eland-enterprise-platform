@@ -90,7 +90,7 @@ export async function managerDashboard(ctx, report) {
   // The page's own tab bar (the first tablist). Shared Box and Tracking (R13-3) are two more tabs, in their own list below Incoming.
   const pageTabs = s.all('[role="tablist"]')[0];
   const tabs = pageTabs ? s.all('[role="tab"]', pageTabs).map((t) => s.text(t)) : [];
-  report.check('Manager: the Technical Office page has the Home and Incoming tabs only', tabs.length === 2 && tabs[0] === 'Home' && tabs[1] === 'Incoming', tabs.join(' | '));
+  report.check('Manager: the Technical Office page has the Home, Incoming and Cable import tabs only (R13-9 added Cable import)', tabs.length === 3 && tabs[0] === 'Home' && tabs[1] === 'Incoming' && tabs[2] === 'Cable import', tabs.join(' | '));
   await managerTab(s, 'Home');
   await waitDashboard(s);
   report.check('Manager: the Home tab returns to the home page', s.path() === '/internal', s.path());

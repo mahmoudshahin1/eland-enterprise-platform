@@ -24,8 +24,8 @@ const ids = (v: TechnicalOfficeViewer) => technicalOfficeTabs(v).map((t) => t.id
 
 describe('Technical Office tabs', () => {
   it('the TO manager sees Home and Incoming; his Dashboard is on his home page (items 18, 19; R3, R5)', () => {
-    assert.deepEqual(ids(manager), ['home', 'incoming']);
-    assert.deepEqual(technicalOfficeTabs(manager).map((t) => t.label), ['Home', 'Incoming']);
+    assert.deepEqual(ids(manager), ['home', 'incoming', 'cable-import']);
+    assert.deepEqual(technicalOfficeTabs(manager).map((t) => t.label), ['Home', 'Incoming', 'Cable import']);
     // Home is a page of its own (the home page), never a section of the Technical Office page.
     assert.equal(technicalOfficeTabPage('home'), '/internal');
     for (const tab of ['', 'incoming', 'manager-dashboard', 'dashboard', 'home']) assert.equal(initialTechnicalOfficeTab(tab, manager), 'incoming', `?tab=${tab}`);
@@ -58,7 +58,7 @@ describe('Technical Office tabs', () => {
   });
 
   it('engineers keep My Work and the Quotation box, open VIP Custom Cables from a tab, and land on the box', () => {
-    assert.deepEqual(technicalOfficeTabs(engineer).map((t) => t.label), ['My Work', 'Quotation box', 'Packing data', 'VIP Custom Cables']);
+    assert.deepEqual(technicalOfficeTabs(engineer).map((t) => t.label), ['My Work', 'Quotation box', 'Packing data', 'Cable import', 'VIP Custom Cables']);
     assert.equal(technicalOfficeTabPage('vip-cables'), '/internal/technical-office/vip-cables');
     assert.equal(technicalOfficeTabPage('my-work'), null);
     // A page tab never opens as a section of the Technical Office page.
@@ -71,7 +71,7 @@ describe('Technical Office tabs', () => {
   });
 
   it('the administrator keeps every working tab, has the manager\'s two pages, and opens on the Dashboard; Dispatch Queue is VIP Custom Cables (item 20; R3)', () => {
-    assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'incoming', 'manager-dashboard', 'packing-data']);
+    assert.deepEqual(ids(admin), ['dashboard', 'queue', 'overview', 'my-work', 'incoming', 'manager-dashboard', 'packing-data', 'cable-import']);
     assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'manager-dashboard')?.label, 'Manager dashboard');
     assert.equal(technicalOfficeTabs(admin).find((t) => t.id === 'queue')?.label, 'VIP assign');
     assert.equal(technicalOfficeTabs(admin).some((t) => t.label === 'Dispatch Queue'), false);
@@ -93,6 +93,16 @@ describe('R13-7A Technical Office tab "Packing data"', () => {
   });
   it('a manager asking for it opens Incoming, as for his other retired links', () => {
     assert.equal(initialTechnicalOfficeTab('packing-data', manager), 'incoming');
+  });
+});
+
+describe('R13-9 Technical Office tab "Cable import"', () => {
+  it('every Technical Office viewer has it (the manager to decide, the engineer to upload and watch); it is a section, not a page of its own', () => {
+    for (const v of [manager, engineer, admin]) assert.equal(canOpenTechnicalOfficeTab('cable-import', v), true);
+    assert.equal(technicalOfficeTabs(engineer).find((t) => t.id === 'cable-import')?.label, 'Cable import');
+    assert.equal(technicalOfficeTabPage('cable-import'), null);
+    assert.equal(initialTechnicalOfficeTab('cable-import', engineer), 'cable-import');
+    assert.equal(initialTechnicalOfficeTab('cable-import', manager), 'cable-import');
   });
 });
 

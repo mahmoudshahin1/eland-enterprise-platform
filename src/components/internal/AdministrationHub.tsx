@@ -39,6 +39,7 @@ type SafeUser = {
   reportToUserId?: string | null;
   isTechnicalOfficeDepartmentHead?: boolean;
   isHeadOfSales?: boolean;
+  isTechnicalOfficeSectionHead?: boolean;
   customerId?: string;
   userType: string;
   status: string;
@@ -526,6 +527,11 @@ export const AdministrationHub: React.FC = () => {
                           TO Head
                         </span>
                       )}
+                      {u.isTechnicalOfficeSectionHead && (
+                        <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-blue-50 border border-blue-200 text-blue-800 font-bold" data-testid="section-head-badge">
+                          TO Section Head
+                        </span>
+                      )}
                       {u.isHeadOfSales && (
                         <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
                           Head of Sales
@@ -822,6 +828,7 @@ function EditUserForm({
   const [reportToUserId, setReportToUserId] = useState(user.reportToUserId || '');
   const [isDeptHead, setIsDeptHead] = useState(Boolean(user.isTechnicalOfficeDepartmentHead));
   const [isHeadOfSales, setIsHeadOfSales] = useState(Boolean(user.isHeadOfSales));
+  const [isSectionHead, setIsSectionHead] = useState(Boolean(user.isTechnicalOfficeSectionHead));
   const [customerId, setCustomerId] = useState(user.customerId || '');
   const [roleCode, setRoleCode] = useState(user.roles?.[0] || '');
   return (
@@ -848,6 +855,10 @@ function EditUserForm({
         <input type="checkbox" checked={isHeadOfSales} onChange={(e) => setIsHeadOfSales(e.target.checked)} />
         Head of Sales (sees every region's Sales dashboard)
       </label>
+      <label className="flex items-center gap-2 py-1 font-semibold">
+        <input type="checkbox" checked={isSectionHead} onChange={(e) => setIsSectionHead(e.target.checked)} data-testid="section-head-checkbox" />
+        Technical Office Section Head (a label only; import approval comes from the Technical Office Manager role)
+      </label>
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
       <UserRolesList roles={user.roles || []} onRemove={onRemoveRole} />
       <select className="border rounded-none px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
@@ -867,6 +878,7 @@ function EditUserForm({
               reportToUserId: reportToUserId || null,
               isTechnicalOfficeDepartmentHead: isDeptHead,
               isHeadOfSales,
+              isTechnicalOfficeSectionHead: isSectionHead,
               customerId: customerId || null,
             },
             roleCode

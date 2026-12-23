@@ -71,6 +71,33 @@ export function readIntakeFileLines(file: CableDocumentFile, warnings: string[])
   return [];
 }
 
+/**
+ * The items of an item list a person attached (R13-9): Excel, CSV and text by the intake reader, a text PDF by its lines. A scanned PDF has
+ * no text to read: that is said in plain words and no item is made up.
+ */
+export async function readItemListLines(file: { name: string; bytes: Buffer }, warnings: string[]): Promise<IntakeLineInput[]> {
+  const name = String(file.name || 'file').slice(0, 200);
+  const ext = extensionOf(name);
+  if (ext !== 'pdf') return readIntakeFileLines({ name, contentBase64: file.bytes.toString('base64') }, warnings);
+  if (file.bytes.length === 0) {
+    warnings.push(`${name}: the file is empty.`);
+    return [];
+  }
+  if (file.bytes.length > CABLE_DOCUMENT_MAX_BYTES) {
+    warnings.push(`${name}: larger than 8 MB, not read.`);
+    return [];
+  }
+  try {
+    const text = (await readPdfLines(file.bytes)).map((l) => l.text).join('\n');
+    const out = extractTextLines(text, name);
+    if (out.lines.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; attach the list as Excel or enter the cables by hand.`);
+    return out.lines;
+  } catch (err) {
+    warnings.push(`${name}: the file could not be read (${err instanceof Error ? err.message : 'unknown error'}).`);
+    return [];
+  }
+}
+
 function readTableFile(name: string, bytes: Buffer, warnings: string[], room: number): CableDocumentEntry[] {
   const wb = XLSX.read(bytes, XLSX_READ_OPTIONS);
   const entries: CableDocumentEntry[] = [];

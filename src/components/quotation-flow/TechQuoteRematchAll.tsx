@@ -78,7 +78,7 @@ export const TechQuoteRematchAll: React.FC<TechQuoteRematchAllProps> = ({ token,
                       <RematchResults
                         candidates={l.candidates}
                         busy={busy}
-                        onUse={canEdit ? (c) => void use(l, { source: c.source, id: c.id, matchPercent: c.matchPercent }) : undefined}
+                        onUse={canEdit ? (c) => void use(l, { source: c.source, id: c.id }) : undefined}
                       />
                       <CableHistoryPanel history={l.history} />
                     </div>

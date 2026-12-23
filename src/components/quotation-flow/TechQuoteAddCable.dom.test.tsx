@@ -126,7 +126,7 @@ describe('TechQuoteAddCable in the browser', { skip }, () => {
     await ui.click(ui.byTestId('rematch-use-1'));
     let sent = lastBulk().cables[0];
     assert.equal(sent.use.source, 'C2_LIBRARY');
-    assert.equal(sent.use.matchPercent, 82);
+    assert.equal('matchPercent' in sent.use || 'reference' in sent.use, false, 'the browser sends which cable was chosen, not a percent or a reference: the server works those out');
     assert.equal(sent.params.cores, 4);
 
     // Keep as new with the typed specs.
