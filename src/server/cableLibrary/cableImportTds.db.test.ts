@@ -13,7 +13,8 @@ import { signTestToken, type RequestActor } from '../auth';
 import { deleteUnusedStoredFile } from '../fileStorage';
 import { cableImportRouter } from './cableImportRoutes';
 import { decideCableImport, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
-import { addImportTds, matchImportTds, removeImportTds, TDS_MAX_BYTES } from './cableImportTdsService';
+import { addImportTds, matchImportTds, removeImportTds } from './cableImportTdsService';
+import { TDS_MAX_BYTES } from '../../domain/cableLibrary/tdsFileMatch';
 import { whileApprovalWaitsOn } from './holdCableVersion.testutil';
 import { IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS } from '../../domain/cableLibrary/cableImport';
 

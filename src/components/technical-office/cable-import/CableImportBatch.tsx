@@ -4,8 +4,11 @@ import { cableImportApi, type CableImportBatchView, type ImportRowReview } from 
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { cairoDateTime } from '../../../domain/cairoDateTime';
 import { CableImportChangeList } from './CableImportChangeList';
+import { CableImportBatchTds } from './CableImportBatchTds';
+import { CableImportRowTds, type TdsActions } from './CableImportRowTds';
 import { CableImportRowReview } from './CableImportRowReview';
 import { STATUS_LABEL } from './cableImportLabels';
+import type { TdsUploads } from './useTdsUploads';
 
 /** A batch to decide with this many waiting rows or fewer opens with every waiting row's fields and BOM visible. */
 const OPEN_ALL_UP_TO = 5;
@@ -17,10 +20,12 @@ interface Props {
   busy: boolean;
   /** Counts the loads of the queue: the review is read again with each. */
   queueLoad: number;
+  tdsActions: TdsActions;
+  uploads: TdsUploads;
   onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) => Promise<boolean>;
 }
 
-export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, onDecide }) => {
+export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, tdsActions, uploads, onDecide }) => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
@@ -111,6 +116,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, o
           </span>
         )}
       </div>
+      <CableImportBatchTds b={b} busy={busy} actions={tdsActions} uploads={uploads} />
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[12px]">
           <thead>
@@ -138,6 +144,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, o
                 <td className="p-2">
                   {r.designation}
                   {r.bomLines ? <div className="text-slate-500">{r.bomLines} BOM line{r.bomLines === 1 ? '' : 's'}</div> : null}
+                  <CableImportRowTds batchId={b.id} row={r} canChange={Boolean(b.canChangeTds)} busy={busy} actions={tdsActions} />
                   <button type="button" className="mt-1 block text-[#0050a2] hover:underline" data-testid="cable-import-show" aria-expanded={open.has(r.id)} onClick={() => toggleOpen(r.id)}>
                     {open.has(r.id) ? 'Hide fields and BOM' : 'Show all fields and BOM'}
                   </button>

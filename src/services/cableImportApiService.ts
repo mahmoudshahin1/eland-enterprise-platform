@@ -1,9 +1,9 @@
 /** Client for the cable import (/api/cable-library): the template, the upload, the approval queue and the decision. R13-9. */
 import { httpClient } from '../api/httpClient';
-import type { CableImportBatchView, CableImportRowView } from '../domain/cableLibrary/cableImport';
+import type { CableImportBatchView, CableImportRowView, CableImportTdsView, CableImportUnmatchedTds } from '../domain/cableLibrary/cableImport';
 import type { ImportReviewBomLine, ImportReviewField, ImportRowReview } from '../domain/cableLibrary/cableImportReview';
 
-export type { CableImportBatchView, CableImportRowView, ImportReviewBomLine, ImportReviewField, ImportRowReview };
+export type { CableImportBatchView, CableImportRowView, CableImportTdsView, CableImportUnmatchedTds, ImportReviewBomLine, ImportReviewField, ImportRowReview };
 
 const BASE = '/api/cable-library';
 
@@ -26,7 +26,11 @@ export interface CableImportDecisionResult {
   notApplied: string[];
   /** R13-10A: the existing cables that got a new version from this decision. */
   versioned?: Array<{ materialNumber: string; versionNo: number | null; changedFields: string[] }>;
+  /** R13-14.2: the TDS files approved (or rejected) with the rows. */
+  tdsFiles?: number;
 }
+
+const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURIComponent(batchId)}/tds${tdsId ? `/${encodeURIComponent(tdsId)}` : ''}`;
 
 export const cableImportApi = {
   list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] }>(`${BASE}/imports`, { token }),
@@ -35,6 +39,17 @@ export const cableImportApi = {
   /** `fingerprint`: that of the review on the screen; the server approves only what it showed. */
   decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[] }, fingerprint?: string) =>
     httpClient.post<CableImportDecisionResult>(`${BASE}/imports/${encodeURIComponent(batchId)}/decision`, input, { token, ...(fingerprint ? { headers: { 'If-Match': fingerprint } } : {}) }),
+  addTds: (token: string, batchId: string, file: { fileName: string; contentBase64: string }) => httpClient.post<{ id: string; unchanged: boolean }>(tdsUrl(batchId), file, { token }),
+  matchTds: (token: string, batchId: string, tdsId: string, rowId: string) => httpClient.post<{ id: string }>(`${tdsUrl(batchId, tdsId)}/match`, { rowId }, { token }),
+  removeTds: (token: string, batchId: string, tdsId: string) => httpClient.del<{ id: string }>(tdsUrl(batchId, tdsId), { token }),
+  /** Opens the PDF in a new tab. */
+  openTds: async (token: string, batchId: string, tdsId: string) => {
+    const { blob } = await httpClient.getBlob(`${tdsUrl(batchId, tdsId)}/file`, { token });
+    const href = URL.createObjectURL(blob);
+    window.open(href, '_blank', 'noopener');
+    // The new tab has read it long before this.
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  },
   /** Saves the empty Excel template. */
   downloadTemplate: async (token: string) => {
     const { blob } = await httpClient.getBlob(`${BASE}/import-template.xlsx`, { token });

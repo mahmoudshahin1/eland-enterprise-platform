@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { HttpError } from '../../../api/httpClient';
-import { fileToBase64 } from '../../../services/rfqIntakeApiService';
 import { cableImportApi, type CableImportBatchView, type CableImportRowView } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { CableImportBatch } from './CableImportBatch';
 import { CableImportChangeList } from './CableImportChangeList';
+import type { TdsActions } from './CableImportRowTds';
+import { CableImportUpload } from './CableImportUpload';
+import { useTdsUploads } from './useTdsUploads';
 
 /**
  * R13-9 (D6): the cable import. Download the Excel template, upload it filled in (the cables are STAGED, usable nowhere), and the queue where a
@@ -18,7 +19,6 @@ export const TechnicalOfficeCableImport: React.FC = () => {
   const token = jwtToken ?? '';
   const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] } | null>(null);
   const [queueLoad, setQueueLoad] = useState(0);
-  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -51,6 +51,22 @@ export const TechnicalOfficeCableImport: React.FC = () => {
     }
   };
 
+  const uploads = useTdsUploads(token, load);
+  const changeTds = (change: () => Promise<unknown>, fallback: string) =>
+    void run(async () => {
+      // Read again whatever the answer: a refusal usually means the screen is behind.
+      try {
+        await change();
+      } finally {
+        await load();
+      }
+    }, fallback);
+  const tdsActions: TdsActions = {
+    open: (batchId, tdsId) => void run(() => cableImportApi.openTds(token, batchId, tdsId), 'The PDF could not be opened.'),
+    remove: (batchId, tdsId) => changeTds(() => cableImportApi.removeTds(token, batchId, tdsId), 'The file was not removed.'),
+    match: (batchId, tdsId, rowId) => changeTds(() => cableImportApi.matchTds(token, batchId, tdsId, rowId), 'The file was not matched.'),
+  };
+
   const decide = (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) =>
     run(async () => {
       const input = { decision, ...(reason ? { reason } : {}), ...(rowIds.length ? { rowIds } : {}) };
@@ -59,55 +75,38 @@ export const TechnicalOfficeCableImport: React.FC = () => {
         if (e instanceof HttpError && e.status === 409) await load();
         throw e;
       });
+      const tds = r.tdsFiles ? ` ${r.tdsFiles} TDS file${r.tdsFiles === 1 ? '' : 's'} ${decision === 'APPROVE' ? 'approved' : 'rejected'} with them.` : '';
       setNotice(
-        decision === 'APPROVE'
+        (decision === 'APPROVE'
           ? `Approved: ${r.createdCables.length} new cable${r.createdCables.length === 1 ? '' : 's'} created${(r.versioned ?? []).length ? `, ${(r.versioned ?? []).length} existing cable${(r.versioned ?? []).length === 1 ? '' : 's'} got a new version` : ''}.`
-          : `Rejected ${r.rejected} row${r.rejected === 1 ? '' : 's'}.`
+          : `Rejected ${r.rejected} row${r.rejected === 1 ? '' : 's'}.`) + tds
       );
       await load();
     }, 'The decision was not saved.');
 
   return (
     <div className="space-y-4" data-testid="cable-import-page">
-      <section className="border border-[#ccdcec] bg-white p-3 space-y-3">
-        <h2 className="font-bold text-[#002f60]">Cable import</h2>
-        <p className="text-[12px] text-slate-600">
-          Download the template, fill it in from C2 and upload it. The cables are kept apart until a Technical Office manager other than you approves them: until then they are in no quotation, no costing and no search.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="eq-btn2 inline-flex items-center gap-1" data-testid="cable-import-template" onClick={() => void run(() => cableImportApi.downloadTemplate(token), 'The template could not be downloaded.')}>
-            <Download className="h-3.5 w-3.5" /> Download template
-          </button>
-          <label className="eq-btn3 inline-flex cursor-pointer items-center gap-1">
-            <input type="file" accept=".xlsx,.xlsm,.xls" className="sr-only" aria-label="Template file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-            Choose file
-          </label>
-          <span className="text-[12px] text-slate-600">{file ? file.name : 'No file chosen'}</span>
-          <button
-            type="button"
-            className="eq-btn2 inline-flex items-center gap-1"
-            disabled={busy || !file}
-            data-testid="cable-import-upload"
-            onClick={() =>
-              void run(async () => {
-                const r = await cableImportApi.upload(token, { fileName: file!.name, contentBase64: await fileToBase64(file!) });
-                setNotice(`${r.fileName}: ${r.rows} cable${r.rows === 1 ? '' : 's'} staged${r.existingMaterials ? ` (${r.existingMaterials} already in the Cable Master)` : ''}. ${r.managersNotified} Technical Office manager${r.managersNotified === 1 ? ' was' : 's were'} told.${r.readNotes?.length ? ` ${r.readNotes.join(' ')}` : ''}`);
-                setFile(null);
-                await load();
-              }, 'The file was not uploaded.')
-            }
-          >
-            <Upload className="h-3.5 w-3.5" /> Upload
-          </button>
-        </div>
-        {error && <p className="text-[12px] text-red-700" role="alert" data-testid="cable-import-error">{error}</p>}
-        {notice && <p className="text-[12px] text-[#003d7c]" role="status" data-testid="cable-import-notice">{notice}</p>}
-      </section>
+      <CableImportUpload
+        token={token}
+        busy={busy || uploads.running}
+        error={error}
+        notice={notice}
+        onTemplate={() => void run(() => cableImportApi.downloadTemplate(token), 'The template could not be downloaded.')}
+        onUpload={(send, then) =>
+          run(async () => {
+            const r = await send();
+            then(r);
+            setNotice(`${r.fileName}: ${r.rows} cable${r.rows === 1 ? '' : 's'} staged${r.existingMaterials ? ` (${r.existingMaterials} already in the Cable Master)` : ''}. ${r.managersNotified} Technical Office manager${r.managersNotified === 1 ? ' was' : 's were'} told.${r.readNotes?.length ? ` ${r.readNotes.join(' ')}` : ''}`);
+            await load();
+          }, 'The file was not uploaded.')
+        }
+        onPdfs={(batchId, files) => void uploads.send(batchId, files)}
+      />
 
       <div className="space-y-3">
         <h3 className="font-bold text-[#002f60]">Approval queue</h3>
         {queue && queue.batches.length === 0 && <p className="text-[12px] text-slate-600">No import has been uploaded yet.</p>}
-        {queue?.batches.map((b) => <CableImportBatch key={b.id} token={token} b={b} busy={busy} queueLoad={queueLoad} onDecide={decide} />)}
+        {queue?.batches.map((b) => <CableImportBatch key={b.id} token={token} b={b} busy={busy || uploads.running} queueLoad={queueLoad} onDecide={decide} tdsActions={tdsActions} uploads={uploads} />)}
       </div>
 
       {queue && queue.notAppliedChanges.length > 0 && (

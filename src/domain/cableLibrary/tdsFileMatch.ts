@@ -6,6 +6,9 @@
  * Never a part of a number, never the designation, and never a guess: two possible cables, or none, is "not matched" with the reason.
  */
 
+/** The largest TDS PDF that is taken. */
+export const TDS_MAX_BYTES = 10 * 1024 * 1024;
+
 export interface TdsMatchRow {
   id: string;
   materialNumber: string;

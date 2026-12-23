@@ -11,10 +11,9 @@ import { getPrisma } from '../db';
 import { appendServerAuditTx } from '../serverAudit';
 import { deleteUnusedStoredFile, readStoredFile, writeStoredFile } from '../fileStorage';
 import { canSeeCableImports, canUploadCableImport } from '../../domain/cableLibrary/cableImport';
-import { matchTdsFile } from '../../domain/cableLibrary/tdsFileMatch';
+import { matchTdsFile, TDS_MAX_BYTES } from '../../domain/cableLibrary/tdsFileMatch';
 import { isPdf } from '../../domain/urgentRequest';
 
-export const TDS_MAX_BYTES = 10 * 1024 * 1024;
 export const TDS_MAX_PER_BATCH = 2000;
 
 type Tx = Prisma.TransactionClient;

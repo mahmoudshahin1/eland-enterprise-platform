@@ -52,6 +52,8 @@ describe('the cable import screen in the browser', { skip }, () => {
         const body = asked();
         return body ? { body } : { status: 500, body: { error: 'The review is not available.', code: 'INTERNAL' } };
       }
+      const tds = (answers.tds as ((c: FetchCall) => { status?: number; body: unknown } | undefined) | undefined)?.(call);
+      if (tds) return tds;
       if (call.method === 'GET' && call.url.endsWith('/import-template.xlsx')) return { body: 'xlsx-bytes' };
       if (call.method === 'POST' && call.url.endsWith('/api/cable-library/imports')) {
         if (answers.uploadError) return { status: 400, body: { error: answers.uploadError, code: 'VALIDATION_FAILED' } };
@@ -341,6 +343,116 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.equal(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-1"]')!.checked, false);
   });
 
+  /* ------------------------------ R13-14.2: TDS files ------------------------------ */
+  const pdf = (name: string) => new File(['%PDF-1.4 x'], name, { type: 'application/pdf' });
+  const choose = async (label: string, files: File[]) => {
+    const input = ui!.host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    await act(async () => {
+      Object.defineProperty(input, 'files', { value: files, configurable: true });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  const sentPdfs = () => calls().filter((c) => c.method === 'POST' && c.url.endsWith('/tds')).map((c) => (c.body as { fileName: string }).fileName);
+  const file = (id: string, fileName: string, status = 'PENDING_APPROVAL') => ({ id, fileName, status, uploadedByName: 'Omar Engineer' });
+  const withTds = () => batch({
+    canChangeTds: true,
+    rows: [row(1, { tds: [file('t1', 'NEW-1.pdf')] }), row(2, { tds: [] })],
+    unmatchedTds: [{ id: 't9', fileName: 'loose.pdf', why: 'No Material No. or C2 No. of a waiting cable is in the file name.' }],
+  });
+
+  it('R13-14.2: the Excel and the PDFs are chosen together: the Excel goes first, a failed PDF does not stop the others and one button sends it again', async () => {
+    let fail = true;
+    await open(engineer, { batches: [batch({ id: 'b9', canDecide: false, canChangeTds: true })] }, {
+      tds: (c: FetchCall) => {
+        if (c.method !== 'POST' || !c.url.endsWith('/imports/b9/tds')) return undefined;
+        const name = (c.body as { fileName: string }).fileName;
+        return name === 'two.pdf' && fail ? { status: 422, body: { error: 'two.pdf is not a PDF file.', code: 'VALIDATION_FAILED' } } : { status: 201, body: { id: name, unchanged: false } };
+      },
+    });
+    await choose('Template file', [pdf('one.pdf'), new File(['abc'], 'filled.xlsx'), pdf('two.pdf'), pdf('three.pdf')]);
+    assert.equal(ui!.byTestId('cable-import-chosen').textContent, 'filled.xlsx + 3 PDF files');
+    await ui!.click(ui!.byTestId('cable-import-upload'));
+    await ui!.waitFor(() => /not sent/.test(ui!.text()), 'the failure');
+    const posts = calls().filter((c) => c.method === 'POST').map((c) => (c.body as { fileName: string }).fileName);
+    assert.deepEqual(posts, ['filled.xlsx', 'one.pdf', 'two.pdf', 'three.pdf']);
+    assert.match(ui!.byTestId('cable-import-tds-failed').textContent ?? '', /1 of 3 TDS files not sent:.*two\.pdf is not a PDF file\./);
+    fail = false;
+    await ui!.click(ui!.byTestId('cable-import-tds-retry'));
+    await ui!.waitFor(() => !/not sent/.test(ui!.text()), 'sent again');
+    assert.deepEqual(sentPdfs(), ['one.pdf', 'two.pdf', 'three.pdf', 'two.pdf']);
+  });
+
+  it('R13-14.2: PDFs without an Excel file are not uploaded; dropped files are taken like chosen ones', async () => {
+    await open(engineer, { batches: [] });
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [pdf('one.pdf')] } });
+    await act(async () => { ui!.byTestId('cable-import-drop').dispatchEvent(drop); });
+    assert.equal(ui!.byTestId('cable-import-chosen').textContent, '1 PDF file');
+    assert.equal((ui!.byTestId('cable-import-upload') as HTMLButtonElement).disabled, true);
+    assert.match(ui!.text(), /PDFs are uploaded with their Excel file/);
+  });
+
+  it('R13-14.2: Add TDS files on a waiting batch counts the files as they go and then reads the queue again', async () => {
+    const release: Array<() => void> = [];
+    await open(engineer, { batches: [{ ...withTds(), canDecide: false }] });
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/tds')) await new Promise<void>((r) => release.push(r));
+      return String(input).endsWith('/tds') ? new Response(JSON.stringify({ id: 'n', unchanged: false }), { status: 201, headers: { 'Content-Type': 'application/json' } }) : real(input, init);
+    }) as typeof fetch;
+    try {
+      const lists = () => calls().filter((c) => c.method === 'GET' && c.url.endsWith('/imports')).length;
+      const before = lists();
+      await choose('TDS files for c2-export.xlsx', [pdf('a.pdf'), pdf('b.pdf')]);
+      await ui!.waitFor(() => release.length === 1, 'the first file');
+      assert.equal(ui!.byTestId('cable-import-tds-progress').textContent, 'Sending TDS files: 0 of 2');
+      await act(async () => release[0]());
+      await ui!.waitFor(() => release.length === 2, 'the second file');
+      assert.equal(ui!.byTestId('cable-import-tds-progress').textContent, 'Sending TDS files: 1 of 2');
+      await act(async () => release[1]());
+      await ui!.waitFor(() => !/Sending TDS/.test(ui!.text()), 'all sent');
+      assert.equal(lists(), before + 1);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  it('R13-14.2: each row shows its TDS with Open or "No TDS"; an unmatched PDF is matched by choosing its cable, or removed', async () => {
+    const opened: string[] = [];
+    await open(manager, { batches: [withTds()] }, {
+      tds: (c: FetchCall) => (/\/tds\//.test(c.url) ? { body: c.url.endsWith('/file') ? 'pdf-bytes' : { id: 't' } } : undefined),
+    });
+    const win = (globalThis as unknown as { window: { open: unknown } }).window;
+    win.open = (url: string) => { opened.push(url); return null; };
+    const rows = ui!.all('[data-testid="cable-import-row-tds"]');
+    assert.match(rows[0].textContent ?? '', /TDS: NEW-1\.pdf/);
+    assert.equal(rows[1].textContent, 'No TDS');
+    assert.match(ui!.byTestId('cable-import-unmatched').textContent ?? '', /not used by any approval.*loose\.pdf.*No Material No/);
+    const press = (label: string) => ui!.click(ui!.host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!);
+    await press('Open NEW-1.pdf');
+    await ui!.waitFor(() => opened.length === 1, 'opened');
+    assert.ok(calls().some((c) => c.method === 'GET' && c.url.endsWith('/imports/b1/tds/t1/file')));
+    const select = ui!.host.querySelector<HTMLSelectElement>('select[aria-label="Cable for loose.pdf"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor((select.ownerDocument.defaultView as unknown as { HTMLSelectElement: typeof HTMLSelectElement }).HTMLSelectElement.prototype, 'value')!.set!.call(select, 'r2');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/imports/b1/tds/t9/match'))!.body, { rowId: 'r2' });
+    await press('Remove loose.pdf');
+    await press('Remove NEW-1.pdf');
+    assert.deepEqual(calls().filter((c) => c.method === 'DELETE').map((c) => c.url.split('/tds/')[1]), ['t9', 't1']);
+  });
+
+  it('R13-14.2: an approved row says who approved its TDS and for which version; nothing can be added or removed', async () => {
+    await open(manager, { batches: [batch({
+      status: 'APPROVED', canDecide: false, canChangeTds: false, pendingRows: 0,
+      rows: [row(1, { status: 'APPROVED_APPLIED', tds: [{ ...file('t1', 'NEW-1.pdf', 'APPROVED'), approved: { byName: 'Mona Manager', at: '2026-12-23T09:00:00Z', versionNo: 3 } }] })],
+    })] });
+    assert.match(ui!.byTestId('cable-import-row-tds').textContent ?? '', /TDS approved by Mona Manager on .* for version 3/);
+    assert.equal(ui!.all('[data-testid="cable-import-tds-remove"]').length, 0);
+    assert.equal(ui!.all('[data-testid="cable-import-add-tds"]').length, 0);
+  });
+
   it('R13-14.1: two waiting batches of one cable: deciding one reads the other review again', async () => {
     await open(manager, { batches: two }, { review: () => ({ batchId: 'b1', fingerprint: 'f', rows: [review('r1', true), review('r2', true)] }) });
     await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'both open');
