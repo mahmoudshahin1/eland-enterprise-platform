@@ -66,6 +66,9 @@ export function drumFromRow(row: {
   maxWeight?: unknown;
   clearanceMm?: unknown;
   emptyDrumNetWeightKg?: unknown;
+  laggedEmptyDrumNetWeightKg?: unknown;
+  laggedOuterDiameterMm?: unknown;
+  laggedOuterWidthMm?: unknown;
   status: string;
   sourceBatch: string | null;
   createdAt: Date;
@@ -86,6 +89,9 @@ export function drumFromRow(row: {
     maxWeight: decOrNull(row.maxWeight),
     clearanceMm: decOrNull(row.clearanceMm),
     emptyDrumNetWeightKg: decOrNull(row.emptyDrumNetWeightKg),
+    laggedEmptyDrumNetWeightKg: decOrNull(row.laggedEmptyDrumNetWeightKg),
+    laggedOuterDiameterMm: decOrNull(row.laggedOuterDiameterMm),
+    laggedOuterWidthMm: decOrNull(row.laggedOuterWidthMm),
     dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
     capacityUom: 'CONFIGURATION_REQUIRED',
     status: row.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',

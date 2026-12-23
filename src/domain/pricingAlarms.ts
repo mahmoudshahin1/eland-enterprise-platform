@@ -14,6 +14,10 @@ export const ALARM_FX_NOT_CONFIGURED = 'FX_NOT_CONFIGURED';
 export const ALARM_LME_NOT_PUBLISHED = 'LME_NOT_PUBLISHED';
 /** R13-7A: the line is packed in spools or coils, which have no price yet. Recorded for the line; it neither blocks nor needs approval. */
 export const ALARM_PACKING_NOT_PRICED = 'PACKING_NOT_PRICED';
+/** R13-7B: lagging (the cover round a drum) has no price yet, and a lagged weight or size may be missing. Records only; none blocks Costing or needs approval. */
+export const ALARM_LAGGING_NOT_PRICED = 'LAGGING_NOT_PRICED';
+export const ALARM_LAGGING_WEIGHT_MISSING = 'LAGGING_WEIGHT_MISSING';
+export const ALARM_LAGGING_SIZE_MISSING = 'LAGGING_SIZE_MISSING';
 /** R13-7A: a drum chosen in the packing could not be priced (its number or length is not given and the drum schedule has no row of that drum). Recorded; it neither blocks nor needs approval. */
 export const ALARM_PACKING_DRUM_NOT_PRICED = 'PACKING_DRUM_NOT_PRICED';
 
@@ -74,6 +78,9 @@ const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_FX_NOT_CONFIGURED]: 'The exchange rate is not configured.',
   [ALARM_LME_NOT_PUBLISHED]: 'The LME metal price has not been published.',
   [ALARM_PACKING_NOT_PRICED]: 'The chosen packing (spool or coil) has no price.',
+  [ALARM_LAGGING_NOT_PRICED]: 'Lagging is not priced.',
+  [ALARM_LAGGING_WEIGHT_MISSING]: 'The lagged weight of a lagged drum is missing; its weight without lagging was used.',
+  [ALARM_LAGGING_SIZE_MISSING]: 'The lagged size of a lagged drum is missing; its size without lagging was used.',
   [ALARM_PACKING_DRUM_NOT_PRICED]: 'A drum chosen in the packing could not be priced: its number or length is not given.',
 };
 

@@ -460,6 +460,10 @@ model DrumMaster {
   clearanceMm          Decimal?
   /// Empty / tare net weight (kg) — logistics WARNING only; never blocks suitability.
   emptyDrumNetWeightKg Decimal?
+  /// R13-7B: the same drum with its lagging (the cover round the wound cable). Null = not entered; nothing is estimated.
+  laggedEmptyDrumNetWeightKg Decimal?
+  laggedOuterDiameterMm      Decimal?
+  laggedOuterWidthMm         Decimal?
   capacityUom          String       @default("CONFIGURATION_REQUIRED")
   dimensionUnitNote    String       @default("SOURCE_UNIT_NOT_IN_FILE")
   status               RecordStatus @default(ACTIVE)
@@ -2193,6 +2197,9 @@ model V2DrumPlanLine {
   cableWeightKg            Decimal?
   emptyDrumNetWeightKg     Decimal?
   grossLoadedDrumWeightKg  Decimal?
+  /// R13-7B: this drum row was lagged when the plan was saved; its weights above are then the lagged ones (the plain ones when a lagged value was missing, with the issue in laggingIssues).
+  lagged                   Boolean  @default(false)
+  laggingIssues            Json?
   lengthUtilizationPercent Decimal?
   loadUtilizationPercent   Decimal?
   validationStatus         String?

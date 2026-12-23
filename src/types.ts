@@ -753,6 +753,10 @@ export interface DrumMasterRecord {
   clearanceMm?: number | null;
   /** Empty drum net weight (kg) for logistics; excluded from payload capacity. */
   emptyDrumNetWeightKg?: number | null;
+  /** R13-7B: the drum with its lagging; null = not entered (nothing is estimated). */
+  laggedEmptyDrumNetWeightKg?: number | null;
+  laggedOuterDiameterMm?: number | null;
+  laggedOuterWidthMm?: number | null;
   /** Absent in source workbook — do not invent mm vs m. */
   dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE';
   capacityUom: 'CONFIGURATION_REQUIRED';

@@ -88,6 +88,12 @@ function lineCreates(
     quantityUom: line.quantityUom,
     requestedLengthMeters: line.requestedLengthMeters,
     cuttingLengthMeters: line.cuttingLengthMeters,
+    // R13-7A: the Packing button of a cable goes with it to the new version (lagging travels in configurationPayload below).
+    packingEnabled: line.packingEnabled,
+    packingType: line.packingType,
+    coilType: line.coilType,
+    reelCode: line.reelCode,
+    packingPlan: line.packingPlan === null ? Prisma.JsonNull : line.packingPlan,
     drumType: line.drumType,
     cableTolerancePercent: line.cableTolerancePercent,
     drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,

@@ -9,6 +9,7 @@ import { techQuoteFactRows } from './TechQuoteFactRows';
 import { TechQuoteStageStrip } from './TechQuotePanels';
 import { WorkflowButton } from './WorkflowButton';
 import { LateBadge } from './LateBadge';
+import { TechQuoteLaggingSwitch } from './TechQuoteLaggingSwitch';
 import { classificationLabel, pilotStatusTone, timeInStageText } from './techQuotePilotModel';
 import type { TechQuotationPage } from './useTechQuotationPage';
 
@@ -72,6 +73,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
             <button type="button" className="pilot-btn pilot-btn--secondary" onClick={onOpenFiles} title="Open the files" data-testid="techquote-attachment-count">
               <Paperclip className="h-3.5 w-3.5" aria-hidden /> {files === null ? '…' : attachments} {attachments === 1 && files !== null ? 'file' : 'files'}
             </button>
+            <TechQuoteLaggingSwitch page={page} />
             <WorkflowButton inquiryId={detail.inquiryId} />
           </div>
         </div>

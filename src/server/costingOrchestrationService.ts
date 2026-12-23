@@ -47,6 +47,7 @@ import type { CostSheetBreakdownPayload } from './costing/costSheetCostingServic
 import type { CostSheetGateResult } from '../domain/costing/costSheetGates';
 import { ALARM_ZERO_MATERIAL_COST, mergeAlarmCodes, pricingAlarmsFromCostGates } from '../domain/pricingAlarms';
 import { packingCostingFacts } from './packing/linePackingCosting';
+import { laggingAlarmCodesOfLine } from './lagging/laggingPlan';
 import type { CostSheetPlanDrumRow } from '../domain/costing/costSheetDrumStandardLength';
 
 export type CostingPreviewStatus = 'READY' | 'NOT_READY';
@@ -1226,7 +1227,9 @@ export async function persistInquiryLineCostingTx(
         alarmCodes: mergeAlarmCodes(
           pricingAlarmsFromCostGates(preview.gates),
           materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : [],
-          packed?.alarmCodes ?? []
+          packed?.alarmCodes ?? [],
+          // R13-7B: a lagged drum with a missing lagged weight or size, and "Lagging not priced" (the price is not given).
+          await laggingAlarmCodesOfLine(tx, options.inquiryLineId)
         ) as unknown as Prisma.InputJsonValue,
       },
     });

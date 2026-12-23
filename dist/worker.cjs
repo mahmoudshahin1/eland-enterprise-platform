@@ -6347,6 +6347,9 @@ async function persistImportTransaction(args) {
             maxWeight: drum.maxWeight ?? null,
             clearanceMm: drum.clearanceMm ?? null,
             emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null,
+            laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg ?? null,
+            laggedOuterDiameterMm: drum.laggedOuterDiameterMm ?? null,
+            laggedOuterWidthMm: drum.laggedOuterWidthMm ?? null,
             capacityUom: "CONFIGURATION_REQUIRED",
             dimensionUnitNote: "SOURCE_UNIT_NOT_IN_FILE",
             status: drum.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
@@ -6365,6 +6368,10 @@ async function persistImportTransaction(args) {
             ...drum.maxWeight != null ? { maxWeight: drum.maxWeight } : {},
             ...drum.clearanceMm != null ? { clearanceMm: drum.clearanceMm } : {},
             ...drum.emptyDrumNetWeightKg != null ? { emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg } : {},
+            // R13-7B: a blank lagged cell in the file leaves what is stored; a number replaces it.
+            ...drum.laggedEmptyDrumNetWeightKg != null ? { laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg } : {},
+            ...drum.laggedOuterDiameterMm != null ? { laggedOuterDiameterMm: drum.laggedOuterDiameterMm } : {},
+            ...drum.laggedOuterWidthMm != null ? { laggedOuterWidthMm: drum.laggedOuterWidthMm } : {},
             status: drum.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
             sourceBatch: drum.sourceBatch || null
           }

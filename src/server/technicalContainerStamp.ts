@@ -8,6 +8,8 @@ import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { technicalLineEngineering } from '../domain/technicalOfficeLine';
+import { resolveLineLagging, type QuotationLagging } from '../domain/lagging/laggingChoice';
+import { readLineLaggingState, readQuotationLaggingMode } from '../domain/lagging/laggingStorage';
 import type { CertifiedContainerResult } from '../domain/energyaCertifiedContainerStudyEngine';
 
 /** Where the Technical Office keeps the container study stamp in the inquiry's metadata. */
@@ -28,6 +30,8 @@ export interface FingerprintLine {
   /** Diameter and weight as technicalLineEngineering gives them (the Cable Master's, the line's own, or the estimate). */
   diameterMm: number | null;
   weightKgPerKm: number | null;
+  /** R13-7B: the drum rows that are lagged now (a lagged drum weighs and measures more, so the study must be redone when this changes). */
+  laggedRowKeys?: string;
 }
 
 /**
@@ -42,7 +46,8 @@ export function technicalDrumFingerprint(lines: FingerprintLine[]): string {
     .map((l) => {
       const schedule = parseInquiryDrumSchedule(l.drumSchedule);
       const rows = (schedule?.rows ?? []).map((r) => `${r.drumCode}x${Number(r.noOfDrums)}@${Number(r.cuttingLengthM)}`).join(',');
-      return `${l.id}|${l.materialNumber ?? ''}|${num(l.requestedLengthMeters) ?? ''}|d${num(l.diameterMm) ?? ''}|w${num(l.weightKgPerKm) ?? ''}|${rows}`;
+      // No lagged row adds nothing, so a quotation without lagging keeps the fingerprint it always had.
+      return `${l.id}|${l.materialNumber ?? ''}|${num(l.requestedLengthMeters) ?? ''}|d${num(l.diameterMm) ?? ''}|w${num(l.weightKgPerKm) ?? ''}|${rows}${l.laggedRowKeys ? `|g${l.laggedRowKeys}` : ''}`;
     });
   return createHash('sha1').update(parts.join(';')).digest('hex');
 }
@@ -50,7 +55,8 @@ export function technicalDrumFingerprint(lines: FingerprintLine[]): string {
 /** A stored line with its Cable Master figures, turned into what the fingerprint reads. */
 export function fingerprintLine(
   line: { id: string; materialNumber: string | null; requestedLengthMeters: unknown; drumSchedule: unknown; configurationPayload?: unknown; cableDescription?: string | null },
-  master: { diameter?: unknown; weight?: unknown } | null | undefined
+  master: { diameter?: unknown; weight?: unknown } | null | undefined,
+  quotationLagging: QuotationLagging = 'OFF'
 ): FingerprintLine {
   const engineering = technicalLineEngineering({
     masterDiameterMm: master?.diameter,
@@ -65,21 +71,36 @@ export function fingerprintLine(
     drumSchedule: line.drumSchedule,
     diameterMm: engineering.diameterMm,
     weightKgPerKm: engineering.weightKgPerKm,
+    laggedRowKeys: laggedRowKeysOf(line, quotationLagging),
   };
+}
+
+function laggedRowKeysOf(line: { drumSchedule: unknown; configurationPayload?: unknown }, quotation: QuotationLagging): string {
+  const rows = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, cuttingLengthM: Number(r.cuttingLengthM) }));
+  if (!rows.length) return '';
+  const state = readLineLaggingState(line.configurationPayload);
+  return resolveLineLagging({ quotation, lineChoice: state.choice, drumChoices: state.drumChoices, rows })
+    .rows.filter((r) => r.lagged)
+    .map((r) => r.key)
+    .join(',');
 }
 
 /** Loads one version's lines with their Cable Master diameter and weight, ready for the fingerprint. */
 export async function loadFingerprintLines(prisma: PrismaClient, inquiryId: string): Promise<FingerprintLine[]> {
-  const lines = await prisma.commercialInquiryLine.findMany({
-    where: { inquiryId },
-    select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, configurationPayload: true, cableDescription: true },
-  });
+  const [lines, header] = await Promise.all([
+    prisma.commercialInquiryLine.findMany({
+      where: { inquiryId },
+      select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, configurationPayload: true, cableDescription: true },
+    }),
+    prisma.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { commercialMetadata: true } }),
+  ]);
+  const quotationLagging = readQuotationLaggingMode(header?.commercialMetadata);
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v): v is string => Boolean(v)))];
   const cables = materials.length
     ? await prisma.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, diameter: true, weight: true } })
     : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
-  return lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null));
+  return lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null, quotationLagging));
 }
 
 /** The container types the container engine plans with (its typeCodeKey), the same four the page offers. */

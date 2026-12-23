@@ -3,6 +3,7 @@
  * the required length, the TDS (technical offer) count, and how the decision buttons are grouped.
  * No React here, so the rules can be tested on their own.
  */
+import { drumRowKey } from '../../domain/lagging/laggingChoice';
 import type {
   DrumScheduleValue,
   FlowAction,
@@ -292,6 +293,10 @@ export interface PhysicalDrumRow {
   weightKg: number | null;
   /** True when only one of the two weights is known. */
   weightPartial: boolean;
+  /** R13-7B: this drum is lagged (its weight is the lagged one when that is known). */
+  lagged?: boolean;
+  /** R13-7B: a lagged value is missing, so the weight is understated; names what is missing. */
+  understatedBy?: string[];
 }
 
 /** Most drums listed under one cable; a longer schedule says how many more there are. */
@@ -299,7 +304,7 @@ export const MAX_PHYSICAL_DRUM_ROWS = 200;
 
 /** One row per drum: a schedule row with 3 drums gives drums 1, 2 and 3. */
 export function physicalDrumRows(
-  line: Pick<TechnicalLine, 'drumSchedule' | 'weightKgPerKm'>,
+  line: Pick<TechnicalLine, 'drumSchedule' | 'weightKgPerKm'> & Partial<Pick<TechnicalLine, 'lagging'>>,
   drums: Record<string, DrumInfo> | undefined
 ): { rows: PhysicalDrumRow[]; total: number } {
   const rows: PhysicalDrumRow[] = [];
@@ -309,7 +314,9 @@ export function physicalDrumRows(
     const count = Math.max(0, Math.floor(toNumber(r.noOfDrums) || 0));
     const length = toNumber(r.cuttingLengthM);
     const info = drums?.[r.drumCode];
-    const empty = toNumber(info?.emptyWeightKg);
+    // R13-7B: a lagged drum weighs what the server resolved (the lagged weight, or the plain one with the issue named).
+    const lag = line.lagging?.rows.find((x) => x.key === drumRowKey(r.drumCode, toNumber(r.cuttingLengthM)));
+    const empty = lag?.lagged ? toNumber(lag.emptyWeightKg) : toNumber(info?.emptyWeightKg);
     const cableKg = Number.isFinite(cableKgPerKm) && Number.isFinite(length) ? (cableKgPerKm * length) / 1000 : NaN;
     const known = [empty, cableKg].filter((v) => Number.isFinite(v));
     const weightKg = known.length ? Math.round(known.reduce((a, b) => a + b, 0)) : null;
@@ -325,6 +332,7 @@ export function physicalDrumRows(
         tolerancePercent: Number.isFinite(tol) ? tol : null,
         weightKg,
         weightPartial: known.length === 1,
+        ...(lag?.lagged ? { lagged: true, understatedBy: lag.issues.map((i) => i.message) } : {}),
       });
     }
   }

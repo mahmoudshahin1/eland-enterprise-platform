@@ -65,6 +65,8 @@ import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from '
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
+import { drumFactsFromMasterRows, laggingForQuotation } from '../domain/lagging/quotationLagging';
+import { readQuotationLaggingMode } from '../domain/lagging/laggingStorage';
 import { allowedDrumCodesForLine, packingCableForLine, PACKING_OFF, resolveLinePackings } from './packing/linePackingResolve';
 
 function prismaOrThrow() {
@@ -266,7 +268,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const drumRows = drumCodes.length
     ? await prisma.drumMaster.findMany({
         where: { drumCode: { in: drumCodes } },
-        select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true, flange: true, outerWidth: true },
+        select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true, flange: true, outerWidth: true, laggedEmptyDrumNetWeightKg: true, laggedOuterDiameterMm: true, laggedOuterWidthMm: true },
       })
     : [];
   const drums: Record<
@@ -283,9 +285,20 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     };
   }
   const stamp = readContainerStudyStamp(inquiry.commercialMetadata, inquiry.id);
-  const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null)));
+  const fingerprint = technicalDrumFingerprint(inquiry.lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null, readQuotationLaggingMode(inquiry.commercialMetadata))));
   const lock = readFlowLockMeta(inquiry.commercialMetadata, inquiry.id);
   const lockedReason = inquiry.isCurrent ? closedReason(inquiry.status) ?? flowWriteLockedReason(lock, actor) : 'This is an earlier version and is read-only.';
+  // R13-7B: the lagging of each cable and of the quotation (the server decides; the screens only show it).
+  const lagging = laggingForQuotation({
+    commercialMetadata: inquiry.commercialMetadata,
+    canChange: lockedReason === null,
+    drums: drumFactsFromMasterRows(drumRows),
+    lines: inquiry.lines.map((l) => {
+      const master = l.materialNumber ? byMaterial.get(l.materialNumber) : undefined;
+      const eng = technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription });
+      return { id: l.id, configurationPayload: l.configurationPayload, drumSchedule: l.drumSchedule, cableWeightKgPerKm: eng.weightKgPerKm ?? null };
+    }),
+  });
   return {
     inquiryId: inquiry.id,
     inquiryNumber: displayInquiryNumber(inquiry),
@@ -306,6 +319,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       ? { calculatedAt: stamp.calculatedAt, calculatedBy: stamp.calculatedBy, stale: stamp.fingerprint !== fingerprint, plan: stamp.plan }
       : null,
     drums,
+    /** R13-7B: the lagging of the quotation as a whole. */
+    lagging: lagging.quotation,
     canEdit: lockedReason === null,
     lockedReason,
     adverseConnected: adverseCableSourceEnabled(),
@@ -346,6 +361,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         drumSchedule: l.drumSchedule,
         /** The Packing button of the cable (R13-7A): off by default; on = packing distributed by the packing rules or chosen by hand. */
         packing: packings.get(l.id) ?? PACKING_OFF,
+        /** R13-7B: the lagging of the cable and of each of its drum rows, resolved by the server. */
+        lagging: lagging.byLine.get(l.id) ?? null,
         notes: l.notes,
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.

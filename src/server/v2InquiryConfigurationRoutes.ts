@@ -886,8 +886,19 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
         };
       })
     );
-    const document = buildDrumScheduleDocument(scheduleInputs);
     const masters = await prisma.drumMaster.findMany({ where: { status: 'ACTIVE' } });
+    // R13-7B: the lagging of each cable (the quotation's choice, the cable's, each drum row's) with the lagged weights from the Drum Master.
+    const { laggingForQuotation, drumFactsFromMasterRows } = await import('../domain/lagging/quotationLagging');
+    const header = await prisma.commercialInquiry.findUnique({ where: { id: req.params.id }, select: { commercialMetadata: true } });
+    const laggingOf = laggingForQuotation({
+      commercialMetadata: header?.commercialMetadata,
+      canChange: false,
+      drums: drumFactsFromMasterRows(masters),
+      lines: lines.map((l, i) => ({ id: l.id, configurationPayload: l.configurationPayload, drumSchedule: scheduleInputs[i].drumSchedule, cableWeightKgPerKm: null })),
+    });
+    // A customer's drum schedule is built without lagging (what the document shows of it is the owner's open question); internal readers see it.
+    const { laggingForScheduleDocument } = await import('./lagging/laggingPlan');
+    const document = buildDrumScheduleDocument(scheduleInputs.map((s, i) => ({ ...s, lagging: laggingForScheduleDocument(actor, laggingOf.byLine.get(lines[i].id)) })));
     const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     const drumSpecs = masters.map((m) => ({
       ...m,

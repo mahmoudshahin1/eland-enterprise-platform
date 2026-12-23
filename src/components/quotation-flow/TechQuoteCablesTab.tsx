@@ -5,6 +5,7 @@ import { cableLibraryApi } from '../../services/cableLibraryApiService';
 import { CombinedOfferPanel } from './CombinedOfferPanel';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
+import { TechQuoteLaggingAlarms } from './TechQuoteLaggingAlarms';
 import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
 import { TechQuoteRematchAll } from './TechQuoteRematchAll';
 import type { TechQuotationPage } from './useTechQuotationPage';
@@ -119,6 +120,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
         />
       )}
 
+      <TechQuoteLaggingAlarms technical={technical} />
       <TechQuoteCableGrid
         key={cuttingResetKey}
         lines={technical.lines}
@@ -139,6 +141,8 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           token,
           inquiryId: detail.inquiryId,
           drumMaster,
+          lagging: page.lagging,
+          quotationLagged: technical.lagging?.mode === 'ON',
           readOnlyReason: detail.readOnlyBanner ?? technical.lockedReason ?? null,
           onUpdated: (next) => {
             setTechnical(next);

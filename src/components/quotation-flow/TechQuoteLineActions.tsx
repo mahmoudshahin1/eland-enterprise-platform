@@ -15,6 +15,8 @@ export interface TechQuoteLineActionsProps {
   onOpenCutting?: () => void;
   /** R13-7A: the Packing button of the cable; leave out for no button (Costing's read-only view). */
   onTogglePacking?: () => void;
+  /** R13-7B: the cable's Lagging toggle (Technical Office page only). */
+  laggingToggle?: React.ReactNode;
   /** The server's refusal of the last press of the Packing button, shown right beside it (the cable's row may be closed). */
   packingError?: string | null;
   onUploadTds: (line: TechnicalLine, file: File) => void;
@@ -35,6 +37,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
   cuttingInPlace,
   onOpenCutting,
   onTogglePacking,
+  laggingToggle,
   packingError,
   onUploadTds,
   onDownloadTds,
@@ -58,6 +61,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
       </button>
     )}
     {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}
+    {laggingToggle}
     {onTogglePacking && packingError && (
       <p className="w-full text-[11px] font-semibold text-[#f05335]" role="alert" data-testid="techquote-packing-button-error">
         {packingError}

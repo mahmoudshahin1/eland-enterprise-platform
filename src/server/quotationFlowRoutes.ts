@@ -67,6 +67,7 @@ import { decideUrgent, getUrgentState, listUrgentRequests, requestUrgent } from 
 import { getCombinedTechnicalOffer, previewCombinedTechnicalOffer, uploadCombinedTechnicalOffer } from './technicalOfferCombinedService';
 import { listNotificationEventSettings, setNotificationEventSetting } from './notificationEventSettingService';
 import { listLinePackingChoices, setTechnicalLinePacking } from './packing/linePackingService';
+import { setTechnicalLagging } from './lagging/laggingService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -194,6 +195,14 @@ quotationFlowRouter.post(
 quotationFlowRouter.post(
   '/quotations/:id/technical/lines/:lineId/suggest',
   route((req, actor) => suggestTechnicalOfficeDrums(req.params.id, req.params.lineId, req.body || {}, actor))
+);
+// R13-7B: the Lagging switch (the quotation, a cable or a drum row of a cable); the reply is the new technical view.
+quotationFlowRouter.put(
+  '/quotations/:id/technical/lagging',
+  route(async (req, actor) => {
+    await setTechnicalLagging(req.params.id, req.body || {}, actor);
+    return { technical: await getTechnicalOfficeQuotation(req.params.id, actor) };
+  })
 );
 // R13-7A: the Packing button of a cable (on / off, automatic or chosen by hand) and the list it chooses from.
 quotationFlowRouter.put(

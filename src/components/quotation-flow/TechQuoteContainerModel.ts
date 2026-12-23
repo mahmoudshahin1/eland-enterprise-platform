@@ -4,6 +4,7 @@
  * plan per container type. The best type is the one needing the fewest containers, then the fuller one.
  * No freight or prices here: the Technical Office does not see them. No React here.
  */
+import { drumRowKey } from '../../domain/lagging/laggingChoice';
 import {
   calculateCertifiedContainerStudy,
   resolveDrumMasterPhysicalDimensions,
@@ -16,7 +17,7 @@ import type { TechnicalContainerPlan, TechnicalContainerStudyStamp, TechnicalDru
 
 export const CONTAINER_TYPES: ContainerType[] = ['20STD', '40STD', '40HQ', '40OT'];
 
-type PlanLine = Pick<TechnicalLine, 'lineNumber' | 'drumSchedule' | 'weightKgPerKm' | 'engineering' | 'description' | 'materialNumber' | 'itemCode'>;
+type PlanLine = Pick<TechnicalLine, 'lineNumber' | 'drumSchedule' | 'weightKgPerKm' | 'engineering' | 'description' | 'materialNumber' | 'itemCode' | 'lagging'>;
 
 const num = (v: unknown): number => {
   if (v === null || v === undefined || v === '') return NaN;
@@ -56,10 +57,12 @@ export function containerStudyInputs(lines: PlanLine[], drumInfo: Record<string,
     for (const r of rows) {
       const cut = num(r.cuttingLengthM);
       const info = drumInfo?.[r.drumCode];
+      // R13-7B: a lagged drum is heavier and bigger; the server resolved which values to use.
+      const lag = line.lagging?.rows.find((x) => x.key === drumRowKey(r.drumCode, cut));
       const standard = resolveDrumMasterPhysicalDimensions(r.drumCode, cut, kgPerKm > 0 ? kgPerKm : 0);
-      const flange = num(info?.flangeMm);
-      const width = num(info?.widthMm);
-      const empty = num(info?.emptyWeightKg);
+      const flange = num(lag?.lagged ? lag.outerDiameterMm : info?.flangeMm);
+      const width = num(lag?.lagged ? lag.outerWidthMm : info?.widthMm);
+      const empty = num(lag?.lagged ? lag.emptyWeightKg : info?.emptyWeightKg);
       const cableKg = kgPerKm > 0 ? Math.round((cut / 1000) * kgPerKm) : null;
       const tare = empty > 0 ? empty : standard.tareWeightKg;
       drums.push({
