@@ -718,3 +718,9 @@ src/server/costing/quotationTypedPriceCounts.db.test.ts
 src/server/bomVersionReaders.db.test.ts
 src/components/internal/BomVersionShown.dom.test.tsx
 scripts/e2eNpxTsx.test.ts
+src/domain/vipPriceWarnings.test.ts
+src/domain/costing/costSheetQuoteRate.test.ts
+src/server/vipPriceWarnings.routes.test.ts
+src/server/vipPriceWarnings.db.test.ts
+src/components/inquiry-quotation/VipPriceWarnings.dom.test.tsx
+src/components/cable-configurator/v2/components/QuotationSectionV2.priceWarnings.dom.test.tsx
