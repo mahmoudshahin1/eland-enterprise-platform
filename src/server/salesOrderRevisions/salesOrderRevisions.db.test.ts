@@ -8,7 +8,8 @@ import type { RequestActor } from '../auth';
 import { approveCommercialQuotation, createSalesOrderFromApprovedQuotation } from '../commercialCommitmentRepository';
 import { notifyOwnersOfAmendment, prepareSalesOrderAmendment, approveSalesOrderAmendment } from './salesOrderAmendmentService';
 import { compareSalesOrderRevisions, loadSalesOrderRevisionsView, salesOrderOfInquiryFamily } from './salesOrderRevisionService';
-import { assertNoOtherFamilyOrder, findFamilyLiveOrder } from './salesOrderFamily';
+import { assertNoOtherFamilyOrder, familyInquiryIds, findFamilyLiveOrder } from './salesOrderFamily';
+import { recordCustomerQuotationDecision } from '../v2QuotationRepository';
 import { salesOrderRevisionRouter } from './salesOrderRevisionRoutes';
 import { listReleaseQueue } from '../salesOrderReleaseService';
 import { changeQuotationSalesOwner } from '../quotationSalesOwnerService';
@@ -594,6 +595,106 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       await getPrisma()!.commercialInquiry.updateMany({ where: { inquiryGroupKey: f.group }, data: { commercialMetadata: { quotationFlowLock: { stage: 'SALES' } } } });
       const err = await refusal(changeQuotationSalesOwner(f.inq1.id, { userId: people.other.id }, people.other));
       assert.equal(err.code, 'FORBIDDEN');
+    });
+  });
+
+  describe('review fixes (23 Dec): the family is built by customer; no accept path opens a second order number; the document is approved again', () => {
+    const customerActor = () => ({ ...people.customer, customerId: `C-${stamp}`, customerMasterIds: [customerId] }) as RequestActor;
+    const nextSerial = async () => (await getPrisma()!.numberSequence.findUnique({ where: { code: 'SALES_ORDER' } }))?.nextSerial ?? 0;
+    /** The revised version as the customer sees it: current, issued, undecided. */
+    async function issueRevised(f: Awaited<ReturnType<typeof family>>, versionNo: number, metadata: Prisma.InputJsonValue = {}) {
+      const prisma = getPrisma()!;
+      const q = await f.revised(versionNo, 'SUBMITTED');
+      await prisma.commercialQuotation.update({ where: { id: q.id }, data: { isCurrent: true, issuedAt: new Date(), commercialApprovalStatus: 'NOT_SUBMITTED', fulfillmentType: null, workflowChannel: 'V2_CONFIGURATION' } });
+      await prisma.commercialInquiry.update({ where: { id: q.inquiryId }, data: { status: 'QUOTED', commercialMetadata: metadata } });
+      return q;
+    }
+
+    it('the family is the group key AND the customer: another customer sharing an old key is no version; a version with no key is found by the inquiry number', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const other = await prisma.commercialInquiry.create({
+        data: { inquiryNumber: `${f.group}-OTHER`, inquiryGroupKey: f.group, versionNo: 1, customerId: `C-other-${stamp}`, customerName: `Other ${stamp}`, status: 'QUOTED', createdBy: people.owner.name, currency: 'USD', commercialMetadata: {} },
+      });
+      inquiryNumbers.push(other.inquiryNumber);
+      assert.deepEqual(await familyInquiryIds(prisma, other.id), [other.id], 'the other customer\'s inquiry has no sibling');
+      assert.equal(await findFamilyLiveOrder(prisma, other.id), null, 'it sees none of this customer\'s orders');
+      await assertNoOtherFamilyOrder(prisma, { inquiryId: other.id, quotationId: null });
+      const q2 = await f.revised(2);
+      assert.deepEqual((await familyInquiryIds(prisma, q2.inquiryId)).sort(), [f.inq1.id, q2.inquiryId].sort());
+      // V1 without a key: the later version carries V1's number as its key and still finds the order.
+      await prisma.commercialInquiry.update({ where: { id: f.inq1.id }, data: { inquiryGroupKey: null } });
+      assert.equal((await findFamilyLiveOrder(prisma, q2.inquiryId))?.id, f.order.id);
+      assert.equal((await findFamilyLiveOrder(prisma, f.inq1.id))?.id, f.order.id);
+    });
+
+    it('a legacy family with two live orders is refused for either version', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await f.revised(2);
+      const second = await prisma.epcSalesOrder.create({
+        data: { salesOrderNumber: `SO-${stamp}-L${seq}`, quotationId: q2.id, inquiryId: q2.inquiryId, orderOrigin: 'QUOTATION', orderFulfillmentMode: 'MTO', customerId: `C-${stamp}`, customerMasterId: customerId, customerName: `Customer ${stamp}`, currency: 'USD', status: 'CONFIRMED', integrationStatus: 'NOT_SENT', createdBy: people.owner.name },
+      });
+      orderIds.push(second.id);
+      assert.equal((await refusal(assertNoOtherFamilyOrder(prisma, { inquiryId: q2.inquiryId, quotationId: q2.id }))).code, 'CONFLICT');
+      assert.equal((await refusal(assertNoOtherFamilyOrder(prisma, { inquiryId: f.inq1.id, quotationId: f.q1.id }))).code, 'CONFLICT');
+    });
+
+    it('customer accepts, first-acceptance branch: the family\'s order made on an internal path is amended, no second order and no number used', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await issueRevised(f, 2);
+      const before = await nextSerial();
+      await acceptPortalInquiry(q2.inquiryId, customerActor(), 'DIRECT_ORDER');
+      assert.equal(await prisma.epcSalesOrder.count({ where: { OR: [{ inquiryId: { in: [f.inq1.id, q2.inquiryId] } }, { quotationId: { in: [f.q1.id, q2.id] } }] } }), 1, 'one order');
+      assert.equal(await nextSerial(), before, 'no Sales Order number was used');
+      const amendments = await prisma.salesOrderAmendment.findMany({ where: { salesOrderId: f.order.id } });
+      assert.deepEqual(amendments.map((a) => [a.path, a.status, a.toQuotationId]), [['A', 'PENDING_APPROVAL', q2.id]]);
+      assert.equal((await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: f.order.id } })).quotationId, f.q1.id, 'the order itself is unchanged');
+    });
+
+    it('customer decision on the V2 path: a later version prepares an amendment and uses no number; the version that already has its order creates nothing', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await issueRevised(f, 2, { workflowChannel: 'V2_CONFIGURATION' });
+      const before = await nextSerial();
+      await recordCustomerQuotationDecision(q2.inquiryId, customerActor(), { decision: 'ACCEPT' });
+      assert.equal(await nextSerial(), before, 'no Sales Order number was used for the amendment');
+      assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: { in: [f.inq1.id, q2.inquiryId] } } }), 1);
+      assert.equal(await prisma.salesOrderAmendment.count({ where: { salesOrderId: f.order.id, status: 'PENDING_APPROVAL', toQuotationId: q2.id } }), 1);
+      // The version the order was made from, decided on the V2 path: the order exists, so nothing is created and no number is used.
+      const g = await family();
+      await prisma.commercialQuotation.update({ where: { id: g.q1.id }, data: { status: 'SUBMITTED', issuedAt: new Date(), customerDecision: null, isCurrent: true, workflowChannel: 'V2_CONFIGURATION' } });
+      await prisma.commercialInquiry.update({ where: { id: g.inq1.id }, data: { status: 'QUOTED', commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' } } });
+      const beforeSame = await nextSerial();
+      await recordCustomerQuotationDecision(g.inq1.id, customerActor(), { decision: 'ACCEPT' });
+      assert.equal(await nextSerial(), beforeSame, 'no number for a version that already has its order');
+      assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: g.inq1.id } }), 1);
+    });
+
+    it('VIP on the V2 decision path: the existing order follows the accepted revised version directly', async () => {
+      const prisma = getPrisma()!;
+      const f = await family({ vip: true });
+      await prisma.commercialInquiry.updateMany({ where: { inquiryGroupKey: f.group }, data: { createdBy: 'Portal request' } });
+      const q2 = await issueRevised(f, 2, { workflowChannel: 'V2_CONFIGURATION', inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' });
+      await recordCustomerQuotationDecision(q2.inquiryId, customerActor(), { decision: 'ACCEPT' });
+      const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: f.order.id }, include: { lines: true } });
+      assert.equal(order.quotationId, q2.id);
+      assert.equal(order.lines.length, 3);
+      assert.equal(await prisma.salesOrderAmendment.count({ where: { salesOrderId: f.order.id, status: 'PENDING_APPROVAL' } }), 0);
+    });
+
+    it('O53: approving an amendment resets the document approval, so the new revision\'s document is approved again', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      await prisma.epcSalesOrder.update({ where: { id: f.order.id }, data: { documentApprovedAt: new Date(), documentApprovedBy: 'Sales' } });
+      const q2 = await f.revised(2);
+      const prepared = await prepare(f.order.id, q2.id);
+      assert.ok((await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: f.order.id } })).documentApprovedAt, 'preparing the amendment changes nothing');
+      await approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Revised document follows' }, people.owner);
+      const after = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: f.order.id } });
+      assert.equal(after.documentApprovedAt, null);
+      assert.equal(after.documentApprovedBy, null);
     });
   });
 });

@@ -899,14 +899,32 @@ export async function acceptPortalInquiry(
       if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
     }
   } else {
-    await createPortalSalesOrder(prisma, {
-      current,
-      quotation,
-      createdBy: actor.name || actor.email || 'user',
-      status: 'DRAFT',
-      salesOrderNumber: await allocateSalesOrderNumber(actor),
-      idempotencyKey: draftOrderIdempotencyKey(quotation.id),
-    });
+    // R13-10B: a first acceptance opens the draft order. When the family already has a live order made from another version on an internal
+    // path, the accepted version amends that order: never a second Sales Order number.
+    const { findFamilyLiveOrder } = await import('./salesOrderRevisions/salesOrderFamily');
+    const familyOrder = await findFamilyLiveOrder(prisma, current.id);
+    if (familyOrder && familyOrder.quotationId !== quotation.id) {
+      const { prepareSalesOrderAmendment, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      const live = await prisma.epcSalesOrder.findUnique({ where: { id: familyOrder.id }, select: { id: true, status: true, integrationStatus: true } });
+      if (!live || live.status === 'CANCELLED' || live.integrationStatus !== 'NOT_SENT') {
+        throwCode('The sales order can no longer be updated, so this version cannot be approved.', 'INVALID_STATE');
+      }
+      if (revisedVersionUpdatesOrderDirectly(current)) {
+        directOrderId = live.id;
+      } else {
+        const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: live.id, toQuotationId: quotation.id, path: 'A', actor }));
+        if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
+      }
+    } else if (!familyOrder) {
+      await createPortalSalesOrder(prisma, {
+        current,
+        quotation,
+        createdBy: actor.name || actor.email || 'user',
+        status: 'DRAFT',
+        salesOrderNumber: await allocateSalesOrderNumber(actor),
+        idempotencyKey: draftOrderIdempotencyKey(quotation.id),
+      });
+    }
   }
 
   // The version this one replaced as current. When the copy was taken from an older version, that is

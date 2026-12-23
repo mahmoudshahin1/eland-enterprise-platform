@@ -214,6 +214,8 @@ async function approveInTx(
       inquiryId: amendment.toInquiryId ?? order.inquiryId,
       quotationId: quotation!.id,
       revisionNo: next + 1,
+      // O53 (23 Dec): the new revision's document is approved again before it goes out. (The VIP direct update keeps its own flow.)
+      ...(opts.direct ? {} : { documentApprovedAt: null, documentApprovedBy: null }),
       ...(versionHeader as Prisma.EpcSalesOrderUncheckedUpdateInput),
       lines: { create: lineData },
     },
