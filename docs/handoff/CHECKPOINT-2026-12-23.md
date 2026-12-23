@@ -4,7 +4,7 @@ One branch that holds everything built and reviewed so far in Round 13, so work 
 
 - Branch: `wip/r13-checkpoint-20261223`. It starts from the head of `wip/r13-10b-sales-order-revisions` and merges three reviewed branches into it.
 - Nothing is on `main` or `technical-office`. Nothing was force-pushed or deleted. Every database test ran on an isolated test database; no shared database was touched.
-- The full regression and the full click-through were not run on this merged head (they are run separately). Their last numbers on the 10B head before the two merges below are in "Tests".
+- The full test suite was run on this merged head on a fresh isolated database and compared with the start of the round; the result is in "Tests". The full click-through was not run on it; its last numbers are there too.
 
 ## Branch heads (stack, each contains the one before it)
 
@@ -47,10 +47,11 @@ Open draft pull requests: #3 to #17 (#17 is this checkpoint) (one per step, stac
 ## What is left
 
 - **R13-14, cable group upload:** step 14.1 (read the Excel right, the approver sees every field and BOM line), 14.2 (TDS PDFs in the same group, matched by file name, stored with who approved and when and the cable version), 14.3 (the approved TDS counts on the quotation; there is no branch for it yet, so it is not started) and 14.6 (drums sheet in the same Excel). None of 14.1, 14.2 and 14.6 is started. The branch for them is `wip/r13-14-cable-group-upload`, to start from this checkpoint. Steps 14.4 and 14.5 are done and passed review (`wip/r13-14b-costing-in-quotation` at `703f48e`).
-- **R13-10B, not done:** narrowing who reads revisions and the Compare prices by region (needs the permissions table); limiting Change owner to the managers of the quotation's region; the Approve button hidden on the screen for a superseded order (the server already refuses); the side effects of releasing a revised version on the internal path (partial line plan, several direct orders, the commitment); Planning's page showing the revision; foreign keys of the history tables as RESTRICT.
+- **R13-10B, not done:** region rules for revisions and Change owner are in the permissions package; the Approve button hidden on the screen for a superseded order (the server already refuses); the side effects of releasing a revised version on the internal path (partial line plan, several direct orders, the commitment); Planning's page showing the revision; foreign keys of the history tables as RESTRICT.
 - **R13-10A, not done:** the import rollback still deletes the raw materials, drums and BOM lines the import created (only the cable is kept), and a kept inactive cable can have a BOM version with no lines; readers that still mix BOM versions in displays and suggestions; data of old lines read from the current cable; `cableVersionId` in the costing run snapshot; the costing lineage lists governed rows of every version; closing a current version without opening the next; the version author stored as a name.
 - **R13-9, not done:** blank diameter and weight stored as 0 on the approval row (shown as "not given" is open); `matchedFrom` for a Cable Master line; the import queue reads only the newest 50 batches; the import tab for Admin.
-- **Gate:** the fresh-database baseline-versus-final comparison has not been run. It must be run on a fresh isolated database before the final production-readiness review, never by resetting a shared database.
+- **Gate:** done on this head: the schema of a new database is identical to the schema of an upgraded one, and the full suite ran on a fresh isolated database against the same run of `deb26c1` (see "Tests"). Run both again on the final head before the production-readiness review, never by resetting a shared database.
+- **Three old tests to bring up to date** (named in "Tests"), and the full click-through on this head.
 
 ## How to run the app and the tests
 
@@ -72,11 +73,23 @@ These test files already fail on the commit the round started from (`deb26c1`), 
 
 Three of them fail on a different number of cases than at the start (`increment12.pricing`, `costingPreview.db`, `TechQuotePageButtons.db`): the first two already differ on the first step of the round (the zero-cost and zero-price rules changed what the old tests expect), and a clean isolated database may give fewer failures than a database that has been used for many test runs. Use a fresh isolated database for the final run.
 
-## Tests (last full runs, on the 10B head `1ee43ee`, before 10A's second round and the two merges)
+## Tests
 
-- Full regression: 690 registered files, 5957 tests, 5822 pass, 60 fail, all in the known files above.
-- Full click-through: 991 of 991 checks.
-- Since then, on their own branches: the cable versions test file (30 tests), the Sales Order revisions test file (36 tests), and the related files, all pass except the known ones above.
+Full suite on this head (`f173159`; the commit after it changes this note only) against `deb26c1`: same computer, a new isolated database for each, the registered list and the test files that are not in it.
+
+| | Test files | Files that fail |
+|---|---|---|
+| `deb26c1` | 635 (590 registered, 45 not registered) | 49 |
+| This head | 745 (702 registered, 43 not registered) | 49 |
+
+- 47 files fail on both. `CostPreview.dom.test.tsx` and `quotationFlowCostingDone.db.test.ts` failed at the start and pass now.
+- The six test files of steps 14.4 and 14.5 ran and pass.
+- Three files have a failure that `deb26c1` does not have. In each one the test is out of date; no fault was found in the application:
+  - `WorkflowScreens.dom.test.tsx` (1 of 25, since step 14.4): its pretend server answers the cost preview with an empty object, and Costing now opens already calculated. Give it a real preview answer.
+  - `increment13.bomScrap.test.ts` (its 8 tests pass, its cleanup fails; the same on `1ee43ee`): a scrap edit now writes a BOM version, and the cleanup deletes the cable first. Delete the test's BOM versions before the cable.
+  - `TechQuotePageButtons.db.test.tsx` (2 of 8, 1 of 7 at the start; the same on `1ee43ee`): the container test expects 2600 mm drums, but with the full Drum Master of a fresh database the automatic choice is smaller and a 20 ft container fits. Give the test its own drum, and compare `Boolean(element)`: when it compares the page element itself and fails, it uses all the memory of the computer. The colour test is the old failure.
+- Not covered on this computer: the Import Center tests that need a database named `energya_dev` or a workbook that is not in the repository, and 44 tests that skip themselves. The client ran with the `pg` driver adapter instead of the native engine, the same for both runs.
+- Full click-through, last run on the 10B head `1ee43ee`: 991 of 991 checks. Not run on this head.
 
 ## The rules the work follows
 
