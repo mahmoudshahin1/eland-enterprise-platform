@@ -29205,6 +29205,15 @@ function actorMayApproveFootprint(actor) {
 function actorLabel6(actor) {
   return actor.name || actor.email || actor.id || "unknown";
 }
+async function verifierNames(db9, values) {
+  const ids = [...new Set(values.filter((v) => Boolean(v)))];
+  if (ids.length === 0) return /* @__PURE__ */ new Map();
+  const rows = await db9.userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } });
+  return new Map(rows.map((r) => [r.id, r.fullName || r.email || r.id]));
+}
+function verifierName(names, verifiedBy) {
+  return verifiedBy ? names?.get(verifiedBy) ?? verifiedBy : null;
+}
 var init_packingAuth = __esm({
   "src/server/packing/packingAuth.ts"() {
     init_db();
@@ -29300,7 +29309,7 @@ var init_packingCatalogRepository = __esm({
 });
 
 // src/server/packing/containerSafetyService.ts
-function containerVersionView(row2) {
+function containerVersionView(row2, names) {
   return {
     id: row2.id,
     versionNo: row2.versionNo,
@@ -29322,6 +29331,7 @@ function containerVersionView(row2) {
     concentratedLoadMethodRef: row2.concentratedLoadMethodRef,
     sourceRef: row2.sourceRef,
     verifiedBy: row2.verifiedBy,
+    verifiedByName: verifierName(names, row2.verifiedBy),
     verifiedAt: row2.verifiedAt ? row2.verifiedAt.toISOString() : null,
     createdBy: row2.createdBy,
     createdAt: row2.createdAt.toISOString()
@@ -29344,9 +29354,10 @@ async function listContainerSafety(actor) {
   const prisma5 = requirePrisma25();
   const specs = await prisma5.containerSafetySpec.findMany({ include: { versions: { orderBy: { versionNo: "desc" } } } });
   const byCode = new Map(specs.map((s2) => [s2.typeCode, s2]));
+  const names = await verifierNames(prisma5, specs.flatMap((s2) => s2.versions.map((v) => v.verifiedBy)));
   return {
     access,
-    containers: CONTAINER_TYPE_CODES.map((typeCode) => ({ typeCode, versions: (byCode.get(typeCode)?.versions ?? []).map(containerVersionView) }))
+    containers: CONTAINER_TYPE_CODES.map((typeCode) => ({ typeCode, versions: (byCode.get(typeCode)?.versions ?? []).map((v) => containerVersionView(v, names)) }))
   };
 }
 async function addContainerSafetyVersion(typeCode, raw, actor) {
@@ -29361,7 +29372,7 @@ async function addContainerSafetyVersion(typeCode, raw, actor) {
       data: { specId: spec.id, versionNo: (last._max.versionNo ?? 0) + 1, status: "DRAFT", createdBy: actor.id ?? null, ...versionData(data) }
     });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${row2.versionNo}`, action: "CONTAINER_SAFETY_VERSION_ADDED", newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
+    return containerVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 async function findVersion(tx, typeCode, versionNo2) {
@@ -29380,7 +29391,7 @@ async function updateContainerSafetyDraft(typeCode, versionNo2, raw, actor) {
     if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is edited. Add a new version to change a verified one.");
     const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: versionData(data) });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_DRAFT_CHANGED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
+    return containerVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 async function verifyContainerSafetyVersion(typeCode, versionNo2, actor) {
@@ -29392,9 +29403,9 @@ async function verifyContainerSafetyVersion(typeCode, versionNo2, actor) {
     if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is verified.");
     const errors = containerVersionVerifyErrors(parsed(containerVersionView(old)));
     if (errors.length) throw issue("VALIDATION_FAILED", errors.join(" "), { errors });
-    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actorLabel6(actor), verifiedAt: /* @__PURE__ */ new Date() } });
+    const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actor.id, verifiedAt: /* @__PURE__ */ new Date() } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_VERIFIED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
+    return containerVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 async function retireContainerSafetyVersion(typeCode, versionNo2, actor) {
@@ -29406,7 +29417,7 @@ async function retireContainerSafetyVersion(typeCode, versionNo2, actor) {
     if (old.status === "RETIRED") throw issue("CONFLICT", "The version is already retired.");
     const row2 = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: "RETIRED" } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${versionNo2}`, action: "CONTAINER_SAFETY_RETIRED", oldValue: containerVersionView(old), newValue: containerVersionView(row2) });
-    return containerVersionView(row2);
+    return containerVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 var AUDIT_ENTITY;
@@ -77776,7 +77787,7 @@ async function setTechnicalLinePacking(inquiryId, lineId, body2, actor) {
   return view;
 }
 async function listLinePackingChoices(inquiryId, lineId, actor) {
-  await requireContentViewer(actor, inquiryId);
+  requireEngineer(actor);
   await loadLine(inquiryId, lineId);
   const prisma5 = requirePrisma25();
   const [drums, items] = await Promise.all([
@@ -78801,7 +78812,7 @@ init_serverAudit();
 init_packingAuth();
 init_packingCatalogRepository();
 var AUDIT_ENTITY3 = "DrumSafetyProfile";
-function drumVersionView(row2) {
+function drumVersionView(row2, names) {
   return {
     id: row2.id,
     versionNo: row2.versionNo,
@@ -78819,6 +78830,7 @@ function drumVersionView(row2) {
     canBeStackedOn: Array.isArray(row2.canBeStackedOn) ? row2.canBeStackedOn : null,
     approvedSecuringMethod: row2.approvedSecuringMethod,
     verifiedBy: row2.verifiedBy,
+    verifiedByName: verifierName(names, row2.verifiedBy),
     verifiedAt: row2.verifiedAt ? row2.verifiedAt.toISOString() : null,
     createdBy: row2.createdBy,
     createdAt: row2.createdAt.toISOString()
@@ -78854,6 +78866,7 @@ async function listDrumSafety(actor) {
     prisma5.drumSafetyProfile.findMany({ include: { versions: { orderBy: { versionNo: "desc" } } } })
   ]);
   const byCode = new Map(profiles.map((p) => [p.drumCode, p]));
+  const names = await verifierNames(prisma5, profiles.flatMap((p) => p.versions.map((v) => v.verifiedBy)));
   return {
     access,
     drums: drums.map((d) => ({
@@ -78862,7 +78875,7 @@ async function listDrumSafety(actor) {
       description: d.description,
       flangeMm: num6(d.flange),
       outerWidthMm: num6(d.outerWidth),
-      versions: (byCode.get(d.drumCode)?.versions ?? []).map(drumVersionView)
+      versions: (byCode.get(d.drumCode)?.versions ?? []).map((v) => drumVersionView(v, names))
     }))
   };
 }
@@ -78879,7 +78892,7 @@ async function addDrumSafetyVersion(drumCode, raw, actor) {
       data: { profileId: profile.id, versionNo: (last._max.versionNo ?? 0) + 1, status: "DRAFT", createdBy: actor.id ?? null, ...versionData2(data) }
     });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${row2.versionNo}`, action: "DRUM_SAFETY_VERSION_ADDED", newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
+    return drumVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 async function findVersion2(tx, drumCode, versionNo2) {
@@ -78897,7 +78910,7 @@ async function updateDrumSafetyDraft(drumCode, versionNo2, raw, actor) {
     if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is edited. Add a new version to change a verified one.");
     const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: versionData2(data) });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_DRAFT_CHANGED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
+    return drumVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 async function verifyDrumSafetyVersion(drumCode, versionNo2, actor) {
@@ -78908,9 +78921,9 @@ async function verifyDrumSafetyVersion(drumCode, versionNo2, actor) {
     if (old.status !== "DRAFT") throw issue("CONFLICT", "Only a draft version is verified.");
     const errors = drumVersionVerifyErrors(parsed2(drumVersionView(old)));
     if (errors.length) throw issue("VALIDATION_FAILED", errors.join(" "), { errors });
-    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actorLabel6(actor), verifiedAt: /* @__PURE__ */ new Date() } });
+    const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: "VERIFIED", verifiedBy: actor.id, verifiedAt: /* @__PURE__ */ new Date() } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_VERIFIED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
+    return drumVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 async function retireDrumSafetyVersion(drumCode, versionNo2, actor) {
@@ -78921,7 +78934,7 @@ async function retireDrumSafetyVersion(drumCode, versionNo2, actor) {
     if (old.status === "RETIRED") throw issue("CONFLICT", "The version is already retired.");
     const row2 = await tx.drumSafetyProfileVersion.update({ where: { id: old.id }, data: { status: "RETIRED" } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel6(actor), entity: AUDIT_ENTITY3, entityId: `${drumCode}#${versionNo2}`, action: "DRUM_SAFETY_RETIRED", oldValue: drumVersionView(old), newValue: drumVersionView(row2) });
-    return drumVersionView(row2);
+    return drumVersionView(row2, await verifierNames(tx, [row2.verifiedBy]));
   });
 }
 

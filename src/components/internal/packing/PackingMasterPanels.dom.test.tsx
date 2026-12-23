@@ -71,7 +71,7 @@ function route(call: FetchCall) {
   }
   if (p.startsWith('/api/packing/drum-safety/')) {
     if (/\/versions$/.test(p) && call.method === 'POST') drumVersions = [{ id: 'v1', versionNo: 1, status: 'DRAFT', ...(call.body as object), verifiedBy: null, verifiedAt: null, createdBy: 'u', createdAt: '2026-12-22T00:00:00.000Z', validFrom: null, validTo: null }];
-    if (/\/verify$/.test(p)) drumVersions = drumVersions.map((v) => ({ ...v, status: 'VERIFIED', verifiedBy: 'Mona Manager', verifiedAt: '2026-12-22T00:00:00.000Z' }));
+    if (/\/verify$/.test(p)) drumVersions = drumVersions.map((v) => ({ ...v, status: 'VERIFIED', verifiedBy: 'u-mona', verifiedByName: 'Mona Manager', verifiedAt: '2026-12-22T00:00:00.000Z' }));
     if (/\/retire$/.test(p)) drumVersions = drumVersions.map((v) => ({ ...v, status: 'RETIRED' }));
     return { body: {} };
   }
@@ -80,7 +80,7 @@ function route(call: FetchCall) {
   }
   if (p.startsWith('/api/packing/container-safety/')) {
     if (/\/versions$/.test(p) && call.method === 'POST') containerVersions = [{ id: 'c1', versionNo: 1, status: 'DRAFT', ...(call.body as object), verifiedBy: null, verifiedAt: null, createdBy: 'u', createdAt: '2026-12-22T00:00:00.000Z', validFrom: null, validTo: null }];
-    if (/\/verify$/.test(p)) containerVersions = containerVersions.map((v) => ({ ...v, status: 'VERIFIED', verifiedBy: 'Mona Manager', verifiedAt: '2026-12-22T00:00:00.000Z' }));
+    if (/\/verify$/.test(p)) containerVersions = containerVersions.map((v) => ({ ...v, status: 'VERIFIED', verifiedBy: 'u-mona', verifiedByName: 'Mona Manager', verifiedAt: '2026-12-22T00:00:00.000Z' }));
     return { body: {} };
   }
   return undefined;
@@ -252,7 +252,7 @@ describe('R13-7A Master Data: Packing Options, Drum Safety Data, Container Safet
 
     it('a reader sees the data and no change button', async () => {
       canEdit = false;
-      drumVersions = [{ id: 'v1', versionNo: 1, status: 'VERIFIED', manufacturer: 'M', stackingInstructionRef: 'D', verifiedBy: 'X', verifiedAt: '2026-12-01T00:00:00.000Z', permittedOrientations: null, validFrom: null, validTo: null }];
+      drumVersions = [{ id: 'v1', versionNo: 1, status: 'VERIFIED', manufacturer: 'M', stackingInstructionRef: 'D', verifiedBy: 'u-x', verifiedByName: 'X', verifiedAt: '2026-12-01T00:00:00.000Z', permittedOrientations: null, validFrom: null, validTo: null }];
       const page = await open(<DrumSafetyPanel />, 'drum-safety-panel');
       await page.click(page.button(/^Drum EWD630/));
       assert.equal(page.all('[data-testid="drum-safety-add"]').length, 0);

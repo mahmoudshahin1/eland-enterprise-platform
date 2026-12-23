@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 import { packingAccess, type PackingAccess } from '../../domain/packing/packingAccess';
@@ -38,4 +39,19 @@ export function actorMayApproveFootprint(actor: RequestActor): boolean {
 
 export function actorLabel(actor: RequestActor): string {
   return actor.name || actor.email || actor.id || 'unknown';
+}
+
+/**
+ * Who verified a safety version is stored as the user's id; the screen shows the name looked up from it. A value that is
+ * not a known id (a name written before this rule) is shown as it is.
+ */
+export async function verifierNames(db: Pick<Prisma.TransactionClient, 'userAccount'>, values: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const ids = [...new Set(values.filter((v): v is string => Boolean(v)))];
+  if (ids.length === 0) return new Map();
+  const rows = await db.userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } });
+  return new Map(rows.map((r) => [r.id, r.fullName || r.email || r.id]));
+}
+
+export function verifierName(names: Map<string, string> | undefined, verifiedBy: string | null): string | null {
+  return verifiedBy ? names?.get(verifiedBy) ?? verifiedBy : null;
 }
