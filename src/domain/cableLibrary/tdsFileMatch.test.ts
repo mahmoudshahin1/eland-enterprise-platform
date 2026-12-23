@@ -75,4 +75,44 @@ describe('R13-14.2 matching a TDS file name to a cable', () => {
     assert.match(matchTdsFile('nothing.pdf', rows).why ?? '', /No Material No\. or C2 No\./);
     assert.equal(matchTdsFile('1000123.pdf', rows).why, null);
   });
+
+  const one = [row('a', '1000123')];
+
+  it('invisible characters are dropped before matching, so they hide no longer number', () => {
+    for (const mark of ['\u200E', '\u200B', '\u00AD', '\u200F', '\uFEFF']) {
+      assert.equal(of(`1000123${mark}-1.pdf`, one), null);
+      assert.equal(of(`1000123${mark}1.pdf`, one), null);
+      assert.equal(of(`1000${mark}123.pdf`, one), 'a');
+    }
+  });
+
+  it('a long number after rev, v or issue is a cable number; a short one is a revision', () => {
+    const two = [row('a', '1000123'), row('b', '2000456')];
+    for (const name of ['1000123 rev 2000456', '1000123 v2000456', '1000123 issue 2000456', '1000123 version 2000456']) {
+      assert.equal(of(`${name}.pdf`, two), null, name);
+      assert.equal(matchTdsFile(`${name}.pdf`, one, [{ materialNumber: '2000456', itemCode: null }]).rowId, null, name);
+    }
+    assert.equal(of('1000123 rev 2.pdf', [row('a', '1000123'), row('b', '3000789', '2')]), 'a');
+  });
+
+  it('another long number, a joining mark or a single letter after a dash leaves it unmatched; a date and a copy mark do not', () => {
+    for (const name of ['1000123 2000456', 'TDS 1000123 555555', '1000123+1', '1000123~2', '1000123 & 1000124', '1000123\u00B71', '1000123-A', 'A-1000123', '1000123 (100)']) {
+      assert.equal(of(`${name}.pdf`, name === '1000123 (100)' ? [row('a', '1000123'), row('b', '3000789', '100')] : one), null, name);
+    }
+    const master = [{ materialNumber: '9', itemCode: '1' }, { materialNumber: '8', itemCode: '2' }];
+    for (const name of ['1000123', 'TDS 1000123 rev2', 'TDS_1000123_final', '1000123 (1)', '1000123 4x16', '1000123_rev2', 'TDS-1000123-Rev.02', '1000123 copy (2)', '1000123 - Copy (99)', '1000123 2026-12-01', 'TDS 1000123 20261201']) {
+      assert.equal(matchTdsFile(`${name}.pdf`, one, master).rowId, 'a', name);
+    }
+  });
+
+  it('a file is matched against 2000 rows without building an expression for every number', () => {
+    // Numbers no other test uses, so nothing is already compiled. Building them all takes many seconds; the limit is far above what is needed.
+    const big = Array.from({ length: 2000 }, (_, i) => row(`r${i}`, String(8_100_000 + i), `C2-${610_000 + i}`));
+    const master = big.map((r) => ({ materialNumber: r.materialNumber, itemCode: r.c2No }));
+    const started = performance.now();
+    assert.equal(matchTdsFile('TDS 8101999 rev2.pdf', big, master).rowId, 'r1999');
+    assert.equal(matchTdsFile('datasheet.pdf', big, master).rowId, null);
+    const took = performance.now() - started;
+    assert.ok(took < 2000, `${Math.round(took)} ms`);
+  });
 });

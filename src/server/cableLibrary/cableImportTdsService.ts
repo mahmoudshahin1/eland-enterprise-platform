@@ -11,7 +11,7 @@ import { getPrisma } from '../db';
 import { appendServerAuditTx } from '../serverAudit';
 import { deleteUnusedStoredFile, readStoredFile, writeStoredFile } from '../fileStorage';
 import { canSeeCableImports, canUploadCableImport } from '../../domain/cableLibrary/cableImport';
-import { matchTdsFile, tdsSquash, TDS_MAX_BYTES, type TdsMasterCable } from '../../domain/cableLibrary/tdsFileMatch';
+import { matchTdsFile, tdsSquash, withoutInvisible, TDS_MAX_BYTES, type TdsMasterCable } from '../../domain/cableLibrary/tdsFileMatch';
 import { isPdf } from '../../domain/urgentRequest';
 
 export const TDS_MAX_PER_BATCH = 2000;
@@ -66,9 +66,9 @@ async function audit(tx: Tx, actor: RequestActor, batchId: string, action: strin
 /** The longest name kept, in bytes: a file system limits one name to 255. */
 const NAME_BYTES = 180;
 
-/** The name with nothing a file system or the store reads as something else: no path mark, no "..", no broken character. Not yet cut. */
+/** The name with nothing a file system or the store reads as something else: no path mark, no "..", no broken or invisible character. Not yet cut. */
 function cleanFileName(value: unknown): string {
-  return String(value ?? '').replace(/\p{Surrogate}/gu, '_').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.{2,}/g, '.').trim();
+  return withoutInvisible(String(value ?? '')).replace(/\p{Surrogate}/gu, '_').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.{2,}/g, '.').trim();
 }
 
 /** The name as it is kept: the extension stays when it is cut. */
