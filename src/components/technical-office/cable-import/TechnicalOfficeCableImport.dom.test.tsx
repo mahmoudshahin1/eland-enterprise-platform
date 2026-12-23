@@ -57,6 +57,8 @@ describe('the cable import screen in the browser', { skip }, () => {
         if (answers.uploadError) return { status: 400, body: { error: answers.uploadError, code: 'VALIDATION_FAILED' } };
         return { status: 201, body: { batchId: 'b9', fileName: 'filled.xlsx', rows: 3, existingMaterials: 1, managersNotified: 2 } };
       }
+      const refusal = call.url.includes('/decision') ? (answers.decisionError as (() => string | null) | undefined)?.() : null;
+      if (refusal) return { status: 409, body: { error: refusal, code: 'CONFLICT' } };
       if (call.method === 'POST' && call.url.includes('/decision')) return { body: { batchId: 'b1', status: 'APPROVED', approved: 2, rejected: 0, createdCables: ['NEW-1'], notApplied: [], versioned: [{ materialNumber: 'NEW-2', versionNo: 2, changedFields: ['sheath'] }], ...(answers.decision as object) } };
       return undefined;
     });
@@ -281,5 +283,60 @@ describe('the cable import screen in the browser', { skip }, () => {
     await ui!.click(ui!.byTestId('cable-import-review-retry'));
     await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'the rows after Retry');
     assert.equal(ui!.all('[data-testid="cable-import-review-error"]').length, 0);
+  });
+
+  /** The If-Match header of each decision sent (the harness records bodies only). */
+  const watchHeaders = () => {
+    const sent: Array<string | null> = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/decision')) sent.push(new Headers(init?.headers).get('If-Match'));
+      return inner(input, init);
+    }) as typeof fetch;
+    return sent;
+  };
+  const two = [batch({ rows: [row(1, { existingMaterial: true })], pendingRows: 1 }), batch({ id: 'b2', rows: [row(2, { existingMaterial: true })], pendingRows: 1 })];
+  const reviewCallsOf = (id: string) => calls().filter((c) => c.url.endsWith(`/imports/${id}/review`)).length;
+
+  it('R13-14.1: Approve sends what was seen as If-Match; Reject sends none', async () => {
+    let n = 0;
+    await open(manager, { batches: [batch()] }, { review: () => ({ batchId: 'b1', fingerprint: `seen-${(n += 1)}`, rows: [review('r1', false), review('r2', true)] }) });
+    const sent = watchHeaders();
+    await ui!.waitFor(() => !approve().disabled, 'Approve on');
+    await ui!.click(approve());
+    await ui!.waitFor(() => !approve().disabled && reviewCalls() === 2, 'the review read again with the queue');
+    await ui!.click(approve());
+    assert.deepEqual(sent, ['seen-1', 'seen-2']);
+  });
+
+  it('R13-14.1: a refusal because the cable changed reads the queue and every open review again, keeps the picks, and says why', async () => {
+    let refuse = true;
+    let n = 0;
+    await open(manager, { batches: [batch()] }, {
+      review: () => ({ batchId: 'b1', fingerprint: `seen-${(n += 1)}`, rows: [review('r1', false), review('r2', true)] }),
+      decisionError: () => (refuse ? 'The cable changed since you opened this. Look at it again.' : null),
+    });
+    const sent = watchHeaders();
+    await ui!.waitFor(() => !approve().disabled, 'Approve on');
+    await ui!.click(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-2"]')!);
+    const lists = () => calls().filter((c) => c.method === 'GET' && c.url.endsWith('/imports')).length;
+    const before = lists();
+    await ui!.click(approve());
+    await ui!.waitFor(() => reviewCalls() === 2 && !approve().disabled, 'read again');
+    assert.equal(lists(), before + 1);
+    assert.match(ui!.byTestId('cable-import-error').textContent ?? '', /The cable changed since you opened this/);
+    assert.match(approve().textContent ?? '', /Approve the 1 picked/);
+    refuse = false;
+    await ui!.click(approve());
+    assert.deepEqual(sent, ['seen-1', 'seen-2']);
+  });
+
+  it('R13-14.1: two waiting batches of one cable: deciding one reads the other review again', async () => {
+    await open(manager, { batches: two }, { review: () => ({ batchId: 'b1', fingerprint: 'f', rows: [review('r1', true), review('r2', true)] }) });
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'both open');
+    assert.deepEqual([reviewCallsOf('b1'), reviewCallsOf('b2')], [1, 1]);
+    await ui!.click(ui!.all('[data-testid="cable-import-approve"]')[0] as HTMLElement);
+    await ui!.waitFor(() => reviewCallsOf('b2') === 2, 'the other batch read again');
+    assert.equal(reviewCallsOf('b1'), 2);
   });
 });

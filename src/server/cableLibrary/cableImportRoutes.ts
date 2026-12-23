@@ -6,11 +6,13 @@
  *   GET  /imports                   the queue (what waits, what was decided, and whether the viewer may decide each batch)
  *   POST /imports                   upload the filled template: { fileName, contentBase64 }. Rows are staged, nothing is usable yet.
  *   GET  /imports/:id/review        every column and BOM line of each row of one batch, before deciding
- *   POST /imports/:id/decision      { decision: 'APPROVE' | 'REJECT', reason?, rowIds? }
+ *   POST /imports/:id/decision      { decision: 'APPROVE' | 'REJECT', reason?, rowIds? }; APPROVE also needs the header If-Match with the
+ *                                   fingerprint of the review the approver read
  */
 import { Router, type Request, type Response } from 'express';
 import { resolveRequestActor, type RequestActor } from '../auth';
 import { sendHttpError } from '../httpErrorMapper';
+import { issue } from '../../platform/errors/domainError';
 import { assertCanDownloadTemplate, decideCableImport, importTemplateWorkbook, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
 
 export const cableImportRouter = Router();
@@ -60,7 +62,11 @@ cableImportRouter.get('/imports/:id/review', async (req, res) => {
 
 cableImportRouter.post('/imports/:id/decision', async (req, res) => {
   try {
-    res.json(await decideCableImport(req.params.id, req.body || {}, await actorOf(req)));
+    const actor = await actorOf(req);
+    const seen = String(req.headers['if-match'] ?? '').replace(/"/g, '').trim();
+    const approving = String(req.body?.decision ?? '').toUpperCase() === 'APPROVE';
+    if (approving && !seen) throw issue('VALIDATION_FAILED', 'Open the cables of this import and look at them before approving: the approval does not say what you saw.');
+    res.json(await decideCableImport(req.params.id, req.body || {}, actor, approving ? { fingerprint: seen } : {}));
   } catch (err) {
     fail(res, err);
   }

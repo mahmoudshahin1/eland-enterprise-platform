@@ -140,9 +140,9 @@ function storedBomOf(row: StagedRowForReview): ImportReviewBomLine[] {
 
 /**
  * One staged row for the approver. `current` is null for a new cable and for a decided row. `masterNumber` is the number of the cable in the
- * Cable Master the row means now (null: none); left out, a waiting row is checked against `current`.
+ * Cable Master the row means now (null: none); left out, a waiting row is checked against `current`. `rawMaterials`: see importApprovalBlockers.
  */
-export function buildImportRowReview(row: StagedRowForReview, current: CurrentCable | null, descriptions: ReadonlyMap<string, string>, masterNumber?: string | null): ImportRowReview {
+export function buildImportRowReview(row: StagedRowForReview, current: CurrentCable | null, descriptions: ReadonlyMap<string, string>, masterNumber?: string | null, rawMaterials?: ReadonlySet<string>): ImportRowReview {
   const live = row.status === 'PENDING_APPROVAL';
   const bomKept = row.existingMaterial && row.bom.length === 0;
   const lines = bomKept ? [] : live ? liveBomOf(row.bom, current?.bom ?? []) : storedBomOf(row);
@@ -150,6 +150,6 @@ export function buildImportRowReview(row: StagedRowForReview, current: CurrentCa
     rowId: row.id, live, bomKept,
     fields: fieldsOf(row, live ? current : null, live),
     bom: lines.map((l) => ({ ...l, description: descriptions.get(l.rawMaterialCode) ?? null })),
-    blockers: live ? importApprovalBlockers(row, masterNumber !== undefined ? masterNumber : current ? row.materialNumber : null).map((b) => `Cannot be approved: ${b}`) : [],
+    blockers: live ? importApprovalBlockers(row, masterNumber !== undefined ? masterNumber : current ? row.materialNumber : null, rawMaterials).map((b) => `Cannot be approved: ${b}`) : [],
   };
 }

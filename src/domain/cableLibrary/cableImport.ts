@@ -119,15 +119,18 @@ export function storedImportNumber(stored: unknown): CellNumber {
 
 export const enteredLaterMessage = (materialNumber: string) => `Material number ${materialNumber} entered the Cable Master after the file was uploaded. Upload the file again.`;
 export const cableGoneMessage = (materialNumber: string) => `Cable ${materialNumber} is no longer in the Cable Master.`;
+export const unknownRawMaterialMessage = (sheetRow: number, rawMaterialCode: string) => `BOM row ${sheetRow}: raw material ${rawMaterialCode} is not in the raw material master.`;
 
 /**
  * Why approval would refuse a waiting row, in the words both the screen and the server use. `masterNumber` is the number of the cable in the
- * Cable Master that the row's material number means now (null: none).
+ * Cable Master that the row's material number means now (null: none). `rawMaterials`, when given, are the codes of the BOM that are in the
+ * raw material master now.
  */
-export function importApprovalBlockers(row: { materialNumber: string; existingMaterial: boolean; values: Record<string, string | undefined>; bom: readonly ImportBomLine[] }, masterNumber: string | null): string[] {
+export function importApprovalBlockers(row: { materialNumber: string; existingMaterial: boolean; values: Record<string, string | undefined>; bom: readonly ImportBomLine[] }, masterNumber: string | null, rawMaterials?: ReadonlySet<string>): string[] {
   const out: string[] = [];
   if (!row.existingMaterial && masterNumber !== null) out.push(enteredLaterMessage(masterNumber));
   if (row.existingMaterial && masterNumber === null) out.push(cableGoneMessage(row.materialNumber));
+  if (rawMaterials) for (const line of row.bom) if (!rawMaterials.has(line.rawMaterialCode)) out.push(unknownRawMaterialMessage(line.sheetRow, line.rawMaterialCode));
   const unreadable: string[] = [];
   for (const column of IMPORT_NUMBER_COLUMNS) {
     const n = storedImportNumber(row.values[column]);

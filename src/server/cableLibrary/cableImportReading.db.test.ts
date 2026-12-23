@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
 import dotenv from 'dotenv';
 import { Prisma } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
-import type { RequestActor } from '../auth';
+import { signTestToken, type RequestActor } from '../auth';
+import { cableImportRouter } from './cableImportRoutes';
 import { decideCableImport, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
 import { IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS, IMPORT_MAX_SHEET_ROWS } from '../../domain/cableLibrary/cableImport';
 
@@ -42,7 +45,8 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
   /** A number cell with the display format Excel would use. */
   const shown = (v: number, z: string): XLSX.CellObject => ({ t: 'n', v, z });
 
-  function workbook(cables: Value[][], bom: Value[][] = [], opts: { extraColumns?: string[]; origin?: string } = {}): Buffer {
+  type SheetExtras = (cables: XLSX.WorkSheet, bom: XLSX.WorkSheet) => void;
+  function workbook(cables: Value[][], bom: Value[][] = [], opts: { extraColumns?: string[]; origin?: string; layout?: SheetExtras; more?: string } = {}): Buffer {
     const wb = XLSX.utils.book_new();
     const sheet = (rows: Value[][]) => {
       const ws: XLSX.WorkSheet = {};
@@ -51,9 +55,13 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
       rows.forEach((r, i) => r.forEach((v, j) => { if (v && typeof v === 'object') ws[XLSX.utils.encode_cell({ r: start.r + i, c: start.c + j })] = v; }));
       return ws;
     };
-    XLSX.utils.book_append_sheet(wb, sheet([[...IMPORT_CABLE_COLUMNS, ...(opts.extraColumns ?? [])], ...cables]), 'Cables');
-    XLSX.utils.book_append_sheet(wb, sheet([[...IMPORT_BOM_COLUMNS], ...bom]), 'BOM');
-    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    const cableSheet = sheet([[...IMPORT_CABLE_COLUMNS, ...(opts.extraColumns ?? [])], ...cables]);
+    const bomSheet = sheet([[...IMPORT_BOM_COLUMNS], ...bom]);
+    opts.layout?.(cableSheet, bomSheet);
+    XLSX.utils.book_append_sheet(wb, cableSheet, 'Cables');
+    XLSX.utils.book_append_sheet(wb, bomSheet, 'BOM');
+    if (opts.more) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['a value']]), opts.more);
+    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', cellStyles: true }) as Buffer;
   }
 
   const fileName = () => `reading-${stamp}-${(seq += 1)}.xlsx`;
@@ -91,10 +99,13 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
     await prisma.cableImportBatch.deleteMany({ where: { id: { in: made.map((b) => b.id) } } });
     await prisma.userNotification.deleteMany({ where: { OR: [{ userAccountId: { in: userIds } }, { entityId: { in: made.map((b) => b.id) } }] } });
     await prisma.auditEvent.deleteMany({ where: { OR: [{ actorId: { in: userIds } }, { entityId: { in: made.map((b) => b.id) } }] } });
-    await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: mine } });
-    await prisma.bomVersion.deleteMany({ where: { cableMaterialNumber: mine } });
-    await prisma.cableMaster.deleteMany({ where: { materialNumber: mine } });
-    await prisma.rawMaterial.deleteMany({ where: { code: { startsWith: `${stamp}-RM` } } });
+    // A BOM version that a cable version reads is history the database never lets go of (nor its cable and lines): those stay.
+    const kept = (await prisma.cableVersion.findMany({ where: { cableMaterialNumber: mine, bomVersionId: { not: null } }, select: { cableMaterialNumber: true } })).map((v) => v.cableMaterialNumber);
+    const gone = { endsWith: `-${stamp}`, notIn: kept };
+    await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: gone } });
+    await prisma.bomVersion.deleteMany({ where: { cableMaterialNumber: gone } });
+    await prisma.cableMaster.deleteMany({ where: { materialNumber: gone } });
+    await prisma.rawMaterial.deleteMany({ where: { code: { startsWith: `${stamp}-RM` }, bomLines: { none: {} } } });
     await prisma.userRole.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: userIds } } });
     await disconnectPrisma();
@@ -289,5 +300,97 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
     assert.deepEqual(versions.map((v) => [v.versionNo, v.bomVersionId, v.createdBy, v.sourceBatch]), [[1, boms[0].id, people.manager.name, `CABLE_IMPORT:${done.batchId}`], [1, null, people.manager.name, `CABLE_IMPORT:${done.batchId}`]]);
     assert.deepEqual((await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: a }, orderBy: { consumption: 'asc' } })).map((l) => [l.uom, l.processStage, l.bomVersion]), [['kg', 'OTHER', 1], ['kg', 'SHEATH', 1]]);
     assert.deepEqual((await rowsOf(done.batchId)).map((r) => [r.status, r.appliedMaterialNumber]), [['APPROVED_APPLIED', a], ['APPROVED_APPLIED', b]]);
+  });
+
+  const seen = async (batchId: string) => (await reviewCableImport(batchId, people.manager)).fingerprint;
+  const approveSeen = (batchId: string, fingerprint: string, rowIds?: string[]) => decideCableImport(batchId, { decision: 'APPROVE', ...(rowIds ? { rowIds } : {}) }, people.manager, { rematchInquiryIds: [], fingerprint });
+  const CHANGED = /The cable changed since you opened this\. Look at it again\./;
+  const versionsOf = (materialNumber: string) => getPrisma()!.cableVersion.count({ where: { cableMaterialNumber: materialNumber } });
+
+  it('approval applies only what was seen: a changed weight, a new BOM version or a row decided meanwhile refuses it and writes nothing', async () => {
+    const prisma = getPrisma()!;
+    const a = await cable('SEENA', { weight: 1000 });
+    const b = await cable('SEENB');
+    await prisma.cableBomLine.create({ data: { cableMaterialNumber: b, rawMaterialCode: raw(1), consumption: 1, uom: 'kg', processStage: 'SHEATH', bomVersion: 1 } });
+    const fresh = material('SEENNEW');
+    const done = await upload(workbook([cableRow(a, { 'Weight kg/km': 1500 }), cableRow(b, { Sheath: 'LSHF' }), cableRow(fresh)], [[b, raw(1), 2, 'kg', 'SHEATH']]));
+    const before = [await versionsOf(a), await versionsOf(b)];
+    const nothingWritten = async (waitingRows: number) => {
+      assert.deepEqual([await versionsOf(b), await weightOf(fresh), (await rowsOf(done.batchId)).filter((r) => r.status === 'PENDING_APPROVAL').length], [before[1], -1, waitingRows]);
+    };
+
+    const first = await seen(done.batchId);
+    assert.equal(await seen(done.batchId), first, 'the same state reads the same');
+    await prisma.cableMaster.update({ where: { materialNumber: a }, data: { weight: 1100 } });
+    await assert.rejects(approveSeen(done.batchId, first), CHANGED);
+    await nothingWritten(3);
+    assert.equal(await weightOf(a), 1100);
+
+    const second = await seen(done.batchId);
+    await prisma.bomVersion.create({ data: { cableMaterialNumber: b, versionNo: 2, label: 'v2', status: 'APPROVED', source: 'TEST' } });
+    await prisma.cableBomLine.create({ data: { cableMaterialNumber: b, rawMaterialCode: raw(1), consumption: 9, uom: 'kg', processStage: 'SHEATH', bomVersion: 2 } });
+    await assert.rejects(approveSeen(done.batchId, second), CHANGED);
+    await nothingWritten(3);
+
+    const third = await seen(done.batchId);
+    const rows = await rowsOf(done.batchId);
+    await decideCableImport(done.batchId, { decision: 'REJECT', reason: 'Not this one.', rowIds: [rows[0].id] }, people.manager, { rematchInquiryIds: [] });
+    await assert.rejects(approveSeen(done.batchId, third), CHANGED);
+    await nothingWritten(2);
+
+    const applied = await approveSeen(done.batchId, await seen(done.batchId));
+    assert.equal(applied.approved, 2);
+    assert.equal(await weightOf(fresh), 1200);
+  });
+
+  it('a raw material that left the master after the upload is said in the review, and approval refuses with the same words', async () => {
+    const prisma = getPrisma()!;
+    const code = `${stamp}-RM9`;
+    await prisma.rawMaterial.create({ data: { code, description: 'Leaves later', uom: 'kg' } });
+    const mat = material('NORAW');
+    const done = await upload(workbook([cableRow(mat)], [[mat, code, 1, 'kg', 'SHEATH']]));
+    await prisma.rawMaterial.delete({ where: { code } });
+    const words = `BOM row 2: raw material ${code} is not in the raw material master.`;
+    assert.deepEqual((await reviewCableImport(done.batchId, people.manager)).rows[0].blockers, [`Cannot be approved: ${words}`]);
+    assert.equal((await rowView(done.batchId)).rows[0].cannotApprove![0], words);
+    await assert.rejects(approve(done.batchId), new RegExp(words.replace(/\./g, '\\.')));
+    assert.equal(await weightOf(mat), -1);
+  });
+
+  it('through the upload itself: merged cells are refused; another sheet and hidden rows are stored in the notes', async () => {
+    const mat = material('WIRE');
+    await refusedWithNothingStaged(workbook([cableRow(mat, { Family: 'LV' }), cableRow(material('WIRE2'))], [], { layout: (c) => { c['!merges'] = [XLSX.utils.decode_range('D2:D3')]; } }), /Sheet "Cables": the cells D2:D3 are merged/);
+    const done = await upload(workbook([cableRow(mat), cableRow(material('WIRE2'))], [[mat, raw(1), 1, 'kg', 'SHEATH'], [mat, raw(2), 1, 'kg', 'SHEATH']], { more: 'Notes', layout: (c, b) => { c['!rows'] = [{}, {}, { hidden: true }]; b['!rows'] = [{}, { hidden: true }, { hidden: true }]; } }));
+    assert.deepEqual((await rowView(done.batchId)).readNotes, ['Sheet "Notes" holds values and was not read.', '1 hidden row on the "Cables" sheet was read and will be imported.', '2 hidden rows on the "BOM" sheet were read and will be imported.']);
+  });
+
+  it('the decision route: approving without saying what was seen is refused, rejecting needs no header, the seen approval goes through', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/cable-library', cableImportRouter);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    try {
+      const sessionId = `s-${stamp}`;
+      await getPrisma()!.userSession.create({ data: { id: sessionId, userId: people.manager.id!, refreshTokenHash: `${sessionId}-refresh`, expiresAt: new Date(Date.now() + 3600_000) } });
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/cable-library/imports`;
+      const headers = { Authorization: `Bearer ${signTestToken({ ...people.manager, sessionId })}`, 'Content-Type': 'application/json' };
+      const post = async (batchId: string, body: unknown, more: Record<string, string> = {}) => {
+        const res = await fetch(`${base}/${batchId}/decision`, { method: 'POST', headers: { ...headers, ...more }, body: JSON.stringify(body) });
+        return { status: res.status, body: (await res.json()) as { error?: string; status?: string } };
+      };
+      const one = await upload(workbook([cableRow(material('ROUTE'))]));
+      const missing = await post(one.batchId, { decision: 'APPROVE' });
+      assert.deepEqual([missing.status, /before approving/.test(missing.body.error ?? '')], [422, true], JSON.stringify(missing));
+      const stale = await post(one.batchId, { decision: 'APPROVE' }, { 'If-Match': 'something-else' });
+      assert.deepEqual([stale.status, CHANGED.test(stale.body.error ?? '')], [409, true], JSON.stringify(stale));
+      const review = (await (await fetch(`${base}/${one.batchId}/review`, { headers })).json()) as { fingerprint: string };
+      const ok = await post(one.batchId, { decision: 'APPROVE' }, { 'If-Match': review.fingerprint });
+      assert.deepEqual([ok.status, ok.body.status], [200, 'APPROVED'], JSON.stringify(ok));
+      const two = await upload(workbook([cableRow(material('ROUTE2'))]));
+      assert.equal((await post(two.batchId, { decision: 'REJECT', reason: 'Not needed.' })).status, 200);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });

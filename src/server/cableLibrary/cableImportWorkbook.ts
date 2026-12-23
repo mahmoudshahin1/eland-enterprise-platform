@@ -26,6 +26,8 @@ export interface CableImportWorkbook {
   layout: { cables: SheetLayout; bom: SheetLayout };
   /** Other sheets that hold values: named to the uploader and the approver, not read. */
   otherSheets: string[];
+  /** Other sheets the file names but that could not be read at all. */
+  unreadableSheets: string[];
 }
 
 const EMPTY: ImportCell = { value: null, text: '' };
@@ -39,7 +41,8 @@ function importCellOf(cell: XLSX.CellObject): ImportCell | null {
   const value = cell.v;
   // A percent sign that is part of the format, not a quoted or escaped character.
   const percent = typeof value === 'number' && /%/.test(String(cell.z ?? '').replace(/"[^"]*"|\\./g, ''));
-  return { value, text: text || String(value), ...(percent ? { format: 'percent' as const } : {}) };
+  const general = typeof value === 'number' && (cell.z === undefined || cell.z === 'General');
+  return { value, text: text || String(value), ...(general ? { general: true } : {}), ...(percent ? { format: 'percent' as const } : {}) };
 }
 
 const sheetName = (wb: XLSX.WorkBook, name: string) => wb.SheetNames.find((n) => n.trim().toLowerCase() === name.toLowerCase());
@@ -56,6 +59,8 @@ function sheetTable(wb: XLSX.WorkBook, name: string): ImportCell[][] | null {
   const actual = sheetName(wb, name);
   if (!actual) return null;
   const sheet = wb.Sheets[actual];
+  // The reader leaves out a sheet it could not read: it is in the list of names only.
+  if (!sheet) throw issue('VALIDATION_FAILED', `The "${name}" sheet could not be read. Open the file in Excel, save it again and upload it.`);
   const filled: Array<{ r: number; c: number; cell: ImportCell }> = [];
   let lastRow = -1;
   for (const address of Object.keys(sheet)) {
@@ -92,6 +97,7 @@ export function readCableImportWorkbook(bytes: Buffer): CableImportWorkbook {
     cables,
     bom: sheetTable(wb, IMPORT_BOM_SHEET),
     layout: { cables: layoutOf(wb, IMPORT_CABLES_SHEET), bom: layoutOf(wb, IMPORT_BOM_SHEET) },
-    otherSheets: wb.SheetNames.filter((n) => !read.includes(n) && holdsValues(wb.Sheets[n])),
+    otherSheets: wb.SheetNames.filter((n) => !read.includes(n) && wb.Sheets[n] && holdsValues(wb.Sheets[n])),
+    unreadableSheets: wb.SheetNames.filter((n) => !read.includes(n) && !wb.Sheets[n]),
   };
 }

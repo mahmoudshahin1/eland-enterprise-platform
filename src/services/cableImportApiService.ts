@@ -31,9 +31,10 @@ export interface CableImportDecisionResult {
 export const cableImportApi = {
   list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] }>(`${BASE}/imports`, { token }),
   upload: (token: string, file: { fileName: string; contentBase64: string }) => httpClient.post<UploadedCableImport>(`${BASE}/imports`, file, { token }),
-  review: (token: string, batchId: string) => httpClient.get<{ batchId: string; rows: ImportRowReview[] }>(`${BASE}/imports/${encodeURIComponent(batchId)}/review`, { token }),
-  decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[] }) =>
-    httpClient.post<CableImportDecisionResult>(`${BASE}/imports/${encodeURIComponent(batchId)}/decision`, input, { token }),
+  review: (token: string, batchId: string) => httpClient.get<{ batchId: string; fingerprint: string; rows: ImportRowReview[] }>(`${BASE}/imports/${encodeURIComponent(batchId)}/review`, { token }),
+  /** `fingerprint`: that of the review on the screen; the server approves only what it showed. */
+  decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[] }, fingerprint?: string) =>
+    httpClient.post<CableImportDecisionResult>(`${BASE}/imports/${encodeURIComponent(batchId)}/decision`, input, { token, ...(fingerprint ? { headers: { 'If-Match': fingerprint } } : {}) }),
   /** Saves the empty Excel template. */
   downloadTemplate: async (token: string) => {
     const { blob } = await httpClient.getBlob(`${BASE}/import-template.xlsx`, { token });

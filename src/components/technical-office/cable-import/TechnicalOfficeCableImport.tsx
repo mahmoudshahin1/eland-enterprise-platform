@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
+import { HttpError } from '../../../api/httpClient';
 import { fileToBase64 } from '../../../services/rfqIntakeApiService';
 import { cableImportApi, type CableImportBatchView, type CableImportRowView } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
@@ -16,6 +17,7 @@ export const TechnicalOfficeCableImport: React.FC = () => {
   const { jwtToken } = useAuth();
   const token = jwtToken ?? '';
   const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] } | null>(null);
+  const [queueLoad, setQueueLoad] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +26,7 @@ export const TechnicalOfficeCableImport: React.FC = () => {
   const load = useCallback(async () => {
     try {
       setQueue(await cableImportApi.list(token));
+      setQueueLoad((n) => n + 1);
     } catch (e) {
       setError(flowErrorMessage(e, 'The import queue could not be loaded.'));
     }
@@ -45,9 +48,14 @@ export const TechnicalOfficeCableImport: React.FC = () => {
     }
   };
 
-  const decide = (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[]) =>
+  const decide = (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) =>
     run(async () => {
-      const r = await cableImportApi.decide(token, b.id, { decision, ...(reason ? { reason } : {}), ...(rowIds.length ? { rowIds } : {}) });
+      const input = { decision, ...(reason ? { reason } : {}), ...(rowIds.length ? { rowIds } : {}) };
+      const r = await cableImportApi.decide(token, b.id, input, fingerprint).catch(async (e: unknown) => {
+        // Something changed under the screen: it is read again, and the server's words say why.
+        if (e instanceof HttpError && e.status === 409) await load();
+        throw e;
+      });
       setNotice(
         decision === 'APPROVE'
           ? `Approved: ${r.createdCables.length} new cable${r.createdCables.length === 1 ? '' : 's'} created${(r.versioned ?? []).length ? `, ${(r.versioned ?? []).length} existing cable${(r.versioned ?? []).length === 1 ? '' : 's'} got a new version` : ''}.`
@@ -96,7 +104,7 @@ export const TechnicalOfficeCableImport: React.FC = () => {
       <div className="space-y-3">
         <h3 className="font-bold text-[#002f60]">Approval queue</h3>
         {queue && queue.batches.length === 0 && <p className="text-[12px] text-slate-600">No import has been uploaded yet.</p>}
-        {queue?.batches.map((b) => <CableImportBatch key={b.id} token={token} b={b} busy={busy} onDecide={decide} />)}
+        {queue?.batches.map((b) => <CableImportBatch key={b.id} token={token} b={b} busy={busy} queueLoad={queueLoad} onDecide={decide} />)}
       </div>
 
       {queue && queue.notAppliedChanges.length > 0 && (

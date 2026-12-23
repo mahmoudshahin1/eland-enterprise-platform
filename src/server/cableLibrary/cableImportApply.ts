@@ -35,7 +35,7 @@ export async function applyImportRowToExistingCable(
   approver: { name: string | null; id: string | null },
   note: { fileName: string }
 ): Promise<AppliedImportChange> {
-  const locked = await tx.$queryRaw<Array<{ materialNumber: string }>>`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR UPDATE`;
+  const locked = await tx.$queryRaw<Array<{ materialNumber: string }>>`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR NO KEY UPDATE`;
   if (locked.length === 0) throw issue('CONFLICT', `Cable ${row.materialNumber} is no longer in the Cable Master.`);
   const existing = await tx.cableMaster.findUniqueOrThrow({ where: { materialNumber: row.materialNumber } });
   const values = (row.params ?? {}) as Record<string, string | undefined>;

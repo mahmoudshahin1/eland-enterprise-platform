@@ -15,6 +15,8 @@ export interface ImportCell {
   error?: boolean;
   /** A number cell whose format changes what was typed: Excel makes 6/10 a date. */
   format?: 'date' | 'percent';
+  /** A number with no format of its own ("General"): Excel shows a long one as 1.23457E+11. */
+  general?: boolean;
 }
 
 export type CellNumber = { ok: true; value: number | null } | { ok: false; reason: string; ambiguous?: boolean };
@@ -64,6 +66,10 @@ export function cellFault(raw: unknown): string | null {
 export function identifierFault(raw: unknown): string | null {
   const cell = asImportCell(raw);
   if (typeof cell.value !== 'number') return null;
+  // Excel keeps 15 digits of a number: a longer code has already lost some.
+  if (cell.value >= 1e15) return `the code is a number of more than 15 digits, so Excel has already lost some of them. Format the cell as Text and type the code again.`;
+  // A long whole number in no format of its own is shown shortened (1.23457E+11) but all its digits are there.
+  if (cell.general && Number.isInteger(cell.value) && cell.value >= 1e11) return null;
   const shown = cell.text.trim();
   if (/^\d+$/.test(shown) && Number(shown) === cell.value) return null;
   return `the code is a number shown as "${shown}". Format the cell as Text and type the code as text.`;

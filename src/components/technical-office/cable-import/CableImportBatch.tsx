@@ -1,5 +1,5 @@
 /** One uploaded file in the approval queue: its rows, what each would do, and (for who may) Approve and Reject. R13-9, R13-14.1. */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { cableImportApi, type CableImportBatchView, type ImportRowReview } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { cairoDateTime } from '../../../domain/cairoDateTime';
@@ -11,13 +11,24 @@ import { STATUS_LABEL } from './cableImportLabels';
 const OPEN_ALL_UP_TO = 5;
 const ROWS_PER_PAGE = 50;
 
-export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView; busy: boolean; onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[]) => Promise<void> }> = ({ token, b, busy, onDecide }) => {
+interface Props {
+  token: string;
+  b: CableImportBatchView;
+  busy: boolean;
+  /** Counts the loads of the queue: the review is read again with each. */
+  queueLoad: number;
+  onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) => Promise<void>;
+}
+
+export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, onDecide }) => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const pendingRows = b.rows.filter((r) => r.status === 'PENDING_APPROVAL');
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const rowIds = picked.size ? [...picked] : [];
+  // Picks are kept across reloads; a picked row that somebody else decided meanwhile is left out.
+  const stillWaiting = pendingRows.filter((r) => picked.has(r.id)).map((r) => r.id);
+  const rowIds = stillWaiting.length ? stillWaiting : [...picked];
   // A small batch the viewer decides opens with its waiting rows visible; a larger one (or a batch only being read) opens row by row.
   const startOpen = () => new Set(b.canDecide && pendingRows.length <= OPEN_ALL_UP_TO ? pendingRows.map((r) => r.id) : []);
   const [open, setOpen] = useState<Set<string>>(startOpen);
@@ -27,24 +38,27 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
   const pageNo = Math.min(page, pages - 1);
   const pageRows = b.rows.slice(pageNo * ROWS_PER_PAGE, (pageNo + 1) * ROWS_PER_PAGE);
   const allPageOpen = pageRows.every((r) => open.has(r.id));
-  const [review, setReview] = useState<Map<string, ImportRowReview> | null>(null);
+  const [review, setReview] = useState<{ rows: Map<string, ImportRowReview>; fingerprint: string } | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   // Who may decide gets the review at once, whatever the size: Approve waits for it.
   const [reviewAsked, setReviewAsked] = useState(b.canDecide);
+  const asked = useRef(0);
   const loadReview = useCallback(async () => {
+    const mine = (asked.current += 1);
     setReview(null);
     setReviewError(null);
     try {
       const r = await cableImportApi.review(token, b.id);
-      setReview(new Map(r.rows.map((row) => [row.rowId, row])));
+      // Only the newest answer counts.
+      if (mine === asked.current) setReview({ rows: new Map(r.rows.map((row) => [row.rowId, row])), fingerprint: r.fingerprint });
     } catch (e) {
-      setReviewError(flowErrorMessage(e, 'The fields and the BOM could not be loaded.'));
+      if (mine === asked.current) setReviewError(flowErrorMessage(e, 'The fields and the BOM could not be loaded.'));
     }
   }, [token, b.id]);
-  // Loaded once, and again only when a decision changed which rows wait.
+  // Read again with every load of the queue: the cables or another batch may have changed them.
   useEffect(() => {
     if (reviewAsked) void loadReview();
-  }, [reviewAsked, loadReview, pendingRows.length]);
+  }, [reviewAsked, loadReview, queueLoad]);
   const show = (ids: Set<string>) => {
     setOpen(ids);
     setSeen((s) => new Set([...s, ...ids]));
@@ -132,10 +146,10 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
                 <td className="p-2"><CableImportChangeList row={r} /></td>
                 <td className="p-2">{r.cannotApprove?.length ? <div className="font-semibold text-red-700" data-testid="cable-import-row-blocked">Cannot be approved (open the row to see why)</div> : null}{STATUS_LABEL[r.status] ?? r.status}{r.decisionReason && r.status === 'REJECTED' ? <div className="text-slate-500">{r.decisionReason}</div> : null}</td>
               </tr>
-              {open.has(r.id) && review?.get(r.id) && (
+              {open.has(r.id) && review?.rows.get(r.id) && (
                 <tr>
                   <td className="p-2" colSpan={columns}>
-                    <CableImportRowReview review={review.get(r.id)!} material={r.materialNumber} existing={r.existingMaterial} />
+                    <CableImportRowReview review={review.rows.get(r.id)!} material={r.materialNumber} existing={r.existingMaterial} />
                   </td>
                 </tr>
               )}
@@ -147,7 +161,7 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
       {b.canDecide ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="eq-btn2" disabled={busy || !review} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds)}>
+            <button type="button" className="eq-btn2" disabled={busy || !review} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds, review?.fingerprint)}>
               {rowIds.length ? `Approve the ${rowIds.length} picked` : `Approve all ${pendingRows.length}`}
             </button>
             {!rejecting && (

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import * as XLSX from 'xlsx';
 import { readCableImportWorkbook } from './cableImportWorkbook';
@@ -6,6 +7,8 @@ import { IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABL
 import { hiddenRowNotes, mergedCellProblems } from '../../domain/cableLibrary/importSheetLayout';
 
 /** R13-14.1: what is read from real workbook bytes (no database). */
+/** The zip reader that comes with xlsx (not exported to ES modules), to damage one sheet of a file. */
+const { CFB } = createRequire(import.meta.url)('xlsx') as typeof XLSX;
 type Value = string | number | XLSX.CellObject | null;
 const cable = (over: Record<string, Value> = {}): Value[] => {
   const v: Record<string, Value> = { 'Material No.': 'M-1', Designation: 'Cable', 'Weight kg/km': 1200, 'Outer Diameter mm': 24, ...over };
@@ -84,5 +87,27 @@ describe('R13-14.1 the cable workbook read from its bytes', () => {
     assert.deepEqual(hiddenRowNotes(out.w.cables, out.w.layout.cables.hiddenRows, 'Cables'), ['1 hidden row on the "Cables" sheet was read and will be imported.']);
     assert.deepEqual(hiddenRowNotes(out.w.bom!, out.w.layout.bom.hiddenRows, 'BOM'), []);
     assert.deepEqual(out.w.otherSheets, ['BOMs']);
+  });
+
+  it('a code of 12 to 15 digits in General format is its exact digits; a longer one is refused, Excel having lost some', () => {
+    const code = 123456789012;
+    const out = read(bytes([cable({ 'Material No.': code, 'C2 No.': 100000000000000 })], [bomLine({ 'Material No.': code })]));
+    assert.deepEqual([out.cables.problems, out.bom.problems, out.cables.rows[0].materialNumber, out.cables.rows[0].c2No, out.bom.lines[0].materialNumber], [[], [], '123456789012', '100000000000000', '123456789012']);
+    assert.match(problems(bytes([cable({ 'Material No.': 1234567890123456 })])), /column Material No\.: the code is a number of more than 15 digits/);
+    assert.match(problems(bytes([cable({ 'Material No.': n(123456789012, '0.00E+00') })])), /column Material No\.: the code is a number shown as/);
+  });
+
+  it('a sheet that cannot be read: another one is named and the upload goes on; "Cables" or "BOM" is refused in plain words', () => {
+    const broken = (index: number) => {
+      const zip = CFB.read(bytes([cable()], [bomLine()], { more: { Notes: [['x']] } }), { type: 'buffer' });
+      const part = CFB.find(zip, `/xl/worksheets/sheet${index}.xml`)!;
+      part.content = Buffer.from('');
+      part.size = 0;
+      return CFB.write(zip, { type: 'buffer', fileType: 'zip' }) as Buffer;
+    };
+    const other = readCableImportWorkbook(broken(3));
+    assert.deepEqual([other.unreadableSheets, other.otherSheets, readImportCableRows(other.cables).rows.length], [['Notes'], [], 1]);
+    assert.throws(() => readCableImportWorkbook(broken(1)), /The "Cables" sheet could not be read/);
+    assert.throws(() => readCableImportWorkbook(broken(2)), /The "BOM" sheet could not be read/);
   });
 });

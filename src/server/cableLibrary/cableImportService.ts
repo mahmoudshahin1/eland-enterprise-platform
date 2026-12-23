@@ -30,7 +30,7 @@ import { hiddenRowNotes, mergedCellProblems } from '../../domain/cableLibrary/im
 import { readCableImportWorkbook } from './cableImportWorkbook';
 import { scheduleRematchAfterImport } from './cableProposalService';
 import { applyImportRowToExistingCable } from './cableImportApply';
-import { comparedCablesOf, currentBomLinesOf, masterNumbersOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
+import { batchLiveState, comparedCablesOf, currentBomLinesOf, masterNumbersOf, rawMaterialsOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
 import { createImportedCables } from './cableImportNewCables';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -39,7 +39,9 @@ const MAX_BYTES = 8 * 1024 * 1024;
  * Approving an import is one all-or-nothing transaction, and a full file (2000 cables, 20000 BOM lines, each existing cable getting a new
  * version) takes longer than the limit of other transactions. This one has its own.
  */
-export const CABLE_IMPORT_APPROVAL_TRANSACTION = { maxWait: 15_000, timeout: 20 * 60_000 } as const;
+export const CABLE_IMPORT_APPROVAL_TRANSACTION = { maxWait: 15_000, timeout: 10 * 60_000 } as const;
+
+export const CHANGED_SINCE_SEEN_MESSAGE = 'The cable changed since you opened this. Look at it again.';
 
 /** Said on a batch staged before the reading was corrected (its notes column is SQL NULL): what was lost then cannot be checked now. */
 export const OLD_READING_NOTE = 'Uploaded before the reading was corrected: compare the figures with the file, or reject and upload it again.';
@@ -149,6 +151,7 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
     ...cables.notes,
     ...bom.notes,
     ...workbook.otherSheets.map((name) => `Sheet "${name}" holds values and was not read.`),
+    ...workbook.unreadableSheets.map((name) => `Sheet "${name}" could not be read and was not read.`),
     ...hiddenRowNotes(workbook.cables, workbook.layout.cables.hiddenRows, IMPORT_CABLES_SHEET),
     ...(workbook.bom ? hiddenRowNotes(workbook.bom, workbook.layout.bom.hiddenRows, IMPORT_BOM_SHEET) : []),
   ];
@@ -223,13 +226,14 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
   const present = waiting.filter((r) => r.existingMaterial).map((r) => masters.get(r.materialNumber.toUpperCase())).filter((m): m is string => Boolean(m));
   const cables = await comparedCablesOf(prisma, present);
   const currentBom = await currentBomLinesOf(prisma, present);
+  const rawMaterials = new Set((await rawMaterialsOf(prisma, waiting.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)))).keys());
   const stateNow = (r: (typeof waiting)[number]) => {
     const stored = r.proposedChange && typeof r.proposedChange === 'object' ? (r.proposedChange as Record<string, { from: string; to: string }>) : null;
     if (r.status !== 'PENDING_APPROVAL') return { proposedChange: stored };
     const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
     const cable = master ? cables.get(master.toUpperCase()) : undefined;
     const bom = stagedBomOf(r.bom);
-    const cannotApprove = importApprovalBlockers({ materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, values: stagedValuesOf(r.params), bom }, master);
+    const cannotApprove = importApprovalBlockers({ materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, values: stagedValuesOf(r.params), bom }, master, rawMaterials);
     const change = r.existingMaterial && cable ? liveImportChange(stagedValuesOf(r.params), bom, { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] }) : null;
     return { proposedChange: change, cannotApprove };
   };
@@ -257,23 +261,19 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
  * R13-14.1: what the approver reads before deciding: every template column and every BOM line of each row. A waiting row is compared with
  * the cable and the BOM in force now, a decided one shows what was stored. The same people as the queue; no prices are read.
  */
-export async function reviewCableImport(batchId: string, actor: RequestActor): Promise<{ batchId: string; rows: ImportRowReview[] }> {
+export async function reviewCableImport(batchId: string, actor: RequestActor): Promise<{ batchId: string; fingerprint: string; rows: ImportRowReview[] }> {
   assertSignedIn(actor);
   if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, rows: { orderBy: { sheetRow: 'asc' } } } });
   if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
-  const waiting = batch.rows.filter((r) => r.status === 'PENDING_APPROVAL');
-  const masters = await masterNumbersOf(prisma, waiting.map((r) => r.materialNumber));
-  const present = waiting.filter((r) => r.existingMaterial).map((r) => masters.get(r.materialNumber.toUpperCase())).filter((m): m is string => Boolean(m));
-  const cables = await comparedCablesOf(prisma, present);
-  const currentBom = await currentBomLinesOf(prisma, present);
-  const codes = [...new Set([...batch.rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)])];
+  const { masters, cables, currentBom, fingerprint } = await batchLiveState(prisma, batch.rows);
   // A code only a stored change still names (a line removed by a decided row) has no description to show.
-  const materials = codes.length ? await prisma.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true, description: true } }) : [];
-  const descriptions = new Map(materials.map((m) => [m.code, m.description]));
+  const descriptions = await rawMaterialsOf(prisma, [...batch.rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)]);
+  const rawMaterials = new Set(descriptions.keys());
   return {
     batchId: batch.id,
+    fingerprint,
     rows: batch.rows.map((r) => {
       const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
       const cable = r.existingMaterial && master ? cables.get(master.toUpperCase()) : undefined;
@@ -286,6 +286,7 @@ export async function reviewCableImport(batchId: string, actor: RequestActor): P
         cable ? { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] } : null,
         descriptions,
         master,
+        rawMaterials,
       );
     }),
   };
@@ -316,7 +317,7 @@ export interface CableImportDecision {
  * needs a reason. Approving a new material creates the cable and its BOM; approving a change to an existing material writes the next
  * version of that cable (the earlier version is kept, closed, with its BOM).
  */
-export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor, opts: { rematchInquiryIds?: readonly string[] } = {}): Promise<CableImportDecision> {
+export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor, opts: { rematchInquiryIds?: readonly string[]; /** The review the approver read (the screen's approval always says). */ fingerprint?: string } = {}): Promise<CableImportDecision> {
   assertSignedIn(actor);
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, fileName: true } });
@@ -342,11 +343,19 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       await tx.cableImportRow.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { status: 'REJECTED', ...stamp } });
       out.rejected = rows.length;
     } else {
+      // The batch is locked; then the cables of its rows, always in the same order, so nobody changes them until this is done.
+      const held = [...(await masterNumbersOf(tx, rows.filter((r) => r.existingMaterial).map((r) => r.materialNumber))).values()];
+      if (held.length) await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" IN (${Prisma.join(held)}) ORDER BY "materialNumber" FOR NO KEY UPDATE`;
+      if (opts.fingerprint !== undefined) {
+        const all = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, status: true, materialNumber: true, existingMaterial: true } });
+        if ((await batchLiveState(tx, all)).fingerprint !== opts.fingerprint) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
+      }
       // Every row is checked before anything is written, with the same rules and words as the review.
       const masters = await masterNumbersOf(tx, rows.map((r) => r.materialNumber));
+      const rawMaterials = new Set((await rawMaterialsOf(tx, rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)))).keys());
       const refused = rows.flatMap((row) => {
         const master = masters.get(row.materialNumber.toUpperCase()) ?? null;
-        return importApprovalBlockers({ materialNumber: row.materialNumber, existingMaterial: row.existingMaterial, values: stagedValuesOf(row.params), bom: stagedBomOf(row.bom) }, master)
+        return importApprovalBlockers({ materialNumber: row.materialNumber, existingMaterial: row.existingMaterial, values: stagedValuesOf(row.params), bom: stagedBomOf(row.bom) }, master, rawMaterials)
           .map((why) => `Row ${row.sheetRow} (${row.materialNumber}) cannot be approved: ${why}`);
       });
       if (refused.length) throw issue('CONFLICT', `Nothing was approved. ${refused.slice(0, 5).join(' ')}${refused.length > 5 ? ` (and ${refused.length - 5} more)` : ''}`, { problems: refused });

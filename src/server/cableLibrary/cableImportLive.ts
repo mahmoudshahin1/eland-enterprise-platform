@@ -2,6 +2,7 @@
  * What is in force now for the cables a waiting import row names (R13-14.1): the queue, the review and the approval read it here, so they
  * agree. Everything is read in a few queries for all rows together.
  */
+import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { CurrentBomLine, ImportBomLine } from '../../domain/cableLibrary/cableImport';
 
@@ -55,4 +56,40 @@ export async function comparedCablesOf(db: Db, materials: string[]): Promise<Map
       })
     : [];
   return new Map(cables.map((c) => [c.materialNumber.toUpperCase(), c as unknown as Record<string, unknown>]));
+}
+
+/** The codes among these rows' BOM lines that are in the raw material master now, with their descriptions. */
+export async function rawMaterialsOf(db: Db, codes: readonly string[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(codes)];
+  const materials = wanted.length ? await db.rawMaterial.findMany({ where: { code: { in: wanted } }, select: { code: true, description: true } }) : [];
+  return new Map(materials.map((m) => [m.code, m.description]));
+}
+
+export interface StagedRowState {
+  id: string;
+  status: string;
+  materialNumber: string;
+  existingMaterial: boolean;
+}
+
+/**
+ * What the waiting rows of one batch are compared with now, and its fingerprint. The review sends the fingerprint with what it shows; the
+ * approval works it out again, so it applies only what the approver saw.
+ */
+export async function batchLiveState(db: Db, rows: readonly StagedRowState[]) {
+  const waiting = rows.filter((r) => r.status === 'PENDING_APPROVAL');
+  const masters = await masterNumbersOf(db, waiting.map((r) => r.materialNumber));
+  const present = waiting.filter((r) => r.existingMaterial).map((r) => masters.get(r.materialNumber.toUpperCase())).filter((m): m is string => Boolean(m));
+  const cables = await comparedCablesOf(db, present);
+  const currentBom = await currentBomLinesOf(db, present);
+  const seen = [...rows]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((r) => {
+      if (r.status !== 'PENDING_APPROVAL') return [r.id, r.status];
+      const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
+      if (!r.existingMaterial || !master) return [r.id, r.status, master];
+      const bom = (currentBom.get(master.toUpperCase()) ?? []).map((l) => `${l.rawMaterialCode}|${l.processStage}|${l.consumption}|${l.uom}`).sort();
+      return [r.id, r.status, master, cables.get(master.toUpperCase()), bom];
+    });
+  return { masters, cables, currentBom, fingerprint: createHash('sha256').update(JSON.stringify(seen)).digest('hex') };
 }
