@@ -1,16 +1,19 @@
 import React from 'react';
-import { Play } from 'lucide-react';
+import { Calculator } from 'lucide-react';
 import { ACTION_LABEL, type CostPreview, type FlowAction } from '../../services/quotationFlowApiService';
 import { LoadingState } from '../ui/LoadingState';
 import { clockTime } from './ToFlowModel';
-import { COST_PREVIEW_LABEL, COST_PREVIEW_NOT_RUN, blockerItems, costingDoneState, warningItems, type PreviewProblem } from './CostPreviewModel';
-import { CostPreviewRates, CostPreviewTable, type CostPreviewScrapEditing } from './CostPreviewTable';
+import { COST_PREVIEW_LABEL, COST_PREVIEW_NOT_RUN, COST_PREVIEW_STALE, blockerItems, costingDoneState, warningItems, type PreviewProblem } from './CostPreviewModel';
+import { CostPreviewRateStrip } from './CostPreviewRateStrip';
+import { CostPreviewTable, type CostPreviewScrapEditing } from './CostPreviewTable';
 import { useCostPreview } from './useCostPreview';
 
 export interface CostPreviewPanelProps {
   preview: CostPreview | null;
   loading: boolean;
   error: string | null;
+  /** Something changed since the figures were worked out. */
+  stale?: boolean;
   onRun: () => void;
   /** Costing's scrap choice per BOM line; the table is read-only without it. */
   scrap?: CostPreviewScrapEditing;
@@ -36,11 +39,11 @@ const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'wa
 );
 
 /**
- * Costing's cost preview of a quotation: Run preview asks the server to run the Costing done checks and costing
- * without saving; the panel shows each cable's cost, the quotation total, the metal prices and exchange rates used,
- * what would stop Costing done (with what to fix) and, apart, what the costing only warns about.
+ * Costing's cost preview of a quotation, worked out by the server without saving: the metal prices and exchange rates
+ * on top, what would stop Costing done (with what to fix) and, apart, what the costing only warns about, then each
+ * cable's cost with its BOM and the quotation total. Calculate works it out again.
  */
-export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, onRun, scrap, scrapError }) => {
+export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError }) => {
   const blockers = preview ? blockerItems(preview) : [];
   const warnings = preview ? warningItems(preview) : [];
   return (
@@ -49,12 +52,12 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
         <div>
           <h3 className="eq-h2">Cost preview</h3>
           <p className="text-[12px] text-slate-500">
-            Runs the Costing done checks and costing now, without saving anything.
+            The Costing done checks and costing, without saving anything.
             {preview ? ` Worked out at ${clockTime(preview.computedAt)}.` : ''}
           </p>
         </div>
         <button type="button" className="eq-btn2" onClick={onRun} disabled={loading} data-testid="cost-preview-run">
-          <Play className="h-3.5 w-3.5" aria-hidden /> Run preview
+          <Calculator className="h-3.5 w-3.5" aria-hidden /> Calculate
         </button>
       </div>
 
@@ -62,6 +65,12 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
         {COST_PREVIEW_LABEL}
       </p>
 
+      {stale && !loading && (
+        <p className="border-l-4 border-[#d4a017] bg-[#fffbeb] px-3 py-2 text-[13px] font-semibold text-[#002f60]" role="status" data-testid="cost-preview-stale">
+          {COST_PREVIEW_STALE}
+        </p>
+      )}
+      {preview?.rates && <CostPreviewRateStrip rates={preview.rates} />}
       {loading && <LoadingState inline text="Working out the cost…" />}
       {error && !loading && (
         <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="cost-preview-error">
@@ -82,12 +91,11 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
         </p>
       )}
       {preview && preview.lines.length > 0 && <CostPreviewTable preview={preview} scrap={scrap} />}
-      {preview && <CostPreviewRates preview={preview} />}
     </section>
   );
 };
 
-/** Costing done, under the preview: off only when the preview the server ran says Costing done would be refused. */
+/** Costing done, under the preview: never off; beside it, what the server would refuse and what is only an alarm. */
 export const CostingDoneBar: React.FC<{ preview: CostPreview | null; actions: readonly FlowAction[]; onAction: (action: FlowAction) => void }> = ({
   preview,
   actions,
@@ -101,7 +109,7 @@ export const CostingDoneBar: React.FC<{ preview: CostPreview | null; actions: re
           {ACTION_LABEL[a]}
         </button>
       ))}
-      <span id="costing-done-note" className={`text-[13px] ${state.disabled ? 'font-semibold text-[#9a3412]' : 'text-slate-600'}`} data-testid="costing-done-note">
+      <span id="costing-done-note" className={`text-[13px] ${state.refused ? 'font-semibold text-[#9a3412]' : 'text-slate-600'}`} data-testid="costing-done-note">
         {state.note}
       </span>
     </div>
@@ -116,16 +124,19 @@ export const CostPreviewAndFinish: React.FC<{
   token: string;
   inquiryId: string;
   reloadKey?: number;
+  /** Moves when a change to the quotation arrives by itself (live refresh). */
+  changeKey?: number;
   actions: readonly FlowAction[];
   onAction: (action: FlowAction) => void;
-}> = ({ token, inquiryId, reloadKey, actions, onAction }) => {
-  const { preview, loading, error, run, savingScrap, scrapError, saveScrap, saveDrumLength } = useCostPreview(token, inquiryId, reloadKey);
+}> = ({ token, inquiryId, reloadKey, changeKey, actions, onAction }) => {
+  const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength } = useCostPreview(token, inquiryId, reloadKey, changeKey);
   return (
     <>
       <CostPreviewPanel
         preview={preview}
         loading={loading}
         error={error}
+        stale={stale}
         onRun={() => void run()}
         scrap={{
           saving: savingScrap,

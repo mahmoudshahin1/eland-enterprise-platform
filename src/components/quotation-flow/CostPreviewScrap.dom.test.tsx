@@ -1,5 +1,5 @@
 /**
- * Costing box, cost preview: Costing opens "BOM and scrap" on a costed cable, picks a scrap rule or ticks "Scrap from
+ * Costing box, cost preview: with the BOM of a costed cable open, Costing picks a scrap rule or ticks "Scrap from
  * drums" for a BOM line; the choice is sent to the server, and the preview runs again. A refusal is shown and the
  * preview stays. The server is a mocked fetch.
  */
@@ -139,11 +139,7 @@ async function openPreview(previews: CostPreview[], refuse = false, refuseDrum =
   const dom = routes(previews, refuse, refuseDrum);
   restore = dom.restore;
   const page = await mount(<DepartmentQuotationBox department="costing" selectedId="inq-9" onSelect={() => undefined} />, '/internal/costing?tab=quotation_box');
-  await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
-  await page.click(q<HTMLButtonElement>('cost-preview-run')!);
-  await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');
-  await page.click(q<HTMLButtonElement>('cost-preview-bom-toggle-1')!);
-  await page.waitFor(() => Boolean(q('cost-preview-bom-1')), 'the BOM lines');
+  await page.waitFor(() => Boolean(q('cost-preview-bom-1')), 'the BOM lines, open with no press');
   return { dom, page };
 }
 

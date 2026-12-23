@@ -8,30 +8,24 @@ import {
 } from '../../services/quotationFlowApiService';
 
 /**
- * Costing's cost preview of one quotation, run on request (Run preview): the server runs the Costing done checks
- * and costing as a dry run. Opening another quotation, or refreshing the box (reloadKey), drops the preview, since
- * what it was worked out from may have changed. Only the newest run for the quotation still open may fill it.
+ * Costing's cost preview of one quotation: the server runs the Costing done checks and costing as a dry run. It is
+ * worked out when the quotation opens and again after Refresh (reloadKey) or Calculate. A change that arrives by itself
+ * (changeKey) only marks it as out of date. Only the newest run for the quotation still open may fill it.
  */
-export function useCostPreview(token: string, inquiryId: string, reloadKey?: number) {
+export function useCostPreview(token: string, inquiryId: string, reloadKey?: number, changeKey?: number) {
   const [preview, setPreview] = useState<CostPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savingScrap, setSavingScrap] = useState(false);
   const [scrapError, setScrapError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const seq = useRef(0);
-
-  useEffect(() => {
-    seq.current += 1;
-    setPreview(null);
-    setError(null);
-    setLoading(false);
-    setScrapError(null);
-  }, [inquiryId, reloadKey]);
 
   const run = useCallback(async () => {
     const mine = ++seq.current;
     setLoading(true);
     setError(null);
+    setStale(false);
     try {
       const next = await quotationFlowApi.costPreview(token, inquiryId);
       if (mine === seq.current) setPreview(next);
@@ -43,6 +37,21 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
       if (mine === seq.current) setLoading(false);
     }
   }, [token, inquiryId]);
+
+  useEffect(() => {
+    setPreview(null);
+    setScrapError(null);
+    void run();
+    return () => {
+      seq.current += 1; // closed or another quotation: a run still under way fills nothing
+    };
+  }, [run, reloadKey]);
+
+  const seenChange = useRef(changeKey);
+  useEffect(() => {
+    if (seenChange.current !== changeKey) setStale(true);
+    seenChange.current = changeKey;
+  }, [changeKey]);
 
   /** Saves one of Costing's scrap inputs, then works the preview out again with it. A refusal is shown instead. */
   const saveThenRun = useCallback(
@@ -79,5 +88,5 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
     [token, inquiryId, saveThenRun]
   );
 
-  return { preview, loading, error, run, savingScrap, scrapError, saveScrap, saveDrumLength };
+  return { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength };
 }

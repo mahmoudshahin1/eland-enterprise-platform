@@ -137,7 +137,7 @@ async function openPreview(ctx, q) {
   return { s, panel };
 }
 
-/** Presses Run preview (or waits for the rerun after a save) and returns once the preview shows a result. */
+/** Presses Calculate (or waits for the rerun after a save) and returns once the preview shows a result. */
 async function previewDone(s, since) {
   await s.waitFor(
     () => s.requests.slice(since).some((r) => r.method === 'GET' && /\/cost-preview$/.test(r.url) && r.status > 0) &&
@@ -165,13 +165,16 @@ async function previewLinesNote(s, q) {
   }
 }
 
-/** R4: Costing's cost preview before Costing done (Run preview, nothing saved). */
+/** R4 and R13-14.4: Costing opens the quotation already calculated; Calculate works it out again, nothing saved. */
 export async function costingPreview(ctx, report) {
   const q = ctx.state.q.qa;
   const { s, panel } = await openPreview(ctx, q);
   report.check('R4: the Costing box shows the cost preview above Costing done', Boolean(panel) && Boolean(s.document.querySelector('[data-testid="costing-done-bar"]')), panel ? s.text(panel).slice(0, 200) : 'no preview panel');
   if (!panel) return;
-  report.check('R4: before Run preview the panel says it has not run', Boolean(s.document.querySelector('[data-testid="cost-preview-empty"]')), s.text(panel).slice(0, 200));
+  await previewDone(s, 0);
+  report.check('R13-14.4: the quotation opens already calculated, with no press', Boolean(s.document.querySelector('[data-testid="cost-preview-table"]')), s.text(panel).slice(0, 200));
+  report.check('R13-14.4: both metals are on top, with a figure or the words that there is none', ['Copper', 'Aluminium'].every((m) => /USD per tonne|No published price|Cannot convert/.test(s.text(s.document.querySelector(`[data-testid="cost-preview-metal-${m}"]`) || panel))), '');
+  report.check('R13-14.4: a BOM shows the price and state of its materials', Boolean(s.document.querySelector('[data-testid^="cost-preview-price-state-"]')), await previewLinesNote(s, q));
   const n1 = s.requests.length;
   await s.click(s.document.querySelector('[data-testid="cost-preview-run"]'), { settle: 300 });
   await previewDone(s, n1);
@@ -179,9 +182,9 @@ export async function costingPreview(ctx, report) {
   const table = s.document.querySelector('[data-testid="cost-preview-table"]');
   const missing = s.document.querySelector('[data-testid="cost-preview-missing"]');
   const error = s.document.querySelector('[data-testid="cost-preview-error"]');
-  report.check('R4: Run preview shows each cable and the total, or what stops Costing done', Boolean(table || missing) && !error, error ? s.text(error) : s.text(panel).slice(0, 400));
+  report.check('R4: Calculate shows each cable and the total, or what stops Costing done', Boolean(table || missing) && !error, error ? s.text(error) : s.text(panel).slice(0, 400));
   if (table) report.check('R4: the preview lists the quotation total and the rates used', Boolean(s.document.querySelector('[data-testid="cost-preview-total"]')) && Boolean(s.document.querySelector('[data-testid="cost-preview-rates"]')), '');
-  report.check('R4: Run preview saves nothing (no write request)', posts.length === 0, posts.map((r) => `${r.method} ${r.url} ${r.status}`).join(', '));
+  report.check('R4: Calculate saves nothing (no write request)', posts.length === 0, posts.map((r) => `${r.method} ${r.url} ${r.status}`).join(', '));
   const note = s.document.querySelector('[data-testid="costing-done-note"]');
   report.note(`R4 Costing done note: ${note ? s.text(note) : '(none)'}`);
   report.note(`R4 cables of ${q.number}: ${await previewLinesNote(s, q)}`);
@@ -200,10 +203,10 @@ export async function costingScrap(ctx, report) {
   await s.click(s.document.querySelector('[data-testid="cost-preview-run"]'), { settle: 300 });
   await previewDone(s, n1);
   const toggle = s.document.querySelector('[data-testid^="cost-preview-bom-toggle-"]');
-  report.check('C1: a costed cable offers "BOM and scrap"', Boolean(toggle), s.text(panel).slice(0, 300));
+  report.check('C1: a costed cable offers its BOM', Boolean(toggle), s.text(panel).slice(0, 300));
   if (!toggle) return report.note(`C1 cables of ${q.number}: ${await previewLinesNote(s, q)}`);
   const lineNo = toggle.getAttribute('data-testid').replace('cost-preview-bom-toggle-', '');
-  await s.click(toggle, { settle: 400 });
+  if (!s.document.querySelector(`[data-testid="cost-preview-bom-${lineNo}"]`)) await s.click(toggle, { settle: 400 });
   const bom = await s.waitFor(() => s.document.querySelector(`[data-testid="cost-preview-bom-${lineNo}"]`), { what: 'BOM and scrap', timeout: 10000 }).catch(() => null);
   report.check(`C1: line ${lineNo} shows its BOM lines with a scrap rule list and a "Scrap from drums" tick`, Boolean(bom) && Boolean(bom.querySelector('select[aria-label^="Scrap rule for "]')) && Boolean(bom.querySelector('input[type="checkbox"][aria-label^="Scrap from drums for "]')), bom ? s.text(bom).slice(0, 300) : 'no BOM');
   if (!bom) return;

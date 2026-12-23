@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { BomScrapInput, CostPreview, CostPreviewLine, DrumStandardLengthInput } from '../../services/quotationFlowApiService';
-import { COST_PART_COLUMNS, metalText, metres, money, rateText, totalCaption } from './CostPreviewModel';
+import { BOM_OPEN_UP_TO, COST_PART_COLUMNS, metres, money, totalCaption } from './CostPreviewModel';
 import { CostPreviewBom } from './CostPreviewBom';
 
 /** Line, cable, quantity, the parts, cost per km, line total. */
@@ -28,7 +28,7 @@ const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?
           onClick={onToggleBom}
           data-testid={`cost-preview-bom-toggle-${line.lineNumber}`}
         >
-          {bomOpen ? 'Hide BOM and scrap' : 'BOM and scrap'}
+          {bomOpen ? 'Hide BOM' : 'Show BOM'}
         </button>
       )}
     </td>
@@ -55,16 +55,24 @@ const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?
 /** Each cable with the parts of its cost, its cost per km and line total, and the quotation total. */
 export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPreviewScrapEditing }> = ({ preview, scrap }) => {
   const unit = preview.currency ? ` (${preview.currency})` : '';
-  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
-  const toggle = (n: number) =>
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(n)) next.delete(n);
-      else next.add(n);
-      return next;
-    });
+  // Open by default for a short quotation; what Costing opened or closed by hand is kept when it is calculated again.
+  const [byHand, setByHand] = useState<Readonly<Record<number, boolean>>>({});
+  const withBom = preview.lines.filter((l) => l.bom && l.bom.length > 0).map((l) => l.lineNumber);
+  const isOpen = (n: number) => byHand[n] ?? preview.lines.length <= BOM_OPEN_UP_TO;
+  const allOpen = withBom.every(isOpen);
   return (
-    <div className="overflow-x-auto">
+    <div className="space-y-2">
+      {withBom.length > 1 && (
+        <button
+          type="button"
+          className="text-[13px] font-semibold text-[#0050a2] underline"
+          onClick={() => setByHand(Object.fromEntries(withBom.map((n) => [n, !allOpen])))}
+          data-testid="cost-preview-bom-all"
+        >
+          {allOpen ? 'Close all BOMs' : 'Open all BOMs'}
+        </button>
+      )}
+      <div className="overflow-x-auto">
       <table className="w-full min-w-[60rem] text-[13px]" data-testid="cost-preview-table">
         <caption className="sr-only">Cost of each cable{preview.currency ? ` in ${preview.currency}` : ''}</caption>
         <thead>
@@ -81,20 +89,21 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPrev
         </thead>
         <tbody>
           {preview.lines.map((line) => {
-            const editable = Boolean(scrap && line.lineId && line.bom && line.bom.length > 0);
-            const isOpen = editable && open.has(line.lineNumber);
+            const hasBom = Boolean(line.bom && line.bom.length > 0);
+            const open = hasBom && isOpen(line.lineNumber);
+            const editable = Boolean(scrap && line.lineId && line.bomCosted !== false);
             return (
               <React.Fragment key={line.lineNumber}>
-                <LineRow line={line} bomOpen={isOpen} onToggleBom={editable ? () => toggle(line.lineNumber) : undefined} />
-                {isOpen && scrap && line.lineId && (
+                <LineRow line={line} bomOpen={open} onToggleBom={hasBom ? () => setByHand((prev) => ({ ...prev, [line.lineNumber]: !open })) : undefined} />
+                {open && (
                   <tr>
                     <td colSpan={COLUMN_COUNT}>
                       <CostPreviewBom
                         line={line}
                         rules={preview.scrapRules ?? []}
-                        saving={scrap.saving}
-                        onChange={(input) => scrap.onChange(line.lineId!, input)}
-                        onDrumLength={scrap.onDrumLength ? (input) => scrap.onDrumLength!(line.lineId!, input) : undefined}
+                        saving={Boolean(scrap?.saving)}
+                        onChange={editable ? (input) => scrap!.onChange(line.lineId!, input) : undefined}
+                        onDrumLength={editable && scrap!.onDrumLength ? (input) => scrap!.onDrumLength!(line.lineId!, input) : undefined}
                       />
                     </td>
                   </tr>
@@ -113,33 +122,7 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPrev
           </tr>
         </tfoot>
       </table>
+      </div>
     </div>
   );
 };
-
-/** The metal prices and exchange rates the costing used. */
-export const CostPreviewRates: React.FC<{ preview: CostPreview }> = ({ preview }) =>
-  preview.metals.length > 0 || preview.exchangeRates.length > 0 ? (
-    <div className="grid gap-3 text-[13px] md:grid-cols-2" data-testid="cost-preview-rates">
-      {preview.metals.length > 0 && (
-        <div>
-          <h4 className="font-semibold text-[#002f60]">Metal prices</h4>
-          <ul className="text-slate-700">
-            {preview.metals.map((m) => (
-              <li key={m.metal}>{metalText(m)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {preview.exchangeRates.length > 0 && (
-        <div>
-          <h4 className="font-semibold text-[#002f60]">Exchange rates</h4>
-          <ul className="text-slate-700">
-            {preview.exchangeRates.map((r) => (
-              <li key={r.currency}>{rateText(r)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  ) : null;
