@@ -40,7 +40,7 @@ import { setCableVersionContext, withCableVersionContext } from './cableVersions
 import { assertUsedBomUnchanged, bomVersionIsUsed } from './cableVersions/bomUseGuard';
 import { applyLegacyBomToExistingCable } from './cableLibrary/cableImportApply';
 import { bomFromRow, cableFromRow, drumFromRow, rmFromRow } from './masterDataDto';
-import { bomLinesInForce } from './bomVersionRepository';
+import { bomLinesCostingReads } from './bomVersionRepository';
 import { isOfficialEnergyaCableMasterSource } from '../domain/importedCableCalculationAuthority';
 import { excludeTestCablesWhere } from '../domain/catalogTestCableExclusion';
 import { overlayApprovedMapping } from '../domain/cableApprovedMapping';
@@ -901,9 +901,12 @@ export async function listBoms() {
   });
 }
 
-/** The Master Data BOM grid: each cable's BOM version in force, one version per cable. `listBoms` (every version) stays for the import checks. */
+/**
+ * The Master Data BOM grid: the lines Costing reads for each cable (its BOM version in force; all its lines, marked, when it has none).
+ * `listBoms` (every version) stays for the import checks.
+ */
 export async function listBomsInForce() {
-  return bomLinesInForce(await listBoms());
+  return (await bomLinesCostingReads(await listBoms())).map(({ versionInForce, ...line }) => ({ ...line, noBomVersionInForce: versionInForce === null }));
 }
 
 export async function persistCableBomExcelCommit(args: {

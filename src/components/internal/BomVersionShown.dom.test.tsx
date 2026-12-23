@@ -46,6 +46,17 @@ describe('R13-17 the BOM version on screen', { skip }, () => {
     assert.equal(inForce.byTestId('bom-version-shown').textContent, 'BOM version 3: the one in force.');
   });
 
+  it('a cable with no version in force is said so, never "the one in force", and each line carries its version', async () => {
+    const screen = await show(<BomGrid boms={[{ ...row, bomVersion: 1, noBomVersionInForce: true }, { ...row, id: 'b2', bomVersion: 2, noBomVersionInForce: true }]} q="" setQ={() => undefined} />);
+    assert.deepEqual([...screen.host.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[1].textContent), ['1 (none in force)', '2 (none in force)']);
+    await screen.unmount();
+    dom!.restore();
+    const drawer = await show(<BomTable bom={[{ ...line, bomVersion: 1 }, { ...line, bomVersion: 2 }]} version={{ versionNo: null, basis: 'NONE_IN_FORCE' }} />);
+    assert.match(drawer.byTestId('bom-version-shown').textContent ?? '', /^No BOM version in force: all lines/);
+    assert.ok(!/the one in force/.test(drawer.host.textContent ?? ''));
+    assert.deepEqual([...drawer.host.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[5].textContent), ['1', '2']);
+  });
+
   it('a table with no lines or no version names no version', async () => {
     const screen = await show(<BomTable bom={[]} version={{ versionNo: 1, basis: 'IN_FORCE' }} />);
     assert.equal(screen.host.querySelector('[data-testid="bom-version-shown"]'), null);

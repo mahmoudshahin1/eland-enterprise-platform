@@ -24,11 +24,14 @@ const inForceOn = (date: Date) => ({
   AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: date } }] }],
 });
 
+/** Today as Costing dates it: the start of the day, UTC. A version bounded to today is still in force for the whole of it. */
+const startOfToday = () => new Date(new Date().toISOString().slice(0, 10));
+
 /**
- * The same rule for many cables at once, for the screens and suggestions that list BOM lines: each cable's version in force, or 1 (the legacy
- * BOM) when none is written. Without `materialNumbers`, every cable.
+ * The same rule for many cables at once, for the screens and suggestions that list BOM lines: each cable's version in force, or null when it has
+ * none (resolveEffectiveBomVersion returns null then, and Costing reads all its lines). Without `materialNumbers`, every cable.
  */
-export async function bomVersionsInForce(materialNumbers?: string[], date: Date = new Date()): Promise<(materialNumber: string) => number> {
+export async function bomVersionsInForce(materialNumbers?: string[], date: Date = startOfToday()): Promise<(materialNumber: string) => number | null> {
   const rows = await prismaOrThrow().bomVersion.findMany({
     where: { ...(materialNumbers ? { cableMaterialNumber: { in: materialNumbers } } : {}), ...inForceOn(date) },
     orderBy: { versionNo: 'desc' },
@@ -36,14 +39,19 @@ export async function bomVersionsInForce(materialNumbers?: string[], date: Date 
   });
   const highest = new Map<string, number>();
   for (const row of rows) if (!highest.has(row.cableMaterialNumber)) highest.set(row.cableMaterialNumber, row.versionNo);
-  return (materialNumber) => highest.get(materialNumber) ?? 1;
+  return (materialNumber) => highest.get(materialNumber) ?? null;
 }
 
-/** Of these BOM lines, the ones of each cable's version in force. Older versions stay stored; they are only left out of the answer. */
-export async function bomLinesInForce<T extends { cableMaterialNumber: string; bomVersion: number }>(lines: T[], materialNumbers?: string[]): Promise<T[]> {
-  if (lines.length === 0) return lines;
+/**
+ * Of these BOM lines, the ones Costing reads for each cable without a line of its own: the version in force, or every line when the cable has no
+ * version in force. `versionInForce` says which of the two it was. Nothing is removed from the database.
+ */
+export async function bomLinesCostingReads<T extends { cableMaterialNumber: string; bomVersion: number }>(lines: T[], materialNumbers?: string[]): Promise<Array<T & { versionInForce: number | null }>> {
+  if (lines.length === 0) return [];
   const versionOf = await bomVersionsInForce(materialNumbers);
-  return lines.filter((line) => line.bomVersion === versionOf(line.cableMaterialNumber));
+  return lines
+    .map((line) => ({ ...line, versionInForce: versionOf(line.cableMaterialNumber) }))
+    .filter((line) => line.versionInForce === null || line.bomVersion === line.versionInForce);
 }
 
 export async function resolveEffectiveBomVersion(materialNumber: string, costingDate: Date, requestedVersion?: number | null) {

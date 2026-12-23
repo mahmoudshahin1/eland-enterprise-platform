@@ -10,7 +10,8 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { signTestToken, type RequestActor } from './auth';
 import { masterDataRouter } from './masterDataRoutes';
-import { listBoms } from './masterDataRepository';
+import { listBoms, listBomsInForce } from './masterDataRepository';
+import { resolveEffectiveBomVersion } from './bomVersionRepository';
 import { exportMasterDataExcel } from './masterDataExportService';
 import { getCustomCableDetail } from './customCableDetailRepository';
 import { findCablesWithIdenticalBom, listIdenticalBomPairs } from './bomIdenticalRepository';
@@ -32,7 +33,7 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
   const RM = { a: `RM-A-${stamp}`, b: `RM-B-${stamp}`, c: `RM-C-${stamp}` };
   /** Two approved BOM versions with different lines (and a third still in draft). */
   const two = `TWO-${stamp}`;
-  /** No BomVersion row at all: the legacy BOM is version 1. */
+  /** No BomVersion row at all: no version in force, so Costing reads all its lines. */
   const legacy = `OLD-${stamp}`;
 
   async function person(key: string, role: string): Promise<RequestActor> {
@@ -226,6 +227,72 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
       await prisma.commercialInquiry.update({ where: { id: line.inquiryId }, data: { commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' } } });
       const read = await getV2CostingRunLineage(line.inquiryId, line.id, saved.id, people.admin);
       assert.deepEqual(read.lineage.governedBomLineIds, governed[1]);
+    });
+  });
+
+  describe('review: a cable with no BOM version in force is shown as Costing reads it, and a bounded version keeps its last day', () => {
+    const mixed = `MIX-${stamp}`;
+    const onlySecond = `ONL-${stamp}`;
+    const draft = `DRF-${stamp}`;
+    const lastDay = `DAY-${stamp}`;
+    const ended = `END-${stamp}`;
+    const today = () => new Date(new Date().toISOString().slice(0, 10));
+
+    before(async () => {
+      for (const m of [mixed, onlySecond, draft, lastDay, ended]) await cable(m);
+      await lines(mixed, 1, [[RM.a, 1]]);
+      await lines(mixed, 2, [[RM.b, 2]]);
+      await lines(onlySecond, 2, [[RM.b, 3]]);
+      await bomVersion(draft, 2, 'DRAFT');
+      await lines(draft, 2, [[RM.c, 4]]);
+      for (const [m, effectiveTo] of [[lastDay, today()], [ended, new Date(today().getTime() - 86_400_000)]] as const) {
+        await bomVersion(m, 1);
+        await getPrisma()!.bomVersion.create({ data: { cableMaterialNumber: m, versionNo: 2, status: 'APPROVED', effectiveTo, source: stamp } });
+        await lines(m, 1, [[RM.a, 5]]);
+        await lines(m, 2, [[RM.b, 6]]);
+      }
+    });
+
+    const none: Array<[string, string[]]> = [
+      [mixed, [`1:${RM.a}=1`, `2:${RM.b}=2`]],
+      [onlySecond, [`2:${RM.b}=3`]],
+      [draft, [`2:${RM.c}=4`]],
+    ];
+
+    it('grid, export and request drawer: all its lines with their numbers, marked, never "version 1" and never empty', async () => {
+      const grid = await listBomsInForce();
+      const book = XLSX.read((await exportMasterDataExcel(people.admin, 'cable-boms', { q: stamp })).buffer, { type: 'buffer' });
+      const exported = XLSX.utils.sheet_to_json<Record<string, unknown>>(book.Sheets.Cable_BOM);
+      for (const [m, expected] of none) {
+        assert.equal(await resolveEffectiveBomVersion(m, today()), null, m);
+        const rows = grid.filter((r) => r.cableMaterialNumber === m);
+        assert.deepEqual(shown(rows.map((r) => ({ code: r.rawMaterial, qty: r.weight, version: r.bomVersion }))), expected, m);
+        assert.ok(rows.every((r) => r.noBomVersionInForce), m);
+        const sheet = exported.filter((r) => r['Cable Material Number'] === m);
+        assert.deepEqual(shown(sheet.map((r) => ({ code: String(r['Raw Material Code']), qty: Number(r.Consumption), version: Number(r['BOM Version']) }))), expected, m);
+        assert.ok(sheet.every((r) => r.Note === 'No BOM version in force'), m);
+        const request = await getPrisma()!.technicalOfficeRequest.create({ data: { requestNumber: `CCR-${m}`, canonicalStatus: 'OPEN', displayStatus: 'Open', configuration: {}, reason: stamp, customCableState: 'SALES_READY', createdMaterialNumber: m } });
+        const detail = await getCustomCableDetail(request.id, people.sales);
+        assert.deepEqual(detail.bomVersion, { versionNo: null, basis: 'NONE_IN_FORCE' }, m);
+        assert.deepEqual(shown(detail.bom.map((b) => ({ code: b.rawMaterialCode, qty: b.quantity, version: b.bomVersion }))), expected, m);
+      }
+      assert.ok(grid.filter((r) => r.cableMaterialNumber === two).every((r) => !r.noBomVersionInForce), 'a cable with a version in force is not marked');
+    });
+
+    it('suggestions compare what Costing reads: all lines when none is in force', async () => {
+      const twin = `TWN-${stamp}`;
+      await cable(twin);
+      await lines(twin, 1, [[RM.a, 1], [RM.b, 2]]);
+      assert.deepEqual(await findCablesWithIdenticalBom(mixed), [twin]);
+    });
+
+    it('a version bounded to today is still the one shown; one that ended yesterday is not', async () => {
+      const grid = await listBomsInForce();
+      const versions = (m: string) => grid.filter((r) => r.cableMaterialNumber === m).map((r) => r.bomVersion);
+      assert.equal(await resolveEffectiveBomVersion(lastDay, today()), 2);
+      assert.deepEqual(versions(lastDay), [2]);
+      assert.equal(await resolveEffectiveBomVersion(ended, today()), 1);
+      assert.deepEqual(versions(ended), [1]);
     });
   });
 

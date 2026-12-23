@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { getCustomCableDetail } from './customCableDetailRepository';
-import { bomLinesInForce } from './bomVersionRepository';
+import { bomLinesCostingReads } from './bomVersionRepository';
 import { cableSpecOf, closestCable, compareRows, type CableSpec, type CompareRow } from '../domain/nearestCable';
 import { compareCableParams } from '../domain/cableLibrary/cableRematch';
 import { cableMasterParams, CABLE_MASTER_SELECT, loadCableLibrary } from './cableLibrary/cableLibraryRepository';
@@ -54,9 +54,9 @@ export async function getNearestCable(requestId: string, actor: RequestActor): P
   const topOne = ranked[0];
   const tied = ranked.filter((x) => x.cmp.coreMatch === topOne.cmp.coreMatch && x.cmp.matchPercent === topOne.cmp.matchPercent);
   const shortlist = (tied.length >= 5 ? tied : ranked.slice(0, 5)).slice(0, 200);
-  // The design and every candidate are compared on their BOM version in force only.
+  // The design and every candidate are compared on the BOM lines Costing reads for each.
   const compared = [materialNumber, ...shortlist.map((x) => String(x.c.materialNumber))];
-  const bom = await bomLinesInForce(
+  const bom = await bomLinesCostingReads(
     await db.cableBomLine.findMany({ where: { cableMaterialNumber: { in: compared }, status: 'ACTIVE' }, select: { cableMaterialNumber: true, bomVersion: true, rawMaterialCode: true } }),
     compared
   );

@@ -82,9 +82,11 @@ export const CableSpecs: React.FC<{ cable: CustomCableDetailDto['cable'] }> = ({
   );
 };
 
-/** Which BOM version the table shows: the line's own, or the one in force. */
+/** Which BOM the table shows: the line's own version, the one in force, or (none in force) every line with its version. */
 const bomVersionText = (v: NonNullable<CustomCableDetailDto['bomVersion']>) =>
-  `BOM version ${v.versionNo}: ${v.basis === 'LINE' ? 'the one this quotation line is made with' : 'the one in force'}.`;
+  v.basis === 'NONE_IN_FORCE'
+    ? 'No BOM version in force: all lines of this cable are shown, as Costing reads them.'
+    : `BOM version ${v.versionNo}: ${v.basis === 'LINE' ? 'the one this quotation line is made with' : 'the one in force'}.`;
 
 export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: CustomCableDetailDto['bomVersion'] }> = ({ bom, version }) =>
   bom.length === 0 ? (
@@ -100,6 +102,7 @@ export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: Cu
           <th className="py-1 pr-2 text-right">Qty</th>
           <th className="py-1 pr-2">Unit</th>
           <th className="py-1">Stage</th>
+          {version?.basis === 'NONE_IN_FORCE' && <th className="py-1 pl-2 text-right">Version</th>}
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
@@ -110,6 +113,7 @@ export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: Cu
             <td className="py-1 pr-2 text-right tabular-nums">{line.quantity}</td>
             <td className="py-1 pr-2">{line.unit}</td>
             <td className="py-1">{line.processStage ? line.processStage.charAt(0) + line.processStage.slice(1).toLowerCase() : '—'}</td>
+            {version?.basis === 'NONE_IN_FORCE' && <td className="py-1 pl-2 text-right tabular-nums">{line.bomVersion ?? '—'}</td>}
           </tr>
         ))}
       </tbody>
