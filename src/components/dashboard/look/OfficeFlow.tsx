@@ -77,7 +77,7 @@ export const ThreeParts: React.FC<{ figures: OfficeManagerFigures; onList: (list
           <span className="inline-flex items-center gap-1"><span className="dl-in inline-block h-2.5 w-2.5" aria-hidden /> Came in</span>
           <span className="inline-flex items-center gap-1"><span className="dl-out inline-block h-2.5 w-2.5" aria-hidden /> Went out</span>
         </p>
-        <div className="flex gap-2">
+        <div className="dl-days flex gap-2" data-testid="moves-days">
           {moves.days.map((d) => (
             <div key={d.day} className="min-w-0 flex-1 text-center">
               <div className="flex h-24 items-end justify-center gap-[2px]">

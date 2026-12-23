@@ -230,6 +230,16 @@
 [data-ui-pilot] .dash-look button:focus-visible,
 [data-ui-pilot] .dash-look summary:focus-visible { outline: 2px solid var(--dl-blue); outline-offset: 2px; }
 
+/* A phone: every day stays on the chart, which scrolls inside its own box, and a row with a button stacks (name and facts, then the button). */
+@media (max-width: 639px) {
+  [data-ui-pilot] .dash-look .dl-days { overflow-x: auto; padding-bottom: 6px; }
+  [data-ui-pilot] .dash-look .dl-days > * { flex: 1 0 2.75rem; }
+  [data-ui-pilot] .dash-look .dl-row-stack { flex-direction: column; align-items: stretch; gap: 6px; }
+  [data-ui-pilot] .dash-look .dl-row-stack .truncate { white-space: normal; overflow-wrap: anywhere; }
+  [data-ui-pilot] .dash-look .dl-row-stack .dl-age { text-align: left; }
+  [data-ui-pilot] .dash-look .dl-row-stack > .dl-btn { align-self: flex-start; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-ui-pilot] .dl-state { transition: none; }
 }

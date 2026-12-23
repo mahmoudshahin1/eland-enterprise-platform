@@ -71,7 +71,7 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
   const words = PERIOD_WORDS[period];
   const meters = regionMeters(regions);
   return (
-    <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
       <section className="eq-panel p-0" aria-label="Regions" data-testid="manager-regions">
         <header className="border-b border-[#ccdcec] px-4 py-2.5">
           <h3 className="text-[14px] font-semibold text-[#002f60]">Regions: Sales quotations {words}</h3>

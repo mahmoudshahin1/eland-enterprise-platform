@@ -49,6 +49,11 @@ export async function r13ManagerPilots(ctx, report) {
   const pilot = await to.waitFor(() => to.document.querySelector('[data-testid="to-manager-pilot"]'), { what: 'TO manager pilot', timeout: 20000 }).catch(() => null);
   report.check('TO manager: the pilot dashboard opens (switch on by default)', Boolean(pilot));
   if (pilot) {
+    // R13-16: the parts the phone layout acts on (the harness has no layout, so widths are not measured here).
+    const days = await to.waitFor(() => to.document.querySelector('[data-testid="moves-days"]'), { what: 'the days chart', timeout: 20000 }).catch(() => null);
+    report.check('TO manager: the in and out chart has its own box of days', Boolean(days) && days.classList.contains('dl-days'), days ? `${days.children.length} days` : 'no chart');
+    const needs = [...to.document.querySelectorAll('[data-testid="needs-you-now"] [data-testid="work-row"]')];
+    report.check('TO manager: every "Needs you now" row has its button and stacks on a phone', needs.every((r) => r.classList.contains('dl-row-stack') && Boolean(r.querySelector('button.dl-btn'))), `${needs.length} rows`);
     // the workload rows load after the pilot frame shows
     const local = await to.waitFor(() => to.document.querySelector('[data-testid="pilot-workload-LOCAL"] button'), { what: 'the Local workload row', timeout: 20000 }).catch(() => null);
     report.check('TO manager: the workload by classification lists Local', Boolean(local));
