@@ -3649,10 +3649,15 @@ var init_cableAuthority = __esm({
 });
 
 // src/server/cableVersions/nextBomVersionForEdit.ts
-async function bomVersionForEdit(tx, material, bomVersionNo, ctx) {
+async function newestBomVersionNo(tx, material, fallback) {
+  const newest = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: material, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } });
+  return newest && newest.versionNo > fallback ? newest.versionNo : fallback;
+}
+async function bomVersionForEdit(tx, material, requestedVersionNo, ctx) {
   const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${material} FOR UPDATE`;
-  if (locked.length === 0) return { bomVersionNo, wroteNext: false };
+  if (locked.length === 0) return { bomVersionNo: requestedVersionNo, wroteNext: false };
   await ensureFirstBomVersion(tx, material);
+  const bomVersionNo = await newestBomVersionNo(tx, material, requestedVersionNo);
   if (!await bomVersionIsUsed(tx, material, bomVersionNo)) return { bomVersionNo, wroteNext: false };
   const next = await nextBomVersionNo(tx, material);
   const today = /* @__PURE__ */ new Date();
@@ -5577,12 +5582,13 @@ async function upsertGovernedBomFromSource(materialNumber, actorName6, decisionR
     for (const line of bomLines) {
       let at2 = atVersion.get(line.bomVersion);
       if (at2 == null) {
-        const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: line.bomVersion } });
+        const target = await newestBomVersionNo(tx, materialNumber, line.bomVersion);
+        const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: target } });
         const changes = bomLines.filter((l) => l.bomVersion === line.bomVersion).some((l) => {
           const g = existingGoverned.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
           return g != null && (Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== "APPROVED");
         });
-        at2 = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName6, reason: `BOM published as governed lines (${decisionReference})`, source: "BOM_GOVERNANCE" })).bomVersionNo : line.bomVersion;
+        at2 = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName6, reason: `BOM published as governed lines (${decisionReference})`, source: "BOM_GOVERNANCE" })).bomVersionNo : target;
         atVersion.set(line.bomVersion, at2);
       }
       await tx.governedBomLine.upsert({
@@ -34637,7 +34643,7 @@ var init_bomVersionRepository = __esm({
 
 // src/server/cableVersions/cableFamilyForCosting.ts
 function cableFamilyForCosting(pinned, mapping, cable) {
-  if (pinned) return String(pinned.snapshot.family ?? "").trim() || null;
+  if (pinned) return String(pinned.snapshot.family ?? "").trim() || mapping?.family || null;
   return mapping?.family || cable?.family || null;
 }
 var init_cableFamilyForCosting = __esm({
