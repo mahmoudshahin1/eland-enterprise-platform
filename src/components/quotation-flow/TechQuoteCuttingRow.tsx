@@ -7,7 +7,9 @@ import { CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE } from '../inquiry-quotation/In
 import { NoticeDialog } from '../ui/NoticeDialog';
 import { flowErrorMessage, quotationFlowApi, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { formatMetres, lineTolerance } from './TechQuoteHelpers';
+import { APPROVED_DRUM_SOURCE_WORDS } from '../../domain/approvedCableDrum';
 import {
+  approvedPanelRows,
   blankPanelRow,
   drumRowsSignature,
   hasCompleteRow,
@@ -87,6 +89,8 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   const absorbAutomatic = useRef(false);
   // What the row was started from (or last saved as): the row holds unsaved changes while it differs.
   const baseline = useRef({ signature: '', required: '' });
+  // R13-14.6: the drum lines filled in from the cable's approved drum; said on screen while the rows are still those.
+  const [suggested, setSuggested] = useState<string | null>(null);
   const appliedKey = useRef('');
   const dirtyRef = useRef(false);
   const reportRef = useRef({ lineId: line.id, report: onDirtyChange });
@@ -94,19 +98,23 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
 
   const startFrom = (source: TechnicalLine) => {
     const saved = panelRowsFromLine(source);
-    // One empty drum line to start from (the panel then chooses the drums automatically).
-    const start = saved.length || !canEdit ? saved : [blankPanelRow(lineTolerance(source))];
     const length = source.requestedLengthMeters != null && source.requestedLengthMeters > 0 ? String(source.requestedLengthMeters) : '';
+    // R13-14.6: nothing entered yet and the cable has an approved drum: that is what the row starts with.
+    const approved = !saved.length && canEdit && source.approvedDrum ? approvedPanelRows(source.approvedDrum, positive(length), lineTolerance(source)) : null;
+    // Otherwise one empty drum line to start from (the panel then chooses the drums automatically).
+    const start = saved.length || !canEdit ? saved : approved ?? [blankPanelRow(lineTolerance(source))];
+    setSuggested(approved ? drumRowsSignature(approved) : null);
     setRows(start);
     rowsRef.current = start;
     setRequired(length);
     setCommittedRequired(length);
     requiredRef.current = length;
-    automaticSignature.current = source.drumSchedule?.source === 'AUTO' ? drumRowsSignature(saved) : null;
+    automaticSignature.current = approved ? drumRowsSignature(approved) : source.drumSchedule?.source === 'AUTO' ? drumRowsSignature(saved) : null;
     // A cable with no drums yet: the panel chooses them automatically for the required length.
-    awaitingAutomatic.current = canEdit && !hasCompleteRow(saved);
+    awaitingAutomatic.current = canEdit && !approved && !hasCompleteRow(saved);
     absorbAutomatic.current = awaitingAutomatic.current;
-    baseline.current = { signature: drumRowsSignature(saved), required: length };
+    // The suggestion, like the automatic choice made as the row opens, is a proposal and not an edit.
+    baseline.current = { signature: drumRowsSignature(approved ?? saved), required: length };
     appliedKey.current = savedCuttingKey(source);
     setError(null);
     setSavedNote(false);
@@ -157,10 +165,27 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
     }
   };
 
+  /** Fills the drum lines from the cable's approved drum for this length; the panel opens on them. */
+  const applyApproved = (length: number | null) => {
+    if (!line.approvedDrum) return;
+    const next = approvedPanelRows(line.approvedDrum, length, tolerance);
+    const signature = drumRowsSignature(next);
+    awaitingAutomatic.current = false;
+    absorbAutomatic.current = false;
+    automaticSignature.current = signature;
+    setSuggested(signature);
+    rowsRef.current = next;
+    setRows(next);
+    setPanelKey((k) => k + 1);
+  };
+
   const changeRequired = (value: string, commit = false) => {
     requiredRef.current = value;
     setRequired(value);
-    if (commit) setCommittedRequired(value);
+    if (!commit) return;
+    setCommittedRequired(value);
+    // R13-14.6: untouched suggested lines follow the required length.
+    if (suggested !== null && value !== committedRequired && drumRowsSignature(rowsRef.current) === suggested) applyApproved(positive(value));
   };
 
   const chooseAutomatically = () => {
@@ -171,6 +196,11 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
     setError(null);
     setSavedNote(false);
     setCommittedRequired(required);
+    // R13-14.6: the cable's approved drum ranks before the best fit ("Show all drum choices" still offers every drum).
+    if (line.approvedDrum) {
+      applyApproved(requiredM);
+      return;
+    }
     awaitingAutomatic.current = true;
     absorbAutomatic.current = false;
     const blank = [blankPanelRow(tolerance)];
@@ -296,6 +326,12 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
           </p>
         )}
       </div>
+
+      {suggested !== null && line.approvedDrum && drumRowsSignature(rows) === suggested && (
+        <p className="border border-[#ccdcec] bg-[#f3f7fb] px-3 py-2 text-[12px] font-semibold text-[#003d7c]" role="note" data-testid="techquote-cutting-approved-drum">
+          Suggested {APPROVED_DRUM_SOURCE_WORDS}: {line.approvedDrum.drumCode}, {formatMetres(line.approvedDrum.lengthM)} per drum. Change it freely.
+        </p>
+      )}
 
       <DrumSelectionWorkflowPanel
         key={panelKey}

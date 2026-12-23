@@ -6,6 +6,7 @@
 import type { DrumScheduleRow } from '../common/DrumCuttingScheduleTable';
 import type { DrumScheduleValue, TechnicalLine } from '../../services/quotationFlowApiService';
 import type { LineTolerancePercent } from '../../domain/technicalOfficeLine';
+import { approvedDrumRows, type ApprovedDrumSuggestion } from '../../domain/approvedCableDrum';
 
 const num = (v: unknown): number => {
   if (v === null || v === undefined || v === '') return NaN;
@@ -27,6 +28,11 @@ export function blankPanelRow(tolerance: LineTolerancePercent): DrumScheduleRow 
     drumTolerancePositivePercent: String(tolerance.plusPercent),
     drumToleranceNegativePercent: String(tolerance.minusPercent),
   };
+}
+
+/** R13-14.6: the drum lines suggested from the cable's approved drum for the required length, with the line tolerance. */
+export function approvedPanelRows(suggestion: ApprovedDrumSuggestion, requiredM: number | null, tolerance: LineTolerancePercent): DrumScheduleRow[] {
+  return approvedDrumRows(suggestion, requiredM).map((r) => ({ ...blankPanelRow(tolerance), drumCode: r.drumCode, noOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM }));
 }
 
 /** The saved drums of a line as the panel's rows; a line with no drums starts with none. */

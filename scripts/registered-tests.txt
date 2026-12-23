@@ -442,6 +442,7 @@ src/domain/cableLibrary/tdsFileMatch.test.ts
 src/server/cableLibrary/cableImportTds.db.test.ts
 src/domain/cableLibrary/importDrumSheets.test.ts
 src/domain/cableLibrary/importDrumReview.test.ts
+src/domain/approvedCableDrum.test.ts
 src/server/cableLibrary/cableImportDrums.db.test.ts
 src/domain/approvedCableTds.test.ts
 src/server/approvedLineTds.db.test.ts
