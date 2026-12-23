@@ -291,4 +291,30 @@ describe('R13-10A second review: cable versions', { skip: !hasDb && 'DATABASE_UR
       assert.deepEqual(await governedAt(plain, 1), [[RM.a, 1, 0.03]]);
     });
   });
+
+  describe('3. the container study stamp', () => {
+    it('a later change of the cable leaves the fingerprint and the released container count of a pinned line', async () => {
+      const m = await cable();
+      const pinned = await quotationLine(m);
+      const id = pinned.inquiryId;
+      const fingerprint = technicalDrumFingerprint(await loadFingerprintLines(db(), id));
+      await db().commercialInquiry.update({
+        where: { id },
+        data: { commercialMetadata: { [CONTAINER_STUDY_STAMP_KEY]: { inquiryId: id, fingerprint, calculatedAt: new Date().toISOString(), calculatedBy: actor.name, plan: { containerTypeCode: '40HQ', containers: 2, selected: false } } } },
+      });
+      assert.equal((await getQuotationTechnicalSummary(id))?.containers, 2);
+
+      await db().cableMaster.update({ where: { materialNumber: m }, data: { weight: 1500, diameter: 25 } });
+      assert.equal((await db().cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: m, validTo: null } })).versionNo, 2);
+      const [kept] = await loadFingerprintLines(db(), id);
+      assert.deepEqual([kept.diameterMm, kept.weightKgPerKm], [20, 900], 'the pinned version, not the Cable Master of today');
+      assert.equal(technicalDrumFingerprint([kept]), fingerprint);
+      assert.equal((await getQuotationTechnicalSummary(id))?.containers, 2, 'the released count stays');
+
+      // A line on the latest version reads today's values, as before.
+      const latest = await quotationLine(m);
+      const [current] = await loadFingerprintLines(db(), latest.inquiryId);
+      assert.deepEqual([current.diameterMm, current.weightKgPerKm], [25, 1500]);
+    });
+  });
 });
