@@ -79,12 +79,35 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </section>
 );
 
-function Breakdown({ result, preview }: { result: CostSheetEstimateResult; preview: CostSheetPreviewDto }) {
+type CostSheetDrums = NonNullable<NonNullable<CostSheetPreviewDto['costSheet']>['input']>['drums'];
+
+const DrumList: React.FC<{ drums: CostSheetDrums }> = ({ drums }) => (
+  <p className="text-[11px] text-slate-500 tabular-nums">
+    {drums.map((d) => `${d.count} x ${d.size} drum (${num(d.len, 0)} m each)`).join(' · ')}
+  </p>
+);
+
+/** The drums of the line, in words: for a reader who gets the totals without the materials (Sales). */
+function DrumCost({ result, drums }: { result: CostSheetEstimateResult; drums: CostSheetDrums }) {
+  return (
+    <Section title={`Drums (${BASE} per km)`}>
+      <dl className="rounded-none border border-slate-200 bg-white px-3 py-1">
+        <SummaryRow label="Drum cost per km" value={num(result.drumCostPerKm)} strong />
+      </dl>
+      {drums.length > 0 && <DrumList drums={drums} />}
+    </Section>
+  );
+}
+
+function Breakdown({ result, preview }: { result: CostSheetEstimateResult & { materialLinesHidden?: boolean }; preview: CostSheetPreviewDto }) {
   const q = result.quoteCurrency;
   const drums = preview.costSheet?.input?.drums ?? [];
   const rates = Object.entries(result.ratesUsed);
   return (
     <div className="space-y-3">
+      {result.materialLinesHidden ? (
+        <DrumCost result={result} drums={drums} />
+      ) : (
       <Section title={`Bill of materials (${BASE} per km)`}>
         <div className="overflow-x-auto rounded-none border border-slate-200">
           <table className="w-full min-w-[420px] border-collapse">
@@ -123,12 +146,9 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult; previ
             </tbody>
           </table>
         </div>
-        {drums.length > 0 && (
-          <p className="text-[11px] text-slate-500 tabular-nums">
-            {drums.map((d) => `${d.count} x ${d.size} drum (${num(d.len, 0)} m each)`).join(' · ')}
-          </p>
-        )}
+        {drums.length > 0 && <DrumList drums={drums} />}
       </Section>
+      )}
 
       <Section title={`Cost and price (${q})`}>
         <dl className="rounded-none border border-slate-200 bg-white px-3 py-1">
@@ -146,7 +166,7 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult; previ
           <SummaryRow label="Grand total cost" value={num(result.grandCost)} strong />
           <SummaryRow label="Grand total price" value={num(result.grandPrice)} strong />
           <SummaryRow label="Equivalent markup on cost" value={pct(result.markup)} />
-          <SummaryRow label="Volume tier adjustment" value={result.tier ? `${pct(result.tierAdj)} (from ${num(result.tier.min, 0)} m)` : 'None'} />
+          {!result.materialLinesHidden && <SummaryRow label="Volume tier adjustment" value={result.tier ? `${pct(result.tierAdj)} (from ${num(result.tier.min, 0)} m)` : 'None'} />}
         </dl>
       </Section>
 

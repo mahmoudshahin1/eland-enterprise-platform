@@ -21,7 +21,7 @@ import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
 import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
 import { SalesCancelRequestBanner } from './SalesCancelRequestBanner';
-import { BomSummary, CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
+import { CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
 
 type ReasonAction = Extract<SalesAction, 'mark_lost' | 'return_to_costing' | 'return_to_technical_office'>;
 
@@ -350,7 +350,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           testId="sales-action-bar"
         />
       }
-      sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'Bill of materials (internal)', 'End-to-end timeline', 'Messages'] : undefined}
+      sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'End-to-end timeline', 'Messages'] : undefined}
       main={
         <>
           {detail && detail.customerCancel?.request && detail.customerCancel.request.status !== 'CONFIRMED' && (
@@ -418,9 +418,6 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               </TaskSection>
               <TaskSection title="Costing">
                 <CostingSection lines={detail.lines} />
-              </TaskSection>
-              <TaskSection title="Bill of materials (internal)">
-                <BomSummary lines={detail.lines} />
               </TaskSection>
             </>
           )}

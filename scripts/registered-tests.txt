@@ -532,6 +532,8 @@ src/domain/commercialOfferDocumentFreight.test.ts
 src/server/lineCostingAccess.db.test.ts
 src/server/lineCostingAccess.test.ts
 src/domain/lineCostingAccess.test.ts
+src/server/bomAccess.test.ts
+src/server/bomAccess.routes.db.test.ts
 src/domain/homePage.test.ts
 src/components/home/HomePage.dom.test.tsx
 src/components/cable-configurator/v2/components/LineCostingGate.dom.test.tsx

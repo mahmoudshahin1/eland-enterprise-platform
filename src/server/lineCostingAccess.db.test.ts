@@ -198,12 +198,14 @@ describe('Line costing endpoints: a Sales representative is refused on a Sales q
     assert.doesNotMatch(JSON.stringify(line), /materialBreakdown|CU-01|costSheet|totalCost|layerTotals|1234|8\.1|"price"|warnings/);
   });
 
-  it('GET /api/sales-workbench/:id: the Sales manager keeps the breakdown; the representative keeps it on a record Sales did not make', async () => {
+  it('GET /api/sales-workbench/:id: the Sales manager, and the representative on a record Sales did not make, get the totals and no material (owner, 23 Dec 2026)', async () => {
     const [managerLine] = await drawerLines(salesQuotation.id, people.manager);
-    assert.ok(managerLine.costing?.preview && 'materialBreakdown' in managerLine.costing.preview);
+    assert.ok(managerLine.costing?.preview && 'costSheet' in managerLine.costing.preview);
+    assert.match(JSON.stringify(managerLine), /1234\.5/);
     assert.equal(managerLine.costing?.breakdownWithheld, undefined);
     const [customerLine] = await drawerLines(customerInquiry.id, people.rep);
-    assert.ok(customerLine.costing?.preview && 'materialBreakdown' in customerLine.costing.preview);
+    assert.ok(customerLine.costing?.preview && 'costSheet' in customerLine.costing.preview);
+    for (const line of [managerLine, customerLine]) assert.doesNotMatch(JSON.stringify(line), /materialBreakdown|CU-01|layerTotals|"layers"/);
   });
 
   it('GET /api/costing/:id: the representative is refused a Sales quotation run and a run not tied to an inquiry, and reads the other', async () => {

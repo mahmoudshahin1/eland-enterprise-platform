@@ -1,4 +1,4 @@
-/** Drawer read model of one Sales request: lines, costing snapshots, BOM summary and the end-to-end timeline. */
+/** Drawer read model of one Sales request: lines, costing totals and the end-to-end timeline. No bill of materials (bomAccess.ts). */
 
 import type { RequestActor } from './auth';
 import { projectLineCostingForActor } from './commercialProjection';
@@ -6,24 +6,20 @@ import { stampsFromEvents } from '../domain/requestSlaTimeline';
 import { buildSalesTimeline } from '../domain/salesSlaTimeline';
 import { salesActionsFor, type SalesActor } from '../domain/salesWorkbench';
 import type { SalesInquiryRow } from './salesWorkbenchRepository';
-import { bomRowsFor, costingSnapshotsFor, engineerAssignedAt, userNames } from './salesWorkbenchRepository';
+import { costingSnapshotsFor, engineerAssignedAt, userNames } from './salesWorkbenchRepository';
 import { inquiryHeader, isVipInquiry, stateOf } from './salesWorkbenchView';
 import { readCancelNote, readCancelRequest } from '../domain/inquiryCancelRequest';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { lineCostingRuleApplies } from './lineCostingAccess';
 import { drumFlagsFromCosting } from '../domain/costing/drumReadiness';
 
-const BOM_PREVIEW_ROWS = 12;
-
 export type CostingLabel = 'Costing Approved' | 'Auto-Costed VIP';
 
 export async function buildSalesRequestDetail(row: SalesInquiryRow, sales: SalesActor, actor: RequestActor) {
   const tcrByLine = new Map(row.technicalOfficeRequests.filter((t) => t.inquiryLineId).map((t) => [t.inquiryLineId as string, t]));
   const calcIds = row.lines.map((l) => l.costingCalculationId).filter((id): id is string => Boolean(id));
-  const materials = [...new Set(row.lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)))];
-  const [snapshots, bomRows, names] = await Promise.all([
+  const [snapshots, names] = await Promise.all([
     costingSnapshotsFor(calcIds),
-    bomRowsFor(materials),
     userNames([row.salesAssigneeUserId ?? '']),
   ]);
 
@@ -35,7 +31,6 @@ export async function buildSalesRequestDetail(row: SalesInquiryRow, sales: Sales
     const tcr = tcrByLine.get(line.id) ?? null;
     const snapshot = line.costingCalculationId ? snapshots.get(line.costingCalculationId) ?? null : null;
     const label: CostingLabel | null = snapshot ? (tcr?.autoCostedAt ? 'Auto-Costed VIP' : 'Costing Approved') : null;
-    const bom = bomRows.filter((b) => b.cableMaterialNumber === line.materialNumber);
     return {
       id: line.id,
       lineNumber: line.lineNumber,
@@ -48,18 +43,8 @@ export async function buildSalesRequestDetail(row: SalesInquiryRow, sales: Sales
       costing: snapshot
         ? breakdownWithheld
           ? { label, preview: null, breakdownWithheld: true, ...drumFlagsFromCosting(snapshot) }
-          : { label, preview: projectLineCostingForActor(snapshot, actor) }
+          : { label, preview: projectLineCostingForActor(snapshot, actor, false) }
         : null,
-      bom: {
-        total: bom.length,
-        rows: bom.slice(0, BOM_PREVIEW_ROWS).map((b) => ({
-          rawMaterialCode: b.rawMaterialCode,
-          rawMaterialName: b.rawMaterial?.description ?? null,
-          quantity: Number(b.consumption),
-          unit: b.uom,
-          processStage: b.processStage,
-        })),
-      },
     };
   });
 
