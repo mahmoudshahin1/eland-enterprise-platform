@@ -11,6 +11,8 @@ import { decideCableImport, reviewCableImport, uploadCableImport } from './cable
 import { IMPORT_CABLE_COLUMNS } from '../domain/cableLibrary/cableImport';
 import { IMPORT_CABLE_DRUM_COLUMNS, IMPORT_DRUM_COLUMNS } from '../domain/cableLibrary/importDrumSheets';
 import { createV2QuotationDraft, persistV2QuotationPricing } from './v2QuotationRepository';
+import { setTechnicalLinePacking } from './packing/linePackingService';
+import { createPackingOption } from './packing/packingMasterService';
 import type { RequestActor } from './auth';
 import {
   cleanupCostableMasters, deleteSalesTeams, deleteTestInquiries, joinSalesTeam, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters,
@@ -87,6 +89,7 @@ describe('R13-14.6 the approved drum on a quotation', { skip: !hasDb && 'DATABAS
   after(async () => {
     const prisma = getPrisma()!;
     await deleteTestInquiries(`INQ-${stamp}`);
+    await prisma.packingOption.deleteMany({ where: { createdBy: people.manager.id } });
     await prisma.cableImportBatch.deleteMany({ where: { fileName: { contains: stamp } } });
     const runs = await prisma.costingRun.findMany({ where: { materialNumber: { in: extraCables } }, select: { id: true } });
     await prisma.costingLine.deleteMany({ where: { costingRunId: { in: runs.map((r) => r.id) } } });
@@ -163,6 +166,19 @@ describe('R13-14.6 the approved drum on a quotation', { skip: !hasDb && 'DATABAS
     assert.ok(ofListed!.rows.every(([, , length]) => length !== 137));
     assert.deepEqual((await viewLines(inquiry.id)).map((l) => l.approvedDrum), [null, null]);
     await assert.rejects(suggestTechnicalOfficeDrums(inquiry.id, inquiry.lines[0].id, {}, people.customer), /Customers cannot|Only the Technical Office/);
+  });
+
+  it('while Packing is on, a drum the cable\'s packing rules do not allow is not suggested', async () => {
+    const cable = await freshCable('PACK');
+    await approveList(cable, masters!.drums.small, 500);
+    await createPackingOption({ packingKind: 'DRUM', drumCode: masters!.drums.large, sizeLabel: '4x70' }, people.manager);
+    const { inquiryId, lineIds } = await atTechnicalOffice('PACK', [cable]);
+    const suggested = async () => (await viewLines(inquiryId))[0].approvedDrum?.drumCode ?? null;
+    assert.equal(await suggested(), masters!.drums.small);
+    await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: true }, people.engineer);
+    assert.equal(await suggested(), null);
+    await setTechnicalLinePacking(inquiryId, lineIds[0], { enabled: false }, people.engineer);
+    assert.equal(await suggested(), masters!.drums.small);
   });
 
   it('a released quotation keeps its saved drum figures when its drum and its cable\'s list are changed by an import', async () => {
