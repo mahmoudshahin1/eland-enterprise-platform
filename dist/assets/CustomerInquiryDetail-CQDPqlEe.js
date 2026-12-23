@@ -1,0 +1,1 @@
+import{j as r}from"./react-_yAtKRf_.js";import{n as i,o as e}from"./index-CRZLi5jR.js";import"./three-BQI6tejF.js";import"./xlsx-CkFp8p6R.js";const l=({inquiryId:o,onBack:t})=>r.jsx(i,{fallbackTitle:"Inquiry Workspace Notice",children:r.jsx(e,{inquiryId:o,onBack:t,portalMode:"customer"})});export{l as CustomerInquiryDetail};

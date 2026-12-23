@@ -4564,6 +4564,18 @@ function planWorkflowNotification(event, ctx) {
         [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : "", `Customer: ${customer}`].filter(Boolean).join("\n")
       );
     }
+    case "SALES_ORDER_AMENDED_TO_PLANNING": {
+      const so = ctx.salesOrderNumber || "a Sales Order";
+      const rev = ctx.salesOrderRevisionNo != null ? ` Rev.${ctx.salesOrderRevisionNo}` : "";
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
+      return build(
+        { kind: "roles", roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} amended to${rev || " a new revision"}`,
+        `Sales Order ${so} was amended to${rev || " a new revision"}${quotation ? ` from quotation ${quotation}` : ""} for ${customer}. The earlier revisions are kept.`,
+        ctx.salesOrderId ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : "/internal/order-release"),
+        [`Sales Order No.: ${so}${rev}`, quotation ? `Quotation: ${quotation}` : "", `Customer: ${customer}`].filter(Boolean).join("\n")
+      );
+    }
     case "SALES_ORDER_DOCUMENT_APPROVED": {
       const so = ctx.salesOrderNumber || "your Sales Order";
       return build(
