@@ -133,7 +133,7 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
 
   // The manufacturer's verified drum data (empty today): it can only make a stacking answer stricter.
   const profiles = drumCodes.length ? await prisma.drumSafetyProfile.findMany({ where: { drumCode: { in: drumCodes } }, include: { versions: true } }) : [];
-  const safety = new Map<string, readonly DrumSafetyVersionView[]>(profiles.map((p) => [p.drumCode, p.versions.map(drumVersionView)]));
+  const safety = new Map<string, readonly DrumSafetyVersionView[]>(profiles.map((p) => [p.drumCode, p.versions.map((v) => drumVersionView(v))]));
 
   const built = buildLoadUnits(
     lineFacts,
@@ -151,7 +151,7 @@ export async function loadContainerStudyInputs(prisma: PrismaClient, inquiryId: 
   const specRows = await prisma.containerSafetySpec.findMany({ include: { versions: true } });
   const specByCode = new Map(specRows.map((s) => [s.typeCode, s]));
   const versions = {} as ContainerSpecs['versions'];
-  for (const code of CONTAINER_TYPE_CODES) versions[code] = (specByCode.get(code)?.versions ?? []).map(containerVersionView);
+  for (const code of CONTAINER_TYPE_CODES) versions[code] = (specByCode.get(code)?.versions ?? []).map((v) => containerVersionView(v));
 
   const fingerprint = technicalDrumFingerprint(await loadFingerprintLines(prisma, inquiry.id));
   return { inquiry, built, specs: { versions }, fingerprint, inputsHash: await currentContainerInputsHash(prisma, inquiry.id) };
