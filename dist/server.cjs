@@ -2335,8 +2335,8 @@ function columnIndex(header) {
 }
 function readImportCableRows(table2) {
   const header = table2[0] ?? [];
-  const missing = missingColumns(header, IMPORT_CABLE_COLUMNS);
-  if (missing.length) return { missingColumns: missing, rows: [], problems: [] };
+  const missing2 = missingColumns(header, IMPORT_CABLE_COLUMNS);
+  if (missing2.length) return { missingColumns: missing2, rows: [], problems: [] };
   const at2 = columnIndex(header);
   const rows = [];
   const problems = [];
@@ -2371,8 +2371,8 @@ function readImportCableRows(table2) {
 }
 function readImportBomLines(table2) {
   const header = table2[0] ?? [];
-  const missing = missingColumns(header, IMPORT_BOM_COLUMNS);
-  if (missing.length) return { missingColumns: missing, lines: [], problems: [] };
+  const missing2 = missingColumns(header, IMPORT_BOM_COLUMNS);
+  if (missing2.length) return { missingColumns: missing2, lines: [], problems: [] };
   const at2 = columnIndex(header);
   const lines = [];
   const problems = [];
@@ -4923,7 +4923,7 @@ async function upsertEngineeringMappingsForAllCables() {
   const cables = await prisma5.cableMaster.findMany({ orderBy: { materialNumber: "asc" } });
   let complete = 0;
   let partial = 0;
-  let missing = 0;
+  let missing2 = 0;
   for (const cable of cables) {
     const existing = await prisma5.cableEngineeringMapping.findFirst({
       where: { materialNumber: cable.materialNumber, isCurrent: true }
@@ -4931,14 +4931,14 @@ async function upsertEngineeringMappingsForAllCables() {
     if (existing) {
       if (existing.mappingStatus === "COMPLETE") complete += 1;
       else if (existing.mappingStatus === "PARTIAL") partial += 1;
-      else missing += 1;
+      else missing2 += 1;
       continue;
     }
     const attributes = buildAttributesFromCable(cable);
     const mappingStatus = mappingStatusFromAttributes(attributes);
     if (mappingStatus === "COMPLETE") complete += 1;
     else if (mappingStatus === "PARTIAL") partial += 1;
-    else missing += 1;
+    else missing2 += 1;
     const suggested = Object.fromEntries(
       attributes.filter((a) => a.suggestedValue != null).map((a) => [a.field, { value: a.suggestedValue, label: "Suggested" }])
     );
@@ -4956,7 +4956,7 @@ async function upsertEngineeringMappingsForAllCables() {
       }
     });
   }
-  return { total: cables.length, complete, partial, missing };
+  return { total: cables.length, complete, partial, missing: missing2 };
 }
 async function stampOfficialImportedMasterValidation(input) {
   const prisma5 = requirePrisma3();
@@ -5676,7 +5676,7 @@ function mappingReportRow(row2) {
 async function engineeringMappingCounts() {
   const prisma5 = requirePrisma3();
   const official = { dataSource: { contains: "Cable List" }, isCurrent: true };
-  const [total, complete, partial, missing, bdr, approved, draft, underReview, rejected] = await Promise.all([
+  const [total, complete, partial, missing2, bdr, approved, draft, underReview, rejected] = await Promise.all([
     prisma5.cableEngineeringMapping.count({ where: official }),
     prisma5.cableEngineeringMapping.count({ where: { ...official, mappingStatus: "COMPLETE" } }),
     prisma5.cableEngineeringMapping.count({ where: { ...official, mappingStatus: "PARTIAL" } }),
@@ -5691,7 +5691,7 @@ async function engineeringMappingCounts() {
     total,
     complete,
     partial,
-    missing,
+    missing: missing2,
     businessDecisionRequired: bdr,
     approved,
     draft,
@@ -10335,18 +10335,18 @@ async function deriveCustomerScope(actor) {
   if (account?.userType === "customer") {
     const linkDenial = activeLinkCountDenial(links.length);
     if (linkDenial) return denyCustomerScope({ ...actor, userType: "customer" }, linkDenial);
-    const only = links[0];
+    const only2 = links[0];
     return {
       matchKeys: uniqueNonEmpty2([
         account.id,
         account.email,
         account.customerId,
-        only.customerId,
-        only.customer.code
+        only2.customerId,
+        only2.customer.code
       ]),
-      masterIds: [only.customerId],
-      primaryCode: only.customer.code,
-      primaryMasterId: only.customerId
+      masterIds: [only2.customerId],
+      primaryCode: only2.customer.code,
+      primaryMasterId: only2.customerId
     };
   }
   const matchKeys = uniqueNonEmpty2([
@@ -15616,35 +15616,35 @@ function buildDrumMasterEngineeringGapReport(args) {
     ).length,
     capacity: active.filter((d) => d.capacity != null && Number.isFinite(d.capacity) && d.capacity > 0).length
   };
-  const missing = {
+  const missing2 = {
     clearanceMm: active.length - populated.clearanceMm,
     maxLoadKg: active.length - populated.maxLoadKg,
     emptyDrumNetWeightKg: active.length - populated.emptyDrumNetWeightKg
   };
-  const needsClearance = clearanceRequired && missing.clearanceMm > 0;
-  const needsMaxLoad = missing.maxLoadKg > 0;
+  const needsClearance = clearanceRequired && missing2.clearanceMm > 0;
+  const needsMaxLoad = missing2.maxLoadKg > 0;
   const rootCause = needsClearance || needsMaxLoad ? "MASTER_DATA_COMPLETENESS" : "NONE";
   const minimumMasterDataUpdate = [];
   if (needsMaxLoad) {
     minimumMasterDataUpdate.push(
-      `Populate Max Load Kg on ${missing.maxLoadKg} ACTIVE drum(s). TO rule: set MaxLoad from Capacity when Capacity is valid (>0).`
+      `Populate Max Load Kg on ${missing2.maxLoadKg} ACTIVE drum(s). TO rule: set MaxLoad from Capacity when Capacity is valid (>0).`
     );
   }
   if (needsClearance) {
     minimumMasterDataUpdate.push(
-      `Populate Clearance Mm on ${missing.clearanceMm} ACTIVE drum(s) (TO default 50 mm for \xD8 \u2264 50).`
+      `Populate Clearance Mm on ${missing2.clearanceMm} ACTIVE drum(s) (TO default 50 mm for \xD8 \u2264 50).`
     );
   }
-  if (missing.emptyDrumNetWeightKg > 0) {
+  if (missing2.emptyDrumNetWeightKg > 0) {
     minimumMasterDataUpdate.push(
-      `Optional: populate Empty Drum Net Weight Kg on ${missing.emptyDrumNetWeightKg} drum(s) for logistics/gross weight only (not suitability).`
+      `Optional: populate Empty Drum Net Weight Kg on ${missing2.emptyDrumNetWeightKg} drum(s) for logistics/gross weight only (not suitability).`
     );
   }
   return {
     rootCause,
     activeDrumCount: active.length,
     populated,
-    missing,
+    missing: missing2,
     capacityMapsToMaxLoadPerToRule: true,
     capacityUomNote: "CONFIGURATION_REQUIRED",
     requiredForCableDiameterMm: {
@@ -15679,17 +15679,17 @@ function toDrumGeometry(drum) {
   };
 }
 function collectMissingEngineeringFields(drum, cableDiameterMm, capacityStatus) {
-  const missing = [];
+  const missing2 = [];
   if (![drum.flange, drum.barrel, drum.innerWidth].every((n2) => Number.isFinite(n2) && n2 > 0) || drum.flange <= drum.barrel || capacityStatus === "INVALID_DIMENSIONS") {
-    missing.push("flange/barrel/innerWidth");
+    missing2.push("flange/barrel/innerWidth");
   }
   if (cableDiameterMm <= 50 && (drum.clearanceMm == null || !Number.isFinite(drum.clearanceMm))) {
-    missing.push("clearanceMm");
+    missing2.push("clearanceMm");
   }
   if (drum.maxWeight == null || !Number.isFinite(drum.maxWeight) || drum.maxWeight <= 0) {
-    missing.push("maxWeight (MaxLoad)");
+    missing2.push("maxWeight (MaxLoad)");
   }
-  return missing;
+  return missing2;
 }
 function decisionForStatus(status, capacityStatus, usable, requiredMax) {
   if (status === "SUITABLE") {
@@ -22628,19 +22628,19 @@ function displayChargeOrNull(resolved) {
   return String(resolved.value);
 }
 function describeMissingPhysicalPackingInputs(input) {
-  const missing = [];
-  if (!input.hasConfirmedDrum) missing.push("confirmed drum plan");
-  if (!input.hasCuttingLength) missing.push("cutting length");
-  if (!input.hasQuantity) missing.push("quantity");
-  if (!input.hasContainerType) missing.push("container type");
-  if (!input.hasDestination) missing.push("destination");
-  return missing;
+  const missing2 = [];
+  if (!input.hasConfirmedDrum) missing2.push("confirmed drum plan");
+  if (!input.hasCuttingLength) missing2.push("cutting length");
+  if (!input.hasQuantity) missing2.push("quantity");
+  if (!input.hasContainerType) missing2.push("container type");
+  if (!input.hasDestination) missing2.push("destination");
+  return missing2;
 }
-function packingMissingInputsMessage(missing) {
-  if (!missing.length) {
+function packingMissingInputsMessage(missing2) {
+  if (!missing2.length) {
     return "Packing has not been calculated yet.";
   }
-  return `Packing cannot calculate until these physical inputs are present: ${missing.join(", ")}. Missing freight rates are 0 with a warning, not a packing blocker.`;
+  return `Packing cannot calculate until these physical inputs are present: ${missing2.join(", ")}. Missing freight rates are 0 with a warning, not a packing blocker.`;
 }
 function baseGroupShell(input, dest, incoterm) {
   return {
@@ -22667,8 +22667,8 @@ function projectCustomerContainerStudyGroup(input) {
     message: "Incoterm was not set."
   });
   const warnings = [dest.warning, incoterm.warning].filter(Boolean);
-  const missing = input.missingPhysicalPackingInputs || [];
-  const missingContainer = missing.includes("container type");
+  const missing2 = input.missingPhysicalPackingInputs || [];
+  const missingContainer = missing2.includes("container type");
   if (input.snapshot) {
     const containers = input.snapshot.lines.map((line) => {
       const rate = missingNumericAsZero(line.rateAmount, {
@@ -22749,7 +22749,7 @@ function projectCustomerContainerStudyGroup(input) {
       missingChargeCount: 0
     };
   }
-  if (missing.length === 0) {
+  if (missing2.length === 0) {
     return {
       ...baseGroupShell(input, dest.value, incoterm.value),
       containers: [],
@@ -22772,7 +22772,7 @@ function projectCustomerContainerStudyGroup(input) {
     calculationStatus: CALCULATION_STATUS.BLOCKED,
     dataCompleteness: DATA_COMPLETENESS.WARNINGS,
     presentationLabel: CS_PRESENTATION.BLOCKED,
-    information: packingMissingInputsMessage(missing),
+    information: packingMissingInputsMessage(missing2),
     missingChargeCount: 0
   };
 }
@@ -24472,9 +24472,9 @@ function buildCableHeroScene(sheet) {
   };
   fit(chainA, H, 3.4, cores === 1 ? 6 : 24);
   const fillerDrawn = chainA.length ? chainA[chainA.length - 1].drawn : H;
-  const shown = Math.min(cores, 3);
+  const shown2 = Math.min(cores, 3);
   const coreScale = cores > 1 ? Math.min(0.5, coreRadii.coreWater / Math.max(1e-6, pm.assembly_radius || outR)) : 1;
-  const coreOuter = Math.max(8, Math.min(fillerDrawn * (shown === 1 ? 0.7 : 0.48), fillerDrawn * coreScale * 1.05));
+  const coreOuter = Math.max(8, Math.min(fillerDrawn * (shown2 === 1 ? 0.7 : 0.48), fillerDrawn * coreScale * 1.05));
   fit(chainB, coreOuter, 2.2, 3);
   const shapes = [];
   const cy = 100;
@@ -24485,7 +24485,7 @@ function buildCableHeroScene(sheet) {
   const markingRoom = 120;
   const span3 = (x1 - x0 - markingRoom) / Math.max(1, total);
   const stagger = cores > 1 ? 9 : 0;
-  const shadowEnd = x1 + (shown - 1) * stagger;
+  const shadowEnd = x1 + (shown2 - 1) * stagger;
   for (let i = 0; i < 4; i++) {
     shapes.push({ kind: "ellipse", cx: (x0 + shadowEnd) / 2 + 6, cy: cy + H + 9, rx: (shadowEnd - x0) / 2 + 18 - i * 10, ry: 6 - i * 1.3, fill: "#0b1a2e", opacity: 0.035 });
   }
@@ -24577,7 +24577,7 @@ function buildCableHeroScene(sheet) {
   });
   if (chainB.length) {
     const room = Math.max(0, fillerDrawn - chainB[0].drawn);
-    const spread = shown === 1 ? [0] : shown === 2 ? [-0.55, 0.55] : [-1, 0, 1];
+    const spread = shown2 === 1 ? [0] : shown2 === 2 ? [-0.55, 0.55] : [-1, 0, 1];
     const coreXs = xs;
     spread.forEach((f, ci) => {
       const yc = cy + f * room * 0.86;
@@ -30667,19 +30667,19 @@ var init_inquiryPortalLifecycleRepository = __esm({
 });
 
 // src/server/quotationFlowCopyAccess.ts
-async function flowVersionAccess(shown, family, actor, options) {
+async function flowVersionAccess(shown2, family, actor, options) {
   const newest = family.find((row2) => row2.isCurrent) ?? null;
-  const newestVersion = !shown.isCurrent && newest && newest.id !== shown.id ? { id: newest.id, versionNo: inquiryVersionNo(newest) } : null;
+  const newestVersion = !shown2.isCurrent && newest && newest.id !== shown2.id ? { id: newest.id, versionNo: inquiryVersionNo(newest) } : null;
   const none = { newestVersion, canCopyToNewVersion: false, copyBlockedReason: null };
-  if (shown.isCurrent || !options.onPath) return none;
+  if (shown2.isCurrent || !options.onPath) return none;
   if (!flowActorRoles(actor).sales) return none;
-  const rows = family.length ? family : [shown];
+  const rows = family.length ? family : [shown2];
   if (rows.some((row2) => isSentOnTechnicalOfficePath(row2))) {
     const prisma5 = getPrisma();
     const owner = prisma5 ? await isQuotationSalesOwner(prisma5, rows, actor) : false;
     if (copyOnPathRefusedReason(actor, owner)) return none;
   }
-  const decision = decideCopyToNewVersion({ source: shown, family: rows, mode: "STAFF", sentOnPath: isSentOnTechnicalOfficePath });
+  const decision = decideCopyToNewVersion({ source: shown2, family: rows, mode: "STAFF", sentOnPath: isSentOnTechnicalOfficePath });
   if (decision.ok === false && !decision.conflict) return none;
   return { newestVersion, canCopyToNewVersion: true, copyBlockedReason: decision.ok === false ? decision.reason : null };
 }
@@ -37491,8 +37491,8 @@ function csMatKg(ctx, m2) {
   const rateCcy = csRate(ctx, ccy);
   const fixedValue = fixed ? +fixed.v * csRate(ctx, fixed.ccy) / csRate(ctx, "USD") : 0;
   if (!Number.isFinite(rateCcy) || fixed && !Number.isFinite(fixedValue)) {
-    const missing = fixed && !Number.isFinite(fixedValue) ? fixed.ccy : ccy;
-    return fail29("FX_NOT_CONFIGURED", `Missing exchange rate for ${missing}.`);
+    const missing2 = fixed && !Number.isFinite(fixedValue) ? fixed.ccy : ccy;
+    return fail29("FX_NOT_CONFIGURED", `Missing exchange rate for ${missing2}.`);
   }
   if (!m2.metal && (m2.price == null || !Number.isFinite(+m2.price))) {
     return fail29("MISSING_PRICE", `Missing price: ${m2.code}`);
@@ -39646,7 +39646,7 @@ async function executeCostingPreview(request, overrides = {}) {
   };
   const val = validateCostingRequestInputs(costingReq);
   const baseBlocking = [...val.errors];
-  const [cable, storedMapping, governedBoms, sourceBoms, conflicts, rawMaterials, approvedPrices, scrapRules, governedExchangeRates] = await Promise.all([
+  const [cable, storedMapping, governedBoms, sourceBoms, conflicts, rawMaterials, approvedPrices, scrapRules, governedExchangeRates2] = await Promise.all([
     prisma5.cableMaster.findUnique({ where: { materialNumber: matNo } }),
     prisma5.cableEngineeringMapping.findFirst({ where: { materialNumber: matNo, isCurrent: true } }),
     prisma5.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: "APPROVED", ...effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {} } }),
@@ -39693,7 +39693,7 @@ async function executeCostingPreview(request, overrides = {}) {
     request.commercialMetadata,
     request.currency
   );
-  const fxContext = buildFxContextForRequest(request, val.costingDate, governedExchangeRates);
+  const fxContext = buildFxContextForRequest(request, val.costingDate, governedExchangeRates2);
   const context = {
     cable: { materialNumber: cable.materialNumber, description: cable.description },
     engineeringMapping: mapping ? {
@@ -53587,6 +53587,311 @@ var init_quotationFlowCostingDone = __esm({
   }
 });
 
+// src/domain/dashboardStates.ts
+function statePeriodOf(value, fallback = "week") {
+  return value === "today" || value === "week" || value === "month" ? value : fallback;
+}
+function dashboardStateOf(value) {
+  return DASHBOARD_STATES.includes(value) ? value : null;
+}
+function stateOf2(q) {
+  if (q.finished) return "finished";
+  return q.late && !q.onHold ? "late" : "pending";
+}
+function officeListKeyOf(value) {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(OFFICE_LIST_LABEL, value) ? value : null;
+}
+function officeStateOf(q) {
+  return stateOf2({ finished: false, onHold: isOnHold(q), late: q.late });
+}
+function dayColumnOf(q) {
+  if (isOnHold(q)) return "on_hold";
+  if (q.late) return "late";
+  const day = Math.min(3, Math.floor(q.workingMs / DAY_MS7) + 1);
+  return `day${day}`;
+}
+function inOfficeList(q, key2, engineerId = null) {
+  switch (key2) {
+    case "pending":
+      return engineerId ? !inOfficeList(q, "late", engineerId) : officeStateOf(q) === "pending";
+    case "late":
+      return officeStateOf(q) === "late" && (!engineerId || q.holderUserId === engineerId);
+    case "day1":
+    case "day2":
+    case "day3":
+    case "on_hold":
+      return dayColumnOf(q) === key2;
+    case "in_box":
+      return q.toStatus === "IN_BOX";
+    case "close_to_limit":
+      return q.closeToLimit && !isOnHold(q);
+    case "on_hold_long":
+      return isOnHold(q) && (q.holdWorkingMs ?? 0) > LONG_HOLD_WORKING_DAYS * DAY_MS7;
+    case "urgent":
+      return q.priority === "URGENT";
+    default:
+      return false;
+  }
+}
+function engineersToday(moves, holderOf) {
+  const byEngineer = /* @__PURE__ */ new Map();
+  const office = { ...NOTHING };
+  const add = (engineer, key2) => {
+    const row2 = byEngineer.get(engineer ?? "") ?? { ...NOTHING };
+    row2[key2] += 1;
+    byEngineer.set(engineer ?? "", row2);
+    office[key2] += 1;
+  };
+  const perQuotation = /* @__PURE__ */ new Map();
+  for (const m2 of [...moves].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    const list = perQuotation.get(m2.inquiryId);
+    if (list) list.push(m2);
+    else perQuotation.set(m2.inquiryId, [m2]);
+  }
+  for (const [inquiryId, list] of perQuotation) {
+    const assignedTo = /* @__PURE__ */ new Set();
+    for (const m2 of list) {
+      const who = m2.action === "take" ? m2.actorUserId : m2.action === "assign" || m2.action === "delegate" ? m2.targetUserId : null;
+      if (who) assignedTo.add(who);
+    }
+    for (const who of assignedTo) add(who, "assigned");
+    const arrival = list.map((m2) => m2.action).lastIndexOf("send_to_technical_office");
+    const finish2 = [...list.slice(arrival + 1)].reverse().find((m2) => FINISHING.includes(m2.action));
+    if (arrival < 0) {
+      if (finish2) add(finish2.actorUserId, "finishedEarlier");
+      continue;
+    }
+    const engineer = finish2 ? finish2.actorUserId : holderOf(inquiryId);
+    add(engineer, "came");
+    if (finish2) add(engineer, "finishedOfCame");
+  }
+  return { byEngineer, office };
+}
+function officeMovesPerDay(moves, days, dayOf2) {
+  const rows = new Map(days.map((day) => [day, { day, cameIn: 0, wentOut: 0 }]));
+  const out = { procurement: 0, costing: 0, sales: 0, rejected: 0, replaced: 0 };
+  let cameIn = 0;
+  let wentOut = 0;
+  for (const m2 of moves) {
+    const into = m2.toStage === OFFICE && m2.fromStage !== OFFICE;
+    const outOf = m2.fromStage === OFFICE && m2.toStage !== OFFICE;
+    if (!into && !outOf) continue;
+    const day = dayOf2(m2.createdAt);
+    const row2 = rows.get(day) ?? { day, cameIn: 0, wentOut: 0 };
+    rows.set(day, row2);
+    if (into) {
+      row2.cameIn += 1;
+      cameIn += 1;
+    } else {
+      row2.wentOut += 1;
+      wentOut += 1;
+      if (m2.action === "reject") out.rejected += 1;
+      else if (m2.action === "new_version") out.replaced += 1;
+      else if (m2.toStage === "PROCUREMENT") out.procurement += 1;
+      else if (m2.toStage === "SALES") out.sales += 1;
+      else out.costing += 1;
+    }
+  }
+  return { days: [...rows.values()].sort((a, b) => a.day.localeCompare(b.day)), cameIn, wentOut, out };
+}
+var DASHBOARD_STATES, DAY_COLUMNS, OFFICE_LIST_LABEL, OFFICE_FINISHED_LISTS, LONG_HOLD_WORKING_DAYS, DAY_MS7, isOnHold, FINISHING, OFFICE, NOTHING;
+var init_dashboardStates = __esm({
+  "src/domain/dashboardStates.ts"() {
+    DASHBOARD_STATES = ["finished", "pending", "late"];
+    DAY_COLUMNS = [
+      { key: "day1", label: "Day 1" },
+      { key: "day2", label: "Day 2" },
+      { key: "day3", label: "Day 3" },
+      { key: "late", label: "Late" },
+      { key: "on_hold", label: "On hold" }
+    ];
+    OFFICE_LIST_LABEL = {
+      finished: "Finished",
+      pending: "Pending",
+      late: "Late",
+      day1: "Day 1",
+      day2: "Day 2",
+      day3: "Day 3",
+      on_hold: "On hold",
+      released: "Released to Costing",
+      returned: "Returned to Sales",
+      at_procurement: "At Procurement",
+      in_box: "In the box",
+      close_to_limit: "Close to the limit",
+      on_hold_long: "On hold over 3 days",
+      urgent: "Urgent",
+      return_requests: "Return requests open"
+    };
+    OFFICE_FINISHED_LISTS = ["finished", "released", "returned"];
+    LONG_HOLD_WORKING_DAYS = 3;
+    DAY_MS7 = 864e5;
+    isOnHold = (q) => q.toStatus === "ON_HOLD";
+    FINISHING = ["release", "return_to_sales", "reject"];
+    OFFICE = "TECHNICAL_OFFICE";
+    NOTHING = { assigned: 0, came: 0, finishedOfCame: 0, finishedEarlier: 0 };
+  }
+});
+
+// src/server/dashboardStates/officeWork.ts
+function officeScopeKey(who) {
+  return who.roles.technicalOfficeManager ? "office" : `engineer:${who.id}`;
+}
+function officeOpenWhere(who) {
+  const open = { stage: "TECHNICAL_OFFICE", inquiry: { isCurrent: true, status: { notIn: ["CANCELLED", "CLOSED"] } } };
+  return who.roles.technicalOfficeManager ? open : { AND: [open, { OR: [{ holderUserId: who.id }, { toStatus: "IN_BOX" }] }] };
+}
+function database() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new Error("The database is not available.");
+  return prisma5;
+}
+async function holdStartedAt(inquiryIds) {
+  if (!inquiryIds.length) return /* @__PURE__ */ new Map();
+  const holds = await database().quotationFlowEvent.findMany({
+    where: { inquiryId: { in: inquiryIds }, action: "hold" },
+    orderBy: { createdAt: "desc" },
+    distinct: ["inquiryId"],
+    select: { inquiryId: true, createdAt: true }
+  });
+  return new Map(holds.map((h) => [h.inquiryId, h.createdAt]));
+}
+async function readOfficeWork(who, now) {
+  const rows = await database().quotationFlow.findMany({ where: officeOpenWhere(who), orderBy: [{ stageEnteredAt: "asc" }, { id: "asc" }], select: WORK_SELECT });
+  const [states, holds] = await Promise.all([
+    readLateStates(rows.map((r) => ({ inquiryId: r.inquiryId, inquiryGroupKey: r.inquiryGroupKey, createdAt: r.inquiry.createdAt, issued: r.inquiry.status === "QUOTED" })), now),
+    holdStartedAt(rows.filter(isOnHold).map((r) => r.inquiryId))
+  ]);
+  return rows.map((r) => {
+    const state = states.get(r.inquiryId);
+    const held = isOnHold(r) ? holds.get(r.inquiryId) : void 0;
+    return {
+      ...r,
+      priority: r.inquiry.priority,
+      late: Boolean(state?.late),
+      closeToLimit: Boolean(state?.closeToLimit),
+      workingMs: state?.workingMs ?? 0,
+      dueWorkingDays: state?.dueWorkingDays || TECHNICAL_OFFICE_DUE_WORKING_DAYS,
+      holdWorkingMs: held ? workingMsBetween(held, now) : null
+    };
+  });
+}
+function periodStartYmd(period, now) {
+  return period === "today" ? cairoYmd(now) : period === "week" ? cairoWeekStartYmd(now) : cairoMonthStartYmd(now);
+}
+async function finishedInquiryIds(who, list, since) {
+  const rows = await database().quotationFlowEvent.findMany({
+    where: { createdAt: { gte: since }, action: { in: FINISH_ACTIONS_OF[list] ?? [] }, ...who.roles.technicalOfficeManager ? {} : { actorUserId: who.id } },
+    distinct: ["inquiryId"],
+    select: { inquiryId: true }
+  });
+  return rows.map((r) => r.inquiryId);
+}
+async function returnRequestIds(who) {
+  const asked = await counterInquiryIds("returnRequests", "TECHNICAL_OFFICE");
+  if (!asked.length) return [];
+  const rows = await database().quotationFlow.findMany({
+    where: { inquiryId: { in: asked }, inquiry: { isCurrent: true, status: { notIn: ["CANCELLED", "CLOSED"] } }, stage: { in: ["TECHNICAL_OFFICE", "PROCUREMENT"] }, ...who.roles.technicalOfficeManager ? {} : { holderUserId: who.id } },
+    select: { inquiryId: true }
+  });
+  return rows.map((r) => r.inquiryId);
+}
+async function officeListWhere(filter, who, dayStart, now = /* @__PURE__ */ new Date()) {
+  const list = officeListKeyOf(filter.state);
+  if (!list) return null;
+  if (OFFICE_FINISHED_LISTS.includes(list)) {
+    const since = dayStart(periodStartYmd(statePeriodOf(filter.period), now));
+    return { inquiryId: { in: since ? await finishedInquiryIds(who, list, since) : [] } };
+  }
+  if (list === "at_procurement") {
+    return { stage: "PROCUREMENT", inquiry: { isCurrent: true, status: { notIn: ["CANCELLED", "CLOSED"] } }, ...who.roles.technicalOfficeManager ? {} : { holderUserId: who.id } };
+  }
+  if (list === "return_requests") return { inquiryId: { in: await returnRequestIds(who) } };
+  const engineerId = who.roles.technicalOfficeManager ? null : who.id;
+  const work = await readOfficeWork(who, now);
+  return { inquiryId: { in: work.filter((w) => inOfficeList(w, list, engineerId)).map((w) => w.inquiryId) } };
+}
+var WORK_SELECT, FINISH_ACTIONS_OF;
+var init_officeWork = __esm({
+  "src/server/dashboardStates/officeWork.ts"() {
+    init_quotationCounterQueries();
+    init_db();
+    init_lateReader();
+    init_quotationFlow();
+    init_technicalOfficeMetrics();
+    init_dashboardStates();
+    WORK_SELECT = {
+      inquiryId: true,
+      inquiryGroupKey: true,
+      versionNo: true,
+      toStatus: true,
+      holderUserId: true,
+      stageEnteredAt: true,
+      inquiry: { select: { inquiryNumber: true, commercialMetadata: true, customerName: true, marketRegion: true, priority: true, createdAt: true, status: true } }
+    };
+    FINISH_ACTIONS_OF = {
+      finished: ["release", "return_to_sales", "reject"],
+      released: ["release"],
+      returned: ["return_to_sales"]
+    };
+  }
+});
+
+// src/server/dashboardStates/salesStates.ts
+function openWhere(list) {
+  return { AND: [list, salesListWhere({ whereNow: OPEN_GROUPS }, null), { status: { not: "QUOTED" } }, { NOT: ISSUED }] };
+}
+function finishedWhere(list, now) {
+  const since = cairoDayStart(cairoMonthStartYmd(now));
+  return { AND: [list, { quotations: { some: { isCurrent: true, issuedAt: { gte: since ?? now } } } }] };
+}
+async function lateIds(list, now) {
+  const rows = await prismaOrThrow().quotationFlow.findMany({
+    where: { AND: [LATE_CANDIDATE_WHERE, stayWallPrefilter(now), { inquiry: openWhere(list) }] },
+    select: { inquiryId: true, inquiryGroupKey: true, toStatus: true, inquiry: { select: { createdAt: true } } }
+  });
+  const states = await readLateStates(rows.map((r) => ({ inquiryId: r.inquiryId, inquiryGroupKey: r.inquiryGroupKey, createdAt: r.inquiry.createdAt, issued: false })), now);
+  return rows.filter((r) => stateOf2({ finished: false, onHold: r.toStatus === "ON_HOLD", late: Boolean(states.get(r.inquiryId)?.late) }) === "late").map((r) => r.inquiryId);
+}
+async function withSalesState(list, state, now = /* @__PURE__ */ new Date()) {
+  const asked = dashboardStateOf(state);
+  if (!asked) return list;
+  if (asked === "finished") return finishedWhere(list, now);
+  const late = await lateIds(list, now);
+  return { AND: [openWhere(list), { id: asked === "late" ? { in: late } : { notIn: late } }] };
+}
+async function getSalesStates(actor, now = /* @__PURE__ */ new Date()) {
+  const who = requireActor(actor);
+  if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees the Sales dashboard.", "FORBIDDEN");
+  const prisma5 = prismaOrThrow();
+  const region = await salesRegionScopeOf(prisma5, actor, who.id);
+  const base = salesListWhere({ scope: region.team ? "all" : "mine" }, { actor, userId: who.id });
+  const list = region.team && !region.isHeadOfSales ? { AND: [base, region.regionFilter] } : base;
+  const [late, open, finished, onHold] = await Promise.all([
+    lateIds(list, now),
+    prisma5.commercialInquiry.count({ where: openWhere(list) }),
+    prisma5.commercialInquiry.count({ where: finishedWhere(list, now) }),
+    prisma5.commercialInquiry.count({ where: { AND: [openWhere(list), { quotationFlow: { is: { stage: "TECHNICAL_OFFICE", toStatus: "ON_HOLD" } } }] } })
+  ]);
+  return {
+    generatedAt: now.toISOString(),
+    scope: region.team ? "team" : "mine",
+    noRegionAssigned: region.noRegionAssigned,
+    states: { finished, pending: open - late.length, late: late.length, open, onHold }
+  };
+}
+var OPEN_GROUPS, ISSUED;
+var init_salesStates = __esm({
+  "src/server/dashboardStates/salesStates.ts"() {
+    init_dashboardStates();
+    init_technicalOfficeMetrics();
+    init_lateReader();
+    init_quotationFlowService();
+    init_salesRegionScope();
+    OPEN_GROUPS = "DRAFT,TECHNICAL_OFFICE,PROCUREMENT,COSTING,RETURNED,PRICED";
+    ISSUED = { quotations: { some: { isCurrent: true, issuedAt: { not: null } } } };
+  }
+});
+
 // src/server/quotationFlowService.ts
 var quotationFlowService_exports = {};
 __export(quotationFlowService_exports, {
@@ -53961,17 +54266,17 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
   if (action === "release") {
     const waiting = await linesWithNewCableAwaitingApproval(version.id);
     if (waiting.length > 0) throw unapprovedCablesError(waiting);
-    const missing = await linesMissingEngineerTechnicalOffer(version.id);
-    if (missing.length > 0) {
-      const urgent = await checkUrgentReleaseWithoutTds(version, missing, actor);
+    const missing2 = await linesMissingEngineerTechnicalOffer(version.id);
+    if (missing2.length > 0) {
+      const urgent = await checkUrgentReleaseWithoutTds(version, missing2, actor);
       if (urgent === NOT_URGENT) {
         throw new QuotationFlowError(
-          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing.join(", ")}.`,
+          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing2.join(", ")}.`,
           "VALIDATION_FAILED",
-          { missingLines: missing }
+          { missingLines: missing2 }
         );
       }
-      releasedWithoutTds = missing;
+      releasedWithoutTds = missing2;
     }
   }
   let costingDone = null;
@@ -54502,7 +54807,8 @@ async function technicalOfficeListWindow(filter, who, skip, take) {
   const doneToday = scopeName === "done_today" || scopeName === "done_since";
   const statusFilter = typeof filter.status === "string" ? filter.status : "";
   const engineerId = text9(filter.engineerId);
-  const and = [doneToday || scopeName === "received_today" ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
+  const stateList = await officeListWhere(filter, who, cairoDayStart, now);
+  const and = stateList ? [stateList] : [doneToday || scopeName === "received_today" ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
   if (scopeName === "received_today" || scopeName === "received_today_open") {
     const sent = await prisma5.quotationFlowEvent.findMany({
       where: { createdAt: { gte: since }, action: "send_to_technical_office" },
@@ -54586,12 +54892,12 @@ async function lateOnlyPage(args) {
   const lateScanLimited = candidates.length > LATE_SCAN_LIMIT;
   const checked = candidates.slice(0, LATE_SCAN_LIMIT).filter((c) => now.getTime() - (c.sentToTechnicalOfficeAt ?? c.stageEnteredAt).getTime() >= minWall - WALL_PREFILTER_SLACK_MS);
   const counters = await liveCounters(checked, now);
-  const lateIds = checked.filter((c) => counters.get(c.id)?.department === department && (nearOnly ? counters.get(c.id)?.closeToLimit : counters.get(c.id)?.late)).map((c) => c.id);
-  const pageIds = lateIds.slice(skip, skip + take);
+  const lateIds2 = checked.filter((c) => counters.get(c.id)?.department === department && (nearOnly ? counters.get(c.id)?.closeToLimit : counters.get(c.id)?.late)).map((c) => c.id);
+  const pageIds = lateIds2.slice(skip, skip + take);
   const rows = pageIds.length ? await prisma5.quotationFlow.findMany({ where: { id: { in: pageIds } }, select: LIST_SELECT }) : [];
   const order = new Map(pageIds.map((id, i) => [id, i]));
   rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  return { total: lateIds.length, rows: await decorateRows(rows, roles), ...lateScanLimited ? { lateScanLimited: true } : {} };
+  return { total: lateIds2.length, rows: await decorateRows(rows, roles), ...lateScanLimited ? { lateScanLimited: true } : {} };
 }
 async function listTechnicalOfficeFilterOptions(actor) {
   const who = requireActor(actor);
@@ -54743,7 +55049,7 @@ async function listSalesQuotationFlows(filter, actor) {
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
   const regionScope = await salesRegionScopeOf(prisma5, actor, who.id);
   const baseWhere = salesListWhere(filter, { actor, userId: who.id });
-  const listWhere = regionScope.team && !regionScope.isHeadOfSales ? { AND: [baseWhere, regionScope.regionFilter] } : baseWhere;
+  const listWhere = await withSalesState(regionScope.team && !regionScope.isHeadOfSales ? { AND: [baseWhere, regionScope.regionFilter] } : baseWhere, filter.state);
   const counterIds = filter.counter === "clarifications" || filter.counter === "returnRequests" ? await counterInquiryIds(filter.counter, "SALES") : filter.counter === "approval" ? await approvalWaitingInquiryIds(actor) : null;
   const scoped = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
   const where = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
@@ -55304,6 +55610,8 @@ var init_quotationFlowService = __esm({
     init_costingDonePlan();
     init_v2InquiryWorkflow();
     init_quotationFlowCostingDone();
+    init_officeWork();
+    init_salesStates();
     CONCURRENT_CHANGE_MESSAGE = "Someone else changed this quotation at the same moment. Try again.";
     QuotationFlowError = class extends Error {
       constructor(message, code, details) {
@@ -58730,9 +59038,9 @@ async function appendInquiryLinesMissingFromDraft(quotationId, inquiry, readines
   });
   if (!quotation) return;
   const linked = new Set(quotation.lines.map((line) => line.inquiryLineId).filter(Boolean));
-  const missing = inquiry.lines.filter((line) => !linked.has(line.id));
-  if (!missing.length) return;
-  for (const line of missing) {
+  const missing2 = inquiry.lines.filter((line) => !linked.has(line.id));
+  if (!missing2.length) return;
+  for (const line of missing2) {
     const readinessLine = readinessLines.find((row2) => row2.lineId === line.id);
     if (!readinessLine?.configurationSnapshot) {
       const snapshotGate = evaluateMissingSnapshotForCalculation({
@@ -62334,6 +62642,130 @@ init_rbac();
 init_masterDataRepository();
 init_attachmentRepository();
 
+// src/server/bomAccess.ts
+init_inquiryLineAttachments();
+init_quotationFlow();
+init_salesQuotationNumber();
+init_db();
+var BOM_ALSO_FOR_NOW = ["SYSTEM_ADMINISTRATOR", "PROCUREMENT_MANAGER", "PROCUREMENT_USER"];
+var BOM_REFUSED_MESSAGE = "The materials of a cable are for the Technical Office and Costing.";
+var MATERIAL_DATA_NOT_READY = "The material data of this cable is not complete. Costing completes it.";
+function hasForNowRole(actor) {
+  return [...actor.roles || [], actor.role || ""].some((r) => BOM_ALSO_FOR_NOW.includes(String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")));
+}
+function canReadBom(actor) {
+  if (actor.userType === "customer") return false;
+  const roles = flowActorRoles(actor);
+  return roles.technicalOffice || roles.costing || hasForNowRole(actor);
+}
+async function canReadBomOfQuotation(actor, inquiryIdOrNumber) {
+  if (!canReadBom(actor)) return false;
+  if (flowActorRoles(actor).technicalOffice || hasForNowRole(actor)) return true;
+  const prisma5 = getPrisma();
+  if (!prisma5) return false;
+  const inquiry = await prisma5.commercialInquiry.findFirst({
+    where: { OR: [{ id: inquiryIdOrNumber }, { inquiryNumber: inquiryIdOrNumber }] },
+    select: {
+      commercialMetadata: true,
+      quotationFlow: { select: { stage: true, events: { where: { toStage: "COSTING" }, take: 1, select: { id: true } } } }
+    }
+  });
+  if (!inquiry) return false;
+  if (inquiry.quotationFlow) return inquiry.quotationFlow.stage === "COSTING" || inquiry.quotationFlow.events.length > 0;
+  return !isSalesQuotationRecord(inquiry.commercialMetadata);
+}
+var objectOf = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
+var rowsOf = (value) => Array.isArray(value) ? value.map(objectOf).filter((row2) => row2 !== null) : [];
+function materialWords(result) {
+  const sheet = objectOf(result.costSheet);
+  const input = objectOf(sheet?.input);
+  const estimate2 = objectOf(sheet?.result);
+  const rows = [...rowsOf(result.materialBreakdown), ...rowsOf(result.unpricedMaterials), ...rowsOf(input?.materials), ...rowsOf(input?.bom), ...rowsOf(estimate2?.lines), ...rowsOf(estimate2?.priceAlarms), ...rowsOf(sheet?.errors)];
+  const words = rows.flatMap((r) => [r.rawMaterialCode, r.rawMaterialDesc, r.materialCode, r.code, r.description]);
+  return [...new Set(words.filter((w) => typeof w === "string" && w.trim().length > 1).map((w) => w.toLowerCase()))];
+}
+var ABOUT_A_MATERIAL = /raw materials?\b|\bRM\b|\bBOM\b|bill of materials|Gate [234] Failed|Unpriced|Missing price:|\bscrap\b/i;
+var ALARM_OR_ERROR_CODE = /^\s*(?:ALARM:\s+)?(?:[A-Z]+(?:_[A-Z]+)+:\s+)?/;
+var LEADING_CODE = /^[A-Z0-9][A-Z0-9._/-]{2,}\s*:\s+/;
+function messageWithoutMaterial(message, words) {
+  const start = ALARM_OR_ERROR_CODE.exec(message)?.[0] ?? "";
+  const reason = message.slice(start.length).replace(LEADING_CODE, "");
+  const text18 = reason.toLowerCase();
+  if (ABOUT_A_MATERIAL.test(reason) || words.some((w) => text18.includes(w))) return MATERIAL_DATA_NOT_READY;
+  return start + reason;
+}
+function messagesWithoutMaterials(messages, result) {
+  const words = materialWords(objectOf(result) ?? {});
+  const texts = (Array.isArray(messages) ? messages : []).filter((m2) => typeof m2 === "string");
+  return [...new Set(texts.map((m2) => messageWithoutMaterial(m2, words)))];
+}
+var ESTIMATE_TOTALS = [
+  "drumCostPerKm",
+  "materialPerKmQuote",
+  "materialPerKmBase",
+  "overheadFraction",
+  "costPerKm",
+  "pricePerKm",
+  "km",
+  "totalPrice",
+  "totalCost",
+  "shipping",
+  "insuranceCharged",
+  "grandPrice",
+  "grandCost",
+  "markup",
+  "quoteRate",
+  "usdRate",
+  "basis",
+  "quoteCurrency",
+  "marginMode",
+  "margin",
+  "ratesUsed"
+];
+var only = (source, keys) => Object.fromEntries(keys.filter((k) => k in source).map((k) => [k, source[k]]));
+function alarmsWithoutMaterials(alarms, result) {
+  return rowsOf(alarms).map(({ materialCode: _code, ...alarm }) => ({ ...alarm, message: messagesWithoutMaterials([alarm.message], result)[0] ?? "" }));
+}
+var MATERIAL_FIELDS = ["materialBreakdown", "unpricedMaterials", "layers", "formulaTrace", "gates", "bomVersion"];
+function costingTotalsOnly(result) {
+  const source = objectOf(result);
+  if (!source) return result;
+  const copy = { ...source };
+  for (const key2 of MATERIAL_FIELDS) delete copy[key2];
+  for (const key2 of ["blockingReasons", "calculationWarnings"]) if (key2 in copy) copy[key2] = messagesWithoutMaterials(copy[key2], source);
+  const totals = objectOf(copy.totals);
+  if (totals) {
+    const { layerTotals: _layers, ...kept } = totals;
+    copy.totals = kept;
+  }
+  const extension = objectOf(copy.extensionLayers);
+  if (extension) copy.extensionLayers = only(extension, ["logistics", "packing"]);
+  const sheet = objectOf(copy.costSheet);
+  if (sheet) {
+    const input = objectOf(sheet.input);
+    const estimate2 = objectOf(sheet.result);
+    copy.costSheet = {
+      ...sheet,
+      ...input ? { input: { drums: rowsOf(input.drums).map((d) => only(d, ["count", "size", "len"])) } } : {},
+      ...estimate2 ? { result: { ...only(estimate2, ESTIMATE_TOTALS), materialLinesHidden: true } } : {},
+      ...Array.isArray(sheet.warnings) ? { warnings: messagesWithoutMaterials(sheet.warnings, source) } : {},
+      ...Array.isArray(sheet.errors) ? { errors: alarmsWithoutMaterials(sheet.errors, source) } : {}
+    };
+  }
+  return copy;
+}
+var CUSTOMER_COSTING_FIELDS = ["status", "costingStatus", "errorCode", "materialNumber", "costingDate", "currency", "quantity", "lengthMeters", "persisted", "incotermChargeStatus"];
+function costingForCustomer(result) {
+  const source = objectOf(result) ?? {};
+  const out = {};
+  for (const key2 of CUSTOMER_COSTING_FIELDS) if (key2 in source) out[key2] = source[key2];
+  out.blockingReasons = messagesWithoutMaterials(source.blockingReasons, source);
+  return out;
+}
+function mayOpenCableFile(actor, kind) {
+  return actor.userType !== "customer" || kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER;
+}
+
 // src/services/importPipelineService.ts
 var XLSX5 = __toESM(require("xlsx"), 1);
 init_excelFieldUtils();
@@ -62450,8 +62882,8 @@ function normalizeHeader(value) {
 function validateApprovedDrumTemplateHeaders(rows) {
   const present2 = rows[0] ? Object.keys(rows[0]) : [];
   const normalized2 = present2.map(normalizeHeader);
-  const missing = APPROVED_DRUM_TEMPLATE_HEADERS.filter((header) => !normalized2.includes(normalizeHeader(header)));
-  return { ok: missing.length === 0 && present2.length > 0, missing, present: present2 };
+  const missing2 = APPROVED_DRUM_TEMPLATE_HEADERS.filter((header) => !normalized2.includes(normalizeHeader(header)));
+  return { ok: missing2.length === 0 && present2.length > 0, missing: missing2, present: present2 };
 }
 function normCode(value) {
   return value.trim().toUpperCase();
@@ -64610,7 +65042,7 @@ masterDataRouter.get("/cables/:materialNumber/attachments", async (req, res) => 
     });
     if (!cable) return res.status(404).json({ error: "Cable not found." });
     const attachments = await listCableMasterAttachments(req.params.materialNumber);
-    res.json({ attachments });
+    res.json({ attachments: attachments.filter((a) => mayOpenCableFile(actor, a.kind)) });
   } catch (err) {
     pgError(res, err);
   }
@@ -64637,6 +65069,7 @@ masterDataRouter.get("/cables/:materialNumber/attachments/:attachmentId", async 
     });
     if (!cable) return res.status(404).json({ error: "Cable not found." });
     const row2 = await getCableMasterAttachmentContent(req.params.materialNumber, req.params.attachmentId);
+    if (!mayOpenCableFile(actor, row2.kind)) return res.status(404).json({ error: "Attachment not found." });
     res.setHeader("Content-Type", row2.mimeType);
     res.setHeader("Content-Disposition", `attachment; filename="${row2.fileName.replace(/"/g, "")}"`);
     res.send(Buffer.from(row2.content));
@@ -73704,9 +74137,9 @@ async function transitionCustomCableRequest(requestId, action, input, actor) {
       where: { materialNumber: row2.createdMaterialNumber, isCurrent: true },
       select: { family: true, voltage: true, standard: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true }
     });
-    const missing = missingRequiredMappingAttributes(mapping);
-    if (missing.length > 0) {
-      fail12("VALIDATION_FAILED", `Complete the cable attributes before submitting it for approval. Missing: ${missing.join(", ")}.`);
+    const missing2 = missingRequiredMappingAttributes(mapping);
+    if (missing2.length > 0) {
+      fail12("VALIDATION_FAILED", `Complete the cable attributes before submitting it for approval. Missing: ${missing2.join(", ")}.`);
     }
   }
   if (action === "approve") {
@@ -77573,7 +78006,156 @@ async function getTechnicalOfficeManagerPilot(actor) {
   return { classifications, owners };
 }
 
+// src/server/dashboardStates/officeDashboardService.ts
+init_inquiryPortalLifecycle();
+init_quotationFlow();
+init_technicalOfficeMetrics();
+init_dashboardStates();
+init_quotationFlowService();
+init_officeWork();
+var SHOWN = 4;
+var MOVES_DAYS = 10;
+var CACHE_MS = 1e4;
+var NEEDS = [
+  { key: "late", detail: "Over 3 working days with the office" },
+  { key: "in_box", detail: "Nobody has it yet" },
+  { key: "return_requests", detail: "Someone asked for it back" },
+  { key: "close_to_limit", detail: "Within a working day of the limit" },
+  { key: "on_hold_long", detail: "Paused for more than 3 working days" },
+  { key: "urgent", detail: "Urgent quotations with the office" }
+];
+function workRow(w, names, now) {
+  return {
+    inquiryId: w.inquiryId,
+    number: displayInquiryNumber(w.inquiry),
+    versionNo: w.versionNo,
+    customerName: w.inquiry.customerName,
+    toStatus: w.toStatus,
+    statusLabel: TO_STATUS_LABEL[w.toStatus] ?? w.toStatus,
+    holderUserId: w.holderUserId,
+    holderName: w.holderUserId ? names.get(w.holderUserId) ?? null : null,
+    marketRegion: w.inquiry.marketRegion,
+    urgent: w.priority === "URGENT",
+    ageMs: Math.max(0, now.getTime() - w.stageEnteredAt.getTime()),
+    workingDays: w.workingMs / 864e5,
+    dueWorkingDays: w.dueWorkingDays,
+    late: w.late && !isOnHold(w)
+  };
+}
+function sinceOf(period, now) {
+  const ymd = periodStartYmd(period, now);
+  return cairoDayStart(ymd) ?? /* @__PURE__ */ new Date(`${ymd}T00:00:00+02:00`);
+}
+async function stateCounts(who, work, period, now) {
+  const engineerId = who.roles.technicalOfficeManager ? null : who.id;
+  const count3 = (key2) => work.filter((w) => inOfficeList(w, key2, engineerId)).length;
+  const onHold = work.filter((w) => isOnHold(w));
+  return {
+    finished: (await finishedInquiryIds(who, "finished", sinceOf(period, now))).length,
+    pending: count3("pending"),
+    late: count3("late"),
+    open: work.length,
+    onHold: onHold.length,
+    /** On hold, and past the limit before the hold: counted as Pending, and marked Late on its row. */
+    onHoldPastLimit: onHold.filter((w) => w.late).length
+  };
+}
+async function buildManager(who, actor, period, now) {
+  const prisma5 = prismaOrThrow();
+  const today = sinceOf("today", now);
+  const days = lastWorkingDays(now, MOVES_DAYS);
+  const movesFrom = cairoDayStart(days[0]) ?? today;
+  const [work, engineers, returnIds, released, returned, atProcurement, moves] = await Promise.all([
+    readOfficeWork(who, now),
+    listTechnicalOfficeEngineers(actor),
+    returnRequestIds(who),
+    finishedInquiryIds(who, "released", sinceOf(period, now)),
+    finishedInquiryIds(who, "returned", sinceOf(period, now)),
+    prisma5.quotationFlow.count({ where: { stage: "PROCUREMENT", inquiry: { isCurrent: true, status: { notIn: ["CANCELLED", "CLOSED"] } } } }),
+    prisma5.quotationFlowEvent.findMany({
+      where: { createdAt: { gte: movesFrom, lte: now } },
+      select: { inquiryId: true, action: true, fromStage: true, toStage: true, actorUserId: true, targetUserId: true, createdAt: true }
+    })
+  ]);
+  const todaysMoves = moves.filter((m2) => m2.createdAt >= today);
+  const holders = await prisma5.quotationFlow.findMany({ where: { inquiryId: { in: [...new Set(todaysMoves.map((m2) => m2.inquiryId))] } }, select: { inquiryId: true, holderUserId: true } });
+  const holderOf = new Map(holders.map((h) => [h.inquiryId, h.holderUserId]));
+  const report = engineersToday(todaysMoves, (id) => holderOf.get(id) ?? null);
+  const listed = new Map(engineers.map((e) => [e.id, e.name]));
+  const others = [...report.byEngineer.keys()].filter((id) => id && !listed.has(id));
+  const names = await userNames([...new Set([...work.map((w) => w.holderUserId), ...others].filter((id) => Boolean(id)))]);
+  const row2 = (w) => workRow(w, names, now);
+  const nothing = { assigned: 0, came: 0, finishedOfCame: 0, finishedEarlier: 0 };
+  const returns = new Set(returnIds);
+  const inList = (w, key2) => key2 === "return_requests" ? returns.has(w.inquiryId) : inOfficeList(w, key2);
+  const written = /* @__PURE__ */ new Set();
+  return {
+    generatedAt: now.toISOString(),
+    period,
+    states: await stateCounts(who, work, period, now),
+    left: { atProcurement, released: released.length, returned: returned.length },
+    needs: NEEDS.map((n2) => {
+      const rows = work.filter((w) => inList(w, n2.key));
+      const shown2 = rows.filter((w) => !written.has(w.inquiryId)).slice(0, SHOWN);
+      for (const w of shown2) written.add(w.inquiryId);
+      return { key: n2.key, label: OFFICE_LIST_LABEL[n2.key], detail: n2.detail, count: n2.key === "return_requests" ? returnIds.length : rows.length, rows: shown2.map(row2) };
+    }),
+    days: DAY_COLUMNS.map((c) => {
+      const rows = work.filter((w) => inOfficeList(w, c.key));
+      return { key: c.key, label: c.label, count: rows.length, rows: rows.slice(0, SHOWN).map(row2) };
+    }),
+    engineers: [
+      ...engineers.map((e) => ({ id: e.id, name: e.name, teamName: e.teamName, ...report.byEngineer.get(e.id) ?? nothing })),
+      ...others.map((id) => ({ id, name: names.get(id) ?? "Someone else", teamName: null, ...report.byEngineer.get(id) }))
+    ],
+    /** Came today and nobody has it yet. */
+    nobodyYet: report.byEngineer.get("")?.came ?? 0,
+    office: report.office,
+    moves: officeMovesPerDay(moves, days, cairoYmd),
+    withTheOffice: work.length
+  };
+}
+var cache = /* @__PURE__ */ new Map();
+async function getOfficeManagerFigures(request, actor, at2) {
+  const who = requireActor(actor);
+  if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager sees this dashboard.", "FORBIDDEN");
+  const period = statePeriodOf(request.period);
+  if (at2) return buildManager(who, actor, period, at2);
+  const now = /* @__PURE__ */ new Date();
+  const newest = await prismaOrThrow().quotationFlow.aggregate({ _max: { updatedAt: true }, _count: { _all: true } });
+  const signature2 = `${cairoYmd(now)}:${newest._max.updatedAt?.getTime() ?? 0}:${newest._count._all}`;
+  const key2 = `${officeScopeKey(who)}:${period}`;
+  const hit = cache.get(key2);
+  if (hit && hit.signature === signature2 && now.getTime() - hit.at < CACHE_MS) return hit.value;
+  const value = await buildManager(who, actor, period, now);
+  cache.set(key2, { at: now.getTime(), signature: signature2, value });
+  return value;
+}
+async function getOfficeEngineerFigures(actor, at2) {
+  const who = requireActor(actor);
+  if (!who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office sees this dashboard.", "FORBIDDEN");
+  const reader = { id: who.id, roles: { ...who.roles, technicalOfficeManager: false } };
+  const now = at2 ?? /* @__PURE__ */ new Date();
+  const work = await readOfficeWork(reader, now);
+  const names = await userNames([who.id]);
+  const mine = work.filter((w) => w.holderUserId === who.id);
+  const box = work.filter((w) => !w.holderUserId && w.toStatus === "IN_BOX");
+  return {
+    generatedAt: now.toISOString(),
+    states: await stateCounts(reader, work, "today", now),
+    finishedThisWeek: (await finishedInquiryIds(reader, "finished", sinceOf("week", now))).length,
+    inBox: box.length,
+    boxLate: box.filter((w) => w.late).length,
+    mine: mine.map((w) => workRow(w, names, now)),
+    days: DAY_COLUMNS.map((c) => {
+      const rows = mine.filter((w) => inOfficeList(w, c.key));
+      return { key: c.key, label: c.label, count: rows.length, rows: rows.map((w) => workRow(w, names, now)) };
+    })
+  };
+}
+
 // src/server/quotationFlowRoutes.ts
+init_salesStates();
 init_quotationChatService();
 
 // src/server/quotationReturnRequestService.ts
@@ -78889,20 +79471,20 @@ function engineerOverview(input) {
 init_quotationFlowService();
 init_lateReader();
 var FINISH_LIMIT2 = 6e3;
-var CACHE_MS = 3e4;
-var cache = /* @__PURE__ */ new Map();
+var CACHE_MS2 = 3e4;
+var cache2 = /* @__PURE__ */ new Map();
 async function getTechnicalOfficeManagerOverview(request, actor, now) {
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager sees this dashboard.", "FORBIDDEN");
   const period = isOverviewPeriod(request.period) ? request.period : "week";
   if (now) return buildOverview(period, actor, now);
   const at2 = Date.now();
-  const hit = cache.get(period);
-  if (hit && at2 - hit.at < CACHE_MS) return hit.value;
+  const hit = cache2.get(period);
+  if (hit && at2 - hit.at < CACHE_MS2) return hit.value;
   const value = buildOverview(period, actor, new Date(at2));
-  cache.set(period, { at: at2, value });
+  cache2.set(period, { at: at2, value });
   value.catch(() => {
-    if (cache.get(period)?.value === value) cache.delete(period);
+    if (cache2.get(period)?.value === value) cache2.delete(period);
   });
   return value;
 }
@@ -79136,7 +79718,9 @@ async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
       number: displayInquiryNumber(o.inquiry),
       customerName: o.inquiry.customerName,
       whereNow: SALES_WHERE_NOW_LABEL[salesWhereNow(o) ?? "TECHNICAL_OFFICE"],
-      days: Math.round(workingDaysBetween(o.sentToTechnicalOfficeAt, now) * 10) / 10
+      days: Math.round(workingDaysBetween(o.sentToTechnicalOfficeAt, now) * 10) / 10,
+      /** Clock time since it was sent, for the new look (formatElapsed). */
+      ageMs: Math.max(0, now.getTime() - o.sentToTechnicalOfficeAt.getTime())
     })),
     customers: leaders.map((l) => ({ name: l.customerName, quotations: l._count._all })),
     /** The first day the top customers count from (the list a bar opens starts there too). */
@@ -79267,14 +79851,6 @@ async function costingSnapshotsFor(calculationIds) {
   const rows = await requirePrisma47().costingCalculation.findMany({ where: { id: { in: calculationIds } }, select: { id: true, outputSnapshot: true } });
   return new Map(rows.map((r) => [r.id, r.outputSnapshot]));
 }
-async function bomRowsFor(materialNumbers) {
-  if (materialNumbers.length === 0) return [];
-  return requirePrisma47().cableBomLine.findMany({
-    where: { cableMaterialNumber: { in: materialNumbers } },
-    include: { rawMaterial: { select: { description: true } } },
-    orderBy: [{ cableMaterialNumber: "asc" }, { processStage: "asc" }]
-  });
-}
 async function engineerAssignedAt(requestId) {
   return requirePrisma47().technicalOfficeRequestEvent.findMany({
     where: { requestId },
@@ -79402,22 +79978,22 @@ async function changeQuotationSalesOwner(inquiryId, input, actor) {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("Database is not configured.", "DB_UNAVAILABLE");
   const legacy = legacyNumberWhere(inquiryId);
-  const shown = await prisma5.commercialInquiry.findFirst({
+  const shown2 = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }, ...legacy ? [legacy] : []] },
     select: FAMILY_SELECT
   });
-  if (!shown) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
-  if (isVipInquiry(shown)) throw new QuotationFlowError(VIP_NOT_ON_PATH, "INVALID_STATE");
+  if (!shown2) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
+  if (isVipInquiry(shown2)) throw new QuotationFlowError(VIP_NOT_ON_PATH, "INVALID_STATE");
   const target = (await listAssignableSalesUsers()).find((u) => u.userId === userId);
   if (!target) throw new QuotationFlowError("Choose an active Sales user as the owner.", "VALIDATION_FAILED");
-  const group = shown.inquiryGroupKey || shown.inquiryNumber;
+  const group = shown2.inquiryGroupKey || shown2.inquiryNumber;
   const changed = await prisma5.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown.customerId}) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown2.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown2.customerId}) ORDER BY id FOR UPDATE`;
     const family = await tx.commercialInquiry.findMany({
-      where: { OR: [{ inquiryGroupKey: group, customerId: shown.customerId }, { id: shown.id }] },
+      where: { OR: [{ inquiryGroupKey: group, customerId: shown2.customerId }, { id: shown2.id }] },
       select: FAMILY_SELECT
     });
-    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown.id) ?? shown;
+    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown2.id) ?? shown2;
     const refused = salesOwnerChangeRefusal(current, actor);
     if (refused) throw new QuotationFlowError(refused.message, refused.code);
     const before = await loadQuotationSalesOwners(tx, family);
@@ -79508,19 +80084,19 @@ async function takeQuotationSalesOwnership(inquiryId, actor) {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("Database is not configured.", "DB_UNAVAILABLE");
   const legacy = legacyNumberWhere(inquiryId);
-  const shown = await prisma5.commercialInquiry.findFirst({
+  const shown2 = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }, ...legacy ? [legacy] : []] },
     select: FAMILY_SELECT2
   });
-  if (!shown) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
-  const group = shown.inquiryGroupKey || shown.inquiryNumber;
+  if (!shown2) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
+  const group = shown2.inquiryGroupKey || shown2.inquiryNumber;
   const taken = await prisma5.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown.customerId}) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown2.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown2.customerId}) ORDER BY id FOR UPDATE`;
     const family = await tx.commercialInquiry.findMany({
-      where: { OR: [{ inquiryGroupKey: group, customerId: shown.customerId }, { id: shown.id }] },
+      where: { OR: [{ inquiryGroupKey: group, customerId: shown2.customerId }, { id: shown2.id }] },
       select: FAMILY_SELECT2
     });
-    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown.id) ?? shown;
+    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown2.id) ?? shown2;
     const [owners, regions] = await Promise.all([loadQuotationSalesOwners(tx, family), salesTeamRegions(tx, actorId5)]);
     const refused = takeOwnershipRefusal({
       isSalesRepresentative: true,
@@ -79697,6 +80273,237 @@ function metalsUsed(inputs) {
   return ["CU", "AL"].filter((m2) => used.has(m2));
 }
 
+// src/domain/costing/costPreviewPrices.ts
+init_priceUom();
+var dayOf = (d) => d ? d.toISOString().slice(0, 10) : null;
+function pricePerText(uom) {
+  const unit = canonicalizePriceUom(uom);
+  if (unit === "MT") return "tonne";
+  if (unit === "KG") return "kg";
+  return uom?.trim() || null;
+}
+var newestFirst = (a, b) => (b.effectiveFrom?.getTime() ?? 0) - (a.effectiveFrom?.getTime() ?? 0);
+function shown(state, r, note = null, date2 = dayOf(r?.effectiveFrom)) {
+  const price = r?.price != null && r.price > 0 ? r.price : null;
+  return {
+    state,
+    price,
+    currency: price != null ? r?.currency ?? null : null,
+    per: price != null ? pricePerText(r?.uom) : null,
+    source: r?.supplier || r?.source || null,
+    date: date2,
+    note
+  };
+}
+var missing = (note) => ({ state: "MISSING", price: null, currency: null, per: null, source: null, date: null, note });
+function bomPriceFromLookup(lookup, records, costingDate) {
+  const approved = records.filter((r) => r.workflowStatus === "APPROVED").sort(newestFirst);
+  switch (lookup.code) {
+    case "PRICE_VALID":
+      return shown("APPROVED", lookup.priceRecord);
+    case "PRICE_EXPIRED": {
+      const ended = approved.filter((r) => r.effectiveTo && r.effectiveTo < costingDate).sort((a, b) => b.effectiveTo.getTime() - a.effectiveTo.getTime())[0];
+      return shown("EXPIRED", ended, null, dayOf(ended?.effectiveTo));
+    }
+    case "PRICE_UOM_INCOMPATIBLE":
+    case "PRICE_UOM_MISMATCH":
+    case "PRICE_UOM_REQUIRED":
+      return shown("UNIT_NOT_USABLE", approved[0]);
+    case "PRICE_PERIOD_OVERLAP":
+      return { ...missing(null), state: "OVERLAP" };
+    case "PRICE_CURRENCY_MISMATCH":
+      return missing("The approved price has no currency.");
+    case "RAW_MATERIAL_NOT_FOUND":
+      return missing("Not in Raw Materials.");
+    default: {
+      const later = [...approved].reverse().find((r) => r.effectiveFrom && r.effectiveFrom > costingDate);
+      if (later) return missing(`An approved price starts on ${dayOf(later.effectiveFrom)}, after the costing date.`);
+      if (records.some((r) => r.workflowStatus === "SUBMITTED" || r.workflowStatus === "UNDER_REVIEW")) {
+        return missing("A price is waiting for approval in Raw Material Prices.");
+      }
+      return missing(null);
+    }
+  }
+}
+function rateStripWithEngine(strip, metals, exchangeRates) {
+  const known5 = new Set(strip.exchangeRates.map((r) => r.currency));
+  return {
+    metals: strip.metals.map((m2) => {
+      const engine = metals.find((e) => e.metal === m2.metal && e.usdPerTonne > 0);
+      return engine ? { ...m2, ...engine, used: true, note: null } : m2;
+    }),
+    exchangeRates: [
+      ...strip.exchangeRates.map((r) => exchangeRates.find((e) => e.currency === r.currency) ?? r),
+      ...exchangeRates.filter((e) => !known5.has(e.currency))
+    ]
+  };
+}
+function bomPriceFromMetal(rate) {
+  if (!rate || rate.usdPerTonne == null) return missing(rate?.note ?? "No published price.");
+  return { state: "LME", price: rate.usdPerTonne, currency: "USD", per: "tonne", source: rate.source, date: rate.quoteDate, note: null };
+}
+
+// src/server/costingPreviewService.ts
+init_costingRequestService();
+
+// src/server/costing/quotationCostingRates.ts
+init_db();
+init_costSheetTypes();
+init_costSheetMaterial();
+init_costSheetBomScrap();
+init_costSheetStaleness();
+init_currencyConversion();
+init_cableMetalPriceResolution();
+init_inquiryMetalPricing();
+init_rawMaterialClassification();
+init_rawMaterialPriceGovernanceService();
+init_bomVersionRepository();
+init_cableVersionService();
+init_marketMetalPriceDefaultRepository();
+init_costSheetReferenceLoaders();
+init_costSheetInputRepository();
+function prismaOrThrow10() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
+  return prisma5;
+}
+async function governedExchangeRates() {
+  const rows = await prismaOrThrow10().costingExchangeRate.findMany({
+    where: { isCurrent: true, status: "ACTIVE", workflowStatus: { in: [...ACTIVE_WORKFLOW] } }
+  });
+  return rows.map((r) => ({
+    fromCurrency: r.fromCurrency,
+    toCurrency: r.toCurrency,
+    rate: Number(r.rate),
+    buyRate: storedBuyRate(r),
+    effectiveFrom: r.effectiveFrom,
+    effectiveTo: r.effectiveTo,
+    workflowStatus: r.workflowStatus,
+    code: r.code,
+    approvedAt: r.approvedAt,
+    createdAt: r.createdAt
+  }));
+}
+function exchangeRateRows(currencies, fx, basis) {
+  const codes = Array.from(new Set(Array.from(currencies, (c) => String(c || "").trim().toUpperCase()).filter((c) => c && !isBaseCurrency(c))));
+  const table2 = resolveFxTable(codes, fx);
+  return codes.map((currency) => {
+    const rate = table2[currency];
+    const resolved = resolveFxRate(currency, COST_SHEET_BASE_CURRENCY, fx);
+    if (!rate || !resolved.ok) return { currency, rate: null, toCurrency: COST_SHEET_BASE_CURRENCY, source: null, date: null };
+    return {
+      currency,
+      rate: basis === "BUY" ? rate.buy : rate.sell,
+      toCurrency: COST_SHEET_BASE_CURRENCY,
+      source: exchangeRateSourceLabel(resolved.resolution.source),
+      date: governedRateDates([currency], fx)[0]?.date ?? null
+    };
+  });
+}
+async function loadQuotationRates(args) {
+  const metalDate = readMetalPriceDate(args.metadata);
+  const [published, governed, setting] = await Promise.all([
+    metalDate ? getPublishedCableMetalQuotesOnOrBefore(metalDate) : getPublishedCableMetalQuotes(),
+    governedExchangeRates(),
+    prismaOrThrow10().costingEstimateSetting.findFirst({
+      where: { status: "ACTIVE", isCurrent: true, workflowStatus: { in: [...ACTIVE_WORKFLOW] } },
+      orderBy: { versionNo: "desc" },
+      select: { fxBasis: true }
+    })
+  ]);
+  const { pricing } = resolveInquiryMetalPricingForCosting(buildInquiryMetalPricingFromMetadata(args.metadata, args.currency), published);
+  const fx = buildFxContextFromCommercialMetadata(args.currency, args.costingDate, args.metadata, governed);
+  const metalCurrencies = [pricing.copperPriceCurrency, pricing.aluminiumPriceCurrency].filter((c) => Boolean(c));
+  const lme = lmeUsdPerTonne(pricing, resolveFxTable([args.currency, "USD", ...metalCurrencies], fx));
+  const metal = (code) => {
+    const copper = code === "CU";
+    const name = copper ? "Copper" : "Aluminium";
+    const used = args.usedMetals.has(code);
+    const usdPerTonne = copper ? lme.CU : lme.AL;
+    if (!(usdPerTonne > 0)) {
+      const note = lme.errors.find((e) => e.includes(name.toLowerCase())) ?? null;
+      return { metal: name, usdPerTonne: null, source: null, quoteDate: null, used, note };
+    }
+    return {
+      metal: name,
+      usdPerTonne,
+      source: metalSourceLabel(
+        copper ? pricing.copperPriceSource : pricing.aluminiumPriceSource,
+        copper ? pricing.copperMarketPriceId : pricing.aluminiumMarketPriceId
+      ),
+      quoteDate: (copper ? pricing.copperMarketQuoteDate : pricing.aluminiumMarketQuoteDate) ?? metalDate,
+      used,
+      note: null
+    };
+  };
+  return {
+    metals: [metal("CU"), metal("AL")],
+    exchangeRates: exchangeRateRows([args.currency, "USD", ...args.priceCurrencies], fx, setting?.fxBasis === "BUY" ? "BUY" : "SELL")
+  };
+}
+async function loadCableBom(materialNumber, lineId, costingDate) {
+  const prisma5 = prismaOrThrow10();
+  const pinned = await loadPinnedCableVersion(materialNumber, await cableVersionIdOfLine(lineId, materialNumber));
+  const version = await resolveEffectiveBomVersion(materialNumber, costingDate, pinned?.bomVersionNo ?? void 0);
+  const ofVersion = version != null ? { bomVersion: version } : {};
+  const [governed, source] = await Promise.all([
+    prisma5.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, status: "APPROVED", ...ofVersion } }),
+    prisma5.cableBomLine.findMany({ where: { cableMaterialNumber: materialNumber, ...ofVersion } })
+  ]);
+  const rows = governed.length > 0 ? governed : source;
+  const codes = Array.from(new Set(rows.map((r) => r.rawMaterialCode)));
+  const materials = new Map((await prisma5.rawMaterial.findMany({ where: { code: { in: codes } } })).map((m2) => [m2.code.toUpperCase(), m2]));
+  const kg = /* @__PURE__ */ new Map();
+  const notKg = /* @__PURE__ */ new Set();
+  for (const r of rows) {
+    const description = materials.get(r.rawMaterialCode.toUpperCase())?.description ?? null;
+    if (isExcludedFromDirectRawMaterialCost(r.rawMaterialCode, description ?? void 0, r.uom)) continue;
+    if (!isBomKgUnit(r.uom)) notKg.add(bomUnitNotKgError(r.rawMaterialCode, description, r.uom).message);
+    else if (Number(r.consumption) > 0) kg.set(r.rawMaterialCode, (kg.get(r.rawMaterialCode) ?? 0) + Number(r.consumption));
+  }
+  return {
+    notKg: Array.from(notKg),
+    lines: Array.from(kg, ([materialCode, kgPerKm]) => ({
+      materialCode,
+      description: materials.get(materialCode.toUpperCase())?.description ?? null,
+      kgPerKm,
+      rule: "",
+      autoRule: "",
+      drum: false,
+      chosen: false,
+      scrapPercent: null
+    }))
+  };
+}
+async function loadBomMaterialPrices(codes, costingDate) {
+  const prisma5 = prismaOrThrow10();
+  const wanted = Array.from(new Set(codes));
+  const [materials, rows] = await Promise.all([
+    prisma5.rawMaterial.findMany({ where: { code: { in: wanted } } }),
+    prisma5.rawMaterialPrice.findMany({ where: { rawMaterialCode: { in: wanted }, status: "ACTIVE", isCurrent: true } })
+  ]);
+  const records = rows.map((p) => ({ ...p, price: p.price != null ? Number(p.price) : null }));
+  const metalByCode = new Map(materials.map((m2) => [m2.code.toUpperCase(), metalOf(m2)]));
+  const priceByCode = new Map(
+    wanted.map((code) => {
+      const key2 = code.toUpperCase();
+      const own = records.filter((r) => r.rawMaterialCode.toUpperCase() === key2);
+      const lookup = metalByCode.has(key2) ? getValidRawMaterialPrice(code, costingDate, "kg", void 0, "PER_KG", own, true) : { code: "RAW_MATERIAL_NOT_FOUND" };
+      return [key2, bomPriceFromLookup(lookup, own, costingDate)];
+    })
+  );
+  const isMetal = (code) => Boolean(metalByCode.get(code.toUpperCase()));
+  return {
+    metals: new Set(Array.from(metalByCode.values()).filter((m2) => m2 === "CU" || m2 === "AL")),
+    currencies: new Set(wanted.filter((c) => !isMetal(c)).map((c) => priceByCode.get(c.toUpperCase())).filter((p) => p.state === "APPROVED" && p.currency).map((p) => p.currency)),
+    priceOf: (code, strip) => {
+      const metal = metalByCode.get(code.toUpperCase());
+      if (metal) return bomPriceFromMetal(strip.metals.find((m2) => m2.metal === (metal === "CU" ? "Copper" : "Aluminium")));
+      return priceByCode.get(code.toUpperCase()) ?? bomPriceFromLookup({ code: "PRICE_NOT_CONFIGURED" }, [], costingDate);
+    }
+  };
+}
+
 // src/server/costingPreviewService.ts
 init_quotationFlowCostingDone();
 init_quotationFlowService();
@@ -79748,6 +80555,7 @@ function previewLine(line, metadata) {
   const lengths = readDrumStandardLengths(metadata, line.lineId);
   const plan = line.prepared?.drumPlan.mapped;
   const sheet = line.computed?.preview.costSheet;
+  const costPerKg = new Map(sheet?.result?.lines.map((l) => [l.materialCode, Math.round(l.costPerKg * 1e4) / 1e4]) ?? []);
   return costPreviewLine({
     lineId: line.lineId,
     lineNumber: line.lineNumber,
@@ -79758,7 +80566,7 @@ function previewLine(line, metadata) {
     engine: engineLine(line.computed),
     blocker: line.reason,
     warnings: line.computed ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates) : [],
-    bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)) : [],
+    bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)).map((b) => ({ ...b, costPerKg: costPerKg.get(b.materialCode) ?? null })) : [],
     drumRows: line.drumRows.map((r) => ({
       drumCode: r.drumCode,
       numberOfDrums: r.numberOfDrums,
@@ -79779,6 +80587,23 @@ async function loadVersionWithCosting(inquiryId, actor) {
   }
   return version;
 }
+async function withRatesAndPrices(version, metadata, lines, engine) {
+  const header = await getPrisma().commercialInquiry.findUniqueOrThrow({ where: { id: version.id }, select: { currency: true, inquiryDate: true } });
+  const costingDate = new Date(normalizeCostingDate(header.inquiryDate));
+  const currency = (header.currency || "USD").toUpperCase();
+  for (const line of lines) {
+    if (line.bom?.length || !line.materialNumber || !line.lineId) continue;
+    const own2 = await loadCableBom(line.materialNumber, line.lineId, costingDate);
+    line.bom = own2.lines;
+    line.bomCosted = false;
+    line.warnings = Array.from(/* @__PURE__ */ new Set([...line.warnings, ...own2.notKg]));
+  }
+  const prices = await loadBomMaterialPrices(lines.flatMap((l) => (l.bom ?? []).map((b) => b.materialCode)), costingDate);
+  const own = await loadQuotationRates({ metadata, currency, costingDate, usedMetals: prices.metals, priceCurrencies: prices.currencies });
+  const strip = rateStripWithEngine(own, engine.metals, engine.exchangeRates);
+  for (const line of lines) line.bom = (line.bom ?? []).map((b) => ({ ...b, price: prices.priceOf(b.materialCode, strip) }));
+  return strip;
+}
 async function getCostingPreview(inquiryId, actor) {
   const version = await loadVersionWithCosting(inquiryId, actor);
   const checks = await dryRunCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
@@ -79795,6 +80620,10 @@ async function getCostingPreview(inquiryId, actor) {
   }
   const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed);
   const { total, complete } = costPreviewTotal(lines, checks.quotationRefusal);
+  const metals = previewMetals(costed);
+  const exchangeRates = previewExchangeRates(costed);
+  const metadata = checks.inquiryMetadata ?? version.commercialMetadata ?? {};
+  const rates = await withRatesAndPrices(version, metadata, lines, { metals, exchangeRates });
   return {
     inquiryId: version.id,
     inquiryNumber: displayInquiryNumber(version),
@@ -79806,8 +80635,9 @@ async function getCostingPreview(inquiryId, actor) {
     complete,
     costingDoneWouldPass: costingDoneWouldPass(checks.quotationRefusal, checks.lines.map((l) => l.reason)),
     quotationBlocker: checks.quotationRefusal,
-    metals: previewMetals(costed),
-    exchangeRates: previewExchangeRates(costed),
+    metals,
+    exchangeRates,
+    rates,
     scrapRules: scrapRuleNames(
       checks.lines.map((l) => l.computed?.preview.costSheet?.input).filter((i) => Boolean(i))
     )
@@ -79825,13 +80655,13 @@ init_costingDonePlan();
 init_technicalOfficeLine();
 init_costSheetDrumStandardLength();
 init_quotationFlowService();
-function prismaOrThrow10() {
+function prismaOrThrow11() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("PostgreSQL is not configured or not reachable.", "DB_UNAVAILABLE");
   return prisma5;
 }
 async function loadLineWithDrumRows(versionId, lineId) {
-  const line = await prismaOrThrow10().commercialInquiryLine.findFirst({
+  const line = await prismaOrThrow11().commercialInquiryLine.findFirst({
     where: { id: lineId, inquiryId: versionId },
     select: {
       id: true,
@@ -79851,7 +80681,7 @@ async function setCostingDrumStandardLength(inquiryId, lineId, body2, actor) {
   if (drumRows.length === 0) throw new QuotationFlowError("The Technical Office saved no drums for this cable line.", "INVALID_STATE");
   const checked = checkDrumStandardLengthInput(body2, drumRows);
   if (checked.ok === false) throw new QuotationFlowError(checked.error, "VALIDATION_FAILED");
-  const prisma5 = prismaOrThrow10();
+  const prisma5 = prismaOrThrow11();
   await prisma5.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
     const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
@@ -79869,14 +80699,14 @@ init_bomVersionRepository();
 init_cableVersionService();
 init_quotationFlowService();
 init_costSheetReferenceLoaders();
-function prismaOrThrow11() {
+function prismaOrThrow12() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("PostgreSQL is not configured or not reachable.", "DB_UNAVAILABLE");
   return prisma5;
 }
 var effectiveOn2 = (r, d) => (!r.effectiveFrom || r.effectiveFrom <= d) && (!r.effectiveTo || r.effectiveTo >= d);
 async function bomCodesOf(materialNumber, today, cableVersionId) {
-  const prisma5 = prismaOrThrow11();
+  const prisma5 = prismaOrThrow12();
   const pinned = await loadPinnedCableVersion(materialNumber, cableVersionId);
   const version = await resolveEffectiveBomVersion(materialNumber, today, pinned?.bomVersionNo ?? void 0);
   const where = { cableMaterialNumber: materialNumber, ...version != null ? { bomVersion: version } : {} };
@@ -79885,7 +80715,7 @@ async function bomCodesOf(materialNumber, today, cableVersionId) {
   return Array.from(new Set(rows.map((r) => r.rawMaterialCode)));
 }
 async function activeScrapRuleNames(today) {
-  const rows = await prismaOrThrow11().costingScrapRule.findMany({
+  const rows = await prismaOrThrow12().costingScrapRule.findMany({
     where: { ruleName: { not: null }, status: "ACTIVE", isCurrent: true, workflowStatus: { in: [...ACTIVE_WORKFLOW] } },
     select: { ruleName: true, effectiveFrom: true, effectiveTo: true }
   });
@@ -79893,7 +80723,7 @@ async function activeScrapRuleNames(today) {
 }
 async function setCostingBomScrapChoice(inquiryId, lineId, body2, actor) {
   const version = await loadVersionWithCosting(inquiryId, actor);
-  const prisma5 = prismaOrThrow11();
+  const prisma5 = prismaOrThrow12();
   const { line, drumRows } = await loadLineWithDrumRows(version.id, lineId);
   if (!line.materialNumber) throw new QuotationFlowError("This line has no cable chosen, so it has no BOM.", "INVALID_STATE");
   const today = /* @__PURE__ */ new Date();
@@ -79967,7 +80797,7 @@ init_attachmentRepository();
 init_fileStorage();
 init_inquiryLineAttachments();
 init_urgentRequest();
-function prismaOrThrow12() {
+function prismaOrThrow13() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -79976,7 +80806,7 @@ function fail13(message, code = "VALIDATION_FAILED") {
   throw new QuotationFlowError(message, code);
 }
 async function loadTarget(inquiryId) {
-  const inquiry = await prismaOrThrow12().commercialInquiry.findFirst({
+  const inquiry = await prismaOrThrow13().commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: {
       id: true,
@@ -80038,7 +80868,7 @@ async function uploadCombinedTechnicalOffer(inquiryId, body2, actor) {
   const ranges = planRanges(lines, choices, pageCount);
   const violation = rangeViolation(ranges, pageCount);
   if (violation) fail13(violation);
-  const prisma5 = prismaOrThrow12();
+  const prisma5 = prismaOrThrow13();
   const stored = await writeStoredFile(actor, { fileName, mimeType: "application/pdf", content });
   const by = actor.name || actor.email || actor.id || null;
   await prisma5.$transaction(async (tx) => {
@@ -80068,7 +80898,7 @@ async function uploadCombinedTechnicalOffer(inquiryId, body2, actor) {
   return getTechnicalOfficeQuotation(inquiry.id, actor);
 }
 async function findCombinedTechnicalOffer(inquiryId) {
-  const rows = await prismaOrThrow12().commercialInquiryLineAttachment.findMany({
+  const rows = await prismaOrThrow13().commercialInquiryLineAttachment.findMany({
     where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, storedFileId: { not: null }, inquiryLine: { inquiryId } },
     orderBy: { inquiryLine: { lineNumber: "asc" } },
     include: { inquiryLine: { select: { lineNumber: true } } }
@@ -80238,7 +81068,7 @@ init_quotationFlowService();
 var fail15 = (message, code = "VALIDATION_FAILED") => {
   throw new QuotationFlowError(message, code);
 };
-var prismaOrThrow13 = () => {
+var prismaOrThrow14 = () => {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
@@ -80251,7 +81081,7 @@ async function setTechnicalLagging(inquiryId, body2, actor) {
   if (level !== "QUOTATION" && level !== "LINE" && level !== "DRUM") return fail15("Say whether the lagging is for the quotation, a cable or a drum.");
   if (!isLaggingChoice(body2.choice)) return fail15("The lagging choice must be on, off or inherit.");
   const choice = body2.choice;
-  const prisma5 = prismaOrThrow13();
+  const prisma5 = prismaOrThrow14();
   if (level === "QUOTATION") {
     if (choice === "INHERIT") return fail15("The quotation is either on or off.");
     const before = readQuotationLaggingMode(inquiry.commercialMetadata);
@@ -80342,43 +81172,43 @@ var OVER_HEIGHT_WORDS = "Over height: needs the shipping line's approval";
 var positive12 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
 function containerLoadCheck(container, placements, at2 = /* @__PURE__ */ new Date()) {
   const violations = [];
-  const missing = [];
+  const missing2 = [];
   const spec = container ? activeSafetyVersion(container.versions, at2) : null;
   if (!container || !spec) {
-    missing.push(`Verified safety data for container type ${container?.typeCode ?? "(none chosen)"}`);
-    return { result: "UNKNOWN", violations, missing };
+    missing2.push(`Verified safety data for container type ${container?.typeCode ?? "(none chosen)"}`);
+    return { result: "UNKNOWN", violations, missing: missing2 };
   }
   const type = container.typeCode;
   const weights = placements.map((p) => p.grossWeightKg === null ? null : p.grossWeightKg * p.count);
-  if (weights.some((w) => w === null)) missing.push("Gross weight of every drum in the load");
+  if (weights.some((w) => w === null)) missing2.push("Gross weight of every drum in the load");
   const total = weights.reduce((s2, w) => s2 + (w ?? 0), 0);
-  if (spec.payloadKg === null) missing.push(`Payload (container ${type})`);
+  if (spec.payloadKg === null) missing2.push(`Payload (container ${type})`);
   else if (total > spec.payloadKg) violations.push(`The load weighs ${total} kg, over the payload of ${spec.payloadKg} kg.`);
   const openTop = type === OPEN_TOP_TYPE;
   const door = openTop ? null : doorOf(spec, container.versions);
   const clearance = spec.loadingClearanceMm ?? 0;
   if (!openTop) {
-    if (spec.loadingClearanceMm === null) missing.push(`Loading clearance (container ${type})`);
+    if (spec.loadingClearanceMm === null) missing2.push(`Loading clearance (container ${type})`);
     for (const [word4, value] of [["width", door?.widthMm ?? null], ["height", door?.heightMm ?? null]]) {
       const verified = word4 === "width" ? spec.doorWidthMm !== null : spec.doorHeightMm !== null;
-      if (value === null) missing.push(`Door ${word4} (container ${type})`);
-      else if (!verified) missing.push(`Door ${word4} (container ${type}): ${value} mm from a published specification is used as a limit; it is not verified`);
+      if (value === null) missing2.push(`Door ${word4} (container ${type})`);
+      else if (!verified) missing2.push(`Door ${word4} (container ${type}): ${value} mm from a published specification is used as a limit; it is not verified`);
     }
   } else if (placements.length > 0) {
-    missing.push(`Roof opening of the 40OT: ${OPEN_TOP_ROOF_OPENING.widthMm} x ${OPEN_TOP_ROOF_OPENING.lengthMm} mm from a published specification is used as a limit; it is not verified`);
+    missing2.push(`Roof opening of the 40OT: ${OPEN_TOP_ROOF_OPENING.widthMm} x ${OPEN_TOP_ROOF_OPENING.lengthMm} mm from a published specification is used as a limit; it is not verified`);
   }
   for (const p of placements) {
     if (p.lengthMm === null || p.widthMm === null || p.heightMm === null) {
-      missing.push(`Length, width and height of drum ${p.drumCode}`);
+      missing2.push(`Length, width and height of drum ${p.drumCode}`);
       continue;
     }
-    if (spec.internalLengthMm === null) missing.push(`Internal length (container ${type})`);
+    if (spec.internalLengthMm === null) missing2.push(`Internal length (container ${type})`);
     else if (p.lengthMm > spec.internalLengthMm) violations.push(`Drum ${p.drumCode} is longer than the container.`);
-    if (spec.internalWidthMm === null) missing.push(`Internal width (container ${type})`);
+    if (spec.internalWidthMm === null) missing2.push(`Internal width (container ${type})`);
     else if (p.widthMm > spec.internalWidthMm) violations.push(`Drum ${p.drumCode} is wider than the container.`);
-    if (spec.internalHeightMm === null) missing.push(`Internal height (container ${type})`);
+    if (spec.internalHeightMm === null) missing2.push(`Internal height (container ${type})`);
     else if (p.heightMm > spec.internalHeightMm) {
-      if (openTop && (p.tiers ?? 1) === 1) missing.push(`${OVER_HEIGHT_WORDS} (drum ${p.drumCode} is ${Math.round(p.heightMm)} mm high; the 40OT is ${spec.internalHeightMm} mm inside)`);
+      if (openTop && (p.tiers ?? 1) === 1) missing2.push(`${OVER_HEIGHT_WORDS} (drum ${p.drumCode} is ${Math.round(p.heightMm)} mm high; the 40OT is ${spec.internalHeightMm} mm inside)`);
       else violations.push(`The stack of drum ${p.drumCode} is higher than the container.`);
     }
     if (openTop) {
@@ -80389,31 +81219,31 @@ function containerLoadCheck(container, placements, at2 = /* @__PURE__ */ new Dat
       if (door.heightMm !== null && (p.unitHeightMm ?? p.heightMm) > door.heightMm - clearance) violations.push(`Drum ${p.drumCode} does not pass the door height${spec.loadingClearanceMm !== null ? " with the loading clearance" : " (no loading clearance is entered yet, so none is taken off)"}.`);
     }
   }
-  if (spec.floorUniformLoadRating === null) missing.push(`Floor uniform load rating (container ${type})`);
-  else if (spec.floorUniformLoadUnit !== FLOOR_UNIFORM_UNIT) missing.push(`Unit of the floor uniform load rating (container ${type}): ${FLOOR_UNIFORM_UNIT} expected`);
-  else if (!positive12(spec.internalLengthMm) || !positive12(spec.internalWidthMm)) missing.push(`Internal length and width for the floor area (container ${type})`);
+  if (spec.floorUniformLoadRating === null) missing2.push(`Floor uniform load rating (container ${type})`);
+  else if (spec.floorUniformLoadUnit !== FLOOR_UNIFORM_UNIT) missing2.push(`Unit of the floor uniform load rating (container ${type}): ${FLOOR_UNIFORM_UNIT} expected`);
+  else if (!positive12(spec.internalLengthMm) || !positive12(spec.internalWidthMm)) missing2.push(`Internal length and width for the floor area (container ${type})`);
   else {
     const areaM2 = spec.internalLengthMm * spec.internalWidthMm / 1e6;
     const perM2 = total / areaM2;
     if (perM2 > spec.floorUniformLoadRating) violations.push(`The floor carries ${Math.round(perM2)} kg per m2, over the rating of ${spec.floorUniformLoadRating}.`);
   }
-  if (spec.floorConcentratedLoadRating === null) missing.push(`Floor concentrated load rating (container ${type})`);
-  else if (blank2(spec.concentratedLoadMethodRef)) missing.push(`Method for the concentrated floor load (container ${type})`);
+  if (spec.floorConcentratedLoadRating === null) missing2.push(`Floor concentrated load rating (container ${type})`);
+  else if (blank2(spec.concentratedLoadMethodRef)) missing2.push(`Method for the concentrated floor load (container ${type})`);
   else if (spec.floorConcentratedLoadUnit === "KG_PER_CONTACT") {
     for (const p of placements) {
-      if (p.perContactLoadKg === null || p.perContactLoadKg === void 0) missing.push(`Load per contact patch of drum ${p.drumCode}`);
+      if (p.perContactLoadKg === null || p.perContactLoadKg === void 0) missing2.push(`Load per contact patch of drum ${p.drumCode}`);
       else if (p.perContactLoadKg > spec.floorConcentratedLoadRating) violations.push(`Drum ${p.drumCode} puts ${p.perContactLoadKg} kg on one contact patch, over the rating of ${spec.floorConcentratedLoadRating} kg.`);
     }
   } else if (spec.floorConcentratedLoadUnit === "KG_PER_M") {
     for (const p of placements) {
-      if (p.linearLoadKgPerM === null || p.linearLoadKgPerM === void 0) missing.push(`Load per metre of contact line of drum ${p.drumCode}`);
+      if (p.linearLoadKgPerM === null || p.linearLoadKgPerM === void 0) missing2.push(`Load per metre of contact line of drum ${p.drumCode}`);
       else if (p.linearLoadKgPerM > spec.floorConcentratedLoadRating) violations.push(`Drum ${p.drumCode} puts ${p.linearLoadKgPerM} kg per metre on the floor, over the rating of ${spec.floorConcentratedLoadRating}.`);
     }
   } else {
-    missing.push(`Unit of the floor concentrated load rating (container ${type})`);
+    missing2.push(`Unit of the floor concentrated load rating (container ${type})`);
   }
-  const result = violations.length ? "FAIL" : missing.length ? "UNKNOWN" : "PASS";
-  return { result, violations, missing: [...new Set(missing)] };
+  const result = violations.length ? "FAIL" : missing2.length ? "UNKNOWN" : "PASS";
+  return { result, violations, missing: [...new Set(missing2)] };
 }
 function blank2(value) {
   return value === null || value === void 0 || String(value).trim() === "";
@@ -80551,63 +81381,63 @@ function drumStackingEligibility(lower, upper2, container, options = {}) {
   const orientation = options.orientation ?? "ON_SIDE";
   const tiers = options.tiers ?? 2;
   const violations = [];
-  const missing = [];
+  const missing2 = [];
   const lowerV = activeSafetyVersion(lower.versions, at2);
   const upperV = activeSafetyVersion(upper2.versions, at2);
-  if (!lowerV) missing.push(`Verified safety data for drum ${lower.drumCode}`);
-  if (!upperV) missing.push(`Verified safety data for drum ${upper2.drumCode}`);
+  if (!lowerV) missing2.push(`Verified safety data for drum ${lower.drumCode}`);
+  if (!upperV) missing2.push(`Verified safety data for drum ${upper2.drumCode}`);
   if (lowerV) {
     const who = `drum ${lower.drumCode}`;
-    if (lowerV.stackingPermitted === null) missing.push(`Stacking permitted (${who})`);
+    if (lowerV.stackingPermitted === null) missing2.push(`Stacking permitted (${who})`);
     else if (lowerV.stackingPermitted === false) violations.push(`The manufacturer does not permit stacking on ${who}.`);
-    if (blank(lowerV.stackingInstructionRef)) missing.push(`Stacking instruction reference (${who})`);
-    if (blank(lowerV.supportArrangement)) missing.push(`Support arrangement (${who})`);
-    if (blank(lowerV.approvedSecuringMethod)) missing.push(`Approved securing method (${who})`);
-    if (lowerV.maxVerticalLoadKg === null) missing.push(`Maximum vertical load (${who})`);
+    if (blank(lowerV.stackingInstructionRef)) missing2.push(`Stacking instruction reference (${who})`);
+    if (blank(lowerV.supportArrangement)) missing2.push(`Support arrangement (${who})`);
+    if (blank(lowerV.approvedSecuringMethod)) missing2.push(`Approved securing method (${who})`);
+    if (lowerV.maxVerticalLoadKg === null) missing2.push(`Maximum vertical load (${who})`);
     else if (upper2.loadedWeightKg !== null) {
       const load = upper2.loadedWeightKg + (options.extraLoadAboveKg ?? 0);
       if (load > lowerV.maxVerticalLoadKg) violations.push(`The load on ${who} is ${load} kg, over its maximum vertical load of ${lowerV.maxVerticalLoadKg} kg.`);
     }
-    if (lowerV.maxTiers === null) missing.push(`Maximum tiers (${who})`);
+    if (lowerV.maxTiers === null) missing2.push(`Maximum tiers (${who})`);
     else if (tiers > lowerV.maxTiers) violations.push(`${tiers} tiers is more than the ${lowerV.maxTiers} the manufacturer allows for ${who}.`);
-    if (!lowerV.permittedOrientations || lowerV.permittedOrientations.length === 0) missing.push(`Permitted orientation (${who})`);
+    if (!lowerV.permittedOrientations || lowerV.permittedOrientations.length === 0) missing2.push(`Permitted orientation (${who})`);
     else if (!lowerV.permittedOrientations.includes(orientation)) violations.push(`${who} may not be stacked ${orientation === "ON_SIDE" ? "lying on its side" : "upright"}.`);
   }
-  if (upper2.loadedWeightKg === null) missing.push(`Loaded weight of drum ${upper2.drumCode}`);
+  if (upper2.loadedWeightKg === null) missing2.push(`Loaded weight of drum ${upper2.drumCode}`);
   if (upperV) {
     const who = `drum ${upper2.drumCode}`;
-    if (upperV.stackingPermitted === null) missing.push(`Stacking permitted (${who})`);
+    if (upperV.stackingPermitted === null) missing2.push(`Stacking permitted (${who})`);
     else if (upperV.stackingPermitted === false) violations.push(`The manufacturer does not permit stacking ${who}.`);
-    if (upperV.canBeStackedOn === null) missing.push(`Can be stacked on (${who})`);
+    if (upperV.canBeStackedOn === null) missing2.push(`Can be stacked on (${who})`);
     else if (!upperV.canBeStackedOn.includes(STACK_ON_ANY_DRUM) && !upperV.canBeStackedOn.includes(lower.drumCode)) {
       violations.push(`${who} is not approved to be stacked on drum ${lower.drumCode}.`);
     }
-    if (upperV.maxTiers === null) missing.push(`Maximum tiers (${who})`);
+    if (upperV.maxTiers === null) missing2.push(`Maximum tiers (${who})`);
     else if (tiers > upperV.maxTiers) violations.push(`${tiers} tiers is more than the ${upperV.maxTiers} the manufacturer allows for ${who}.`);
-    if (!upperV.permittedOrientations || upperV.permittedOrientations.length === 0) missing.push(`Permitted orientation (${who})`);
+    if (!upperV.permittedOrientations || upperV.permittedOrientations.length === 0) missing2.push(`Permitted orientation (${who})`);
     else if (!upperV.permittedOrientations.includes(orientation)) violations.push(`${who} may not be stacked ${orientation === "ON_SIDE" ? "lying on its side" : "upright"}.`);
   }
   const spec = container ? activeSafetyVersion(container.versions, at2) : null;
   if (!spec) {
-    missing.push(`Verified safety data for container type ${container?.typeCode ?? "(none chosen)"}`);
+    missing2.push(`Verified safety data for container type ${container?.typeCode ?? "(none chosen)"}`);
   } else {
     const lowerH = tierHeightMm(lower, orientation);
     const upperH = tierHeightMm(upper2, orientation);
-    if (lowerH === null) missing.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${lower.drumCode}`);
-    if (upperH === null) missing.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${upper2.drumCode}`);
+    if (lowerH === null) missing2.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${lower.drumCode}`);
+    if (upperH === null) missing2.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${upper2.drumCode}`);
     if (lowerH !== null && upperH !== null) {
       const stack2 = lowerH + (tiers - 1) * upperH;
-      if (spec.internalHeightMm === null) missing.push(`Internal height (container ${container?.typeCode})`);
+      if (spec.internalHeightMm === null) missing2.push(`Internal height (container ${container?.typeCode})`);
       else if (stack2 > spec.internalHeightMm) violations.push(`The stack is ${stack2} mm high, over the internal height of ${spec.internalHeightMm} mm.`);
-      if (spec.doorHeightMm === null) missing.push(`Door height (container ${container?.typeCode})`);
-      else if (spec.loadingClearanceMm === null) missing.push(`Loading clearance (container ${container?.typeCode})`);
+      if (spec.doorHeightMm === null) missing2.push(`Door height (container ${container?.typeCode})`);
+      else if (spec.loadingClearanceMm === null) missing2.push(`Loading clearance (container ${container?.typeCode})`);
       else if (stack2 > spec.doorHeightMm - spec.loadingClearanceMm) {
         violations.push(`The stack is ${stack2} mm high, over the door height of ${spec.doorHeightMm} mm less the ${spec.loadingClearanceMm} mm loading clearance.`);
       }
     }
   }
-  const result = violations.length ? "NOT_ELIGIBLE" : missing.length ? "UNKNOWN" : "ELIGIBLE";
-  return { result, violations, missing };
+  const result = violations.length ? "NOT_ELIGIBLE" : missing2.length ? "UNKNOWN" : "ELIGIBLE";
+  return { result, violations, missing: missing2 };
 }
 
 // src/domain/containerStudy/stackingCalculation.ts
@@ -80626,49 +81456,49 @@ function pairRuleViolations(lower, upper2) {
 }
 function calculatedStack(lower, upper2, container, containerLoadKg) {
   const reasons = [];
-  const missing = [];
+  const missing2 = [];
   if (lower.kind !== "DRUM" || upper2.kind !== "DRUM") {
-    return { result: "CANNOT_STACK", reasons: ["Pallets are not stacked on each other or on drums: there is no verified data for it."], missing };
+    return { result: "CANNOT_STACK", reasons: ["Pallets are not stacked on each other or on drums: there is no verified data for it."], missing: missing2 };
   }
   reasons.push(...pairRuleViolations(lower, upper2));
   for (const u of [lower, upper2]) {
-    if (!known2(u.lengthMm)) missing.push(`Flange of ${word3(u)}`);
-    if (!known2(u.widthMm)) missing.push(`Outer width of ${word3(u)}`);
-    if (!known2(u.grossWeightKg)) missing.push(`Gross weight of ${word3(u)}`);
-    for (const m2 of u.missing) missing.push(m2);
+    if (!known2(u.lengthMm)) missing2.push(`Flange of ${word3(u)}`);
+    if (!known2(u.widthMm)) missing2.push(`Outer width of ${word3(u)}`);
+    if (!known2(u.grossWeightKg)) missing2.push(`Gross weight of ${word3(u)}`);
+    for (const m2 of u.missing) missing2.push(m2);
   }
   if (!container) {
-    missing.push("The container type");
+    missing2.push("The container type");
   } else {
     const type = container.typeCode;
     for (const u of [lower, upper2]) {
       if (known2(u.widthMm)) {
-        if (!known2(container.widthMm)) missing.push(`Internal width (container ${type})`);
+        if (!known2(container.widthMm)) missing2.push(`Internal width (container ${type})`);
         else if (u.widthMm > container.widthMm) reasons.push(`${word3(u)} is wider than the container (${Math.round(u.widthMm)} mm over ${container.widthMm} mm).`);
       }
       if (known2(u.lengthMm)) {
-        if (!known2(container.lengthMm)) missing.push(`Internal length (container ${type})`);
+        if (!known2(container.lengthMm)) missing2.push(`Internal length (container ${type})`);
         else if (u.lengthMm > container.lengthMm) reasons.push(`${word3(u)} is longer than the container (${Math.round(u.lengthMm)} mm over ${container.lengthMm} mm).`);
       }
     }
     if (known2(lower.heightMm) && known2(upper2.heightMm)) {
-      if (!known2(container.heightMm)) missing.push(`Internal height (container ${type})`);
+      if (!known2(container.heightMm)) missing2.push(`Internal height (container ${type})`);
       else if (lower.heightMm + upper2.heightMm > container.heightMm) {
         reasons.push(`Two layers would be ${Math.round(lower.heightMm + upper2.heightMm)} mm high; the container ${type} is ${container.heightMm} mm high inside.`);
       }
     } else {
-      missing.push(`Height of the two layers (${word3(lower)} and ${word3(upper2)})`);
+      missing2.push(`Height of the two layers (${word3(lower)} and ${word3(upper2)})`);
     }
     if (containerLoadKg !== null) {
-      if (!known2(container.payloadKg)) missing.push(`Payload (container ${type})`);
+      if (!known2(container.payloadKg)) missing2.push(`Payload (container ${type})`);
       else if (containerLoadKg > container.payloadKg) reasons.push(`The container would carry ${Math.round(containerLoadKg)} kg, over the payload of ${container.payloadKg} kg.`);
     } else {
-      missing.push("The gross weight of everything in the container");
+      missing2.push("The gross weight of everything in the container");
     }
   }
   const unique3 = (a) => [...new Set(a)];
-  if (reasons.length) return { result: "CANNOT_STACK", reasons: unique3(reasons), missing: unique3(missing) };
-  if (missing.length) return { result: "NOT_CHECKED", reasons: [], missing: unique3(missing) };
+  if (reasons.length) return { result: "CANNOT_STACK", reasons: unique3(reasons), missing: unique3(missing2) };
+  if (missing2.length) return { result: "NOT_CHECKED", reasons: [], missing: unique3(missing2) };
   return { result: "CAN_STACK", reasons: [], missing: [] };
 }
 function withManufacturerRating(calc, manufacturer) {
@@ -81115,11 +81945,11 @@ function drumUnits(line, drums, safety, rows) {
     const tare = positive13(lag?.emptyWeightKg) ? lag.emptyWeightKg : positive13(master?.emptyWeightKg) ? master.emptyWeightKg : null;
     const cableKg = positive13(line.kgPerKm) ? Math.round(cut / 1e3 * line.kgPerKm) : null;
     const standard = resolveDrumMasterPhysicalDimensions(r.drumCode, cut, positive13(line.kgPerKm) ? line.kgPerKm : 0);
-    const missing = [];
-    if (!(flange && width)) missing.push(`The size of drum ${r.drumCode} is not in the Drum Master (a standard size is used only to place it).`);
-    if (!tare) missing.push(`The empty weight of drum ${r.drumCode} is not in the Drum Master.`);
-    if (cableKg === null) missing.push(`The cable of line ${line.lineNumber} has no weight, so the weight of its drums is not known.`);
-    for (const m2 of lag?.issueMessages ?? []) missing.push(m2);
+    const missing2 = [];
+    if (!(flange && width)) missing2.push(`The size of drum ${r.drumCode} is not in the Drum Master (a standard size is used only to place it).`);
+    if (!tare) missing2.push(`The empty weight of drum ${r.drumCode} is not in the Drum Master.`);
+    if (cableKg === null) missing2.push(`The cable of line ${line.lineNumber} has no weight, so the weight of its drums is not known.`);
+    for (const m2 of lag?.issueMessages ?? []) missing2.push(m2);
     const gross = tare && cableKg !== null ? Math.round(tare + cableKg) : null;
     for (let i = 1; i <= n2; i++) {
       out.push({
@@ -81134,7 +81964,7 @@ function drumUnits(line, drums, safety, rows) {
         heightMm: flange,
         grossWeightKg: gross,
         lagged: Boolean(lag?.lagged),
-        missing: [...new Set(missing)],
+        missing: [...new Set(missing2)],
         fallback: {
           lengthMm: flange ?? standard.flangeMm,
           widthMm: width ?? standard.widthMm,
@@ -81167,13 +81997,13 @@ function palletUnits(line, rows, pallet, notes) {
     const shortM = row2.lastPieceLengthM !== null && pieceM !== null ? pieceM - row2.lastPieceLengthM : 0;
     const make = (n2, pieces, isLast) => {
       const height = isLast ? row2.loadedHeightLastMm : row2.loadedHeightFullMm;
-      const missing = [];
-      if (!pallet.footprintApproved) missing.push("The pallet footprint is waiting for approval.");
-      if (pallet.emptyWeightKg === null) missing.push("The empty weight of the pallet is not entered.");
-      if (!positive13(pallet.ownHeightMm)) missing.push("The pallet's own height is not entered (the load height counts the spools only).");
-      if (row2.itemEmptyWeightKg === null) missing.push(`The empty weight of the spool or coil ${row2.code} is not entered.`);
-      if (!positive13(line.kgPerKm)) missing.push(`The cable of line ${line.lineNumber} has no weight.`);
-      if (!positive13(height)) missing.push("The loaded height of the pallet is not known (the pallet height or the spool height is missing).");
+      const missing2 = [];
+      if (!pallet.footprintApproved) missing2.push("The pallet footprint is waiting for approval.");
+      if (pallet.emptyWeightKg === null) missing2.push("The empty weight of the pallet is not entered.");
+      if (!positive13(pallet.ownHeightMm)) missing2.push("The pallet's own height is not entered (the load height counts the spools only).");
+      if (row2.itemEmptyWeightKg === null) missing2.push(`The empty weight of the spool or coil ${row2.code} is not entered.`);
+      if (!positive13(line.kgPerKm)) missing2.push(`The cable of line ${line.lineNumber} has no weight.`);
+      if (!positive13(height)) missing2.push("The loaded height of the pallet is not known (the pallet height or the spool height is missing).");
       const gross = pieceKg !== null && pallet.emptyWeightKg !== null && positive13(line.kgPerKm) ? Math.round(pieces * pieceKg + pallet.emptyWeightKg - (isLast && shortM > 0 ? shortM * line.kgPerKm / 1e3 : 0)) : null;
       out.push({
         id: `${line.id}:pallet:${rowIndex}:${n2}`,
@@ -81187,7 +82017,7 @@ function palletUnits(line, rows, pallet, notes) {
         heightMm: positive13(height) ? height : null,
         grossWeightKg: gross,
         lagged: false,
-        missing,
+        missing: missing2,
         fallback: {
           lengthMm: pallet.footprintLengthMm,
           widthMm: pallet.footprintWidthMm,
@@ -81884,6 +82714,9 @@ quotationFlowRouter.put("/quotations/:id/technical/container-plan", route((req, 
 quotationFlowRouter.post("/quotations/:id/technical/container-plan/check", route((req, actor) => checkTechnicalContainerArrangement(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get("/quotations/:id/technical/activity", route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get("/technical-office/manager-pilot", route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
+quotationFlowRouter.get("/technical-office/manager-states", route((req, actor) => getOfficeManagerFigures({ period: req.query.period }, actor)));
+quotationFlowRouter.get("/technical-office/engineer-states", route((_req, actor) => getOfficeEngineerFigures(actor)));
+quotationFlowRouter.get("/sales/states", route((_req, actor) => getSalesStates(actor)));
 quotationFlowRouter.get("/counters", route((req, actor) => getFlowCounters(actor, req.query.audience)));
 quotationFlowRouter.get("/quotations/:id/chat", route((req, actor) => listQuotationChat(req.params.id, actor)));
 quotationFlowRouter.post("/quotations/:id/chat", route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));
@@ -82951,7 +83784,7 @@ function latestQuotation(row2) {
 function isVipInquiry2(row2) {
   return row2.technicalOfficeRequests.some((t) => t.processCode === "VIP_FAST_TRACK") || getInquiryProcessCode({ commercialMetadata: row2.commercialMetadata }) === "VIP_FAST_TRACK";
 }
-function stateOf2(row2) {
+function stateOf3(row2) {
   return deriveSalesState({
     salesOutcome: row2.salesOutcome,
     assigneeUserId: row2.salesAssigneeUserId,
@@ -82960,7 +83793,7 @@ function stateOf2(row2) {
 }
 function toSalesRequestRow(row2, names, actor) {
   const quotation = latestQuotation(row2);
-  const state = stateOf2(row2);
+  const state = stateOf3(row2);
   const hasTcr = row2.technicalOfficeRequests.length > 0;
   const first = row2.lines[0];
   return {
@@ -83164,34 +83997,14 @@ function projectSalesOrderForActor(order, actor) {
 function projectSalesOrderListForActor(orders, actor) {
   return orders.map((order) => projectSalesOrderForActor(order, actor));
 }
-function canViewCostBreakdown(actor) {
-  if (actor.userType !== "customer") return true;
-  const perms = actor.permissions;
-  return Boolean(perms?.costingPricing || perms?.salesQuotations);
-}
-function projectLineCostingForActor(payload, actor) {
+function projectLineCostingForActor(payload, actor, bomReadable) {
   if (!payload || typeof payload !== "object") return payload;
-  const copy = { ...payload };
-  if (actor.userType === "customer") {
-    delete copy.unpricedMaterials;
-    delete copy.partial;
-  }
-  if (canViewCostBreakdown(actor)) {
-    return actor.userType === "customer" ? copy : payload;
-  }
-  delete copy.materialBreakdown;
-  delete copy.layers;
-  delete copy.formulaTrace;
-  delete copy.costSheet;
-  delete copy.gates;
-  delete copy.assumedDrumPlan;
-  delete copy.freightIncluded;
-  if (copy.totals && typeof copy.totals === "object") {
-    const totals = { ...copy.totals };
-    delete totals.layerTotals;
-    copy.totals = totals;
-  }
-  return copy;
+  if (actor.userType === "customer") return costingForCustomer(payload);
+  return bomReadable ? payload : costingTotalsOnly(payload);
+}
+function projectLineCalculationForActor(calculation, actor, bomReadable) {
+  const { inputSnapshot: _input, referenceSnapshot: _reference, snapshots: _snapshots, ...kept } = calculation;
+  return { ...bomReadable ? calculation : kept, outputSnapshot: projectLineCostingForActor(calculation.outputSnapshot, actor, bomReadable) };
 }
 function canViewInternalInquiryCosts(actor) {
   if (actor.userType !== "customer") return true;
@@ -83325,14 +84138,11 @@ function drumFlagsFromCosting(costing) {
 }
 
 // src/server/salesWorkbenchDetail.ts
-var BOM_PREVIEW_ROWS = 12;
 async function buildSalesRequestDetail(row2, sales, actor) {
   const tcrByLine = new Map(row2.technicalOfficeRequests.filter((t) => t.inquiryLineId).map((t) => [t.inquiryLineId, t]));
   const calcIds = row2.lines.map((l) => l.costingCalculationId).filter((id) => Boolean(id));
-  const materials = [...new Set(row2.lines.map((l) => l.materialNumber).filter((m2) => Boolean(m2)))];
-  const [snapshots, bomRows, names] = await Promise.all([
+  const [snapshots, names] = await Promise.all([
     costingSnapshotsFor(calcIds),
-    bomRowsFor(materials),
     userNames2([row2.salesAssigneeUserId ?? ""])
   ]);
   const breakdownWithheld = lineCostingRuleApplies(actor) && isSalesQuotationRecord(row2.commercialMetadata);
@@ -83340,7 +84150,6 @@ async function buildSalesRequestDetail(row2, sales, actor) {
     const tcr = tcrByLine.get(line.id) ?? null;
     const snapshot = line.costingCalculationId ? snapshots.get(line.costingCalculationId) ?? null : null;
     const label2 = snapshot ? tcr?.autoCostedAt ? "Auto-Costed VIP" : "Costing Approved" : null;
-    const bom = bomRows.filter((b) => b.cableMaterialNumber === line.materialNumber);
     return {
       id: line.id,
       lineNumber: line.lineNumber,
@@ -83350,17 +84159,7 @@ async function buildSalesRequestDetail(row2, sales, actor) {
       uom: line.quantityUom,
       lengthMeters: Number(line.requestedLengthMeters),
       tcr: tcr ? { id: tcr.id, requestNumber: tcr.requestNumber, state: tcr.customCableState } : null,
-      costing: snapshot ? breakdownWithheld ? { label: label2, preview: null, breakdownWithheld: true, ...drumFlagsFromCosting(snapshot) } : { label: label2, preview: projectLineCostingForActor(snapshot, actor) } : null,
-      bom: {
-        total: bom.length,
-        rows: bom.slice(0, BOM_PREVIEW_ROWS).map((b) => ({
-          rawMaterialCode: b.rawMaterialCode,
-          rawMaterialName: b.rawMaterial?.description ?? null,
-          quantity: Number(b.consumption),
-          unit: b.uom,
-          processStage: b.processStage
-        }))
-      }
+      costing: snapshot ? breakdownWithheld ? { label: label2, preview: null, breakdownWithheld: true, ...drumFlagsFromCosting(snapshot) } : { label: label2, preview: projectLineCostingForActor(snapshot, actor, false) } : null
     };
   });
   const tcrs = row2.technicalOfficeRequests;
@@ -83387,11 +84186,11 @@ async function buildSalesRequestDetail(row2, sales, actor) {
     vip: isVipInquiry2(row2),
     assigneeUserId: row2.salesAssigneeUserId,
     assigneeName: row2.salesAssigneeUserId ? names.get(row2.salesAssigneeUserId) ?? null : null,
-    state: stateOf2(row2),
+    state: stateOf3(row2),
     lines,
     tcrs: tcrs.map((t) => ({ id: t.id, requestNumber: t.requestNumber, state: t.customCableState })),
     timeline,
-    actions: salesActionsFor(stateOf2(row2), row2.salesAssigneeUserId, sales, tcrs.length > 0),
+    actions: salesActionsFor(stateOf3(row2), row2.salesAssigneeUserId, sales, tcrs.length > 0),
     customerCancel: customerCancelOf(row2, sales)
   };
 }
@@ -83514,7 +84313,7 @@ async function performSalesAction(idOrNumber, action, input, actor) {
   const row2 = await loadVisible(idOrNumber, sales);
   const holder = row2.salesAssigneeUserId;
   const hasTcr = row2.technicalOfficeRequests.length > 0;
-  const check = checkSalesAction(action, stateOf2(row2), holder, sales, hasTcr, input);
+  const check = checkSalesAction(action, stateOf3(row2), holder, sales, hasTcr, input);
   if (check.ok === false) return fail19(check.code, check.message);
   const reason = (input.reason || "").trim() || null;
   const actorName7 = actor.name || actor.email || null;
@@ -83547,7 +84346,7 @@ async function performSalesAction(idOrNumber, action, input, actor) {
     entity: "CommercialInquiry",
     entityId: row2.inquiryNumber,
     action: AUDIT_ACTION[action],
-    oldValue: { assigneeUserId: holder, state: stateOf2(row2) },
+    oldValue: { assigneeUserId: holder, state: stateOf3(row2) },
     newValue: { assigneeUserId: action === "assign" || action === "take" ? assigneeId : null, reason },
     message: `Sales workbench ${action.replace(/_/g, " ")}: ${row2.inquiryNumber}`
   }).catch((err) => console.warn("[sales-workbench] audit failed", row2.inquiryNumber, err));
@@ -84101,6 +84900,9 @@ async function requireInternalCostingReadAuth(req, res) {
 }
 var costingRouter = (0, import_express17.Router)();
 costingRouter.get("/readiness/:materialNumber", async (req, res) => {
+  const actor = await actorFromRequest2(req);
+  if (!actor.id && !actor.email && !actor.name) return res.status(401).json({ error: "Sign in is required to view costing readiness.", code: "UNAUTHORIZED" });
+  if (!canReadBom(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: "UNAUTHORIZED" });
   try {
     const list = await evaluateCableCostingReadiness(req.params.materialNumber);
     if (!list.length) return res.status(404).json({ error: "Cable not found." });
@@ -84823,7 +85625,7 @@ function reasonMatches(reasons, pattern) {
 }
 function summarizeReadinessFromPreview(preview) {
   const reasons = preview.blockingReasons || [];
-  const missing = [...reasons];
+  const missing2 = [...reasons];
   const bomOk = !reasonMatches(reasons, /BOM|conflict/i) && (preview.materialBreakdown && preview.materialBreakdown.length > 0 || preview.status === "READY");
   const pricesOk = !reasonMatches(reasons, /UNPRICED|PRICE_NOT_CONFIGURED|No approved price/i);
   const rmOk = !reasonMatches(reasons, /RAW_MATERIAL_NOT_FOUND|unknown raw material/i);
@@ -84831,11 +85633,11 @@ function summarizeReadinessFromPreview(preview) {
   const formulaOk = !reasonMatches(reasons, /FORMULA|Gate 5/i);
   const logisticsOk = preview.extensionLayers?.logistics?.status === "CONFIGURED";
   const packingOk = preview.extensionLayers?.packing?.status === "CONFIGURED";
-  if (!logisticsOk && !missing.some((m2) => /logistics|incoterm/i.test(m2))) {
-    missing.push("LOGISTICS_NOT_CONFIGURED");
+  if (!logisticsOk && !missing2.some((m2) => /logistics|incoterm/i.test(m2))) {
+    missing2.push("LOGISTICS_NOT_CONFIGURED");
   }
-  if (!packingOk && !missing.some((m2) => /packing|drum/i.test(m2))) {
-    missing.push("PACKING_NOT_CONFIGURED");
+  if (!packingOk && !missing2.some((m2) => /packing|drum/i.test(m2))) {
+    missing2.push("PACKING_NOT_CONFIGURED");
   }
   return {
     materialNumber: preview.materialNumber || "",
@@ -84849,7 +85651,7 @@ function summarizeReadinessFromPreview(preview) {
     formula: Boolean(formulaOk),
     logistics: logisticsOk,
     packing: packingOk,
-    missing,
+    missing: missing2,
     calculationId: preview.calculationId,
     persisted: Boolean(preview.persisted)
   };
@@ -89510,8 +90312,8 @@ function homePlanFor(roles) {
 }
 
 // src/server/companyOverviewService.ts
-var CACHE_MS2 = 15e3;
-var cache2 = null;
+var CACHE_MS3 = 15e3;
+var cache3 = null;
 function actorRoles(actor) {
   return [...actor.roles || [], actor.role || ""].filter(Boolean);
 }
@@ -89647,9 +90449,9 @@ async function buildOverview2(now) {
   };
 }
 async function cachedOverview(now) {
-  if (cache2 && now.getTime() - cache2.at < CACHE_MS2) return cache2.value;
+  if (cache3 && now.getTime() - cache3.at < CACHE_MS3) return cache3.value;
   const value = await buildOverview2(now);
-  cache2 = { at: now.getTime(), value };
+  cache3 = { at: now.getTime(), value };
   return value;
 }
 async function getCompanyOverview(actor, now = /* @__PURE__ */ new Date()) {
@@ -95123,7 +95925,7 @@ async function loadContext(inquiryId, actor) {
     hasActivePortalUser: hasActivePortalUser({ activePortalUsers })
   };
 }
-function stateOf3(ctx) {
+function stateOf4(ctx) {
   const q = ctx.quotation;
   const eligibility = customerReplyRefusal(ctx);
   const stateRefusal = customerReplyStateRefusal({
@@ -95155,7 +95957,7 @@ function stateOf3(ctx) {
   };
 }
 async function getCustomerReplyState(inquiryId, actor) {
-  return stateOf3(await loadContext(inquiryId, actor));
+  return stateOf4(await loadContext(inquiryId, actor));
 }
 async function storeReplyAttachment(raw, ctx, actor) {
   if (raw == null) return null;
@@ -95179,7 +95981,7 @@ async function recordCustomerReplyOnBehalf(inquiryId, body2, actor) {
   const ctx = await loadContext(inquiryId, actor);
   const refusal = customerReplyRefusal(ctx);
   if (refusal) fail23("UNAUTHORIZED", refusal);
-  const state = stateOf3(ctx);
+  const state = stateOf4(ctx);
   if (!state.canRecord) fail23("CONFLICT", state.recordRefusedReason ?? "The customer reply cannot be recorded now.");
   const parsed3 = parseCustomerReplyInput(body2, cairoToday());
   if (parsed3.ok === false) return fail23("VALIDATION", parsed3.message);
@@ -96819,14 +97621,14 @@ function selectEligibleConfirmedDrumPlans(input) {
       throw issue("VALIDATION_FAILED", "inquiryLineId does not match the shipment group inquiry line.");
     }
   }
-  const missing = selected.filter(
+  const missing2 = selected.filter(
     (l) => !l.currentDrumPlanId || l.currentDrumPlanStatus !== "CONFIRMED"
   );
-  if (missing.length > 0) {
+  if (missing2.length > 0) {
     throw issue(
       "VALIDATION_FAILED",
       `Every eligible cutting-length requirement must have a current CONFIRMED drum plan. Missing on line(s): ${[
-        ...new Set(missing.map((l) => l.lineNumber))
+        ...new Set(missing2.map((l) => l.lineNumber))
       ].join(", ")}.`
     );
   }
@@ -99310,21 +100112,21 @@ function resolveSnapshotDrumGeometry(input) {
 }
 function buildSnapshotDrumsFromDrumPlan(lines, resolve) {
   const drums = [];
-  const missing = [];
+  const missing2 = [];
   for (const line of lines) {
     const { master, packing } = resolve(line);
     const geom = resolveSnapshotDrumGeometry({ line, master, packing });
     if (!geom) {
-      missing.push(line.drumCode || line.id);
+      missing2.push(line.drumCode || line.id);
       continue;
     }
     const gross = line.grossLoadedDrumWeightKg != null && Number.isFinite(line.grossLoadedDrumWeightKg) ? line.grossLoadedDrumWeightKg : null;
     if (gross == null || !(gross > 0)) {
-      missing.push(`${line.drumCode || line.id}:grossWeight`);
+      missing2.push(`${line.drumCode || line.id}:grossWeight`);
       continue;
     }
     if (!Number.isInteger(line.numberOfDrums) || line.numberOfDrums < 1) {
-      missing.push(`${line.drumCode || line.id}:quantity`);
+      missing2.push(`${line.drumCode || line.id}:quantity`);
       continue;
     }
     drums.push({
@@ -99339,7 +100141,7 @@ function buildSnapshotDrumsFromDrumPlan(lines, resolve) {
       grossWeightKg: gross
     });
   }
-  return { drums, missing };
+  return { drums, missing: missing2 };
 }
 function flattenLineageFromDrumPlans(inquiryId, shipment, drumPlans) {
   const primary = drumPlans[0];
@@ -99560,7 +100362,7 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
   const materialByLine = new Map(inquiryLines.map((l) => [l.id, l.materialNumber ?? null]));
   const drumPlanPins = [];
   const resolvedDrums = [];
-  const missing = [];
+  const missing2 = [];
   for (const drumPlan of orderedPlans) {
     if (drumPlan.inquiryLine.inquiryId !== study2.inquiryId) {
       throw issue("VALIDATION_FAILED", "Drum plan does not belong to this inquiry.");
@@ -99653,13 +100455,13 @@ async function captureInputSnapshotFromConfirmedDrumPlan(studyId, input, actor) 
             cableLengthM: line.cuttingLengthM
           }))
         );
-      } else missing.push(...built.missing);
+      } else missing2.push(...built.missing);
     }
     drumPlanPins.push(pin);
   }
-  if (!resolvedDrums.length || missing.length) {
+  if (!resolvedDrums.length || missing2.length) {
     throw issue("VALIDATION_FAILED", "Missing drum master/packing geometry required for container study snapshot.", {
-      missingDrums: missing
+      missingDrums: missing2
     });
   }
   const lineage = flattenLineageFromDrumPlans(
@@ -99744,7 +100546,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
   const v2LineIds = new Set(inquiryLines.filter((l) => l.v2CurrentDrumPlanId).map((l) => l.id));
   const drumPlanPins = [];
   const resolvedDrums = [];
-  const missing = [];
+  const missing2 = [];
   let hadUnconfirmedPhysical = false;
   let hadPhysical = false;
   let hadCuttingWithoutDrums = false;
@@ -99798,7 +100600,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
       const master = await resolveMasterPin(null, row2.drumCode);
       const packing = await resolvePackingForDrum(row2.drumCode, master?.drumMasterId || null);
       if (weightKgKm == null || !(weightKgKm > 0)) {
-        missing.push(`${row2.drumCode}:cableWeight`);
+        missing2.push(`${row2.drumCode}:cableWeight`);
         continue;
       }
       const cableKg = cableWeightKgFromCuttingLength(row2.cuttingLengthM, weightKgKm);
@@ -99844,7 +100646,7 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
             cableLengthM: row2.cuttingLengthM
           }))
         );
-      } else missing.push(...built.missing);
+      } else missing2.push(...built.missing);
     }
     if (pin.drumLinePins.length) drumPlanPins.push(pin);
   }
@@ -99857,9 +100659,9 @@ async function captureInputSnapshotFromConfirmedVersionASchedule(studyId, input,
     }
     throw issue("VALIDATION_FAILED", CONTAINER_STUDY_PHYSICAL_SCHEDULE_MISSING_MESSAGE);
   }
-  if (!resolvedDrums.length || missing.length) {
+  if (!resolvedDrums.length || missing2.length) {
     throw issue("VALIDATION_FAILED", "Missing drum master/packing geometry required for container study snapshot.", {
-      missingDrums: missing
+      missingDrums: missing2
     });
   }
   const lineage = flattenLineageFromDrumPlans(
@@ -100107,10 +100909,10 @@ async function syncEntireInquiryMembership(input) {
     select: { inquiryLineId: true }
   });
   const have = new Set(existing.map((row2) => row2.inquiryLineId));
-  const missing = all.filter((id) => !have.has(id));
-  if (!missing.length) return;
+  const missing2 = all.filter((id) => !have.has(id));
+  if (!missing2.length) return;
   await prisma5.containerShipmentGroupLine.createMany({
-    data: missing.map((inquiryLineId) => ({ shipmentGroupId: input.shipmentGroupId, inquiryLineId })),
+    data: missing2.map((inquiryLineId) => ({ shipmentGroupId: input.shipmentGroupId, inquiryLineId })),
     skipDuplicates: true
   });
 }
@@ -103285,11 +104087,13 @@ inquiriesRouter.post("/:id/calculate-cost", async (req, res) => {
   try {
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { inquiry, lines } = await calculateInquiryCost(req.params.id, actor);
+    const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : void 0,
       lines: lines.map((row2) => ({
         ...row2,
-        result: row2.result ? projectLineCostingForActor(row2.result, actor) : void 0
+        blockingReasons: bomReadable ? row2.blockingReasons : messagesWithoutMaterials(row2.blockingReasons, row2.result),
+        result: row2.result ? projectLineCostingForActor(row2.result, actor, bomReadable) : void 0
       })),
       message: "Inquiry costing completed."
     });
@@ -103314,12 +104118,14 @@ inquiriesRouter.post("/:id/lines/:lineId/calculate-cost", async (req, res) => {
   }
   const parsed3 = parseCostingOverrides(req.body);
   if (parsed3.ok === false) return res.status(400).json({ error: parsed3.error, code: "VALIDATION_FAILED" });
+  let bomReadable = false;
   try {
     await assertMayViewLineCostBreakdown(actor, req.params.id);
+    bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     const { result, line } = await calculateInquiryLineCost(req.params.id, req.params.lineId, actor, { overrides: parsed3.overrides });
     const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id, inquiryFileViewerOf(actor)) : null;
     res.json({
-      result: projectLineCostingForActor(result, actor),
+      result: projectLineCostingForActor(result, actor, bomReadable),
       line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : void 0,
       message: "Cost calculated successfully."
@@ -103330,10 +104136,10 @@ inquiriesRouter.post("/:id/lines/:lineId/calculate-cost", async (req, res) => {
     if (err.code === "COSTING_LOCKED") return res.status(409).json({ error: err.message, code: err.code });
     if (COSTING_UNPROCESSABLE.has(err.code)) {
       return res.status(422).json({
-        error: err.message,
+        error: bomReadable ? err.message : messagesWithoutMaterials([err.message], err.result)[0],
         code: err.code,
-        blockingReasons: err.blockingReasons || [],
-        result: err.result ? projectLineCostingForActor(err.result, actor) : void 0
+        blockingReasons: bomReadable ? err.blockingReasons || [] : messagesWithoutMaterials(err.blockingReasons, err.result),
+        result: err.result ? projectLineCostingForActor(err.result, actor, bomReadable) : void 0
       });
     }
     if (err.code === "UNAUTHORIZED") return res.status(403).json({ error: err.message, code: err.code });
@@ -103346,13 +104152,12 @@ inquiriesRouter.get("/:id/lines/:lineId/costing", async (req, res) => {
   try {
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const costing = await getInquiryLineCosting(req.params.id, req.params.lineId, actor);
+    const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
       ...costing,
-      breakdown: projectLineCostingForActor(costing.breakdown, actor),
-      calculation: costing.calculation ? {
-        ...costing.calculation,
-        outputSnapshot: projectLineCostingForActor(costing.calculation.outputSnapshot, actor)
-      } : null
+      breakdown: projectLineCostingForActor(costing.breakdown, actor, bomReadable),
+      line: projectInquiryForActor({ lines: [costing.line] }, actor).lines?.[0] ?? costing.line,
+      calculation: costing.calculation ? projectLineCalculationForActor(costing.calculation, actor, bomReadable) : null
     });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
@@ -106689,8 +107494,8 @@ async function replaceCableStandards(actor, materialNumber, rows) {
   if (normalized2.some((row2) => !row2.standardCode || !["PRIMARY", "ADDITIONAL"].includes(row2.role))) throw issue("VALIDATION_FAILED", "Each cable standard requires a code and PRIMARY or ADDITIONAL role.");
   const standards = await prisma5.technicalStandard.findMany({ where: { code: { in: normalized2.map((row2) => row2.standardCode) }, active: true }, select: { code: true } });
   const allowed = new Set(standards.map((row2) => row2.code));
-  const missing = normalized2.find((row2) => !allowed.has(row2.standardCode));
-  if (missing) throw issue("VALIDATION_FAILED", `Technical standard ${missing.standardCode} is missing or inactive.`);
+  const missing2 = normalized2.find((row2) => !allowed.has(row2.standardCode));
+  if (missing2) throw issue("VALIDATION_FAILED", `Technical standard ${missing2.standardCode} is missing or inactive.`);
   const result = await prisma5.$transaction(async (tx) => {
     await tx.cableStandard.deleteMany({ where: { cableMaterialNumber: materialNumber } });
     return Promise.all(normalized2.map((row2) => tx.cableStandard.create({ data: { cableMaterialNumber: materialNumber, standardCode: row2.standardCode, role: row2.role }, include: { standard: true } })));
