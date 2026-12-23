@@ -193,6 +193,16 @@ export async function r13ImportManager(ctx, report) {
   const batch = qa(s, 'cable-import-batch').find((b) => /c2-import\.xlsx/.test(s.text(b)));
   report.check('R13-9 manager (Aya): sees the engineer\'s batch with Approve and Reject', Boolean(batch) && Boolean(s.all('[data-testid="cable-import-approve"]', batch).length) && Boolean(s.all('[data-testid="cable-import-reject"]', batch).length), '');
   if (!batch) return;
+  // R13-14.1: before Approve, every field and every BOM line is on the screen (a batch of five rows or fewer opens by itself).
+  await s.waitFor(() => s.all('[data-testid="cable-import-fields"]', batch).length > 0, { what: 'the fields of the rows', timeout: 20000 }).catch(() => {});
+  const reviews = s.all('[data-testid="cable-import-review"]', batch);
+  const rows = s.all('[data-testid="cable-import-row"]', batch);
+  report.check('R13-14.1 manager (Aya): every row shows its 15 fields before Approve', reviews.length === rows.length && reviews.every((r) => s.all('[data-testid="cable-import-fields"] tbody tr', r).length === 15), `${reviews.length} of ${rows.length} rows`);
+  report.check('R13-14.1 manager (Aya): every row shows its BOM lines, or says why there are none', reviews.every((r) => s.all('[data-testid="cable-import-bom"] tbody tr', r).length > 0 || /gives no BOM/.test(s.text(r))), reviews.map((r) => s.all('[data-testid="cable-import-bom"] tbody tr', r).length).join(', '));
+  await s.click(s.all('[data-testid="cable-import-show-all"]', batch)[0], { settle: 400 });
+  report.check('R13-14.1 manager (Aya): Hide all closes the rows', s.all('[data-testid="cable-import-review"]', batch).length === 0, '');
+  await s.click(s.all('[data-testid="cable-import-show-all"]', batch)[0], { settle: 400 });
+  report.check('R13-14.1 manager (Aya): Show all opens them again', s.all('[data-testid="cable-import-review"]', batch).length === rows.length, '');
   await s.click(s.all('[data-testid="cable-import-reject"]', batch)[0], { settle: 400 });
   const confirm = q(s, 'cable-import-reject-confirm');
   report.check('R13-9 manager (Aya): Reject waits for a reason (the button is off)', Boolean(confirm) && confirm.disabled === true, '');
