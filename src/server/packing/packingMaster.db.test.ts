@@ -281,7 +281,8 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.deepEqual(edited.canBeStackedOn, null);
       const verified = await verifyDrumSafetyVersion(drumCode, v.versionNo, people.manager);
       assert.equal(verified.status, 'VERIFIED');
-      assert.equal(verified.verifiedBy, people.manager.name);
+      assert.equal(verified.verifiedBy, people.manager.id, 'the verifier is stored as the user id');
+      assert.equal(verified.verifiedByName, people.manager.name, 'the name is looked up from the id');
       assert.ok(verified.verifiedAt);
       assert.equal((await refusal(updateDrumSafetyDraft(drumCode, v.versionNo, { manufacturer: 'Other' }, people.manager))).code, 'CONFLICT');
       assert.equal((await refusal(verifyDrumSafetyVersion(drumCode, v.versionNo, people.manager))).code, 'CONFLICT');
@@ -292,6 +293,17 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal((await refusal(retireDrumSafetyVersion(drumCode, second.versionNo, people.manager))).code, 'CONFLICT');
       const listed = (await listDrumSafety(people.engineer)).drums.find((d) => d.drumCode === drumCode);
       assert.deepEqual(listed?.versions.map((x) => x.status), ['RETIRED', 'VERIFIED', 'DRAFT'], 'newest first; the earlier ones stay');
+      const shown = listed?.versions.find((x) => x.versionNo === v.versionNo);
+      assert.deepEqual([shown?.verifiedBy, shown?.verifiedByName], [people.manager.id, people.manager.name], 'the list carries the id and the name');
+    });
+    it('a verifier written as a name before this rule is shown as it is', async () => {
+      const prisma = getPrisma()!;
+      const v = await addDrumSafetyVersion(drumCode, { manufacturer: 'Test Maker', stackingInstructionRef: 'DOC-legacy' }, people.manager);
+      await verifyDrumSafetyVersion(drumCode, v.versionNo, people.manager);
+      await prisma.drumSafetyProfileVersion.updateMany({ where: { profile: { drumCode }, versionNo: v.versionNo }, data: { verifiedBy: 'Legacy Name Typed Before' } });
+      const shown = (await listDrumSafety(people.engineer)).drums.find((d) => d.drumCode === drumCode)!.versions.find((x) => x.versionNo === v.versionNo)!;
+      assert.deepEqual([shown.verifiedBy, shown.verifiedByName], ['Legacy Name Typed Before', 'Legacy Name Typed Before']);
+      await retireDrumSafetyVersion(drumCode, v.versionNo, people.manager);
     });
     it('a draft keeps its lists when they are sent again and clears them when they are sent empty', async () => {
       const v = await addDrumSafetyVersion(drumCode, { permittedOrientations: ['ON_SIDE', 'UPRIGHT'], canBeStackedOn: ['*'] }, people.manager);
@@ -321,6 +333,7 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal(std.containers.find((c) => c.typeCode === '40STD')?.versions.length, 2, '40OT never borrows or writes 40STD: it keeps its two seeded versions (the verified one and the door draft)');
       const verified = await verifyContainerSafetyVersion('40OT', ot.versionNo, people.manager);
       assert.equal(verified.status, 'VERIFIED');
+      assert.deepEqual([verified.verifiedBy, verified.verifiedByName], [people.manager.id, people.manager.name], 'the verifier is the user id; the name is looked up from it');
       assert.equal((await refusal(updateContainerSafetyDraft('40OT', ot.versionNo, { payloadKg: 1 }, people.manager))).code, 'CONFLICT');
       const retired = await retireContainerSafetyVersion('40OT', ot.versionNo, people.manager);
       assert.equal(retired.status, 'RETIRED');
