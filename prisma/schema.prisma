@@ -6136,6 +6136,8 @@ model CableImportBatch {
   uploadedByName   String?
   status           CableImportBatchStatus @default(PENDING_APPROVAL)
   rowCount         Int
+  /// R13-14.1: what the upload did not read (columns the template does not know), as a list of sentences.
+  readNotes        Json?
   decidedByUserId  String?
   decidedByName    String?
   decidedAt        DateTime?

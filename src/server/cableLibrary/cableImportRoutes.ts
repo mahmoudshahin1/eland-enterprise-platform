@@ -5,12 +5,13 @@
  *   GET  /import-template.xlsx      the empty Excel template
  *   GET  /imports                   the queue (what waits, what was decided, and whether the viewer may decide each batch)
  *   POST /imports                   upload the filled template: { fileName, contentBase64 }. Rows are staged, nothing is usable yet.
+ *   GET  /imports/:id/review        every column and BOM line of each row of one batch, before deciding
  *   POST /imports/:id/decision      { decision: 'APPROVE' | 'REJECT', reason?, rowIds? }
  */
 import { Router, type Request, type Response } from 'express';
 import { resolveRequestActor, type RequestActor } from '../auth';
 import { sendHttpError } from '../httpErrorMapper';
-import { assertCanDownloadTemplate, decideCableImport, importTemplateWorkbook, listCableImports, uploadCableImport } from './cableImportService';
+import { assertCanDownloadTemplate, decideCableImport, importTemplateWorkbook, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
 
 export const cableImportRouter = Router();
 
@@ -44,6 +45,14 @@ cableImportRouter.get('/imports', async (req, res) => {
 cableImportRouter.post('/imports', async (req, res) => {
   try {
     res.status(201).json(await uploadCableImport(req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.get('/imports/:id/review', async (req, res) => {
+  try {
+    res.json(await reviewCableImport(req.params.id, await actorOf(req)));
   } catch (err) {
     fail(res, err);
   }

@@ -3,8 +3,9 @@
  * rejects them. Staged rows live in their own tables, so they are in no quotation, no costing and no search until approved.
  *
  *   importTemplateWorkbook   the empty template
- *   uploadCableImport        read, validate (a missing column is refused by name), stage as PENDING_APPROVAL, tell every active TO manager
+ *   uploadCableImport        read (cableImportWorkbook), validate (a missing column is refused by name), stage as PENDING_APPROVAL, tell every active TO manager
  *   listCableImports         the queue: what waits, what was decided, and whether the viewer may decide each batch
+ *   reviewCableImport        every column and every BOM line of each row of one batch, for the approver
  *   decideCableImport        approve or reject a batch or some of its rows; roles and "not your own upload" are checked here
  *
  * An approved NEW material becomes a cable (with its BOM). An approved change to an EXISTING material is never applied in place: it becomes
@@ -22,10 +23,11 @@ import { createUserNotification } from '../userNotificationService';
 import { validateEnglishOnlyText } from '../../domain/englishOnlyValidation';
 import { normalizeBomStage } from '../../domain/customCableBom';
 import {
-  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, TO_MANAGER_ROLE, cableImportDecisionGate, canSeeCableImports,
+  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, TO_MANAGER_ROLE, repeatedBomLineProblems, cableImportDecisionGate, canSeeCableImports,
   canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type CurrentBomLine, type ImportBomLine,
 } from '../../domain/cableLibrary/cableImport';
-import { XLSX_READ_OPTIONS } from './cableDocumentReader';
+import { buildImportRowReview, type ImportRowReview } from '../../domain/cableLibrary/cableImportReview';
+import { readCableImportWorkbook } from './cableImportWorkbook';
 import { scheduleRematchAfterImport } from './cableProposalService';
 import { applyImportRowToExistingCable, recordFirstBomVersionOfNewCable, IMPORT_BATCH_PREFIX } from './cableImportApply';
 import { setCableVersionContext } from '../cableVersions/cableVersionContext';
@@ -70,17 +72,14 @@ async function activeManagers(exceptUserId?: string): Promise<Array<{ id: string
   });
 }
 
-function sheetTable(wb: XLSX.WorkBook, name: string): unknown[][] | null {
-  const actual = wb.SheetNames.find((n) => n.trim().toLowerCase() === name.toLowerCase());
-  return actual ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[actual], { header: 1, blankrows: false, raw: false }) : null;
-}
-
 export interface UploadedCableImport {
   batchId: string;
   fileName: string;
   rows: number;
   existingMaterials: number;
   managersNotified: number;
+  /** What the file held that was not read (columns the template does not know). */
+  readNotes: string[];
 }
 
 export async function uploadCableImport(body: { fileName?: unknown; contentBase64?: unknown }, actor: RequestActor): Promise<UploadedCableImport> {
@@ -93,20 +92,12 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   if (bytes.length > MAX_BYTES) throw issue('VALIDATION_FAILED', 'The file is larger than 8 MB.');
   if (!/\.(xlsx|xlsm|xls)$/i.test(fileName)) throw issue('VALIDATION_FAILED', 'Upload the Excel template (.xlsx).');
 
-  let wb: XLSX.WorkBook;
-  try {
-    wb = XLSX.read(bytes, XLSX_READ_OPTIONS);
-  } catch {
-    throw issue('VALIDATION_FAILED', 'The file could not be read as an Excel workbook.');
-  }
-  const cablesTable = sheetTable(wb, IMPORT_CABLES_SHEET);
-  if (!cablesTable) throw issue('VALIDATION_FAILED', `The workbook has no "${IMPORT_CABLES_SHEET}" sheet. Start from the template.`);
-  const cables = readImportCableRows(cablesTable);
+  const workbook = readCableImportWorkbook(bytes);
+  const cables = readImportCableRows(workbook.cables);
   if (cables.missingColumns.length) {
     throw issue('VALIDATION_FAILED', `The "${IMPORT_CABLES_SHEET}" sheet is missing the column${cables.missingColumns.length > 1 ? 's' : ''}: ${cables.missingColumns.join(', ')}.`, { missingColumns: cables.missingColumns });
   }
-  const bomTable = sheetTable(wb, IMPORT_BOM_SHEET);
-  const bom = bomTable ? readImportBomLines(bomTable) : { missingColumns: [], lines: [] as ImportBomLine[], problems: [] as string[] };
+  const bom = workbook.bom ? readImportBomLines(workbook.bom) : { missingColumns: [], lines: [] as ImportBomLine[], problems: [] as string[], notes: [] as string[] };
   if (bom.missingColumns.length) {
     throw issue('VALIDATION_FAILED', `The "${IMPORT_BOM_SHEET}" sheet is missing the column${bom.missingColumns.length > 1 ? 's' : ''}: ${bom.missingColumns.join(', ')}.`, { missingColumns: bom.missingColumns });
   }
@@ -116,14 +107,7 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   const prisma = db();
   const numbers = new Set(cables.rows.map((r) => r.materialNumber.toUpperCase()));
   for (const line of bom.lines) if (!numbers.has(line.materialNumber.toUpperCase())) problems.push(`BOM row ${line.sheetRow}: material ${line.materialNumber} is not on the cable sheet.`);
-  // The same raw material twice in the same stage of one cable is refused here: approval would fail on the unique line and the batch could never be approved.
-  const seenBomLines = new Map<string, number>();
-  for (const line of bom.lines) {
-    const key = `${line.materialNumber.toUpperCase()}|${line.rawMaterialCode.toUpperCase()}|${String(line.processStage ?? '').toUpperCase()}`;
-    const first = seenBomLines.get(key);
-    if (first !== undefined) problems.push(`BOM row ${line.sheetRow}: ${line.rawMaterialCode} is repeated for ${line.materialNumber}${line.processStage ? ` in the ${line.processStage.toLowerCase()} stage` : ''} (first on row ${first}). Give each raw material once per stage.`);
-    else seenBomLines.set(key, line.sheetRow);
-  }
+  problems.push(...repeatedBomLineProblems(bom.lines));
   // Every raw material of the BOM must be in the raw material master (a cable cannot be built from a material nobody knows).
   const codes = [...new Set(bom.lines.map((l) => l.rawMaterialCode))];
   const known = codes.length ? new Set((await prisma.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code)) : new Set<string>();
@@ -145,6 +129,8 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   // The BOM each existing cable has now (the BOM version in force), so the approver sees what the file's BOM would change line by line.
   const currentBom = await currentBomLinesOf(prisma, [...existingByNumber.values()].map((e) => e.materialNumber).filter((m) => bomByNumber.has(m.toUpperCase())));
 
+  const readNotes = [...cables.notes, ...bom.notes];
+
   const batch = await prisma.$transaction(async (tx) => {
     const created = await tx.cableImportBatch.create({
       data: {
@@ -153,6 +139,7 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
         uploadedByUserId: actor.id!,
         uploadedByName: actor.name || actor.email || null,
         rowCount: cables.rows.length,
+        readNotes: readNotes.length ? readNotes : Prisma.JsonNull,
         rows: {
           create: cables.rows.map((r) => {
             const found = existingByNumber.get(r.materialNumber.toUpperCase());
@@ -197,8 +184,11 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
       link: '/internal/technical-office?tab=cable-import',
     });
   }
-  return { batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length };
+  return { batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length, readNotes };
 }
+
+/** The stored notes of a batch as sentences (a batch uploaded before notes were kept has none). */
+export const readNotesOf = (value: Prisma.JsonValue | null): string[] => (Array.isArray(value) ? value.map(String) : []);
 
 export async function listCableImports(actor: RequestActor): Promise<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] }> {
   assertSignedIn(actor);
@@ -218,10 +208,51 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       canDecide: gate.allowed && pending > 0,
       // The reason is only worth saying to someone who holds the manager role; for others the buttons are not there at all.
       cannotDecideBecause: !gate.allowed && rolesOf(actor).includes(TO_MANAGER_ROLE) ? gate.reason : null,
-      pendingRows: pending, rows,
+      pendingRows: pending, readNotes: readNotesOf(b.readNotes), rows,
     };
   });
   return { batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
+}
+
+/**
+ * R13-14.1: what the approver reads before deciding: every template column and every BOM line of each row. A waiting row is compared with
+ * the cable and the BOM in force now, a decided one shows what was stored. The same people as the queue; no prices are read.
+ */
+export async function reviewCableImport(batchId: string, actor: RequestActor): Promise<{ batchId: string; rows: ImportRowReview[] }> {
+  assertSignedIn(actor);
+  if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
+  const prisma = db();
+  const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, rows: { orderBy: { sheetRow: 'asc' } } } });
+  if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
+  const waiting = batch.rows.filter((r) => r.status === 'PENDING_APPROVAL' && r.existingMaterial).map((r) => r.materialNumber);
+  const cables = waiting.length
+    ? await prisma.cableMaster.findMany({
+        where: { materialNumber: { in: waiting, mode: 'insensitive' } },
+        select: { materialNumber: true, itemCode: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true },
+      })
+    : [];
+  const cableByNumber = new Map(cables.map((c) => [c.materialNumber.toUpperCase(), c]));
+  const currentBom = await currentBomLinesOf(prisma, cables.map((c) => c.materialNumber));
+  const bomOf = (value: Prisma.JsonValue | null): ImportBomLine[] => (Array.isArray(value) ? (value as unknown as ImportBomLine[]) : []);
+  const codes = [...new Set([...batch.rows.flatMap((r) => bomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)])];
+  // A code only a stored change still names (a line removed by a decided row) has no description to show.
+  const materials = codes.length ? await prisma.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true, description: true } }) : [];
+  const descriptions = new Map(materials.map((m) => [m.code, m.description]));
+  return {
+    batchId: batch.id,
+    rows: batch.rows.map((r) => {
+      const found = cableByNumber.get(r.materialNumber.toUpperCase());
+      return buildImportRowReview(
+        {
+          id: r.id, materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, status: r.status,
+          values: (r.params ?? {}) as Record<string, string | undefined>, bom: bomOf(r.bom),
+          proposedChange: r.proposedChange && typeof r.proposedChange === 'object' ? (r.proposedChange as Record<string, { from: string; to: string }>) : null,
+        },
+        found ? { cable: found as unknown as Record<string, unknown>, bom: currentBom.get(found.materialNumber.toUpperCase()) ?? [] } : null,
+        descriptions,
+      );
+    }),
+  };
 }
 
 function reasonText(value: unknown): string {
@@ -323,7 +354,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
 type Tx = Prisma.TransactionClient;
 
 /** The lines of the BOM version in force (the highest approved or published one) of each cable, by upper-case material number. */
-async function currentBomLinesOf(prisma: ReturnType<typeof db>, materials: string[]): Promise<Map<string, CurrentBomLine[]>> {
+export async function currentBomLinesOf(prisma: ReturnType<typeof db>, materials: string[]): Promise<Map<string, CurrentBomLine[]>> {
   const out = new Map<string, CurrentBomLine[]>();
   if (materials.length === 0) return out;
   const versions = await prisma.bomVersion.findMany({ where: { cableMaterialNumber: { in: materials }, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { cableMaterialNumber: true, versionNo: true } });
