@@ -11,7 +11,7 @@
 //   r13PackingEngineerAfter  The engineer again: the cable's packing now carries the weights the manager entered and is final; the
 //                            Technical Office "Packing data" tab shows the packing list and the drum and container safety data
 //                            to read, with no change button (review item 10).
-//   r13PackingCostingScreen  The quotation is released; Costing opens it in the Costing box and presses Run preview: cable 1 (on
+//   r13PackingCostingScreen  The quotation is released; Costing opens it in the Costing box and presses Calculate: cable 1 (on
 //                            spools) carries the warning "The chosen packing (spool or coil) has no price." and Costing done stays
 //                            on; cable 2 (Packing off) has none (review items 2 to 4).
 //   r13PackingCosting        Costing manager (O41): reads the packing rules, the spools and the safety data; no box or button to change any of it.
@@ -239,8 +239,8 @@ export async function r13PackingCostingScreen(ctx, report) {
   report.check('R13-7A Costing screen: the released quotation is in the Costing box', Boolean(row), box ? s.text(box).slice(0, 200) : 'no box');
   if (!row) return;
   await s.click(s.findClickable(made.number, { root: row }) || row, { settle: 1200 });
-  const run = await s.waitFor(() => q(s, 'cost-preview-run'), { what: 'Run preview', timeout: 20000 }).catch(() => null);
-  report.check('R13-7A Costing screen: the Costing box offers Run preview above Costing done', Boolean(run) && Boolean(q(s, 'costing-done-bar')), '');
+  const run = await s.waitFor(() => q(s, 'cost-preview-run'), { what: 'Calculate', timeout: 20000 }).catch(() => null);
+  report.check('R13-7A Costing screen: the Costing box offers Calculate above Costing done', Boolean(run) && Boolean(q(s, 'costing-done-bar')), '');
   if (!run) return;
   await s.click(run, { settle: 300 });
   await s.waitFor(() => q(s, 'cost-preview-table') || q(s, 'cost-preview-error') || q(s, 'cost-preview-missing'), { what: 'the preview', timeout: 45000 }).catch(() => {});

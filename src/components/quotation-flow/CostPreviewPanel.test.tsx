@@ -1,5 +1,5 @@
 /**
- * The cost preview panel and the Costing done bar as drawn (no browser needed): before Run preview, while it runs,
+ * The cost preview panel and the Costing done bar as drawn (no browser needed): before it is worked out, while it runs,
  * after a passing and a refused preview, and on an error. The clicks themselves are in CostPreview.dom.test.tsx.
  */
 import assert from 'node:assert/strict';
@@ -27,6 +27,10 @@ const PASS: CostPreview = {
   quotationBlocker: null,
   metals: [{ metal: 'Copper', usdPerTonne: 9000, source: 'Set on the quotation', quoteDate: '2026-12-10' }],
   exchangeRates: [{ currency: 'USD', rate: 50, toCurrency: 'LE', source: 'Exchange rate table', date: '2026-01-01' }],
+  rates: {
+    metals: [{ metal: 'Copper', usdPerTonne: 9000, source: 'Set on the quotation', quoteDate: '2026-12-10', used: true, note: null }],
+    exchangeRates: [{ currency: 'USD', rate: 50, toCurrency: 'LE', source: 'Exchange rate table', date: '2026-01-01' }],
+  },
 };
 
 const REFUSED: CostPreview = {
@@ -45,11 +49,11 @@ const panel = (props: Partial<React.ComponentProps<typeof CostPreviewPanel>>) =>
 const bar = (preview: CostPreview | null) => renderToStaticMarkup(<CostingDoneBar preview={preview} actions={['costing_complete']} onAction={() => undefined} />);
 
 describe('Cost preview panel (drawn)', () => {
-  it('before Run preview: the button, the label, a prompt and no numbers; Costing done is on', () => {
+  it('before it is worked out: the button, the label, a prompt and no numbers; Costing done is on', () => {
     const html = panel({});
     assert.match(html, /data-testid="cost-preview-run"/);
-    assert.match(text(html), /Run preview/);
-    assert.match(text(html), /Run the preview to see what Costing done would lock/);
+    assert.match(text(html), /Calculate/);
+    assert.match(text(html), /Press Calculate to see what Costing done would lock/);
     assert.match(text(html), /Preview: not saved\. Costing done saves and locks it\./);
     assert.doesNotMatch(html, /cost-preview-table/);
     assert.doesNotMatch(bar(null), /disabled/);
@@ -67,7 +71,7 @@ describe('Cost preview panel (drawn)', () => {
     assert.match(t, /Cost per km \(USD\)/);
     assert.match(t, /4,334\.83/);
     assert.match(t, /Total for the quotation \(USD\) 8,669\.65 USD/);
-    assert.match(t, /Copper: 9,000\.00 USD per tonne/);
+    assert.match(t, /Copper 9,000\.00 USD per tonne/);
     assert.match(t, /Warnings \(they do not stop Costing done\): Line 1 \(CU-4X70\): Scrap rule R1 has no rate for PVC\./);
     assert.doesNotMatch(t, /Costing done will refuse/);
     const b = bar(PASS);

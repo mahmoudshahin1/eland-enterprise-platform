@@ -8,14 +8,24 @@ import type {
   CostPreview,
   CostPreviewBomLine,
   CostPreviewDrumRow,
-  CostPreviewExchangeRate,
   CostPreviewLine,
-  CostPreviewMetal,
   CostPreviewParts,
   DrumStandardLengthInput,
 } from '../../services/quotationFlowApiService';
+import type { CostPreviewBomPrice } from '../../domain/costing/costPreviewPrices';
 import { costingDoneFix } from '../../domain/costing/costPreview';
+import { parseNoDrumPriceWarning } from '../../domain/costing/drumPriceWarning';
 import { DRUM_STANDARD_LENGTH_MAX_M } from '../../domain/costing/costSheetDrumStandardLength';
+
+/** Where Costing enters what the strip or a BOM line says is missing. */
+export const METAL_PRICES_HREF = '/internal/costing?tab=market_metal_pricing';
+export const EXCHANGE_RATES_HREF = '/internal/costing?tab=exchange_rates';
+export const RAW_MATERIAL_PRICES_HREF = '/internal/costing?tab=raw_material_prices';
+
+export const COST_PREVIEW_STALE = 'Something changed. Press Calculate.';
+
+/** Up to this many cables, every BOM is open when the quotation opens. */
+export const BOM_OPEN_UP_TO = 5;
 
 export const COST_PREVIEW_LABEL = 'Preview: not saved. Costing done saves and locks it.';
 
@@ -34,6 +44,7 @@ const METRES = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const RATE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
 export const money = (n: number | null | undefined): string => (n == null ? '—' : MONEY.format(n));
+export const rateNumber = (n: number): string => RATE.format(n);
 export const metres = (n: number): string => `${METRES.format(n)} m`;
 
 /** A YYYY-MM-DD day as "10 Dec 2026". */
@@ -43,15 +54,19 @@ export function dayText(day: string | null | undefined): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-export function metalText(m: CostPreviewMetal): string {
-  const date = dayText(m.quoteDate);
-  return `${m.metal}: ${MONEY.format(m.usdPerTonne)} USD per tonne (${m.source}${date ? `, quoted ${date}` : ', no quote date'})`;
+/** "2,150.00 USD per tonne"; null when there is no figure to show. */
+export function bomPriceText(p: CostPreviewBomPrice | undefined): string | null {
+  return p?.price == null ? null : `${MONEY.format(p.price)} ${p.currency ?? ''}${p.per ? ` per ${p.per}` : ''}`.replace(/\s+/g, ' ').trim();
 }
 
-export function rateText(r: CostPreviewExchangeRate): string {
-  const date = dayText(r.date);
-  return `1 ${r.currency} = ${RATE.format(r.rate)} ${r.toCurrency} (${r.source}${date ? `, from ${date}` : ''})`;
+/** The day a price applies from, or ended. */
+export function bomPriceDate(p: CostPreviewBomPrice | undefined): string {
+  const day = dayText(p?.date);
+  return day ? (p!.state === 'EXPIRED' ? `ended ${day}` : day) : '—';
 }
+
+/** A material the costing counts as 0 for want of a price it can use. */
+export const priceIsMissing = (p: CostPreviewBomPrice | undefined): boolean => Boolean(p && p.state !== 'LME' && p.state !== 'APPROVED');
 
 const lineName = (l: { lineNumber: number; materialNumber: string | null }) => `Line ${l.lineNumber}${l.materialNumber ? ` (${l.materialNumber})` : ''}`;
 
@@ -76,21 +91,32 @@ export function warningItems(preview: CostPreview): PreviewProblem[] {
   return preview.lines.flatMap((l) => (l.warnings ?? []).map((w) => ({ where: lineName(l), text: w })));
 }
 
+/** Whether a price, a metal price or an exchange rate the quotation needs is missing (Costing done raises an alarm for it). */
+export function hasMissingPrice(preview: CostPreview): boolean {
+  return (
+    preview.lines.some((l) => (l.bom ?? []).some((b) => priceIsMissing(b.price)) || l.warnings?.some((w) => parseNoDrumPriceWarning(w))) ||
+    Boolean(preview.rates?.metals.some((m) => m.used && m.usdPerTonne == null) || preview.rates?.exchangeRates.some((r) => r.rate == null))
+  );
+}
+
 /**
- * Costing done mirrors the server: it is off only when a preview the server just ran says Costing done would be
- * refused. With no preview (not run, or it failed) it stays on, and the server checks again when it is pressed.
+ * The words beside Costing done, as the server decides it: a missing price, drum price or rate is an alarm and does not
+ * stop it; a line with no BOM, no drums or no diameter does, and the note names it. The button itself is never off: the
+ * server checks again when it is pressed.
  */
-export function costingDoneState(preview: CostPreview | null): { disabled: boolean; note: string } {
+export function costingDoneState(preview: CostPreview | null): { disabled: boolean; note: string; refused?: boolean } {
   if (preview && !preview.costingDoneWouldPass) {
-    return {
-      disabled: false,
-      note: 'ALARM: Some items are missing (e.g. drums, BOM, raw material prices, or freight) and were treated as 0. You can still press Costing done to proceed.',
-    };
+    const items = blockerItems(preview).map((b) => `${b.where}: ${b.text}`);
+    const more = items.length > 3 ? ` And ${items.length - 3} more above.` : '';
+    return { disabled: false, refused: true, note: `Costing done will be refused until this is fixed. ${items.slice(0, 3).map((t) => t.replace(/\.?$/, '.')).join(' ')}${more}` };
+  }
+  if (preview && hasMissingPrice(preview)) {
+    return { disabled: false, note: 'A missing price or rate counts as 0, with an alarm. It does not stop Costing done.' };
   }
   return { disabled: false, note: 'Costing done builds the cutting and drum plans, locks this costing and sends the quotation back to Sales.' };
 }
 
-export const COST_PREVIEW_NOT_RUN = 'Run the preview to see what Costing done would lock and anything that would stop it.';
+export const COST_PREVIEW_NOT_RUN = 'Press Calculate to see what Costing done would lock and anything that would stop it.';
 
 /** The total row's caption: the whole quotation, or only the lines that can be costed. */
 export function totalCaption(preview: CostPreview): string {

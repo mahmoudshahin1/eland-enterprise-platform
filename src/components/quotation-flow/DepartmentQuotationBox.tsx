@@ -34,6 +34,9 @@ const COLUMNS: Record<DeptBoxDepartment, ToFlowColumn[]> = {
   planning: ['quotation', 'customer', 'region', 'priority', 'status', 'owner', 'engineer', 'arrived', 'released', 'salesOrder'],
 };
 
+/** What the costing of a quotation rests on, as far as its detail shows it. */
+const costingBasisOf = (d: QuotationFlowDetail) => JSON.stringify([d.inquiryId, d.versionNo, d.stage, d.technicalSummary ?? null]);
+
 /**
  * One box for the departments on the Technical Office path: Procurement answers the engineer,
  * Costing answers Sales or finishes the costing, Planning reads what was released. Selecting a
@@ -63,6 +66,9 @@ export const DepartmentQuotationBox: React.FC<{
   const [action, setAction] = useState<FlowAction | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Moves when a live refresh brings other cables, drums or stage: the cost preview then says it is out of date.
+  const [liveChange, setLiveChange] = useState(0);
+  const costedOn = useRef('');
   // Below the xl layout the selected quotation sits under the list: bring it into view when one is picked there.
   const selectedPanelRef = useRef<HTMLElement | null>(null);
   const scrollToSelected = useRef(false);
@@ -163,7 +169,9 @@ export const DepartmentQuotationBox: React.FC<{
         quotationFlowApi
           .detail(token, id)
           .then((next) => {
-            if (isCurrent(seq, id)) setDetail(next);
+            if (!isCurrent(seq, id)) return;
+            if (costedOn.current && costedOn.current !== costingBasisOf(next)) setLiveChange((n) => n + 1);
+            setDetail(next);
           })
           .catch(() => undefined);
       }
@@ -171,6 +179,7 @@ export const DepartmentQuotationBox: React.FC<{
     { fallbackMs: 30_000, enabled: Boolean(token), paused: Boolean(action) }
   );
 
+  costedOn.current = detail ? costingBasisOf(detail) : '';
   const selectedOrder = department === 'planning' ? list.data?.rows.find((r) => r.inquiryId === selectedId)?.salesOrder ?? null : null;
   const { top: buttons, afterPreview } = detail ? splitDeptActions(department, detail.availableActions) : { top: [], afterPreview: [] };
 
@@ -327,7 +336,7 @@ export const DepartmentQuotationBox: React.FC<{
       )}
       {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
       {detail && afterPreview.length > 0 && (
-        <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} actions={afterPreview} onAction={setAction} />
+        <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} changeKey={liveChange} actions={afterPreview} onAction={setAction} />
       )}
 
       {detail && action && (

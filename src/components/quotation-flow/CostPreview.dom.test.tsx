@@ -1,8 +1,8 @@
 /**
- * Costing box: the cost preview sits between the Technical Office's work (technical view) and Costing done. Run
- * preview asks the server for the dry run (a GET, nothing else), the panel shows each cable, its cost per km and the
+ * Costing box: the cost preview sits between the Technical Office's work (technical view) and Costing done. It
+ * is worked out when the quotation opens and on Calculate (a GET, nothing else), the panel shows each cable, its cost per km and the
  * quotation total, a line that would stop Costing done says why and what to fix, warnings are apart, Costing done is
- * off only when the server said it would be refused, and nobody without Costing done (Sales) gets a preview. The
+ * never off, and nobody without Costing done (Sales) gets a preview. The
  * server is a mocked fetch.
  */
 import { afterEach, describe, it } from 'node:test';
@@ -74,6 +74,13 @@ const PREVIEW: CostPreview = {
   quotationBlocker: null,
   metals: [{ metal: 'Copper', usdPerTonne: 9000, source: 'Set on the quotation', quoteDate: '2026-12-10' }],
   exchangeRates: [{ currency: 'USD', rate: 50, toCurrency: 'LE', source: 'Exchange rate table', date: '2026-01-01' }],
+  rates: {
+    metals: [
+      { metal: 'Copper', usdPerTonne: 9000, source: 'Set on the quotation', quoteDate: '2026-12-10', used: true, note: null },
+      { metal: 'Aluminium', usdPerTonne: null, source: null, quoteDate: null, used: false, note: null },
+    ],
+    exchangeRates: [{ currency: 'USD', rate: 50, toCurrency: 'LE', source: 'Exchange rate table', date: '2026-01-01' }],
+  },
 };
 
 const MISSING: CostPreview = {
@@ -126,11 +133,10 @@ async function openBox(user: TestUser, available: FlowAction[], previews: Served
 }
 
 describe('Costing box: cost preview before Costing done', { skip }, () => {
-  it('waits for Run preview, then shows each cable, cost per km and the total, between the technical view and Costing done', async () => {
+  it('opens already calculated, with each cable, cost per km and the total, between the technical view and Costing done', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [PREVIEW]);
-    await page.waitFor(() => Boolean(q('cost-preview-empty')), 'the preview before it is run');
-    assert.equal(previewCalls(dom.calls).length, 0, 'nothing is worked out until Run preview');
-    assert.equal(costingDone().disabled, false, 'Costing done is on before any preview');
+    await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table, with no press');
+    assert.equal(previewCalls(dom.calls).length, 1, 'worked out once');
 
     const view = q('costing-technical-view')!;
     const preview = q('cost-preview')!;
@@ -141,9 +147,7 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     assert.ok(!Array.from(aside.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Costing done'), 'Costing done is only under the preview');
     assert.match(aside.textContent || '', /cost preview below, then press Costing done/);
 
-    await page.click(page.button(/Run preview/, preview));
-    await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');
-    assert.equal(previewCalls(dom.calls).length, 1);
+    assert.ok(page.button(/Calculate/, preview));
     assert.equal(q('cost-preview-label')?.textContent, 'Preview: not saved. Costing done saves and locks it.');
     const one = q('cost-preview-line-1')!.textContent || '';
     assert.match(one, /CU-4X70/);
@@ -156,8 +160,10 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     assert.match(total, /Total for the quotation \(USD\)/);
     assert.match(total, /10,709\.65/);
     const rates = q('cost-preview-rates')!.textContent || '';
-    assert.match(rates, /Copper: 9,000\.00 USD per tonne \(Set on the quotation, quoted 10 Dec 2026\)/);
-    assert.match(rates, /1 USD = 50 LE \(Exchange rate table, from 1 Jan 2026\)/);
+    assert.match(rates, /Copper9,000\.00 USD per tonneSet on the quotation, quoted 10 Dec 2026/);
+    assert.match(rates, /AluminiumNo published priceNo cable in this quotation uses it\./);
+    assert.match(rates, /1 USD = 50 LEExchange rate table, from 1 Jan 2026/);
+    assert.ok(q('cost-preview-rates')!.compareDocumentPosition(q('cost-preview-table')!) & Node.DOCUMENT_POSITION_FOLLOWING, 'the strip is on top');
     assert.equal(q('cost-preview-missing'), null, 'nothing stops Costing done');
     assert.match(q('cost-preview-warnings')!.textContent || '', /Warnings \(they do not stop Costing done\).*Line 2 \(PVC-3X2\.5\): Raw material PVC price is in kg/);
     assert.equal(costingDone().disabled, false, 'a passing preview leaves Costing done on');
@@ -167,8 +173,6 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
   it('R13-7A: a cable packed in spools or coils shows "the chosen packing has no price" on Costing\'s own screen, as a warning that leaves Costing done on', async () => {
     const packed: CostPreview = { ...PREVIEW, lines: [{ ...PREVIEW.lines[0], warnings: [pricingAlarmLabel(ALARM_PACKING_NOT_PRICED)] }, { ...PREVIEW.lines[1], warnings: [] }] };
     const { page } = await openBox(costing, ['costing_complete'], [packed]);
-    await page.waitFor(() => Boolean(q('cost-preview-empty')), 'the preview before it is run');
-    await page.click(page.button(/Run preview/, q('cost-preview')!));
     await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');
     const warnings = q('cost-preview-warnings')!.textContent || '';
     assert.match(warnings, /Warnings \(they do not stop Costing done\)/);
@@ -188,8 +192,6 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
       ],
     };
     const { page } = await openBox(costing, ['costing_complete'], [lagged]);
-    await page.waitFor(() => Boolean(q('cost-preview-empty')), 'the preview before it is run');
-    await page.click(page.button(/Run preview/, q('cost-preview')!));
     await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');
     const warnings = q('cost-preview-warnings')!.textContent || '';
     assert.match(warnings, /Line 1 \(CU-4X70\): Lagging weight missing for drum EWD800/);
@@ -201,10 +203,8 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     await page.unmount();
   });
 
-  it('Run preview again asks the server again and shows the new numbers; nothing is sent but the read', async () => {
+  it('Calculate asks the server again and shows the new numbers; nothing is sent but the read', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [PREVIEW, { ...PREVIEW, total: 11000, computedAt: '2026-12-18T09:45:00.000Z' }]);
-    await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
-    await page.click(q<HTMLButtonElement>('cost-preview-run')!);
     await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');
     await page.click(q<HTMLButtonElement>('cost-preview-run')!);
     await page.waitFor(() => /11,000\.00/.test(q('cost-preview-total')?.textContent || ''), 'the new total');
@@ -214,10 +214,8 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     await page.unmount();
   });
 
-  it('says which line would stop Costing done, why and what to fix, totals the rest; Costing done stays on with the ALARM note (O34: the screen of 21 Dec, non-blocking alarms)', async () => {
+  it('says which line would stop Costing done, why and what to fix, totals the rest; Costing done stays on and its note names what the server will refuse', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [MISSING]);
-    await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
-    await page.click(q<HTMLButtonElement>('cost-preview-run')!);
     await page.waitFor(() => Boolean(q('cost-preview-missing')), 'the problems');
     const missing = q('cost-preview-missing')!.textContent || '';
     assert.match(missing, /Costing done will refuse this quotation until this is fixed/);
@@ -229,9 +227,9 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     assert.match(total, /Total of the lines that can be costed \(1 of 2\)/);
     assert.match(total, /8,669\.65/);
 
-    // Today's screen (deb26c1, "non-blocking alarms"): the button is NOT turned off; the bar says what was treated as 0 and that Costing done can still be pressed.
+    // The button is never turned off (O34); the words beside it agree with the server, which refuses a cable with no BOM.
     assert.equal(costingDone().disabled, false, 'Costing done stays on: the server decides when it is pressed');
-    assert.match(q('costing-done-note')!.textContent || '', /ALARM: Some items are missing .* You can still press Costing done to proceed\./);
+    assert.match(q('costing-done-note')!.textContent || '', /^Costing done will be refused until this is fixed\. Line 2 \(CD-NOBOM\): cable CD-NOBOM has no BOM\.$/);
     await page.click(costingDone());
     assert.ok(q('flow-action-confirm'), 'pressing it opens the Costing done dialog');
     assert.equal(dom.calls.filter((c) => c.method !== 'GET').length, 0, 'and nothing is sent until the dialog is confirmed');
@@ -240,8 +238,6 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
 
   it('Costing done after a passing preview opens its dialog and sends the step', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [PREVIEW]);
-    await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
-    await page.click(q<HTMLButtonElement>('cost-preview-run')!);
     await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');
     await page.click(costingDone());
     await page.waitFor(() => Boolean(q('flow-action-confirm')), 'the Costing done dialog');
@@ -254,8 +250,6 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
 
   it('shows the server refusal as an error and leaves Costing done on (the server decides when it is pressed)', async () => {
     const { page } = await openBox(costing, ['costing_complete'], [{ status: 403, error: 'Only Costing sees the cost preview.' }]);
-    await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
-    await page.click(q<HTMLButtonElement>('cost-preview-run')!);
     await page.waitFor(() => Boolean(q('cost-preview-error')), 'the error');
     assert.match(q('cost-preview-error')!.textContent || '', /Only Costing sees the cost preview\./);
     assert.equal(q('cost-preview-table'), null);
@@ -263,18 +257,15 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     await page.unmount();
   });
 
-  it('Refresh on the box drops the preview, which may be out of date, and the Costing done note goes back to its normal words', async () => {
-    const { dom, page } = await openBox(costing, ['costing_complete'], [MISSING]);
-    await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
-    await page.click(q<HTMLButtonElement>('cost-preview-run')!);
+  it('Refresh on the box works it out again, and the Costing done note follows the new figures', async () => {
+    const { dom, page } = await openBox(costing, ['costing_complete'], [MISSING, PREVIEW]);
     await page.waitFor(() => Boolean(q('cost-preview-missing')), 'the problems');
-    assert.match(q('costing-done-note')!.textContent || '', /^ALARM: Some items are missing/);
+    assert.match(q('costing-done-note')!.textContent || '', /^Costing done will be refused/);
     await page.click(page.button('Refresh'));
-    await page.waitFor(() => Boolean(q('cost-preview-empty')), 'the preview dropped');
+    await page.waitFor(() => /10,709\.65/.test(q('cost-preview-total')?.textContent || ''), 'the new figures');
     assert.equal(q('cost-preview-missing'), null);
-    assert.equal(costingDone().disabled, false);
-    assert.match(q('costing-done-note')!.textContent || '', /^Costing done builds the cutting and drum plans/, 'the alarm note is gone with the preview');
-    assert.equal(previewCalls(dom.calls).length, 1, 'not run again by itself');
+    assert.equal(previewCalls(dom.calls).length, 2);
+    assert.match(q('costing-done-note')!.textContent || '', /^Costing done builds the cutting and drum plans/);
     await page.unmount();
   });
 
