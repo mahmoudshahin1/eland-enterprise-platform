@@ -25403,6 +25403,34 @@ var init_technicalOfficeMetrics = __esm({
   }
 });
 
+// src/server/salesRegionScope.ts
+function isSalesTeamViewer(actor) {
+  const roles = rolesOf(actor);
+  return roles.includes("SALES_MANAGER") || roles.includes("SYSTEM_ADMINISTRATOR");
+}
+async function salesRegionScopeOf(prisma5, actor, userId) {
+  const team = isSalesTeamViewer(actor);
+  const isAdmin = rolesOf(actor).includes("SYSTEM_ADMINISTRATOR");
+  const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma5, userId) : [];
+  const isHeadOfSales = isAdmin || team && await isUserHeadOfSales(prisma5, userId);
+  const scoped = team && !isHeadOfSales;
+  return {
+    team,
+    isAdmin,
+    isHeadOfSales,
+    managedRegions,
+    regionFilter: scoped ? { marketRegion: { in: managedRegions } } : {},
+    noRegionAssigned: scoped && managedRegions.length === 0
+  };
+}
+var rolesOf;
+var init_salesRegionScope = __esm({
+  "src/server/salesRegionScope.ts"() {
+    init_quotationSalesOwnerRepository();
+    rolesOf = (actor) => [...actor.roles || [], actor.role || ""].map((r) => String(r).toUpperCase());
+  }
+});
+
 // src/domain/salesTakeOwnership.ts
 function takeOwnershipRefusal(facts) {
   if (!facts.isSalesRepresentative || facts.canChangeOwner) return { message: TAKE_OWNERSHIP_REPS_ONLY, code: "FORBIDDEN" };
@@ -27848,10 +27876,14 @@ var init_salesOrderRevisionService = __esm({
 // src/server/salesOrderRevisions/salesOrderAmendmentService.ts
 var salesOrderAmendmentService_exports = {};
 __export(salesOrderAmendmentService_exports, {
+  VIP_DIRECT_REASON: () => VIP_DIRECT_REASON,
+  applyRevisedVersionDirectly: () => applyRevisedVersionDirectly,
   approveSalesOrderAmendment: () => approveSalesOrderAmendment,
   loadOrderForRevisions: () => loadOrderForRevisions,
   notifyOwnersOfAmendment: () => notifyOwnersOfAmendment,
-  prepareSalesOrderAmendment: () => prepareSalesOrderAmendment
+  notifyPlanningOfRevision: () => notifyPlanningOfRevision,
+  prepareSalesOrderAmendment: () => prepareSalesOrderAmendment,
+  revisedVersionUpdatesOrderDirectly: () => revisedVersionUpdatesOrderDirectly
 });
 function db4() {
   const prisma5 = getPrisma();
@@ -27927,6 +27959,134 @@ function reasonText(value) {
   if (checked.ok === false) throw issue("VALIDATION_FAILED", checked.message);
   return checked.value.trim();
 }
+async function approveInTx(tx, amendmentId, reasonRaw, actor, opts = {}) {
+  const first = await tx.salesOrderAmendment.findUnique({ where: { id: amendmentId }, select: { id: true, salesOrderId: true } });
+  if (!first) throw issue("NOT_FOUND", "That amendment was not found.");
+  await tx.$queryRaw`SELECT id FROM "EpcSalesOrder" WHERE id = ${first.salesOrderId} FOR UPDATE`;
+  const order = await tx.epcSalesOrder.findUniqueOrThrow({ where: { id: first.salesOrderId }, include: { lines: true } });
+  const amendment = await tx.salesOrderAmendment.findUniqueOrThrow({ where: { id: amendmentId } });
+  const inquiry = order.inquiryId ? await tx.commercialInquiry.findUnique({ where: { id: order.inquiryId }, select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true } }) : null;
+  if (!opts.direct) {
+    if (!inquiry) throw new DomainError("UNAUTHORIZED", "Only the quotation's Sales owner can approve the Sales Order amendment: this order has no quotation to name an owner.", { reason: "NOT_SALES_OWNER" });
+    await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor: { id: actor.id, roles: actor.roles, role: actor.role }, step: "SO_AMENDMENT" });
+  }
+  const quotation = await tx.commercialQuotation.findUnique({
+    where: { id: amendment.toQuotationId },
+    include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: "asc" } } }
+  });
+  const accepted = Boolean(
+    quotation && !quotation.supersededByQuotationId && (quotation.status === "ACCEPTED" || quotation.commercialApprovalStatus === "APPROVED" && quotation.fulfillmentType === "DIRECT_ORDER")
+  );
+  const refusal = amendmentApprovalRefusal({
+    amendmentStatus: amendment.status,
+    orderStatus: order.status,
+    integrationStatus: order.integrationStatus,
+    quotationStillAccepted: accepted,
+    reason: reasonRaw
+  });
+  if (refusal) {
+    throw issue(refusal.code === "REASON_REQUIRED" || refusal.code === "REASON_TOO_LONG" ? "VALIDATION_FAILED" : refusal.code === "NOT_PENDING" ? "CONFLICT" : "INVALID_STATE", refusal.message);
+  }
+  const reason = reasonText(reasonRaw);
+  if (reason.length > AMENDMENT_REASON_MAX) throw issue("VALIDATION_FAILED", `The reason can have at most ${AMENDMENT_REASON_MAX} characters.`);
+  await ensureRevisionZero(tx, order.id);
+  const latest2 = await tx.epcSalesOrderRevision.findFirstOrThrow({ where: { salesOrderId: order.id }, orderBy: { revNo: "desc" } });
+  if (latest2.id !== amendment.fromRevisionId) {
+    throw issue("CONFLICT", "The Sales Order moved to another revision after this amendment was prepared. Reload.");
+  }
+  const next = latest2.revNo + 1;
+  const lineData = salesOrderLineData(quotation.lines);
+  await tx.epcSalesOrderLine.deleteMany({ where: { salesOrderId: order.id } });
+  const versionHeader = await versionHeaderFields(tx, amendment.toInquiryId);
+  await tx.epcSalesOrder.update({
+    where: { id: order.id },
+    data: {
+      inquiryId: amendment.toInquiryId ?? order.inquiryId,
+      quotationId: quotation.id,
+      revisionNo: next + 1,
+      ...versionHeader,
+      lines: { create: lineData }
+    }
+  });
+  const fresh = await tx.epcSalesOrder.findUniqueOrThrow({ where: { id: order.id }, include: { lines: { orderBy: { lineNumber: "asc" } } } });
+  const header = Object.fromEntries(SALES_ORDER_HEADER_FIELDS.map((f) => [f.key, normalisedValue(fresh[f.key], { date: f.date })]));
+  const now = /* @__PURE__ */ new Date();
+  const revision = await tx.epcSalesOrderRevision.create({
+    data: {
+      salesOrderId: order.id,
+      salesOrderNumber: order.salesOrderNumber,
+      revNo: next,
+      quotationId: quotation.id,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersionNo: quotation.versionNo,
+      inquiryId: fresh.inquiryId,
+      headerSnapshot: header,
+      approvedBy: actorName3(actor),
+      approvedByUserId: actor.id,
+      approvedAt: now,
+      reason,
+      previousRevisionId: latest2.id,
+      amendmentId: amendment.id,
+      lines: {
+        create: fresh.lines.map((l) => ({
+          lineNumber: l.lineNumber,
+          quotationLineId: l.quotationLineId,
+          materialNumber: l.materialNumber,
+          itemCode: l.itemCode,
+          itemDescription: l.itemDescription,
+          customerCableCode: l.customerCableCode,
+          quantity: l.quantity,
+          quantityUom: l.quantityUom,
+          unitPrice: l.unitPrice,
+          discountPercent: l.discountPercent,
+          netPrice: l.netPrice,
+          lineAmount: l.lineAmount,
+          lengthMeters: l.lengthMeters,
+          cuttingLengthMeters: l.cuttingLengthMeters,
+          numberOfCuts: l.numberOfCuts,
+          drumType: l.drumType,
+          drumSize: l.drumSize,
+          drumQuantity: l.drumQuantity,
+          lineSnapshot: JSON.parse(JSON.stringify({ ...l, id: void 0, salesOrderId: void 0, createdAt: void 0 }))
+        }))
+      }
+    }
+  });
+  await tx.salesOrderAmendment.update({
+    where: { id: amendment.id },
+    data: { status: "APPROVED", decidedBy: actorName3(actor), decidedByUserId: actor.id, decidedAt: now, decisionReason: reason, approvedRevisionId: revision.id }
+  });
+  await appendServerAuditTx(tx, {
+    actorId: actor.id,
+    actorName: actorName3(actor),
+    entity: "EpcSalesOrder",
+    entityId: order.salesOrderNumber,
+    action: opts.direct ? "SALES_ORDER_REVISED_DIRECTLY" : "SALES_ORDER_AMENDMENT_APPROVED",
+    newValue: {
+      amendmentId: amendment.id,
+      salesOrderId: order.id,
+      previousRevision: latest2.revNo,
+      newRevision: next,
+      previousRevisionId: latest2.id,
+      revisionId: revision.id,
+      quotation: `${quotation.quotationNumber} V${quotation.versionNo}`,
+      quotationId: quotation.id,
+      reason,
+      approvedBy: actorName3(actor),
+      approvedAt: now.toISOString()
+    },
+    message: opts.direct ? `${revisionLabel(order.salesOrderNumber, next)} written directly (VIP) for ${actorName3(actor)} from ${quotation.quotationNumber} V${quotation.versionNo}` : `${revisionLabel(order.salesOrderNumber, next)} approved by ${actorName3(actor)} from ${quotation.quotationNumber} V${quotation.versionNo}: ${reason}`
+  });
+  return {
+    amendmentId: amendment.id,
+    salesOrderId: order.id,
+    salesOrderNumber: order.salesOrderNumber,
+    revisionId: revision.id,
+    revNo: next,
+    label: revisionLabel(order.salesOrderNumber, next),
+    notice: { inquiryId: fresh.inquiryId, quotationNumber: quotation.quotationNumber, quotationVersion: quotation.versionNo, customerName: order.customerName, customerMasterId: order.customerMasterId }
+  };
+}
 async function approveSalesOrderAmendment(amendmentId, body2, actor) {
   if (!actor.id) throw issue("UNAUTHORIZED", "Sign in is required.");
   if (actor.userType === "customer") throw issue("UNAUTHORIZED", "Only the quotation's Sales owner approves a Sales Order amendment.");
@@ -27934,130 +28094,11 @@ async function approveSalesOrderAmendment(amendmentId, body2, actor) {
   const reasonRaw = typeof body2.reason === "string" ? body2.reason : "";
   const first = await prisma5.salesOrderAmendment.findUnique({ where: { id: amendmentId }, select: { id: true, salesOrderId: true } });
   if (!first) throw issue("NOT_FOUND", "That amendment was not found.");
-  const done = await prisma5.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "EpcSalesOrder" WHERE id = ${first.salesOrderId} FOR UPDATE`;
-    const order = await tx.epcSalesOrder.findUniqueOrThrow({ where: { id: first.salesOrderId }, include: { lines: true } });
-    const amendment = await tx.salesOrderAmendment.findUniqueOrThrow({ where: { id: amendmentId } });
-    const inquiry = order.inquiryId ? await tx.commercialInquiry.findUnique({ where: { id: order.inquiryId }, select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true } }) : null;
-    if (!inquiry) throw new DomainError("UNAUTHORIZED", "Only the quotation's Sales owner can approve the Sales Order amendment: this order has no quotation to name an owner.", { reason: "NOT_SALES_OWNER" });
-    await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor: { id: actor.id, roles: actor.roles, role: actor.role }, step: "SO_AMENDMENT" });
-    const quotation = await tx.commercialQuotation.findUnique({
-      where: { id: amendment.toQuotationId },
-      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: "asc" } } }
-    });
-    const accepted = Boolean(
-      quotation && !quotation.supersededByQuotationId && (quotation.status === "ACCEPTED" || quotation.commercialApprovalStatus === "APPROVED" && quotation.fulfillmentType === "DIRECT_ORDER")
-    );
-    const refusal = amendmentApprovalRefusal({
-      amendmentStatus: amendment.status,
-      orderStatus: order.status,
-      integrationStatus: order.integrationStatus,
-      quotationStillAccepted: accepted,
-      reason: reasonRaw
-    });
-    if (refusal) {
-      throw issue(refusal.code === "REASON_REQUIRED" || refusal.code === "REASON_TOO_LONG" ? "VALIDATION_FAILED" : refusal.code === "NOT_PENDING" ? "CONFLICT" : "INVALID_STATE", refusal.message);
-    }
-    const reason = reasonText(reasonRaw);
-    if (reason.length > AMENDMENT_REASON_MAX) throw issue("VALIDATION_FAILED", `The reason can have at most ${AMENDMENT_REASON_MAX} characters.`);
-    await ensureRevisionZero(tx, order.id);
-    const latest2 = await tx.epcSalesOrderRevision.findFirstOrThrow({ where: { salesOrderId: order.id }, orderBy: { revNo: "desc" } });
-    if (latest2.id !== amendment.fromRevisionId) {
-      throw issue("CONFLICT", "The Sales Order moved to another revision after this amendment was prepared. Reload.");
-    }
-    const next = latest2.revNo + 1;
-    const lineData = salesOrderLineData(quotation.lines);
-    await tx.epcSalesOrderLine.deleteMany({ where: { salesOrderId: order.id } });
-    const versionHeader = await versionHeaderFields(tx, amendment.toInquiryId);
-    await tx.epcSalesOrder.update({
-      where: { id: order.id },
-      data: {
-        inquiryId: amendment.toInquiryId ?? order.inquiryId,
-        quotationId: quotation.id,
-        revisionNo: next + 1,
-        ...versionHeader,
-        lines: { create: lineData }
-      }
-    });
-    const fresh = await tx.epcSalesOrder.findUniqueOrThrow({ where: { id: order.id }, include: { lines: { orderBy: { lineNumber: "asc" } } } });
-    const header = Object.fromEntries(SALES_ORDER_HEADER_FIELDS.map((f) => [f.key, normalisedValue(fresh[f.key], { date: f.date })]));
-    const now = /* @__PURE__ */ new Date();
-    const revision = await tx.epcSalesOrderRevision.create({
-      data: {
-        salesOrderId: order.id,
-        salesOrderNumber: order.salesOrderNumber,
-        revNo: next,
-        quotationId: quotation.id,
-        quotationNumber: quotation.quotationNumber,
-        quotationVersionNo: quotation.versionNo,
-        inquiryId: fresh.inquiryId,
-        headerSnapshot: header,
-        approvedBy: actorName3(actor),
-        approvedByUserId: actor.id,
-        approvedAt: now,
-        reason,
-        previousRevisionId: latest2.id,
-        amendmentId: amendment.id,
-        lines: {
-          create: fresh.lines.map((l) => ({
-            lineNumber: l.lineNumber,
-            quotationLineId: l.quotationLineId,
-            materialNumber: l.materialNumber,
-            itemCode: l.itemCode,
-            itemDescription: l.itemDescription,
-            customerCableCode: l.customerCableCode,
-            quantity: l.quantity,
-            quantityUom: l.quantityUom,
-            unitPrice: l.unitPrice,
-            discountPercent: l.discountPercent,
-            netPrice: l.netPrice,
-            lineAmount: l.lineAmount,
-            lengthMeters: l.lengthMeters,
-            cuttingLengthMeters: l.cuttingLengthMeters,
-            numberOfCuts: l.numberOfCuts,
-            drumType: l.drumType,
-            drumSize: l.drumSize,
-            drumQuantity: l.drumQuantity,
-            lineSnapshot: JSON.parse(JSON.stringify({ ...l, id: void 0, salesOrderId: void 0, createdAt: void 0 }))
-          }))
-        }
-      }
-    });
-    await tx.salesOrderAmendment.update({
-      where: { id: amendment.id },
-      data: { status: "APPROVED", decidedBy: actorName3(actor), decidedByUserId: actor.id, decidedAt: now, decisionReason: reason, approvedRevisionId: revision.id }
-    });
-    await appendServerAuditTx(tx, {
-      actorId: actor.id,
-      actorName: actorName3(actor),
-      entity: "EpcSalesOrder",
-      entityId: order.salesOrderNumber,
-      action: "SALES_ORDER_AMENDMENT_APPROVED",
-      newValue: {
-        amendmentId: amendment.id,
-        salesOrderId: order.id,
-        previousRevision: latest2.revNo,
-        newRevision: next,
-        previousRevisionId: latest2.id,
-        revisionId: revision.id,
-        quotation: `${quotation.quotationNumber} V${quotation.versionNo}`,
-        quotationId: quotation.id,
-        reason,
-        approvedBy: actorName3(actor),
-        approvedAt: now.toISOString()
-      },
-      message: `${revisionLabel(order.salesOrderNumber, next)} approved by ${actorName3(actor)} from ${quotation.quotationNumber} V${quotation.versionNo}: ${reason}`
-    });
-    return {
-      amendmentId: amendment.id,
-      salesOrderId: order.id,
-      salesOrderNumber: order.salesOrderNumber,
-      revisionId: revision.id,
-      revNo: next,
-      label: revisionLabel(order.salesOrderNumber, next),
-      notice: { inquiryId: fresh.inquiryId, quotationNumber: quotation.quotationNumber, quotationVersion: quotation.versionNo, customerName: order.customerName, customerMasterId: order.customerMasterId }
-    };
-  });
+  const done = await prisma5.$transaction((tx) => approveInTx(tx, amendmentId, reasonRaw, actor));
+  await notifyPlanningOfRevision(done);
+  return { amendmentId: done.amendmentId, salesOrderId: done.salesOrderId, salesOrderNumber: done.salesOrderNumber, revisionId: done.revisionId, revNo: done.revNo, label: done.label };
+}
+async function notifyPlanningOfRevision(done) {
   try {
     await notifyWorkflowTransition("SALES_ORDER_AMENDED_TO_PLANNING", {
       inquiryId: done.notice.inquiryId,
@@ -28072,9 +28113,16 @@ async function approveSalesOrderAmendment(amendmentId, body2, actor) {
   } catch (err) {
     console.warn("[sales-order-amendment] planning notice failed (revision kept)", err);
   }
-  return { amendmentId: done.amendmentId, salesOrderId: done.salesOrderId, salesOrderNumber: done.salesOrderNumber, revisionId: done.revisionId, revNo: done.revNo, label: done.label };
 }
-var import_node_crypto14, actorName3;
+async function applyRevisedVersionDirectly(tx, input) {
+  const prepared = await prepareSalesOrderAmendment(tx, input);
+  if (!prepared) return null;
+  return approveInTx(tx, prepared.amendmentId, VIP_DIRECT_REASON, input.actor, { direct: true });
+}
+function revisedVersionUpdatesOrderDirectly(inquiry) {
+  return getInquiryProcessCode({ commercialMetadata: inquiry.commercialMetadata }) === "VIP_FAST_TRACK";
+}
+var import_node_crypto14, actorName3, VIP_DIRECT_REASON;
 var init_salesOrderAmendmentService = __esm({
   "src/server/salesOrderRevisions/salesOrderAmendmentService.ts"() {
     import_node_crypto14 = require("node:crypto");
@@ -28086,9 +28134,11 @@ var init_salesOrderAmendmentService = __esm({
     init_userNotificationService();
     init_workflowNotificationService();
     init_englishOnlyValidation();
+    init_inquiryProcessCommands();
     init_salesOrderRevisionRules();
     init_salesOrderRevisionService();
     actorName3 = (actor) => actor.name || actor.email || "user";
+    VIP_DIRECT_REASON = "The customer accepted the revised VIP offer; the order follows it directly.";
   }
 });
 
@@ -29163,7 +29213,13 @@ async function createSalesOrderFromApprovedQuotation(quotationRevisionId, input,
     if (own && own.quotationId === quotation.id) return prisma5.epcSalesOrder.findUniqueOrThrow({ where: { id: own.id }, include: { lines: true } });
   }
   if (familyOrder) {
-    const { prepareSalesOrderAmendment: prepareSalesOrderAmendment2, notifyOwnersOfAmendment: notifyOwnersOfAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+    const { prepareSalesOrderAmendment: prepareSalesOrderAmendment2, notifyOwnersOfAmendment: notifyOwnersOfAmendment2, applyRevisedVersionDirectly: applyRevisedVersionDirectly2, notifyPlanningOfRevision: notifyPlanningOfRevision2, revisedVersionUpdatesOrderDirectly: revisedVersionUpdatesOrderDirectly2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+    const revisedInquiry = await prisma5.commercialInquiry.findUnique({ where: { id: quotation.inquiryId }, select: { commercialMetadata: true } });
+    if (revisedInquiry && revisedVersionUpdatesOrderDirectly2(revisedInquiry)) {
+      const done = await prisma5.$transaction((tx) => applyRevisedVersionDirectly2(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: "B", actor }));
+      if (done) await notifyPlanningOfRevision2(done);
+      return prisma5.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
+    }
     const prepared = await prisma5.$transaction((tx) => prepareSalesOrderAmendment2(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: "B", actor }));
     if (prepared) await notifyOwnersOfAmendment2(prepared, quotation.inquiryId);
     const order = await prisma5.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
@@ -30225,6 +30281,8 @@ async function acceptPortalInquiry(inquiryId, actor, fulfillmentType = "DIRECT_O
   const acceptedAt = (/* @__PURE__ */ new Date()).toISOString();
   let releasedAgreementId = null;
   let amendmentToAnnounce = null;
+  let revisionToAnnounce = null;
+  let directOrderId = null;
   if (fulfillmentType === "SALES_AGREEMENT") {
     const { approveCommercialQuotation: approveCommercialQuotation2, createSalesAgreementFromApprovedQuotation: createSalesAgreementFromApprovedQuotation2 } = await Promise.resolve().then(() => (init_commercialCommitmentRepository(), commercialCommitmentRepository_exports));
     if (quotation.commercialApprovalStatus !== "APPROVED") {
@@ -30257,9 +30315,13 @@ async function acceptPortalInquiry(inquiryId, actor, fulfillmentType = "DIRECT_O
     if (!existing || existing.status === "CANCELLED" || existing.integrationStatus !== "NOT_SENT") {
       throwCode("The sales order can no longer be updated, so this revision cannot be approved.", "INVALID_STATE");
     }
-    const { prepareSalesOrderAmendment: prepareSalesOrderAmendment2, notifyOwnersOfAmendment: notifyOwnersOfAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
-    const prepared = await prisma5.$transaction((tx) => prepareSalesOrderAmendment2(tx, { orderId: existing.id, toQuotationId: quotation.id, path: "A", actor }));
-    if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
+    const { prepareSalesOrderAmendment: prepareSalesOrderAmendment2, revisedVersionUpdatesOrderDirectly: revisedVersionUpdatesOrderDirectly2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+    if (revisedVersionUpdatesOrderDirectly2(current)) {
+      directOrderId = existing.id;
+    } else {
+      const prepared = await prisma5.$transaction((tx) => prepareSalesOrderAmendment2(tx, { orderId: existing.id, toQuotationId: quotation.id, path: "A", actor }));
+      if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
+    }
   } else {
     await createPortalSalesOrder(prisma5, {
       current,
@@ -30295,6 +30357,10 @@ async function acceptPortalInquiry(inquiryId, actor, fulfillmentType = "DIRECT_O
         where: { id: previousQuotation.id },
         data: { status: "SUPERSEDED", supersededByQuotationId: quotation.id }
       });
+    }
+    if (directOrderId) {
+      const { applyRevisedVersionDirectly: applyRevisedVersionDirectly2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+      revisionToAnnounce = await applyRevisedVersionDirectly2(tx, { orderId: directOrderId, toQuotationId: quotation.id, path: "A", actor });
     }
     if (previousInquiryId) {
       const previous = await tx.commercialInquiry.findUnique({ where: { id: previousInquiryId } });
@@ -30333,6 +30399,10 @@ async function acceptPortalInquiry(inquiryId, actor, fulfillmentType = "DIRECT_O
   if (amendmentToAnnounce) {
     const { notifyOwnersOfAmendment: notifyOwnersOfAmendment2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
     await notifyOwnersOfAmendment2(amendmentToAnnounce.prepared, amendmentToAnnounce.inquiryId);
+  }
+  if (revisionToAnnounce) {
+    const { notifyPlanningOfRevision: notifyPlanningOfRevision2 } = await Promise.resolve().then(() => (init_salesOrderAmendmentService(), salesOrderAmendmentService_exports));
+    await notifyPlanningOfRevision2(revisionToAnnounce);
   }
   await appendServerAudit({
     actorId: actor.id,
@@ -54561,7 +54631,9 @@ async function listSalesQuotationFlows(filter, actor) {
   const prisma5 = prismaOrThrow();
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
-  const listWhere = salesListWhere(filter, { actor, userId: who.id });
+  const regionScope = await salesRegionScopeOf(prisma5, actor, who.id);
+  const baseWhere = salesListWhere(filter, { actor, userId: who.id });
+  const listWhere = regionScope.team && !regionScope.isHeadOfSales ? { AND: [baseWhere, regionScope.regionFilter] } : baseWhere;
   const counterIds = filter.counter === "clarifications" || filter.counter === "returnRequests" ? await counterInquiryIds(filter.counter, "SALES") : filter.counter === "approval" ? await approvalWaitingInquiryIds(actor) : null;
   const scoped = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
   const where = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
@@ -55100,6 +55172,7 @@ var init_quotationFlowService = __esm({
     init_db();
     init_inquiryPortalLifecycle();
     init_quotationSalesOwnerRepository();
+    init_salesRegionScope();
     init_salesTakeOwnership();
     init_salesQuotationListFilters();
     init_quotationSalesOwner();
@@ -78774,17 +78847,13 @@ init_quotationFlow();
 init_salesDashboard();
 init_technicalOfficeMetrics();
 init_quotationFlowService();
-init_quotationSalesOwnerRepository();
+init_salesRegionScope();
 init_salesApprovalQueue();
 var TREND_DAYS2 = 20;
 var TURNAROUND_DAYS = 30;
 var TURNAROUND_LIMIT = 500;
 var LEADERBOARD_DAYS = 90;
 var OLDEST_LISTED2 = 6;
-function isSalesManager(actor) {
-  const roles = [...actor.roles || [], actor.role || ""].map((r) => String(r).toUpperCase());
-  return roles.includes("SALES_MANAGER") || roles.includes("SYSTEM_ADMINISTRATOR");
-}
 var REGION_KEYS = [...MARKET_REGIONS, "NONE"];
 var REP_GROUPS = ["TECHNICAL_OFFICE", "PROCUREMENT", "COSTING", "RETURNED", "PRICED"];
 function emptyCounts() {
@@ -78794,11 +78863,7 @@ async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError("Only Sales sees the Sales dashboard.", "FORBIDDEN");
   const prisma5 = prismaOrThrow();
-  const team = isSalesManager(actor);
-  const isAdmin = [...actor.roles || [], actor.role || ""].map((r) => String(r).toUpperCase()).includes("SYSTEM_ADMINISTRATOR");
-  const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma5, who.id) : [];
-  const isHeadOfSales = isAdmin || team && await isUserHeadOfSales(prisma5, who.id);
-  const regionFilter2 = team && !isHeadOfSales ? { marketRegion: { in: managedRegions } } : {};
+  const { team, isHeadOfSales, managedRegions, regionFilter: regionFilter2 } = await salesRegionScopeOf(prisma5, actor, who.id);
   const scope = team ? "all" : "mine";
   const listWhere = (f) => {
     const base = salesListWhere({ scope, ...f }, { actor, userId: who.id });
@@ -94904,7 +94969,7 @@ async function loadContext(inquiryId, actor) {
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   const isSalesQuotation = isSalesQuotationRecord(inquiry.commercialMetadata);
   const roles = userRoleCodes(actor);
-  const isSalesManager2 = roles.has("SALES_MANAGER") || roles.has("SYSTEM_ADMINISTRATOR");
+  const isSalesManager = roles.has("SALES_MANAGER") || roles.has("SYSTEM_ADMINISTRATOR");
   const isSalesOwner = isSalesQuotation ? (await salesOwnersOf(inquiry)).ownerUserIds.includes(actor.id) : false;
   const customerMasterId = isSalesQuotation ? await lookupCustomerMasterId(inquiry.customerMasterId) ?? await lookupCustomerMasterId(inquiry.customerId) : null;
   const activePortalUsers = customerMasterId ? await prisma5.customerUser.count({
@@ -94917,7 +94982,7 @@ async function loadContext(inquiryId, actor) {
     customerMasterId,
     isSalesQuotation,
     customerResolved: customerMasterId !== null,
-    isSalesManager: isSalesManager2,
+    isSalesManager,
     isSalesOwner,
     hasActivePortalUser: hasActivePortalUser({ activePortalUsers })
   };
@@ -106867,7 +106932,7 @@ function db12() {
   if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
-var rolesOf = (actor) => [...actor.roles ?? [], ...actor.role ? [actor.role] : []];
+var rolesOf2 = (actor) => [...actor.roles ?? [], ...actor.role ? [actor.role] : []];
 function assertSignedIn(actor) {
   if (!actor.id) throw issue("UNAUTHORIZED", "Sign in is required.");
   if (actor.userType === "customer") throw issue("UNAUTHORIZED", "The cable import is for the Technical Office.");
@@ -106884,7 +106949,7 @@ function importTemplateWorkbook() {
 }
 function assertCanDownloadTemplate(actor) {
   assertSignedIn(actor);
-  if (!canSeeCableImports(rolesOf(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
+  if (!canSeeCableImports(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
 }
 async function activeManagers(exceptUserId) {
   return db12().userAccount.findMany({
@@ -106898,7 +106963,7 @@ function sheetTable(wb, name) {
 }
 async function uploadCableImport(body2, actor) {
   assertSignedIn(actor);
-  if (!canUploadCableImport(rolesOf(actor))) throw issue("UNAUTHORIZED", "Only Technical Office engineers and managers upload a cable import.");
+  if (!canUploadCableImport(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only Technical Office engineers and managers upload a cable import.");
   const fileName = String(body2.fileName ?? "").trim().slice(0, 200);
   if (!fileName) throw issue("VALIDATION_FAILED", "Choose the template file.");
   const bytes = Buffer.from(String(body2.contentBase64 ?? "").replace(/^data:[^;]+;base64,/, ""), "base64");
@@ -107002,10 +107067,10 @@ async function uploadCableImport(body2, actor) {
 }
 async function listCableImports(actor) {
   assertSignedIn(actor);
-  if (!canSeeCableImports(rolesOf(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
+  if (!canSeeCableImports(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
   const batches = await db12().cableImportBatch.findMany({ orderBy: { createdAt: "desc" }, take: 50, include: { rows: { orderBy: { sheetRow: "asc" } } } });
   const views = batches.map((b) => {
-    const gate = cableImportDecisionGate({ roleCodes: rolesOf(actor), userId: actor.id, uploadedByUserId: b.uploadedByUserId });
+    const gate = cableImportDecisionGate({ roleCodes: rolesOf2(actor), userId: actor.id, uploadedByUserId: b.uploadedByUserId });
     const rows = b.rows.map((r) => ({
       id: r.id,
       sheetRow: r.sheetRow,
@@ -107032,7 +107097,7 @@ async function listCableImports(actor) {
       decisionReason: b.decisionReason,
       canDecide: gate.allowed && pending > 0,
       // The reason is only worth saying to someone who holds the manager role; for others the buttons are not there at all.
-      cannotDecideBecause: !gate.allowed && rolesOf(actor).includes(TO_MANAGER_ROLE) ? gate.reason : null,
+      cannotDecideBecause: !gate.allowed && rolesOf2(actor).includes(TO_MANAGER_ROLE) ? gate.reason : null,
       pendingRows: pending,
       rows
     };
@@ -107051,7 +107116,7 @@ async function decideCableImport(batchId, body2, actor, opts = {}) {
   const prisma5 = db12();
   const batch = await prisma5.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, fileName: true } });
   if (!batch) throw issue("NOT_FOUND", "That import was not found.");
-  const gate = cableImportDecisionGate({ roleCodes: rolesOf(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
+  const gate = cableImportDecisionGate({ roleCodes: rolesOf2(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
   if (!gate.allowed) throw issue("UNAUTHORIZED", gate.reason);
   const decision = String(body2.decision ?? "").toUpperCase();
   if (decision !== "APPROVE" && decision !== "REJECT") throw issue("VALIDATION_FAILED", "Choose Approve or Reject.");
