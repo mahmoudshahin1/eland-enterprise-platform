@@ -1455,7 +1455,14 @@ export async function createSalesOrderFromApprovedQuotation(
     if (own && own.quotationId === quotation.id) return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: own.id }, include: { lines: true } });
   }
   if (familyOrder) {
-    const { prepareSalesOrderAmendment, notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    const { prepareSalesOrderAmendment, notifyOwnersOfAmendment, applyRevisedVersionDirectly, notifyPlanningOfRevision, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    const revisedInquiry = await prisma.commercialInquiry.findUnique({ where: { id: quotation.inquiryId }, select: { commercialMetadata: true } });
+    if (revisedInquiry && revisedVersionUpdatesOrderDirectly(revisedInquiry)) {
+      // VIP (owner answer O52): the existing order follows the released revised offer directly; no approval step, no second number.
+      const done = await prisma.$transaction((tx) => applyRevisedVersionDirectly(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
+      if (done) await notifyPlanningOfRevision(done);
+      return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
+    }
     const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
     if (prepared) await notifyOwnersOfAmendment(prepared, quotation.inquiryId);
     const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });

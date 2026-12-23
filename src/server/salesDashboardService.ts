@@ -21,7 +21,7 @@ import {
   userNames,
   type SalesListFilter,
 } from './quotationFlowService';
-import { isUserHeadOfSales, salesTeamRegions } from './quotationSalesOwnerRepository';
+import { salesRegionScopeOf } from './salesRegionScope';
 import { approvalWaitingInquiryIds } from './salesApprovalQueue';
 
 const TREND_DAYS = 20;
@@ -30,10 +30,6 @@ const TURNAROUND_LIMIT = 500;
 const LEADERBOARD_DAYS = 90;
 const OLDEST_LISTED = 6;
 
-function isSalesManager(actor: RequestActor): boolean {
-  const roles = [...(actor.roles || []), actor.role || ''].map((r) => String(r).toUpperCase());
-  return roles.includes('SALES_MANAGER') || roles.includes('SYSTEM_ADMINISTRATOR');
-}
 
 type RegionKey = QuotationMarketRegion | 'NONE';
 const REGION_KEYS: RegionKey[] = [...MARKET_REGIONS, 'NONE'];
@@ -48,14 +44,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
   const who = requireActor(actor);
   if (!who.roles.sales) throw new QuotationFlowError('Only Sales sees the Sales dashboard.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
-  const team = isSalesManager(actor);
-  const isAdmin = [...(actor.roles || []), actor.role || ''].map((r) => String(r).toUpperCase()).includes('SYSTEM_ADMINISTRATOR');
-  const managedRegions = team && !isAdmin ? await salesTeamRegions(prisma, who.id) : [];
-  // D8: Head of Sales scope is Admin or the explicit UserAccount.isHeadOfSales flag only; no managed-region-count
-  // heuristic, no name/email comparison.
-  const isHeadOfSales = isAdmin || (team && (await isUserHeadOfSales(prisma, who.id)));
-  const regionFilter: Prisma.CommercialInquiryWhereInput =
-    team && !isHeadOfSales ? { marketRegion: { in: managedRegions } } : {};
+  // One region rule for the dashboard and the list (salesRegionScope.ts): a card's number and the list it opens agree.
+  const { team, isHeadOfSales, managedRegions, regionFilter } = await salesRegionScopeOf(prisma, actor, who.id);
   const scope = team ? 'all' : 'mine';
   // Every count below uses the Sales list's own condition, so the list a card opens shows its number.
   const listWhere = (f: SalesListFilter): Prisma.CommercialInquiryWhereInput => {

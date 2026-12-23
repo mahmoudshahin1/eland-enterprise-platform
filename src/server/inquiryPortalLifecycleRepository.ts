@@ -848,6 +848,8 @@ export async function acceptPortalInquiry(
   const acceptedAt = new Date().toISOString();
   let releasedAgreementId: string | null = null;
   let amendmentToAnnounce: { prepared: import("./salesOrderRevisions/salesOrderAmendmentService").PreparedAmendment; inquiryId: string } | null = null;
+  let revisionToAnnounce: import("./salesOrderRevisions/salesOrderAmendmentService").ApprovalDone | null = null;
+  let directOrderId: string | null = null;
   if (fulfillmentType === 'SALES_AGREEMENT') {
     const { approveCommercialQuotation, createSalesAgreementFromApprovedQuotation } = await import(
       './commercialCommitmentRepository'
@@ -886,10 +888,16 @@ export async function acceptPortalInquiry(
     }
     // R13-10B (D5): the customer's acceptance of a revised version never changes the order (no relink, no deleted lines, no new number). It
     // prepares a Sales Order Amendment for the quotation's Sales owner, who approves it (a new revision) or leaves it for a newer version.
-    const { prepareSalesOrderAmendment, notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
-    const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: existing.id, toQuotationId: quotation.id, path: 'A', actor }));
-    // The owner is told after the acceptance itself has committed (below), never before.
-    if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
+    const { prepareSalesOrderAmendment, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    if (revisedVersionUpdatesOrderDirectly(current)) {
+      // VIP (owner answer O52): the order follows the accepted revised offer directly: same number, no Sales approval step, no Sales owner
+      // needed. It is written in the same transaction that marks the version accepted (below), so the two stand or fall together.
+      directOrderId = existing.id;
+    } else {
+      const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: existing.id, toQuotationId: quotation.id, path: 'A', actor }));
+      // The owner is told after the acceptance itself has committed (below), never before.
+      if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
+    }
   } else {
     await createPortalSalesOrder(prisma, {
       current,
@@ -933,6 +941,10 @@ export async function acceptPortalInquiry(
         data: { status: 'SUPERSEDED', supersededByQuotationId: quotation.id },
       });
     }
+    if (directOrderId) {
+      const { applyRevisedVersionDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      revisionToAnnounce = await applyRevisedVersionDirectly(tx, { orderId: directOrderId, toQuotationId: quotation.id, path: 'A', actor });
+    }
     if (previousInquiryId) {
       const previous = await tx.commercialInquiry.findUnique({ where: { id: previousInquiryId } });
       if (previous) {
@@ -971,6 +983,10 @@ export async function acceptPortalInquiry(
   if (amendmentToAnnounce) {
     const { notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
     await notifyOwnersOfAmendment(amendmentToAnnounce.prepared, amendmentToAnnounce.inquiryId);
+  }
+  if (revisionToAnnounce) {
+    const { notifyPlanningOfRevision } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    await notifyPlanningOfRevision(revisionToAnnounce);
   }
   await appendServerAudit({
     actorId: actor.id,

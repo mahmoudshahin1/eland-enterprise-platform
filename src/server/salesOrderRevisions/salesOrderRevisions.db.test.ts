@@ -11,6 +11,8 @@ import { compareSalesOrderRevisions, loadSalesOrderRevisionsView, salesOrderOfIn
 import { assertNoOtherFamilyOrder, findFamilyLiveOrder } from './salesOrderFamily';
 import { salesOrderRevisionRouter } from './salesOrderRevisionRoutes';
 import { listReleaseQueue } from '../salesOrderReleaseService';
+import { changeQuotationSalesOwner } from '../quotationSalesOwnerService';
+import { acceptPortalInquiry } from '../inquiryPortalLifecycleRepository';
 import { deleteQuoteToCashDependentsForQuotations } from '../quoteToCashTestCleanup';
 
 dotenv.config();
@@ -49,7 +51,7 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
   };
 
   /** A quotation family (V1 and V2 of the inquiry, both quotation versions) made by `owner`, and a Sales Order made from V1. */
-  async function family(opts: { v2Status?: string } = {}) {
+  async function family(opts: { v2Status?: string; vip?: boolean } = {}) {
     seq += 1;
     const prisma = getPrisma()!;
     const group = `INQ-${stamp}-${seq}`;
@@ -57,7 +59,7 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
     const quotationNumber = `QUO-${stamp}-${seq}`;
     const mkInquiry = (versionNo: number, number: string) =>
       prisma.commercialInquiry.create({
-        data: { inquiryNumber: number, inquiryGroupKey: group, versionNo, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, customerMasterId: customerId, status: 'QUOTED', createdBy: people.owner.name, currency: 'USD', commercialMetadata: {} },
+        data: { inquiryNumber: number, inquiryGroupKey: group, versionNo, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, customerMasterId: customerId, status: 'QUOTED', createdBy: people.owner.name, currency: 'USD', commercialMetadata: opts.vip ? { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' } : {} },
       });
     const lines = (n: number) =>
       Array.from({ length: n }, (_, i) => ({ lineNumber: i + 1, itemDescription: `Cable ${i + 1}`, materialNumber: `MAT-${stamp}-${i + 1}`, quantity: 10, quantityUom: 'KM', lengthMeters: 10000, sellingPrice: 100 }));
@@ -504,6 +506,94 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       assert.equal((await salesOrderOfInquiryFamily(q2.inquiryId, people.owner))?.salesOrderNumber, f.order.salesOrderNumber);
       assert.equal(await salesOrderOfInquiryFamily(`missing-${stamp}`, people.owner), null);
       await refusal(salesOrderOfInquiryFamily(q2.inquiryId, people.customer));
+    });
+  });
+
+  describe('owner answers (23 Dec): VIP revised offers update the order directly (O52); a Sales manager takes ownership, then approves (O54)', () => {
+    const managerActor = () => ({ ...people.manager, permissions: { salesQuotations: true, masterData: true, costingPricing: true } }) as RequestActor;
+    const withoutSalesOwner = (group: string) =>
+      getPrisma()!.commercialInquiry.updateMany({ where: { inquiryGroupKey: group }, data: { createdBy: 'Portal request', salesAssigneeUserId: null } });
+
+    it('VIP, path B: the released revised offer updates the existing order directly: same number, no approval step, Rev.1 written, and it does not need a Sales owner', async () => {
+      const prisma = getPrisma()!;
+      const f = await family({ vip: true });
+      await withoutSalesOwner(f.group);
+      const q2 = await f.revised(2);
+      const updated = (await createSalesOrderFromApprovedQuotation(q2.id, {}, managerActor())) as { id: string; salesOrderNumber: string; quotationId: string | null; lines: unknown[] };
+      assert.equal(updated.id, f.order.id, 'the existing order, not a second one');
+      assert.equal(updated.salesOrderNumber, f.order.salesOrderNumber);
+      assert.equal(updated.quotationId, q2.id, 'the order follows the revised version');
+      assert.equal(updated.lines.length, 3);
+      assert.equal(await prisma.epcSalesOrder.count({ where: { OR: [{ quotationId: { in: [f.q1.id, q2.id] } }, { inquiryId: { in: [f.inq1.id, q2.inquiryId] } }] } }), 1, 'one order, one number');
+      assert.deepEqual((await prisma.epcSalesOrderRevision.findMany({ where: { salesOrderId: f.order.id }, orderBy: { revNo: 'asc' } })).map((r) => r.revNo), [0, 1]);
+      const [amendment] = await prisma.salesOrderAmendment.findMany({ where: { salesOrderId: f.order.id } });
+      assert.equal(amendment.status, 'APPROVED', 'nothing waits for a Sales owner');
+      assert.equal(await prisma.salesOrderAmendment.count({ where: { salesOrderId: f.order.id, status: 'PENDING_APPROVAL' } }), 0);
+      const audit = await prisma.auditEvent.findFirst({ where: { entity: 'EpcSalesOrder', entityId: f.order.salesOrderNumber, action: 'SALES_ORDER_REVISED_DIRECTLY' } });
+      assert.ok(audit, 'the direct update is audited');
+      // Releasing the same revised offer again changes nothing and opens no second order.
+      const again = (await createSalesOrderFromApprovedQuotation(q2.id, {}, managerActor())) as { id: string };
+      assert.equal(again.id, f.order.id);
+      assert.deepEqual((await prisma.epcSalesOrderRevision.findMany({ where: { salesOrderId: f.order.id } })).map((r) => r.revNo).sort(), [0, 1]);
+    });
+
+    it('VIP, path A: the customer\'s acceptance of the revised offer updates the existing order directly, in the same transaction that accepts the version', async () => {
+      const prisma = getPrisma()!;
+      const f = await family({ vip: true });
+      await withoutSalesOwner(f.group);
+      const q2 = await f.revised(2, 'SUBMITTED');
+      await prisma.commercialQuotation.update({ where: { id: q2.id }, data: { isCurrent: true, issuedAt: new Date(), commercialApprovalStatus: 'NOT_SUBMITTED', fulfillmentType: null } });
+      await prisma.commercialInquiry.update({
+        where: { id: q2.inquiryId },
+        data: { supersedesInquiryId: f.inq1.id, commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE', revisionBaseSalesOrderId: f.order.id } },
+      });
+      const customer = { ...people.customer, customerId: `C-${stamp}`, customerMasterIds: [customerId] } as RequestActor;
+      await acceptPortalInquiry(q2.inquiryId, customer, 'DIRECT_ORDER');
+      const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: f.order.id }, include: { lines: true } });
+      assert.equal(order.quotationId, q2.id);
+      assert.equal(order.lines.length, 3);
+      assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: { in: [f.inq1.id, q2.inquiryId] } } }), 1, 'no second Sales Order number');
+      assert.equal(await prisma.salesOrderAmendment.count({ where: { salesOrderId: f.order.id, status: 'PENDING_APPROVAL' } }), 0, 'no approval step on the VIP path');
+      const revisions = await prisma.epcSalesOrderRevision.findMany({ where: { salesOrderId: f.order.id }, orderBy: { revNo: 'asc' } });
+      assert.deepEqual(revisions.map((r) => r.revNo), [0, 1]);
+      assert.equal(revisions[1].approvedByUserId, people.customer.id, 'the revision names who accepted');
+    });
+
+    it('a Standard quotation is not changed by this: the revised version still waits for its Sales owner', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await f.revised(2);
+      const released = (await createSalesOrderFromApprovedQuotation(q2.id, {}, managerActor())) as { quotationId: string | null; amendment?: { id: string } | null };
+      assert.equal(released.quotationId, f.q1.id, 'the order is unchanged');
+      assert.ok(released.amendment?.id, 'an amendment waits for the Sales owner');
+      assert.equal(await prisma.salesOrderAmendment.count({ where: { salesOrderId: f.order.id, status: 'PENDING_APPROVAL' } }), 1);
+    });
+
+    it('a Sales manager makes themselves the owner with Change owner and then approves; the change is recorded; before that, or as another manager, they cannot approve', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      await prisma.commercialInquiry.updateMany({ where: { inquiryGroupKey: f.group }, data: { commercialMetadata: { quotationFlowLock: { stage: 'SALES' } } } });
+      const q2 = await f.revised(2);
+      const prepared = await prepare(f.order.id, q2.id);
+      const refused = await refusal(approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Not yet the owner' }, people.manager));
+      assert.equal(refused.details?.reason, 'NOT_SALES_OWNER', 'a manager who is not the owner cannot approve');
+      await changeQuotationSalesOwner(f.inq1.id, { userId: people.manager.id }, people.manager);
+      const secondManager = await person('manager2', 'SALES_MANAGER');
+      assert.equal((await refusal(approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Another manager' }, secondManager))).details?.reason, 'NOT_SALES_OWNER');
+      const done = await approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'The manager took ownership and approves' }, people.manager);
+      assert.equal(done.revNo, 1);
+      const revision = await prisma.epcSalesOrderRevision.findFirstOrThrow({ where: { salesOrderId: f.order.id, revNo: 1 } });
+      assert.equal(revision.approvedByUserId, people.manager.id);
+      const change = await prisma.auditEvent.findFirst({ where: { entity: 'CommercialInquiry', action: 'SALES_OWNER_CHANGED', entityId: { in: [f.inq1.inquiryNumber, `${f.group}-V2`] } } });
+      assert.ok(change, 'the change of owner is recorded');
+      assert.equal((change!.newValue as { ownerUserId?: string }).ownerUserId, people.manager.id);
+    });
+
+    it('a Sales representative cannot take ownership for themselves; the owner step is not opened to them', async () => {
+      const f = await family();
+      await getPrisma()!.commercialInquiry.updateMany({ where: { inquiryGroupKey: f.group }, data: { commercialMetadata: { quotationFlowLock: { stage: 'SALES' } } } });
+      const err = await refusal(changeQuotationSalesOwner(f.inq1.id, { userId: people.other.id }, people.other));
+      assert.equal(err.code, 'FORBIDDEN');
     });
   });
 });
