@@ -47,12 +47,15 @@ export const DepartmentQuotationBox: React.FC<{
   onSelect: (inquiryId: string | null) => void;
   /** Costing: the part of the box a link opens on (`?scope=released|questions`, the home page's cards). */
   initialScope?: CostingScope;
-}> = ({ department, selectedId, onSelect, initialScope = 'all' }) => {
+  /** R13 step 6L: open on "Late only" (`?late=1`, the overview's late card). */
+  initialLate?: boolean;
+}> = ({ department, selectedId, onSelect, initialScope = 'all', initialLate = false }) => {
   const { jwtToken } = useAuth();
   const token = jwtToken || '';
   const text = DEPT_BOX_TEXT[department];
   const [filter, setFilter] = useState<FlowFilterValue>(EMPTY_FILTER);
   const [scope, setScope] = useState<CostingScope>(initialScope);
+  const [lateOnly, setLateOnly] = useState(initialLate);
   const [planning, setPlanning] = useState<PlanningFilterValue>(EMPTY_PLANNING_FILTER);
   const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -92,6 +95,8 @@ export const DepartmentQuotationBox: React.FC<{
         region: filter.region,
         search: filter.search,
         scope: department === 'costing' && scope !== 'all' ? scope : undefined,
+        // The server decides which quotations are late here (the same rule as the Late word on the rows).
+        lateOnly: department !== 'planning' && lateOnly ? true : undefined,
         ...(department === 'planning'
           ? {
               status: planning.status || undefined,
@@ -100,7 +105,7 @@ export const DepartmentQuotationBox: React.FC<{
             }
           : {}),
       }),
-    [token, department, filter.region, filter.search, scope, planning.status, planning.owningDepartment, planning.hasSalesOrder]
+    [token, department, filter.region, filter.search, scope, lateOnly, planning.status, planning.owningDepartment, planning.hasSalesOrder]
   );
 
   // Every detail request takes a number: only the newest one, for the quotation still open, may fill the panel
@@ -213,22 +218,30 @@ export const DepartmentQuotationBox: React.FC<{
               onChange={setFilter}
               showPriority={false}
               trailing={
-                <button
-                  type="button"
-                  className="eq-btn2"
-                  onClick={() => {
-                    setReloadKey((k) => k + 1);
-                    void Promise.all([list.reload(), loadDetail(selectedId)]);
-                  }}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
-                </button>
+                <>
+                  {department !== 'planning' && (
+                    <label className="flex items-center gap-1.5 self-end pb-1.5 text-[13px] text-slate-800">
+                      <input type="checkbox" checked={lateOnly} onChange={(e) => setLateOnly(e.target.checked)} data-testid="dept-late-only" /> Late only
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className="eq-btn2"
+                    onClick={() => {
+                      setReloadKey((k) => k + 1);
+                      void Promise.all([list.reload(), loadDetail(selectedId)]);
+                    }}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
+                  </button>
+                </>
               }
             />
           </header>
           {list.error && <ErrorState className="m-3" title={`${text.title} could not be loaded`} message={list.error} next="Press Refresh to try again." />}
           <ToFlowTable
             testId={`dept-table-${department}`}
+            showLate={department !== 'planning'}
             caption={text.title}
             columns={COLUMNS[department]}
             rows={list.data?.rows || []}

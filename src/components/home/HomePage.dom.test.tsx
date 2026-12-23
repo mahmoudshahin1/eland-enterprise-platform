@@ -64,7 +64,8 @@ const overview = {
   ],
 };
 
-const row = (id: string, number: string, stageLabel: string) => ({
+const row = (id: string, number: string, stageLabel: string, late?: { late: true; lateDepartment: string }) => ({
+  ...late,
   inquiryId: id, inquiryNumber: number, versionNo: 1, isUpdate: false, customerName: 'Nile Contracting', projectName: null, customerReference: null,
   lineCount: 2, marketRegion: 'LOCAL', marketRegionLabel: 'Local', priority: 'NORMAL', stage: 'COSTING', stageLabel, toStatus: 'RELEASED',
   toStatusLabel: 'Released', whereNow: stageLabel, holderUserId: null, holderName: null, salesUserName: 'Sara', stageEnteredAt: NOW,
@@ -88,7 +89,7 @@ function route(call: FetchCall, who: TestUser) {
   if (p === '/api/quotation-flow/technical-office/dashboard') return { body: engineerStats };
   if (p === '/api/admin/platform/dashboard/overview') return { body: { overview } };
   if (p === '/api/admin/platform/dashboard/my-department') return { body: myDepartmentFor(who) };
-  if (p === '/api/quotation-flow/departments/costing/quotations') return { body: box(7, [row('inq-c1', 'Q26-00101', 'Costing'), row('inq-c2', 'Q26-00102', 'Question from Sales')]) };
+  if (p === '/api/quotation-flow/departments/costing/quotations') return { body: box(7, [row('inq-c1', 'Q26-00101', 'Costing', { late: true, lateDepartment: 'COSTING' }), row('inq-c2', 'Q26-00102', 'Question from Sales')]) };
   if (p === '/api/quotation-flow/departments/procurement/quotations') return { body: box(1, [row('inq-p1', 'Q26-00201', 'Procurement')]) };
   if (p === '/api/quotation-flow/departments/planning/quotations') return { body: box(0, []) };
   return undefined;
@@ -188,6 +189,18 @@ describe('R5 one home page per user, in a real DOM', { skip }, () => {
       await ui.click(find(ui));
       assert.deepEqual([ui.where.path, query(ui.where.search)], [path, q]);
     }
+  });
+
+  it('R13 6L: a late quotation in the Costing waiting list says Late beside its number; the other row says nothing', async () => {
+    const { ui } = await again(costing);
+    await ui.waitFor(() => ui.all('[data-testid="home-waiting-row"]').length === 2, 'the Costing home');
+    const rows = ui.all('[data-testid="home-waiting-row"]');
+    const late = rows.find((r) => r.textContent?.includes('Q26-00101'))!;
+    const plain = rows.find((r) => r.textContent?.includes('Q26-00102'))!;
+    assert.equal(late.querySelectorAll('[data-testid="late-badge"]').length, 1);
+    assert.equal(late.getAttribute('data-late'), 'true');
+    assert.equal(plain.querySelectorAll('[data-testid="late-badge"]').length, 0);
+    assert.equal(plain.getAttribute('data-late'), null);
   });
 
   it('Costing: To price and Questions open the box on that part, a waiting row opens it in the box; Priced today is not a link', async () => {

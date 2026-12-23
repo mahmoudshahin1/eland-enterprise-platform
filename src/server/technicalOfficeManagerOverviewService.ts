@@ -22,8 +22,8 @@ import {
   prismaOrThrow,
   regionOfInquiries,
   requireActor,
-  roundCounters,
 } from './quotationFlowService';
+import { technicalOfficeCounters } from './quotationLate/lateReader';
 import { stepsOfQuotations } from './technicalOfficeFollowUpService';
 
 /** Most finishing steps read for one page (the office finishes about 120 a day). */
@@ -104,7 +104,7 @@ async function buildOverview(period: OverviewPeriod, actor: RequestActor, now: D
   const regionOf = (inquiryId: string) => (regions.get(inquiryId) as QuotationMarketRegion | null | undefined) ?? null;
 
   const heldRows = open.filter((r) => r.holderUserId);
-  const counters = await roundCounters(heldRows, now);
+  const counters = await technicalOfficeCounters(heldRows, now);
   const held: HeldQuotation[] = heldRows.map((r) => {
     const c = counters.get(r.id);
     return {

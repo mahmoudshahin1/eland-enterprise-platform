@@ -8,6 +8,7 @@ import { DashboardShell } from '../dashboard/DashboardShell';
 import { departmentBoxLink, overviewCardLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 import { useDepartmentHome } from '../dashboard/useDashboardData';
 import { agoText } from '../quotation-flow/ToFlowModel';
+import { LateBadge, lateRowClass } from '../quotation-flow/LateBadge';
 
 /**
  * The home of Costing, Procurement, Planning and Finance (R5): the department's own counts (its section of the
@@ -91,10 +92,12 @@ const WaitingList: React.FC<{ department: BoxDepartment; page: FlowPage; nowMs: 
       ) : (
         <ul className="divide-y divide-[#ccdcec] text-[13px]">
           {page.rows.map((row) => (
-            <li key={row.inquiryId} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="home-waiting-row">
+            <li key={row.inquiryId} className={`flex flex-wrap items-center gap-2 py-1.5 ${department !== 'planning' ? lateRowClass(row) : ''}`} data-testid="home-waiting-row" data-late={department !== 'planning' && row.late ? 'true' : undefined}>
               <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpen(row.inquiryId)}>
                 {row.inquiryNumber}
               </button>
+              {/* The same Late word as the box (the server decides); Planning has no late rule, so it shows none. */}
+              {department !== 'planning' && <LateBadge late={row.late} lateDepartment={row.lateDepartment} />}
               <span className="text-slate-700">{row.customerName || '—'}</span>
               <span className="text-slate-500">{row.stageLabel}</span>
               {row.lastActionAt && <span className="ml-auto text-slate-600">Last step {agoText(row.lastActionAt, nowMs)}</span>}

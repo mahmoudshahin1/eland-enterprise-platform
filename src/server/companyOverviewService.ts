@@ -11,7 +11,8 @@ import { issue } from '../platform/errors/domainError';
 import { VIP_TO_STATES } from '../domain/technicalOfficeAssign';
 import type { SalesWhereNow } from '../domain/salesDashboard';
 import { FINISH_ACTIONS, cairoYmd } from '../domain/technicalOfficeMetrics';
-import { LIVE_INQUIRY, cairoStartOfToday, openRoundCounters, salesListWhere, type SalesListFilter } from './quotationFlowService';
+import { LIVE_INQUIRY, cairoStartOfToday, salesListWhere, type SalesListFilter } from './quotationFlowService';
+import { lateCountsByDepartment } from './quotationLate/lateReader';
 import { canViewCompanyOverview } from '../domain/internalNavPolicy';
 import { homePlanFor } from '../domain/homePage';
 
@@ -55,7 +56,7 @@ async function buildOverview(now: Date) {
   // Sales numbers count with the Sales list's own condition (whole team), so the list a card opens shows them.
   const salesCount = (f: SalesListFilter) => prisma.commercialInquiry.count({ where: salesListWhere(f, null) });
   const groups: SalesWhereNow[] = ['DRAFT', 'RETURNED', 'PRICED', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING'];
-  const [paths, salesGroups, sentToday, finishedToday, todaySteps, late, vip, releases, bomConflicts, unpriced, customers] = await Promise.all([
+  const [paths, salesGroups, sentToday, finishedToday, todaySteps, lateByDepartment, vip, releases, bomConflicts, unpriced, customers] = await Promise.all([
     prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { inquiry: LIVE_INQUIRY }, _count: { _all: true } }),
     Promise.all(groups.map((g) => salesCount({ whereNow: g }))),
     salesCount({ sentFrom: cairoYmd(now) }),
@@ -64,7 +65,8 @@ async function buildOverview(now: Date) {
       .findMany({ where: { createdAt: { gte: since }, action: { in: [...FINISH_ACTIONS] } }, distinct: ['inquiryId'], select: { inquiryId: true } })
       .then((rows) => rows.length),
     prisma.quotationFlowEvent.groupBy({ by: ['action'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
-    openRoundCounters(now),
+    // R13 step 6L: late now in each department, from the same rule (lateState) every list and notice uses.
+    lateCountsByDepartment(now),
     // VIP requests with the office, one per inquiry (the Assign screen lists them that way).
     prisma.technicalOfficeRequest.findMany({ where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null }, select: { id: true, inquiryId: true, assignedToUserId: true } }),
     prisma.salesOrderRelease.groupBy({ by: ['stage'], _count: { _all: true } }),
@@ -76,7 +78,8 @@ async function buildOverview(now: Date) {
   const where = (g: SalesWhereNow) => salesGroups[groups.indexOf(g)];
   const drafts = where('DRAFT');
   const release = (stage: string) => releases.find((r) => r.stage === stage)?._count._all ?? 0;
-  const lateCount = late.rows.filter((r) => late.counters.get(r.id)?.late).length;
+  // One number: the Technical Office late card is the same count as every list and notice (late in the Technical Office, now).
+  const lateCount = lateByDepartment.TECHNICAL_OFFICE;
   const vipRow = (r: { id: string; inquiryId: string | null }) => r.inquiryId ?? `request:${r.id}`;
   const vipOpen = new Set(vip.map(vipRow)).size;
   // A VIP row waits for an engineer while one of its requests has none (the Assign screen's rule).
@@ -111,6 +114,7 @@ async function buildOverview(now: Date) {
         label: 'Procurement',
         cards: [
           { key: 'atProcurement', label: 'Waiting for an answer', value: count(paths, (g) => g.stage === 'PROCUREMENT') },
+          { key: 'late', label: 'Late (over 3 working days)', value: lateByDepartment.PROCUREMENT, tone: lateByDepartment.PROCUREMENT > 0 ? 'critical' : undefined },
           { key: 'answeredToday', label: 'Answered today', value: step('procurement_reply') },
         ],
       },
@@ -120,6 +124,7 @@ async function buildOverview(now: Date) {
         cards: [
           { key: 'toPrice', label: 'To price', value: count(paths, (g) => g.stage === 'COSTING') },
           { key: 'questions', label: 'Questions from Sales', value: count(paths, (g) => g.stage === 'COSTING_QUESTION') },
+          { key: 'late', label: 'Late (over 3 working days)', value: lateByDepartment.COSTING, tone: lateByDepartment.COSTING > 0 ? 'critical' : undefined },
           { key: 'pricedToday', label: 'Priced today', value: step('costing_complete') },
         ],
       },

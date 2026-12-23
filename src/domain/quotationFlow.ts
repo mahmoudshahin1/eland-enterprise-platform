@@ -701,6 +701,8 @@ export function workingDaysBetween(from: Date, to: Date): number {
 }
 
 export interface FlowEventLike {
+  /** The flow event's id; when present it names the stay a step started (lateState.stayKey). */
+  id?: string;
   action: string;
   toStage: string;
   toStatus: string;
@@ -847,6 +849,12 @@ export interface DepartmentNowCounter {
 export interface DepartmentNowCounterDetailed extends DepartmentNowCounter {
   /** Clock hours (every hour, weekends included) in that department this time, hold time left out. */
   clockHours: number;
+  /** The same working time as workingDays, unrounded in milliseconds: limits compare this (2.996 days is not 3). */
+  workingMs: number;
+  /** When this stay in the department began (the step that brought the quotation here, or its creation). */
+  stayStartedAt: Date | null;
+  /** The id (or, without an id, the time) of the step that began this stay; "created" before any step. */
+  stayStartKey: string | null;
 }
 
 /**
@@ -854,41 +862,119 @@ export interface DepartmentNowCounterDetailed extends DepartmentNowCounter {
  * department and restarts each time it comes back. Time on hold is not counted, like the other counters.
  */
 export function currentDepartmentCounter(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): DepartmentNowCounter {
-  const { clockHours: _hours, ...counter } = currentDepartmentCounterDetailed(input);
+  const { clockHours: _hours, workingMs: _ms, stayStartedAt: _startedAt, stayStartKey: _startKey, ...counter } = currentDepartmentCounterDetailed(input);
   return counter;
 }
 
 /** currentDepartmentCounter plus the clock hours in the stage (R13-3: hours beside working days; the SLA is unchanged). */
 export function currentDepartmentCounterDetailed(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date }): DepartmentNowCounterDetailed {
   const events = [...input.events]
-    .map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus }))
+    .map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus, key: e.id ?? new Date(e.createdAt).toISOString() }))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
-  const segments: Array<{ from: Date; to: Date; stage: string; status: string }> = [];
+  const segments: Array<{ from: Date; to: Date; stage: string; status: string; startKey: string }> = [];
   let start = new Date(input.createdAt);
   let stage = 'SALES';
   let status = 'NOT_SENT';
+  let startKey = 'created';
   for (const e of events) {
-    segments.push({ from: start, to: e.at, stage, status });
+    segments.push({ from: start, to: e.at, stage, status, startKey });
     start = e.at;
     stage = e.toStage;
     status = e.toStatus;
+    startKey = e.key;
   }
-  segments.push({ from: start, to: input.now, stage, status });
+  segments.push({ from: start, to: input.now, stage, status, startKey });
   const departmentOf = (s: { stage: string; status: string }): CounterDepartment | null => {
     const d = departmentOfState(s.stage, s.status);
     return d === 'HOLD' ? 'TECHNICAL_OFFICE' : d;
   };
   const department = departmentOf(segments[segments.length - 1]);
-  if (!department) return { department: null, workingDays: 0, clockHours: 0 };
+  if (!department) return { department: null, workingDays: 0, clockHours: 0, workingMs: 0, stayStartedAt: null, stayStartKey: null };
   let ms = 0;
   let clockMs = 0;
+  let first = segments.length - 1;
   for (let i = segments.length - 1; i >= 0 && departmentOf(segments[i]) === department; i -= 1) {
+    first = i;
     const s = segments[i];
     if (departmentOfState(s.stage, s.status) === 'HOLD' || s.to.getTime() <= s.from.getTime()) continue;
     ms += workingMsBetween(s.from, s.to);
     clockMs += s.to.getTime() - s.from.getTime();
   }
-  return { department, workingDays: Math.round((ms / DAY_MS) * 100) / 100, clockHours: Math.round((clockMs / HOUR_MS) * 10) / 10 };
+  return {
+    department,
+    workingDays: Math.round((ms / DAY_MS) * 100) / 100,
+    clockHours: Math.round((clockMs / HOUR_MS) * 10) / 10,
+    workingMs: ms,
+    stayStartedAt: segments[first].from,
+    stayStartKey: segments[first].startKey,
+  };
+}
+
+/** A round counts as "near" the limit once it is within one working day of it. */
+export const NEAR_LIMIT_WORKING_DAYS = 1;
+
+/**
+ * R13 step 6L: the limit of each department, in working days (Sunday to Thursday, Cairo time), for one stay of the
+ * quotation there. All 3 for now; the Technical Office value is the same constant as before.
+ */
+export const DEPARTMENT_DUE_WORKING_DAYS: Record<CounterDepartment, number> = {
+  TECHNICAL_OFFICE: TECHNICAL_OFFICE_DUE_WORKING_DAYS,
+  PROCUREMENT: 3,
+  COSTING: 3,
+  SALES: 3,
+};
+
+export interface LateState {
+  /** The department that has the quotation now; null once it is closed. */
+  department: CounterDepartment | null;
+  /** When this stay began; null when there is no running stay (closed). */
+  stayStartedAt: Date | null;
+  /** One value per stay: the department and the step that began it. A return to the department is a new stay. */
+  stayKey: string | null;
+  /** Working time of this stay, unrounded (hold time left out, time in the box counted). */
+  workingMs: number;
+  dueWorkingDays: number;
+  /** Past the limit now. */
+  late: boolean;
+  /** Not late yet, not on hold, and within NEAR_LIMIT_WORKING_DAYS of the limit. */
+  closeToLimit: boolean;
+}
+
+/**
+ * Whether a quotation is late now, the one answer every screen, count and notice reads. It looks at the stay in the
+ * department that has the quotation now (restarts each time it comes back; hold left out; time in the Technical
+ * Office box counted) and compares the unrounded working milliseconds with that department's limit: exactly the limit
+ * is not late, a moment more is.
+ *
+ * Never late: a draft that was never sent (stage SALES, status NOT_SENT), an issued quotation (`issued`, the caller
+ * knows the inquiry), a closed or rejected one (stage CLOSED). Planning is not in the flow and has no limit.
+ *
+ * It is a live question. The Technical Office round figures (computeFlowCounters: "x of 3", DONE_LATE, on-time %) keep
+ * counting the whole round and are what the reports use; a round that spans a Procurement visit can read Late here
+ * for a stay that is short while the round is long, or not Late here when the round is long but the stay is new. The
+ * screens show this answer, the reports keep the round.
+ */
+export function lateState(input: { createdAt: Date | string; events: FlowEventLike[]; now: Date; issued: boolean }): LateState {
+  const stay = currentDepartmentCounterDetailed(input);
+  const dept = stay.department;
+  const due = dept ? DEPARTMENT_DUE_WORKING_DAYS[dept] : 0;
+  const last = [...input.events].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).pop();
+  const stage = last ? last.toStage : 'SALES';
+  const status = last ? last.toStatus : 'NOT_SENT';
+  const neverSentDraft = stage === 'SALES' && status === 'NOT_SENT';
+  const counts = dept !== null && !input.issued && !neverSentDraft;
+  const late = counts && stay.workingMs > due * DAY_MS;
+  const onHold = stage === 'TECHNICAL_OFFICE' && status === 'ON_HOLD';
+  const closeToLimit = counts && !late && !onHold && stay.workingMs >= (due - NEAR_LIMIT_WORKING_DAYS) * DAY_MS;
+  return {
+    department: dept,
+    stayStartedAt: stay.stayStartedAt,
+    stayKey: dept && stay.stayStartKey ? `${dept}:${stay.stayStartKey}` : null,
+    workingMs: counts ? stay.workingMs : 0,
+    dueWorkingDays: due,
+    late,
+    closeToLimit,
+  };
 }
 
 /** Box order: urgent first, then the oldest arrival first. */

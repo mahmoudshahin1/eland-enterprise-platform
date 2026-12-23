@@ -32,6 +32,7 @@ export const CostingHub: React.FC = () => {
   const tabParam = searchParams.get('tab');
   const inquiryParam = searchParams.get('inquiry');
   const scopeParam = parseCostingScope(searchParams.get('scope'));
+  const lateParam = searchParams.get('late') === '1';
   const [view, setView] = useState<CostingHubView>(() => (tabParam === COSTING_QUOTATION_BOX_TAB && canSeeQuotationBox ? 'quotation_box' : 'workspace'));
   const locationKey = useLocation().key;
   // The view follows the address: a notification link (or the sidebar's Costing box entry) followed while the
@@ -102,7 +103,7 @@ export const CostingHub: React.FC = () => {
       {view === 'workspace' ? (
         workspace
       ) : (
-        <DepartmentQuotationBox key={scopeParam} department="costing" initialScope={scopeParam} selectedId={inquiryParam} onSelect={selectInquiry} />
+        <DepartmentQuotationBox key={`${scopeParam}:${lateParam}`} department="costing" initialScope={scopeParam} initialLate={lateParam} selectedId={inquiryParam} onSelect={selectInquiry} />
       )}
     </div>
   );

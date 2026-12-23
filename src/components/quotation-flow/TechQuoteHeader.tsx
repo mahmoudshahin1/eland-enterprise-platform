@@ -5,6 +5,7 @@ import { KeyFacts } from '../ui/KeyFacts';
 import type { QuotationFlowDetail, TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { FlowCountersPanel, StatusText, toStatusTone } from './FlowBits';
 import { TechQuoteStageStrip } from './TechQuotePanels';
+import { LateBadge } from './LateBadge';
 import { techQuoteFactRows } from './TechQuoteFactRows';
 
 /**
@@ -48,6 +49,7 @@ export const TechQuoteHeader: React.FC<{
             </button>
             {extraActions}
             <StatusText label={detail.whereNow} tone={toStatusTone(detail.toStatus)} />
+            <LateBadge late={detail.late} lateDepartment={detail.lateDepartment} />
           </>
         }
       />

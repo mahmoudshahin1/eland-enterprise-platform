@@ -8,6 +8,7 @@ import { TechQuoteActionBar } from './TechQuoteActionBar';
 import { techQuoteFactRows } from './TechQuoteFactRows';
 import { TechQuoteStageStrip } from './TechQuotePanels';
 import { WorkflowButton } from './WorkflowButton';
+import { LateBadge } from './LateBadge';
 import { classificationLabel, pilotStatusTone, timeInStageText } from './techQuotePilotModel';
 import type { TechQuotationPage } from './useTechQuotationPage';
 
@@ -44,6 +45,11 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
             <StatusPill tone={pilotStatusTone(detail.toStatus)}>
               <span data-testid="techquote-pilot-status">{detail.toStatusLabel}</span>
             </StatusPill>
+            {detail.late && (
+              <StatusPill tone="critical">
+                <LateBadge late lateDepartment={detail.lateDepartment} bare />
+              </StatusPill>
+            )}
             <span className="text-[12px]" style={{ color: 'var(--pilot-fg-subtle)' }}>
               Engineer <strong data-testid="techquote-pilot-engineer">{engineer}</strong>
             </span>

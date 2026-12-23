@@ -938,7 +938,7 @@ var init_customCableBom = __esm({
 });
 
 // src/server/bomConflictGovernanceService.ts
-function requirePrisma2() {
+function requirePrisma4() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
@@ -1137,7 +1137,7 @@ function mapObservationToInventoryRow(obs, sourceCableBomLineCount, governedBomL
   };
 }
 async function buildBomConflictGovernanceRegister(options) {
-  const prisma2 = requirePrisma2();
+  const prisma2 = requirePrisma4();
   const assessedAt = (/* @__PURE__ */ new Date()).toISOString();
   const observations = await prisma2.bomDuplicateObservation.findMany({
     where: { conflictId: { startsWith: OFFICIAL_BOM_CONFLICT_ID_PREFIX } },
@@ -1634,9 +1634,9 @@ function generateMappingTemplateWorkbook(cables) {
     c.specialAdditives || "",
     c.comment || ""
   ]);
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...data]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Engineering Mapping");
+  const ws = XLSX2.utils.aoa_to_sheet([headers, ...data]);
+  const wb = XLSX2.utils.book_new();
+  XLSX2.utils.book_append_sheet(wb, ws, "Engineering Mapping");
   return wb;
 }
 function parseMappingExcelRows(rows) {
@@ -1759,10 +1759,10 @@ function validateMappingImportRows(rawRows, context, sourceFile = "Engineering_M
     canSubmit: invalidCount === 0 && totalRows > 0
   };
 }
-var XLSX, MAPPING_TEMPLATE_COLUMNS;
+var XLSX2, MAPPING_TEMPLATE_COLUMNS;
 var init_engineeringMappingExcelService = __esm({
   "src/services/engineeringMappingExcelService.ts"() {
-    XLSX = __toESM(require("xlsx"), 1);
+    XLSX2 = __toESM(require("xlsx"), 1);
     init_excelFieldUtils();
     init_engineeringMapping();
     MAPPING_TEMPLATE_COLUMNS = [
@@ -1823,13 +1823,13 @@ __export(governanceRepository_exports, {
   validateBomImportConflictPreservation: () => validateBomImportConflictPreservation,
   validateBulkEngineeringMappings: () => validateBulkEngineeringMappings
 });
-function requirePrisma3() {
+function requirePrisma5() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
 }
 async function upsertEngineeringMappingsForAllCables() {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const cables = await prisma2.cableMaster.findMany({ orderBy: { materialNumber: "asc" } });
   let complete = 0;
   let partial = 0;
@@ -1869,7 +1869,7 @@ async function upsertEngineeringMappingsForAllCables() {
   return { total: cables.length, complete, partial, missing };
 }
 async function stampOfficialImportedMasterValidation(input) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const officialSource = isOfficialEnergyaCableMasterSource(input.sourceFile);
   const identities = [
     ...new Set(input.materialNumbers.map((m2) => m2.trim()).filter((m2) => isOfficialImportedCableIdentity(m2)))
@@ -1996,7 +1996,7 @@ async function stampOfficialImportedMasterValidation(input) {
   return { stamped, skipped };
 }
 async function stampExistingOfficialImportedCables(actor) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const cables = await prisma2.cableMaster.findMany({
     where: { status: "ACTIVE" },
     select: { materialNumber: true }
@@ -2009,7 +2009,7 @@ async function stampExistingOfficialImportedCables(actor) {
   });
 }
 async function listEngineeringMappings(filter) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const andList = [{ isCurrent: true }];
   if (filter?.status) andList.push({ mappingStatus: filter.status });
   if (filter?.workflowStatus) andList.push({ status: filter.workflowStatus });
@@ -2052,7 +2052,7 @@ async function listEngineeringMappings(filter) {
   return rows.map(mappingReportRow);
 }
 async function getEngineeringMappingDetail(materialNumber) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const current = await prisma2.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true },
     include: { cable: true }
@@ -2070,7 +2070,7 @@ async function getEngineeringMappingDetail(materialNumber) {
   };
 }
 async function updateEngineeringMappingDraft(materialNumber, input, actor) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const current = await prisma2.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true },
     include: { cable: true }
@@ -2198,7 +2198,7 @@ async function updateEngineeringMappingDraft(materialNumber, input, actor) {
   return mappingReportRow(resultRecord);
 }
 async function processMappingWorkflowAction(materialNumber, action, options, actor) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const current = await prisma2.cableEngineeringMapping.findFirst({
     where: { materialNumber, isCurrent: true },
     include: { cable: true }
@@ -2344,7 +2344,7 @@ function engineeringMappingCostingSteps(status) {
   return { create, alreadyApproved: false, submit, approve: validateWorkflowTransition(beforeApproval, "APPROVED").valid };
 }
 async function ensureEngineeringMappingApprovedForCosting(materialNumber, actor, options = {}) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const cable = await prisma2.cableMaster.findUnique({ where: { materialNumber } });
   if (!cable) {
     return { status: "SKIPPED", reason: "CABLE_NOT_FOUND", autoApproved: false, created: false };
@@ -2474,7 +2474,7 @@ ${autoComment}` : autoComment,
   return { status: "READY", mappingId: current.id, autoApproved: true, created };
 }
 async function upsertGovernedBomFromSource(materialNumber, actorName2, decisionReference) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const unresolved = await prisma2.bomDuplicateObservation.count({
     where: { cableMaterialNumber: materialNumber, investigationStatus: { not: "APPROVED" } }
   });
@@ -2571,7 +2571,7 @@ function mappingReportRow(row) {
   };
 }
 async function engineeringMappingCounts() {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const official = { dataSource: { contains: "Cable List" }, isCurrent: true };
   const [total, complete, partial, missing, bdr, approved, draft, underReview, rejected] = await Promise.all([
     prisma2.cableEngineeringMapping.count({ where: official }),
@@ -2597,7 +2597,7 @@ async function engineeringMappingCounts() {
   };
 }
 async function seedBomConflictRegister() {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const observations = await prisma2.bomDuplicateObservation.findMany({
     orderBy: [{ cableMaterialNumber: "asc" }, { rawMaterialCode: "asc" }]
   });
@@ -2643,7 +2643,7 @@ async function seedBomConflictRegister() {
   return { registerRows: observations.length };
 }
 async function listBomConflictRegister(filter) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const andList = [{ conflictId: { startsWith: "BOM-CONF-" } }];
   if (filter?.investigationStatus) andList.push({ investigationStatus: filter.investigationStatus });
   if (filter?.classification) andList.push({ classification: filter.classification });
@@ -2704,7 +2704,7 @@ async function listBomConflictRegister(filter) {
   }));
 }
 async function processBomGovernanceWorkflowAction(conflictId, action, input, actor) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const current = await prisma2.bomDuplicateObservation.findUnique({ where: { conflictId } });
   if (!current) {
     const err = new Error(`BOM Conflict ${conflictId} not found.`);
@@ -2894,7 +2894,7 @@ async function classifyBomConflict(conflictId, input) {
   );
 }
 async function bomConflictCounts() {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const official = { conflictId: { startsWith: "BOM-CONF-" } };
   const [
     totalSourceRows,
@@ -2936,7 +2936,7 @@ async function bomConflictCounts() {
   };
 }
 async function evaluateCableCostingReadiness(materialNumber, costingDate = /* @__PURE__ */ new Date()) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const cables = await prisma2.cableMaster.findMany({
     where: materialNumber ? { materialNumber } : { status: "ACTIVE" },
     select: { materialNumber: true, description: true, family: true },
@@ -3083,7 +3083,7 @@ async function evaluateCableCostingReadiness(materialNumber, costingDate = /* @_
   return readinessList;
 }
 async function validateBulkEngineeringMappings(materialNumbers) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const [parameters, compatibility, mappings] = await Promise.all([
     prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
     prisma2.parameterCompatibility.findMany(),
@@ -3186,7 +3186,7 @@ async function processBulkWorkflowAction(materialNumbers, action, options, actor
   };
 }
 async function importEngineeringMappingsFromRows(rows, sourceFile, actor) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const [cables, parameters, compatibility] = await Promise.all([
     prisma2.cableMaster.findMany({ select: { materialNumber: true, description: true } }),
     prisma2.cableParameter.findMany({ where: { status: "ACTIVE" } }),
@@ -3230,7 +3230,7 @@ function isSyntheticCostingRawMaterialCode(code) {
   return /^I\d+-RM-/.test(normalized) || /^I\d+_TEST/.test(normalized) || normalized.startsWith("TEST-") || normalized.startsWith("TEST_");
 }
 async function listGovernedRawMaterialPrices(filter) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const where = {};
   if (filter?.rawMaterialCode) where.rawMaterialCode = filter.rawMaterialCode.toUpperCase();
   if (filter?.workflowStatus) where.workflowStatus = filter.workflowStatus;
@@ -3272,7 +3272,7 @@ async function listGovernedRawMaterialPrices(filter) {
   }));
 }
 async function createRawMaterialPriceDraft(input, actor) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const [rms, existingPrices] = await Promise.all([
     prisma2.rawMaterial.findMany({ select: { code: true } }),
     prisma2.rawMaterialPrice.findMany()
@@ -3326,7 +3326,7 @@ async function createRawMaterialPriceDraft(input, actor) {
   return created;
 }
 async function processPriceWorkflowAction(priceId, action, options, actor) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const current = await prisma2.rawMaterialPrice.findUnique({
     where: { id: priceId },
     include: { rawMaterial: true }
@@ -3439,12 +3439,12 @@ async function processPriceWorkflowAction(priceId, action, options, actor) {
   return updated;
 }
 async function processBulkPriceApprove(ids, actor) {
-  const unique2 = Array.from(new Set(ids.map((id) => String(id || "").trim()).filter(Boolean)));
+  const unique3 = Array.from(new Set(ids.map((id) => String(id || "").trim()).filter(Boolean)));
   const approved = [];
   const skipped = [];
   const failed = [];
-  const prisma2 = requirePrisma3();
-  for (const id of unique2) {
+  const prisma2 = requirePrisma5();
+  for (const id of unique3) {
     const current = await prisma2.rawMaterialPrice.findUnique({ where: { id } });
     if (!current) {
       skipped.push({ id, reason: "NOT_FOUND" });
@@ -3466,7 +3466,7 @@ async function processBulkPriceApprove(ids, actor) {
     }
   }
   return {
-    requested: unique2.length,
+    requested: unique3.length,
     approvedCount: approved.length,
     skippedCount: skipped.length,
     failedCount: failed.length,
@@ -3476,7 +3476,7 @@ async function processBulkPriceApprove(ids, actor) {
   };
 }
 async function rawMaterialPriceReadiness(costingDate = /* @__PURE__ */ new Date()) {
-  const prisma2 = requirePrisma3();
+  const prisma2 = requirePrisma5();
   const [rms, approvedPrices] = await Promise.all([
     prisma2.rawMaterial.findMany({
       include: { prices: { orderBy: { createdAt: "desc" } } },
@@ -3712,13 +3712,13 @@ function parseCsvLine(line) {
 function readRows(file, sheetIndex, opts) {
   return file.kind === "csv" ? readCsvRows(file.path, opts) : readXlsxRows(file.path, sheetIndex, opts);
 }
-var import_node_fs2, import_node_readline, import_exceljs, XLSX2;
+var import_node_fs2, import_node_readline, import_exceljs, XLSX3;
 var init_workbookReader = __esm({
   "src/server/importCenter/workbookReader.ts"() {
     import_node_fs2 = require("node:fs");
     import_node_readline = __toESM(require("node:readline"), 1);
     import_exceljs = __toESM(require("exceljs"), 1);
-    XLSX2 = __toESM(require("xlsx"), 1);
+    XLSX3 = __toESM(require("xlsx"), 1);
   }
 });
 
@@ -3726,6 +3726,1878 @@ var init_workbookReader = __esm({
 var import_node_crypto6 = require("node:crypto");
 init_db();
 init_jobQueue();
+
+// src/server/quotationLate/lateScanJob.ts
+init_jobQueue();
+
+// src/server/quotationLate/lateNoticeScan.ts
+init_db();
+
+// src/server/quotationNoticeDelivery.ts
+init_db();
+
+// src/server/userNotificationService.ts
+init_db();
+
+// src/domain/internalNavPolicy.ts
+var RETIRED_INTERNAL_TABS = [
+  "reports_analytics",
+  "departments",
+  "orders_production",
+  "finance_collections",
+  // R5: the Sales dashboard is part of the Sales home page (/internal); its old link opens the home.
+  "sales_dashboard"
+];
+var SALES = ["overview", "sales_quotations", "crm", "customer_service", "sales_orders", "order_release"];
+var TO_ENGINEER = ["overview", "technical_office"];
+var TO_MANAGER = ["overview", "technical_office", "master_data"];
+var COSTING = ["overview", "costing_pricing", "master_data", "audit_trail"];
+var ROLE_TABS = {
+  TECHNICAL_OFFICE_ENGINEER: TO_ENGINEER,
+  TECHNICAL_OFFICE_MANAGER: TO_MANAGER,
+  COSTING_USER: COSTING,
+  COSTING_MANAGER: COSTING,
+  SALES_REPRESENTATIVE: SALES,
+  SALES_MANAGER: SALES,
+  PROCUREMENT_USER: ["overview", "procurement_box"],
+  // The Procurement manager also holds raw-material rights (Master Data) and production visibility (Order Release).
+  PROCUREMENT_MANAGER: ["overview", "procurement_box", "order_release", "master_data"],
+  PLANNING_USER: ["overview", "planning_box", "order_release", "shipments_logistics"],
+  FINANCE_USER: ["overview", "order_release"],
+  FINANCE_MANAGER: ["overview", "order_release", "sales_orders"],
+  REPORT_VIEWER: ["overview"],
+  AUDITOR: ["overview", "audit_trail", "user_management"]
+};
+function normalizeRoleCodes(roles) {
+  return roles.map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")).filter(Boolean);
+}
+function focusedRoles(roles) {
+  const codes = normalizeRoleCodes(roles);
+  if (codes.includes("SYSTEM_ADMINISTRATOR")) return [];
+  return codes.filter((code) => code in ROLE_TABS);
+}
+function allowedInternalTabs(roles) {
+  const focused = focusedRoles(roles);
+  if (focused.length === 0) return null;
+  return Array.from(new Set(focused.flatMap((code) => ROLE_TABS[code])));
+}
+function isRetiredInternalTab(tab) {
+  return RETIRED_INTERNAL_TABS.includes(tab);
+}
+function isInternalTabAllowed(tab, roles) {
+  if (isRetiredInternalTab(tab)) return false;
+  const allowed = allowedInternalTabs(roles);
+  return allowed === null || allowed.includes(tab);
+}
+
+// src/domain/notificationTargets.ts
+var enc = encodeURIComponent;
+var notificationPaths = {
+  /** Technical Office page of one Sales quotation version. */
+  toQuotation: (inquiryId) => `/internal/technical-office/quotations/${enc(inquiryId)}`,
+  /** Technical Office request detail (TCR / custom cable request). */
+  toRequest: (requestId) => `/internal/technical-office/requests/${enc(requestId)}`,
+  /** VIP Custom Cables build page: every cable of the request's inquiry. */
+  vipBuildForRequest: (requestId) => `/internal/technical-office/vip-cables/request:${enc(requestId)}`,
+  /** VIP Custom Cables list: where cables are built and matched against the cable library (Rematch). */
+  vipCables: () => "/internal/technical-office/vip-cables",
+  /** VIP Custom Cables build page of one inquiry. */
+  vipBuildForInquiry: (inquiryId) => `/internal/technical-office/vip-cables/${enc(inquiryId)}`,
+  /** Sales: the quotation itself (that version) in Inquiries & Quotes. */
+  salesQuotation: (inquiryId) => `/internal/quotations?inquiry=${enc(inquiryId)}`,
+  /** Sales: one request focused in the Sales workbench. */
+  salesRequest: (requestId) => `/internal/quotations?request=${enc(requestId)}`,
+  costingQuotation: (inquiryId) => `/internal/costing?tab=quotation_box&inquiry=${enc(inquiryId)}`,
+  costingRequest: (requestId) => `/internal/costing?request=${enc(requestId)}`,
+  /** Costing: the custom cable queue opened on the inquiry's request (for rows that stored only the inquiry). */
+  costingInquiry: (inquiryId) => `/internal/costing?inquiry=${enc(inquiryId)}`,
+  departmentBox: (box, inquiryId) => `/internal/${box}?inquiry=${enc(inquiryId)}`,
+  orderRelease: (salesOrderId) => `/internal/order-release?order=${enc(salesOrderId)}`,
+  customerInquiry: (inquiryId) => `/customer/inquiries/${enc(inquiryId)}`,
+  customerCableRequest: (requestId) => `/customer/cable-requests?request=${enc(requestId)}`,
+  /** Customer Sales orders page with that order selected (optionally on its Production tab). */
+  customerOrder: (salesOrderId, tab) => `/customer/sales-orders?order=${enc(salesOrderId)}${tab ? `&tab=${tab}` : ""}`
+};
+var QUOTATION_FLOW_EVENT_PREFIX = "QUOTATION_FLOW_";
+var ORDER_RELEASE_EVENT_PREFIX = "ORDER_RELEASE_";
+var NOTIFICATION_EVENT_DEPARTMENT = {
+  // Custom cable / TCR hand-offs (workflowNotificationPlan)
+  CUSTOMER_TO_TO: "technical_office",
+  TO_ASSIGNED_TO_ENGINEER: "technical_office",
+  TO_REASSIGNED_FROM_ENGINEER: "technical_office",
+  TO_SUBMITTED_FOR_APPROVAL: "technical_office",
+  TO_RETURNED_TO_ENGINEER: "technical_office",
+  COSTING_RETURNED_TO_TO: "technical_office",
+  SALES_RETURNED_TO_TO: "technical_office",
+  CUSTOMER_TCR_MESSAGE: "technical_office",
+  C2_BATCH_PROMOTED: "technical_office",
+  STANDARD_TO_REQUIRED: "technical_office",
+  TO_TO_COSTING: "costing",
+  COSTING_TO_COSTING_APPROVAL: "costing",
+  COSTING_APPROVAL_RETURNED: "costing",
+  SALES_RETURNED_TO_COSTING: "costing",
+  VIP_AUTO_COST_FALLBACK: "costing",
+  CUSTOMER_TO_SALES: "sales",
+  CUSTOMER_ACCEPTED_TO_SALES: "sales",
+  CUSTOMER_APPROVED_TO_SALES: "sales",
+  CUSTOMER_TO_TO_SALES_OWNER: "sales",
+  COSTING_TO_SALES: "sales",
+  VIP_AUTO_COSTED_TO_SALES: "sales",
+  SALES_ASSIGNED: "sales",
+  // Change owner on a Sales quotation: the new owner, and the earlier one.
+  SALES_OWNER_ASSIGNED: "sales",
+  SALES_OWNER_REMOVED: "sales",
+  // Take ownership: the region's Sales managers hear who took an unowned quotation.
+  SALES_OWNER_TAKEN: "sales",
+  SALES_RELEASED: "sales",
+  SALES_WON: "sales",
+  SALES_LOST: "sales",
+  CUSTOMER_CANCELLED_INQUIRY: "sales",
+  CUSTOMER_CANCEL_REQUESTED: "sales",
+  // Standard workflow and commercial events
+  INQUIRY_SUBMITTED: "sales",
+  COMMERCIAL_ORDER_SUBMITTED_TO_SALES: "sales",
+  STANDARD_QUOTATION_DRAFT_CREATED: "sales",
+  STANDARD_QUOTATION_RETURNED: "sales",
+  STANDARD_QUOTATION_ISSUED: "customer",
+  QUOTATION_COMMERCIALLY_APPROVED: "customer",
+  COMMERCIAL_ORDER_APPROVED: "customer",
+  QUOTATION_ISSUED: "customer",
+  QUOTATION_GENERATED: "customer",
+  INQUIRY_ACCEPTED: "customer",
+  SALES_TO_CUSTOMER: "customer",
+  TO_REJECTED: "customer",
+  STAFF_TCR_REPLY: "customer",
+  SALES_ORDER_CREATED: "customer",
+  SALES_ORDER_DOCUMENT_APPROVED: "customer",
+  SALES_CANCEL_REQUEST_CONFIRMED: "customer",
+  SALES_CANCEL_REQUEST_DECLINED: "customer",
+  ORDER_RELEASED_CUSTOMER: "customer",
+  AGREEMENT_RELEASED: "orders",
+  WORKFLOW_EMERGENCY_PUBLICATION: "admin",
+  // Technical Office path for Sales quotations: one event per step, heard by several departments.
+  QUOTATION_FLOW_SEND_TO_TECHNICAL_OFFICE: "viewer",
+  QUOTATION_FLOW_SEND_TO_COSTING: "costing",
+  QUOTATION_FLOW_COSTING_REPLY: "sales",
+  QUOTATION_FLOW_ASSIGN: "technical_office",
+  QUOTATION_FLOW_DELEGATE: "technical_office",
+  QUOTATION_FLOW_HOLD: "viewer",
+  QUOTATION_FLOW_SEND_TO_PROCUREMENT: "viewer",
+  QUOTATION_FLOW_PROCUREMENT_REPLY: "technical_office",
+  QUOTATION_FLOW_RETURN_TO_SALES: "sales",
+  QUOTATION_FLOW_REJECT: "viewer",
+  QUOTATION_FLOW_RELEASE: "viewer",
+  QUOTATION_FLOW_COSTING_COMPLETE: "sales",
+  QUOTATION_FLOW_RETURN_TO_BOX: "technical_office",
+  QUOTATION_FLOW_NEW_VERSION: "viewer",
+  // R13-5 Urgent: the request goes to the region's Sales Managers, the answer to the Sales owner (and, on approval, the Technical Office).
+  QUOTATION_URGENT_REQUESTED: "sales",
+  QUOTATION_URGENT_APPROVED: "viewer",
+  QUOTATION_URGENT_REJECTED: "sales",
+  // R13 step 6L: told to four departments with one event code; the notice carries the department's own page as its link.
+  QUOTATION_LATE: "viewer",
+  ORDER_RELEASE_PO_VALIDATED: "orders",
+  ORDER_RELEASE_FINANCE_RELEASED: "orders",
+  ORDER_RELEASE_RELEASED_TO_PRODUCTION: "orders",
+  ORDER_RELEASE_RETURNED: "orders"
+};
+var ENGINEER_BUILD_EVENTS = /* @__PURE__ */ new Set(["TO_ASSIGNED_TO_ENGINEER", "TO_RETURNED_TO_ENGINEER"]);
+function notificationDepartment(eventCode) {
+  const code = (eventCode || "").trim();
+  if (!code) return null;
+  if (NOTIFICATION_EVENT_DEPARTMENT[code]) return NOTIFICATION_EVENT_DEPARTMENT[code];
+  if (code.startsWith(QUOTATION_FLOW_EVENT_PREFIX)) return "viewer";
+  if (code.startsWith(ORDER_RELEASE_EVENT_PREFIX)) return "orders";
+  return null;
+}
+function entityKind(entityType) {
+  const t = (entityType || "").replace(/[^a-z]/gi, "").toLowerCase();
+  if (t === "" || t === "commercialinquiry" || t === "inquiry") return "inquiry";
+  if (t === "technicalofficerequest" || t === "customcablerequest") return "request";
+  if (t === "epcsalesorder" || t === "salesorder") return "order";
+  return "other";
+}
+function viewerDepartment(roles) {
+  const set = new Set((roles || []).map((r) => String(r || "").toUpperCase()));
+  if ([...set].some((r) => r.startsWith("TECHNICAL_OFFICE"))) return "technical_office";
+  if ([...set].some((r) => r.startsWith("COSTING"))) return "costing";
+  if ([...set].some((r) => r.startsWith("PROCUREMENT"))) return "procurement";
+  if ([...set].some((r) => r.startsWith("PLANNING"))) return "planning";
+  return "sales";
+}
+function internalInquiryPath(department, eventCode, inquiryId) {
+  const flowStep = eventCode.startsWith(QUOTATION_FLOW_EVENT_PREFIX) || eventCode === "QUOTATION_LATE";
+  switch (department) {
+    case "technical_office":
+      return flowStep ? notificationPaths.toQuotation(inquiryId) : notificationPaths.vipBuildForInquiry(inquiryId);
+    case "costing":
+      return flowStep ? notificationPaths.costingQuotation(inquiryId) : notificationPaths.costingInquiry(inquiryId);
+    case "procurement":
+    case "planning":
+      return notificationPaths.departmentBox(department, inquiryId);
+    default:
+      return notificationPaths.salesQuotation(inquiryId);
+  }
+}
+function internalRequestPath(department, eventCode, requestId) {
+  switch (department) {
+    case "costing":
+      return notificationPaths.costingRequest(requestId);
+    case "sales":
+      return notificationPaths.salesRequest(requestId);
+    default:
+      return ENGINEER_BUILD_EVENTS.has(eventCode) ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId);
+  }
+}
+var DEPARTMENT_TAB = {
+  technical_office: "technical_office",
+  costing: "costing_pricing",
+  sales: "sales_quotations",
+  orders: "order_release",
+  procurement: "procurement_box",
+  planning: "planning_box",
+  admin: "user_management",
+  customer: "sales_quotations",
+  viewer: "sales_quotations"
+};
+var DEPARTMENT_HOME = {
+  technical_office: "/internal/technical-office",
+  costing: "/internal/costing",
+  sales: "/internal/quotations",
+  orders: "/internal/order-release",
+  procurement: "/internal/procurement",
+  planning: "/internal/planning",
+  admin: "/internal/administration?tab=workflows",
+  customer: "/internal/quotations",
+  viewer: "/internal/quotations"
+};
+function notificationRecordPath(input, portal, viewerRoles = []) {
+  const eventCode = (input.eventCode || "").trim();
+  const entityId = (input.entityId || "").trim();
+  const kind = entityKind(input.entityType);
+  if (portal === "customer") {
+    if (eventCode === "STAFF_TCR_REPLY" || kind === "request") return entityId ? notificationPaths.customerCableRequest(entityId) : "/customer/cable-requests";
+    if (kind === "order") return entityId ? notificationPaths.customerOrder(entityId, eventCode === "ORDER_RELEASED_CUSTOMER" ? "prod" : void 0) : "/customer/sales-orders";
+    if (kind === "inquiry" && entityId) return notificationPaths.customerInquiry(entityId);
+    return eventCode ? "/customer/inquiries" : null;
+  }
+  if (eventCode === "C2_BATCH_PROMOTED") return notificationPaths.vipCables();
+  if (eventCode === "WORKFLOW_EMERGENCY_PUBLICATION") return DEPARTMENT_HOME.admin;
+  const declared = notificationDepartment(eventCode);
+  const byViewer = declared === "viewer" || declared === "customer" || declared === null;
+  const hasViewer = viewerRoles.some(Boolean);
+  let department = !byViewer ? declared : hasViewer ? viewerDepartment(viewerRoles) : kind === "request" ? "technical_office" : "sales";
+  if (hasViewer && !isInternalTabAllowed(DEPARTMENT_TAB[department], viewerRoles)) department = viewerDepartment(viewerRoles);
+  if (kind === "order") return entityId ? notificationPaths.orderRelease(entityId) : DEPARTMENT_HOME.orders;
+  if (kind === "request" && entityId) return internalRequestPath(department, eventCode, entityId);
+  if (kind === "inquiry" && entityId) return internalInquiryPath(department, eventCode, entityId);
+  if (!eventCode && !entityId) return null;
+  return DEPARTMENT_HOME[department];
+}
+
+// src/platform/errors/domainError.ts
+var DomainError = class extends Error {
+  constructor(code, message, details) {
+    super(message);
+    this.name = "DomainError";
+    this.code = code;
+    this.details = details;
+  }
+};
+function issue(code, message, details) {
+  return new DomainError(code, message, details);
+}
+
+// src/server/customerCompanyStatus.ts
+var ACTIVE_COMPANY_LINK = {
+  status: "ACTIVE",
+  customer: { status: "ACTIVE" }
+};
+var INACTIVE_COMPANY_LINK = {
+  status: "ACTIVE",
+  customer: { status: "INACTIVE" }
+};
+var CUSTOMER_OF_INACTIVE_COMPANY = {
+  userType: "customer",
+  customerUsers: { some: INACTIVE_COMPANY_LINK, none: ACTIVE_COMPANY_LINK }
+};
+
+// src/server/userNotificationService.ts
+function requirePrisma2() {
+  const prisma2 = getPrisma();
+  if (!prisma2) {
+    const err = new Error("Database is not configured.");
+    err.code = "DB_UNAVAILABLE";
+    throw err;
+  }
+  return prisma2;
+}
+async function fanOutRole(roleCode, input) {
+  const prisma2 = requirePrisma2();
+  const members = await prisma2.userRole.findMany({
+    // A6: a customer user of an INACTIVE company gets no notice through a role either.
+    where: { role: { code: roleCode }, user: { NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
+    select: { userId: true }
+  });
+  const ids = [...new Set(members.map((m2) => m2.userId))];
+  if (ids.length === 0) {
+    return prisma2.userNotification.create({
+      data: {
+        userAccountId: null,
+        roleCode,
+        title: input.title,
+        message: input.message,
+        eventCode: input.eventCode,
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        link: input.link ?? null
+      }
+    });
+  }
+  await prisma2.userNotification.createMany({
+    data: ids.map((userAccountId) => ({
+      userAccountId,
+      roleCode,
+      title: input.title,
+      message: input.message,
+      eventCode: input.eventCode,
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+      link: input.link ?? null
+    }))
+  });
+  return { fannedOut: ids.length, roleCode };
+}
+async function withRecordLink(input) {
+  if (input.link) return input;
+  let portal = /^CUSTOMER/i.test(input.roleCode || "") ? "customer" : "internal";
+  const roles = input.roleCode ? [input.roleCode] : [];
+  if (input.userAccountId) {
+    const user = await requirePrisma2().userAccount.findUnique({
+      where: { id: input.userAccountId },
+      select: { userType: true, roles: { select: { role: { select: { code: true } } } } }
+    });
+    if (user?.userType === "customer") portal = "customer";
+    for (const r of user?.roles ?? []) if (r.role?.code) roles.push(r.role.code);
+  }
+  const link = notificationRecordPath({ eventCode: input.eventCode, entityType: input.entityType, entityId: input.entityId }, portal, roles);
+  return link ? { ...input, link } : input;
+}
+async function recipientIsCustomerOfInactiveCompany(userAccountId) {
+  const found = await requirePrisma2().userAccount.count({ where: { id: userAccountId, ...CUSTOMER_OF_INACTIVE_COMPANY } });
+  return found > 0;
+}
+async function createUserNotification(rawInput) {
+  const prisma2 = requirePrisma2();
+  if (rawInput.userAccountId && await recipientIsCustomerOfInactiveCompany(rawInput.userAccountId)) {
+    return { skipped: true, reason: "CUSTOMER_COMPANY_INACTIVE", userAccountId: rawInput.userAccountId };
+  }
+  const input = await withRecordLink(rawInput);
+  if (input.roleCode && !input.userAccountId) {
+    return fanOutRole(input.roleCode, input);
+  }
+  return prisma2.userNotification.create({
+    data: {
+      userAccountId: input.userAccountId ?? null,
+      roleCode: input.roleCode ?? null,
+      title: input.title,
+      message: input.message,
+      eventCode: input.eventCode,
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+      link: input.link ?? null
+    }
+  });
+}
+
+// src/server/emailOutboxService.ts
+init_db();
+
+// src/domain/tds/tdsPalette.ts
+var TDS_PALETTE = {
+  navy: "#0d2b63",
+  navyDeep: "#13294b",
+  blue: "#0c3a8c",
+  blueBright: "#1c76c2",
+  accent: "#e26a1b",
+  accentLight: "#f08a24",
+  draftRed: "#c0282d",
+  panel: "#d3deea",
+  rowShade: "#f4f6fa",
+  rule: "#d7dee7",
+  text: "#15191d",
+  muted: "#4b6079",
+  ok: "#2a9d57",
+  white: "#ffffff"
+};
+
+// src/domain/notificationEmailTemplate.ts
+var EMAIL_SIGNATURE = "Energya Connect (automatic message)";
+var esc = (value) => value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var REFERENCE_BADGES = [
+  [/^TCR-/i, "Cable request"],
+  [/^SO\d/i, "Sales Order"],
+  // Item 6: a Sales quotation is numbered QUO26-00019 (like a commercial offer); customers' inquiries stay INQ.
+  [/^QUO/i, "Quotation"],
+  [/^INQ-?\d/i, "Inquiry"]
+];
+function referenceBadge(reference) {
+  const ref2 = String(reference ?? "").trim();
+  if (!ref2) return null;
+  return REFERENCE_BADGES.find(([pattern]) => pattern.test(ref2))?.[1] ?? "Reference";
+}
+function firstReferenceIn(text) {
+  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text);
+  return match ? match[1] : null;
+}
+function buildNotificationEmail(input) {
+  const greeting = input.greetingName ? `Hello ${input.greetingName},` : null;
+  const textParts = [greeting, input.lines.join("\n"), input.actionUrl ? `Open: ${input.actionUrl}` : null, `\u2014 ${EMAIL_SIGNATURE}`];
+  const text = textParts.filter((part) => Boolean(part)).join("\n\n");
+  const badge = referenceBadge(input.reference);
+  const badgeHtml = badge ? `<div style="margin:0 0 12px"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${TDS_PALETTE.rowShade};border:1px solid ${TDS_PALETTE.panel};color:${TDS_PALETTE.navy};font-size:11px;font-weight:700">${esc(badge)}${input.reference ? ` \xB7 ${esc(input.reference)}` : ""}</span></div>` : "";
+  const linesHtml = input.lines.map((line) => `<p style="margin:0 0 6px;font-size:13px;line-height:1.5;color:${TDS_PALETTE.text}">${esc(line)}</p>`).join("");
+  const action = input.actionUrl ? `<p style="margin:16px 0 0"><a href="${esc(input.actionUrl)}" style="display:inline-block;padding:8px 16px;border-radius:6px;background:${TDS_PALETTE.navy};color:#ffffff;font-size:13px;font-weight:700;text-decoration:none">${esc(input.actionLabel || "Open in Energya Connect")}</a></p>` : "";
+  const html = `<!doctype html><html lang="en"><body style="margin:0;padding:0;background:${TDS_PALETTE.rowShade};font-family:Segoe UI,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px"><table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${TDS_PALETTE.panel};border-radius:8px"><tr><td style="background:${TDS_PALETTE.navy};padding:12px 20px;border-radius:8px 8px 0 0;border-bottom:3px solid ${TDS_PALETTE.accent};color:#ffffff;font-size:14px;font-weight:700">Energya Connect</td></tr><tr><td style="padding:20px"><h1 style="margin:0 0 12px;font-size:16px;color:${TDS_PALETTE.navy}">${esc(input.subject)}</h1>${badgeHtml}${greeting ? `<p style="margin:0 0 10px;font-size:13px;color:${TDS_PALETTE.text}">${esc(greeting)}</p>` : ""}${linesHtml}${action}</td></tr><tr><td style="padding:10px 20px;border-top:1px solid ${TDS_PALETTE.rule};color:${TDS_PALETTE.muted};font-size:11px">${esc(EMAIL_SIGNATURE)}</td></tr></table></td></tr></table></body></html>`;
+  return { subject: input.subject, text, html };
+}
+function plainTextToEmailHtml(subject, bodyText) {
+  const lines = bodyText.split(/\r?\n/).filter((line, index, all) => line.trim() !== "" || index > 0 && all[index - 1].trim() !== "");
+  return buildNotificationEmail({ subject, lines, reference: firstReferenceIn(`${subject} ${bodyText}`) }).html;
+}
+
+// src/server/email/emailDelivery.ts
+var RETRY_MINUTES = [1, 5, 15, 60];
+var MAX_TRIES = 5;
+function readEmailAttachments(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (a) => !!a && typeof a === "object" && typeof a.filename === "string" && typeof a.contentBase64 === "string"
+  ).map((a) => ({ filename: a.filename, contentType: a.contentType || "application/octet-stream", contentBase64: a.contentBase64 }));
+}
+function nextAttemptAfter(attempts, now) {
+  const minutes = RETRY_MINUTES[Math.min(Math.max(attempts, 1), RETRY_MINUTES.length) - 1];
+  return new Date(now.getTime() + minutes * 6e4);
+}
+function applyTestMode(row, config) {
+  if (config.testTo.length === 0) return { to: [row.toAddress], subject: row.subject, intended: null };
+  return { to: config.testTo, subject: `[TEST for ${row.toAddress}] ${row.subject}`, intended: row.toAddress };
+}
+async function deliverOutboxRow(row, deps) {
+  const { config, mailer, store } = deps;
+  const now = (deps.now ?? (() => /* @__PURE__ */ new Date()))();
+  if (config.transport !== "smtp" || !mailer || !config.from) return "SKIPPED";
+  const attempts = row.attempts + 1;
+  const mode = applyTestMode(row, config);
+  try {
+    await mailer.send({
+      from: `${config.fromName} <${config.from}>`,
+      to: mode.to,
+      subject: mode.subject,
+      text: row.bodyText,
+      html: row.bodyHtml,
+      attachments: row.attachments ?? []
+    });
+    await store.markSent(row.id, { attempts, sentAt: now, transport: "smtp" });
+    return "SENT";
+  } catch (err) {
+    const lastError = (err instanceof Error ? err.message : String(err)).slice(0, 240);
+    if (attempts >= MAX_TRIES) {
+      await store.markFailed(row.id, { attempts, lastError });
+      return "FAILED";
+    }
+    await store.markRetry(row.id, { attempts, nextAttemptAt: nextAttemptAfter(attempts, now), lastError });
+    return "RETRY";
+  }
+}
+async function drainDueEmails(deps, limit = 20) {
+  if (deps.config.transport !== "smtp" || !deps.mailer) return { processed: 0, sent: 0 };
+  const now = (deps.now ?? (() => /* @__PURE__ */ new Date()))();
+  const due = await deps.store.findDue(limit, now);
+  let sent = 0;
+  for (const row of due) {
+    if (await deliverOutboxRow(row, deps) === "SENT") sent += 1;
+  }
+  return { processed: due.length, sent };
+}
+
+// src/server/email/emailOutboxStore.ts
+init_db();
+function requirePrisma3() {
+  const prisma2 = getPrisma();
+  if (!prisma2) {
+    const err = new Error("Database is not configured.");
+    err.code = "DB_UNAVAILABLE";
+    throw err;
+  }
+  return prisma2;
+}
+var toRow = (r) => ({
+  id: r.id,
+  toAddress: r.toAddress,
+  subject: r.subject,
+  bodyText: r.bodyText,
+  bodyHtml: r.bodyHtml,
+  attempts: r.attempts,
+  status: r.status,
+  intendedAddress: r.intendedAddress,
+  attachments: readEmailAttachments(r.attachments)
+});
+var dueWhere = (now) => ({
+  OR: [
+    { status: "QUEUED", providerConfigured: true, nextAttemptAt: null },
+    { status: "QUEUED", providerConfigured: true, nextAttemptAt: { lte: now } }
+  ]
+});
+var prismaDeliveryStore = {
+  async findDue(limit, now) {
+    const rows = await requirePrisma3().emailOutbox.findMany({ where: dueWhere(now), orderBy: { createdAt: "asc" }, take: limit });
+    return rows.map(toRow);
+  },
+  async markSent(id, data) {
+    await requirePrisma3().emailOutbox.update({
+      where: { id },
+      data: { status: "SENT", attempts: data.attempts, sentAt: data.sentAt, transport: data.transport, lastError: null, leaseUntil: null, nextAttemptAt: null }
+    });
+  },
+  async markRetry(id, data) {
+    await requirePrisma3().emailOutbox.update({
+      where: { id },
+      data: { status: "QUEUED", attempts: data.attempts, nextAttemptAt: data.nextAttemptAt, lastError: data.lastError, leaseUntil: null }
+    });
+  },
+  async markFailed(id, data) {
+    await requirePrisma3().emailOutbox.update({
+      where: { id },
+      data: { status: "FAILED", attempts: data.attempts, lastError: data.lastError, leaseUntil: null, nextAttemptAt: null }
+    });
+  },
+  async leaseNext(now, leaseUntil) {
+    const prisma2 = requirePrisma3();
+    const candidate = await prisma2.emailOutbox.findFirst({
+      where: { OR: [...dueWhere(now).OR, { status: "SENDING", leaseUntil: { lt: now } }] },
+      orderBy: { createdAt: "asc" }
+    });
+    if (!candidate) return null;
+    const claimed = await prisma2.emailOutbox.updateMany({
+      where: { id: candidate.id, status: candidate.status, attempts: candidate.attempts },
+      data: { status: "SENDING", leaseUntil, attempts: { increment: 1 }, transport: "outlook" }
+    });
+    if (claimed.count !== 1) return null;
+    return toRow({ ...candidate, status: "SENDING", attempts: candidate.attempts + 1 });
+  },
+  async findLeased(id) {
+    const row = await requirePrisma3().emailOutbox.findFirst({ where: { id, status: "SENDING" } });
+    return row ? toRow(row) : null;
+  }
+};
+
+// src/server/email/mailConfig.ts
+var MIN_BRIDGE_TOKEN_LENGTH = 32;
+function securityFrom(value) {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "tls" || v === "true" || v === "ssl") return "tls";
+  if (v === "none") return "none";
+  return "starttls";
+}
+function readMailConfig(env = process.env) {
+  const host = env.SMTP_HOST?.trim() || null;
+  const from = (env.SMTP_FROM || env.SMTP_USER || "").trim() || null;
+  const requested = (env.MAIL_TRANSPORT ?? "").trim().toLowerCase();
+  const transport = requested === "outlook" ? "outlook" : requested === "off" ? "off" : host && from ? "smtp" : "off";
+  const security = securityFrom(env.SMTP_SECURE);
+  const token = env.MAIL_BRIDGE_TOKEN?.trim() ?? "";
+  return {
+    transport,
+    host,
+    port: Number(env.SMTP_PORT) || (security === "tls" ? 465 : 587),
+    security,
+    user: env.SMTP_USER?.trim() || null,
+    pass: env.SMTP_PASS || null,
+    from,
+    fromName: "Energya Connect",
+    timeoutMs: Number(env.SMTP_TIMEOUT_MS) || 15e3,
+    publicUrl: (env.APP_BASE_URL || env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "") || null,
+    testTo: (env.MAIL_TEST_TO ?? "").split(/[,;]/).map((entry) => entry.trim().toLowerCase()).filter(Boolean),
+    bridgeToken: token.length >= MIN_BRIDGE_TOKEN_LENGTH ? token : null
+  };
+}
+
+// src/server/email/smtpTransport.ts
+var import_nodemailer = __toESM(require("nodemailer"), 1);
+function createSmtpMailer(config) {
+  if (config.transport !== "smtp" || !config.host) return null;
+  const transporter = import_nodemailer.default.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.security === "tls",
+    requireTLS: config.security === "starttls",
+    ignoreTLS: config.security === "none",
+    auth: config.user && config.pass ? { user: config.user, pass: config.pass } : void 0,
+    connectionTimeout: config.timeoutMs,
+    greetingTimeout: config.timeoutMs,
+    socketTimeout: config.timeoutMs
+  });
+  return {
+    async send(message) {
+      await transporter.sendMail({
+        from: message.from,
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        ...message.html ? { html: message.html } : {},
+        ...message.attachments?.length ? {
+          attachments: message.attachments.map((a) => ({
+            filename: a.filename,
+            contentType: a.contentType,
+            content: Buffer.from(a.contentBase64, "base64")
+          }))
+        } : {}
+      });
+    }
+  };
+}
+
+// src/server/emailOutboxService.ts
+init_jobQueue();
+async function drainEmailOutbox(limit = 20) {
+  const config = readMailConfig();
+  return drainDueEmails({ config, mailer: createSmtpMailer(config), store: prismaDeliveryStore }, limit);
+}
+async function scheduleEmailOutboxDrain(runAfter = /* @__PURE__ */ new Date(), trigger) {
+  const minuteBucket = Math.floor(runAfter.getTime() / 6e4);
+  return enqueueJob({
+    type: "EMAIL_OUTBOX_DRAIN",
+    payload: { limit: 20, trigger: trigger ?? "scheduler" },
+    runAfter,
+    maxAttempts: 3,
+    // One drain job per minute is enough; the worker drains a batch.
+    idempotencyKey: `EMAIL_OUTBOX_DRAIN:${minuteBucket}`
+  });
+}
+var defaultDeps = {
+  getPrisma,
+  readMailConfig,
+  drain: drainEmailOutbox,
+  enqueueDrainJob: (trigger) => scheduleEmailOutboxDrain(/* @__PURE__ */ new Date(), trigger)
+};
+var drainChain = Promise.resolve();
+function scheduleEmailDrain(outboxId, enqueueDrainJob) {
+  drainChain = drainChain.then(async () => {
+    try {
+      await enqueueDrainJob(outboxId);
+    } catch (err) {
+      console.error("[email] durable drain job enqueue failed \u2014 mail stays queued for retry", { outboxId }, err);
+    }
+  });
+}
+async function enqueueEmail(input, overrides = {}) {
+  const deps = { ...defaultDeps, ...overrides };
+  const prisma2 = deps.getPrisma();
+  if (!prisma2) {
+    const err = new Error("Database is not configured.");
+    err.code = "DB_UNAVAILABLE";
+    throw err;
+  }
+  const config = deps.readMailConfig();
+  const row = await prisma2.emailOutbox.create({
+    data: {
+      toAddress: input.toAddress,
+      subject: input.subject,
+      bodyText: input.bodyText,
+      bodyHtml: input.bodyHtml ?? plainTextToEmailHtml(input.subject, input.bodyText),
+      eventCode: input.eventCode,
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+      status: "QUEUED",
+      providerConfigured: config.transport !== "off",
+      transport: config.transport === "off" ? null : config.transport,
+      ...input.attachments?.length ? { attachments: input.attachments } : {}
+    }
+  });
+  if (config.transport === "off") {
+    console.info("[email] Email queued / provider not configured", {
+      id: row.id,
+      to: input.toAddress,
+      subject: input.subject,
+      eventCode: input.eventCode
+    });
+    return row;
+  }
+  if (config.transport === "smtp") {
+    scheduleEmailDrain(row.id, deps.enqueueDrainJob);
+    return row;
+  }
+  return row;
+}
+
+// src/server/email/notificationRecipients.ts
+var ADDRESS_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+function normalizeEmailAddress(value) {
+  const address = String(value ?? "").trim().toLowerCase();
+  return ADDRESS_PATTERN.test(address) ? address : null;
+}
+function notificationCopyAddresses(env) {
+  const raw = String(env.NOTIFICATION_EMAIL_CC ?? env.NOTIFICATION_EMAIL_RECIPIENTS ?? "");
+  return raw.split(/[,;]/).map((entry) => normalizeEmailAddress(entry)).filter((a) => Boolean(a));
+}
+function resolveNotificationEmailRecipients(env, audience = []) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const candidate of [...audience, ...notificationCopyAddresses(env)]) {
+    const address = normalizeEmailAddress(candidate);
+    if (address && !seen.has(address)) {
+      seen.add(address);
+      result.push(address);
+    }
+  }
+  return result;
+}
+
+// src/domain/workflowNotificationPlan.ts
+var SALES_ROLE_CODES = ["SALES_REPRESENTATIVE", "SALES_MANAGER"];
+var TECHNICAL_OFFICE_ROLE_CODES = ["TECHNICAL_OFFICE_ENGINEER", "TECHNICAL_OFFICE_MANAGER"];
+var COSTING_ROLE_CODES = ["COSTING_USER", "COSTING_MANAGER"];
+var PLANNING_ROLE_CODES = ["PLANNING_USER"];
+function ref(ctx) {
+  return ctx.inquiryNumber || ctx.inquiryId || "the inquiry";
+}
+function cableRef(ctx) {
+  const parts = [];
+  if (ctx.lineNumber) parts.push(`line ${ctx.lineNumber}`);
+  if (ctx.materialNumber) parts.push(`cable ${ctx.materialNumber}`);
+  return parts.length ? ` (${parts.join(", ")})` : "";
+}
+var ENGINEER_ASSIGNMENT_EVENTS = /* @__PURE__ */ new Set([
+  "TO_ASSIGNED_TO_ENGINEER",
+  "TO_REASSIGNED_FROM_ENGINEER"
+]);
+function customerNeverNotifiedOf(event) {
+  return ENGINEER_ASSIGNMENT_EVENTS.has(event);
+}
+function absolute(path3, baseUrl) {
+  const base = (baseUrl || "").replace(/\/+$/, "");
+  return base ? `${base}${path3}` : path3;
+}
+function planWorkflowNotification(event, ctx) {
+  const customer = ctx.customerName || "A customer";
+  const reason = (ctx.reason || "").trim();
+  const inquiryPath = ctx.inquiryId ? notificationPaths.customerInquiry(ctx.inquiryId) : "/customer/inquiries";
+  const inquiryTarget = (path3) => ({ path: path3, entityType: "CommercialInquiry", entityId: ctx.inquiryId ?? null });
+  const requestId = (ctx.requestId || "").trim();
+  const inquiryId = (ctx.inquiryId || "").trim();
+  const technicalOfficeTarget = (opts = {}) => requestId ? {
+    path: opts.engineerBuild ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId),
+    entityType: "TechnicalOfficeRequest",
+    entityId: requestId
+  } : inquiryTarget(inquiryId ? notificationPaths.vipBuildForInquiry(inquiryId) : "/internal/technical-office");
+  const costingTarget = () => requestId ? { path: notificationPaths.costingRequest(requestId), entityType: "TechnicalOfficeRequest", entityId: requestId } : inquiryTarget(inquiryId ? notificationPaths.costingInquiry(inquiryId) : "/internal/costing");
+  const salesTarget = () => inquiryTarget(
+    inquiryId ? notificationPaths.salesQuotation(inquiryId) : requestId ? notificationPaths.salesRequest(requestId) : "/internal/quotations"
+  );
+  const build = (audience, title, message, target, extraBody = "") => {
+    const resolved = typeof target === "string" ? inquiryTarget(target) : target;
+    return {
+      eventCode: event,
+      audience,
+      title,
+      message,
+      emailSubject: title,
+      emailBody: [message, extraBody, `Open: ${absolute(resolved.path, ctx.baseUrl)}`, "\u2014 Energya Connect (automatic message)"].filter(Boolean).join("\n\n"),
+      link: resolved.path,
+      entityType: resolved.entityType,
+      entityId: resolved.entityId
+    };
+  };
+  switch (event) {
+    case "CUSTOMER_TO_SALES":
+      return build(
+        { kind: "roles", roleCodes: SALES_ROLE_CODES },
+        `Inquiry sent to Sales: ${ref(ctx)}`,
+        `${customer} sent inquiry ${ref(ctx)} to Sales for review and offer.`,
+        salesTarget()
+      );
+    case "CUSTOMER_ACCEPTED_TO_SALES": {
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "the quotation";
+      return build(
+        { kind: "roles", roleCodes: SALES_ROLE_CODES },
+        `Quotation ${quotation} accepted by ${customer} \u2014 ready for Sales Order`,
+        `${customer} accepted ${quotation} on inquiry ${ref(ctx)} and chose ${ctx.fulfillmentLabel || "Direct Sales Order"}. It is ready for Sales review and Sales Order creation.`,
+        salesTarget(),
+        [
+          `Customer: ${customer}`,
+          `Inquiry No.: ${ref(ctx)}${ctx.inquiryVersion ? ` (V${ctx.inquiryVersion})` : ""}`,
+          `Quotation: ${quotation}`,
+          `Fulfillment path: ${ctx.fulfillmentLabel || "Direct Sales Order"}`,
+          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : "",
+          "Next step: review and create the Sales Order."
+        ].filter(Boolean).join("\n")
+      );
+    }
+    case "SALES_ORDER_CREATED": {
+      const so = ctx.salesOrderNumber || "the Sales Order";
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Sales Order ${so} confirmed \u2014 ${ref(ctx)}`,
+        `Sales confirmed Sales Order ${so} for your inquiry ${ref(ctx)}. Your order is now released for production planning.`,
+        inquiryPath,
+        [
+          `Sales Order No.: ${so}`,
+          quotation ? `Quotation: ${quotation}` : "",
+          `Inquiry No.: ${ref(ctx)}`,
+          `Customer: ${customer}`,
+          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : "",
+          "Status: Confirmed",
+          "Next step: production planning. You can follow the order in the portal."
+        ].filter(Boolean).join("\n")
+      );
+    }
+    case "SALES_ORDER_CREATED_TO_PLANNING": {
+      const so = ctx.salesOrderNumber || "a Sales Order";
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
+      return build(
+        { kind: "roles", roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} created${quotation ? ` \u2014 ${quotation}` : ""}`,
+        `Sales created Sales Order ${so}${quotation ? ` from quotation ${quotation}` : ""} for ${customer}.`,
+        ctx.salesOrderId ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : "/internal/order-release"),
+        [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : "", `Customer: ${customer}`].filter(Boolean).join("\n")
+      );
+    }
+    case "SALES_ORDER_DOCUMENT_APPROVED": {
+      const so = ctx.salesOrderNumber || "your Sales Order";
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Sales Order ${so} approved \u2014 ${ref(ctx)}`,
+        `Sales approved Sales Order ${so} for your inquiry ${ref(ctx)}. The approved Sales Order is attached and available in the portal.`,
+        ctx.salesOrderId ? { path: notificationPaths.customerOrder(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : ctx.inquiryId ? inquiryPath : "/customer/sales-orders",
+        [
+          `Sales Order No.: ${so}`,
+          `Inquiry No.: ${ref(ctx)}`,
+          `Customer: ${customer}`,
+          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : "",
+          "Status: Approved",
+          "The Sales Order PDF is attached to this e-mail."
+        ].filter(Boolean).join("\n")
+      );
+    }
+    case "CUSTOMER_TO_TO": {
+      const roles = { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES };
+      if (!ctx.requestNumber) {
+        return build(
+          roles,
+          `New custom cable request: ${ref(ctx)}`,
+          `${customer} requested a custom cable on inquiry ${ref(ctx)}${cableRef(ctx)}. Technical Office review is required.`,
+          technicalOfficeTarget()
+        );
+      }
+      const construction = (ctx.constructionDescription || "").trim();
+      const headline = `${ctx.requestNumber}: new cable request from ${customer}${construction ? ` \u2014 ${construction}` : ""}`;
+      const details = [
+        `Request ref: ${ctx.requestNumber}`,
+        `Inquiry No.: ${ref(ctx)}${ctx.lineNumber ? ` (line ${ctx.lineNumber})` : ""}`,
+        `Customer: ${customer}`,
+        ctx.requesterLabel ? `Requester: ${ctx.requesterLabel}` : ""
+      ].filter(Boolean).join("\n");
+      const specification = ctx.specificationLines?.length ? ["Requested specification:", ...ctx.specificationLines].join("\n") : "";
+      return build(
+        roles,
+        headline,
+        headline,
+        technicalOfficeTarget(),
+        [details, specification, "Next step: review the design and create the Cable Master."].filter(Boolean).join("\n\n")
+      );
+    }
+    case "TO_TO_COSTING": {
+      if (!ctx.requestNumber || !ctx.materialNumber) {
+        return build(
+          { kind: "roles", roleCodes: COSTING_ROLE_CODES },
+          `Custom cable ready for costing: ${ref(ctx)}`,
+          `Technical Office approved the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Costing is required.`,
+          costingTarget()
+        );
+      }
+      const construction = (ctx.constructionDescription || "").trim();
+      const internal = `${ctx.requestNumber} created as material ${ctx.materialNumber} for ${customer}${construction ? ` \u2014 ${construction}` : ""}`;
+      const customerLine = `Your cable ${ctx.requestNumber} is created as material ${ctx.materialNumber} \u2014 you can calculate it now.`;
+      const plan = build(
+        { kind: "roles", roleCodes: COSTING_ROLE_CODES },
+        internal,
+        internal,
+        costingTarget(),
+        [`Request ref: ${ctx.requestNumber}`, `Material: ${ctx.materialNumber}`, `Inquiry No.: ${ref(ctx)}`, `Customer: ${customer}`, "Next step: run the costing and update the offer."].join("\n")
+      );
+      const customerBody = [
+        customerLine,
+        construction ? `Cable: ${construction}` : "",
+        `Inquiry No.: ${ref(ctx)}`,
+        `Open: ${absolute(inquiryPath, ctx.baseUrl)}`,
+        "\u2014 Energya Connect (automatic message)"
+      ].filter(Boolean).join("\n\n");
+      return {
+        ...plan,
+        customerNotice: {
+          customerMasterId: ctx.customerMasterId ?? null,
+          title: customerLine,
+          message: customerLine,
+          emailSubject: customerLine,
+          emailBody: customerBody,
+          link: inquiryPath
+        }
+      };
+    }
+    case "CUSTOMER_TO_TO_SALES_OWNER": {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: "users", userIds: ctx.salesOwnerUserIds ?? [] },
+        `${requestRef}: ${customer} sent a custom cable request to Technical Office`,
+        `${customer} sent custom cable request ${requestRef} to Technical Office${cableRef(ctx)}. This is for your information; Technical Office owns the next step.`,
+        salesTarget()
+      );
+    }
+    case "COSTING_TO_COSTING_APPROVAL":
+      return build(
+        { kind: "roles", roleCodes: ["COSTING_MANAGER"] },
+        `Costing approval required: ${ctx.requestNumber || ref(ctx)}`,
+        `Costing completed the custom cable${cableRef(ctx)} for ${customer} (${ref(ctx)}). Costing manager approval is required before Sales and the customer are notified.`,
+        costingTarget()
+      );
+    case "COSTING_APPROVAL_RETURNED":
+      return build(
+        { kind: "roles", roleCodes: COSTING_ROLE_CODES },
+        `Costing returned by Costing manager: ${ctx.requestNumber || ref(ctx)}`,
+        `The Costing manager returned the costing of ${ctx.requestNumber || ref(ctx)}${cableRef(ctx)} for rework.${reason ? ` Reason: ${reason}` : ""}`,
+        costingTarget()
+      );
+    case "COSTING_TO_SALES":
+      return build(
+        { kind: "roles", roleCodes: SALES_ROLE_CODES },
+        `Custom cable costed: ${ref(ctx)}`,
+        `Costing completed the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Review and update the offer.`,
+        salesTarget()
+      );
+    case "SALES_TO_CUSTOMER":
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Your cable and offer are ready: ${ref(ctx)}`,
+        `The cable${cableRef(ctx)} on inquiry ${ref(ctx)} is ready and your updated offer is available.`,
+        inquiryPath
+      );
+    case "TO_REJECTED":
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Custom cable request could not be accepted: ${ref(ctx)}`,
+        `Technical Office could not accept the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)}.${reason ? ` Reason: ${reason}` : ""}`,
+        inquiryPath
+      );
+    case "TO_ASSIGNED_TO_ENGINEER": {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
+        `${requestRef} assigned to you`,
+        `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
+        technicalOfficeTarget({ engineerBuild: true })
+      );
+    }
+    case "TO_REASSIGNED_FROM_ENGINEER": {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: "users", userIds: ctx.previousEngineerUserId ? [ctx.previousEngineerUserId] : [] },
+        `${requestRef} reassigned to another engineer`,
+        `Custom cable request ${requestRef} from ${customer}${cableRef(ctx)} was reassigned from you to another Technical Office engineer.`,
+        technicalOfficeTarget()
+      );
+    }
+    case "TO_SUBMITTED_FOR_APPROVAL": {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
+        `Cable awaiting approval: ${requestRef}`,
+        `A Technical Engineer submitted the custom cable${cableRef(ctx)} of ${requestRef} for ${customer}. Tech Lead approval is required before Costing.`,
+        technicalOfficeTarget()
+      );
+    }
+    case "TO_RETURNED_TO_ENGINEER": {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
+        `${requestRef} returned to you by the Tech Lead`,
+        `The Tech Lead returned the custom cable${cableRef(ctx)} of ${requestRef} for rework.${reason ? ` Reason: ${reason}` : ""}`,
+        technicalOfficeTarget({ engineerBuild: true })
+      );
+    }
+    case "VIP_AUTO_COSTED_TO_SALES": {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: "roles", roleCodes: ["SALES_MANAGER"] },
+        `VIP request costed automatically: ${requestRef}`,
+        `The VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) was costed automatically after Tech Lead approval. Review and update the offer.`,
+        salesTarget()
+      );
+    }
+    case "VIP_AUTO_COST_FALLBACK": {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      const why = reason ? ` Reason: ${reason}` : "";
+      if (ctx.recipientGroup === "tech_lead") {
+        return build(
+          { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
+          `VIP auto-costing blocked: ${requestRef}`,
+          `Automatic costing of the approved VIP cable${cableRef(ctx)} of ${requestRef} could not complete and it was sent to the Costing queue.${why}`,
+          technicalOfficeTarget()
+        );
+      }
+      return build(
+        { kind: "roles", roleCodes: COSTING_ROLE_CODES },
+        `VIP auto-costing blocked, manual costing required: ${requestRef}`,
+        `Automatic costing of the VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) could not complete. Run costing manually.${why}`,
+        costingTarget()
+      );
+    }
+    case "COSTING_RETURNED_TO_TO":
+      return build(
+        { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
+        `Custom cable returned from Costing: ${ref(ctx)}`,
+        `Costing returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ""}`,
+        technicalOfficeTarget()
+      );
+    case "CUSTOMER_TCR_MESSAGE": {
+      const requestRef = ctx.requestNumber || "a custom cable request";
+      const holder = ctx.holderDepartment ?? "TECHNICAL_OFFICE";
+      const target = holder === "COSTING" ? costingTarget() : holder === "SALES" ? salesTarget() : technicalOfficeTarget();
+      const leaders = [...new Set(ctx.leaderUserIds ?? [])];
+      const audience = leaders.length > 0 ? { kind: "users", userIds: leaders } : { kind: "roles", roleCodes: ctx.leaderRoleCodes?.length ? ctx.leaderRoleCodes : TECHNICAL_OFFICE_ROLE_CODES };
+      const preview = (ctx.messagePreview || "").trim();
+      return build(
+        audience,
+        `Customer message on ${requestRef}`,
+        `${customer} wrote on custom cable request ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : "."}`,
+        target
+      );
+    }
+    case "STAFF_TCR_REPLY": {
+      const requestRef = ctx.requestNumber || "your custom cable request";
+      const preview = (ctx.messagePreview || "").trim();
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `New reply on ${requestRef}`,
+        `Energya replied on ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : "."}`,
+        {
+          path: requestId ? notificationPaths.customerCableRequest(requestId) : "/customer/cable-requests",
+          entityType: "TechnicalOfficeRequest",
+          entityId: requestId || null
+        }
+      );
+    }
+    case "SALES_ASSIGNED":
+      return build(
+        { kind: "users", userIds: [...new Set(ctx.recipientUserIds ?? [])] },
+        `Sales request assigned to you: ${ref(ctx)}`,
+        `Inquiry ${ref(ctx)} for ${customer} was assigned to you in the Sales workbench.`,
+        salesTarget()
+      );
+    case "SALES_RELEASED":
+      return build(
+        { kind: "roles", roleCodes: ["SALES_MANAGER"] },
+        `Sales request released: ${ref(ctx)}`,
+        `Inquiry ${ref(ctx)} for ${customer} was released back to the Sales pool.`,
+        salesTarget()
+      );
+    case "SALES_RETURNED_TO_COSTING":
+      return build(
+        { kind: "roles", roleCodes: ["COSTING_MANAGER"] },
+        `Returned from Sales: ${ref(ctx)}`,
+        `Sales returned inquiry ${ref(ctx)} for ${customer} to Costing.${reason ? ` Reason: ${reason}` : ""}`,
+        costingTarget()
+      );
+    case "SALES_RETURNED_TO_TO":
+      return build(
+        { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
+        `Returned from Sales: ${ref(ctx)}`,
+        `Sales returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ""}`,
+        technicalOfficeTarget()
+      );
+    case "SALES_WON":
+    case "SALES_LOST": {
+      const won = event === "SALES_WON";
+      const department = ctx.outcomeDepartment ?? "sales";
+      const audience = { sales: "SALES_MANAGER", technical_office: "TECHNICAL_OFFICE_MANAGER", costing: "COSTING_MANAGER" };
+      const target = department === "technical_office" ? technicalOfficeTarget() : department === "costing" ? costingTarget() : salesTarget();
+      return build(
+        { kind: "roles", roleCodes: [audience[department]] },
+        `Inquiry ${won ? "won" : "lost"}: ${ref(ctx)}`,
+        `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? "won" : "lost"}.${reason ? ` Reason: ${reason}` : ""}`,
+        target
+      );
+    }
+    case "CUSTOMER_CANCELLED_INQUIRY":
+      return build(
+        { kind: "roles", roleCodes: SALES_ROLE_CODES },
+        `Inquiry cancelled by the customer: ${ref(ctx)}`,
+        `${customer} cancelled inquiry ${ref(ctx)}. The Sales request is closed.${reason ? ` Reason: ${reason}` : ""}`,
+        salesTarget()
+      );
+    case "CUSTOMER_CANCEL_REQUESTED":
+      return build(
+        { kind: "roles", roleCodes: SALES_ROLE_CODES },
+        `Cancel request from ${customer}: ${ref(ctx)}`,
+        `${customer} asks to cancel inquiry ${ref(ctx)}, which already has a sales order. Confirm or decline the request in the Sales workbench.${reason ? ` Reason: ${reason}` : ""}`,
+        salesTarget()
+      );
+    case "SALES_CANCEL_REQUEST_CONFIRMED":
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Cancellation confirmed: ${ref(ctx)}`,
+        `Sales confirmed your request to cancel inquiry ${ref(ctx)}. The inquiry and its sales order are cancelled.`,
+        inquiryPath
+      );
+    case "SALES_CANCEL_REQUEST_DECLINED":
+      return build(
+        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
+        `Cancel request declined: ${ref(ctx)}`,
+        `Sales declined your request to cancel inquiry ${ref(ctx)}.${reason ? ` Sales replied: ${reason}` : ""}`,
+        inquiryPath
+      );
+    case "WORKFLOW_EMERGENCY_PUBLICATION": {
+      const version = ctx.workflowTemplateVersion ? ` v${ctx.workflowTemplateVersion}` : "";
+      const template = `${ctx.workflowTemplateCode || "workflow"}${version}`;
+      return build(
+        { kind: "roles", roleCodes: ["SYSTEM_ADMINISTRATOR"] },
+        `Emergency workflow publication: ${template}`,
+        `Workflow template ${template} was published under the emergency path. A second-person retrospective approval is required before normal workflow publication can continue.${reason ? ` Reason: ${reason}` : ""}`,
+        "/internal/administration?tab=workflows"
+      );
+    }
+    case "C2_BATCH_PROMOTED": {
+      const batchRef = (ctx.batchNumber || "Import batch").trim();
+      const countNote = ctx.promotedRowCount != null && Number.isFinite(ctx.promotedRowCount) ? ` (${ctx.promotedRowCount} record${ctx.promotedRowCount === 1 ? "" : "s"} promoted)` : "";
+      return build(
+        { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
+        `New candidate cables uploaded (${batchRef})`,
+        `Import Center batch ${batchRef} added cables to the cable library${countNote}. Use Rematch on a VIP build page or a Technical Office quotation to match them to open cables.`,
+        notificationPaths.vipCables()
+      );
+    }
+    default: {
+      const never = event;
+      throw new Error(`Unknown workflow notification event ${String(never)}`);
+    }
+  }
+}
+var OUTCOME_DEPARTMENTS = ["sales", "technical_office", "costing"];
+function planWorkflowNotifications(event, ctx) {
+  if (event !== "SALES_WON" && event !== "SALES_LOST") return [planWorkflowNotification(event, ctx)];
+  return OUTCOME_DEPARTMENTS.map((outcomeDepartment) => planWorkflowNotification(event, { ...ctx, outcomeDepartment }));
+}
+function distinctEmailAddresses(addresses) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw of addresses) {
+    const value = (raw || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) continue;
+    seen.add(value.toLowerCase());
+  }
+  return [...seen];
+}
+
+// src/server/quotationNoticeDelivery.ts
+var EMAIL_PARALLEL = 4;
+async function deliverQuotationNotice(people, notice, off, options) {
+  const prisma2 = getPrisma();
+  if (!prisma2) return;
+  if (!off.has("BELL") && people.length) {
+    const base = { title: notice.title, message: notice.message, eventCode: notice.eventCode, entityType: "CommercialInquiry", entityId: notice.entityId ?? void 0, link: notice.link };
+    if (people.length === 1) await createUserNotification({ userAccountId: people[0].id, ...base });
+    else await prisma2.userNotification.createMany({ data: people.map((p) => ({ userAccountId: p.id, ...base })) });
+  }
+  if (options.email && !off.has("EMAIL")) {
+    const addresses = resolveNotificationEmailRecipients(process.env, people.map((p) => p.email).filter((e) => Boolean(e)));
+    for (let i = 0; i < addresses.length; i += EMAIL_PARALLEL) {
+      await Promise.all(
+        addresses.slice(i, i + EMAIL_PARALLEL).map(
+          (toAddress) => enqueueEmail({
+            toAddress,
+            subject: notice.title,
+            bodyText: `${notice.message}
+
+Open in Energya Quotation: ${absolute(notice.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+            eventCode: notice.eventCode,
+            entityType: "CommercialInquiry",
+            entityId: notice.entityId ?? void 0
+          }).catch((err) => console.warn(options.emailFailure, err))
+        )
+      );
+    }
+  }
+}
+
+// src/domain/quotationFlow.ts
+var MARKET_REGIONS = ["LOCAL", "EXPORT_EUROPE", "EXPORT_AFRICA"];
+var TECHNICAL_OFFICE_DUE_WORKING_DAYS = 3;
+function isMarketRegion(value) {
+  return typeof value === "string" && MARKET_REGIONS.includes(value);
+}
+var DAY_MS = 24 * 60 * 60 * 1e3;
+var HOUR_MS = 60 * 60 * 1e3;
+var CAIRO = "Africa/Cairo";
+var offsetFormatter = new Intl.DateTimeFormat("en-US", { timeZone: CAIRO, timeZoneName: "shortOffset" });
+var offsetByHour = /* @__PURE__ */ new Map();
+var OFFSET_CACHE_LIMIT = 2e5;
+function readCairoOffsetMs(at) {
+  const part = offsetFormatter.formatToParts(at).find((p) => p.type === "timeZoneName")?.value || "GMT+2";
+  const m2 = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(part);
+  if (!m2) return 2 * HOUR_MS;
+  const sign = m2[1] === "-" ? -1 : 1;
+  return sign * (Number(m2[2]) * HOUR_MS + Number(m2[3] || 0) * 60 * 1e3);
+}
+function cairoOffsetMs(at) {
+  const hour = Math.floor(at.getTime() / HOUR_MS);
+  const cached = offsetByHour.get(hour);
+  if (cached !== void 0) return cached;
+  const offset = readCairoOffsetMs(at);
+  if (offsetByHour.size >= OFFSET_CACHE_LIMIT) offsetByHour.clear();
+  offsetByHour.set(hour, offset);
+  return offset;
+}
+function cairoWeekday(ms, offset) {
+  return new Date(ms + offset).getUTCDay();
+}
+function workingMsBetween(from, to) {
+  let cursor = from.getTime();
+  const end = to.getTime();
+  let total = 0;
+  let guard = 0;
+  while (cursor < end && guard < 1e5) {
+    guard += 1;
+    const at = new Date(cursor);
+    const offset = cairoOffsetMs(at);
+    const local = cursor + offset;
+    const nextLocalMidnight = Math.floor(local / DAY_MS) * DAY_MS + DAY_MS;
+    let boundary = nextLocalMidnight - offset;
+    if (boundary <= cursor) boundary = cursor + HOUR_MS;
+    const stop2 = Math.min(boundary, end);
+    const weekday = cairoWeekday(cursor, offset);
+    if (weekday !== 5 && weekday !== 6) total += stop2 - cursor;
+    cursor = stop2;
+  }
+  return total;
+}
+function departmentOfState(stage, toStatus) {
+  if (stage === "TECHNICAL_OFFICE") return toStatus === "ON_HOLD" ? "HOLD" : "TECHNICAL_OFFICE";
+  if (stage === "PROCUREMENT") return "PROCUREMENT";
+  if (stage === "COSTING" || stage === "COSTING_QUESTION") return "COSTING";
+  if (stage === "SALES") return "SALES";
+  return null;
+}
+var COUNTER_DEPARTMENT_LABEL = {
+  SALES: "Sales",
+  TECHNICAL_OFFICE: "Technical Office",
+  PROCUREMENT: "Procurement",
+  COSTING: "Costing"
+};
+function currentDepartmentCounterDetailed(input) {
+  const events = [...input.events].map((e) => ({ at: new Date(e.createdAt), toStage: e.toStage, toStatus: e.toStatus, key: e.id ?? new Date(e.createdAt).toISOString() })).sort((a, b) => a.at.getTime() - b.at.getTime());
+  const segments = [];
+  let start = new Date(input.createdAt);
+  let stage = "SALES";
+  let status = "NOT_SENT";
+  let startKey = "created";
+  for (const e of events) {
+    segments.push({ from: start, to: e.at, stage, status, startKey });
+    start = e.at;
+    stage = e.toStage;
+    status = e.toStatus;
+    startKey = e.key;
+  }
+  segments.push({ from: start, to: input.now, stage, status, startKey });
+  const departmentOf = (s) => {
+    const d = departmentOfState(s.stage, s.status);
+    return d === "HOLD" ? "TECHNICAL_OFFICE" : d;
+  };
+  const department = departmentOf(segments[segments.length - 1]);
+  if (!department) return { department: null, workingDays: 0, clockHours: 0, workingMs: 0, stayStartedAt: null, stayStartKey: null };
+  let ms = 0;
+  let clockMs = 0;
+  let first = segments.length - 1;
+  for (let i = segments.length - 1; i >= 0 && departmentOf(segments[i]) === department; i -= 1) {
+    first = i;
+    const s = segments[i];
+    if (departmentOfState(s.stage, s.status) === "HOLD" || s.to.getTime() <= s.from.getTime()) continue;
+    ms += workingMsBetween(s.from, s.to);
+    clockMs += s.to.getTime() - s.from.getTime();
+  }
+  return {
+    department,
+    workingDays: Math.round(ms / DAY_MS * 100) / 100,
+    clockHours: Math.round(clockMs / HOUR_MS * 10) / 10,
+    workingMs: ms,
+    stayStartedAt: segments[first].from,
+    stayStartKey: segments[first].startKey
+  };
+}
+var NEAR_LIMIT_WORKING_DAYS = 1;
+var DEPARTMENT_DUE_WORKING_DAYS = {
+  TECHNICAL_OFFICE: TECHNICAL_OFFICE_DUE_WORKING_DAYS,
+  PROCUREMENT: 3,
+  COSTING: 3,
+  SALES: 3
+};
+function lateState(input) {
+  const stay = currentDepartmentCounterDetailed(input);
+  const dept = stay.department;
+  const due = dept ? DEPARTMENT_DUE_WORKING_DAYS[dept] : 0;
+  const last = [...input.events].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).pop();
+  const stage = last ? last.toStage : "SALES";
+  const status = last ? last.toStatus : "NOT_SENT";
+  const neverSentDraft = stage === "SALES" && status === "NOT_SENT";
+  const counts = dept !== null && !input.issued && !neverSentDraft;
+  const late = counts && stay.workingMs > due * DAY_MS;
+  const onHold = stage === "TECHNICAL_OFFICE" && status === "ON_HOLD";
+  const closeToLimit = counts && !late && !onHold && stay.workingMs >= (due - NEAR_LIMIT_WORKING_DAYS) * DAY_MS;
+  return {
+    department: dept,
+    stayStartedAt: stay.stayStartedAt,
+    stayKey: dept && stay.stayStartKey ? `${dept}:${stay.stayStartKey}` : null,
+    workingMs: counts ? stay.workingMs : 0,
+    dueWorkingDays: due,
+    late,
+    closeToLimit
+  };
+}
+
+// src/domain/quotationLateNotice.ts
+var QUOTATION_LATE_EVENT = "QUOTATION_LATE";
+var LATE_NOTICE_ROLES = {
+  technicalOfficeManager: "TECHNICAL_OFFICE_MANAGER",
+  procurementManager: "PROCUREMENT_MANAGER",
+  procurementUser: "PROCUREMENT_USER",
+  costingManager: "COSTING_MANAGER",
+  costingUser: "COSTING_USER",
+  administrator: "SYSTEM_ADMINISTRATOR"
+};
+function lateNoticeLink(page, inquiryId) {
+  if (!inquiryId) {
+    switch (page) {
+      case "technical_office":
+        return "/internal/technical-office";
+      case "procurement":
+        return "/internal/procurement";
+      case "costing":
+        return "/internal/costing?tab=quotation_box";
+      case "sales":
+        return "/internal/quotations";
+    }
+  }
+  switch (page) {
+    case "technical_office":
+      return notificationPaths.toQuotation(inquiryId);
+    case "procurement":
+      return notificationPaths.departmentBox("procurement", inquiryId);
+    case "costing":
+      return notificationPaths.costingQuotation(inquiryId);
+    case "sales":
+      return notificationPaths.salesQuotation(inquiryId);
+  }
+}
+var PAGE_OF = {
+  TECHNICAL_OFFICE: "technical_office",
+  PROCUREMENT: "procurement",
+  COSTING: "costing",
+  SALES: "sales"
+};
+var unique2 = (ids) => [...new Set(ids.filter((id) => Boolean(id)))];
+function holderLine(f) {
+  if (f.department === "TECHNICAL_OFFICE") return f.holderUserId ? `${f.holderName ?? "An engineer"} has it` : "In the box, nobody has it";
+  if (f.department === "SALES") return f.salesOwnerUserIds.length ? "It is with the Sales owner" : "Nobody owns it yet";
+  return f.holderUserId ? `${f.holderName ?? "A colleague"} has it` : `In the ${COUNTER_DEPARTMENT_LABEL[f.department]} box, nobody has it`;
+}
+function planLateNotice(f) {
+  const label = `${f.inquiryNumber} V${f.versionNo}`;
+  const base = {
+    page: PAGE_OF[f.department],
+    title: `${label} is late at ${COUNTER_DEPARTMENT_LABEL[f.department]}`,
+    message: `${holderLine(f)}. Over ${DEPARTMENT_DUE_WORKING_DAYS[f.department]} working days (Sunday to Thursday).`
+  };
+  switch (f.department) {
+    case "TECHNICAL_OFFICE":
+      return { ...base, users: unique2([f.holderUserId]), roles: [LATE_NOTICE_ROLES.technicalOfficeManager] };
+    case "PROCUREMENT":
+      return { ...base, users: unique2([f.holderUserId]), roles: f.holderUserId ? [LATE_NOTICE_ROLES.procurementManager] : [LATE_NOTICE_ROLES.procurementManager, LATE_NOTICE_ROLES.procurementUser] };
+    case "COSTING":
+      return { ...base, users: unique2([f.holderUserId]), roles: f.holderUserId ? [LATE_NOTICE_ROLES.costingManager] : [LATE_NOTICE_ROLES.costingManager, LATE_NOTICE_ROLES.costingUser] };
+    case "SALES":
+      return f.regionSalesManagerIds.length ? { ...base, users: unique2([...f.salesOwnerUserIds, ...f.regionSalesManagerIds]), roles: [] } : { ...base, users: unique2(f.salesOwnerUserIds), roles: [LATE_NOTICE_ROLES.administrator] };
+  }
+}
+var PAGE_LABEL = COUNTER_DEPARTMENT_LABEL;
+function summarizeLateItems(items) {
+  if (items.length === 0) return null;
+  const byDepartment = /* @__PURE__ */ new Map();
+  for (const item of items) byDepartment.set(item.department, [...byDepartment.get(item.department) ?? [], item]);
+  const parts = [...byDepartment.entries()].map(([department, list]) => `${list.length} ${list.length === 1 ? "quotation is" : "quotations are"} late at ${PAGE_LABEL[department]}`);
+  const title = parts.length === 1 ? parts[0] : `${items.length} quotations are late`;
+  const shown = items.slice(0, 8).map((i) => `${i.inquiryNumber} V${i.versionNo}`);
+  const more = items.length > shown.length ? ` and ${items.length - shown.length} more` : "";
+  const message = `${parts.join("; ")}. Over the limit of working days (Sunday to Thursday): ${shown.join(", ")}${more}.`;
+  const biggest = [...byDepartment.entries()].sort((a, b) => b[1].length - a[1].length)[0][1][0].page;
+  return { title, message, page: biggest };
+}
+
+// src/server/notificationEventChannels.ts
+init_db();
+var NOTIFICATION_CHANNELS = ["EMAIL", "WHATSAPP", "BELL"];
+function isNotificationChannel(value) {
+  return typeof value === "string" && NOTIFICATION_CHANNELS.includes(value);
+}
+async function disabledChannelsFor(eventCode) {
+  const prisma2 = getPrisma();
+  if (!prisma2) return /* @__PURE__ */ new Set();
+  const rows = await prisma2.notificationEventSetting.findMany({ where: { eventCode, enabled: false }, select: { channel: true } });
+  return new Set(rows.map((r) => r.channel).filter(isNotificationChannel));
+}
+
+// src/server/quotationFlowNotifications.ts
+init_db();
+
+// src/server/quotationFlowReleaseSummary.ts
+init_db();
+
+// src/services/drumMasterService.ts
+var XLSX = __toESM(require("xlsx"), 1);
+
+// src/server/quotationFlowNotifications.ts
+var TECHNICAL_OFFICE_ROLES = [...TECHNICAL_OFFICE_ROLE_CODES];
+var COSTING_ROLES = [...COSTING_ROLE_CODES];
+async function recipientsFor(users, roles, exceptUserId) {
+  const prisma2 = getPrisma();
+  if (!prisma2) return [];
+  const rows = await prisma2.userAccount.findMany({
+    where: {
+      isActive: true,
+      OR: [...users.length ? [{ id: { in: users } }] : [], ...roles.length ? [{ roles: { some: { role: { code: { in: roles } } } } }] : []]
+    },
+    select: { id: true, email: true }
+  });
+  return rows.filter((r) => r.id !== exceptUserId);
+}
+
+// src/domain/quotationSalesOwner.ts
+var CREATED_BY_USER_ID_KEY = "createdByUserId";
+var SALES_OWNER_CHANGE_KEY = "salesOwnerChange";
+function metaOf(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function readCreatedByUserId(metadata) {
+  const v = metaOf(metadata)[CREATED_BY_USER_ID_KEY];
+  return typeof v === "string" && v.trim() ? v : null;
+}
+function readSalesOwnerChange(metadata) {
+  const v = metaOf(metaOf(metadata)[SALES_OWNER_CHANGE_KEY]);
+  if (typeof v.userId !== "string" || !v.userId || typeof v.at !== "string") return null;
+  return {
+    userId: v.userId,
+    at: v.at,
+    byUserId: typeof v.byUserId === "string" ? v.byUserId : null,
+    byName: typeof v.byName === "string" ? v.byName : null,
+    previousUserId: typeof v.previousUserId === "string" ? v.previousUserId : null
+  };
+}
+function latestSalesOwnerChange(rows) {
+  let latest = null;
+  for (const row of rows) {
+    const change = readSalesOwnerChange(row.commercialMetadata);
+    if (change && (!latest || change.at > latest.at)) latest = change;
+  }
+  return latest;
+}
+function decideSalesOwners(facts) {
+  if (facts.ownerChange) return { ownerUserIds: [facts.ownerChange.userId], primaryOwnerUserId: facts.ownerChange.userId, source: "CHANGED" };
+  const versions = [...facts.versions].sort((a, b) => a.versionNo - b.versionNo);
+  const assignees = versions.map((v) => v.assigneeUserId).filter((id) => Boolean(id));
+  const firstCreators = versions[0]?.creatorSalesUserIds ?? [];
+  const owners = [.../* @__PURE__ */ new Set([...assignees, ...facts.senderUserIds, ...firstCreators])];
+  if (owners.length > 0) {
+    const latestAssignee = assignees.length ? assignees[assignees.length - 1] : null;
+    if (latestAssignee) return { ownerUserIds: owners, primaryOwnerUserId: latestAssignee, source: "ASSIGNED" };
+    if (firstCreators.length) return { ownerUserIds: owners, primaryOwnerUserId: firstCreators[0], source: "CREATED" };
+    return { ownerUserIds: owners, primaryOwnerUserId: facts.senderUserIds[0] ?? null, source: "SENT" };
+  }
+  const firstStaff = versions.find((v) => v.creatorSalesUserIds.length > 0);
+  if (firstStaff) {
+    return { ownerUserIds: [...firstStaff.creatorSalesUserIds], primaryOwnerUserId: firstStaff.creatorSalesUserIds[0], source: "FIRST_STAFF_VERSION" };
+  }
+  return { ownerUserIds: [], primaryOwnerUserId: null, source: "NONE" };
+}
+
+// src/server/quotationSalesOwnerRepository.ts
+var SALES_ROLES = /* @__PURE__ */ new Set(["SALES_REPRESENTATIVE", "SALES_MANAGER"]);
+var NOT_AN_OWNER_BY_SENDING = /* @__PURE__ */ new Set(["SALES_MANAGER", "SYSTEM_ADMINISTRATOR"]);
+var codesOf = (u) => u.roles.map((r) => r.role.code);
+var isSalesUser = (u) => u.userType === "internal" && codesOf(u).some((c) => SALES_ROLES.has(c));
+function creatorSalesUserIds(row, byId, users) {
+  const storedId = readCreatedByUserId(row.commercialMetadata);
+  if (storedId) {
+    const user = byId.get(storedId);
+    return user && isSalesUser(user) ? [user.id] : [];
+  }
+  const name = row.createdBy?.trim();
+  if (!name) return [];
+  const lower = name.toLowerCase();
+  return users.filter((u) => isSalesUser(u) && (u.id === name || u.email === name || u.email === lower || u.fullName === name)).map((u) => u.id);
+}
+async function loadSalesOwnersOfFamilies(db, families) {
+  const results = families.map((family) => {
+    const ownerChange = latestSalesOwnerChange(family);
+    return ownerChange ? decideSalesOwners({ versions: [], ownerChange, senderUserIds: [] }) : null;
+  });
+  const open = families.map((family, i) => ({ family, i })).filter((f) => !results[f.i]);
+  if (!open.length) return results;
+  const rows = open.flatMap((f) => f.family);
+  const familyOf = /* @__PURE__ */ new Map();
+  for (const f of open) for (const row of f.family) familyOf.set(row.id, f.i);
+  const sends = await db.quotationFlowEvent.findMany({
+    where: { inquiryId: { in: rows.map((row) => row.id) }, action: "send_to_technical_office", actorUserId: { not: null } },
+    select: { inquiryId: true, actorUserId: true }
+  });
+  const sendersOf = /* @__PURE__ */ new Map();
+  for (const s of sends) {
+    const i = familyOf.get(s.inquiryId);
+    if (i === void 0 || !s.actorUserId) continue;
+    const list = sendersOf.get(i) ?? [];
+    if (!list.includes(s.actorUserId)) list.push(s.actorUserId);
+    sendersOf.set(i, list);
+  }
+  const senderIds = [...new Set(sends.map((s) => s.actorUserId).filter((id) => Boolean(id)))];
+  const storedIds = rows.map((row) => readCreatedByUserId(row.commercialMetadata)).filter((id) => Boolean(id));
+  const names = [
+    ...new Set(
+      rows.filter((row) => !readCreatedByUserId(row.commercialMetadata)).map((row) => row.createdBy?.trim()).filter((n) => Boolean(n))
+    )
+  ];
+  const users = await db.userAccount.findMany({
+    where: {
+      OR: [
+        { id: { in: [...senderIds, ...storedIds, ...names] } },
+        ...names.length ? [{ email: { in: names.map((n) => n.toLowerCase()) } }, { email: { in: names } }, { fullName: { in: names } }] : []
+      ]
+    },
+    select: { id: true, email: true, fullName: true, userType: true, roles: { select: { role: { select: { code: true } } } } }
+  });
+  const byId = new Map(users.map((u) => [u.id, u]));
+  for (const { family, i } of open) {
+    const senderUserIds = (sendersOf.get(i) ?? []).filter((id) => {
+      const user = byId.get(id);
+      return Boolean(user && isSalesUser(user) && !codesOf(user).some((c) => NOT_AN_OWNER_BY_SENDING.has(c)));
+    });
+    results[i] = decideSalesOwners({
+      versions: family.map((row) => ({
+        versionNo: row.versionNo ?? 1,
+        assigneeUserId: row.salesAssigneeUserId ?? null,
+        creatorSalesUserIds: creatorSalesUserIds(row, byId, users)
+      })),
+      ownerChange: null,
+      senderUserIds
+    });
+  }
+  return results;
+}
+
+// src/domain/salesQuotationNumber.ts
+var SALES_QUOTATION_SEQUENCE_CODE = "QUO_SALES";
+var SALES_QUOTATION_COUNTER_CODE = "QUO_COMMERCIAL";
+var SHARED_COUNTERS = {
+  [SALES_QUOTATION_SEQUENCE_CODE]: SALES_QUOTATION_COUNTER_CODE
+};
+
+// src/server/salesPricingApproval.ts
+init_db();
+
+// src/server/salesOfferOwnerGuard.ts
+init_db();
+
+// src/server/salesPricingApproval.ts
+var ACTIVE_SALES_MANAGER = { isActive: true, isLocked: false, roles: { some: { role: { code: "SALES_MANAGER" } } } };
+async function salesManagersInRegion(region, db = getPrisma()) {
+  if (!db) return [];
+  return db.userAccount.findMany({
+    where: {
+      ...ACTIVE_SALES_MANAGER,
+      orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: "SALES" } } } }
+    },
+    select: { id: true, email: true }
+  });
+}
+
+// src/server/quotationLate/lateReader.ts
+init_db();
+var groupKeyOf = (r) => r.inquiryGroupKey ? `g:${r.inquiryGroupKey}` : `i:${r.inquiryId}`;
+function lateStatesFromEvents(refs, events, now) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const e of events) {
+    for (const key of [groupKeyOf(e), `i:${e.inquiryId}`]) {
+      const list = byKey.get(key);
+      if (list) list.push(e);
+      else byKey.set(key, [e]);
+    }
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const r of refs) {
+    const own = byKey.get(groupKeyOf(r)) ?? [];
+    out.set(r.inquiryId, lateState({ createdAt: r.createdAt, events: own, now, issued: r.issued }));
+  }
+  return out;
+}
+var READ_CHUNK = 200;
+async function readLateStates(refs, now = /* @__PURE__ */ new Date()) {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("The database is not available.");
+  const out = /* @__PURE__ */ new Map();
+  for (let i = 0; i < refs.length; i += READ_CHUNK) {
+    const chunk = refs.slice(i, i + READ_CHUNK);
+    const keys = [...new Set(chunk.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
+    const ids = chunk.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
+    if (!keys.length && !ids.length) continue;
+    const events = await prisma2.quotationFlowEvent.findMany({
+      where: { OR: [...keys.length ? [{ inquiryGroupKey: { in: keys } }] : [], ...ids.length ? [{ inquiryId: { in: ids } }] : []] },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, inquiryId: true, inquiryGroupKey: true, action: true, toStage: true, toStatus: true, createdAt: true }
+    });
+    for (const [id, state] of lateStatesFromEvents(chunk, events, now)) out.set(id, state);
+  }
+  return out;
+}
+var DAY_MS2 = 24 * 60 * 60 * 1e3;
+var SMALLEST_DUE_WORKING_DAYS = Math.min(...Object.values(DEPARTMENT_DUE_WORKING_DAYS));
+var LATE_MIN_WALL_MS = SMALLEST_DUE_WORKING_DAYS * DAY_MS2;
+var NEAR_MIN_WALL_MS = Math.max(0, SMALLEST_DUE_WORKING_DAYS - NEAR_LIMIT_WORKING_DAYS) * DAY_MS2;
+var WALL_PREFILTER_SLACK_MS = 10 * 60 * 1e3;
+function stayWallPrefilter(now, minWallMs = LATE_MIN_WALL_MS) {
+  const cutoff = new Date(now.getTime() - minWallMs + WALL_PREFILTER_SLACK_MS);
+  return { OR: [{ sentToTechnicalOfficeAt: { lte: cutoff } }, { sentToTechnicalOfficeAt: null, stageEnteredAt: { lte: cutoff } }] };
+}
+var LATE_CANDIDATE_WHERE = {
+  stage: { in: ["SALES", "TECHNICAL_OFFICE", "PROCUREMENT", "COSTING", "COSTING_QUESTION"] },
+  toStatus: { not: "REJECTED" },
+  NOT: { stage: "SALES", toStatus: "NOT_SENT" },
+  inquiry: { isCurrent: true, status: { notIn: ["CANCELLED", "CLOSED", "QUOTED"] } }
+};
+var CANDIDATE_SELECT = {
+  id: true,
+  inquiryId: true,
+  inquiryGroupKey: true,
+  stage: true,
+  toStatus: true,
+  holderUserId: true,
+  inquiry: { select: { inquiryNumber: true, versionNo: true, createdAt: true, status: true, marketRegion: true, customerId: true } }
+};
+async function readLateCandidates(opts = {}) {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("The database is not available.");
+  const now = opts.now ?? /* @__PURE__ */ new Date();
+  const rows = await prisma2.quotationFlow.findMany({
+    where: { AND: [LATE_CANDIDATE_WHERE, stayWallPrefilter(now), ...opts.inquiryIds ? [{ inquiryId: { in: opts.inquiryIds } }] : []] },
+    select: CANDIDATE_SELECT
+  });
+  const states = await readLateStates(
+    rows.map((r) => ({ inquiryId: r.inquiryId, inquiryGroupKey: r.inquiryGroupKey, createdAt: r.inquiry.createdAt, issued: r.inquiry.status === "QUOTED" })),
+    now
+  );
+  return { rows, states };
+}
+
+// src/server/quotationLate/lateNoticeScan.ts
+var LATE_BASELINE_KEY = "BASELINE";
+var prismaOrThrow = () => {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw new Error("The database is not available.");
+  return prisma2;
+};
+async function holderNames(ids) {
+  if (!ids.length) return /* @__PURE__ */ new Map();
+  const rows = await prismaOrThrow().userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } });
+  return new Map(rows.map((r) => [r.id, r.fullName]));
+}
+async function salesOwnersFor(rows) {
+  const prisma2 = prismaOrThrow();
+  const out = /* @__PURE__ */ new Map();
+  if (!rows.length) return out;
+  const families = await Promise.all(
+    rows.map(
+      (r) => prisma2.commercialInquiry.findMany({
+        where: { OR: [...r.inquiryGroupKey ? [{ inquiryGroupKey: r.inquiryGroupKey, customerId: r.inquiry.customerId }] : [], { id: r.inquiryId }] },
+        select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
+      })
+    )
+  );
+  const owners = await loadSalesOwnersOfFamilies(prisma2, families);
+  rows.forEach((r, i) => out.set(r.inquiryId, owners[i].ownerUserIds));
+  return out;
+}
+async function regionManagersFor(regions) {
+  const out = /* @__PURE__ */ new Map();
+  for (const region of new Set(regions)) {
+    if (!region || !isMarketRegion(region)) continue;
+    out.set(region, (await salesManagersInRegion(region)).map((m2) => m2.id));
+  }
+  return out;
+}
+var DEFAULT_LATE_SCAN_DEPS = { holderNames, salesOwnersFor, regionManagersFor };
+var DEFAULT_DEPS = DEFAULT_LATE_SCAN_DEPS;
+async function lateStayRefs(opts) {
+  const now = opts.now ?? /* @__PURE__ */ new Date();
+  const { rows, states } = await readLateCandidates({ now, inquiryIds: opts.inquiryIds });
+  const refs = [];
+  for (const row of rows) {
+    const state = states.get(row.inquiryId);
+    if (!state?.late) continue;
+    const inquiryKey = row.inquiryGroupKey ?? row.inquiryId;
+    refs.push({ row, state, inquiryKey, noticeKey: `${inquiryKey}|${state.stayKey}` });
+  }
+  return { checked: rows.length, refs };
+}
+async function resolveStays(refs, deps) {
+  if (!refs.length) return [];
+  const late = refs.map((r) => r.row);
+  const names = await deps.holderNames([...new Set(late.map((r) => r.holderUserId).filter((v) => Boolean(v)))]);
+  const salesRows = refs.filter((r) => r.state.department === "SALES").map((r) => r.row);
+  const [owners, managers] = await Promise.all([deps.salesOwnersFor(salesRows), deps.regionManagersFor(salesRows.map((r) => r.inquiry.marketRegion))]);
+  return refs.map(({ row: r, state, inquiryKey, noticeKey }) => {
+    const facts = {
+      inquiryNumber: r.inquiry.inquiryNumber,
+      versionNo: r.inquiry.versionNo,
+      department: state.department,
+      // The flow keeps a person only for the Technical Office (the engineer). At Procurement and Costing the holder field is
+      // still the engineer who sent it there, not someone of that department, so those notices go to the department's
+      // manager and users, and the engineer is not told they are late.
+      holderUserId: state.department === "TECHNICAL_OFFICE" ? r.holderUserId : null,
+      holderName: state.department === "TECHNICAL_OFFICE" && r.holderUserId ? names.get(r.holderUserId) ?? null : null,
+      salesOwnerUserIds: owners.get(r.inquiryId) ?? [],
+      regionSalesManagerIds: r.inquiry.marketRegion ? managers.get(r.inquiry.marketRegion) ?? [] : []
+    };
+    return { inquiryId: r.inquiryId, inquiryKey, noticeKey, department: state.department, facts, plan: planLateNotice(facts) };
+  });
+}
+async function toldStayKeys(keys) {
+  const told = /* @__PURE__ */ new Set();
+  for (let i = 0; i < keys.length; i += 500) {
+    const found = await prismaOrThrow().quotationLateNotice.findMany({ where: { stayKey: { in: keys.slice(i, i + 500) } }, select: { stayKey: true } });
+    for (const f of found) told.add(f.stayKey);
+  }
+  return told;
+}
+function isUniqueViolation(error) {
+  return typeof error === "object" && error !== null && error.code === "P2002";
+}
+async function claimStay(stay) {
+  try {
+    await prismaOrThrow().quotationLateNotice.create({ data: { stayKey: stay.noticeKey, inquiryKey: stay.inquiryKey, department: stay.department } });
+    return true;
+  } catch (error) {
+    if (isUniqueViolation(error)) return false;
+    throw error;
+  }
+}
+async function claimBaseline(stays, baselineKey) {
+  const prisma2 = prismaOrThrow();
+  try {
+    await prisma2.$transaction(async (tx) => {
+      await tx.quotationLateNotice.create({ data: { stayKey: baselineKey, inquiryKey: baselineKey, department: "ALL", kind: "BASELINE" } });
+      if (stays.length) {
+        await tx.quotationLateNotice.createMany({
+          data: stays.map((s) => ({ stayKey: s.noticeKey, inquiryKey: s.inquiryKey, department: s.department })),
+          skipDuplicates: true
+        });
+      }
+    });
+    return true;
+  } catch (error) {
+    if (isUniqueViolation(error)) return false;
+    throw error;
+  }
+}
+async function resolveRecipients(plan) {
+  return recipientsFor(plan.users.filter(Boolean), plan.roles, "");
+}
+async function deliver(people, notice, off) {
+  await deliverQuotationNotice(people, { ...notice, eventCode: QUOTATION_LATE_EVENT }, off, { email: true, emailFailure: "[late-notice] email enqueue failed" });
+}
+async function noticeStay(stay, off) {
+  const people = await resolveRecipients(stay.plan);
+  await deliver(people, { title: stay.plan.title, message: stay.plan.message, link: lateNoticeLink(stay.plan.page, stay.inquiryId), entityId: stay.inquiryId }, off);
+}
+async function summarize(stays, off) {
+  const perPerson = /* @__PURE__ */ new Map();
+  for (const stay of stays) {
+    const item = { inquiryNumber: stay.facts.inquiryNumber, versionNo: stay.facts.versionNo, department: stay.department, page: stay.plan.page };
+    for (const person of await resolveRecipients(stay.plan)) {
+      const entry = perPerson.get(person.id) ?? { person, items: [] };
+      entry.items.push(item);
+      perPerson.set(person.id, entry);
+    }
+  }
+  let told = 0;
+  for (const { person, items } of perPerson.values()) {
+    const summary = summarizeLateItems(items);
+    if (!summary) continue;
+    await deliver([person], { title: summary.title, message: summary.message, link: lateNoticeLink(summary.page, null), entityId: null }, off);
+    told += 1;
+  }
+  return told;
+}
+async function runLateScan(opts = {}, deps = DEFAULT_DEPS) {
+  const prisma2 = prismaOrThrow();
+  const baselineKey = opts.baselineKey ?? LATE_BASELINE_KEY;
+  const { checked, refs } = await lateStayRefs(opts);
+  const off = await disabledChannelsFor(QUOTATION_LATE_EVENT).catch(() => /* @__PURE__ */ new Set());
+  const baselineExists = await prisma2.quotationLateNotice.findUnique({ where: { stayKey: baselineKey }, select: { id: true } }) !== null;
+  if (!baselineExists) {
+    const stays2 = await resolveStays(refs, deps);
+    if (await claimBaseline(stays2, baselineKey)) {
+      const summaries = await summarize(stays2, off);
+      return { checked, late: refs.length, noticed: 0, baselineRun: true, summaries };
+    }
+  }
+  const told = await toldStayKeys(refs.map((r) => r.noticeKey));
+  const stays = await resolveStays(refs.filter((r) => !told.has(r.noticeKey)), deps);
+  let noticed = 0;
+  for (const stay of stays) {
+    if (!await claimStay(stay)) continue;
+    try {
+      await noticeStay(stay, off);
+      noticed += 1;
+    } catch (error) {
+      console.warn("[late-notice] sending failed for one quotation", error instanceof Error ? error.message : error);
+    }
+  }
+  return { checked, late: refs.length, noticed, baselineRun: false, summaries: 0 };
+}
+
+// src/server/quotationLate/lateScanJob.ts
+var LATE_SCAN_JOB = "QUOTATION_LATE_SCAN";
+var LATE_SCAN_SLOT_MS = 5 * 6e4;
+function lateScanEnabled(env = process.env) {
+  return String(env.LATE_NOTICE_TICK ?? "").trim().toLowerCase() !== "off";
+}
+function lateScanSlotKey(now) {
+  return `${LATE_SCAN_JOB}:${Math.floor(now.getTime() / LATE_SCAN_SLOT_MS)}`;
+}
+var defaultTickDeps = () => ({
+  now: () => /* @__PURE__ */ new Date(),
+  enabled: lateScanEnabled(),
+  // One try: the next slot scans again, so a failed scan never piles up retries.
+  enqueue: (key) => enqueueJob({ type: LATE_SCAN_JOB, payload: { trigger: "schedule" }, idempotencyKey: key, maxAttempts: 1 })
+});
+async function tickLateScan(deps = defaultTickDeps()) {
+  if (!deps.enabled) return null;
+  const key = lateScanSlotKey(deps.now());
+  try {
+    await deps.enqueue(key);
+  } catch (error) {
+    if (!(typeof error === "object" && error !== null && error.code === "P2002")) throw error;
+  }
+  return key;
+}
+async function runLateScanJob() {
+  return runLateScan();
+}
 
 // src/server/jobs/jobRunner.ts
 init_jobQueue();
@@ -4161,7 +6033,7 @@ var PersistenceUnavailableError = class extends Error {
     this.name = "PersistenceUnavailableError";
   }
 };
-function requirePrisma4() {
+function requirePrisma6() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new PersistenceUnavailableError();
   return prisma2;
@@ -4169,7 +6041,7 @@ function requirePrisma4() {
 var BACKFILL_FIELDS = [...CABLE_CONSTRUCTION_FILL_KEYS, "coreColour", "sheathColour"];
 var DERIVED_FIELDS = BACKFILL_FIELDS;
 async function backfillCableConstructionFromDescriptions(options = {}) {
-  const prisma2 = requirePrisma4();
+  const prisma2 = requirePrisma6();
   const rows = await prisma2.cableMaster.findMany({
     select: {
       materialNumber: true,
@@ -4270,7 +6142,7 @@ function cableSheetWriteData(input) {
   };
 }
 async function persistImportTransaction(args) {
-  const prisma2 = requirePrisma4();
+  const prisma2 = requirePrisma6();
   const existingCommit = args.batch.idempotencyKey ? await prisma2.importBatch.findUnique({ where: { idempotencyKey: args.batch.idempotencyKey }, select: { status: true } }) : await prisma2.importBatch.findUnique({ where: { batchNumber: args.batch.batchNumber }, select: { status: true } });
   if (existingCommit?.status === "COMMITTED") return;
   if (args.batch.errorCount > 0 || args.batch.status === "REJECTED") {
@@ -4630,327 +6502,6 @@ async function createImportRecordLink(tx, batchId, entityType, entityId, sourceK
   });
 }
 
-// src/server/emailOutboxService.ts
-init_db();
-
-// src/domain/tds/tdsPalette.ts
-var TDS_PALETTE = {
-  navy: "#0d2b63",
-  navyDeep: "#13294b",
-  blue: "#0c3a8c",
-  blueBright: "#1c76c2",
-  accent: "#e26a1b",
-  accentLight: "#f08a24",
-  draftRed: "#c0282d",
-  panel: "#d3deea",
-  rowShade: "#f4f6fa",
-  rule: "#d7dee7",
-  text: "#15191d",
-  muted: "#4b6079",
-  ok: "#2a9d57",
-  white: "#ffffff"
-};
-
-// src/domain/notificationEmailTemplate.ts
-var EMAIL_SIGNATURE = "Energya Connect (automatic message)";
-var esc = (value) => value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-var REFERENCE_BADGES = [
-  [/^TCR-/i, "Cable request"],
-  [/^SO\d/i, "Sales Order"],
-  // Item 6: a Sales quotation is numbered QUO26-00019 (like a commercial offer); customers' inquiries stay INQ.
-  [/^QUO/i, "Quotation"],
-  [/^INQ-?\d/i, "Inquiry"]
-];
-function referenceBadge(reference) {
-  const ref2 = String(reference ?? "").trim();
-  if (!ref2) return null;
-  return REFERENCE_BADGES.find(([pattern]) => pattern.test(ref2))?.[1] ?? "Reference";
-}
-function firstReferenceIn(text) {
-  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text);
-  return match ? match[1] : null;
-}
-function buildNotificationEmail(input) {
-  const greeting = input.greetingName ? `Hello ${input.greetingName},` : null;
-  const textParts = [greeting, input.lines.join("\n"), input.actionUrl ? `Open: ${input.actionUrl}` : null, `\u2014 ${EMAIL_SIGNATURE}`];
-  const text = textParts.filter((part) => Boolean(part)).join("\n\n");
-  const badge = referenceBadge(input.reference);
-  const badgeHtml = badge ? `<div style="margin:0 0 12px"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${TDS_PALETTE.rowShade};border:1px solid ${TDS_PALETTE.panel};color:${TDS_PALETTE.navy};font-size:11px;font-weight:700">${esc(badge)}${input.reference ? ` \xB7 ${esc(input.reference)}` : ""}</span></div>` : "";
-  const linesHtml = input.lines.map((line) => `<p style="margin:0 0 6px;font-size:13px;line-height:1.5;color:${TDS_PALETTE.text}">${esc(line)}</p>`).join("");
-  const action = input.actionUrl ? `<p style="margin:16px 0 0"><a href="${esc(input.actionUrl)}" style="display:inline-block;padding:8px 16px;border-radius:6px;background:${TDS_PALETTE.navy};color:#ffffff;font-size:13px;font-weight:700;text-decoration:none">${esc(input.actionLabel || "Open in Energya Connect")}</a></p>` : "";
-  const html = `<!doctype html><html lang="en"><body style="margin:0;padding:0;background:${TDS_PALETTE.rowShade};font-family:Segoe UI,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px"><table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${TDS_PALETTE.panel};border-radius:8px"><tr><td style="background:${TDS_PALETTE.navy};padding:12px 20px;border-radius:8px 8px 0 0;border-bottom:3px solid ${TDS_PALETTE.accent};color:#ffffff;font-size:14px;font-weight:700">Energya Connect</td></tr><tr><td style="padding:20px"><h1 style="margin:0 0 12px;font-size:16px;color:${TDS_PALETTE.navy}">${esc(input.subject)}</h1>${badgeHtml}${greeting ? `<p style="margin:0 0 10px;font-size:13px;color:${TDS_PALETTE.text}">${esc(greeting)}</p>` : ""}${linesHtml}${action}</td></tr><tr><td style="padding:10px 20px;border-top:1px solid ${TDS_PALETTE.rule};color:${TDS_PALETTE.muted};font-size:11px">${esc(EMAIL_SIGNATURE)}</td></tr></table></td></tr></table></body></html>`;
-  return { subject: input.subject, text, html };
-}
-function plainTextToEmailHtml(subject, bodyText) {
-  const lines = bodyText.split(/\r?\n/).filter((line, index, all) => line.trim() !== "" || index > 0 && all[index - 1].trim() !== "");
-  return buildNotificationEmail({ subject, lines, reference: firstReferenceIn(`${subject} ${bodyText}`) }).html;
-}
-
-// src/server/email/emailDelivery.ts
-var RETRY_MINUTES = [1, 5, 15, 60];
-var MAX_TRIES = 5;
-function readEmailAttachments(value) {
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (a) => !!a && typeof a === "object" && typeof a.filename === "string" && typeof a.contentBase64 === "string"
-  ).map((a) => ({ filename: a.filename, contentType: a.contentType || "application/octet-stream", contentBase64: a.contentBase64 }));
-}
-function nextAttemptAfter(attempts, now) {
-  const minutes = RETRY_MINUTES[Math.min(Math.max(attempts, 1), RETRY_MINUTES.length) - 1];
-  return new Date(now.getTime() + minutes * 6e4);
-}
-function applyTestMode(row, config) {
-  if (config.testTo.length === 0) return { to: [row.toAddress], subject: row.subject, intended: null };
-  return { to: config.testTo, subject: `[TEST for ${row.toAddress}] ${row.subject}`, intended: row.toAddress };
-}
-async function deliverOutboxRow(row, deps) {
-  const { config, mailer, store } = deps;
-  const now = (deps.now ?? (() => /* @__PURE__ */ new Date()))();
-  if (config.transport !== "smtp" || !mailer || !config.from) return "SKIPPED";
-  const attempts = row.attempts + 1;
-  const mode = applyTestMode(row, config);
-  try {
-    await mailer.send({
-      from: `${config.fromName} <${config.from}>`,
-      to: mode.to,
-      subject: mode.subject,
-      text: row.bodyText,
-      html: row.bodyHtml,
-      attachments: row.attachments ?? []
-    });
-    await store.markSent(row.id, { attempts, sentAt: now, transport: "smtp" });
-    return "SENT";
-  } catch (err) {
-    const lastError = (err instanceof Error ? err.message : String(err)).slice(0, 240);
-    if (attempts >= MAX_TRIES) {
-      await store.markFailed(row.id, { attempts, lastError });
-      return "FAILED";
-    }
-    await store.markRetry(row.id, { attempts, nextAttemptAt: nextAttemptAfter(attempts, now), lastError });
-    return "RETRY";
-  }
-}
-async function drainDueEmails(deps, limit = 20) {
-  if (deps.config.transport !== "smtp" || !deps.mailer) return { processed: 0, sent: 0 };
-  const now = (deps.now ?? (() => /* @__PURE__ */ new Date()))();
-  const due = await deps.store.findDue(limit, now);
-  let sent = 0;
-  for (const row of due) {
-    if (await deliverOutboxRow(row, deps) === "SENT") sent += 1;
-  }
-  return { processed: due.length, sent };
-}
-
-// src/server/email/emailOutboxStore.ts
-init_db();
-function requirePrisma5() {
-  const prisma2 = getPrisma();
-  if (!prisma2) {
-    const err = new Error("Database is not configured.");
-    err.code = "DB_UNAVAILABLE";
-    throw err;
-  }
-  return prisma2;
-}
-var toRow = (r) => ({
-  id: r.id,
-  toAddress: r.toAddress,
-  subject: r.subject,
-  bodyText: r.bodyText,
-  bodyHtml: r.bodyHtml,
-  attempts: r.attempts,
-  status: r.status,
-  intendedAddress: r.intendedAddress,
-  attachments: readEmailAttachments(r.attachments)
-});
-var dueWhere = (now) => ({
-  OR: [
-    { status: "QUEUED", providerConfigured: true, nextAttemptAt: null },
-    { status: "QUEUED", providerConfigured: true, nextAttemptAt: { lte: now } }
-  ]
-});
-var prismaDeliveryStore = {
-  async findDue(limit, now) {
-    const rows = await requirePrisma5().emailOutbox.findMany({ where: dueWhere(now), orderBy: { createdAt: "asc" }, take: limit });
-    return rows.map(toRow);
-  },
-  async markSent(id, data) {
-    await requirePrisma5().emailOutbox.update({
-      where: { id },
-      data: { status: "SENT", attempts: data.attempts, sentAt: data.sentAt, transport: data.transport, lastError: null, leaseUntil: null, nextAttemptAt: null }
-    });
-  },
-  async markRetry(id, data) {
-    await requirePrisma5().emailOutbox.update({
-      where: { id },
-      data: { status: "QUEUED", attempts: data.attempts, nextAttemptAt: data.nextAttemptAt, lastError: data.lastError, leaseUntil: null }
-    });
-  },
-  async markFailed(id, data) {
-    await requirePrisma5().emailOutbox.update({
-      where: { id },
-      data: { status: "FAILED", attempts: data.attempts, lastError: data.lastError, leaseUntil: null, nextAttemptAt: null }
-    });
-  },
-  async leaseNext(now, leaseUntil) {
-    const prisma2 = requirePrisma5();
-    const candidate = await prisma2.emailOutbox.findFirst({
-      where: { OR: [...dueWhere(now).OR, { status: "SENDING", leaseUntil: { lt: now } }] },
-      orderBy: { createdAt: "asc" }
-    });
-    if (!candidate) return null;
-    const claimed = await prisma2.emailOutbox.updateMany({
-      where: { id: candidate.id, status: candidate.status, attempts: candidate.attempts },
-      data: { status: "SENDING", leaseUntil, attempts: { increment: 1 }, transport: "outlook" }
-    });
-    if (claimed.count !== 1) return null;
-    return toRow({ ...candidate, status: "SENDING", attempts: candidate.attempts + 1 });
-  },
-  async findLeased(id) {
-    const row = await requirePrisma5().emailOutbox.findFirst({ where: { id, status: "SENDING" } });
-    return row ? toRow(row) : null;
-  }
-};
-
-// src/server/email/mailConfig.ts
-var MIN_BRIDGE_TOKEN_LENGTH = 32;
-function securityFrom(value) {
-  const v = (value ?? "").trim().toLowerCase();
-  if (v === "tls" || v === "true" || v === "ssl") return "tls";
-  if (v === "none") return "none";
-  return "starttls";
-}
-function readMailConfig(env = process.env) {
-  const host = env.SMTP_HOST?.trim() || null;
-  const from = (env.SMTP_FROM || env.SMTP_USER || "").trim() || null;
-  const requested = (env.MAIL_TRANSPORT ?? "").trim().toLowerCase();
-  const transport = requested === "outlook" ? "outlook" : requested === "off" ? "off" : host && from ? "smtp" : "off";
-  const security = securityFrom(env.SMTP_SECURE);
-  const token = env.MAIL_BRIDGE_TOKEN?.trim() ?? "";
-  return {
-    transport,
-    host,
-    port: Number(env.SMTP_PORT) || (security === "tls" ? 465 : 587),
-    security,
-    user: env.SMTP_USER?.trim() || null,
-    pass: env.SMTP_PASS || null,
-    from,
-    fromName: "Energya Connect",
-    timeoutMs: Number(env.SMTP_TIMEOUT_MS) || 15e3,
-    publicUrl: (env.APP_BASE_URL || env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "") || null,
-    testTo: (env.MAIL_TEST_TO ?? "").split(/[,;]/).map((entry) => entry.trim().toLowerCase()).filter(Boolean),
-    bridgeToken: token.length >= MIN_BRIDGE_TOKEN_LENGTH ? token : null
-  };
-}
-
-// src/server/email/smtpTransport.ts
-var import_nodemailer = __toESM(require("nodemailer"), 1);
-function createSmtpMailer(config) {
-  if (config.transport !== "smtp" || !config.host) return null;
-  const transporter = import_nodemailer.default.createTransport({
-    host: config.host,
-    port: config.port,
-    secure: config.security === "tls",
-    requireTLS: config.security === "starttls",
-    ignoreTLS: config.security === "none",
-    auth: config.user && config.pass ? { user: config.user, pass: config.pass } : void 0,
-    connectionTimeout: config.timeoutMs,
-    greetingTimeout: config.timeoutMs,
-    socketTimeout: config.timeoutMs
-  });
-  return {
-    async send(message) {
-      await transporter.sendMail({
-        from: message.from,
-        to: message.to,
-        subject: message.subject,
-        text: message.text,
-        ...message.html ? { html: message.html } : {},
-        ...message.attachments?.length ? {
-          attachments: message.attachments.map((a) => ({
-            filename: a.filename,
-            contentType: a.contentType,
-            content: Buffer.from(a.contentBase64, "base64")
-          }))
-        } : {}
-      });
-    }
-  };
-}
-
-// src/server/emailOutboxService.ts
-init_jobQueue();
-async function drainEmailOutbox(limit = 20) {
-  const config = readMailConfig();
-  return drainDueEmails({ config, mailer: createSmtpMailer(config), store: prismaDeliveryStore }, limit);
-}
-async function scheduleEmailOutboxDrain(runAfter = /* @__PURE__ */ new Date(), trigger) {
-  const minuteBucket = Math.floor(runAfter.getTime() / 6e4);
-  return enqueueJob({
-    type: "EMAIL_OUTBOX_DRAIN",
-    payload: { limit: 20, trigger: trigger ?? "scheduler" },
-    runAfter,
-    maxAttempts: 3,
-    // One drain job per minute is enough; the worker drains a batch.
-    idempotencyKey: `EMAIL_OUTBOX_DRAIN:${minuteBucket}`
-  });
-}
-var defaultDeps = {
-  getPrisma,
-  readMailConfig,
-  drain: drainEmailOutbox,
-  enqueueDrainJob: (trigger) => scheduleEmailOutboxDrain(/* @__PURE__ */ new Date(), trigger)
-};
-var drainChain = Promise.resolve();
-function scheduleEmailDrain(outboxId, enqueueDrainJob) {
-  drainChain = drainChain.then(async () => {
-    try {
-      await enqueueDrainJob(outboxId);
-    } catch (err) {
-      console.error("[email] durable drain job enqueue failed \u2014 mail stays queued for retry", { outboxId }, err);
-    }
-  });
-}
-async function enqueueEmail(input, overrides = {}) {
-  const deps = { ...defaultDeps, ...overrides };
-  const prisma2 = deps.getPrisma();
-  if (!prisma2) {
-    const err = new Error("Database is not configured.");
-    err.code = "DB_UNAVAILABLE";
-    throw err;
-  }
-  const config = deps.readMailConfig();
-  const row = await prisma2.emailOutbox.create({
-    data: {
-      toAddress: input.toAddress,
-      subject: input.subject,
-      bodyText: input.bodyText,
-      bodyHtml: input.bodyHtml ?? plainTextToEmailHtml(input.subject, input.bodyText),
-      eventCode: input.eventCode,
-      entityType: input.entityType ?? null,
-      entityId: input.entityId ?? null,
-      status: "QUEUED",
-      providerConfigured: config.transport !== "off",
-      transport: config.transport === "off" ? null : config.transport,
-      ...input.attachments?.length ? { attachments: input.attachments } : {}
-    }
-  });
-  if (config.transport === "off") {
-    console.info("[email] Email queued / provider not configured", {
-      id: row.id,
-      to: input.toAddress,
-      subject: input.subject,
-      eventCode: input.eventCode
-    });
-    return row;
-  }
-  if (config.transport === "smtp") {
-    scheduleEmailDrain(row.id, deps.enqueueDrainJob);
-    return row;
-  }
-  return row;
-}
-
 // src/server/jobs/jobRunner.ts
 init_db();
 
@@ -4983,13 +6534,13 @@ function cairoClock(now) {
     minute: Number(get("minute"))
   };
 }
-var DAY_MS = 864e5;
+var DAY_MS3 = 864e5;
 function previousLondonBusinessDay(day) {
-  let t = Date.parse(`${day}T00:00:00Z`) - DAY_MS;
+  let t = Date.parse(`${day}T00:00:00Z`) - DAY_MS3;
   for (; ; ) {
     const wd = new Date(t).getUTCDay();
     if (wd !== 0 && wd !== 6) return new Date(t).toISOString().slice(0, 10);
-    t -= DAY_MS;
+    t -= DAY_MS3;
   }
 }
 function lmePageIsCurrent(pageDate, cairoDay) {
@@ -5000,7 +6551,7 @@ function latestCbeRateDay(day) {
   for (; ; ) {
     const wd = new Date(t).getUTCDay();
     if (wd <= 4) return new Date(t).toISOString().slice(0, 10);
-    t -= DAY_MS;
+    t -= DAY_MS3;
   }
 }
 function fxPageIsCurrent(pageDate, cairoDay) {
@@ -5448,7 +6999,7 @@ init_db();
 var COSTING_SCRAP_SEQUENCE_PREFIX = "SC";
 var COSTING_FORMULA_SEQUENCE_PREFIX = "FM";
 var COSTING_FX_SEQUENCE_PREFIX = "FX";
-function requirePrisma6() {
+function requirePrisma7() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
@@ -5496,7 +7047,7 @@ async function maxExistingSerial(tx, prefix, yearFull) {
   return max;
 }
 async function allocateNextCostingDocumentCode(prefix, now = /* @__PURE__ */ new Date()) {
-  const prisma2 = requirePrisma6();
+  const prisma2 = requirePrisma7();
   const year = now.getFullYear();
   const p = prefix.toUpperCase();
   return prisma2.$transaction(async (tx) => {
@@ -5517,7 +7068,7 @@ async function allocateNextCostingDocumentCode(prefix, now = /* @__PURE__ */ new
 async function noteIssuedCostingDocumentCode(code) {
   const parsed = parseCostingDocumentCode(code);
   if (!parsed) return;
-  const prisma2 = requirePrisma6();
+  const prisma2 = requirePrisma7();
   const current = await prisma2.costingDocumentSequence.findUnique({
     where: { prefix_year: { prefix: parsed.prefix, year: parsed.year } }
   });
@@ -5589,7 +7140,7 @@ function buyRateData(value) {
   if (value === void 0) return {};
   return { buyRate: value === null ? null : new import_client3.Prisma.Decimal(String(value)) };
 }
-function requirePrisma7() {
+function requirePrisma8() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
@@ -5598,7 +7149,7 @@ function actorLabel2(actor) {
   return actor.name || actor.email || actor.id || "system";
 }
 async function appendFxAudit(entityId, action, actor, oldValue, newValue, message) {
-  const prisma2 = requirePrisma7();
+  const prisma2 = requirePrisma8();
   await prisma2.auditEvent.create({
     data: {
       actorId: actor.id,
@@ -5613,7 +7164,7 @@ async function appendFxAudit(entityId, action, actor, oldValue, newValue, messag
   });
 }
 async function createCostingExchangeRate(data, actor) {
-  const prisma2 = requirePrisma7();
+  const prisma2 = requirePrisma8();
   const buyRate = buyRateOrThrow(data.buyRate);
   const fromCurrency = normalizeCostingCurrency(data.fromCurrency);
   const toCurrency = normalizeCostingCurrency(data.toCurrency);
@@ -5668,7 +7219,7 @@ async function createCostingExchangeRate(data, actor) {
   throw lastError;
 }
 async function transitionExchangeRate(id, from, to, actor) {
-  const prisma2 = requirePrisma7();
+  const prisma2 = requirePrisma8();
   const existing = await prisma2.costingExchangeRate.findUnique({ where: { id } });
   if (!existing) {
     const err = new Error("Exchange rate not found.");
@@ -5714,21 +7265,6 @@ var import_node_path = __toESM(require("node:path"), 1);
 var import_node_fs = require("node:fs");
 var import_node_crypto3 = __toESM(require("node:crypto"), 1);
 init_db();
-
-// src/platform/errors/domainError.ts
-var DomainError = class extends Error {
-  constructor(code, message, details) {
-    super(message);
-    this.name = "DomainError";
-    this.code = code;
-    this.details = details;
-  }
-};
-function issue(code, message, details) {
-  return new DomainError(code, message, details);
-}
-
-// src/server/fileStorage.ts
 var STORAGE_ROOT = import_node_path.default.resolve(process.env.STORAGE_ROOT || import_node_path.default.join(process.cwd(), ".storage"));
 function safeStoragePath(storageKey) {
   const key = String(storageKey || "").trim();
@@ -5867,7 +7403,7 @@ function parseLmeOfficialPriceTable(text) {
 }
 
 // src/server/marketMetalImportRepository.ts
-function requirePrisma8() {
+function requirePrisma9() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
@@ -5876,7 +7412,7 @@ function actorLabel3(actor) {
   return actor.name || actor.email || actor.id || "system";
 }
 async function createMarketMetalImport(input, actor) {
-  const prisma2 = requirePrisma8();
+  const prisma2 = requirePrisma9();
   const extracted = input.tableText?.trim() ? parseLmeOfficialPriceTable(input.tableText) : { sheetDate: null, confidence: "LOW", rows: [] };
   const image = input.imageBase64 ? Buffer.from(input.imageBase64, "base64") : null;
   const stored = image ? await writeStoredFile(actor, { fileName: input.sourceFileName || "market-metal-import.bin", mimeType: input.mimeType || "application/octet-stream", content: image }) : null;
@@ -5900,7 +7436,7 @@ async function createMarketMetalImport(input, actor) {
   return batch;
 }
 async function rowsForExtract(rows) {
-  const prisma2 = requirePrisma8();
+  const prisma2 = requirePrisma9();
   const instruments = await prisma2.marketMetalInstrument.findMany();
   const byCode = new Map(instruments.map((row) => [row.code, row]));
   return rows.flatMap((row) => {
@@ -5920,14 +7456,14 @@ async function rowsForExtract(rows) {
 }
 
 // src/server/market/marketPriceStore.ts
-function requirePrisma9() {
+function requirePrisma10() {
   const prisma2 = getPrisma();
   if (!prisma2) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma2;
 }
 var utcDay = (day) => /* @__PURE__ */ new Date(`${day}T00:00:00Z`);
 async function changeStatus(change) {
-  const prisma2 = requirePrisma9();
+  const prisma2 = requirePrisma10();
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const row = await prisma2.adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
     const next = change(readMarketPriceStatus(row?.valueJson));
@@ -5952,7 +7488,7 @@ async function changeStatus(change) {
 }
 var prismaMarketPriceStore = {
   async readStatus() {
-    const row = await requirePrisma9().adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
+    const row = await requirePrisma10().adminSetting.findUnique({ where: { key: MARKET_PRICE_STATUS_KEY } });
     return readMarketPriceStatus(row?.valueJson);
   },
   claimRun(kind, now, leaseMs) {
@@ -5969,7 +7505,7 @@ var prismaMarketPriceStore = {
   // is not fetched again as a new draft. The rate table has no REJECTED state; a rate a Costing manager takes out of
   // use stays stored, so its value is not drafted again either (as a rejected LME import below).
   async fxRateStored(draft) {
-    const rows = await requirePrisma9().costingExchangeRate.findMany({
+    const rows = await requirePrisma10().costingExchangeRate.findMany({
       where: { fromCurrency: draft.fromCurrency, toCurrency: draft.toCurrency, effectiveFrom: utcDay(draft.effectiveFrom) }
     });
     return fxDraftAlreadyStored(rows.map((r) => ({ rate: r.rate, buyRate: storedBuyRate(r) })), draft);
@@ -5993,14 +7529,14 @@ var prismaMarketPriceStore = {
   // Any state of the import and its rows, REJECTED included, as for rates: a rejected LME import is not fetched again
   // as a new draft for the same date and prices, so a Costing manager's rejection sticks.
   async metalPricesStored(draft) {
-    const rows = await requirePrisma9().marketMetalPrice.findMany({
+    const rows = await requirePrisma10().marketMetalPrice.findMany({
       where: { quoteDate: utcDay(draft.date), instrument: { code: { in: ["COPPER", "ALUMINIUM"] } } },
       select: { importBatchId: true, cashAsk: true, instrument: { select: { code: true } } }
     });
     return metalDraftAlreadyStored(rows.map((r) => ({ importBatchId: r.importBatchId, instrumentCode: r.instrument.code, cashAsk: r.cashAsk })), draft);
   },
   async createMetalDraft(draft, actor) {
-    const instruments = await requirePrisma9().marketMetalInstrument.count({ where: { code: { in: ["COPPER", "ALUMINIUM"] } } });
+    const instruments = await requirePrisma10().marketMetalInstrument.count({ where: { code: { in: ["COPPER", "ALUMINIUM"] } } });
     if (instruments < 2) throw new Error("The LME instruments Copper and Aluminium are not set up in Master Data.");
     const batch = await createMarketMetalImport({ sourceFileName: draft.sourceName, mimeType: "text/plain", tableText: lmeTableText(draft) }, actor);
     return { id: batch.id };
@@ -6025,13 +7561,13 @@ function dueMarketJobs(now, status, settings) {
   if (lmeFetchDue(now, status.LME, settings.lmeHour)) out.push({ kind: "LME", key: `${MARKET_PRICE_JOB}:LME:${lmeRetrySlot(now)}` });
   return out;
 }
-var defaultTickDeps = () => ({
+var defaultTickDeps2 = () => ({
   now: () => /* @__PURE__ */ new Date(),
   readStatus: () => prismaMarketPriceStore.readStatus(),
   enqueue: ({ kind, key }) => enqueueJob({ type: MARKET_PRICE_JOB, payload: { kind, trigger: "schedule" }, idempotencyKey: key, maxAttempts: 1 }),
   settings: marketScheduleSettings()
 });
-async function tickMarketPriceSchedule(deps = defaultTickDeps()) {
+async function tickMarketPriceSchedule(deps = defaultTickDeps2()) {
   if (!deps.settings.enabled) return [];
   const due = dueMarketJobs(deps.now(), await deps.readStatus(), deps.settings);
   for (const job of due) await deps.enqueue(job);
@@ -8499,854 +10035,13 @@ async function rollbackBatch(batchId, actor) {
 
 // src/server/workflowNotificationService.ts
 init_db();
-
-// src/server/userNotificationService.ts
-init_db();
-
-// src/domain/internalNavPolicy.ts
-var RETIRED_INTERNAL_TABS = [
-  "reports_analytics",
-  "departments",
-  "orders_production",
-  "finance_collections",
-  // R5: the Sales dashboard is part of the Sales home page (/internal); its old link opens the home.
-  "sales_dashboard"
-];
-var SALES = ["overview", "sales_quotations", "crm", "customer_service", "sales_orders", "order_release"];
-var TO_ENGINEER = ["overview", "technical_office"];
-var TO_MANAGER = ["overview", "technical_office", "master_data"];
-var COSTING = ["overview", "costing_pricing", "master_data", "audit_trail"];
-var ROLE_TABS = {
-  TECHNICAL_OFFICE_ENGINEER: TO_ENGINEER,
-  TECHNICAL_OFFICE_MANAGER: TO_MANAGER,
-  COSTING_USER: COSTING,
-  COSTING_MANAGER: COSTING,
-  SALES_REPRESENTATIVE: SALES,
-  SALES_MANAGER: SALES,
-  PROCUREMENT_USER: ["overview", "procurement_box"],
-  // The Procurement manager also holds raw-material rights (Master Data) and production visibility (Order Release).
-  PROCUREMENT_MANAGER: ["overview", "procurement_box", "order_release", "master_data"],
-  PLANNING_USER: ["overview", "planning_box", "order_release", "shipments_logistics"],
-  FINANCE_USER: ["overview", "order_release"],
-  FINANCE_MANAGER: ["overview", "order_release", "sales_orders"],
-  REPORT_VIEWER: ["overview"],
-  AUDITOR: ["overview", "audit_trail", "user_management"]
-};
-function normalizeRoleCodes(roles) {
-  return roles.map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")).filter(Boolean);
-}
-function focusedRoles(roles) {
-  const codes = normalizeRoleCodes(roles);
-  if (codes.includes("SYSTEM_ADMINISTRATOR")) return [];
-  return codes.filter((code) => code in ROLE_TABS);
-}
-function allowedInternalTabs(roles) {
-  const focused = focusedRoles(roles);
-  if (focused.length === 0) return null;
-  return Array.from(new Set(focused.flatMap((code) => ROLE_TABS[code])));
-}
-function isRetiredInternalTab(tab) {
-  return RETIRED_INTERNAL_TABS.includes(tab);
-}
-function isInternalTabAllowed(tab, roles) {
-  if (isRetiredInternalTab(tab)) return false;
-  const allowed = allowedInternalTabs(roles);
-  return allowed === null || allowed.includes(tab);
-}
-
-// src/domain/notificationTargets.ts
-var enc = encodeURIComponent;
-var notificationPaths = {
-  /** Technical Office page of one Sales quotation version. */
-  toQuotation: (inquiryId) => `/internal/technical-office/quotations/${enc(inquiryId)}`,
-  /** Technical Office request detail (TCR / custom cable request). */
-  toRequest: (requestId) => `/internal/technical-office/requests/${enc(requestId)}`,
-  /** VIP Custom Cables build page: every cable of the request's inquiry. */
-  vipBuildForRequest: (requestId) => `/internal/technical-office/vip-cables/request:${enc(requestId)}`,
-  /** VIP Custom Cables list: where cables are built and matched against the cable library (Rematch). */
-  vipCables: () => "/internal/technical-office/vip-cables",
-  /** VIP Custom Cables build page of one inquiry. */
-  vipBuildForInquiry: (inquiryId) => `/internal/technical-office/vip-cables/${enc(inquiryId)}`,
-  /** Sales: the quotation itself (that version) in Inquiries & Quotes. */
-  salesQuotation: (inquiryId) => `/internal/quotations?inquiry=${enc(inquiryId)}`,
-  /** Sales: one request focused in the Sales workbench. */
-  salesRequest: (requestId) => `/internal/quotations?request=${enc(requestId)}`,
-  costingQuotation: (inquiryId) => `/internal/costing?tab=quotation_box&inquiry=${enc(inquiryId)}`,
-  costingRequest: (requestId) => `/internal/costing?request=${enc(requestId)}`,
-  /** Costing: the custom cable queue opened on the inquiry's request (for rows that stored only the inquiry). */
-  costingInquiry: (inquiryId) => `/internal/costing?inquiry=${enc(inquiryId)}`,
-  departmentBox: (box, inquiryId) => `/internal/${box}?inquiry=${enc(inquiryId)}`,
-  orderRelease: (salesOrderId) => `/internal/order-release?order=${enc(salesOrderId)}`,
-  customerInquiry: (inquiryId) => `/customer/inquiries/${enc(inquiryId)}`,
-  customerCableRequest: (requestId) => `/customer/cable-requests?request=${enc(requestId)}`,
-  /** Customer Sales orders page with that order selected (optionally on its Production tab). */
-  customerOrder: (salesOrderId, tab) => `/customer/sales-orders?order=${enc(salesOrderId)}${tab ? `&tab=${tab}` : ""}`
-};
-var QUOTATION_FLOW_EVENT_PREFIX = "QUOTATION_FLOW_";
-var ORDER_RELEASE_EVENT_PREFIX = "ORDER_RELEASE_";
-var NOTIFICATION_EVENT_DEPARTMENT = {
-  // Custom cable / TCR hand-offs (workflowNotificationPlan)
-  CUSTOMER_TO_TO: "technical_office",
-  TO_ASSIGNED_TO_ENGINEER: "technical_office",
-  TO_REASSIGNED_FROM_ENGINEER: "technical_office",
-  TO_SUBMITTED_FOR_APPROVAL: "technical_office",
-  TO_RETURNED_TO_ENGINEER: "technical_office",
-  COSTING_RETURNED_TO_TO: "technical_office",
-  SALES_RETURNED_TO_TO: "technical_office",
-  CUSTOMER_TCR_MESSAGE: "technical_office",
-  C2_BATCH_PROMOTED: "technical_office",
-  STANDARD_TO_REQUIRED: "technical_office",
-  TO_TO_COSTING: "costing",
-  COSTING_TO_COSTING_APPROVAL: "costing",
-  COSTING_APPROVAL_RETURNED: "costing",
-  SALES_RETURNED_TO_COSTING: "costing",
-  VIP_AUTO_COST_FALLBACK: "costing",
-  CUSTOMER_TO_SALES: "sales",
-  CUSTOMER_ACCEPTED_TO_SALES: "sales",
-  CUSTOMER_APPROVED_TO_SALES: "sales",
-  CUSTOMER_TO_TO_SALES_OWNER: "sales",
-  COSTING_TO_SALES: "sales",
-  VIP_AUTO_COSTED_TO_SALES: "sales",
-  SALES_ASSIGNED: "sales",
-  // Change owner on a Sales quotation: the new owner, and the earlier one.
-  SALES_OWNER_ASSIGNED: "sales",
-  SALES_OWNER_REMOVED: "sales",
-  // Take ownership: the region's Sales managers hear who took an unowned quotation.
-  SALES_OWNER_TAKEN: "sales",
-  SALES_RELEASED: "sales",
-  SALES_WON: "sales",
-  SALES_LOST: "sales",
-  CUSTOMER_CANCELLED_INQUIRY: "sales",
-  CUSTOMER_CANCEL_REQUESTED: "sales",
-  // Standard workflow and commercial events
-  INQUIRY_SUBMITTED: "sales",
-  COMMERCIAL_ORDER_SUBMITTED_TO_SALES: "sales",
-  STANDARD_QUOTATION_DRAFT_CREATED: "sales",
-  STANDARD_QUOTATION_RETURNED: "sales",
-  STANDARD_QUOTATION_ISSUED: "customer",
-  QUOTATION_COMMERCIALLY_APPROVED: "customer",
-  COMMERCIAL_ORDER_APPROVED: "customer",
-  QUOTATION_ISSUED: "customer",
-  QUOTATION_GENERATED: "customer",
-  INQUIRY_ACCEPTED: "customer",
-  SALES_TO_CUSTOMER: "customer",
-  TO_REJECTED: "customer",
-  STAFF_TCR_REPLY: "customer",
-  SALES_ORDER_CREATED: "customer",
-  SALES_ORDER_DOCUMENT_APPROVED: "customer",
-  SALES_CANCEL_REQUEST_CONFIRMED: "customer",
-  SALES_CANCEL_REQUEST_DECLINED: "customer",
-  ORDER_RELEASED_CUSTOMER: "customer",
-  AGREEMENT_RELEASED: "orders",
-  WORKFLOW_EMERGENCY_PUBLICATION: "admin",
-  // Technical Office path for Sales quotations: one event per step, heard by several departments.
-  QUOTATION_FLOW_SEND_TO_TECHNICAL_OFFICE: "viewer",
-  QUOTATION_FLOW_SEND_TO_COSTING: "costing",
-  QUOTATION_FLOW_COSTING_REPLY: "sales",
-  QUOTATION_FLOW_ASSIGN: "technical_office",
-  QUOTATION_FLOW_DELEGATE: "technical_office",
-  QUOTATION_FLOW_HOLD: "viewer",
-  QUOTATION_FLOW_SEND_TO_PROCUREMENT: "viewer",
-  QUOTATION_FLOW_PROCUREMENT_REPLY: "technical_office",
-  QUOTATION_FLOW_RETURN_TO_SALES: "sales",
-  QUOTATION_FLOW_REJECT: "viewer",
-  QUOTATION_FLOW_RELEASE: "viewer",
-  QUOTATION_FLOW_COSTING_COMPLETE: "sales",
-  QUOTATION_FLOW_RETURN_TO_BOX: "technical_office",
-  QUOTATION_FLOW_NEW_VERSION: "viewer",
-  // R13-5 Urgent: the request goes to the region's Sales Managers, the answer to the Sales owner (and, on approval, the Technical Office).
-  QUOTATION_URGENT_REQUESTED: "sales",
-  QUOTATION_URGENT_APPROVED: "viewer",
-  QUOTATION_URGENT_REJECTED: "sales",
-  ORDER_RELEASE_PO_VALIDATED: "orders",
-  ORDER_RELEASE_FINANCE_RELEASED: "orders",
-  ORDER_RELEASE_RELEASED_TO_PRODUCTION: "orders",
-  ORDER_RELEASE_RETURNED: "orders"
-};
-var ENGINEER_BUILD_EVENTS = /* @__PURE__ */ new Set(["TO_ASSIGNED_TO_ENGINEER", "TO_RETURNED_TO_ENGINEER"]);
-function notificationDepartment(eventCode) {
-  const code = (eventCode || "").trim();
-  if (!code) return null;
-  if (NOTIFICATION_EVENT_DEPARTMENT[code]) return NOTIFICATION_EVENT_DEPARTMENT[code];
-  if (code.startsWith(QUOTATION_FLOW_EVENT_PREFIX)) return "viewer";
-  if (code.startsWith(ORDER_RELEASE_EVENT_PREFIX)) return "orders";
-  return null;
-}
-function entityKind(entityType) {
-  const t = (entityType || "").replace(/[^a-z]/gi, "").toLowerCase();
-  if (t === "" || t === "commercialinquiry" || t === "inquiry") return "inquiry";
-  if (t === "technicalofficerequest" || t === "customcablerequest") return "request";
-  if (t === "epcsalesorder" || t === "salesorder") return "order";
-  return "other";
-}
-function viewerDepartment(roles) {
-  const set = new Set((roles || []).map((r) => String(r || "").toUpperCase()));
-  if ([...set].some((r) => r.startsWith("TECHNICAL_OFFICE"))) return "technical_office";
-  if ([...set].some((r) => r.startsWith("COSTING"))) return "costing";
-  if ([...set].some((r) => r.startsWith("PROCUREMENT"))) return "procurement";
-  if ([...set].some((r) => r.startsWith("PLANNING"))) return "planning";
-  return "sales";
-}
-function internalInquiryPath(department, eventCode, inquiryId) {
-  const flowStep = eventCode.startsWith(QUOTATION_FLOW_EVENT_PREFIX);
-  switch (department) {
-    case "technical_office":
-      return flowStep ? notificationPaths.toQuotation(inquiryId) : notificationPaths.vipBuildForInquiry(inquiryId);
-    case "costing":
-      return flowStep ? notificationPaths.costingQuotation(inquiryId) : notificationPaths.costingInquiry(inquiryId);
-    case "procurement":
-    case "planning":
-      return notificationPaths.departmentBox(department, inquiryId);
-    default:
-      return notificationPaths.salesQuotation(inquiryId);
-  }
-}
-function internalRequestPath(department, eventCode, requestId) {
-  switch (department) {
-    case "costing":
-      return notificationPaths.costingRequest(requestId);
-    case "sales":
-      return notificationPaths.salesRequest(requestId);
-    default:
-      return ENGINEER_BUILD_EVENTS.has(eventCode) ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId);
-  }
-}
-var DEPARTMENT_TAB = {
-  technical_office: "technical_office",
-  costing: "costing_pricing",
-  sales: "sales_quotations",
-  orders: "order_release",
-  procurement: "procurement_box",
-  planning: "planning_box",
-  admin: "user_management",
-  customer: "sales_quotations",
-  viewer: "sales_quotations"
-};
-var DEPARTMENT_HOME = {
-  technical_office: "/internal/technical-office",
-  costing: "/internal/costing",
-  sales: "/internal/quotations",
-  orders: "/internal/order-release",
-  procurement: "/internal/procurement",
-  planning: "/internal/planning",
-  admin: "/internal/administration?tab=workflows",
-  customer: "/internal/quotations",
-  viewer: "/internal/quotations"
-};
-function notificationRecordPath(input, portal, viewerRoles = []) {
-  const eventCode = (input.eventCode || "").trim();
-  const entityId = (input.entityId || "").trim();
-  const kind = entityKind(input.entityType);
-  if (portal === "customer") {
-    if (eventCode === "STAFF_TCR_REPLY" || kind === "request") return entityId ? notificationPaths.customerCableRequest(entityId) : "/customer/cable-requests";
-    if (kind === "order") return entityId ? notificationPaths.customerOrder(entityId, eventCode === "ORDER_RELEASED_CUSTOMER" ? "prod" : void 0) : "/customer/sales-orders";
-    if (kind === "inquiry" && entityId) return notificationPaths.customerInquiry(entityId);
-    return eventCode ? "/customer/inquiries" : null;
-  }
-  if (eventCode === "C2_BATCH_PROMOTED") return notificationPaths.vipCables();
-  if (eventCode === "WORKFLOW_EMERGENCY_PUBLICATION") return DEPARTMENT_HOME.admin;
-  const declared = notificationDepartment(eventCode);
-  const byViewer = declared === "viewer" || declared === "customer" || declared === null;
-  const hasViewer = viewerRoles.some(Boolean);
-  let department = !byViewer ? declared : hasViewer ? viewerDepartment(viewerRoles) : kind === "request" ? "technical_office" : "sales";
-  if (hasViewer && !isInternalTabAllowed(DEPARTMENT_TAB[department], viewerRoles)) department = viewerDepartment(viewerRoles);
-  if (kind === "order") return entityId ? notificationPaths.orderRelease(entityId) : DEPARTMENT_HOME.orders;
-  if (kind === "request" && entityId) return internalRequestPath(department, eventCode, entityId);
-  if (kind === "inquiry" && entityId) return internalInquiryPath(department, eventCode, entityId);
-  if (!eventCode && !entityId) return null;
-  return DEPARTMENT_HOME[department];
-}
-
-// src/server/customerCompanyStatus.ts
-var ACTIVE_COMPANY_LINK = {
-  status: "ACTIVE",
-  customer: { status: "ACTIVE" }
-};
-var INACTIVE_COMPANY_LINK = {
-  status: "ACTIVE",
-  customer: { status: "INACTIVE" }
-};
-var CUSTOMER_OF_INACTIVE_COMPANY = {
-  userType: "customer",
-  customerUsers: { some: INACTIVE_COMPANY_LINK, none: ACTIVE_COMPANY_LINK }
-};
-
-// src/server/userNotificationService.ts
-function requirePrisma10() {
-  const prisma2 = getPrisma();
-  if (!prisma2) {
-    const err = new Error("Database is not configured.");
-    err.code = "DB_UNAVAILABLE";
-    throw err;
-  }
-  return prisma2;
-}
-async function fanOutRole(roleCode, input) {
-  const prisma2 = requirePrisma10();
-  const members = await prisma2.userRole.findMany({
-    // A6: a customer user of an INACTIVE company gets no notice through a role either.
-    where: { role: { code: roleCode }, user: { NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
-    select: { userId: true }
-  });
-  const ids = [...new Set(members.map((m2) => m2.userId))];
-  if (ids.length === 0) {
-    return prisma2.userNotification.create({
-      data: {
-        userAccountId: null,
-        roleCode,
-        title: input.title,
-        message: input.message,
-        eventCode: input.eventCode,
-        entityType: input.entityType ?? null,
-        entityId: input.entityId ?? null,
-        link: input.link ?? null
-      }
-    });
-  }
-  await prisma2.userNotification.createMany({
-    data: ids.map((userAccountId) => ({
-      userAccountId,
-      roleCode,
-      title: input.title,
-      message: input.message,
-      eventCode: input.eventCode,
-      entityType: input.entityType ?? null,
-      entityId: input.entityId ?? null,
-      link: input.link ?? null
-    }))
-  });
-  return { fannedOut: ids.length, roleCode };
-}
-async function withRecordLink(input) {
-  if (input.link) return input;
-  let portal = /^CUSTOMER/i.test(input.roleCode || "") ? "customer" : "internal";
-  const roles = input.roleCode ? [input.roleCode] : [];
-  if (input.userAccountId) {
-    const user = await requirePrisma10().userAccount.findUnique({
-      where: { id: input.userAccountId },
-      select: { userType: true, roles: { select: { role: { select: { code: true } } } } }
-    });
-    if (user?.userType === "customer") portal = "customer";
-    for (const r of user?.roles ?? []) if (r.role?.code) roles.push(r.role.code);
-  }
-  const link = notificationRecordPath({ eventCode: input.eventCode, entityType: input.entityType, entityId: input.entityId }, portal, roles);
-  return link ? { ...input, link } : input;
-}
-async function recipientIsCustomerOfInactiveCompany(userAccountId) {
-  const found = await requirePrisma10().userAccount.count({ where: { id: userAccountId, ...CUSTOMER_OF_INACTIVE_COMPANY } });
-  return found > 0;
-}
-async function createUserNotification(rawInput) {
-  const prisma2 = requirePrisma10();
-  if (rawInput.userAccountId && await recipientIsCustomerOfInactiveCompany(rawInput.userAccountId)) {
-    return { skipped: true, reason: "CUSTOMER_COMPANY_INACTIVE", userAccountId: rawInput.userAccountId };
-  }
-  const input = await withRecordLink(rawInput);
-  if (input.roleCode && !input.userAccountId) {
-    return fanOutRole(input.roleCode, input);
-  }
-  return prisma2.userNotification.create({
-    data: {
-      userAccountId: input.userAccountId ?? null,
-      roleCode: input.roleCode ?? null,
-      title: input.title,
-      message: input.message,
-      eventCode: input.eventCode,
-      entityType: input.entityType ?? null,
-      entityId: input.entityId ?? null,
-      link: input.link ?? null
-    }
-  });
-}
-
-// src/server/email/notificationRecipients.ts
-var ADDRESS_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
-function normalizeEmailAddress(value) {
-  const address = String(value ?? "").trim().toLowerCase();
-  return ADDRESS_PATTERN.test(address) ? address : null;
-}
-function notificationCopyAddresses(env) {
-  const raw = String(env.NOTIFICATION_EMAIL_CC ?? env.NOTIFICATION_EMAIL_RECIPIENTS ?? "");
-  return raw.split(/[,;]/).map((entry) => normalizeEmailAddress(entry)).filter((a) => Boolean(a));
-}
-function resolveNotificationEmailRecipients(env, audience = []) {
-  const seen = /* @__PURE__ */ new Set();
-  const result = [];
-  for (const candidate of [...audience, ...notificationCopyAddresses(env)]) {
-    const address = normalizeEmailAddress(candidate);
-    if (address && !seen.has(address)) {
-      seen.add(address);
-      result.push(address);
-    }
-  }
-  return result;
-}
-
-// src/server/notificationEventChannels.ts
-init_db();
-var NOTIFICATION_CHANNELS = ["EMAIL", "WHATSAPP", "BELL"];
-function isNotificationChannel(value) {
-  return typeof value === "string" && NOTIFICATION_CHANNELS.includes(value);
-}
-async function disabledChannelsFor(eventCode) {
-  const prisma2 = getPrisma();
-  if (!prisma2) return /* @__PURE__ */ new Set();
-  const rows = await prisma2.notificationEventSetting.findMany({ where: { eventCode, enabled: false }, select: { channel: true } });
-  return new Set(rows.map((r) => r.channel).filter(isNotificationChannel));
-}
-
-// src/domain/workflowNotificationPlan.ts
-var SALES_ROLE_CODES = ["SALES_REPRESENTATIVE", "SALES_MANAGER"];
-var TECHNICAL_OFFICE_ROLE_CODES = ["TECHNICAL_OFFICE_ENGINEER", "TECHNICAL_OFFICE_MANAGER"];
-var COSTING_ROLE_CODES = ["COSTING_USER", "COSTING_MANAGER"];
-var PLANNING_ROLE_CODES = ["PLANNING_USER"];
-function ref(ctx) {
-  return ctx.inquiryNumber || ctx.inquiryId || "the inquiry";
-}
-function cableRef(ctx) {
-  const parts = [];
-  if (ctx.lineNumber) parts.push(`line ${ctx.lineNumber}`);
-  if (ctx.materialNumber) parts.push(`cable ${ctx.materialNumber}`);
-  return parts.length ? ` (${parts.join(", ")})` : "";
-}
-var ENGINEER_ASSIGNMENT_EVENTS = /* @__PURE__ */ new Set([
-  "TO_ASSIGNED_TO_ENGINEER",
-  "TO_REASSIGNED_FROM_ENGINEER"
-]);
-function customerNeverNotifiedOf(event) {
-  return ENGINEER_ASSIGNMENT_EVENTS.has(event);
-}
-function absolute(path3, baseUrl) {
-  const base = (baseUrl || "").replace(/\/+$/, "");
-  return base ? `${base}${path3}` : path3;
-}
-function planWorkflowNotification(event, ctx) {
-  const customer = ctx.customerName || "A customer";
-  const reason = (ctx.reason || "").trim();
-  const inquiryPath = ctx.inquiryId ? notificationPaths.customerInquiry(ctx.inquiryId) : "/customer/inquiries";
-  const inquiryTarget = (path3) => ({ path: path3, entityType: "CommercialInquiry", entityId: ctx.inquiryId ?? null });
-  const requestId = (ctx.requestId || "").trim();
-  const inquiryId = (ctx.inquiryId || "").trim();
-  const technicalOfficeTarget = (opts = {}) => requestId ? {
-    path: opts.engineerBuild ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId),
-    entityType: "TechnicalOfficeRequest",
-    entityId: requestId
-  } : inquiryTarget(inquiryId ? notificationPaths.vipBuildForInquiry(inquiryId) : "/internal/technical-office");
-  const costingTarget = () => requestId ? { path: notificationPaths.costingRequest(requestId), entityType: "TechnicalOfficeRequest", entityId: requestId } : inquiryTarget(inquiryId ? notificationPaths.costingInquiry(inquiryId) : "/internal/costing");
-  const salesTarget = () => inquiryTarget(
-    inquiryId ? notificationPaths.salesQuotation(inquiryId) : requestId ? notificationPaths.salesRequest(requestId) : "/internal/quotations"
-  );
-  const build = (audience, title, message, target, extraBody = "") => {
-    const resolved = typeof target === "string" ? inquiryTarget(target) : target;
-    return {
-      eventCode: event,
-      audience,
-      title,
-      message,
-      emailSubject: title,
-      emailBody: [message, extraBody, `Open: ${absolute(resolved.path, ctx.baseUrl)}`, "\u2014 Energya Connect (automatic message)"].filter(Boolean).join("\n\n"),
-      link: resolved.path,
-      entityType: resolved.entityType,
-      entityId: resolved.entityId
-    };
-  };
-  switch (event) {
-    case "CUSTOMER_TO_SALES":
-      return build(
-        { kind: "roles", roleCodes: SALES_ROLE_CODES },
-        `Inquiry sent to Sales: ${ref(ctx)}`,
-        `${customer} sent inquiry ${ref(ctx)} to Sales for review and offer.`,
-        salesTarget()
-      );
-    case "CUSTOMER_ACCEPTED_TO_SALES": {
-      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "the quotation";
-      return build(
-        { kind: "roles", roleCodes: SALES_ROLE_CODES },
-        `Quotation ${quotation} accepted by ${customer} \u2014 ready for Sales Order`,
-        `${customer} accepted ${quotation} on inquiry ${ref(ctx)} and chose ${ctx.fulfillmentLabel || "Direct Sales Order"}. It is ready for Sales review and Sales Order creation.`,
-        salesTarget(),
-        [
-          `Customer: ${customer}`,
-          `Inquiry No.: ${ref(ctx)}${ctx.inquiryVersion ? ` (V${ctx.inquiryVersion})` : ""}`,
-          `Quotation: ${quotation}`,
-          `Fulfillment path: ${ctx.fulfillmentLabel || "Direct Sales Order"}`,
-          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : "",
-          "Next step: review and create the Sales Order."
-        ].filter(Boolean).join("\n")
-      );
-    }
-    case "SALES_ORDER_CREATED": {
-      const so = ctx.salesOrderNumber || "the Sales Order";
-      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
-      return build(
-        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
-        `Sales Order ${so} confirmed \u2014 ${ref(ctx)}`,
-        `Sales confirmed Sales Order ${so} for your inquiry ${ref(ctx)}. Your order is now released for production planning.`,
-        inquiryPath,
-        [
-          `Sales Order No.: ${so}`,
-          quotation ? `Quotation: ${quotation}` : "",
-          `Inquiry No.: ${ref(ctx)}`,
-          `Customer: ${customer}`,
-          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : "",
-          "Status: Confirmed",
-          "Next step: production planning. You can follow the order in the portal."
-        ].filter(Boolean).join("\n")
-      );
-    }
-    case "SALES_ORDER_CREATED_TO_PLANNING": {
-      const so = ctx.salesOrderNumber || "a Sales Order";
-      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ""}` : "";
-      return build(
-        { kind: "roles", roleCodes: PLANNING_ROLE_CODES },
-        `Sales Order ${so} created${quotation ? ` \u2014 ${quotation}` : ""}`,
-        `Sales created Sales Order ${so}${quotation ? ` from quotation ${quotation}` : ""} for ${customer}.`,
-        ctx.salesOrderId ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : "/internal/order-release"),
-        [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : "", `Customer: ${customer}`].filter(Boolean).join("\n")
-      );
-    }
-    case "SALES_ORDER_DOCUMENT_APPROVED": {
-      const so = ctx.salesOrderNumber || "your Sales Order";
-      return build(
-        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
-        `Sales Order ${so} approved \u2014 ${ref(ctx)}`,
-        `Sales approved Sales Order ${so} for your inquiry ${ref(ctx)}. The approved Sales Order is attached and available in the portal.`,
-        ctx.salesOrderId ? { path: notificationPaths.customerOrder(ctx.salesOrderId), entityType: "EpcSalesOrder", entityId: ctx.salesOrderId } : ctx.inquiryId ? inquiryPath : "/customer/sales-orders",
-        [
-          `Sales Order No.: ${so}`,
-          `Inquiry No.: ${ref(ctx)}`,
-          `Customer: ${customer}`,
-          ctx.grandTotalLabel ? `Grand total: ${ctx.grandTotalLabel}` : "",
-          "Status: Approved",
-          "The Sales Order PDF is attached to this e-mail."
-        ].filter(Boolean).join("\n")
-      );
-    }
-    case "CUSTOMER_TO_TO": {
-      const roles = { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES };
-      if (!ctx.requestNumber) {
-        return build(
-          roles,
-          `New custom cable request: ${ref(ctx)}`,
-          `${customer} requested a custom cable on inquiry ${ref(ctx)}${cableRef(ctx)}. Technical Office review is required.`,
-          technicalOfficeTarget()
-        );
-      }
-      const construction = (ctx.constructionDescription || "").trim();
-      const headline = `${ctx.requestNumber}: new cable request from ${customer}${construction ? ` \u2014 ${construction}` : ""}`;
-      const details = [
-        `Request ref: ${ctx.requestNumber}`,
-        `Inquiry No.: ${ref(ctx)}${ctx.lineNumber ? ` (line ${ctx.lineNumber})` : ""}`,
-        `Customer: ${customer}`,
-        ctx.requesterLabel ? `Requester: ${ctx.requesterLabel}` : ""
-      ].filter(Boolean).join("\n");
-      const specification = ctx.specificationLines?.length ? ["Requested specification:", ...ctx.specificationLines].join("\n") : "";
-      return build(
-        roles,
-        headline,
-        headline,
-        technicalOfficeTarget(),
-        [details, specification, "Next step: review the design and create the Cable Master."].filter(Boolean).join("\n\n")
-      );
-    }
-    case "TO_TO_COSTING": {
-      if (!ctx.requestNumber || !ctx.materialNumber) {
-        return build(
-          { kind: "roles", roleCodes: COSTING_ROLE_CODES },
-          `Custom cable ready for costing: ${ref(ctx)}`,
-          `Technical Office approved the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Costing is required.`,
-          costingTarget()
-        );
-      }
-      const construction = (ctx.constructionDescription || "").trim();
-      const internal = `${ctx.requestNumber} created as material ${ctx.materialNumber} for ${customer}${construction ? ` \u2014 ${construction}` : ""}`;
-      const customerLine = `Your cable ${ctx.requestNumber} is created as material ${ctx.materialNumber} \u2014 you can calculate it now.`;
-      const plan = build(
-        { kind: "roles", roleCodes: COSTING_ROLE_CODES },
-        internal,
-        internal,
-        costingTarget(),
-        [`Request ref: ${ctx.requestNumber}`, `Material: ${ctx.materialNumber}`, `Inquiry No.: ${ref(ctx)}`, `Customer: ${customer}`, "Next step: run the costing and update the offer."].join("\n")
-      );
-      const customerBody = [
-        customerLine,
-        construction ? `Cable: ${construction}` : "",
-        `Inquiry No.: ${ref(ctx)}`,
-        `Open: ${absolute(inquiryPath, ctx.baseUrl)}`,
-        "\u2014 Energya Connect (automatic message)"
-      ].filter(Boolean).join("\n\n");
-      return {
-        ...plan,
-        customerNotice: {
-          customerMasterId: ctx.customerMasterId ?? null,
-          title: customerLine,
-          message: customerLine,
-          emailSubject: customerLine,
-          emailBody: customerBody,
-          link: inquiryPath
-        }
-      };
-    }
-    case "CUSTOMER_TO_TO_SALES_OWNER": {
-      const requestRef = ctx.requestNumber || ref(ctx);
-      return build(
-        { kind: "users", userIds: ctx.salesOwnerUserIds ?? [] },
-        `${requestRef}: ${customer} sent a custom cable request to Technical Office`,
-        `${customer} sent custom cable request ${requestRef} to Technical Office${cableRef(ctx)}. This is for your information; Technical Office owns the next step.`,
-        salesTarget()
-      );
-    }
-    case "COSTING_TO_COSTING_APPROVAL":
-      return build(
-        { kind: "roles", roleCodes: ["COSTING_MANAGER"] },
-        `Costing approval required: ${ctx.requestNumber || ref(ctx)}`,
-        `Costing completed the custom cable${cableRef(ctx)} for ${customer} (${ref(ctx)}). Costing manager approval is required before Sales and the customer are notified.`,
-        costingTarget()
-      );
-    case "COSTING_APPROVAL_RETURNED":
-      return build(
-        { kind: "roles", roleCodes: COSTING_ROLE_CODES },
-        `Costing returned by Costing manager: ${ctx.requestNumber || ref(ctx)}`,
-        `The Costing manager returned the costing of ${ctx.requestNumber || ref(ctx)}${cableRef(ctx)} for rework.${reason ? ` Reason: ${reason}` : ""}`,
-        costingTarget()
-      );
-    case "COSTING_TO_SALES":
-      return build(
-        { kind: "roles", roleCodes: SALES_ROLE_CODES },
-        `Custom cable costed: ${ref(ctx)}`,
-        `Costing completed the custom cable${cableRef(ctx)} for inquiry ${ref(ctx)}. Review and update the offer.`,
-        salesTarget()
-      );
-    case "SALES_TO_CUSTOMER":
-      return build(
-        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
-        `Your cable and offer are ready: ${ref(ctx)}`,
-        `The cable${cableRef(ctx)} on inquiry ${ref(ctx)} is ready and your updated offer is available.`,
-        inquiryPath
-      );
-    case "TO_REJECTED":
-      return build(
-        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
-        `Custom cable request could not be accepted: ${ref(ctx)}`,
-        `Technical Office could not accept the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)}.${reason ? ` Reason: ${reason}` : ""}`,
-        inquiryPath
-      );
-    case "TO_ASSIGNED_TO_ENGINEER": {
-      const requestRef = ctx.requestNumber || ref(ctx);
-      return build(
-        { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
-        `${requestRef} assigned to you`,
-        `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
-        technicalOfficeTarget({ engineerBuild: true })
-      );
-    }
-    case "TO_REASSIGNED_FROM_ENGINEER": {
-      const requestRef = ctx.requestNumber || ref(ctx);
-      return build(
-        { kind: "users", userIds: ctx.previousEngineerUserId ? [ctx.previousEngineerUserId] : [] },
-        `${requestRef} reassigned to another engineer`,
-        `Custom cable request ${requestRef} from ${customer}${cableRef(ctx)} was reassigned from you to another Technical Office engineer.`,
-        technicalOfficeTarget()
-      );
-    }
-    case "TO_SUBMITTED_FOR_APPROVAL": {
-      const requestRef = ctx.requestNumber || ref(ctx);
-      return build(
-        { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
-        `Cable awaiting approval: ${requestRef}`,
-        `A Technical Engineer submitted the custom cable${cableRef(ctx)} of ${requestRef} for ${customer}. Tech Lead approval is required before Costing.`,
-        technicalOfficeTarget()
-      );
-    }
-    case "TO_RETURNED_TO_ENGINEER": {
-      const requestRef = ctx.requestNumber || ref(ctx);
-      return build(
-        { kind: "users", userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
-        `${requestRef} returned to you by the Tech Lead`,
-        `The Tech Lead returned the custom cable${cableRef(ctx)} of ${requestRef} for rework.${reason ? ` Reason: ${reason}` : ""}`,
-        technicalOfficeTarget({ engineerBuild: true })
-      );
-    }
-    case "VIP_AUTO_COSTED_TO_SALES": {
-      const requestRef = ctx.requestNumber || ref(ctx);
-      return build(
-        { kind: "roles", roleCodes: ["SALES_MANAGER"] },
-        `VIP request costed automatically: ${requestRef}`,
-        `The VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) was costed automatically after Tech Lead approval. Review and update the offer.`,
-        salesTarget()
-      );
-    }
-    case "VIP_AUTO_COST_FALLBACK": {
-      const requestRef = ctx.requestNumber || ref(ctx);
-      const why = reason ? ` Reason: ${reason}` : "";
-      if (ctx.recipientGroup === "tech_lead") {
-        return build(
-          { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
-          `VIP auto-costing blocked: ${requestRef}`,
-          `Automatic costing of the approved VIP cable${cableRef(ctx)} of ${requestRef} could not complete and it was sent to the Costing queue.${why}`,
-          technicalOfficeTarget()
-        );
-      }
-      return build(
-        { kind: "roles", roleCodes: COSTING_ROLE_CODES },
-        `VIP auto-costing blocked, manual costing required: ${requestRef}`,
-        `Automatic costing of the VIP custom cable${cableRef(ctx)} of ${requestRef} for ${customer} (${ref(ctx)}) could not complete. Run costing manually.${why}`,
-        costingTarget()
-      );
-    }
-    case "COSTING_RETURNED_TO_TO":
-      return build(
-        { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
-        `Custom cable returned from Costing: ${ref(ctx)}`,
-        `Costing returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ""}`,
-        technicalOfficeTarget()
-      );
-    case "CUSTOMER_TCR_MESSAGE": {
-      const requestRef = ctx.requestNumber || "a custom cable request";
-      const holder = ctx.holderDepartment ?? "TECHNICAL_OFFICE";
-      const target = holder === "COSTING" ? costingTarget() : holder === "SALES" ? salesTarget() : technicalOfficeTarget();
-      const leaders = [...new Set(ctx.leaderUserIds ?? [])];
-      const audience = leaders.length > 0 ? { kind: "users", userIds: leaders } : { kind: "roles", roleCodes: ctx.leaderRoleCodes?.length ? ctx.leaderRoleCodes : TECHNICAL_OFFICE_ROLE_CODES };
-      const preview = (ctx.messagePreview || "").trim();
-      return build(
-        audience,
-        `Customer message on ${requestRef}`,
-        `${customer} wrote on custom cable request ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : "."}`,
-        target
-      );
-    }
-    case "STAFF_TCR_REPLY": {
-      const requestRef = ctx.requestNumber || "your custom cable request";
-      const preview = (ctx.messagePreview || "").trim();
-      return build(
-        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
-        `New reply on ${requestRef}`,
-        `Energya replied on ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : "."}`,
-        {
-          path: requestId ? notificationPaths.customerCableRequest(requestId) : "/customer/cable-requests",
-          entityType: "TechnicalOfficeRequest",
-          entityId: requestId || null
-        }
-      );
-    }
-    case "SALES_ASSIGNED":
-      return build(
-        { kind: "users", userIds: [...new Set(ctx.recipientUserIds ?? [])] },
-        `Sales request assigned to you: ${ref(ctx)}`,
-        `Inquiry ${ref(ctx)} for ${customer} was assigned to you in the Sales workbench.`,
-        salesTarget()
-      );
-    case "SALES_RELEASED":
-      return build(
-        { kind: "roles", roleCodes: ["SALES_MANAGER"] },
-        `Sales request released: ${ref(ctx)}`,
-        `Inquiry ${ref(ctx)} for ${customer} was released back to the Sales pool.`,
-        salesTarget()
-      );
-    case "SALES_RETURNED_TO_COSTING":
-      return build(
-        { kind: "roles", roleCodes: ["COSTING_MANAGER"] },
-        `Returned from Sales: ${ref(ctx)}`,
-        `Sales returned inquiry ${ref(ctx)} for ${customer} to Costing.${reason ? ` Reason: ${reason}` : ""}`,
-        costingTarget()
-      );
-    case "SALES_RETURNED_TO_TO":
-      return build(
-        { kind: "roles", roleCodes: ["TECHNICAL_OFFICE_MANAGER"] },
-        `Returned from Sales: ${ref(ctx)}`,
-        `Sales returned the custom cable${cableRef(ctx)} on inquiry ${ref(ctx)} to Technical Office.${reason ? ` Reason: ${reason}` : ""}`,
-        technicalOfficeTarget()
-      );
-    case "SALES_WON":
-    case "SALES_LOST": {
-      const won = event === "SALES_WON";
-      const department = ctx.outcomeDepartment ?? "sales";
-      const audience = { sales: "SALES_MANAGER", technical_office: "TECHNICAL_OFFICE_MANAGER", costing: "COSTING_MANAGER" };
-      const target = department === "technical_office" ? technicalOfficeTarget() : department === "costing" ? costingTarget() : salesTarget();
-      return build(
-        { kind: "roles", roleCodes: [audience[department]] },
-        `Inquiry ${won ? "won" : "lost"}: ${ref(ctx)}`,
-        `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? "won" : "lost"}.${reason ? ` Reason: ${reason}` : ""}`,
-        target
-      );
-    }
-    case "CUSTOMER_CANCELLED_INQUIRY":
-      return build(
-        { kind: "roles", roleCodes: SALES_ROLE_CODES },
-        `Inquiry cancelled by the customer: ${ref(ctx)}`,
-        `${customer} cancelled inquiry ${ref(ctx)}. The Sales request is closed.${reason ? ` Reason: ${reason}` : ""}`,
-        salesTarget()
-      );
-    case "CUSTOMER_CANCEL_REQUESTED":
-      return build(
-        { kind: "roles", roleCodes: SALES_ROLE_CODES },
-        `Cancel request from ${customer}: ${ref(ctx)}`,
-        `${customer} asks to cancel inquiry ${ref(ctx)}, which already has a sales order. Confirm or decline the request in the Sales workbench.${reason ? ` Reason: ${reason}` : ""}`,
-        salesTarget()
-      );
-    case "SALES_CANCEL_REQUEST_CONFIRMED":
-      return build(
-        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
-        `Cancellation confirmed: ${ref(ctx)}`,
-        `Sales confirmed your request to cancel inquiry ${ref(ctx)}. The inquiry and its sales order are cancelled.`,
-        inquiryPath
-      );
-    case "SALES_CANCEL_REQUEST_DECLINED":
-      return build(
-        { kind: "customer", customerMasterId: ctx.customerMasterId ?? null },
-        `Cancel request declined: ${ref(ctx)}`,
-        `Sales declined your request to cancel inquiry ${ref(ctx)}.${reason ? ` Sales replied: ${reason}` : ""}`,
-        inquiryPath
-      );
-    case "WORKFLOW_EMERGENCY_PUBLICATION": {
-      const version = ctx.workflowTemplateVersion ? ` v${ctx.workflowTemplateVersion}` : "";
-      const template = `${ctx.workflowTemplateCode || "workflow"}${version}`;
-      return build(
-        { kind: "roles", roleCodes: ["SYSTEM_ADMINISTRATOR"] },
-        `Emergency workflow publication: ${template}`,
-        `Workflow template ${template} was published under the emergency path. A second-person retrospective approval is required before normal workflow publication can continue.${reason ? ` Reason: ${reason}` : ""}`,
-        "/internal/administration?tab=workflows"
-      );
-    }
-    case "C2_BATCH_PROMOTED": {
-      const batchRef = (ctx.batchNumber || "Import batch").trim();
-      const countNote = ctx.promotedRowCount != null && Number.isFinite(ctx.promotedRowCount) ? ` (${ctx.promotedRowCount} record${ctx.promotedRowCount === 1 ? "" : "s"} promoted)` : "";
-      return build(
-        { kind: "roles", roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
-        `New candidate cables uploaded (${batchRef})`,
-        `Import Center batch ${batchRef} added cables to the cable library${countNote}. Use Rematch on a VIP build page or a Technical Office quotation to match them to open cables.`,
-        notificationPaths.vipCables()
-      );
-    }
-    default: {
-      const never = event;
-      throw new Error(`Unknown workflow notification event ${String(never)}`);
-    }
-  }
-}
-var OUTCOME_DEPARTMENTS = ["sales", "technical_office", "costing"];
-function planWorkflowNotifications(event, ctx) {
-  if (event !== "SALES_WON" && event !== "SALES_LOST") return [planWorkflowNotification(event, ctx)];
-  return OUTCOME_DEPARTMENTS.map((outcomeDepartment) => planWorkflowNotification(event, { ...ctx, outcomeDepartment }));
-}
-function distinctEmailAddresses(addresses) {
-  const seen = /* @__PURE__ */ new Set();
-  for (const raw of addresses) {
-    const value = (raw || "").trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) continue;
-    seen.add(value.toLowerCase());
-  }
-  return [...seen];
-}
-
-// src/server/workflowNotificationService.ts
 var defaultDeps2 = {
   getPrisma,
   createUserNotification,
   enqueueEmail,
   teamEmails: (extra) => resolveNotificationEmailRecipients(process.env, extra)
 };
-async function resolveRecipients(plan, deps) {
+async function resolveRecipients2(plan, deps) {
   const prisma2 = deps.getPrisma();
   if (!prisma2) return { userIds: [], emails: [] };
   if (plan.audience.kind === "roles") {
@@ -9450,7 +10145,7 @@ async function deliverPlan(event, plan, context, deps, result) {
   }
   let recipients = { userIds: [], emails: [] };
   try {
-    recipients = await resolveRecipients(plan, deps);
+    recipients = await resolveRecipients2(plan, deps);
   } catch (err) {
     result.warnings.push(`recipient lookup failed: ${err instanceof Error ? err.message : String(err)}`);
     console.warn("[workflow-notification] recipient lookup failed (business not rolled back)", event, err);
@@ -9515,7 +10210,7 @@ async function deliverPlan(event, plan, context, deps, result) {
 async function deliverCustomerNotice(event, context, notice, deps, result) {
   let recipients = { userIds: [], emails: [] };
   try {
-    recipients = await resolveRecipients({ audience: { kind: "customer", customerMasterId: notice.customerMasterId } }, deps);
+    recipients = await resolveRecipients2({ audience: { kind: "customer", customerMasterId: notice.customerMasterId } }, deps);
   } catch (err) {
     result.warnings.push(`customer lookup failed: ${err instanceof Error ? err.message : String(err)}`);
     return;
@@ -9813,6 +10508,7 @@ async function runRollbackBatchJob(payload, ctx = {}) {
 // src/server/jobs/jobRunner.ts
 var handlers = /* @__PURE__ */ new Map([
   ["HEALTHCHECK", async () => ({ ok: true })],
+  [LATE_SCAN_JOB, async () => ({ ...await runLateScanJob() })],
   ["C2_IMPORT_EXECUTE", async (payload) => {
     if (!payload || typeof payload !== "object") throw new Error("C2_IMPORT_EXECUTE payload is required.");
     const input = payload;
@@ -9918,6 +10614,11 @@ async function main() {
   const marketTick = market.enabled ? setInterval(() => {
     void tickMarketPriceSchedule().catch((error) => console.error("[worker] market price schedule failed", error));
   }, 6e4) : null;
+  const lateOn = lateScanEnabled();
+  console.log(`[worker] late quotation scan: ${lateOn ? "on (every 5 minutes)" : "off"}`);
+  const lateTick = lateOn ? setInterval(() => {
+    void tickLateScan().catch((error) => console.error("[worker] late scan schedule failed", error));
+  }, 6e4) : null;
   while (!stopping) {
     try {
       const hadWork = await runOnce(workerId, () => stopping);
@@ -9929,6 +10630,7 @@ async function main() {
   }
   clearInterval(reaper);
   if (marketTick) clearInterval(marketTick);
+  if (lateTick) clearInterval(lateTick);
   await disconnectPrisma();
   console.log("[worker] stopped");
 }

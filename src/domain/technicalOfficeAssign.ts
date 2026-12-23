@@ -4,7 +4,7 @@
  * row falls under, how the VIP requests of one inquiry become one row, and the one order of the list.
  */
 import { computeStageSla } from './stageTargets';
-import { TECHNICAL_OFFICE_DUE_WORKING_DAYS, type QuotationMarketRegion, type QuotationPriority } from './quotationFlow';
+import { NEAR_LIMIT_WORKING_DAYS, TECHNICAL_OFFICE_DUE_WORKING_DAYS, type QuotationMarketRegion, type QuotationPriority } from './quotationFlow';
 
 /** The cards over the list; each one is also the list's filter. */
 export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today' | 'released_week' | 'released_month';
@@ -103,8 +103,8 @@ export interface AssignTimer {
   label: string;
 }
 
-/** A Sales round is "near" the limit once it is within one working day of it. */
-export const NEAR_LIMIT_WORKING_DAYS = 1;
+/** A round is "near" the limit once it is within one working day of it (the constant lives with the Late rule). */
+export { NEAR_LIMIT_WORKING_DAYS };
 
 const WORKING_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -123,10 +123,22 @@ export function isNearTechnicalOfficeLimit(counter: { workingMs: number; late: b
  */
 export function salesTimer(
   counters: { technicalOfficeWorkingDays: number; technicalOfficeTone: string; technicalOfficeWorkingMs: number },
-  toStatus: string
+  toStatus: string,
+  /**
+   * R13 step 6L: what the server's lateState says about the stay in the department that has the quotation now. A running
+   * quotation (not finished by the Technical Office) shows that, so the badge and the Late tag on the row agree;
+   * a finished round keeps its own result (Done in x working days, Done late).
+   */
+  live?: { late: boolean; nearLimit: boolean; workingDays: number }
 ): AssignTimer {
-  const days = counters.technicalOfficeWorkingDays;
   const due = TECHNICAL_OFFICE_DUE_WORKING_DAYS;
+  if (live && counters.technicalOfficeTone !== 'DONE' && counters.technicalOfficeTone !== 'DONE_LATE') {
+    const liveText = `${live.workingDays.toFixed(1)} of ${due} working days`;
+    if (live.late) return { tone: 'LATE', label: `Late: ${liveText}` };
+    if (toStatus === 'ON_HOLD') return { tone: 'PAUSED', label: `Paused: ${liveText}` };
+    return { tone: live.nearLimit ? 'NEAR' : 'ON_TIME', label: liveText };
+  }
+  const days = counters.technicalOfficeWorkingDays;
   const text = `${days.toFixed(1)} of ${due} working days`;
   switch (counters.technicalOfficeTone) {
     case 'LATE':
@@ -217,6 +229,12 @@ export interface AssignRow {
   /** VIP: every engineer holding one of its open requests (Sales: the holder, if any). */
   assigneeIds: string[];
   timer: AssignTimer;
+  /**
+   * R13 step 6L: the quotation is past the limit in the department that has it now (the server's lateState). Sales
+   * quotations only: a VIP request keeps its own 24-hour timer and has no Late tag.
+   */
+  late?: boolean;
+  lateDepartment?: string | null;
   attachmentCount: number;
   /** For the order of a finished list. */
   lastActionAt: string | null;

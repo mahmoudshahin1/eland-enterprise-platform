@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ACTION_LABEL, flowErrorMessage, quotationFlowApi, type NotificationSetting } from '../../services/quotationFlowApiService';
-import { NOTIFICATION_CHANNEL_LABEL, NOTIFICATION_CHANNEL_ORDER, workflowNotificationEvents } from '../../domain/workflowNotificationEvents';
+import { LATE_NOTIFICATION_EVENT, NOTIFICATION_CHANNEL_LABEL, NOTIFICATION_CHANNEL_ORDER, workflowNotificationEvents } from '../../domain/workflowNotificationEvents';
 
 /**
  * Administration > Workflows: one switch per workflow notification event and channel (Bell, Email, WhatsApp).
@@ -76,6 +76,25 @@ export const WorkflowNotificationSwitches: React.FC<{ token: string | null }> = 
               ))}
             </tr>
           ))}
+          <tr className="border-t border-slate-100" data-testid={`notification-event-${LATE_NOTIFICATION_EVENT.eventCode}`}>
+            <td className="py-1.5">{LATE_NOTIFICATION_EVENT.label}</td>
+            {NOTIFICATION_CHANNEL_ORDER.map((channel) => (
+              <td key={channel}>
+                {channel === 'WHATSAPP' ? (
+                  // A late notice goes to the bell and by email only, so there is no WhatsApp switch to turn.
+                  <span className="text-slate-400" title="Late notices are not sent by WhatsApp" data-testid="late-whatsapp-none">—</span>
+                ) : (
+                  <input
+                    type="checkbox"
+                    aria-label={`${LATE_NOTIFICATION_EVENT.label}: ${NOTIFICATION_CHANNEL_LABEL[channel]}`}
+                    checked={isOn(LATE_NOTIFICATION_EVENT.eventCode, channel)}
+                    disabled={busy}
+                    onChange={(e) => void toggle(LATE_NOTIFICATION_EVENT.eventCode, channel, e.target.checked)}
+                  />
+                )}
+              </td>
+            ))}
+          </tr>
         </tbody>
       </table>
     </section>

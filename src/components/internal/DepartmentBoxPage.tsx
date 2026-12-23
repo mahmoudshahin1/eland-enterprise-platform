@@ -30,13 +30,15 @@ export const DepartmentBoxPage: React.FC<{ department: BoxDepartment }> = ({ dep
   const [searchParams, setSearchParams] = useSearchParams();
   const roles = flowActorRoles({ roles: currentUser?.roles || [], role: currentUser?.role || '' });
   const text = TEXT[department];
+  // The overview's late card opens the box on "Late only" (?late=1).
+  const lateParam = searchParams.get('late') === '1';
   if (!roles[department]) return <AccessRestricted moduleName={text.module} />;
 
   const select = (id: string | null) => setSearchParams(id ? { inquiry: id } : {}, { replace: true });
   return (
     <div className="space-y-4">
       <PageHeader title={text.title} description={text.description} className="mb-0" />
-      <DepartmentQuotationBox key={department} department={department} selectedId={searchParams.get('inquiry')} onSelect={select} />
+      <DepartmentQuotationBox key={`${department}:${lateParam}`} department={department} initialLate={lateParam} selectedId={searchParams.get('inquiry')} onSelect={select} />
     </div>
   );
 };

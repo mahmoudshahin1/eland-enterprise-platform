@@ -4,6 +4,7 @@ import type { FlowListRow, SalesFlowListRow } from '../../services/quotationFlow
 import { PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
 import { TakeOwnershipButton } from './TakeOwnershipButton';
 import { salesCreatedDay } from './salesPathFilters';
+import { LateBadge, lateRowClass } from './LateBadge';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 
 /**
@@ -97,7 +98,8 @@ export const SalesPathTable: React.FC<{
                   tabIndex={0}
                   onClick={() => onSelect(r.inquiryId)}
                   onKeyDown={rowKeys(r.inquiryId)}
-                  className={`cursor-pointer ${selected ? 'bg-[#e6eef7]' : urgent ? 'bg-[#fdf0ed] hover:bg-[#fbe3dd]' : 'hover:bg-[#f2f6fb]'}`}
+                  className={`cursor-pointer ${selected ? 'bg-[#e6eef7]' : urgent ? 'bg-[#fdf0ed] hover:bg-[#fbe3dd]' : `${lateRowClass(r)} hover:bg-[#f2f6fb]`}`}
+                  data-late={r.late ? 'true' : undefined}
                   style={urgent ? { boxShadow: 'inset 4px 0 0 #f05335' } : undefined}
                 >
                   <td className="whitespace-nowrap font-semibold text-[#002f60]">
@@ -141,7 +143,7 @@ export const SalesPathTable: React.FC<{
                   </td>
                   <td className="whitespace-nowrap">{r.marketRegionLabel ?? <span className="text-[#f05335]">Not set</span>}</td>
                   <td><PriorityBadge priority={r.priority} /></td>
-                  <td><StatusText label={salesWhereNow(r)} tone={toStatusTone(r.toStatus)} /></td>
+                  <td><StatusText label={salesWhereNow(r)} tone={toStatusTone(r.toStatus)} /><LateBadge late={r.late} lateDepartment={r.lateDepartment} /></td>
                   <td className="whitespace-nowrap tabular-nums">
                     {r.departmentNow?.label ? (
                       <>

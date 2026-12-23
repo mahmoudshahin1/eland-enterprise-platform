@@ -1410,6 +1410,23 @@ model InquiryUrgentRequest {
   @@index([status, region])
 }
 
+/// R13 step 6L: one row per stay of a quotation in a department that has passed its limit. The scan inserts the row first
+/// (stayKey is unique) and tells people only if the insert succeeded, so a stay is told once, whatever the number of
+/// workers or restarts. A row with kind BASELINE marks that the first scan after deploy has run.
+model QuotationLateNotice {
+  id         String   @id @default(cuid())
+  /// "<department>:<flow event that began the stay>", or "BASELINE".
+  stayKey    String   @unique
+  /// The quotation: its group key, or the inquiry id when it has none.
+  inquiryKey String
+  department String
+  /// NOTICE | BASELINE
+  kind       String   @default("NOTICE")
+  sentAt     DateTime @default(now())
+
+  @@index([inquiryKey])
+}
+
 /// A department asks the owning department to formally return the quotation. It never changes owner, stage,
 /// holder or edit rights; only the owner's formal transition does, which the request then links to.
 model QuotationReturnRequest {

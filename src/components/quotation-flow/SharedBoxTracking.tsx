@@ -10,6 +10,7 @@ import {
   type FlowListRow,
   type TechnicalOfficeFilterOptions,
 } from '../../services/quotationFlowApiService';
+import { LateBadge, lateRowClass } from './LateBadge';
 import { useFlowPage } from './ToFlowParts';
 
 export type SharedBoxView = 'shared' | 'tracking';
@@ -172,10 +173,10 @@ export const SharedBoxTracking: React.FC = () => {
               <tr><td colSpan={6} className="py-4 text-center text-slate-500">{list.loading ? 'Loading…' : 'Nothing matches.'}</td></tr>
             )}
             {rows.map((row) => (
-              <tr key={row.inquiryId} className="cursor-pointer border-b border-[#e6eef7] hover:bg-[#f3f7fb]" onClick={() => navigate(quotationFlowLinks.technicalOffice(row.inquiryId))} data-testid="shared-box-row">
+              <tr key={row.inquiryId} className={`cursor-pointer border-b border-[#e6eef7] hover:bg-[#f3f7fb] ${lateRowClass(row)}`} data-late={row.late ? 'true' : undefined} onClick={() => navigate(quotationFlowLinks.technicalOffice(row.inquiryId))} data-testid="shared-box-row">
                 <td className="py-1.5 pr-3 font-semibold text-[#002f60]">{row.inquiryNumber} V{row.versionNo}</td>
                 <td className="pr-3">{classificationText(row)}</td>
-                <td className="pr-3">{row.toStatusLabel}</td>
+                <td className="pr-3 whitespace-nowrap">{row.toStatusLabel}<LateBadge late={row.late} lateDepartment={row.lateDepartment} /></td>
                 <td className="pr-3">{row.owner?.label ?? row.stageLabel}</td>
                 <td className="pr-3">{row.engineerName ?? 'Unassigned'}</td>
                 <td>{timeInStageText(row)}</td>

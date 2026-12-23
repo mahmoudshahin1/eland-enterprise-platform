@@ -3,6 +3,7 @@ import { disconnectPrisma } from '../db';
 import { reapExpiredJobs } from './jobQueue';
 import { runOnce } from './jobRunner';
 import { marketScheduleSettings, tickMarketPriceSchedule } from '../market/marketPriceJobs';
+import { lateScanEnabled, tickLateScan } from '../quotationLate/lateScanJob';
 
 const workerId = process.env.WORKER_ID || `worker-${randomUUID()}`;
 const pollMs = Number(process.env.WORKER_POLL_MS || 2000);
@@ -21,6 +22,14 @@ async function main() {
         void tickMarketPriceSchedule().catch((error) => console.error('[worker] market price schedule failed', error));
       }, 60_000)
     : null;
+  // R13 step 6L: tells people when a quotation is late in a department, once per stay; LATE_NOTICE_TICK=off turns it off.
+  const lateOn = lateScanEnabled();
+  console.log(`[worker] late quotation scan: ${lateOn ? 'on (every 5 minutes)' : 'off'}`);
+  const lateTick = lateOn
+    ? setInterval(() => {
+        void tickLateScan().catch((error) => console.error('[worker] late scan schedule failed', error));
+      }, 60_000)
+    : null;
   while (!stopping) {
     try {
       const hadWork = await runOnce(workerId, () => stopping);
@@ -32,6 +41,7 @@ async function main() {
   }
   clearInterval(reaper);
   if (marketTick) clearInterval(marketTick);
+  if (lateTick) clearInterval(lateTick);
   await disconnectPrisma();
   console.log('[worker] stopped');
 }

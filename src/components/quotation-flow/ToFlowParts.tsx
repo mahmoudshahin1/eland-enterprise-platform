@@ -11,6 +11,7 @@ import { Pager, PriorityBadge, StatusDot, StatusText, TechnicalOfficeCounter, to
 import { donutArcs, shortDate, workingDays, type DonutSegment } from './ToFlowModel';
 import { costingSourceLabel, departmentDaysHere } from './DeptBoxModel';
 import { WorkflowButton } from './WorkflowButton';
+import { LateBadge, lateRowClass } from './LateBadge';
 
 /** Loads one server page of a quotation list; reloads when `deps` change and goes back to page 1. */
 export function useFlowPage(load: (page: number) => Promise<FlowPage>, deps: unknown[]) {
@@ -164,13 +165,15 @@ function takeCell(row: FlowListRow, take: ToTakeColumn | undefined): React.React
   );
 }
 
-function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
+function cell(row: FlowListRow, column: ToFlowColumn, lateBesideNumber = false): React.ReactNode {
   switch (column) {
     case 'quotation':
       return (
         <span className="whitespace-nowrap">
           <span className="font-semibold text-[#002f60]">{row.inquiryNumber}</span>
           <span className="ml-1 text-slate-500">V{row.versionNo}</span>
+          {/* A list with no status column (the Costing and Procurement boxes) shows the Late word beside the number. */}
+          {lateBesideNumber && <LateBadge late={row.late} lateDepartment={row.lateDepartment} />}
           {row.isUpdate && <span className="ml-1 border border-[#ccdcec] px-1 text-[10px] uppercase text-[#3373b5]">Update</span>}
           <span className="block text-[11px] text-slate-500">{row.lineCount} {row.lineCount === 1 ? 'line' : 'lines'}</span>
         </span>
@@ -189,7 +192,12 @@ function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
     case 'priority':
       return <PriorityBadge priority={row.priority} />;
     case 'where':
-      return <StatusText label={row.whereNow} tone={toStatusTone(row.toStatus)} />;
+      return (
+        <span className="whitespace-nowrap">
+          <StatusText label={row.whereNow} tone={toStatusTone(row.toStatus)} />
+          <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
+        </span>
+      );
     case 'holder':
       return row.holderName || '—';
     case 'sales':
@@ -225,7 +233,12 @@ function cell(row: FlowListRow, column: ToFlowColumn): React.ReactNode {
         <span className="whitespace-nowrap text-slate-500">{row.toStatus === 'IN_BOX' ? 'In the box' : '—'}</span>
       );
     case 'status':
-      return <StatusDot toStatus={row.toStatus} label={row.toStatusLabel} />;
+      return (
+        <span className="whitespace-nowrap">
+          <StatusDot toStatus={row.toStatus} label={row.toStatusLabel} />
+          <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
+        </span>
+      );
     case 'owner':
       return <span className="whitespace-nowrap">{row.owner?.label ?? '—'}</span>;
     case 'salesOrder':
@@ -300,7 +313,9 @@ export const ToFlowTable: React.FC<{
   testId?: string;
   /** Needed when the columns include 'take'. */
   take?: ToTakeColumn;
-}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take }) => (
+  /** R13 step 6L: off for Planning's list (it is not in the flow and has no late rule), so no Late word or tint there. */
+  showLate?: boolean;
+}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take, showLate = true }) => (
   <div data-testid={testId}>
     <div className="overflow-x-auto">
       <table className="eq-table w-full">
@@ -321,12 +336,15 @@ export const ToFlowTable: React.FC<{
               </td>
             </tr>
           ) : (
-            rows.map((row) => (
+            rows.map((listed) => {
+              const row = showLate ? listed : { ...listed, late: undefined, lateDepartment: undefined };
+              return (
               <tr
                 key={row.inquiryId}
                 tabIndex={0}
                 aria-selected={selectedId === row.inquiryId || undefined}
-                className={`cursor-pointer hover:bg-[#f4f8fc] ${selectedId === row.inquiryId ? 'bg-[#eef4fa]' : ''} ${row.priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : ''}`}
+                className={`cursor-pointer hover:bg-[#f4f8fc] ${selectedId === row.inquiryId ? 'bg-[#eef4fa]' : lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : ''}`}
+                data-late={row.late ? 'true' : undefined}
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest('[data-row-click="ignore"]')) return;
                   onOpen(row);
@@ -337,7 +355,7 @@ export const ToFlowTable: React.FC<{
               >
                 {columns.map((c) => (
                   <td key={c} className="align-top" data-row-click={c === 'take' ? 'ignore' : undefined}>
-                    {c === 'take' ? takeCell(row, take) : cell(row, c)}
+                    {c === 'take' ? takeCell(row, take) : cell(row, c, !columns.includes('where') && !columns.includes('status'))}
                   </td>
                 ))}
                 {renderActions && (
@@ -346,7 +364,8 @@ export const ToFlowTable: React.FC<{
                   </td>
                 )}
               </tr>
-            ))
+              );
+            })
           )}
         </tbody>
       </table>
