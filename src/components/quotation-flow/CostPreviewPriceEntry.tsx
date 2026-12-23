@@ -158,7 +158,7 @@ export const BomPriceActions: React.FC<{ b: CostPreviewBomLine; pricing: CostPre
   if (!state || state === 'LME') return null;
   if (!canEnterPrice(state)) {
     return (
-      <a className="text-[11px] font-semibold text-[#0050a2] underline" href={RAW_MATERIAL_PRICES_HREF} aria-label={`Change the price of ${b.materialCode} in Raw Material Prices`}>
+      <a className="block text-[11px] font-semibold text-[#0050a2] underline" href={RAW_MATERIAL_PRICES_HREF} aria-label={`Change the price of ${b.materialCode} in Raw Material Prices`}>
         Raw Material Prices
       </a>
     );
