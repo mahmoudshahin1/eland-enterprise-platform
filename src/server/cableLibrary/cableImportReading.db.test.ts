@@ -44,7 +44,8 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
   function workbook(cables: Value[][], bom: Value[][] = [], opts: { extraColumns?: string[]; origin?: string } = {}): Buffer {
     const wb = XLSX.utils.book_new();
     const sheet = (rows: Value[][]) => {
-      const ws = XLSX.utils.aoa_to_sheet(rows.map((r) => r.map((v) => (v && typeof v === 'object' ? 0 : v))), { origin: opts.origin ?? 'A1' });
+      const ws: XLSX.WorkSheet = {};
+      XLSX.utils.sheet_add_aoa(ws, rows.map((r) => r.map((v) => (v && typeof v === 'object' ? 0 : v))), { origin: opts.origin ?? 'A1' });
       const start = XLSX.utils.decode_cell(opts.origin ?? 'A1');
       rows.forEach((r, i) => r.forEach((v, j) => { if (v && typeof v === 'object') ws[XLSX.utils.encode_cell({ r: start.r + i, c: start.c + j })] = v; }));
       return ws;
