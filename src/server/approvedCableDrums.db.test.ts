@@ -62,7 +62,7 @@ describe('R13-14.6 the approved drum on a quotation', { skip: !hasDb && 'DATABAS
   const approveList = (material: string, drumCode: string, lengthM: number) => importDrums({ lists: [[material, drumCode, lengthM, null]] });
 
   /** A Sales quotation the engineer holds, with one cable line per material and nothing entered about drums. */
-  const atTechnicalOffice = (name: string, materials: string[], requiredM = 1200) =>
+  const atTechnicalOffice = (name: string, materials: string[], requiredM = 1000) =>
     quotationWithCosting(stamp, name, materials.map((materialNumber) => ({ materialNumber, drums: null })), { sales: people.sales, engineer: people.engineer }, { stopBeforeRelease: true }).then(async (made) => {
       await getPrisma()!.commercialInquiryLine.updateMany({ where: { inquiryId: made.inquiryId }, data: { requestedLengthMeters: requiredM } });
       return made;
@@ -113,11 +113,11 @@ describe('R13-14.6 the approved drum on a quotation', { skip: !hasDb && 'DATABAS
     const before = await suggestTechnicalOfficeDrums(inquiryId, lineIds[0], {}, people.engineer);
     assert.equal(before.source, undefined);
 
-    await approveList(listed, masters!.drums.small, 500);
-    assert.deepEqual((await viewLines(inquiryId)).map((l) => l.approvedDrum), [{ drumCode: masters!.drums.small, lengthM: 500 }, null]);
+    await approveList(listed, masters!.drums.small, 400);
+    assert.deepEqual((await viewLines(inquiryId)).map((l) => l.approvedDrum), [{ drumCode: masters!.drums.small, lengthM: 400, capacity: { usableM: 450, reasons: [] } }, null]);
     const suggested = await suggestTechnicalOfficeDrums(inquiryId, lineIds[0], {}, people.engineer);
     assert.equal(suggested.source, 'APPROVED_CABLE_DRUMS');
-    assert.deepEqual(suggested.rows.map((r) => [r.drumCode, r.noOfDrums, r.cuttingLengthM]), [[masters!.drums.small, 2, 500], [masters!.drums.small, 1, 200]]);
+    assert.deepEqual(suggested.rows.map((r) => [r.drumCode, r.noOfDrums, r.cuttingLengthM]), [[masters!.drums.small, 2, 400], [masters!.drums.small, 1, 200]]);
     assert.deepEqual((await suggestTechnicalOfficeDrums(inquiryId, lineIds[1], {}, people.engineer)).rows, before.rows);
     assert.equal(await savedRows(lineIds[0]), null, 'Suggest saves nothing');
 
@@ -129,22 +129,67 @@ describe('R13-14.6 the approved drum on a quotation', { skip: !hasDb && 'DATABAS
   it('Recalculate gives a cable with nothing entered its approved drum, keeps drums set by hand, and the engineer changes it freely', async () => {
     const listed = await freshCable('REC');
     const plain = await freshCable('RECP');
-    await approveList(listed, masters!.drums.small, 500);
+    await approveList(listed, masters!.drums.small, 400);
     const { inquiryId, lineIds } = await atTechnicalOffice('REC', [listed, listed, plain]);
-    const byHand = { drumCode: masters!.drums.large, noOfDrums: 1, cuttingLengthM: 1200 };
+    const byHand = { drumCode: masters!.drums.large, noOfDrums: 1, cuttingLengthM: 1000 };
     await updateTechnicalOfficeLine(inquiryId, lineIds[1], { drumSchedule: { rows: [byHand], source: 'MANUAL' } }, people.engineer);
 
     const { results } = await recalculateTechnicalOfficeQuotation(inquiryId, people.engineer);
     assert.deepEqual(results.map((r) => r.status), ['UPDATED', 'KEPT', 'UPDATED']);
     assert.match(results[0].message, /from the cable's approved drums/);
-    assert.deepEqual(await savedRows(lineIds[0]), { source: 'AUTO', rows: [[masters!.drums.small, 2, 500], [masters!.drums.small, 1, 200]] });
-    assert.deepEqual((await savedRows(lineIds[1]))!.rows, [[masters!.drums.large, 1, 1200]]);
+    assert.deepEqual(await savedRows(lineIds[0]), { source: 'AUTO', rows: [[masters!.drums.small, 2, 400], [masters!.drums.small, 1, 200]] });
+    assert.deepEqual((await savedRows(lineIds[1]))!.rows, [[masters!.drums.large, 1, 1000]]);
     assert.doesNotMatch(results[2].message, /approved drums/);
 
     await updateTechnicalOfficeLine(inquiryId, lineIds[0], { drumSchedule: { rows: [byHand], source: 'MANUAL' } }, people.engineer);
-    assert.deepEqual((await savedRows(lineIds[0]))!.rows, [[masters!.drums.large, 1, 1200]]);
-    await assert.rejects(recalculateTechnicalOfficeLine(inquiryId, lineIds[0], { totalLengthM: 1200 }, people.engineer), /manual drum plan/);
-    assert.deepEqual((await savedRows(lineIds[0]))!.rows, [[masters!.drums.large, 1, 1200]]);
+    assert.deepEqual((await savedRows(lineIds[0]))!.rows, [[masters!.drums.large, 1, 1000]]);
+    await assert.rejects(recalculateTechnicalOfficeLine(inquiryId, lineIds[0], { totalLengthM: 1000 }, people.engineer), /manual drum plan/);
+    assert.deepEqual((await savedRows(lineIds[0]))!.rows, [[masters!.drums.large, 1, 1000]]);
+  });
+
+  /* The approved drum is used only when the capacity rule says it holds the length with the line's tolerance. */
+
+  const words = (length: number, required: number) => new RegExp(`Approved drum ${masters!.drums.small} cannot hold ${length} m: Maximum usable length is 450 m, while the required maximum length is ${required} m`);
+  const activityOf = async (inquiryId: string) => (await getPrisma()!.auditEvent.findMany({ where: { entity: 'QuotationTechnical', entityId: inquiryId, action: 'DRUMS_RECALCULATED' }, orderBy: { at: 'asc' } })).map((a) => a.message ?? '');
+
+  it('Suggest takes the best fit, with the rule\'s words, when the approved drum cannot hold the length; a shorter one still gets it', async () => {
+    const listed = await freshCable('BIG');
+    const plain = await freshCable('BIGP');
+    await approveList(listed, masters!.drums.small, 600);
+    const { inquiryId, lineIds } = await atTechnicalOffice('BIG', [listed, plain]);
+    const suggest = (line: number, body: Record<string, unknown> = {}) => suggestTechnicalOfficeDrums(inquiryId, lineIds[line], body, people.engineer);
+    const best = await suggest(1);
+    const over = await suggest(0);
+    assert.equal(over.source, undefined);
+    assert.deepEqual(over.rows, best.rows);
+    assert.match(over.warnings[0], words(600, 606));
+    const short = await suggest(0, { totalLengthM: 400 });
+    assert.deepEqual([short.source, short.rows.map((r) => [r.drumCode, r.noOfDrums, r.cuttingLengthM])], ['APPROVED_CABLE_DRUMS', [[masters!.drums.small, 1, 400]]]);
+    // The tolerance counts: 448 m fits with none on top, and not with 1 %.
+    assert.match((await suggest(0, { totalLengthM: 448 })).warnings[0], words(448, 452));
+    assert.equal((await suggest(0, { totalLengthM: 448, cableTolerancePercent: 0 })).source, 'APPROVED_CABLE_DRUMS');
+    assert.equal(await savedRows(lineIds[0]), null);
+  });
+
+  it('Recalculate, of one cable and of the whole quotation, saves the best fit when the approved drum cannot hold the length, and says why', async () => {
+    const listed = await freshCable('OVR');
+    const plain = await freshCable('OVRP');
+    await approveList(listed, masters!.drums.small, 600);
+    const { inquiryId, lineIds } = await atTechnicalOffice('OVR', [listed, listed, plain]);
+
+    await recalculateTechnicalOfficeLine(inquiryId, lineIds[0], { totalLengthM: 1000 }, people.engineer);
+    await recalculateTechnicalOfficeLine(inquiryId, lineIds[2], { totalLengthM: 1000 }, people.engineer);
+    const bestFit = await savedRows(lineIds[2]);
+    assert.deepEqual(await savedRows(lineIds[0]), bestFit);
+    assert.ok(bestFit!.rows.every(([code, , length]) => !(code === masters!.drums.small && Number(length) > 450)));
+    assert.match((await activityOf(inquiryId))[0], words(600, 606));
+    assert.doesNotMatch((await activityOf(inquiryId))[1], /Approved drum/);
+
+    const { results } = await recalculateTechnicalOfficeQuotation(inquiryId, people.engineer);
+    assert.deepEqual(results.map((r) => r.status), ['UPDATED', 'UPDATED', 'UPDATED']);
+    assert.match(results[1].message, words(600, 606));
+    assert.doesNotMatch(results[2].message, /Approved drum/);
+    assert.deepEqual(await savedRows(lineIds[1]), bestFit);
   });
 
   it('a customer own (Eland / VIP) inquiry chooses its drums as before: the approved list changes nothing there', async () => {
@@ -170,7 +215,7 @@ describe('R13-14.6 the approved drum on a quotation', { skip: !hasDb && 'DATABAS
 
   it('while Packing is on, a drum the cable\'s packing rules do not allow is not suggested', async () => {
     const cable = await freshCable('PACK');
-    await approveList(cable, masters!.drums.small, 500);
+    await approveList(cable, masters!.drums.small, 400);
     await createPackingOption({ packingKind: 'DRUM', drumCode: masters!.drums.large, sizeLabel: '4x70' }, people.manager);
     const { inquiryId, lineIds } = await atTechnicalOffice('PACK', [cable]);
     const suggested = async () => (await viewLines(inquiryId))[0].approvedDrum?.drumCode ?? null;

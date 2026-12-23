@@ -2,6 +2,7 @@
  * Client for /api/quotation-flow: the Technical Office path for Sales quotations.
  * Every screen of the path (Sales, Technical Office, Procurement, Costing, Planning) uses this file.
  */
+import type { ApprovedDrumSuggestion } from '../domain/approvedCableDrum';
 import type { ContainerStudyView } from '../domain/containerStudy/containerStudyView';
 import { HttpError, httpClient } from '../api/httpClient';
 import { fileToBase64 } from './rfqIntakeApiService';
@@ -473,7 +474,7 @@ export interface TechnicalLine {
   /** R13-14.3: the approved TDS of the line's cable version; it covers the line without an upload. */
   approvedTds?: ApprovedTdsSummary | null;
   /** R13-14.6: the cable's approved default drum and length per drum: a suggestion for Cutting & Drums, or null. */
-  approvedDrum?: { drumCode: string; lengthM: number } | null;
+  approvedDrum?: ApprovedDrumSuggestion | null;
   /** Why the approved TDS of the cable does not cover this line (it is for another version), or null. */
   approvedTdsNote?: string | null;
   /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */

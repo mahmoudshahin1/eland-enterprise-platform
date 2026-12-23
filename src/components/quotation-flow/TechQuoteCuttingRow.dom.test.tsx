@@ -299,6 +299,59 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     assert.equal(calls.filter((c) => /\/drums\/optimize$/.test(c.url)).length, 0);
     await page.unmount();
   });
+
+  const misfitAlert = '[data-testid="techquote-cutting-approved-drum-misfit"]';
+  const optimizeCalls = () => calls.filter((c) => /\/drums\/optimize$/.test(c.url)).length;
+  /** The approved drum takes at most 300 m, with the tolerance, on one drum. */
+  const tooShort = (over: Partial<TechnicalLine> = {}) => nothingEntered({ approvedDrum: { drumCode: 'EWD800', lengthM: 400, capacity: { usableM: 300, reasons: [] } }, ...over });
+  const commit = async (el: HTMLElement) => {
+    await act(async () => {
+      el.dispatchEvent(new (el.ownerDocument.defaultView as unknown as { FocusEvent: typeof FocusEvent }).FocusEvent('focusout', { bubbles: true }));
+    });
+  };
+
+  it('R13-14.6: an approved drum that cannot hold the length is not filled in: the best fit is chosen as before, and the rule\'s words are shown', async () => {
+    lines = [tooShort()];
+    calls.length = 0;
+    const page = await mount(<TechQuoteCuttingRow {...props({ line: tooShort() })} />);
+    assert.equal(page.host.querySelector(misfitAlert)!.textContent, 'Approved drum EWD800 cannot hold 400 m: Maximum usable length is 300 m, while the required maximum length is 404 m.');
+    assert.equal(page.all(approvedNote).length, 0);
+    assert.ok(optimizeCalls() > 0, 'the automatic choice runs');
+    assert.ok(cutInputs(page.host).every((i) => i.value !== '400'));
+    assert.equal(page.all('[data-testid="techquote-cutting-unsaved"]').length, 0);
+    await page.unmount();
+  });
+
+  it('R13-14.6: a required length short enough gets the approved drum; a longer one takes it away again', async () => {
+    lines = [tooShort()];
+    const page = await mount(<TechQuoteCuttingRow {...props({ line: tooShort({ requestedLengthMeters: null }) })} />);
+    const required = page.byTestId('techquote-cutting-required');
+    assert.match(page.host.querySelector(misfitAlert)!.textContent ?? '', /cannot hold 400 m/);
+    await page.type(required, '250');
+    await commit(required);
+    assert.equal(page.all(misfitAlert).length, 0);
+    assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['250']);
+    assert.ok(page.host.querySelector(approvedNote));
+    calls.length = 0;
+    await page.type(required, '900');
+    await commit(required);
+    assert.match(page.host.querySelector(misfitAlert)!.textContent ?? '', /cannot hold 400 m/);
+    assert.equal(page.all(approvedNote).length, 0);
+    assert.ok(optimizeCalls() > 0);
+    await page.unmount();
+  });
+
+  it('R13-14.6: "Choose drums automatically" takes the best fit, and says why, when the approved drum cannot hold the length', async () => {
+    lines = [line()];
+    const page = await mount(<TechQuoteCuttingRow {...props({ line: line({ approvedDrum: { drumCode: 'EWD800', lengthM: 400, capacity: { usableM: 300, reasons: [] } } }) })} />);
+    assert.equal(page.all(misfitAlert).length, 0, 'saved drums: nothing is offered');
+    calls.length = 0;
+    await page.click(page.byTestId('techquote-suggest'));
+    assert.match(page.host.querySelector(misfitAlert)!.textContent ?? '', /cannot hold 400 m/);
+    assert.equal(page.all(approvedNote).length, 0);
+    assert.ok(optimizeCalls() > 0);
+    await page.unmount();
+  });
 });
 
 describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () => {
