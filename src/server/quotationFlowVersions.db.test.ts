@@ -17,7 +17,6 @@ import {
   addTechnicalOfficeLine,
   getTechnicalOfficeQuotation,
   recalculateTechnicalOfficeQuotation,
-  stampTechnicalContainerStudy,
   updateTechnicalOfficeLine,
   uploadTechnicalOffer,
 } from './quotationFlowTechnicalRepository';
@@ -33,6 +32,8 @@ import { discardPortalRevision } from './inquiryPortalLifecycleRepository';
 import { assertCanManageInquiry } from './rbac';
 import { readFlowLockMeta } from '../domain/quotationFlow';
 import type { RequestActor } from './auth';
+import { EMPTY_ARRANGEMENT } from './containerStudy/containerStudyTestKit';
+import { saveTechnicalContainerPlan } from './containerStudy/containerStudyService';
 
 dotenv.config();
 
@@ -481,7 +482,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     );
     await assert.rejects(uploadTechnicalOffer(row.id, line.id, pdf, people.eng1), earlier);
     await assert.rejects(recalculateTechnicalOfficeQuotation(row.id, people.eng1), earlier);
-    await assert.rejects(stampTechnicalContainerStudy(row.id, people.eng1), earlier);
+    await assert.rejects(saveTechnicalContainerPlan(row.id, people.eng1, EMPTY_ARRANGEMENT), earlier);
     await assert.rejects(setQuotationRouting(row.id, { priority: 'URGENT' }, people.sales), /new version/);
     // Sales' own screens: lines, header attachments.
     await assert.rejects(updateInquiryLine(row.id, line.id, { requestedLengthMeters: 1500 }, people.sales), /earlier version|not the current version/);
@@ -758,7 +759,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     await assert.rejects(updateTechnicalOfficeLine(row.id, line.id, { requestedLengthMeters: 1200 }, people.eng1), /cancelled/);
     await assert.rejects(uploadTechnicalOffer(row.id, line.id, pdf, people.eng1), /cancelled/);
     await assert.rejects(addTechnicalOfficeLine(row.id, { custom: true, description: 'Extra cable' }, people.eng1), /cancelled/);
-    await assert.rejects(stampTechnicalContainerStudy(row.id, people.eng1), /cancelled/);
+    await assert.rejects(saveTechnicalContainerPlan(row.id, people.eng1, EMPTY_ARRANGEMENT), /cancelled/);
     await assert.rejects(recalculateTechnicalOfficeQuotation(row.id, people.eng1), /cancelled/);
     const view = await getTechnicalOfficeQuotation(row.id, people.eng1);
     assert.equal(view.canEdit, false);

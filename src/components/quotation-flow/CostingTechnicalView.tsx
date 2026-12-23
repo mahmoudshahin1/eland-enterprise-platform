@@ -89,9 +89,14 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
         <div className="border border-[#ccdcec] px-3 py-2">
           <div className="text-[11px] uppercase text-slate-500">Containers</div>
           <div className="text-lg font-bold tabular-nums text-[#002f60]">
-            {summary && summary.containers !== null ? summary.containers : '—'}
-            {summary?.containerTypeCode && <span className="ml-1 text-[12px] font-semibold text-slate-600">{summary.containerTypeCode}</span>}
+            {summary && summary.containers !== null ? (summary.containerMix ? <span data-testid="costing-container-mix">{summary.containerMix}</span> : summary.containers) : '—'}
+            {summary?.containerTypeCode && !summary.containerMix && <span className="ml-1 text-[12px] font-semibold text-slate-600">{summary.containerTypeCode}</span>}
           </div>
+          {summary && summary.containers !== null && summary.containerState && (
+            <div className="text-[11px] font-semibold text-slate-600" data-testid="costing-container-state">
+              {summary.containerState === 'FINAL' ? 'Final: verified' : summary.containerState === 'LEGACY' ? 'Legacy plan, not verified' : 'Preliminary: not verified'}
+            </div>
+          )}
           {summary && summary.containers === null && <div className="text-[11px] text-slate-500">No container study</div>}
           {summary && summary.containers !== null && !summary.containerTypeSelected && <div className="text-[11px] text-slate-500">Recommended type</div>}
         </div>

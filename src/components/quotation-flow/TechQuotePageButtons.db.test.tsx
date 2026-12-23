@@ -444,38 +444,57 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     await waitFor('Rematch this cable', () => one('techquote-rematch-line'));
   });
 
-  it('builds the container plan in the page when the engineer presses the button', async () => {
+  it('works the container plan out on the server when the engineer presses the button, and saves it only when Save plan is pressed (R13-8A)', async () => {
     const button = await waitFor('Show container study', () => one('techquote-show-container'));
     assert.equal(one('techquote-container-plan'), undefined, 'nothing until the button is pressed');
     click(button);
     const plan = await waitFor('the plan', () => one('techquote-container-plan'));
-    await waitFor('the container cards', () => one('techquote-container-type-20STD') && one('techquote-container-type-40HQ'));
+    await waitFor('the container cards', () => one('techquote-container-type-40OT'));
+    // The drums of this quotation are 2600 mm across. Only the open-top 40OT can carry them (O44: a single layer over the inside height is allowed there,
+    // marked for the shipping line's approval). The 40HQ is refused: the door opening of its draft specification (2597 mm, O32, not verified) is lower than
+    // the drum. The closed boxes are refused as well, and the page lists every refused plan with its reasons (it does not just hide them).
+    assert.equal(one('techquote-container-type-20STD'), undefined, 'a 2600 mm drum does not stand in a 2390 mm box');
+    assert.equal(one('techquote-container-type-40HQ'), undefined, 'the 40HQ door opening of the draft specification is lower than the drum');
+    const refused = one('techquote-container-rejected');
+    assert.ok(refused, 'the refused plans are listed');
+    assert.match(refused.textContent ?? '', /All 40HQ: .*does not pass the door height/);
+    assert.match(refused.textContent ?? '', /All 20STD: /);
+    assert.equal(one('techquote-container-empty'), undefined, 'not "No drums yet"');
     const totals = one('techquote-container-totals').textContent ?? '';
     assert.doesNotMatch(totals, /Not Available/);
-    assert.match(totals, /m³/);
+    assert.match(totals, /Drums/);
+    assert.match(one('techquote-container-state').textContent ?? '', /Preliminary: not verified/, 'with today\'s data the plan is preliminary');
     assert.ok(one('techquote-container-3d'), 'the 3D (or its plan view) is always shown');
     assert.ok(one('techquote-container-drums'));
     assert.doesNotMatch(plan.textContent ?? '', /freight|USD|EGP/i, 'no prices for the Technical Office');
-    let recorded: { containerTypeCode: string; containers: number } | null = null;
-    for (let i = 0; i < 200 && !recorded; i += 1) {
+    const stampOf = async () => {
       const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId }, select: { commercialMetadata: true } });
-      recorded = (row.commercialMetadata as Record<string, { plan?: { containerTypeCode: string; containers: number } }>).technicalOfficeContainerStudy?.plan ?? null;
+      return (row.commercialMetadata as Record<string, { record?: { state: string }; plan?: { containerTypeCode: string; containers: number } }>).technicalOfficeContainerStudy ?? null;
+    };
+    await sleep(300);
+    assert.equal(await stampOf(), null, 'showing the study saves nothing');
+
+    // Save plan: the server checks the arrangement again and records the plan with its own state.
+    click(await waitFor('Save plan', () => one('techquote-container-save-plan')));
+    let recorded: Awaited<ReturnType<typeof stampOf>> = null;
+    for (let i = 0; i < 200 && !recorded; i += 1) {
+      recorded = await stampOf();
       if (!recorded) await sleep(50);
     }
-    assert.ok(recorded && recorded.containers >= 1, 'the chosen plan is recorded for Costing');
+    assert.ok(recorded && (recorded.plan?.containers ?? 0) >= 1, 'the chosen plan is recorded for Costing');
+    assert.equal(recorded.record?.state, 'PRELIMINARY');
+    await waitFor('the page to know the saved plan', () => /\d+ × \w+/.test(one('techquote-container')?.textContent ?? ''));
+    const recordedCount = () => prisma.auditEvent.count({ where: { entityId: inquiryId, action: 'CONTAINERS_CALCULATED' } });
+    assert.equal(await recordedCount(), 1);
 
     // Hiding and showing the study again on an unchanged quotation records nothing new.
-    const recordedCount = () => prisma.auditEvent.count({ where: { entityId: inquiryId, action: 'CONTAINERS_CALCULATED' } });
-    await waitFor('the page to know the recorded plan', () => /\d+ × \w+/.test(one('techquote-container')?.textContent ?? ''));
-    const countBefore = await recordedCount();
-    assert.equal(countBefore, 1);
     const stampBefore = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId }, select: { commercialMetadata: true } });
     const hide = [...doc().querySelectorAll('[data-testid="techquote-container"] button')].find((b) => b.textContent === 'Hide')!;
     click(hide);
     click(await waitFor('Show container study again', () => one('techquote-show-container')));
-    await waitFor('the plan again', () => one('techquote-container-type-40HQ'));
+    await waitFor('the plan again', () => one('techquote-container-type-40OT'));
     await sleep(500);
-    assert.equal(await recordedCount(), countBefore, 'no second "Containers calculated" entry');
+    assert.equal(await recordedCount(), 1, 'no second "Containers saved" entry');
     const stampAfter = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId }, select: { commercialMetadata: true } });
     assert.deepEqual(stampAfter.commercialMetadata, stampBefore.commercialMetadata, 'the stamp is not written again');
     assert.deepEqual(errors, [], 'no errors in the page');

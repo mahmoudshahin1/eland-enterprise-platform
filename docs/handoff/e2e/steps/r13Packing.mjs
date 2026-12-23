@@ -177,17 +177,17 @@ export async function r13PackingManager(ctx, report) {
   await s.waitFor(() => q(s, 'container-safety-panel'), { what: 'Container Safety Data', timeout: 25000 }).catch(() => {});
   await s.settle(500);
   const types = qa(s, 'container-safety-type').map((b) => s.text(b).split(' ')[0]);
-  report.check('R13-7A manager: the four container types are listed, none with data yet', JSON.stringify(types) === JSON.stringify(['20STD', '40STD', '40HQ', '40OT']), types.join(' | '));
+  report.check('R13-7A manager: the four container types are listed, each with its one verified version from the code values (R13-8A) and, beside it, the published door opening as a draft (O32)', JSON.stringify(types) === JSON.stringify(['20STD', '40STD', '40HQ', '40OT']) && /20STD\s*1 verified/.test(s.text(main(s))) && /40OT\s*1 verified/.test(s.text(main(s))), types.join(' | '));
   await s.click(qa(s, 'container-safety-type')[3], { settle: 400 });
   await s.click(q(s, 'container-safety-add'), { settle: 400 });
   await s.type(field(s, 'Payload (kg)'), '25000');
   await s.type(field(s, 'Source (document and revision)'), 'E2E-SPEC rev 1');
   await s.click(q(s, 'container-safety-save'), { settle: 1200 });
-  await s.waitFor(() => qa(s, 'container-safety-version').length === 1, { what: 'the container version', timeout: 15000 }).catch(() => {});
-  await s.click(s.findClickable(/^Verify version 1 of container 40OT/), { settle: 1200 });
+  await s.waitFor(() => qa(s, 'container-safety-version').length === 3, { what: 'the container version (after the seeded verified version 1 and the door draft, version 2)', timeout: 15000 }).catch(() => {});
+  await s.click(s.findClickable(/^Verify version 3 of container 40OT/), { settle: 1200 });
   await s.waitFor(() => /Verified/.test(s.text(qa(s, 'container-safety-version')[0] || main(s))), { what: 'verified', timeout: 15000 }).catch(() => {});
   report.check('R13-7A manager: the 40OT version (payload 25000 kg) is verified on its own', /Verified/.test(s.text(qa(s, 'container-safety-version')[0] || main(s))) && /payload 25000 kg/.test(s.text(qa(s, 'container-safety-version')[0] || main(s))), '');
-  report.check('R13-7A manager: the 40STD still has no verified data (40OT borrowed nothing)', /40STD\s*no verified data/.test(s.text(main(s))), '');
+  report.check('R13-7A manager: the 40STD still holds only its one seeded version (40OT borrowed nothing)', /40STD\s*1 verified/.test(s.text(main(s))), '');
 }
 
 export async function r13PackingEngineerAfter(ctx, report) {

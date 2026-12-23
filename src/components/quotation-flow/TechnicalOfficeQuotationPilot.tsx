@@ -136,14 +136,12 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         {tab === 'container' && (
           <TechQuoteContainerStudy
             inquiryId={detail.inquiryId}
+            token={page.token}
             shownByDefault={technical.containerStudyShownByDefault ?? detail.containerStudyShownByDefault}
             hiddenReason={technical.containerStudyHiddenReason ?? null}
-            marketRegion={technical.marketRegion}
             canEdit={canEdit}
             stamp={technical.containerStudy}
-            lines={technical.lines}
-            drums={technical.drums}
-            onCalculated={page.onContainersCalculated}
+            onSaved={page.onContainerPlanSaved}
           />
         )}
         {tab === 'chat' && (

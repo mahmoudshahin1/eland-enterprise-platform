@@ -5,7 +5,9 @@
  */
 
 import { getPrisma } from './db';
-import { loadFingerprintLines, readContainerStudyStamp, technicalDrumFingerprint } from './technicalContainerStamp';
+import { loadFingerprintLines, readContainerStudyStamp, stampIsStale, technicalDrumFingerprint } from './technicalContainerStamp';
+import { currentContainerInputsHash } from './containerStudy/containerInputsHash';
+import { planMixWords } from '../domain/containerStudy/containerPlanRecord';
 
 export interface QuotationTechnicalSummary {
   cables: number;
@@ -17,6 +19,10 @@ export interface QuotationTechnicalSummary {
   containerTypeCode: string | null;
   /** True when the engineer picked the container type; false when it is the study's recommendation. */
   containerTypeSelected: boolean;
+  /** R13-8A: the state of the saved plan the count comes from (LEGACY = saved before the checks), null when it comes from a server study or there is none. */
+  containerState?: 'PRELIMINARY' | 'FINAL' | 'LEGACY' | null;
+  /** The saved plan in words when it uses more than one type. */
+  containerMix?: string | null;
 }
 
 /** Drums on one cable: the sum of "No. of drums" over its drum schedule rows. */
@@ -67,13 +73,21 @@ export function containerCountFor(
 }
 
 /** Plain line for the release notice, e.g. "12 drums, 2 containers (40HC)." */
+/** " (40HQ, preliminary)", " (1 × 40HQ + 1 × 20STD, final)", " (40HQ, legacy plan, not verified)", or nothing. */
+function containerDetail(summary: QuotationTechnicalSummary): string {
+  const what = summary.containerMix || summary.containerTypeCode || '';
+  const state = summary.containerState === 'LEGACY' ? 'legacy plan, not verified' : summary.containerState ? summary.containerState.toLowerCase() : '';
+  const parts = [what, state].filter(Boolean);
+  return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
 export function technicalSummaryLine(summary: QuotationTechnicalSummary | null | undefined): string {
   if (!summary) return '';
   const drums = `${summary.drums} ${summary.drums === 1 ? 'drum' : 'drums'}`;
   const containers =
     summary.containers === null
       ? 'no container study'
-      : `${summary.containers} ${summary.containers === 1 ? 'container' : 'containers'}${summary.containerTypeCode ? ` (${summary.containerTypeCode})` : ''}`;
+      : `${summary.containers} ${summary.containers === 1 ? 'container' : 'containers'}${containerDetail(summary)}`;
   return `${drums}, ${containers}.`;
 }
 
@@ -105,11 +119,17 @@ export async function getQuotationTechnicalSummary(inquiryId: string): Promise<Q
   // No server study: the plan the engineer built on the quotation page (the Eland way, in the browser),
   // as long as the drums did not change after it.
   const stamp = counted.containers === null ? readContainerStudyStamp(inquiry?.commercialMetadata, inquiryId) : null;
-  const browserPlan = stamp?.plan && stamp.fingerprint === technicalDrumFingerprint(lines) ? stamp.plan : null;
+  const inputsHashNow = stamp?.record?.inputsHash ? await currentContainerInputsHash(prisma, inquiryId) : null;
+  const browserPlan = stamp?.plan && !stampIsStale(stamp, technicalDrumFingerprint(lines), inputsHashNow) ? stamp.plan : null;
+  let containerState: QuotationTechnicalSummary['containerState'] = null;
+  let containerMix: string | null = null;
   if (browserPlan) {
     counted.containers = browserPlan.containers;
     counted.typeCode = browserPlan.containerTypeCode;
     counted.selected = browserPlan.selected;
+    // R13-8A: a plan saved with the checks says its state; one saved before them reads as a legacy plan, not verified.
+    containerState = stamp?.record ? stamp.record.state : 'LEGACY';
+    containerMix = stamp?.record ? planMixWords(stamp.record.arrangement.containers) : null;
   }
   return {
     cables: lines.length,
@@ -118,5 +138,7 @@ export async function getQuotationTechnicalSummary(inquiryId: string): Promise<Q
     containers: counted.containers,
     containerTypeCode: counted.typeCode,
     containerTypeSelected: counted.selected,
+    containerState,
+    containerMix,
   };
 }

@@ -10,7 +10,6 @@ import {
   getTechnicalOfficeQuotation,
   listTechnicalActivity,
   recalculateTechnicalOfficeQuotation,
-  stampTechnicalContainerStudy,
   suggestTechnicalOfficeDrums,
   technicalContainerStudyHiddenReason,
   technicalContainerStudyShownByDefault,
@@ -18,6 +17,8 @@ import {
   updateTechnicalOfficeLine,
 } from './quotationFlowTechnicalRepository';
 import type { RequestActor } from './auth';
+import { EMPTY_ARRANGEMENT, ensureLineDrums, saveRecommendedContainerPlan } from './containerStudy/containerStudyTestKit';
+import { saveTechnicalContainerPlan } from './containerStudy/containerStudyService';
 import { parseContainerStudyPlan, technicalDrumFingerprint, type FingerprintLine } from './technicalContainerStamp';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { liveHub, type PendingChange } from './live/liveHub';
@@ -162,7 +163,7 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     const prisma = getPrisma()!;
     const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } }, select: { id: true } });
     const ids = inquiries.map((i) => i.id);
-    await prisma.auditEvent.deleteMany({ where: { entity: 'QuotationTechnical', entityId: { in: ids } } });
+    await prisma.auditEvent.deleteMany({ where: { entity: { in: ['QuotationTechnical', 'QuotationContainerPlan'] }, entityId: { in: ids } } });
     await prisma.technicalClarificationThread.deleteMany({ where: { inquiryId: { in: ids } } });
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
     await prisma.customer.deleteMany({ where: { id: customerId } }).catch(() => undefined);
@@ -283,18 +284,26 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     const before = await getTechnicalOfficeQuotation(row.id, people.eng1);
     assert.equal(before.containerStudy, null);
     assert.equal(before.containerStudyShownByDefault, true);
-    await assert.rejects(stampTechnicalContainerStudy(row.id, people.eng1), /Take/i);
+    await assert.rejects(saveTechnicalContainerPlan(row.id, people.eng1, EMPTY_ARRANGEMENT), /Take/i);
     await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
-    const stamped = await stampTechnicalContainerStudy(row.id, people.eng1);
+    await ensureLineDrums(row.id);
+    await saveRecommendedContainerPlan(row.id, people.eng1);
+    const stamped = await getTechnicalOfficeQuotation(row.id, people.eng1);
     assert.equal(stamped.containerStudy?.stale, false);
     assert.ok(stamped.containerStudy?.calculatedAt);
     // The flow lock in the same metadata is untouched.
     const flowStillHeld = await getTechnicalOfficeQuotation(row.id, people.eng1);
     assert.equal(flowStillHeld.canEdit, true);
-    const changed = await updateTechnicalOfficeLine(row.id, row.lines[0].id, { requestedLengthMeters: 1200 }, people.eng1);
+    // The cable has drums now, so its length follows them: changing the drums is what makes the plan out of date.
+    const changed = await updateTechnicalOfficeLine(
+      row.id,
+      row.lines[0].id,
+      { drumSchedule: { cableTolerancePercent: 1, source: 'MANUAL', rows: [{ drumCode: 'TESTKIT-D1', noOfDrums: 3, cuttingLengthM: 500, drumTolerancePercent: 1 }] } },
+      people.eng1
+    );
     assert.equal(changed.containerStudy?.stale, true);
-    const again = await stampTechnicalContainerStudy(row.id, people.eng1);
-    assert.equal(again.containerStudy?.stale, false);
+    await saveRecommendedContainerPlan(row.id, people.eng1);
+    assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, false);
     const description2Only = await updateTechnicalOfficeLine(row.id, row.lines[0].id, { description2: 'Red sheath' }, people.eng1);
     assert.equal(description2Only.containerStudy?.stale, false, 'Description 2 does not change the containers');
   });
@@ -308,8 +317,9 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
       published.push(...(Array.isArray(changes) ? changes : [changes]));
       original(changes);
     };
+    await ensureLineDrums(row.id);
     try {
-      await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40HQ', containers: 1, selected: true } });
+      await saveRecommendedContainerPlan(row.id, people.eng1);
     } finally {
       liveHub.publish = original;
     }
@@ -330,9 +340,10 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     const custom = added.lines.find((l) => l.isCustom)!;
     // The custom cable's own diameter and weight, as its specs keep them on the line.
     await prisma.commercialInquiryLine.update({ where: { id: custom.id }, data: { configurationPayload: { outerDiameterMm: 40, approxWeightKgKm: 3000 } } });
-    await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40HQ', containers: 2, selected: false } });
+    await ensureLineDrums(row.id);
+    const savedPlan = await saveRecommendedContainerPlan(row.id, people.eng1);
     const summary = await getQuotationTechnicalSummary(row.id);
-    assert.equal(summary?.containers, 2, 'the recorded plan counts for Costing while it is current');
+    assert.equal(summary?.containers, savedPlan.saved?.containers, 'the recorded plan counts for Costing while it is current');
 
     // The custom cable's specs change (the same cable, the same length, the same drums).
     await prisma.commercialInquiryLine.update({ where: { id: custom.id }, data: { configurationPayload: { outerDiameterMm: 46, approxWeightKgKm: 3000 } } });
@@ -342,7 +353,7 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     assert.equal((await getQuotationTechnicalSummary(row.id))?.containers, null, 'an out-of-date count is not given to Costing');
 
     // Recorded again: current; then the Cable Master weight of the other cable changes.
-    await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '40HQ', containers: 2, selected: false } });
+    await saveRecommendedContainerPlan(row.id, people.eng1);
     assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy?.stale, false);
     await prisma.cableMaster.update({ where: { materialNumber: material }, data: { weight: 950 } });
     try {
@@ -353,13 +364,12 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     }
   });
 
-  it('a container plan with an unknown type or no containers is not kept', async () => {
+  it('a container plan with an unknown type or no containers is refused and not kept', async () => {
     const row = await takenQuotation({ lines: 1 });
     await runQuotationFlowAction(row.id, { action: 'take' }, people.eng1);
-    const odd = await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: 'BIGBOX', containers: 3, selected: true } });
-    assert.equal(odd.containerStudy?.plan, null);
-    const none = await stampTechnicalContainerStudy(row.id, people.eng1, { plan: { containerTypeCode: '20STD', containers: 0, selected: false } });
-    assert.equal(none.containerStudy?.plan, null);
+    await assert.rejects(saveTechnicalContainerPlan(row.id, people.eng1, { arrangement: { containers: [{ typeCode: 'BIGBOX', units: [] }], stuffing: 'Rolling' } }), /BIGBOX is not a container type/);
+    await assert.rejects(saveTechnicalContainerPlan(row.id, people.eng1, { arrangement: { containers: [], stuffing: 'Rolling' } }), /no containers/);
+    assert.equal((await getTechnicalOfficeQuotation(row.id, people.eng1)).containerStudy, null);
     assert.equal((await getQuotationTechnicalSummary(row.id))?.containers, null);
   });
 

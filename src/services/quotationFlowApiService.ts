@@ -2,6 +2,7 @@
  * Client for /api/quotation-flow: the Technical Office path for Sales quotations.
  * Every screen of the path (Sales, Technical Office, Procurement, Costing, Planning) uses this file.
  */
+import type { ContainerStudyView } from '../domain/containerStudy/containerStudyView';
 import { HttpError, httpClient } from '../api/httpClient';
 import { fileToBase64 } from './rfqIntakeApiService';
 import type { CostPreview } from '../domain/costing/costPreview';
@@ -259,6 +260,10 @@ export interface QuotationTechnicalSummary {
   containers: number | null;
   containerTypeCode: string | null;
   containerTypeSelected: boolean;
+  /** R13-8A: PRELIMINARY or FINAL for a plan saved with the checks; LEGACY for one saved before them ("not verified"); null when there is none. */
+  containerState?: 'PRELIMINARY' | 'FINAL' | 'LEGACY' | null;
+  /** The plan in words when it has several types, e.g. "1 × 40HQ + 1 × 20STD". */
+  containerMix?: string | null;
 }
 
 export interface FlowVersion {
@@ -500,6 +505,22 @@ export interface TechnicalContainerStudyStamp {
   stale: boolean;
   /** The container type and count the engineer saw (no freight or prices). */
   plan?: TechnicalContainerPlan | null;
+  /** R13-8A: PRELIMINARY or FINAL, the server's own answer; null for a plan saved before the checks existed. */
+  state?: 'PRELIMINARY' | 'FINAL' | null;
+  /** True for a plan saved before the checks existed: shown as "Legacy plan, not verified". */
+  legacy?: boolean;
+  /** The plan in words, e.g. "2 × 40HQ + 1 × 20STD". */
+  mix?: string | null;
+}
+
+export type { ContainerStudyView, StudyOptionView, StudyPlanView, StudyUnitView, SavedPlanView } from '../domain/containerStudy/containerStudyView';
+
+/** What the Save plan button sends: the arrangement shown, the engineer's confirmation of the stacking and the reason for a plan that is not the recommended one. */
+export interface SaveContainerPlanRequest {
+  arrangement: import('../domain/containerStudy/containerStudyTypes').Arrangement;
+  confirmStacking?: boolean;
+  rationale?: string;
+  requestedState?: 'PRELIMINARY' | 'FINAL';
 }
 
 export interface TechnicalContainerPlan {
@@ -989,8 +1010,12 @@ export const quotationFlowApi = {
     httpClient.get<LinePackingChoices>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/packing/choices`, { token }),
   recalculateQuotation: (token: string, inquiryId: string) =>
     httpClient.post<{ results: RecalculateLineResult[]; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/technical/recalculate`, {}, { token }),
-  stampContainerStudy: (token: string, inquiryId: string, plan?: TechnicalContainerPlan | null) =>
-    httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/container-study/calculated`, plan ? { plan } : {}, { token }),
+  /** R13-8A: the container study, worked out by the server from the quotation's own data (a read: nothing is saved). */
+  containerStudy: (token: string, inquiryId: string, stuffing: 'Rolling' | 'Forklifting' = 'Rolling') =>
+    httpClient.get<ContainerStudyView>(`${BASE}/quotations/${id(inquiryId)}/technical/container-study?stuffing=${stuffing}`, { token }),
+  /** R13-8A: saves a plan; the server checks it again and answers with the study (or refuses, naming what is wrong). */
+  saveContainerPlan: (token: string, inquiryId: string, body: SaveContainerPlanRequest) =>
+    httpClient.put<ContainerStudyView>(`${BASE}/quotations/${id(inquiryId)}/technical/container-plan`, body, { token }),
   activity: (token: string, inquiryId: string) =>
     httpClient.get<{ items: TechnicalActivityItem[] }>(`${BASE}/quotations/${id(inquiryId)}/technical/activity`, { token }).then((r) => r.items),
   chat: (token: string, inquiryId: string) => httpClient.get<QuotationChat>(`${BASE}/quotations/${id(inquiryId)}/chat`, { token }),

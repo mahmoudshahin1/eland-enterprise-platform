@@ -253,19 +253,18 @@ describe('TechQuote components', () => {
   });
 
   it('shows the container study only when the button is pressed, with no freight', () => {
-    const props = { inquiryId: 'q', canEdit: true, lines: [line()], drums: {}, onCalculated: noop };
-    const local = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="LOCAL" marketRegion="LOCAL" stamp={null} />);
+    const props = { inquiryId: 'q', token: 't', canEdit: true, onSaved: noop };
+    const local = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="LOCAL" stamp={null} />);
     assert.ok(local.includes('Show container study'));
     assert.ok(local.includes('Local quotation'));
     assert.ok(!local.includes('techquote-container-plan'));
-    const exw = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="EX_WORKS" marketRegion="EXPORT_EUROPE" stamp={null} />);
+    const exw = renderToStaticMarkup(<TechQuoteContainerStudy {...props} shownByDefault={false} hiddenReason="EX_WORKS" stamp={null} />);
     assert.ok(exw.includes('Ex-Works'));
     const exportHtml = renderToStaticMarkup(
       <TechQuoteContainerStudy
         {...props}
         shownByDefault
         hiddenReason={null}
-        marketRegion="EXPORT_EUROPE"
         stamp={{ calculatedAt: '2026-01-01T10:00:00Z', calculatedBy: 'Eng', stale: true, plan: { containerTypeCode: '40HQ', containers: 1, selected: false } }}
       />
     );

@@ -11,6 +11,7 @@ import { technicalLineEngineering } from '../domain/technicalOfficeLine';
 import { resolveLineLagging, type QuotationLagging } from '../domain/lagging/laggingChoice';
 import { readLineLaggingState, readQuotationLaggingMode } from '../domain/lagging/laggingStorage';
 import type { CertifiedContainerResult } from '../domain/energyaCertifiedContainerStudyEngine';
+import { parseContainerPlanRecord, type ContainerPlanRecord } from '../domain/containerStudy/containerPlanRecord';
 
 /** Where the Technical Office keeps the container study stamp in the inquiry's metadata. */
 export const CONTAINER_STUDY_STAMP_KEY = 'technicalOfficeContainerStudy';
@@ -109,6 +110,7 @@ export const CONTAINER_TYPE_CODES: readonly ContainerTypeCode[] = ['20STD', '40S
 
 /** The plan the engineer saw: the container type and how many of it. No freight or prices. */
 export interface ContainerStudyPlan {
+  /** For a plan with several types: the type with the most containers. */
   containerTypeCode: ContainerTypeCode;
   containers: number;
   /** True when the engineer picked the type; false when it is the study's own best type. */
@@ -121,6 +123,21 @@ export interface ContainerStudyStamp {
   calculatedAt: string;
   calculatedBy: string | null;
   plan: ContainerStudyPlan | null;
+  /**
+   * R13-8A: the verified record of the plan (stamp version 2). Null = a plan saved before this step, shown as
+   * "Legacy plan, not verified".
+   */
+  record?: ContainerPlanRecord | null;
+}
+
+/**
+ * True when the saved plan is out of date: the drums of the quotation changed (the fingerprint), or the Drum Master values the plan was
+ * worked out from changed (the hash saved with a verified plan). A plan saved without the hash is judged by the drums alone.
+ */
+export function stampIsStale(stamp: Pick<ContainerStudyStamp, 'fingerprint' | 'record'>, fingerprint: string, currentContainerInputsHash: string | null): boolean {
+  if (stamp.fingerprint !== fingerprint) return true;
+  const saved = stamp.record?.inputsHash;
+  return Boolean(saved) && currentContainerInputsHash !== null && saved !== currentContainerInputsHash;
 }
 
 /** Checks the plan the page sends with the stamp; anything else is dropped. */
@@ -147,5 +164,6 @@ export function readContainerStudyStamp(metadata: unknown, inquiryId: string): C
     calculatedAt: stamp.calculatedAt,
     calculatedBy: stamp.calculatedBy ?? null,
     plan: parseContainerStudyPlan(stamp.plan),
+    record: parseContainerPlanRecord((raw as Record<string, unknown>).record),
   };
 }

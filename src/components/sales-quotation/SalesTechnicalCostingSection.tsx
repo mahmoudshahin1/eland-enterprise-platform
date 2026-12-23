@@ -111,7 +111,8 @@ export const SalesTechnicalCostingSection: React.FC<{
               <h3 className="mb-2 font-bold text-[#002f60]">Drums and containers</h3>
               <p className="text-[13px] text-slate-700" data-testid="sales-technical-summary">
                 {summary.cablesWithDrums} of {summary.cables} cables on drums · {summary.drums} drums
-                {summary.containers != null ? ` · ${summary.containers} × ${summary.containerTypeCode ?? 'container'}` : ' · no container study yet'}
+                {summary.containers != null ? ` · ${summary.containerMix || `${summary.containers} × ${summary.containerTypeCode ?? 'container'}`}` : ' · no container study yet'}
+                {summary.containers != null && summary.containerState ? ` (${summary.containerState === 'FINAL' ? 'final' : summary.containerState === 'LEGACY' ? 'legacy plan, not verified' : 'preliminary'})` : ''}
               </p>
             </section>
           )}

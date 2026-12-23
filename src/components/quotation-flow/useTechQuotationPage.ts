@@ -93,7 +93,8 @@ export interface TechQuotationPage {
   recalculateAll: () => Promise<void>;
   reorderLines: (lineIds: string[]) => void;
   saveTolerance: (line: TechnicalLine, plusPercent: number | null, minusPercent: number | null) => Promise<void>;
-  onContainersCalculated: (plan: TechnicalContainerPlan | null) => void;
+  /** R13-8A: a container plan was saved by the study: read the quotation again (its stamp, its activity). */
+  onContainerPlanSaved: () => Promise<void>;
   /** R13-7B: the Lagging switches of the page (the header's and every cable's and drum's) share this one control. */
   lagging: LaggingControl;
 }
@@ -337,14 +338,13 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
     setActivityKey((k) => k + 1);
   };
 
-  const onContainersCalculated = (plan: TechnicalContainerPlan | null) => {
-    quotationFlowApi
-      .stampContainerStudy(token, detail.inquiryId, plan)
-      .then((next) => {
-        setTechnical(next);
-        setActivityKey((k) => k + 1);
-      })
-      .catch((e) => setOpError(flowErrorMessage(e, 'The container result was not recorded.')));
+  const onContainerPlanSaved = async () => {
+    try {
+      setTechnical(await quotationFlowApi.technical(token, detail.inquiryId));
+      setActivityKey((k) => k + 1);
+    } catch (e) {
+      setOpError(flowErrorMessage(e, 'The quotation could not be read again after the plan was saved.'));
+    }
   };
 
   const attachments = attachmentCount(files, technical.lines);
@@ -399,7 +399,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       recalculateAll,
       reorderLines,
       saveTolerance,
-      onContainersCalculated,
+      onContainerPlanSaved,
       lagging,
     },
   };

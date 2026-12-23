@@ -1,40 +1,27 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { AlertTriangle, Box } from 'lucide-react';
 import type { StuffingMethod } from '../../domain/energyaCertifiedContainerStudyEngine';
-import type { ContainerType } from '../customer/vipCableCatalogData';
-import type {
-  MarketRegion,
-  TechnicalContainerPlan,
-  TechnicalContainerStudyStamp,
-  TechnicalDrumInfo,
-  TechnicalLine,
-} from '../../services/quotationFlowApiService';
-import {
-  CONTAINER_TYPES,
-  bestContainerType,
-  containerPlanNeedsRecording,
-  containerStudyInputs,
-  containerStudyTotals,
-  containerTypePlans,
-} from './TechQuoteContainerModel';
-import { TechQuoteContainerCards, TechQuoteContainerDrums, TechQuoteContainerTotals } from './TechQuoteContainerCards';
+import type { TechnicalContainerStudyStamp } from '../../services/quotationFlowApiService';
+import { StateBadge, TechQuoteContainerCards, TechQuoteContainerTotals } from './TechQuoteContainerCards';
+import { TechQuoteContainerSave } from './TechQuoteContainerSave';
+import { TechQuoteContainerStacking } from './TechQuoteContainerStacking';
+import { TechQuoteContainerUnits } from './TechQuoteContainerUnits';
+import { useContainerStudy } from './useContainerStudy';
 
 // The 3D view (three.js) loads only once the study is shown.
 const VipContainerVisualizer = lazy(() => import('../inquiry-quotation/VipContainerVisualizer').then((m) => ({ default: m.VipContainerVisualizer })));
 
 export interface TechQuoteContainerStudyProps {
   inquiryId: string;
+  token: string;
   /** Export (and not Ex-Works): the study is expected. Local and Ex-Works usually need none. */
   shownByDefault: boolean;
   hiddenReason?: 'LOCAL' | 'EX_WORKS' | null;
-  marketRegion: MarketRegion | null;
   canEdit: boolean;
-  /** When the plan was last recorded, the plan itself, and whether the drums changed since. */
+  /** The plan saved on the quotation (when, by whom, its state) and whether the drums changed since. */
   stamp: TechnicalContainerStudyStamp | null | undefined;
-  lines: TechnicalLine[];
-  drums: Record<string, TechnicalDrumInfo> | undefined;
-  /** The engineer showed the study or picked a container: the page records the plan. */
-  onCalculated: (plan: TechnicalContainerPlan | null) => void;
+  /** A plan was saved: the page reads the quotation again. */
+  onSaved: () => Promise<void> | void;
 }
 
 const INTRO: Record<'EXPORT' | 'LOCAL' | 'EX_WORKS', string> = {
@@ -43,56 +30,16 @@ const INTRO: Record<'EXPORT' | 'LOCAL' | 'EX_WORKS', string> = {
   EX_WORKS: 'Ex-Works: the customer collects, so usually no container study is needed.',
 };
 
-const isContainerType = (v: unknown): v is ContainerType => CONTAINER_TYPES.includes(v as ContainerType);
-
 /**
- * The container study under the cable grid, worked out in the browser the Eland way: the fixed container
- * sizes, the drums of every cable put into each size, the best size picked automatically (fewest
- * containers, no freight), and the full 3D loading view. It appears when the button is pressed.
+ * The container study under the cable grid (R13-8A). The server works it out from the quotation's own data and decides everything
+ * that matters: the plans on offer, whether a plan is PRELIMINARY or FINAL and what is missing, and whether a drum CAN STACK,
+ * CANNOT STACK or is NOT CHECKED. The engineer chooses a plan, may look at it stacked two high and confirm that, and saves it;
+ * the server checks it again on save.
  */
-export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = ({ shownByDefault, hiddenReason, canEdit, stamp, lines, drums, onCalculated }) => {
+export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = ({ inquiryId, token, shownByDefault, hiddenReason, canEdit, stamp, onSaved }) => {
   const [shown, setShown] = useState(false);
-  const [stuffing, setStuffing] = useState<StuffingMethod>('Rolling');
-  const savedType = stamp?.plan?.selected && isContainerType(stamp.plan.containerTypeCode) ? stamp.plan.containerTypeCode : null;
-  const [picked, setPicked] = useState<ContainerType | null>(savedType);
-  const recordWhenReady = useRef(false);
-
-  const inputs = useMemo(() => (shown ? containerStudyInputs(lines, drums) : null), [shown, lines, drums]);
-  const plans = useMemo(() => (inputs && inputs.drums.length ? containerTypePlans(inputs.drums, stuffing) : []), [inputs, stuffing]);
-  const best = bestContainerType(plans);
-  const selected: ContainerType | null = picked ?? best;
-  const plan = plans.find((p) => p.type === selected) ?? null;
-  const totals = useMemo(() => (inputs ? containerStudyTotals(inputs.drums) : null), [inputs]);
-
-  /** Records the plan; `always` for the engineer's own "Record this plan", else only when it changed. */
-  const record = (type: ContainerType | null, chosen: boolean, always = false) => {
-    const p = plans.find((x) => x.type === type);
-    if (!canEdit || !p || p.containers < 1) return;
-    const next = { containerTypeCode: p.type, containers: p.containers, selected: chosen };
-    if (!always && !containerPlanNeedsRecording(stamp, next)) return;
-    onCalculated(next);
-  };
-
-  // Showing the study records the plan the engineer sees, once it is worked out, unless the same plan is
-  // already recorded and still up to date.
-  useEffect(() => {
-    if (!recordWhenReady.current || !shown || !inputs) return;
-    recordWhenReady.current = false;
-    if (plan) record(plan.type, picked !== null && picked !== best);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, inputs, plan]);
-
-  const show = () => {
-    recordWhenReady.current = true;
-    setShown(true);
-  };
-
-  const choose = (type: ContainerType) => {
-    const manual = type !== best;
-    setPicked(manual ? type : null);
-    record(type, manual);
-  };
-
+  const control = useContainerStudy(token, inquiryId, shown, onSaved);
+  const { view, plan, option } = control;
   const intro = INTRO[shownByDefault ? 'EXPORT' : hiddenReason ?? 'LOCAL'];
 
   return (
@@ -106,63 +53,115 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
             </span>
           )}
           {stamp && !stamp.stale && (
-            <span className="text-[12px] text-slate-500">
-              {stamp.plan ? `${stamp.plan.containers} × ${stamp.plan.containerTypeCode}` : 'Calculated'} · {new Date(stamp.calculatedAt).toLocaleString()}
+            <span className="flex flex-wrap items-center gap-2 text-[12px] text-slate-500" data-testid="techquote-container-saved-line">
+              <StateBadge state={stamp.state ?? null} legacy={stamp.legacy} testId="techquote-container-saved-state" />
+              {stamp.mix ?? (stamp.plan ? `${stamp.plan.containers} × ${stamp.plan.containerTypeCode}` : 'Calculated')} · saved {new Date(stamp.calculatedAt).toLocaleString()}
               {stamp.calculatedBy ? ` by ${stamp.calculatedBy}` : ''}
             </span>
           )}
         </div>
         {shown && (
-          <div className="flex items-center gap-3">
-            {canEdit && stamp?.stale && plan && (
-              <button type="button" className="eq-btn2" onClick={() => record(plan.type, picked !== null, true)} data-testid="techquote-container-record">
-                Record this plan
-              </button>
-            )}
-            <button type="button" className="text-[12px] text-[#0050a2] underline" onClick={() => setShown(false)}>
-              Hide
-            </button>
-          </div>
+          <button type="button" className="text-[12px] text-[#0050a2] underline" onClick={() => setShown(false)}>
+            Hide
+          </button>
         )}
       </div>
 
       {!shown ? (
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-[12px] text-slate-500">{intro}</p>
-          <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={show} data-testid="techquote-show-container">
+          <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setShown(true)} data-testid="techquote-show-container">
             <Box className="h-3.5 w-3.5" /> Show container study
           </button>
         </div>
       ) : (
         <div className="space-y-4" data-testid="techquote-container-plan">
-          {inputs && inputs.linesWithoutDrums.length > 0 && (
-            <p className="text-[12px] text-[#f05335]" role="status">
-              Line{inputs.linesWithoutDrums.length === 1 ? '' : 's'} {inputs.linesWithoutDrums.join(', ')} {inputs.linesWithoutDrums.length === 1 ? 'has' : 'have'} no drums yet and{' '}
-              {inputs.linesWithoutDrums.length === 1 ? 'is' : 'are'} not in the containers. Set them in Cutting &amp; Drums.
+          {control.loading && !view && <p className="text-[12px] text-slate-500">Working out the containers…</p>}
+          {control.error && (
+            <p className="text-[12px] text-[#f05335]" role="alert" data-testid="techquote-container-error">
+              {control.error}
             </p>
           )}
-          {inputs && inputs.linesWithoutWeight.length > 0 && (
+          {view && view.linesWithoutDrums.length > 0 && (
             <p className="text-[12px] text-[#f05335]" role="status">
-              Line{inputs.linesWithoutWeight.length === 1 ? '' : 's'} {inputs.linesWithoutWeight.join(', ')}: the cable has no weight, so only the empty drums are weighed.
+              Line{view.linesWithoutDrums.length === 1 ? '' : 's'} {view.linesWithoutDrums.join(', ')} {view.linesWithoutDrums.length === 1 ? 'has' : 'have'} no drums yet and{' '}
+              {view.linesWithoutDrums.length === 1 ? 'is' : 'are'} not in the containers. Set them in Cutting &amp; Drums.
             </p>
           )}
-          {!plan || !totals ? (
+          {view && view.linesWithoutWeight.length > 0 && (
+            <p className="text-[12px] text-[#f05335]" role="status">
+              Line{view.linesWithoutWeight.length === 1 ? '' : 's'} {view.linesWithoutWeight.join(', ')}: the cable has no weight, so the weight of its drums is not known.
+            </p>
+          )}
+          {view && view.unavailable.length > 0 && (
+            <ul className="space-y-0.5 text-[12px] text-amber-800" data-testid="techquote-container-unavailable">
+              {view.unavailable.map((u) => (
+                <li key={u.typeCode}>
+                  {u.typeCode} is not planned: {u.reasons.join('; ')}.
+                </li>
+              ))}
+            </ul>
+          )}
+          {view && (!plan || !option) && !control.loading && view.units.length === 0 && (
             <p className="text-[13px] text-slate-600" data-testid="techquote-container-empty">
               No drums yet. Set the drums of each cable in Cutting &amp; Drums, then the containers are planned here.
             </p>
-          ) : (
+          )}
+          {view && (!plan || !option) && !control.loading && view.units.length > 0 && (
+            <p className="text-[13px] font-semibold text-[#f05335]" role="status" data-testid="techquote-container-no-plan">
+              No plan passes the checks. The reasons are below; change the drums or the container data and the study is worked out again.
+            </p>
+          )}
+          {view && view.rejected.length > 0 && (
+            <div className="space-y-1 border border-[#f05335] bg-orange-50 p-2 text-[12px] text-slate-800" data-testid="techquote-container-rejected">
+              <p className="font-semibold text-[#f05335]">Plans the checks refused ({view.rejected.length}):</p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {view.rejected.map((r) => (
+                  <li key={r.key} data-testid="techquote-container-rejected-plan">
+                    <span className="font-semibold">{r.label}</span>: {r.violations.join(' ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {view && plan && option && (
             <>
-              <TechQuoteContainerTotals totals={totals} plan={plan} />
+              <div className="flex flex-wrap items-center gap-3">
+                <StateBadge state={plan.state} />
+                <span className="text-[12px] text-slate-600">{plan.stacked ? 'Stacked two high (after you confirm it)' : 'One layer'}</span>
+              </div>
+              <TechQuoteContainerTotals plan={plan} units={view.units} />
               <div data-testid="techquote-container-3d">
                 <Suspense fallback={<p className="text-[12px] text-slate-500">Loading the 3D view…</p>}>
-                  <VipContainerVisualizer studySummary={plan.summary} stuffingMethod={stuffing} onChangeStuffingMethod={setStuffing} selectedContainerType={plan.type} />
+                  <VipContainerVisualizer
+                    studySummary={plan.summary}
+                    stuffingMethod={view.stuffing as StuffingMethod}
+                    onChangeStuffingMethod={control.setStuffing}
+                    selectedContainerType={plan.containers[0]?.typeCode ?? '40HQ'}
+                  />
                 </Suspense>
+                {view.units.some((u) => u.kind === 'PALLET') && <p className="mt-1 text-[11px] text-slate-500">The 3D view shows the drums; the pallets are in the table below.</p>}
               </div>
               <div className="space-y-2">
-                <h3 className="text-[12px] font-bold uppercase text-[#002f60]">Container size {picked === null ? '· chosen automatically' : '· chosen by hand'}</h3>
-                <TechQuoteContainerCards plans={plans} selected={plan.type} best={best} onSelect={choose} />
+                <h3 className="text-[12px] font-bold uppercase text-[#002f60]">Plan {control.option?.recommended ? '· the recommended plan is selected' : '· chosen by hand'}</h3>
+                <TechQuoteContainerCards options={view.options} selected={option.key} onSelect={control.choose} />
               </div>
-              <TechQuoteContainerDrums drums={inputs!.drums} />
+              <TechQuoteContainerStacking option={option} control={control} note={view.stackingBasisNote} canEdit={canEdit && view.canEdit} />
+              <TechQuoteContainerUnits plan={plan} units={view.units} />
+              <TechQuoteContainerSave view={view} control={control} canEdit={canEdit && view.canEdit} />
+              {view.history.length > 0 && (
+                <details data-testid="techquote-container-history">
+                  <summary className="cursor-pointer text-[12px] font-semibold text-slate-700">Saved plans ({view.history.length}, newest first; they are never changed or deleted)</summary>
+                  <ul className="mt-1 space-y-0.5 text-[12px] text-slate-700">
+                    {view.history.map((h) => (
+                      <li key={h.at}>
+                        {new Date(h.at).toLocaleString()} · {h.by ?? 'someone'} · {h.mix}
+                        {h.stacked ? ', stacked' : ''} · {h.state ? h.state.toLowerCase() : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </>
           )}
         </div>

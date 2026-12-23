@@ -12,7 +12,6 @@ import {
   panelRowsProblem,
   scheduleFromPanelRows,
 } from './TechQuoteCuttingModel';
-import { bestContainerType, containerPlanNeedsRecording, containerStudyInputs, containerStudyTotals, containerTypePlans } from './TechQuoteContainerModel';
 import { neededBy, sentToOffice, techQuoteHeaderFacts, workingDaysUntil } from './TechQuoteHeaderModel';
 import { TechQuoteHeader } from './TechQuoteHeader';
 
@@ -93,47 +92,6 @@ describe('Cutting & Drums popup rules', () => {
   });
 });
 
-describe('Container study in the browser', () => {
-  const lines = [
-    line({ drumSchedule: { cableTolerancePercent: 1, rows: [{ drumCode: 'EWD1400', noOfDrums: 4, cuttingLengthM: 500, drumTolerancePercent: 1 }] } }),
-    line({ id: 'l2', lineNumber: 2, weightKgPerKm: null, engineering: undefined, drumSchedule: { cableTolerancePercent: 1, rows: [{ drumCode: 'EWD800', noOfDrums: 2, cuttingLengthM: 300, drumTolerancePercent: 1 }] } }),
-    line({ id: 'l3', lineNumber: 3 }),
-  ];
-
-  it('reads the drums on every cable, and says which have no drums or no weight', () => {
-    const inputs = containerStudyInputs(lines, { EWD1400: { drumType: 'EWD1400', description: null, emptyWeightKg: 300, flangeMm: 1400, widthMm: 900 } });
-    assert.deepEqual(inputs.linesWithoutDrums, [3]);
-    assert.deepEqual(inputs.linesWithoutWeight, [2]);
-    assert.equal(inputs.drums.length, 2);
-    const big = inputs.drums[0];
-    assert.equal(big.sizeEstimated, false);
-    assert.equal(big.cableKg, 2100);
-    assert.equal(big.grossWeightKg, 2400, 'gross = empty drum + cable');
-    assert.equal(inputs.drums[1].sizeEstimated, true);
-
-    const totals = containerStudyTotals(inputs.drums);
-    assert.equal(totals.drums, 6);
-    assert.equal(totals.cableLengthM, 2600);
-    assert.equal(totals.netWeightKg, null, 'net weight is unknown while a cable has no weight');
-    assert.ok(totals.grossWeightKg > 4 * 2400);
-    assert.ok(totals.drumVolumeM3 > 4 * 1.4 * 1.4 * 0.9 - 0.01, 'the drum volume is worked out, not "Not Available"');
-  });
-
-  it('plans every fixed container size and picks the one needing the fewest containers', () => {
-    const inputs = containerStudyInputs(lines.slice(0, 1), undefined);
-    const plans = containerTypePlans(inputs.drums, 'Rolling');
-    assert.deepEqual(
-      plans.map((p) => p.type),
-      ['20STD', '40STD', '40HQ', '40OT']
-    );
-    for (const p of plans) assert.ok(p.containers >= 1, `${p.type} carries the drums`);
-    const best = bestContainerType(plans);
-    const fewest = Math.min(...plans.map((p) => p.containers));
-    assert.equal(plans.find((p) => p.type === best)?.containers, fewest);
-    assert.equal(bestContainerType([]), null);
-  });
-});
-
 const counters: FlowCounters = {
   totalWorkingDays: 1,
   technicalOfficeWorkingDays: 1,
@@ -199,22 +157,6 @@ const technical = (over: Partial<TechnicalQuotation> = {}): TechnicalQuotation =
   adverseConnected: false,
   lines: [line(), line({ id: 'l2', lineNumber: 2 })],
   ...over,
-});
-
-describe('Recording the container plan', () => {
-  const plan = { containerTypeCode: '40HQ', containers: 2, selected: false };
-  const stamp = { calculatedAt: '2026-12-17T08:00:00Z', calculatedBy: 'Eng', stale: false, plan };
-  it('records when nothing is recorded, the record is out of date, or the plan differs', () => {
-    assert.equal(containerPlanNeedsRecording(null, plan), true);
-    assert.equal(containerPlanNeedsRecording({ ...stamp, plan: null }, plan), true);
-    assert.equal(containerPlanNeedsRecording({ ...stamp, stale: true }, plan), true);
-    assert.equal(containerPlanNeedsRecording(stamp, { ...plan, containerTypeCode: '20STD' }), true);
-    assert.equal(containerPlanNeedsRecording(stamp, { ...plan, containers: 3 }), true);
-    assert.equal(containerPlanNeedsRecording(stamp, { ...plan, selected: true }), true);
-  });
-  it('does not record the same plan again', () => {
-    assert.equal(containerPlanNeedsRecording(stamp, { ...plan }), false);
-  });
 });
 
 describe('Sales quotation header for the Technical Office', () => {

@@ -133,10 +133,21 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
       assert.equal(first?.emptyWeightKg, null);
       assert.equal(first?.maxPayloadKg, null);
     });
-    it('ships the drum and container safety tables empty', async () => {
+    it('ships the drum safety table empty and the four container specs with the values the code holds (R13-8A)', async () => {
       const prisma = getPrisma()!;
       assert.equal(await prisma.drumSafetyProfile.count(), 0, 'no drum has a safety profile until someone enters one');
-      assert.equal(await prisma.containerSafetySpec.count(), 0, 'no container type has a safety spec until someone enters one');
+      const specs = await prisma.containerSafetySpec.findMany({ include: { versions: true }, orderBy: { typeCode: 'asc' } });
+      assert.deepEqual(specs.map((s) => s.typeCode), ['20STD', '40HQ', '40OT', '40STD']);
+      const want: Record<string, [number, number]> = { '20STD': [5900, 2390], '40STD': [12000, 2390], '40HQ': [12000, 2700], '40OT': [12000, 2390] };
+      for (const s of specs) {
+        const own = s.versions.filter((v) => v.sourceRef === 'values in code, approved by the business owner 2026-12-21');
+        assert.equal(own.length, 1, `${s.typeCode} has its seeded version`);
+        const v = own[0];
+        assert.equal(v.status, 'VERIFIED');
+        assert.deepEqual([Number(v.payloadKg), Number(v.internalWidthMm), Number(v.internalLengthMm), Number(v.internalHeightMm)], [26000, 2350, want[s.typeCode][0], want[s.typeCode][1]], s.typeCode);
+        // Not in the code: nothing is invented, so these stay empty and every plan lists them as missing data.
+        for (const field of ['doorWidthMm', 'doorHeightMm', 'loadingClearanceMm', 'floorUniformLoadRating', 'floorConcentratedLoadRating'] as const) assert.equal(v[field], null, `${s.typeCode} ${field}`);
+      }
     });
   });
 
@@ -316,10 +327,10 @@ describe('R13-7A packing and safety master data (database)', { skip: !hasDb && '
   describe('container safety data', () => {
     it('each type has its own spec: a 40OT version does not touch 40STD, and the list shows all four types', async () => {
       const ot = await addContainerSafetyVersion('40OT', { payloadKg: 25000, sourceRef: 'TEST-SPEC' }, people.manager);
-      assert.equal(ot.versionNo, 1);
+      assert.equal(ot.versionNo, 3, 'after the seeded verified version 1 and the door draft, version 2');
       const std = await listContainerSafety(people.manager);
       assert.deepEqual(std.containers.map((c) => c.typeCode), ['20STD', '40STD', '40HQ', '40OT']);
-      assert.equal(std.containers.find((c) => c.typeCode === '40STD')?.versions.length, 0, '40OT never borrows or writes 40STD');
+      assert.equal(std.containers.find((c) => c.typeCode === '40STD')?.versions.length, 2, '40OT never borrows or writes 40STD: it keeps its two seeded versions (the verified one and the door draft)');
       const verified = await verifyContainerSafetyVersion('40OT', ot.versionNo, people.manager);
       assert.equal(verified.status, 'VERIFIED');
       assert.deepEqual([verified.verifiedBy, verified.verifiedByName], [people.manager.id, people.manager.name], 'the verifier is the user id; the name is looked up from it');

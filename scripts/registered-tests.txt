@@ -658,3 +658,15 @@ src/server/lagging/drumMasterLagged.db.test.ts
 src/components/quotation-flow/TechQuoteLagging.dom.test.tsx
 src/components/internal/DrumMasterLagged.dom.test.tsx
 src/components/internal/packing/TechnicalOfficePackingData.dom.test.tsx
+src/domain/containerStudy/containerDims.test.ts
+src/domain/containerStudy/stackingCalculation.test.ts
+src/domain/containerStudy/containerPlanEvaluation.test.ts
+src/domain/containerStudy/containerPlanBuilder.test.ts
+src/domain/energyaCertifiedContainerStudyEngine.test.ts
+src/domain/containerStudy/loadUnitBuilder.test.ts
+src/server/containerStudy/containerStudy.db.test.ts
+src/domain/containerStudy/stackingOutlook.test.ts
+src/domain/containerStudy/drumDataSignature.test.ts
+src/domain/containerStudy/recommendedChoice.test.ts
+src/components/quotation-flow/TechQuoteContainerStudy.dom.test.tsx
+src/components/quotation-flow/ContainerPlanSummaryViews.dom.test.tsx
