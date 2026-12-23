@@ -2,6 +2,7 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
+import { withRejectedPriceWarning } from './costing/rejectedPriceNotices';
 import { costingEngineOf, freightForPrice, priceWithFreightOnTop, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
 import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
 import { pricedCostingCalculationId } from '../domain/costing/costSheetFreightPolicy';
@@ -364,7 +365,7 @@ export async function getV2QuotationReadiness(
 ) {
   const { inquiry, lines } = await loadLineReadinessInputs(inquiryId, actor);
   const decision5Signed = stage === 'ISSUE' ? (await loadDecision5SignOff()).signed : false;
-  return evaluateQuotationReadiness(lines, stage, vipQuotationReadinessOptions(inquiry, decision5Signed));
+  return withRejectedPriceWarning(evaluateQuotationReadiness(lines, stage, vipQuotationReadinessOptions(inquiry, decision5Signed)), lines, actor);
 }
 
 export async function getV2CurrentQuotation(inquiryId: string, actor: RequestActor) {

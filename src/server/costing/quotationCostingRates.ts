@@ -3,7 +3,7 @@
  * rates with their source and date, and the BOM with the price state of each material. Reads only.
  *
  * It uses the same lookups as the costing engine's loader (published metal quotes, resolveFxTable, lmeUsdPerTonne,
- * getValidRawMaterialPrice, the pinned cable version), so it shows the same figures when no cable can be costed yet.
+ * priceForQuotation, the pinned cable version), so it shows the same figures when no cable can be costed yet.
  */
 import { getPrisma } from '../db';
 import type { CostPreviewBomLine } from '../../domain/costing/costPreview';
@@ -29,7 +29,7 @@ import {
 import { readMetalPriceDate, resolveInquiryMetalPricingForCosting } from '../../domain/cableMetalPriceResolution';
 import { buildInquiryMetalPricingFromMetadata } from '../../domain/inquiryMetalPricing';
 import { isExcludedFromDirectRawMaterialCost } from '../../domain/rawMaterialClassification';
-import { getValidRawMaterialPrice, type StoredPriceRecord } from '../../services/rawMaterialPriceGovernanceService';
+import { priceAmountText, priceForQuotation, type QuotationPriceRecord } from '../../domain/costing/quotationPrice';
 import { resolveEffectiveBomVersion } from '../bomVersionRepository';
 import { cableVersionIdOfLine, loadPinnedCableVersion } from '../cableVersions/cableVersionService';
 import { getPublishedCableMetalQuotes, getPublishedCableMetalQuotesOnOrBefore } from '../marketMetalPriceDefaultRepository';
@@ -139,11 +139,14 @@ export interface CableBom {
   notKg: string[];
 }
 
-/** The BOM of the cable version a quotation line uses, for a line the engine did not cost. */
-export async function loadCableBom(materialNumber: string, lineId: string, costingDate: Date): Promise<CableBom> {
+/**
+ * The BOM of the cable version a quotation line uses, for a line the engine did not cost. `requestedBomVersion` is the BOM version the
+ * line's costing asks for when the line names no cable version, as in the engine's loader.
+ */
+export async function loadCableBom(materialNumber: string, lineId: string, costingDate: Date, requestedBomVersion?: number): Promise<CableBom> {
   const prisma = prismaOrThrow();
   const pinned = await loadPinnedCableVersion(materialNumber, await cableVersionIdOfLine(lineId, materialNumber));
-  const version = await resolveEffectiveBomVersion(materialNumber, costingDate, pinned?.bomVersionNo ?? undefined);
+  const version = await resolveEffectiveBomVersion(materialNumber, costingDate, pinned?.bomVersionNo ?? requestedBomVersion);
   const ofVersion = version != null ? { bomVersion: version } : {};
   const [governed, source] = await Promise.all([
     prisma.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, status: 'APPROVED', ...ofVersion } }),
@@ -182,30 +185,59 @@ export interface BomMaterialPrices {
   priceOf: (materialCode: string, strip: CostPreviewRateStrip) => CostPreviewBomPrice;
 }
 
+/** Who rejected the last price typed in this quotation, and why: "2,150 USD per tonne was rejected by Mona Manager: too high." */
+async function rejectedNotes(records: readonly QuotationPriceRecord[], quotationKey: string | null): Promise<Map<string, string>> {
+  const last = new Map<string, QuotationPriceRecord>();
+  for (const r of records) {
+    if (!quotationKey || r.quotationKey !== quotationKey || r.workflowStatus === 'CANCELLED') continue;
+    const key = r.rawMaterialCode.toUpperCase();
+    if (!last.has(key) || last.get(key)!.revision < r.revision) last.set(key, r);
+  }
+  const rejected = Array.from(last.values()).filter((r) => r.workflowStatus === 'REJECTED');
+  if (rejected.length === 0) return new Map();
+  const events = await prismaOrThrow().auditEvent.findMany({
+    where: { entity: 'RawMaterialPrice', action: 'REJECT', entityId: { in: rejected.map((r) => r.id) } },
+    orderBy: { at: 'desc' },
+    select: { entityId: true, actorName: true, newValue: true },
+  });
+  return new Map(
+    rejected.map((r) => {
+      const event = events.find((e) => e.entityId === r.id);
+      const reason = String((event?.newValue as { comment?: unknown } | null)?.comment ?? '').trim();
+      return [r.rawMaterialCode.toUpperCase(), `${priceAmountText(r)} was rejected${event?.actorName ? ` by ${event.actorName}` : ''}${reason ? `: ${reason}` : '.'}`];
+    })
+  );
+}
+
 /** The price state of every BOM material of the quotation on its costing date, from the engine's own price lookup. */
-export async function loadBomMaterialPrices(codes: readonly string[], costingDate: Date): Promise<BomMaterialPrices> {
+export async function loadBomMaterialPrices(codes: readonly string[], costingDate: Date, quotationKey: string | null): Promise<BomMaterialPrices> {
   const prisma = prismaOrThrow();
   const wanted = Array.from(new Set(codes));
   const [materials, rows] = await Promise.all([
     prisma.rawMaterial.findMany({ where: { code: { in: wanted } } }),
     prisma.rawMaterialPrice.findMany({ where: { rawMaterialCode: { in: wanted }, status: 'ACTIVE', isCurrent: true } }),
   ]);
-  const records: StoredPriceRecord[] = rows.map((p) => ({ ...p, price: p.price != null ? Number(p.price) : null }));
+  const records: QuotationPriceRecord[] = rows.map((p) => ({ ...p, price: p.price != null ? Number(p.price) : null }));
+  const typed = new Map(rows.map((p) => [p.id, { typedBy: p.createdBy, typedAt: p.createdAt.toISOString() }]));
+  const rejected = await rejectedNotes(records, quotationKey);
   const metalByCode = new Map(materials.map((m) => [m.code.toUpperCase(), metalOf(m)]));
   const priceByCode = new Map(
     wanted.map((code) => {
       const key = code.toUpperCase();
       const own = records.filter((r) => r.rawMaterialCode.toUpperCase() === key);
       const lookup = metalByCode.has(key)
-        ? getValidRawMaterialPrice(code, costingDate, 'kg', undefined, 'PER_KG', own, true)
-        : { code: 'RAW_MATERIAL_NOT_FOUND' as const };
-      return [key, bomPriceFromLookup(lookup, own, costingDate)] as const;
+        ? priceForQuotation(code, costingDate, own, quotationKey)
+        : { code: 'RAW_MATERIAL_NOT_FOUND' as const, waiting: false, priceRecord: undefined };
+      const price = bomPriceFromLookup(lookup, own, costingDate);
+      if (price.state === 'NOT_APPROVED') price.waiting = { priceId: lookup.priceRecord!.id, ...typed.get(lookup.priceRecord!.id)! };
+      if (price.state === 'MISSING' || price.state === 'EXPIRED') price.note = rejected.get(key) ?? price.note;
+      return [key, price] as const;
     })
   );
   const isMetal = (code: string) => Boolean(metalByCode.get(code.toUpperCase()));
   return {
     metals: new Set(Array.from(metalByCode.values()).filter((m): m is MarketMetal => m === 'CU' || m === 'AL')),
-    currencies: new Set(wanted.filter((c) => !isMetal(c)).map((c) => priceByCode.get(c.toUpperCase())!).filter((p) => p.state === 'APPROVED' && p.currency).map((p) => p.currency!)),
+    currencies: new Set(wanted.filter((c) => !isMetal(c)).map((c) => priceByCode.get(c.toUpperCase())!).filter((p) => (p.state === 'APPROVED' || p.state === 'NOT_APPROVED') && p.currency).map((p) => p.currency!)),
     priceOf: (code, strip) => {
       const metal = metalByCode.get(code.toUpperCase());
       if (metal) return bomPriceFromMetal(strip.metals.find((m) => m.metal === (metal === 'CU' ? 'Copper' : 'Aluminium')));

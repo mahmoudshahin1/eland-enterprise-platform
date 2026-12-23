@@ -6,6 +6,7 @@ import { clockTime } from './ToFlowModel';
 import { COST_PREVIEW_LABEL, COST_PREVIEW_NOT_RUN, COST_PREVIEW_STALE, blockerItems, costingDoneState, warningItems, type PreviewProblem } from './CostPreviewModel';
 import { CostPreviewRateStrip } from './CostPreviewRateStrip';
 import { CostPreviewTable, type CostPreviewScrapEditing } from './CostPreviewTable';
+import { MissingPricesPanel, type CostPreviewPricing } from './CostPreviewPriceEntry';
 import { useCostPreview } from './useCostPreview';
 
 export interface CostPreviewPanelProps {
@@ -19,6 +20,10 @@ export interface CostPreviewPanelProps {
   scrap?: CostPreviewScrapEditing;
   /** Why the last scrap choice was not saved. */
   scrapError?: string | null;
+  /** Entering missing prices from here; the prices are read-only without it. */
+  pricing?: CostPreviewPricing;
+  /** Why the last price was not saved, or what was saved but not approved. */
+  priceMessage?: string | null;
 }
 
 const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'warn'; items: PreviewProblem[] }> = ({ testId, title, tone, items }) => (
@@ -43,7 +48,7 @@ const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'wa
  * on top, what would stop Costing done (with what to fix) and, apart, what the costing only warns about, then each
  * cable's cost with its BOM and the quotation total. Calculate works it out again.
  */
-export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError }) => {
+export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError, pricing, priceMessage }) => {
   const blockers = preview ? blockerItems(preview) : [];
   const warnings = preview ? warningItems(preview) : [];
   return (
@@ -90,7 +95,13 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
           {scrapError}
         </p>
       )}
-      {preview && preview.lines.length > 0 && <CostPreviewTable preview={preview} scrap={scrap} />}
+      {priceMessage && (
+        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="cost-preview-price-message">
+          {priceMessage}
+        </p>
+      )}
+      {preview && pricing && <MissingPricesPanel preview={preview} pricing={pricing} />}
+      {preview && preview.lines.length > 0 && <CostPreviewTable preview={preview} scrap={scrap} pricing={pricing} />}
     </section>
   );
 };
@@ -129,7 +140,7 @@ export const CostPreviewAndFinish: React.FC<{
   actions: readonly FlowAction[];
   onAction: (action: FlowAction) => void;
 }> = ({ token, inquiryId, reloadKey, changeKey, actions, onAction }) => {
-  const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength } = useCostPreview(token, inquiryId, reloadKey, changeKey);
+  const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice } = useCostPreview(token, inquiryId, reloadKey, changeKey);
   return (
     <>
       <CostPreviewPanel
@@ -144,6 +155,8 @@ export const CostPreviewAndFinish: React.FC<{
           onDrumLength: (lineId, input) => void saveDrumLength(lineId, input),
         }}
         scrapError={scrapError}
+        pricing={preview?.priceEntry ? { entry: preview.priceEntry, saving: savingPrice || loading, onType: typePrices, onDecide: decidePrice, onDrum: typeDrumPrice } : undefined}
+        priceMessage={priceMessage}
       />
       <CostingDoneBar preview={preview} actions={actions} onAction={onAction} />
     </>

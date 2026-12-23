@@ -35,6 +35,9 @@ import {
   type CostPreviewMetal,
 } from '../domain/costing/costPreview';
 import { rateStripWithEngine, type CostPreviewRateStrip } from '../domain/costing/costPreviewPrices';
+import type { CostPreviewPriceEntry } from '../domain/costing/costPreviewPrices';
+import { quotationPriceKeyOf } from './costing/quotationPriceKeyRepository';
+import { quotationPriceEntry } from './costing/quotationPriceEntry';
 import { normalizeCostingDate } from '../services/costingRequestService';
 import { loadBomMaterialPrices, loadCableBom, loadQuotationRates } from './costing/quotationCostingRates';
 import { dryRunCostingDone, type CheckedCostingDoneLine } from './quotationFlowCostingDone';
@@ -152,24 +155,27 @@ async function withRatesAndPrices(
   version: { id: string },
   metadata: Record<string, unknown>,
   lines: CostPreviewLine[],
-  engine: { metals: CostPreviewMetal[]; exchangeRates: CostPreviewExchangeRate[] }
-): Promise<CostPreviewRateStrip> {
-  const header = await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: version.id }, select: { currency: true, inquiryDate: true } });
+  engine: { metals: CostPreviewMetal[]; exchangeRates: CostPreviewExchangeRate[]; bomVersionOf: ReadonlyMap<string, number | undefined> },
+  actor: RequestActor
+): Promise<{ rates: CostPreviewRateStrip; priceEntry: CostPreviewPriceEntry }> {
+  const prisma = getPrisma();
+  if (!prisma) throw new QuotationFlowError('PostgreSQL is not configured or not reachable.', 'DB_UNAVAILABLE');
+  const header = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: version.id }, select: { currency: true, inquiryDate: true } });
   // The costing's own date and currency (buildV2CostingRequestFromHandoff).
   const costingDate = new Date(normalizeCostingDate(header.inquiryDate));
   const currency = (header.currency || 'USD').toUpperCase();
   for (const line of lines) {
     if (line.bom?.length || !line.materialNumber || !line.lineId) continue;
-    const own = await loadCableBom(line.materialNumber, line.lineId, costingDate);
+    const own = await loadCableBom(line.materialNumber, line.lineId, costingDate, engine.bomVersionOf.get(line.lineId));
     line.bom = own.lines;
     line.bomCosted = false;
     line.warnings = Array.from(new Set([...line.warnings, ...own.notKg]));
   }
-  const prices = await loadBomMaterialPrices(lines.flatMap((l) => (l.bom ?? []).map((b) => b.materialCode)), costingDate);
+  const prices = await loadBomMaterialPrices(lines.flatMap((l) => (l.bom ?? []).map((b) => b.materialCode)), costingDate, await quotationPriceKeyOf(version.id));
   const own = await loadQuotationRates({ metadata, currency, costingDate, usedMetals: prices.metals, priceCurrencies: prices.currencies });
   const strip = rateStripWithEngine(own, engine.metals, engine.exchangeRates);
   for (const line of lines) line.bom = (line.bom ?? []).map((b) => ({ ...b, price: prices.priceOf(b.materialCode, strip) }));
-  return strip;
+  return { rates: strip, priceEntry: await quotationPriceEntry(version.id, costingDate, actor) };
 }
 
 export async function getCostingPreview(inquiryId: string, actor: RequestActor): Promise<CostPreview> {
@@ -194,7 +200,8 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
   const metals = previewMetals(costed);
   const exchangeRates = previewExchangeRates(costed);
   const metadata = (checks.inquiryMetadata ?? version.commercialMetadata ?? {}) as Record<string, unknown>;
-  const rates = await withRatesAndPrices(version, metadata, lines, { metals, exchangeRates });
+  const bomVersionOf = new Map(checks.lines.map((l) => [l.lineId, l.computed?.request.bomVersion]));
+  const { rates, priceEntry } = await withRatesAndPrices(version, metadata, lines, { metals, exchangeRates, bomVersionOf }, actor);
   return {
     inquiryId: version.id,
     inquiryNumber: displayInquiryNumber(version),
@@ -209,6 +216,7 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
     metals,
     exchangeRates,
     rates,
+    priceEntry,
     scrapRules: scrapRuleNames(
       checks.lines.map((l) => l.computed?.preview.costSheet?.input).filter((i): i is NonNullable<typeof i> => Boolean(i))
     ),

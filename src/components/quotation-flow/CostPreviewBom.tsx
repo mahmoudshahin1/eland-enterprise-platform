@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { BomScrapInput, CostPreviewBomLine, CostPreviewLine, DrumStandardLengthInput } from '../../services/quotationFlowApiService';
 import { BOM_PRICE_STATE_LABEL } from '../../domain/costing/costPreviewPrices';
 import {
@@ -13,6 +13,7 @@ import {
   scrapRuleValue,
 } from './CostPreviewModel';
 import { CostPreviewDrums } from './CostPreviewDrums';
+import { BomPriceActions, BomPriceFormRow, type BomPriceForm, type CostPreviewPricing } from './CostPreviewPriceEntry';
 
 export interface CostPreviewBomProps {
   line: CostPreviewLine;
@@ -22,6 +23,8 @@ export interface CostPreviewBomProps {
   onChange?: (input: BomScrapInput) => void;
   /** Saves a drum row's standard production length; the drum rows are read-only without it. */
   onDrumLength?: (input: DrumStandardLengthInput) => void;
+  /** Entering a missing price and deciding a typed one; the prices are read-only without it. */
+  pricing?: CostPreviewPricing;
 }
 
 /** The "Scrap from drums" tick of one BOM line, off (with the reason) until a drum has a standard production length. */
@@ -53,7 +56,7 @@ const DrumTick: React.FC<{ line: CostPreviewLine; materialCode: string; drum: bo
 };
 
 /** The price behind one material: the figure, where it came from, its day and its state. */
-const PriceCells: React.FC<{ b: CostPreviewBomLine }> = ({ b }) => {
+const PriceCells: React.FC<{ b: CostPreviewBomLine; pricing?: CostPreviewPricing; onOpen: (form: BomPriceForm) => void }> = ({ b, pricing, onOpen }) => {
   const price = bomPriceText(b.price);
   const alert = priceIsMissing(b.price);
   return (
@@ -62,8 +65,10 @@ const PriceCells: React.FC<{ b: CostPreviewBomLine }> = ({ b }) => {
       <td className="px-2 py-1 text-slate-600">{b.price?.source ?? '—'}</td>
       <td className="whitespace-nowrap px-2 py-1 text-slate-600">{bomPriceDate(b.price)}</td>
       <td className="px-2 py-1" data-testid={`cost-preview-price-state-${b.materialCode}`}>
-        <span className={alert ? 'font-semibold text-[#9a3412]' : 'text-slate-700'}>{b.price ? BOM_PRICE_STATE_LABEL[b.price.state] : '—'}</span>
+        <span className={alert || b.price?.state === 'NOT_APPROVED' ? 'font-semibold text-[#9a3412]' : 'text-slate-700'}>{b.price ? BOM_PRICE_STATE_LABEL[b.price.state] : '—'}</span>
+        {b.price?.waiting?.typedBy && <div className="text-[11px] text-slate-600">Typed by {b.price.waiting.typedBy}.</div>}
         {b.price?.note && <div className="text-[11px] text-slate-600">{b.price.note}</div>}
+        {pricing && <BomPriceActions b={b} pricing={pricing} onOpen={onOpen} />}
       </td>
     </>
   );
@@ -110,7 +115,9 @@ const ScrapCells: React.FC<{ line: CostPreviewLine; b: CostPreviewBomLine; rules
  * "Scrap from drums" per BOM line, and enters each drum's standard production length; the server checks and keeps
  * them, and the preview runs again. The drum tick is off until a drum has a standard production length.
  */
-export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, saving, onChange, onDrumLength }) => (
+export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, saving, onChange, onDrumLength, pricing }) => {
+  const [open, setOpen] = useState<{ code: string; form: BomPriceForm } | null>(null);
+  return (
   <div className="space-y-1 bg-[#f8fafc] px-3 py-2" data-testid={`cost-preview-bom-${line.lineNumber}`}>
     <p className="text-[12px] text-slate-600">
       {onChange
@@ -134,18 +141,27 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
       </thead>
       <tbody>
         {(line.bom ?? []).map((b) => (
-          <tr key={b.materialCode} className="border-t border-[#e2e8f0] align-top" data-testid={`cost-preview-bom-row-${b.materialCode}`}>
+          <React.Fragment key={b.materialCode}>
+          <tr className="border-t border-[#e2e8f0] align-top" data-testid={`cost-preview-bom-row-${b.materialCode}`}>
             <td className="px-2 py-1">
               <span className="font-semibold text-[#002f60]">{b.materialCode}</span>
               {b.description && <span className="ml-1 text-slate-500">{b.description}</span>}
               {b.chosen && <span className="ml-1 text-[11px] font-semibold text-[#0050a2]">(set by Costing)</span>}
             </td>
             <td className="px-2 py-1 text-right tabular-nums">{b.kgPerKm.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
-            <PriceCells b={b} />
+            <PriceCells b={b} pricing={pricing} onOpen={(form) => setOpen({ code: b.materialCode, form })} />
             <ScrapCells line={line} b={b} rules={rules} saving={saving} onChange={onChange} />
             <td className="px-2 py-1 text-right tabular-nums">{scrapPercentText(b.scrapPercent)}</td>
             <td className="px-2 py-1 text-right tabular-nums">{b.costPerKg == null ? '—' : b.costPerKg === 0 && priceIsMissing(b.price) ? <span className="text-[#9a3412]">Counted as 0</span> : rateNumber(b.costPerKg)}</td>
           </tr>
+          {pricing && open?.code === b.materialCode && (
+            <tr>
+              <td colSpan={10} className="bg-[#eef5fb] px-2 py-2">
+                <BomPriceFormRow b={b} form={open.form} pricing={pricing} onClose={() => setOpen(null)} />
+              </td>
+            </tr>
+          )}
+          </React.Fragment>
         ))}
       </tbody>
     </table>
@@ -153,4 +169,5 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
       <CostPreviewDrums lineNumber={line.lineNumber} rows={line.drumRows ?? []} saving={saving} onSave={onDrumLength} />
     )}
   </div>
-);
+  );
+};
