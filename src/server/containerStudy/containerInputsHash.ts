@@ -70,7 +70,7 @@ export async function currentContainerInputsHash(db: Db, inquiryId: string): Pro
     ? [pallet.maxStackHeightMm, pallet.footprintLengthMm, pallet.footprintWidthMm, pallet.footprintStatus, pallet.emptyWeightKg, pallet.ownHeightMm, pallet.maxPayloadKg].map(figure).join('/')
     : 'none';
   // Each container type: the specification that counts now, and the newest draft that carries a door (used as a limit, not verified).
-  const specByType = new Map(specs.map((s) => [s.typeCode, s.versions.map(containerVersionView)]));
+  const specByType = new Map(specs.map((s) => [s.typeCode, s.versions.map((v) => containerVersionView(v))]));
   const containerPart = CONTAINER_TYPE_CODES.map((type) => {
     const versions = specByType.get(type) ?? [];
     const active = activeSafetyVersion(versions, now);

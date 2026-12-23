@@ -30567,7 +30567,7 @@ async function currentContainerInputsHash(db7, inquiryId) {
     db7.drumSafetyProfile.findMany({ where: { drumCode: { in: [...codes] } }, include: { versions: true } })
   ]) : [[], []];
   const palletPart = pallet ? [pallet.maxStackHeightMm, pallet.footprintLengthMm, pallet.footprintWidthMm, pallet.footprintStatus, pallet.emptyWeightKg, pallet.ownHeightMm, pallet.maxPayloadKg].map(figure2).join("/") : "none";
-  const specByType = new Map(specs.map((s2) => [s2.typeCode, s2.versions.map(containerVersionView)]));
+  const specByType = new Map(specs.map((s2) => [s2.typeCode, s2.versions.map((v) => containerVersionView(v))]));
   const containerPart = CONTAINER_TYPE_CODES.map((type) => {
     const versions = specByType.get(type) ?? [];
     const active = activeSafetyVersion(versions, now);
@@ -77599,7 +77599,7 @@ async function loadContainerStudyInputs(prisma5, inquiryId, now = /* @__PURE__ *
     };
   });
   const profiles = drumCodes.length ? await prisma5.drumSafetyProfile.findMany({ where: { drumCode: { in: drumCodes } }, include: { versions: true } }) : [];
-  const safety = new Map(profiles.map((p) => [p.drumCode, p.versions.map(drumVersionView)]));
+  const safety = new Map(profiles.map((p) => [p.drumCode, p.versions.map((v) => drumVersionView(v))]));
   const built = buildLoadUnits(
     lineFacts,
     drums,
@@ -77615,7 +77615,7 @@ async function loadContainerStudyInputs(prisma5, inquiryId, now = /* @__PURE__ *
   const specRows = await prisma5.containerSafetySpec.findMany({ include: { versions: true } });
   const specByCode = new Map(specRows.map((s2) => [s2.typeCode, s2]));
   const versions = {};
-  for (const code of CONTAINER_TYPE_CODES) versions[code] = (specByCode.get(code)?.versions ?? []).map(containerVersionView);
+  for (const code of CONTAINER_TYPE_CODES) versions[code] = (specByCode.get(code)?.versions ?? []).map((v) => containerVersionView(v));
   const fingerprint = technicalDrumFingerprint(await loadFingerprintLines(prisma5, inquiry.id));
   return { inquiry, built, specs: { versions }, fingerprint, inputsHash: await currentContainerInputsHash(prisma5, inquiry.id) };
 }
