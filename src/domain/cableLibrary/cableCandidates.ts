@@ -10,9 +10,8 @@
  * plus the parameters that matched, that differ and that the candidate does not state. At most three candidates are given. Nothing is
  * chosen here: choosing is the engineer's "Use this" click, and the server works the numbers out again when it is clicked.
  */
-import { cleanCableParams, isEmptyCableParams, type CableParams } from './cableParameters';
+import { cleanCableParams, isEmptyCableParams, readCableParameters, type CableParams } from './cableParameters';
 import { compareCableParams, type CableLibrarySourceKind, type LibraryCable, type ParamDifference } from './cableRematch';
-import { parseCableRequest } from './cableRequestParser';
 import { descriptionWords, textSimilarity } from './cableTextSimilarity';
 
 export const MAX_CABLE_CANDIDATES = 3;
@@ -60,12 +59,13 @@ const norm = (v: string | null | undefined) => String(v ?? '').trim().toUpperCas
  * (case does not matter). Only a number the library holds counts: a word that merely looks like a code names nothing.
  */
 export function namedMaterialNumber(item: CableItemInput, library: readonly LibraryCable[]): string | null {
-  const known = new Map<string, string>();
-  for (const c of library) if (c.materialNumber) known.set(norm(c.materialNumber), c.materialNumber);
+  const held = prepareLibrary(library).holdersByNumber;
+  // Only a cable of the Cable Master counts as a named material number; a number found only on an earlier quotation line or a VIP request names nothing.
+  const known = (key: string) => held.get(key)?.find((c) => c.source === 'CABLE_MASTER')?.materialNumber ?? null;
   const column = norm(item.materialNumber);
-  if (column && known.has(column)) return known.get(column)!;
+  if (column && known(column)) return known(column);
   // A word of the text counts only when it is long enough to be a material number and the library holds it.
-  for (const word of descriptionWords(item.text)) if (word.length >= 6 && /\d/.test(word) && known.has(word)) return known.get(word)!;
+  for (const word of descriptionWords(item.text)) if (word.length >= 6 && /\d/.test(word) && known(word)) return known(word);
   return null;
 }
 
@@ -91,9 +91,45 @@ function viewOf(cable: LibraryCable, params: CableParams, itemText: string, exac
   };
 }
 
-/** The parameters the item states: its text read by the one parser, with the typed parameters given by the caller on top. */
+/**
+ * The parameters the item states: its text read by the one reader (`readCableParameters`, the same one the library's cables and Rematch use,
+ * so "600/1000V", an outer diameter or a weight in the text count the same everywhere), with the typed parameters given by the caller on top.
+ */
 export function itemParams(item: CableItemInput, extra?: CableParams | null): CableParams {
-  return cleanCableParams({ ...parseCableRequest(item.text), ...(extra ?? {}) });
+  return cleanCableParams({ ...readCableParameters(item.text), ...(extra ?? {}) });
+}
+
+/** What every item of one list needs from the library, worked out once per library (one pass; never again per item). */
+interface PreparedLibrary {
+  /** One row per material number (the Cable Master's row, then C2, quotations, VIP requests), rows without a number all kept. */
+  oneRowPerNumber: LibraryCable[];
+  /** The rows of each material number, the Cable Master's row first. */
+  holdersByNumber: Map<string, LibraryCable[]>;
+}
+const preparedLibraries = new WeakMap<readonly LibraryCable[], PreparedLibrary>();
+
+function prepareLibrary(library: readonly LibraryCable[]): PreparedLibrary {
+  const found = preparedLibraries.get(library);
+  if (found) return found;
+  const bySource = [...library].sort((a, b) => SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source]);
+  const holdersByNumber = new Map<string, LibraryCable[]>();
+  const oneRowPerNumber: LibraryCable[] = [];
+  for (const c of bySource) {
+    const key = norm(c.materialNumber);
+    if (!key) {
+      oneRowPerNumber.push(c);
+      continue;
+    }
+    const held = holdersByNumber.get(key);
+    if (held) held.push(c);
+    else {
+      holdersByNumber.set(key, [c]);
+      oneRowPerNumber.push(c);
+    }
+  }
+  const prepared = { oneRowPerNumber, holdersByNumber };
+  preparedLibraries.set(library, prepared);
+  return prepared;
 }
 
 export function proposeCableCandidates(
@@ -105,10 +141,11 @@ export function proposeCableCandidates(
   const params = itemParams(item, opts.params);
   const named = namedMaterialNumber(item, library);
   const views: CableCandidateView[] = [];
+  const prepared = prepareLibrary(library);
   if (named) {
     // The cable of that number: the Cable Master's own row first, then the other sources.
-    const holders = library.filter((c) => norm(c.materialNumber) === norm(named)).sort((a, b) => SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source]);
-    if (holders[0]) views.push(viewOf(holders[0], params, item.text, true));
+    const holder = prepared.holdersByNumber.get(norm(named))?.find((c) => c.source === 'CABLE_MASTER');
+    if (holder) views.push(viewOf(holder, params, item.text, true));
   }
   // Parameter candidates need the item to say what cable it is: its cores and size at least. One stated word (a conductor, a voltage)
   // would put every cable of that kind at 100%, so such an item is left for the person to complete.
@@ -116,9 +153,7 @@ export function proposeCableCandidates(
     const taken = new Set(views.map((v) => norm(v.materialNumber)).filter(Boolean));
     const seen = new Set<string>();
     // One material number is one cable: when several sources hold it, the Cable Master's row (then C2, quotations, VIP requests) speaks for it.
-    const bySource = [...library].sort((a, b) => SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source]);
-    const oneRowPerNumber = bySource.filter((c, i) => !c.materialNumber || bySource.findIndex((o) => norm(o.materialNumber) === norm(c.materialNumber)) === i);
-    const rest = oneRowPerNumber
+    const rest = prepared.oneRowPerNumber
       .filter((c) => !(c.materialNumber && taken.has(norm(c.materialNumber))))
       .map((c) => viewOf(c, params, item.text, false))
       .filter((v) => v.parameterScore > 0)

@@ -52,13 +52,16 @@ export const TechQuoteItemProposals: React.FC<{
 
   if (!data || (data.itemLists.length === 0 && data.proposals.length === 0)) return error ? <p className="text-[12px] text-red-700" role="alert">{error}</p> : null;
 
+  // The list's own length counts only with a unit (km or m): a number with no unit is never read as one, the length is typed.
+  const statesLength = (p: ItemProposal) => Boolean(p.quantity && p.quantity > 0 && (p.uom === 'KM' || p.uom === 'M'));
   const open = data.proposals.filter((p) => p.status === 'OPEN');
-  const exactCount = open.filter((p) => p.candidates[0] && acceptableAsExactMaterialNumber(p.candidates[0])).length;
+  // Accept all takes only items whose length the list states with its unit; the others are bound by hand with a typed length.
+  const exactCount = open.filter((p) => p.candidates[0] && acceptableAsExactMaterialNumber(p.candidates[0]) && statesLength(p)).length;
   const unread = data.itemLists.filter((l) => l.items === 0);
   const changed = data.proposals.filter((p) => p.changedAt);
 
   const lengthFor = (p: ItemProposal): { ok: boolean; metres?: number } => {
-    if (p.quantity && p.quantity > 0) return { ok: true };
+    if (statesLength(p)) return { ok: true };
     const typed = Number(lengths[p.id]);
     return typed > 0 ? { ok: true, metres: typed } : { ok: false };
   };
@@ -165,9 +168,9 @@ export const TechQuoteItemProposals: React.FC<{
                 <p className="mt-1 text-[12px] text-slate-600">No cable of the library is proposed for this item. Add it with Add cable or the search.</p>
               ) : (
                 <div className="mt-1 space-y-1.5">
-                  {!p.quantity && canEdit && (
+                  {!statesLength(p) && canEdit && (
                     <label className="flex items-center gap-2 text-[12px]">
-                      <span>Length in metres (the list has none)</span>
+                      <span>{p.quantity ? `Length in metres (the list gives ${p.quantity} with no unit)` : 'Length in metres (the list has none)'}</span>
                       <input
                         className="w-28 border border-[#99b9da] px-2 py-1"
                         inputMode="decimal"

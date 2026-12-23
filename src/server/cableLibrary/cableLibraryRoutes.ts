@@ -37,7 +37,7 @@ import {
   useCableMatchOnLine,
 } from './technicalQuotationCableService';
 import { getVipBuildGroup, vipCablePrefill } from './vipCableBuildService';
-import { bindSearchedCable, searchCables } from './cableSearchService';
+import { bindSearchedCable, libraryReadApprovedOnly, searchCables } from './cableSearchService';
 import { acceptExactItemProposals, bindItemProposal, listItemProposals, readItemListNow, refreshItemProposals } from './cableProposalService';
 import { approveQuotationLineCable, buildQuotationLineCable } from './quotationNewCableService';
 import type { CableLibraryContext } from './cableLibraryRepository';
@@ -100,7 +100,7 @@ cableLibraryRouter.get(
     assertCanUseCableLibrary(actor);
     const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : '';
     const owners = inquiryId ? (await quotationLibraryContext(inquiryId)).customerMasterIds ?? [] : [];
-    return browseCables(req.query, actor, owners, req.query.forQuotationLine === 'true');
+    return browseCables(req.query, actor, owners, libraryReadApprovedOnly(req.query));
   })
 );
 
@@ -110,7 +110,7 @@ cableLibraryRouter.get(
     assertCanUseCableLibrary(actor);
     const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : '';
     const owners = inquiryId ? (await quotationLibraryContext(inquiryId)).customerMasterIds ?? [] : [];
-    return searchCables(req.query, actor, owners, req.query.forQuotationLine === 'true');
+    return searchCables(req.query, actor, owners, libraryReadApprovedOnly(req.query));
   })
 );
 cableLibraryRouter.post('/quotations/:inquiryId/lines/bind-searched', route((req, actor) => bindSearchedCable(req.params.inquiryId, req.body || {}, actor)));

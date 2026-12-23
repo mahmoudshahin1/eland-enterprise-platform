@@ -4,13 +4,13 @@ import dotenv from 'dotenv';
 import * as XLSX from 'xlsx';
 import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
-import type { RequestActor } from '../auth';
+import { hydrateActorFromDatabase, type RequestActor } from '../auth';
 import { runQuotationFlowAction } from '../quotationFlowService';
 import { addInquiryAttachment } from '../commercialRepository';
 import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
 import { commitIntake, previewIntake } from '../rfqIntakeService';
 import { findLibraryCable } from './cableLibraryRepository';
-import { searchCables, bindSearchedCable } from './cableSearchService';
+import { searchCables, bindSearchedCable, libraryReadApprovedOnly } from './cableSearchService';
 import { useCableMatchOnLine } from './technicalQuotationCableService';
 import {
   acceptExactItemProposals, bindItemProposal, listItemProposals, pendingProposalJobs, proposeForAttachment, readItemListNow, refreshItemProposals,
@@ -134,7 +134,9 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
     const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } }, select: { id: true, inquiryNumber: true } });
     const inquiryIds = inquiries.map((i) => i.id);
     await prisma.cableItemProposal.deleteMany({ where: { inquiryId: { in: inquiryIds } } });
-    await prisma.auditEvent.deleteMany({ where: { OR: [{ entityId: { in: inquiries.map((i) => i.inquiryNumber) } }, { actorId: { in: ids } }, { entity: 'CableImportBatch' }, { entityId: { in: inquiryIds } }] } }).catch(() => undefined);
+    // Only this test's own batches (the audit rows of any other batch in the database are never touched).
+    const ownBatchIds = (await prisma.cableImportBatch.findMany({ where: { uploadedByUserId: { in: ids } }, select: { id: true } })).map((b) => b.id);
+    await prisma.auditEvent.deleteMany({ where: { OR: [{ entityId: { in: inquiries.map((i) => i.inquiryNumber) } }, { actorId: { in: ids } }, { entity: 'CableImportBatch', entityId: { in: ownBatchIds } }, { entityId: { in: inquiryIds } }] } }).catch(() => undefined);
     const batches = await prisma.cableImportBatch.findMany({ where: { uploadedByUserId: { in: ids } }, select: { id: true, rows: { select: { appliedMaterialNumber: true } } } });
     const imported = batches.flatMap((b) => b.rows.map((r) => r.appliedMaterialNumber)).filter((m): m is string => Boolean(m));
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: [...numbers, ...imported] } } });
@@ -265,6 +267,21 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       assert.ok(added.id);
     });
 
+    it('a quantity with no unit is never read as kilometres: the item cannot be bound, nor accepted with the others, until a length is typed', async () => {
+      const { q } = await salesList([header, ['1', materials.A, '4x240 Cu XLPE SWA PVC 0.6/1kV', '500', '']], 'nounit');
+      const [item] = (await listItemProposals(q.id, people.eng1)).proposals;
+      assert.deepEqual([item.quantity, item.uom], [500, null], 'the list gave 500 and no unit');
+      const bind = (body: Record<string, unknown>) => bindItemProposal(q.id, item.id, { source: 'CABLE_MASTER', id: materials.A, ...body }, people.eng1);
+      assert.match((await refusal(bind({}))).message, /no unit \(km or m\)/);
+      const taken = await acceptExactItemProposals(q.id, people.eng1);
+      assert.equal(taken.accepted, 0, 'Accept all does not take it');
+      assert.ok(taken.skipped.some((x) => x.itemNo === 1 && /no unit/.test(x.reason)), JSON.stringify(taken.skipped));
+      assert.equal(await getPrisma()!.commercialInquiryLine.count({ where: { inquiryId: q.id } }), 1, 'nothing was added (only the placeholder)');
+      await bind({ lengthMeters: 500 });
+      const added = (await getPrisma()!.commercialInquiryLine.findMany({ where: { inquiryId: q.id } })).filter((l) => l.lineNumber > 1);
+      assert.equal(Number(added[0].requestedLengthMeters), 500, 'the typed length, not 500 km');
+    });
+
     it('"Accept all exact material-number matches" takes only the items whose file names a material number; CLOSE candidates and conflicts stay open', async () => {
       const { q } = await salesList([header, ['1', materials.A, '4x240 Cu XLPE SWA PVC 0.6/1kV', '1', 'km'], ['2', '', '4x240 Cu XLPE SWA LSHF 0.6/1kV', '1', 'km'], ['3', materials.A, '4x95 Cu XLPE SWA PVC 0.6/1kV', '1', 'km'], ['4', materials.OWN, '1x95 Al XLPE PVC 0.6/1kV', '1', 'km']], 'exact');
       const outcome = await acceptExactItemProposals(q.id, people.eng1);
@@ -285,6 +302,17 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       const item = refreshed.proposals[0];
       assert.ok(item.changedAt && /first was/.test(item.changeNote ?? ''));
       assert.equal(item.candidates[0].materialNumber, materials.NEW26);
+    });
+
+    it('item list actions follow the engineer rule: the holding engineer reads and rematches; another engineer and Sales do not', async () => {
+      const { q, added } = await salesList([header, ['1', '', '2x6 Cu PVC 0.6/1kV', '1', 'km']], 'guard');
+      const before = await getPrisma()!.cableItemProposal.count({ where: { inquiryId: q.id } });
+      for (const who of ['eng2', 'sales'] as const) {
+        assert.ok(await refusal(readItemListNow(q.id, added.id, people[who])), `${who}: Read this list is refused`);
+        assert.ok(await refusal(refreshItemProposals(q.id, people[who])), `${who}: Rematch is refused`);
+      }
+      assert.equal(await getPrisma()!.cableItemProposal.count({ where: { inquiryId: q.id } }), before, 'nothing was written');
+      assert.equal((await readItemListNow(q.id, added.id, people.eng1)).items, 1, 'the holding engineer reads the list');
     });
   });
 
@@ -307,6 +335,18 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       assert.equal(paged.pageSize, 5);
       assert.ok(paged.hits.length <= 5 && paged.total >= paged.hits.length);
       assert.match((await refusal(searchCables({ q: 'x' }, people.sales, [], true))).message, /Technical Office/);
+    });
+
+    it('manual search for a quotation offers approved cables', async () => {
+      const q = await quotation({ take: true });
+      for (const query of [{ inquiryId: q.id }, { inquiryId: q.id, forQuotationLine: 'false' }, { inquiryId: q.id, forQuotationLine: false }, { forQuotationLine: 'true' }]) {
+        assert.equal(libraryReadApprovedOnly(query), true, JSON.stringify(query));
+      }
+      assert.equal(libraryReadApprovedOnly({}), false, 'a read with no quotation and no flag (the VIP build page) is unchanged');
+      // The route passes that decision on.
+      const asked = { inquiryId: q.id, forQuotationLine: 'false', q: stamp };
+      const found = (await searchCables(asked, people.eng1, [customerId], libraryReadApprovedOnly(asked))).hits.map((h) => h.materialNumber);
+      for (const k of ['PEND', 'REJ']) assert.equal(found.includes(materials[k]), false, `${k} is not offered`);
     });
 
     it('Bind adds the line only on a click, by the engineer holding the quotation, after the server looks the cable up again', async () => {
@@ -369,6 +409,8 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       return (XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer).toString('base64');
     };
     let n = 0;
+    /** The decision with the rematch limited to the quotations of this test (the rematch of a real database is never touched). */
+    const decide = (batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor, rematchInquiryIds: string[] = []) => decideCableImport(batchId, body, actor, { rematchInquiryIds });
     const upload = (cables: string[][], actor = people.eng1, bom?: string[][], drop: string[] = []) => uploadCableImport({ fileName: `import-${stamp}-${(n += 1)}.xlsx`, contentBase64: workbook(cables, bom, drop) }, actor);
 
     it('the template downloads for the Technical Office with every column, and nobody else', () => {
@@ -419,9 +461,9 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       const b = `AP2-${stamp}`;
       const up1 = await upload([row(a)]);
       const up2 = await upload([row(b)], people.mgr1);
-      const first = await decideCableImport(up1.batchId, { decision: 'APPROVE' }, people.sectionHead);
+      const first = await decide(up1.batchId, { decision: 'APPROVE' }, people.sectionHead);
       assert.deepEqual(first.createdCables, [a]);
-      const second = await decideCableImport(up2.batchId, { decision: 'APPROVE' }, people.mgr2);
+      const second = await decide(up2.batchId, { decision: 'APPROVE' }, people.mgr2);
       assert.deepEqual(second.createdCables, [b]);
       const prisma = getPrisma()!;
       for (const mat of [a, b]) {
@@ -438,30 +480,74 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
 
     it('approval refused: the uploader (a manager, a Section Head or not), a TO engineer, Admin, Sales and a customer; a second decision is refused', async () => {
       const own = await upload([row(`SELF-${stamp}`)], people.sectionHead);
-      assert.match((await refusal(decideCableImport(own.batchId, { decision: 'APPROVE' }, people.sectionHead))).message, /another Technical Office manager/);
+      assert.match((await refusal(decide(own.batchId, { decision: 'APPROVE' }, people.sectionHead))).message, /another Technical Office manager/);
       const ownMgr = await upload([row(`SELF2-${stamp}`)], people.mgr1);
-      assert.match((await refusal(decideCableImport(ownMgr.batchId, { decision: 'APPROVE' }, people.mgr1))).message, /another Technical Office manager/);
+      assert.match((await refusal(decide(ownMgr.batchId, { decision: 'APPROVE' }, people.mgr1))).message, /another Technical Office manager/);
       const batch = await upload([row(`NOAP-${stamp}`)]);
-      for (const k of ['eng2', 'admin', 'sales']) assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'APPROVE' }, people[k]))).message, /Only a Technical Office manager/, k);
-      assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'APPROVE' }, { ...people.sales, userType: 'customer' }))).message, /Only a Technical Office manager|Technical Office/);
+      for (const k of ['eng2', 'admin', 'sales']) assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, people[k]))).message, /Only a Technical Office manager/, k);
+      assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, { ...people.sales, userType: 'customer' }))).message, /Only a Technical Office manager|Technical Office/);
       assert.equal(await getPrisma()!.cableMaster.count({ where: { materialNumber: `NOAP-${stamp}` } }), 0, 'nothing was created by any refused attempt');
-      await decideCableImport(batch.batchId, { decision: 'APPROVE' }, people.mgr2);
+      await decide(batch.batchId, { decision: 'APPROVE' }, people.mgr2);
       materials.noap = `NOAP-${stamp}`;
-      assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'APPROVE' }, people.mgr1))).message, /Nothing in this import is waiting/);
+      assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, people.mgr1))).message, /Nothing in this import is waiting/);
     });
 
     it('rejection needs a reason (English, 500 characters at most); a reject with a reason creates nothing and tells the uploader', async () => {
       const batch = await upload([row(`REJ1-${stamp}`)]);
-      assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'REJECT' }, people.mgr1))).message, /reason is needed/);
-      assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'REJECT', reason: '   ' }, people.mgr1))).message, /reason is needed/);
-      assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'REJECT', reason: 'x'.repeat(501) }, people.mgr1))).message, /at most 500/);
-      assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'REJECT', reason: 'هذا غير صحيح' }, people.mgr1))).message, /English/i);
-      const done = await decideCableImport(batch.batchId, { decision: 'REJECT', reason: 'The designation does not match the C2 record.' }, people.mgr1);
+      assert.match((await refusal(decide(batch.batchId, { decision: 'REJECT' }, people.mgr1))).message, /reason is needed/);
+      assert.match((await refusal(decide(batch.batchId, { decision: 'REJECT', reason: '   ' }, people.mgr1))).message, /reason is needed/);
+      assert.match((await refusal(decide(batch.batchId, { decision: 'REJECT', reason: 'x'.repeat(501) }, people.mgr1))).message, /at most 500/);
+      assert.match((await refusal(decide(batch.batchId, { decision: 'REJECT', reason: 'هذا غير صحيح' }, people.mgr1))).message, /English/i);
+      const done = await decide(batch.batchId, { decision: 'REJECT', reason: 'The designation does not match the C2 record.' }, people.mgr1);
       assert.equal(done.status, 'REJECTED');
       assert.equal(await getPrisma()!.cableMaster.count({ where: { materialNumber: `REJ1-${stamp}` } }), 0);
       const row0 = await getPrisma()!.cableImportRow.findFirstOrThrow({ where: { batchId: batch.batchId } });
       assert.deepEqual([row0.status, row0.decisionReason, row0.decidedByUserId], ['REJECTED', 'The designation does not match the C2 record.', people.mgr1.id]);
       assert.equal(await getPrisma()!.userNotification.count({ where: { userAccountId: people.eng1.id, eventCode: 'CABLE_IMPORT_REJECTED', entityId: batch.batchId } }), 1);
+    });
+
+    it('a raw material repeated in the same stage of one cable is refused at upload (approval could never succeed), and the queue links to the Cable import tab', async () => {
+      const prisma = getPrisma()!;
+      const rm = `RMD-${stamp}`;
+      await prisma.rawMaterial.create({ data: { code: rm, description: `Test raw material ${rm}`, uom: 'kg' } });
+      try {
+        const mat = `DUP-${stamp}`;
+        const err = await refusal(upload([row(mat)], people.eng1, [[mat, rm, '1', 'kg', 'SHEATH'], [mat, rm, '2', 'kg', 'SHEATH']]));
+        assert.match(err.message, /is repeated for/);
+        assert.equal(await prisma.cableImportBatch.count({ where: { fileName: { contains: `import-${stamp}-${n}.xlsx` } } }), 0, 'nothing was staged');
+        const ok = await upload([row(mat)], people.eng1, [[mat, rm, '1', 'kg', 'SHEATH'], [mat, rm, '2', 'kg', 'INSULATION']]);
+        const note = await prisma.userNotification.findFirst({ where: { entityType: 'CableImportBatch', entityId: ok.batchId } });
+        assert.equal(note?.link, '/internal/technical-office?tab=cable-import', 'the notice opens the Cable import tab');
+      } finally {
+        await prisma.rawMaterial.deleteMany({ where: { code: rm } });
+      }
+    });
+
+    it('the approver sees the BOM changes of an existing cable line by line (a line added, dropped or changed); the same BOM shows none', async () => {
+      const prisma = getPrisma()!;
+      const rm1 = `RMX1-${stamp}`;
+      const rm2 = `RMX2-${stamp}`;
+      const rm3 = `RMX3-${stamp}`;
+      for (const code of [rm1, rm2, rm3]) await prisma.rawMaterial.create({ data: { code, description: `Test raw material ${code}`, uom: 'kg' } });
+      try {
+        await prisma.cableBomLine.createMany({ data: [
+          { cableMaterialNumber: materials.A, rawMaterialCode: rm1, consumption: 2, uom: 'kg', processStage: 'INSULATION', bomVersion: 1 },
+          { cableMaterialNumber: materials.A, rawMaterialCode: rm2, consumption: 1, uom: 'kg', processStage: 'SHEATH', bomVersion: 1 },
+        ] });
+        const same = await upload([row(materials.A)], people.eng1, [[materials.A, rm1, '2', 'kg', 'INSULATION'], [materials.A, rm2, '1', 'kg', 'SHEATH']]);
+        const noChange = (await prisma.cableImportRow.findFirstOrThrow({ where: { batchId: same.batchId } })).proposedChange as Record<string, unknown> | null;
+        assert.deepEqual(Object.keys(noChange ?? {}).filter((k) => k.startsWith('BOM ')), [], 'the same BOM lists nothing');
+        const changed = await upload([row(materials.A)], people.eng1, [[materials.A, rm1, '2.5', 'kg', 'INSULATION'], [materials.A, rm3, '0.4', 'kg', 'SHEATH']]);
+        const diff = (await prisma.cableImportRow.findFirstOrThrow({ where: { batchId: changed.batchId } })).proposedChange as Record<string, { from: string; to: string }>;
+        assert.deepEqual(diff[`BOM ${rm1} (insulation)`], { from: '2 kg', to: '2.5 kg' }, 'a changed quantity');
+        assert.deepEqual(diff[`BOM ${rm3} (sheath)`], { from: '—', to: '0.4 kg' }, 'a line the file adds');
+        assert.deepEqual(diff[`BOM ${rm2} (sheath)`], { from: '1 kg', to: 'removed' }, 'a line the file drops');
+        const listed = (await listCableImports(people.mgr1)).batches.find((b) => b.id === changed.batchId)!.rows[0];
+        assert.ok(Object.keys(listed.proposedChange ?? {}).some((k) => k.startsWith('BOM ')), 'the approver\'s list carries the BOM differences');
+      } finally {
+        await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: materials.A, rawMaterialCode: { in: [rm1, rm2, rm3] } } });
+        await prisma.rawMaterial.deleteMany({ where: { code: { in: [rm1, rm2, rm3] } } });
+      }
     });
 
     it('a change to an EXISTING material is staged with the change, approved as APPROVED_NOT_APPLIED, and the existing cable is not touched', async () => {
@@ -474,7 +560,7 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       assert.equal(change.description.to, `Changed designation ${stamp}`);
       // while it waits, the existing cable is untouched
       assert.equal((await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: materials.A } })).description, before.description);
-      const done = await decideCableImport(batch.batchId, { decision: 'APPROVE' }, people.mgr2);
+      const done = await decide(batch.batchId, { decision: 'APPROVE' }, people.mgr2);
       assert.deepEqual([done.createdCables, done.notApplied], [[], [materials.A]]);
       const after = await getPrisma()!.cableMaster.findUniqueOrThrow({ where: { materialNumber: materials.A } });
       assert.deepEqual([after.description, after.sheath, after.updatedAt.getTime()], [before.description, before.sheath, before.updatedAt.getTime()], 'nothing was overwritten in place');
@@ -494,10 +580,10 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       const asAdmin = await refusal(listCableImports(people.admin));
       assert.match(asAdmin.message, /Technical Office/);
       const [r1, r2] = asMgr.rows;
-      const one = await decideCableImport(batch.batchId, { decision: 'APPROVE', rowIds: [r1.id] }, people.mgr1);
+      const one = await decide(batch.batchId, { decision: 'APPROVE', rowIds: [r1.id] }, people.mgr1);
       assert.equal(one.status, 'PENDING_APPROVAL', 'one row is still waiting');
       assert.deepEqual(one.createdCables, [r1.materialNumber]);
-      const two = await decideCableImport(batch.batchId, { decision: 'REJECT', reason: 'Duplicate of an older record.', rowIds: [r2.id] }, people.mgr1);
+      const two = await decide(batch.batchId, { decision: 'REJECT', reason: 'Duplicate of an older record.', rowIds: [r2.id] }, people.mgr1);
       assert.equal(two.status, 'APPROVED');
       materials.q1 = r1.materialNumber;
       const own = (await listCableImports(people.mgr1)).batches.find((b) => b.id === batch.batchId)!;
@@ -508,11 +594,42 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       const { q } = await salesList([['Item', 'Description', 'Qty', 'Unit'], ['1', '4x35 Cu XLPE SWA PVC 0.6/1kV IEC 60502-1', '1', 'km']], 'after');
       const mat = `AFT-${stamp}`;
       const up = await upload([row(mat, { 'Size mm2': '35', Designation: `Cu/XLPE/SWA/PVC 0.6/1 kV 4x35 mm2 ${stamp}` })]);
-      await decideCableImport(up.batchId, { decision: 'APPROVE' }, people.mgr1);
+      await decide(up.batchId, { decision: 'APPROVE' }, people.mgr1, [q.id]);
       materials.aft = mat;
+      // The approval has answered; the rematch is a job that runs after it (it is not done yet, and nothing was marked yet).
+      assert.ok(pendingProposalJobs.size > 0, 'the rematch is scheduled, not run inside the approval');
+      assert.equal((await listItemProposals(q.id, people.eng1)).proposals[0].changedAt, null, 'the approval answered before the rematch ran');
+      await Promise.allSettled([...pendingProposalJobs]);
       const item = (await listItemProposals(q.id, people.eng1)).proposals[0];
       assert.equal(item.candidates[0].materialNumber, mat);
       assert.ok(item.changedAt, 'highlighted as changed');
+    });
+
+    it('role codes of a signed-in user come from active roles', async () => {
+      const prisma = getPrisma()!;
+      const dead = await prisma.role.create({ data: { code: `TO_MANAGER_OFF_${stamp}`.toUpperCase(), name: `Off ${stamp}`, isActive: false } as never });
+      const who = await person('rolesoff', 'TECHNICAL_OFFICE_ENGINEER');
+      await prisma.userRole.create({ data: { userId: who.id!, roleId: dead.id } });
+      const session = await prisma.userSession.create({ data: { userId: who.id!, refreshTokenHash: `${stamp}-roles-off`, expiresAt: new Date(Date.now() + 3600_000) } });
+      try {
+        const seen = await hydrateActorFromDatabase({ id: who.id!, userType: 'internal', sessionId: session.id } as RequestActor);
+        assert.ok(seen.roles?.includes('TECHNICAL_OFFICE_ENGINEER'), 'the active role counts');
+        assert.equal(seen.roles?.includes(dead.code), false, 'an inactive role is not among the roles');
+        // The decision gate reads the role codes.
+        const live = await prisma.role.findUniqueOrThrow({ where: { code: 'TECHNICAL_OFFICE_MANAGER' } });
+        await prisma.userRole.create({ data: { userId: who.id!, roleId: live.id } });
+        const withManager = await hydrateActorFromDatabase({ id: who.id!, userType: 'internal', sessionId: session.id } as RequestActor);
+        assert.ok(withManager.roles?.includes('TECHNICAL_OFFICE_MANAGER'), 'the active manager role counts');
+        await prisma.userRole.delete({ where: { userId_roleId: { userId: who.id!, roleId: live.id } } });
+        await prisma.userRole.deleteMany({ where: { userId: who.id!, roleId: dead.id } });
+        await prisma.userRole.create({ data: { userId: who.id!, roleId: dead.id } });
+        const batch = await upload([row(`ROFF-${stamp}`)]);
+        assert.ok((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, seen))).message, 'the decision is refused');
+      } finally {
+        await prisma.userSession.deleteMany({ where: { userId: who.id! } });
+        await prisma.userRole.deleteMany({ where: { userId: who.id!, roleId: dead.id } });
+        await prisma.role.deleteMany({ where: { id: dead.id } });
+      }
     });
 
     it('the Section Head label is set by Admin only, audited, and changes no permission', async () => {
@@ -525,7 +642,7 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       assert.equal(await getPrisma()!.auditEvent.count({ where: { entity: 'UserAccount', entityId: target.id!, action: 'UPDATE_USER' } }) >= 1, true, 'audited');
       // the label alone gives no approval right
       const batch = await upload([row(`LBL-${stamp}`)], people.eng1);
-      assert.match((await refusal(decideCableImport(batch.batchId, { decision: 'APPROVE' }, { ...target, roles: ['TECHNICAL_OFFICE_ENGINEER'] }))).message, /Only a Technical Office manager/);
+      assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, { ...target, roles: ['TECHNICAL_OFFICE_ENGINEER'] }))).message, /Only a Technical Office manager/);
       materials.lbl = `LBL-${stamp}`;
     });
   });

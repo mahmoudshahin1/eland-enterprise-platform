@@ -14,13 +14,12 @@ import { getPrisma } from '../db';
 import { readStoredFile } from '../fileStorage';
 import { addTechnicalOfficeLineTo, loadWritableInquiry, recordTechnicalActivity, requireEngineer, getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
 import { acceptableAsExactMaterialNumber, proposeCableCandidates, type CableCandidateView } from '../../domain/cableLibrary/cableCandidates';
-import { cleanCableParams, describeCableParams, type CableParams } from '../../domain/cableLibrary/cableParameters';
-import { parseCableRequest } from '../../domain/cableLibrary/cableRequestParser';
-import { intakeLineLengthMeters, normaliseUom, type IntakeLineInput } from '../../domain/rfqIntakeAgent';
+import { cleanCableParams, describeCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
+import { lengthMetersOf, normaliseUom, type IntakeLineInput } from '../../domain/rfqIntakeAgent';
 import { aiCableParseEnabled, aiParseDescription } from './cableAiParse';
 import { readItemListLines } from './cableDocumentReader';
 import { assertCanUseCableLibrary } from './cableLibraryAccess';
-import { loadCableLibrary } from './cableLibraryRepository';
+import { clearCableLibraryCache, loadCableLibrary, loadCableLibraryCached } from './cableLibraryRepository';
 import { recomputeCableMatch } from './matchRecompute';
 import { quotationLibraryContext } from './technicalQuotationCableService';
 
@@ -41,7 +40,7 @@ export const pendingProposalJobs = new Set<Promise<unknown>>();
 /** After a Sales upload: read the item list in the background. A failure is logged and never blocks the upload. */
 export function scheduleItemListProposals(inquiryId: string, attachmentId: string, fileName: string, uploaderDepartment: string | null | undefined, actor: RequestActor): void {
   if (uploaderDepartment !== 'SALES' || !isItemListFile(fileName)) return;
-  const job = proposeForAttachment(inquiryId, attachmentId, actor).catch((err) => {
+  const job = proposeForAttachment(inquiryId, attachmentId, actor, { sharedLibraryRead: true }).catch((err) => {
     console.error('[cableProposals] the item list could not be read', err instanceof Error ? err.message : err);
   });
   pendingProposalJobs.add(job);
@@ -63,14 +62,17 @@ export interface ProposalRunResult {
  * Reads one attached item list and stores the proposals. Idempotent: a second run with the same list and library changes nothing; with
  * `refresh` (after a new cable entered the library) an item whose candidates changed is updated and marked changed. A bound item is not touched.
  */
-export async function proposeForAttachment(inquiryId: string, attachmentId: string, actor: RequestActor, opts: { refresh?: boolean } = {}): Promise<ProposalRunResult> {
+export async function proposeForAttachment(inquiryId: string, attachmentId: string, actor: RequestActor, opts: { refresh?: boolean; sharedLibraryRead?: boolean } = {}): Promise<ProposalRunResult> {
   const prisma = db();
   const attachment = await prisma.commercialInquiryAttachment.findFirst({ where: { id: attachmentId, inquiryId }, select: { id: true, fileName: true, storedFileId: true, content: true } });
   if (!attachment) throw issue('NOT_FOUND', 'That file is not on this quotation.');
   if (!isItemListFile(attachment.fileName)) throw issue('VALIDATION_FAILED', `${attachment.fileName} is not an item list (Excel, CSV, PDF or text).`);
   const warnings: string[] = [];
   const bytes = attachment.storedFileId ? (await readStoredFile(actor, attachment.storedFileId)).content : attachment.content ? Buffer.from(attachment.content) : Buffer.alloc(0);
-  const items = (await readItemListLines({ name: attachment.fileName, bytes }, warnings)).slice(0, MAX_ITEMS);
+  const read = await readItemListLines({ name: attachment.fileName, bytes }, warnings);
+  // More items than the limit are cut, and that is said (never silently).
+  if (read.length > MAX_ITEMS) warnings.push(`${attachment.fileName}: the list has ${read.length} items; only the first ${MAX_ITEMS} were read. Split the list to read the rest.`);
+  const items = read.slice(0, MAX_ITEMS);
   const existing = new Map((await prisma.cableItemProposal.findMany({ where: { attachmentId } })).map((p) => [p.itemNo, p]));
   const result: ProposalRunResult = { items: items.length, created: 0, changed: 0, unchanged: 0, warnings };
   if (items.length === 0) return result;
@@ -80,7 +82,9 @@ export async function proposeForAttachment(inquiryId: string, attachmentId: stri
     return result;
   }
   const ctx = await quotationLibraryContext(inquiryId, { approvedCableMasterOnly: true });
-  const library = await loadCableLibrary(ctx);
+  // The background jobs that read many lists in a row share one short-lived read of the library (the rematch after an import clears it
+  // first). What a person asks for (Read this list, Rematch) always reads the library afresh.
+  const library = opts.sharedLibraryRead ? await loadCableLibraryCached(ctx) : await loadCableLibrary(ctx);
   for (const [i, item] of items.entries()) {
     const itemNo = i + 1;
     const prior = existing.get(itemNo);
@@ -119,7 +123,7 @@ async function proposeOne(item: IntakeLineInput, library: Awaited<ReturnType<typ
   // same matcher (the text parser's own readings win), never a choice.
   if (aiCableParseEnabled() && !(base.params.cores && base.params.sizeMm2)) {
     const ai = await aiParseDescription(item.text);
-    if (ai) return proposeCableCandidates({ text: item.text, materialNumber: item.materialNumber }, library, { params: cleanCableParams({ ...ai, ...parseCableRequest(item.text) }) });
+    if (ai) return proposeCableCandidates({ text: item.text, materialNumber: item.materialNumber }, library, { params: cleanCableParams({ ...ai, ...readCableParameters(item.text) }) });
   }
   return base;
 }
@@ -161,14 +165,17 @@ export async function listItemProposals(inquiryId: string, actor: RequestActor):
 
 /** The engineer reads one attached item list now (a list attached before this step, or one the job could not read). */
 export async function readItemListNow(inquiryId: string, attachmentId: string, actor: RequestActor) {
-  assertCanUseCableLibrary(actor);
+  // Follows the engineer rule of the other item list actions.
+  requireEngineer(actor);
+  await loadWritableInquiry(inquiryId, actor);
   const ctx = await quotationLibraryContext(inquiryId);
   return { ...(await proposeForAttachment(ctx.inquiryId, attachmentId, actor)), ...(await listItemProposals(ctx.inquiryId, actor)) };
 }
 
 /** Rematch all item lists of one quotation (the engineer's button): open items are worked out again and the ones that changed are marked. */
 export async function refreshItemProposals(inquiryId: string, actor: RequestActor) {
-  assertCanUseCableLibrary(actor);
+  requireEngineer(actor);
+  await loadWritableInquiry(inquiryId, actor);
   const ctx = await quotationLibraryContext(inquiryId);
   const lists = await db().cableItemProposal.findMany({ where: { inquiryId: ctx.inquiryId }, select: { attachmentId: true }, distinct: ['attachmentId'] });
   let changed = 0;
@@ -177,18 +184,35 @@ export async function refreshItemProposals(inquiryId: string, actor: RequestActo
 }
 
 /** After an approved import added cables: every quotation with open proposals is rematched; what changed is marked. */
-export async function afterCableImportApproved(actor: RequestActor): Promise<{ quotations: number; changed: number }> {
+export async function afterCableImportApproved(actor: RequestActor, opts: { inquiryIds?: readonly string[] } = {}): Promise<{ quotations: number; changed: number }> {
   const prisma = db();
-  const open = await prisma.cableItemProposal.findMany({ where: { status: 'OPEN', inquiry: { isCurrent: true, status: { not: 'CANCELLED' } } }, select: { inquiryId: true, attachmentId: true }, distinct: ['inquiryId', 'attachmentId'] });
+  clearCableLibraryCache();
+  const open = await prisma.cableItemProposal.findMany({ where: { status: 'OPEN', ...(opts.inquiryIds ? { inquiryId: { in: [...opts.inquiryIds] } } : {}), inquiry: { isCurrent: true, status: { not: 'CANCELLED' } } }, select: { inquiryId: true, attachmentId: true }, distinct: ['inquiryId', 'attachmentId'] });
   let changed = 0;
   for (const o of open) {
     try {
-      changed += (await proposeForAttachment(o.inquiryId, o.attachmentId, actor, { refresh: true })).changed;
+      changed += (await proposeForAttachment(o.inquiryId, o.attachmentId, actor, { refresh: true, sharedLibraryRead: true })).changed;
     } catch (err) {
       console.error('[cableProposals] rematch after import failed', err instanceof Error ? err.message : err);
     }
   }
   return { quotations: new Set(open.map((o) => o.inquiryId)).size, changed };
+}
+
+/**
+ * The rematch after an approved import runs after the approval has answered, never inside it: the approver does not wait for every open
+ * item list of the company to be read again. A failure is logged and never undoes the approval. (A test waits on `pendingProposalJobs`.)
+ */
+export function scheduleRematchAfterImport(actor: RequestActor, opts: { inquiryIds?: readonly string[] } = {}): void {
+  clearCableLibraryCache();
+  const job = new Promise<void>((resolve) => setImmediate(resolve))
+    .then(() => afterCableImportApproved(actor, opts))
+    .then(() => undefined)
+    .catch((err) => {
+      console.error('[cableProposals] the rematch after an import failed', err instanceof Error ? err.message : err);
+    });
+  pendingProposalJobs.add(job);
+  void job.finally(() => pendingProposalJobs.delete(job));
 }
 
 /* ----------------------------------------------------------------- binding */
@@ -226,8 +250,12 @@ async function addBoundLine(inquiry: { id: string; customerMasterId: string | nu
 function lengthOf(row: { quantity: number | null; uom: string | null; itemNo: number }, body: BindBody): number {
   const typed = Number(body.lengthMeters);
   if (typed > 0) return typed;
-  if (row.quantity && row.quantity > 0) return intakeLineLengthMeters(row.quantity, row.uom);
-  throw issue('VALIDATION_FAILED', `Enter the length in metres for item ${row.itemNo}: the list does not state it.`);
+  // A quantity with no unit is not read as kilometres (or metres): the length is typed, never guessed.
+  const stated = row.quantity ? lengthMetersOf(row.quantity, row.uom) : null;
+  if (stated) return stated;
+  throw issue('VALIDATION_FAILED', row.quantity && row.quantity > 0
+    ? `Enter the length in metres for item ${row.itemNo}: the list gives the number ${row.quantity} but no unit (km or m).`
+    : `Enter the length in metres for item ${row.itemNo}: the list does not state it.`);
 }
 
 /** "Use this" on one proposed cable of one item. Only the engineer holding the quotation; the server works the match out again. */

@@ -116,12 +116,15 @@ describe('R13-9 reading the items of an item list (the proposals job)', () => {
   it('a text PDF gives its item lines; an Excel list gives the same kind of lines', async () => {
     const warnings: string[] = [];
     const pdf = await readItemListLines({ name: 'customer-cable-list.pdf', bytes: bytes('customer-cable-list.pdf') }, warnings);
-    assert.ok(pdf.length >= 4, `${pdf.length} lines read from the PDF`);
+    // The three cable lines are items; the lines under them ("Overall diameter 52.4 mm, weight ...", "OD 41 mm ...") and the block text are not.
+    assert.equal(pdf.length, 3, `${pdf.length} items read from the PDF: ${pdf.map((l) => l.text).join(' | ')}`);
     assert.ok(pdf.some((l) => /240/.test(l.text)), 'a cable of the list is among them');
-    assert.deepEqual(warnings, []);
-    const xlsx = await readItemListLines({ name: 'customer-cable-list.xlsx', bytes: bytes('customer-cable-list.xlsx') }, warnings);
+    assert.ok(pdf.every((l) => /\d\s*x\s*\d/i.test(l.text)), 'every item reads as a cable');
+    assert.ok(warnings.some((w) => /do not read as a cable/.test(w)), 'the lines left out are counted and said');
+    const sheetWarnings: string[] = [];
+    const xlsx = await readItemListLines({ name: 'customer-cable-list.xlsx', bytes: bytes('customer-cable-list.xlsx') }, sheetWarnings);
     assert.ok(xlsx.length >= 4);
-    assert.deepEqual(warnings, []);
+    assert.deepEqual(sheetWarnings, []);
   });
 
   it('a PDF with no text (a scan) says so in plain words and makes up no item; an empty file says it is empty', async () => {
@@ -135,3 +138,10 @@ describe('R13-9 reading the items of an item list (the proposals job)', () => {
   });
 });
 
+describe('R13-9 a PDF line is an item only when it reads as a cable', () => {
+  it('a cable line, and a line with a material number, are items; a page number, a date and an address are not', async () => {
+    const { looksLikeCableItem } = await import('./cableDocumentReader');
+    for (const text of ['4x240 mm2 Cu XLPE SWA PVC 0.6/1 kV', 'Cable 10009500 as per spec']) assert.equal(looksLikeCableItem({ text }), true, text);
+    for (const text of ['Page 3 of 12', 'Date: 12/02/2026', '12 Nile Street, Cairo 11511', 'Tel 0100 555 1212']) assert.equal(looksLikeCableItem({ text }), false, text);
+  });
+});

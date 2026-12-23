@@ -22,10 +22,10 @@ import { validateEnglishOnlyText } from '../../domain/englishOnlyValidation';
 import { normalizeBomStage } from '../../domain/customCableBom';
 import {
   IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, TO_MANAGER_ROLE, cableImportDecisionGate, canSeeCableImports,
-  canUploadCableImport, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type ImportBomLine,
+  canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type CurrentBomLine, type ImportBomLine,
 } from '../../domain/cableLibrary/cableImport';
 import { XLSX_READ_OPTIONS } from './cableDocumentReader';
-import { afterCableImportApproved } from './cableProposalService';
+import { scheduleRematchAfterImport } from './cableProposalService';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 
@@ -113,6 +113,14 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   const prisma = db();
   const numbers = new Set(cables.rows.map((r) => r.materialNumber.toUpperCase()));
   for (const line of bom.lines) if (!numbers.has(line.materialNumber.toUpperCase())) problems.push(`BOM row ${line.sheetRow}: material ${line.materialNumber} is not on the cable sheet.`);
+  // The same raw material twice in the same stage of one cable is refused here: approval would fail on the unique line and the batch could never be approved.
+  const seenBomLines = new Map<string, number>();
+  for (const line of bom.lines) {
+    const key = `${line.materialNumber.toUpperCase()}|${line.rawMaterialCode.toUpperCase()}|${String(line.processStage ?? '').toUpperCase()}`;
+    const first = seenBomLines.get(key);
+    if (first !== undefined) problems.push(`BOM row ${line.sheetRow}: ${line.rawMaterialCode} is repeated for ${line.materialNumber}${line.processStage ? ` in the ${line.processStage.toLowerCase()} stage` : ''} (first on row ${first}). Give each raw material once per stage.`);
+    else seenBomLines.set(key, line.sheetRow);
+  }
   // Every raw material of the BOM must be in the raw material master (a cable cannot be built from a material nobody knows).
   const codes = [...new Set(bom.lines.map((l) => l.rawMaterialCode))];
   const known = codes.length ? new Set((await prisma.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code)) : new Set<string>();
@@ -131,6 +139,9 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   const bomByNumber = new Map<string, ImportBomLine[]>();
   for (const l of bom.lines) bomByNumber.set(l.materialNumber.toUpperCase(), [...(bomByNumber.get(l.materialNumber.toUpperCase()) ?? []), l]);
 
+  // The BOM each existing cable has now (the BOM version in force), so the approver sees what the file's BOM would change line by line.
+  const currentBom = await currentBomLinesOf(prisma, [...existingByNumber.values()].map((e) => e.materialNumber).filter((m) => bomByNumber.has(m.toUpperCase())));
+
   const batch = await prisma.$transaction(async (tx) => {
     const created = await tx.cableImportBatch.create({
       data: {
@@ -142,7 +153,9 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
         rows: {
           create: cables.rows.map((r) => {
             const found = existingByNumber.get(r.materialNumber.toUpperCase());
-            const change = found ? proposedChangeOf(r, found as unknown as Record<string, unknown>) : null;
+            const cableChange = found ? proposedChangeOf(r, found as unknown as Record<string, unknown>) : {};
+            const bomChange = found ? proposedBomChangeOf(bomByNumber.get(r.materialNumber.toUpperCase()) ?? [], currentBom.get(found.materialNumber.toUpperCase()) ?? []) : {};
+            const change = found ? { ...cableChange, ...bomChange } : null;
             return {
               sheetRow: r.sheetRow,
               c2No: r.c2No,
@@ -178,7 +191,7 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
       eventCode: 'CABLE_IMPORT_PENDING',
       entityType: 'CableImportBatch',
       entityId: batch.id,
-      link: '/internal/cable-imports',
+      link: '/internal/technical-office?tab=cable-import',
     });
   }
   return { batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length };
@@ -230,7 +243,7 @@ export interface CableImportDecision {
  * needs a reason. Approving a new material creates the cable and its BOM; approving a change to an existing material records it as
  * APPROVED_NOT_APPLIED (nothing is overwritten).
  */
-export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor): Promise<CableImportDecision> {
+export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor, opts: { rematchInquiryIds?: readonly string[] } = {}): Promise<CableImportDecision> {
   assertSignedIn(actor);
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, fileName: true } });
@@ -292,14 +305,31 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
     eventCode: decision === 'APPROVE' ? 'CABLE_IMPORT_APPROVED' : 'CABLE_IMPORT_REJECTED',
     entityType: 'CableImportBatch',
     entityId: batchId,
-    link: '/internal/cable-imports',
+    link: '/internal/technical-office?tab=cable-import',
   });
-  // New cables are in the library now: the open proposals are worked out again and the ones that changed are marked.
-  if (result.createdCables.length) await afterCableImportApproved(actor);
+  // New cables are in the library now: the open proposals are worked out again (after this answer) and the ones that changed are marked.
+  if (result.createdCables.length) scheduleRematchAfterImport(actor, opts.rematchInquiryIds ? { inquiryIds: opts.rematchInquiryIds } : {});
   return result;
 }
 
 type Tx = Prisma.TransactionClient;
+
+/** The lines of the BOM version in force (the highest approved or published one) of each cable, by upper-case material number. */
+async function currentBomLinesOf(prisma: ReturnType<typeof db>, materials: string[]): Promise<Map<string, CurrentBomLine[]>> {
+  const out = new Map<string, CurrentBomLine[]>();
+  if (materials.length === 0) return out;
+  const versions = await prisma.bomVersion.findMany({ where: { cableMaterialNumber: { in: materials }, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { cableMaterialNumber: true, versionNo: true } });
+  const inForce = new Map<string, number>();
+  for (const v of versions) if (!inForce.has(v.cableMaterialNumber)) inForce.set(v.cableMaterialNumber, v.versionNo);
+  const lines = await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: { in: materials }, status: 'ACTIVE' }, select: { cableMaterialNumber: true, rawMaterialCode: true, processStage: true, consumption: true, uom: true, bomVersion: true } });
+  for (const l of lines) {
+    // A cable with no approved version row keeps its legacy BOM (version 1).
+    if (l.bomVersion !== (inForce.get(l.cableMaterialNumber) ?? 1)) continue;
+    const key = l.cableMaterialNumber.toUpperCase();
+    out.set(key, [...(out.get(key) ?? []), { rawMaterialCode: l.rawMaterialCode, processStage: l.processStage, consumption: Number(l.consumption), uom: l.uom }]);
+  }
+  return out;
+}
 
 async function applyNewCable(tx: Tx, row: { materialNumber: string; designation: string; c2No: string | null; params: Prisma.JsonValue; bom: Prisma.JsonValue; batchId: string }, actor: RequestActor): Promise<string> {
   const clash = await tx.cableMaster.findFirst({ where: { materialNumber: { equals: row.materialNumber, mode: 'insensitive' } }, select: { materialNumber: true } });

@@ -17,7 +17,7 @@
 
 import { acceptableAsExactMaterialNumber, proposeCableCandidates, type CableCandidateView } from './cableLibrary/cableCandidates';
 import type { LibraryCable } from './cableLibrary/cableRematch';
-import { parseCableRequest, type ParsedCableRequest } from './cableLibrary/cableRequestParser';
+import { readCableParameters, type CableParams } from './cableLibrary/cableParameters';
 
 export type IntakeOutcome = 'EXISTS' | 'CLOSE' | 'NEW_DESIGN' | 'NEEDS_INFO';
 
@@ -53,7 +53,7 @@ export interface IntakeProposal {
   lineNo: number;
   text: string;
   source?: string;
-  parsed: ParsedCableRequest;
+  parsed: CableParams;
   quantity: number | null;
   uom: string | null;
   outcome: IntakeOutcome;
@@ -84,13 +84,23 @@ export function intakeLineSourceNote(source: string | null | undefined): string 
   return s === CATALOG_LINE_SOURCE ? 'From the cable catalog' : `From ${s}`;
 }
 
-/** The metres a confirmed intake line asks for: kilometres times 1000, metres as they are. */
+/**
+ * The metres a quantity asks for, when its unit is one we know: kilometres times 1000, metres as they are. A quantity with no unit
+ * (or one we do not know) is null: the length is never guessed, the person types it.
+ */
+export function lengthMetersOf(quantity: number, uom: string | null | undefined): number | null {
+  const unit = normaliseUom(uom);
+  if (!unit || !(quantity > 0)) return null;
+  return unit === 'M' ? quantity : quantity * 1000;
+}
+
+/** The metres a confirmed intake line asks for (its unit is confirmed on that screen): kilometres times 1000, metres as they are. */
 export function intakeLineLengthMeters(quantity: number, uom: string | null | undefined): number {
   return String(uom || 'KM').toUpperCase() === 'M' ? quantity : quantity * 1000;
 }
 
 export function proposeLine(input: IntakeLineInput, library: readonly LibraryCable[]): IntakeProposal {
-  const parsed = parseCableRequest(input.text);
+  const parsed = readCableParameters(input.text);
   const quantity = typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity > 0 ? input.quantity : null;
   const uom = normaliseUom(input.uom);
   const questions: string[] = [];
