@@ -353,9 +353,9 @@ export async function r13DrumsManager(ctx, report) {
   if (!batch) return report.check('R13-14.6 manager (Aya): sees the drums import', false, 'no batch');
   await s.waitFor(() => s.all('[data-testid="cable-import-drum-review"]', batch).length === 2, { what: 'the drums field by field', timeout: 20000 }).catch(() => {});
   const reviews = s.all('[data-testid="cable-import-drum-review"]', batch).map((r) => s.text(r)).join(' | ');
-  report.check('R13-14.6 manager (Aya): each drum shows its 13 fields, what the system fills in and what changes', s.all('[data-testid="cable-import-drum-review"] tbody tr', batch).length === 26 && /Filled in by the system/.test(reviews) && /Changed/.test(reviews) && /Not given: the current value stays/.test(reviews), reviews.slice(0, 300));
+  report.check('R13-14.6 manager (Aya): each drum shows its 13 fields, what the system fills in and what changes', s.all('[data-testid="cable-import-drum-review"] tr[data-field]', batch).length === 26 && /Filled in by the system/.test(reviews) && /Changed/.test(reviews) && /Not given: the current value stays/.test(reviews), reviews.slice(0, 300));
   const list = s.all('[data-testid="cable-import-cable-drum-review"]', batch)[0];
-  report.check('R13-14.6 manager (Aya): the cable\'s drum list shows both drums as Added, the default marked', Boolean(list) && s.all('tbody tr', list).length === 2 && /Default/.test(s.text(list)) && /Added/.test(s.text(list)), list ? s.text(list) : '');
+  report.check('R13-14.6 manager (Aya): the cable\'s drum list shows both drums as Added, the default marked', Boolean(list) && s.all('tr[data-drum]', list).length === 2 && /Default/.test(s.text(list)) && /Added/.test(s.text(list)), list ? s.text(list) : '');
   const approve = s.all('[data-testid="cable-import-approve"]', batch)[0];
   report.check('R13-14.6 manager (Aya): Approve says what it takes', Boolean(approve) && /Approve all: 2 drums, 1 cable drum list/.test(s.text(approve)), approve ? s.text(approve) : '');
   if (!approve) return;
