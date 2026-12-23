@@ -30,9 +30,11 @@ interface BomLineLike {
   rawMaterialCode: string;
   consumption: number;
   uom: string;
+  /** The process stage (a line of the same material in another stage is another line). */
+  processStage?: string | null;
 }
 
-const lineKey = (l: BomLineLike) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}`;
+const lineKey = (l: BomLineLike) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${String(l.processStage ?? '').trim().toUpperCase()}`;
 
 /**
  * Refuses a change of the lines of a used BOM version. The incoming lines are compared with the stored ones: the same lines are no change (a
@@ -41,8 +43,8 @@ const lineKey = (l: BomLineLike) => `${String(l.rawMaterialCode).trim().toUpperC
 export async function assertUsedBomUnchanged(tx: Tx, materialNumber: string, bomVersionNo: number, incoming: readonly BomLineLike[] | null): Promise<void> {
   if (!(await bomVersionIsUsed(tx, materialNumber, bomVersionNo))) return;
   if (incoming) {
-    const stored = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: bomVersionNo }, select: { rawMaterialCode: true, consumption: true, uom: true } });
-    const a = stored.map((l) => lineKey({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom })).sort();
+    const stored = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: bomVersionNo, status: 'ACTIVE' }, select: { rawMaterialCode: true, consumption: true, uom: true, processStage: true } });
+    const a = stored.map((l) => lineKey({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom, processStage: l.processStage })).sort();
     const b = incoming.map(lineKey).sort();
     // Lines of the same material may only be added or repeated when they are already there: any difference is a change.
     if (a.length === b.length && a.every((k, i) => k === b[i])) return;

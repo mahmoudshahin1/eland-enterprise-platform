@@ -13,7 +13,7 @@ import { CostingDecimal } from '../domain/costingDecimal';
 import { previewFormula } from '../domain/costingFormulaEngine';
 import { selectFormulasForCable } from '../domain/costingFormulaAssignment';
 import { StructuredCostingRequest } from '../services/costingRequestService';
-import { resolveEffectiveBomVersion } from './bomVersionRepository';
+import { pinnedBomVersionAlarm, resolveEffectiveBomVersion } from './bomVersionRepository';
 import { cableVersionIdOfLine, loadPinnedCableVersion } from './cableVersions/cableVersionService';
 import {
   buildFxContextFromCommercialMetadata,
@@ -707,6 +707,9 @@ export async function executeCostingPreview(
       : 'NOT_CONFIGURED';
 
   const optionalWarnings: string[] = [...(materialEngineResult?.warnings ?? [])];
+  // A pinned BOM version that is no longer approved is read as it was, with an alarm (never a refusal).
+  const pinnedBomAlarm = pinnedCable ? await pinnedBomVersionAlarm(matNo, pinnedCable.bomVersionNo) : null;
+  if (pinnedBomAlarm) optionalWarnings.push(pinnedBomAlarm);
   for (const costed of materialEngineResult?.costingLines ?? []) {
     if (costed.uomWarning && !optionalWarnings.includes(costed.uomWarning)) optionalWarnings.push(costed.uomWarning);
   }
