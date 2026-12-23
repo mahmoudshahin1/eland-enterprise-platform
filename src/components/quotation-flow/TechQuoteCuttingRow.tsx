@@ -13,6 +13,7 @@ import {
   blankPanelRow,
   drumRowsSignature,
   hasCompleteRow,
+  hasHalfFilledRow,
   panelEngineering,
   panelRowsFromLine,
   panelRowsProblem,
@@ -93,8 +94,11 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   const [suggested, setSuggested] = useState<string | null>(null);
   // Why the approved drum was passed over for the required length (the best fit is then chosen as before), or null.
   const [misfit, setMisfit] = useState<string | null>(null);
-  // While the row started from the approved drum (or passed it over) and nobody saved it, a new required length is checked again.
+  // While the row started from the approved drum (or passed it over) and nobody saved it, the drum is checked again when what it was
+  // checked with changes (the required length, the line's tolerance, the approved drum).
   const followsOffer = useRef(false);
+  // The best fit the panel itself worked out last: lines that are exactly that are its choice, not the engineer's.
+  const bestFit = useRef<string | null>(null);
   const appliedKey = useRef('');
   const dirtyRef = useRef(false);
   const reportRef = useRef({ lineId: line.id, report: onDirtyChange });
@@ -109,6 +113,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
     const approved = offer && !why ? approvedPanelRows(offer, positive(length), lineTolerance(source)) : null;
     setMisfit(why);
     followsOffer.current = Boolean(offer);
+    bestFit.current = null;
     // Otherwise one empty drum line to start from (the panel then chooses the drums automatically).
     const start = saved.length || !canEdit ? saved : approved ?? [blankPanelRow(lineTolerance(source))];
     setSuggested(approved ? drumRowsSignature(approved) : null);
@@ -200,20 +205,53 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
 
   const misfitFor = (length: number | null) => (line.approvedDrum ? approvedDrumMisfit(line.approvedDrum, length, tolerance.plusPercent) : null);
 
+  /**
+   * R13-14.6: checks the offered drum again for this required length. Lines the engineer chose or typed are never refilled; suggested
+   * lines and the automatic choice get the approved drum when it holds the length, and suggested lines it cannot hold go to the best fit.
+   */
+  const recheckOffer = (length: number | null) => {
+    if (!followsOffer.current) return;
+    const current = rowsRef.current;
+    const signature = drumRowsSignature(current);
+    const wasSuggested = signature === suggested;
+    const why = misfitFor(length);
+    if (!wasSuggested && hasCompleteRow(current) && signature !== automaticSignature.current && signature !== bestFit.current) {
+      // The engineer's drums: only a message that is already shown follows.
+      setMisfit((shown) => shown && why);
+      return;
+    }
+    setMisfit(why);
+    if (hasHalfFilledRow(current)) return;
+    // Lines nobody edited stay a proposal after they are filled again, not an unsaved change.
+    const unedited = signature === baseline.current.signature;
+    if (line.approvedDrum && !why) {
+      applyApproved(length);
+      if (unedited) baseline.current = { ...baseline.current, signature: drumRowsSignature(rowsRef.current) };
+    } else if (wasSuggested) {
+      startAutomaticChoice();
+      if (unedited) {
+        baseline.current = { ...baseline.current, signature: '' };
+        absorbAutomatic.current = true;
+      }
+    }
+  };
+
+  // A new line tolerance, or a changed approved drum (or what it holds), is a reason to check again, as a new required length is.
+  const offerKey = `${tolerance.plusPercent} ${JSON.stringify(line.approvedDrum ?? null)}`;
+  const checkedOffer = useRef(offerKey);
+  useEffect(() => {
+    if (checkedOffer.current === offerKey) return;
+    checkedOffer.current = offerKey;
+    recheckOffer(positive(requiredRef.current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offerKey]);
+
   const changeRequired = (value: string, commit = false) => {
     requiredRef.current = value;
     setRequired(value);
     if (!commit) return;
     setCommittedRequired(value);
-    // R13-14.6: a row that started from the approved drum, and holds nothing the engineer chose, follows the required length.
-    if (value === committedRequired || !line.approvedDrum || !followsOffer.current) return;
-    const signature = drumRowsSignature(rowsRef.current);
-    const wasSuggested = signature === suggested;
-    if (!wasSuggested && signature !== automaticSignature.current && hasCompleteRow(rowsRef.current)) return;
-    const why = misfitFor(positive(value));
-    setMisfit(why);
-    if (!why) applyApproved(positive(value));
-    else if (wasSuggested) startAutomaticChoice();
+    if (value !== committedRequired && line.approvedDrum) recheckOffer(positive(value));
   };
 
   const chooseAutomatically = () => {
@@ -356,7 +394,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         </p>
       )}
 
-      {suggested !== null && line.approvedDrum && drumRowsSignature(rows) === suggested && (
+      {suggested !== null && !misfit && line.approvedDrum && drumRowsSignature(rows) === suggested && (
         <p className="border border-[#ccdcec] bg-[#f3f7fb] px-3 py-2 text-[12px] font-semibold text-[#003d7c]" role="note" data-testid="techquote-cutting-approved-drum">
           Suggested {APPROVED_DRUM_SOURCE_WORDS}: {line.approvedDrum.drumCode}, {formatMetres(line.approvedDrum.lengthM)} per drum. Change it freely.
         </p>
@@ -377,7 +415,12 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
           setSavedNote(false);
           changeRows(next);
         }}
-        onPlanValidityChange={() => undefined}
+        onPlanValidityChange={(_valid, plan) => {
+          if (plan?.selectionMethod !== 'AUTOMATIC') return;
+          const worked = drumRowsSignature(plan.lines.map((l) => ({ drumCode: l.drumCode, noOfDrums: l.numberOfDrums, cuttingLengthM: l.cuttingLengthM })));
+          // The panel reports its last plan again after edits, so only lines that are that plan count.
+          if (worked && worked === drumRowsSignature(rowsRef.current)) bestFit.current = worked;
+        }}
         error={null}
         readOnly={frozen}
         compact={!allChoices}
