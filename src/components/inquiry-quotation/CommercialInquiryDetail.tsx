@@ -110,6 +110,7 @@ import { StaffV2QuotationPanel } from './StaffV2QuotationPanel';
 import { CommercialOfferDocumentsPanel } from './CommercialOfferDocumentsPanel';
 import { TdsMultiDocumentPanel } from '../tds/TdsMultiDocumentPanel';
 import { SalesOrderDocumentsPanel } from '../common/SalesOrderDocumentsPanel';
+import { MissingDataPriceWarning } from '../common/MissingDataPriceWarning';
 import { CreateSalesOrderButton } from './CreateSalesOrderButton';
 import { useCreateSalesOrder } from './useCreateSalesOrder';
 import { resolveBannerDocumentIdentity, pickVersionQuotation, type BannerQuotationRef } from '../../domain/bannerDocumentIdentity';
@@ -2976,6 +2977,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           </div>
         </div>
       </div>
+      )}
+
+      {/* Owner decision 24 Dec: a price worked out with missing data warns the VIP customer, after Calculate and from then
+          on. The offer view (Quotation, Documents) says it itself, so it is not said twice there. */}
+      {isCustomer && !(v2Quotation && (shows('quotation') || shows('documents'))) && (
+        <MissingDataPriceWarning warnings={v2Quotation ? v2Quotation.priceWarnings : vipCalcResult?.priceWarnings} />
       )}
 
       {isCustomer && ((costingLoading && isVipV2Inquiry) || vipCalcResult) ? (

@@ -242,6 +242,8 @@ export interface VipCalculateResultDto {
   partial?: boolean;
   /** Customer-safe, non-blocking notice that some components are pending pricing. */
   pricingWarning?: { code: 'COMPONENT_PRICING_PENDING'; message: string; lineNumbers: number[] };
+  /** The price was worked out with missing data: the sentences to show (absent when nothing was missing). */
+  priceWarnings?: string[];
 }
 
 export async function calculateVipInquiry(
