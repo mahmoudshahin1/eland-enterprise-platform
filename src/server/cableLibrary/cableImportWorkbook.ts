@@ -7,6 +7,7 @@ import * as XLSX from 'xlsx';
 import { issue } from '../../platform/errors/domainError';
 import { IMPORT_BOM_MAX_LINES, IMPORT_BOM_SHEET, IMPORT_CABLES_SHEET, IMPORT_MAX_ROWS, IMPORT_MAX_SHEET_ROWS } from '../../domain/cableLibrary/cableImport';
 import type { ImportCell } from '../../domain/cableLibrary/importCells';
+import { IMPORT_CABLE_DRUMS_SHEET, IMPORT_DRUMS_SHEET } from '../../domain/cableLibrary/importDrumSheets';
 import type { SheetMerge } from '../../domain/cableLibrary/importSheetLayout';
 
 /** Its own options (other readers keep theirs): formulas and empty stubs are needed to see a formula that has no saved result. One row past the limit is read, so a longer sheet is seen. */
@@ -23,7 +24,10 @@ export interface CableImportWorkbook {
   cables: ImportCell[][];
   /** Null when the workbook has no BOM sheet. */
   bom: ImportCell[][] | null;
-  layout: { cables: SheetLayout; bom: SheetLayout };
+  /** R13-14.6: null when the workbook has no such sheet. */
+  drums: ImportCell[][] | null;
+  cableDrums: ImportCell[][] | null;
+  layout: { cables: SheetLayout; bom: SheetLayout; drums: SheetLayout; cableDrums: SheetLayout };
   /** Other sheets that hold values: named to the uploader and the approver, not read. */
   otherSheets: string[];
   /** Other sheets the file names but that could not be read at all. */
@@ -75,14 +79,15 @@ function sheetTable(wb: XLSX.WorkBook, name: string): ImportCell[][] | null {
   const full = sheet['!fullref'] ?? sheet['!ref'];
   const extent = Math.max(lastRow, full ? XLSX.utils.decode_range(full).e.r : -1);
   if (extent >= IMPORT_MAX_SHEET_ROWS) {
-    throw issue('VALIDATION_FAILED', `The "${name}" sheet goes down to row ${extent + 1}. At most ${IMPORT_MAX_ROWS} cables and ${IMPORT_BOM_MAX_LINES} BOM lines are imported at once: split the file, or delete the rows below your data, and upload it again.`);
+    const limit = name === IMPORT_DRUMS_SHEET || name === IMPORT_CABLE_DRUMS_SHEET ? `A sheet is read to row ${IMPORT_MAX_SHEET_ROWS}` : `At most ${IMPORT_MAX_ROWS} cables and ${IMPORT_BOM_MAX_LINES} BOM lines are imported at once`;
+    throw issue('VALIDATION_FAILED', `The "${name}" sheet goes down to row ${extent + 1}. ${limit}: split the file, or delete the rows below your data, and upload it again.`);
   }
   const table: ImportCell[][] = Array.from({ length: lastRow + 1 }, () => []);
   for (const { r, c, cell } of filled) table[r][c] = cell;
   return table.map((row) => Array.from(row, (cell) => cell ?? EMPTY));
 }
 
-/** The two sheets of the template from the uploaded bytes. */
+/** The sheets of the template from the uploaded bytes. */
 export function readCableImportWorkbook(bytes: Buffer): CableImportWorkbook {
   let wb: XLSX.WorkBook;
   try {
@@ -92,11 +97,13 @@ export function readCableImportWorkbook(bytes: Buffer): CableImportWorkbook {
   }
   const cables = sheetTable(wb, IMPORT_CABLES_SHEET);
   if (!cables) throw issue('VALIDATION_FAILED', `The workbook has no "${IMPORT_CABLES_SHEET}" sheet. Start from the template.`);
-  const read = [sheetName(wb, IMPORT_CABLES_SHEET), sheetName(wb, IMPORT_BOM_SHEET)];
+  const read = [IMPORT_CABLES_SHEET, IMPORT_BOM_SHEET, IMPORT_DRUMS_SHEET, IMPORT_CABLE_DRUMS_SHEET].map((n) => sheetName(wb, n));
   return {
     cables,
     bom: sheetTable(wb, IMPORT_BOM_SHEET),
-    layout: { cables: layoutOf(wb, IMPORT_CABLES_SHEET), bom: layoutOf(wb, IMPORT_BOM_SHEET) },
+    drums: sheetTable(wb, IMPORT_DRUMS_SHEET),
+    cableDrums: sheetTable(wb, IMPORT_CABLE_DRUMS_SHEET),
+    layout: { cables: layoutOf(wb, IMPORT_CABLES_SHEET), bom: layoutOf(wb, IMPORT_BOM_SHEET), drums: layoutOf(wb, IMPORT_DRUMS_SHEET), cableDrums: layoutOf(wb, IMPORT_CABLE_DRUMS_SHEET) },
     otherSheets: wb.SheetNames.filter((n) => !read.includes(n) && wb.Sheets[n] && holdsValues(wb.Sheets[n])),
     unreadableSheets: wb.SheetNames.filter((n) => !read.includes(n) && !wb.Sheets[n]),
   };

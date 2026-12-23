@@ -4,6 +4,7 @@
  *
  *   importTemplateWorkbook   the empty template
  *   uploadCableImport        read (cableImportWorkbook), validate (a missing column is refused by name), stage as PENDING_APPROVAL, tell every active TO manager
+ *                            (R13-14.6: the "Drums" and "Cable drums" sheets too, cableImportDrumStaging / State / Approval)
  *   listCableImports         the queue: what waits, what was decided, and whether the viewer may decide each batch
  *   reviewCableImport        every column and every BOM line of each row of one batch, for the approver
  *   decideCableImport        approve or reject a batch or some of its rows; roles and "not your own upload" are checked here
@@ -34,6 +35,12 @@ import { batchLiveState, bomSignature, comparedCablesOf, currentBomLinesOf, mast
 import { createImportedCables } from './cableImportNewCables';
 import { approveRowTds, rejectRowTds, tdsBlockers, waitingTdsByRow } from './cableImportTdsApproval';
 import { tdsViewsOf } from './cableImportTdsViews';
+import { approveCableDrumLists, approveDrumRows, drumApprovalRefusals, lockDrums } from './cableImportDrumApproval';
+import { readDrumSheets, stagedDrumRows } from './cableImportDrumStaging';
+import { drumFingerprint, drumLiveState, drumReviewsOf, drumViewsOf } from './cableImportDrumState';
+import { appendAudit } from '../../platform/audit/auditLogService';
+import { groupByCable } from '../../domain/cableLibrary/importDrumSheets';
+import type { ImportCableDrumReview, ImportDrumReview } from '../../domain/cableLibrary/importDrumReview';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 
@@ -44,6 +51,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 export const CABLE_IMPORT_APPROVAL_TRANSACTION = { maxWait: 15_000, timeout: 10 * 60_000 } as const;
 
 export const CHANGED_SINCE_SEEN_MESSAGE = 'The cable changed since you opened this. Look at it again.';
+export const DRUMS_CHANGED_SINCE_SEEN_MESSAGE = 'A drum, or a cable\'s drum list, changed since you opened this. Look at it again.';
 
 /** Said on a batch staged before the reading was corrected (its notes column is SQL NULL): what was lost then cannot be checked now. */
 export const OLD_READING_NOTE = 'Uploaded before the reading was corrected: compare the figures with the file, or reject and upload it again.';
@@ -94,6 +102,9 @@ export interface UploadedCableImport {
   managersNotified: number;
   /** What the file held that was not read (columns the template does not know). */
   readNotes: string[];
+  /** R13-14.6: the drums staged, and the cables with a drum list staged (left out when there are none). */
+  drums?: number;
+  cableDrumLists?: number;
 }
 
 export async function uploadCableImport(body: { fileName?: unknown; contentBase64?: unknown }, actor: RequestActor): Promise<UploadedCableImport> {
@@ -115,13 +126,17 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   if (bom.missingColumns.length) {
     throw issue('VALIDATION_FAILED', `The "${IMPORT_BOM_SHEET}" sheet is missing the column${bom.missingColumns.length > 1 ? 's' : ''}: ${bom.missingColumns.join(', ')}.`, { missingColumns: bom.missingColumns });
   }
+  const drumSheets = readDrumSheets(workbook);
   const problems = [
     ...mergedCellProblems(workbook.cables, workbook.layout.cables.merges, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET),
     ...(workbook.bom ? mergedCellProblems(workbook.bom, workbook.layout.bom.merges, IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET) : []),
     ...cables.problems,
     ...bom.problems,
+    ...drumSheets.problems,
   ];
-  if (cables.rows.length === 0 && problems.length === 0) throw issue('VALIDATION_FAILED', 'The cable sheet has no cables.');
+  if (cables.rows.length === 0 && drumSheets.drumRows.length === 0 && drumSheets.listRows.length === 0 && problems.length === 0) {
+    throw issue('VALIDATION_FAILED', drumSheets.present ? 'The workbook has no cables and no drums.' : 'The cable sheet has no cables.');
+  }
 
   const prisma = db();
   const numbers = new Set(cables.rows.map((r) => r.materialNumber.toUpperCase()));
@@ -131,6 +146,9 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   const codes = [...new Set(bom.lines.map((l) => l.rawMaterialCode))];
   const known = codes.length ? new Set((await prisma.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code)) : new Set<string>();
   for (const line of bom.lines) if (!known.has(line.rawMaterialCode)) problems.push(`BOM row ${line.sheetRow}: raw material ${line.rawMaterialCode} is not in the raw material master.`);
+  // Drum rows that could not be read are already among the problems; the checks against the masters are made only on rows that could.
+  const stagedDrums = await stagedDrumRows(prisma, drumSheets.problems.length ? { ...drumSheets, drumRows: [], listRows: [] } : drumSheets, cables.rows.map((r) => r.materialNumber));
+  problems.push(...stagedDrums.problems);
   if (problems.length) throw issue('VALIDATION_FAILED', `The workbook was not staged. ${problems.slice(0, 8).join(' ')}${problems.length > 8 ? ` (and ${problems.length - 8} more)` : ''}`, { problems });
 
   const existing = await prisma.cableMaster.findMany({
@@ -152,6 +170,7 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   const readNotes = [
     ...cables.notes,
     ...bom.notes,
+    ...drumSheets.notes,
     ...workbook.otherSheets.map((name) => `Sheet "${name}" holds values and was not read.`),
     ...workbook.unreadableSheets.map((name) => `Sheet "${name}" could not be read and was not read.`),
     ...hiddenRowNotes(workbook.cables, workbook.layout.cables.hiddenRows, IMPORT_CABLES_SHEET),
@@ -167,6 +186,8 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
         uploadedByName: actor.name || actor.email || null,
         rowCount: cables.rows.length,
         readNotes,
+        drumRows: { create: stagedDrums.drums },
+        cableDrumRows: { create: stagedDrums.lists },
         rows: {
           create: cables.rows.map((r) => {
             const found = existingByNumber.get(r.materialNumber.toUpperCase());
@@ -193,25 +214,36 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
       entity: 'CableImportBatch',
       entityId: created.id,
       action: 'CABLE_IMPORT_UPLOADED',
-      newValue: { fileName, rows: cables.rows.length, existingMaterials: existingByNumber.size },
+      newValue: { fileName, rows: cables.rows.length, existingMaterials: existingByNumber.size, ...(stagedDrums.drums.length || stagedDrums.lists.length ? { drums: stagedDrums.drums.length, cableDrumRows: stagedDrums.lists.length } : {}) },
     });
     return created;
   });
 
   // Every active Technical Office manager is told (the uploader is left out when they are one: they cannot decide their own file).
   const managers = await activeManagers(actor.id);
+  const listCount = groupByCable(stagedDrums.lists).size;
+  const counted = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+  const contents = [
+    ...(cables.rows.length || (!stagedDrums.drums.length && !listCount) ? [`${cables.rows.length} cable${cables.rows.length === 1 ? '' : 's'}`] : []),
+    ...counted(stagedDrums.drums.length, 'drum', 'drums'),
+    ...counted(listCount, 'cable drum list', 'cable drum lists'),
+  ].join(', ');
   for (const m of managers) {
     await createUserNotification({
       userAccountId: m.id,
       title: 'Cable import waiting for approval',
-      message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${cables.rows.length} cable${cables.rows.length === 1 ? '' : 's'}. Open the cable import queue to approve or reject it.`,
+      message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${contents}. Open the cable import queue to approve or reject it.`,
       eventCode: 'CABLE_IMPORT_PENDING',
       entityType: 'CableImportBatch',
       entityId: batch.id,
       link: '/internal/technical-office?tab=cable-import',
     });
   }
-  return { batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length, readNotes };
+  return {
+    batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length, readNotes,
+    ...(stagedDrums.drums.length ? { drums: stagedDrums.drums.length } : {}),
+    ...(listCount ? { cableDrumLists: listCount } : {}),
+  };
 }
 
 /** The stored notes of a batch as sentences. A batch still waiting from before notes were kept says so. */
@@ -221,7 +253,7 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
   assertSignedIn(actor);
   if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
   const prisma = db();
-  const batches = await prisma.cableImportBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 50, include: { rows: { orderBy: { sheetRow: 'asc' } } } });
+  const batches = await prisma.cableImportBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 50, include: { rows: { orderBy: { sheetRow: 'asc' } }, drumRows: true, cableDrumRows: true } });
   // A waiting row is shown against what is in force now, read for all batches together.
   const waiting = batches.flatMap((b) => b.rows.filter((r) => r.status === 'PENDING_APPROVAL'));
   const masters = await masterNumbersOf(prisma, waiting.map((r) => r.materialNumber));
@@ -230,6 +262,7 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
   const currentBom = await currentBomLinesOf(prisma, present);
   const rawMaterials = new Set((await rawMaterialsOf(prisma, waiting.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)))).keys());
   const tds = await tdsViewsOf(prisma, batches);
+  const drumState = await drumLiveState(prisma, batches);
   const waitingTds = await waitingTdsByRow(prisma, waiting.map((r) => r.id));
   const stateNow = (r: (typeof waiting)[number], approverId: string | null) => {
     const stored = r.proposedChange && typeof r.proposedChange === 'object' ? (r.proposedChange as Record<string, { from: string; to: string }>) : null;
@@ -253,13 +286,18 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       bomLines: Array.isArray(r.bom) ? r.bom.length : 0, status: r.status, appliedMaterialNumber: r.appliedMaterialNumber, decisionReason: r.decisionReason,
     }));
     const pending = rows.filter((r) => r.status === 'PENDING_APPROVAL').length;
+    const { drums, cableDrums } = drumViewsOf(b, drumState);
+    // Everything of the batch that still waits for a decision: cable rows, drum rows and cable drum lists.
+    const waitingItems = pending + [...drums, ...cableDrums].filter((x) => x.status === 'PENDING_APPROVAL').length;
     return {
       id: b.id, fileName: b.fileName, uploadedByName: b.uploadedByName, uploadedByYou: b.uploadedByUserId === actor.id, createdAt: b.createdAt.toISOString(), status: b.status,
       decidedByName: b.decidedByName, decidedAt: b.decidedAt ? b.decidedAt.toISOString() : null, decisionReason: b.decisionReason,
-      canDecide: gate.allowed && pending > 0,
+      canDecide: gate.allowed && waitingItems > 0,
       // The reason is only worth saying to someone who holds the manager role; for others the buttons are not there at all.
       cannotDecideBecause: !gate.allowed && rolesOf(actor).includes(TO_MANAGER_ROLE) ? gate.reason : null,
-      pendingRows: pending, readNotes: readNotesOf(b.readNotes, pending), rows,
+      pendingRows: pending, readNotes: readNotesOf(b.readNotes, waitingItems), rows,
+      ...(drums.length ? { drums } : {}),
+      ...(cableDrums.length ? { cableDrums } : {}),
       unmatchedTds: tds.unmatchedOf(b),
       canChangeTds: pending > 0 && (b.uploadedByUserId === actor.id || canUploadCableImport(rolesOf(actor))),
     };
@@ -271,20 +309,24 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
  * R13-14.1: what the approver reads before deciding: every template column and every BOM line of each row. A waiting row is compared with
  * the cable and the BOM in force now, a decided one shows what was stored. The same people as the queue; no prices are read.
  */
-export async function reviewCableImport(batchId: string, actor: RequestActor): Promise<{ batchId: string; fingerprint: string; rows: ImportRowReview[] }> {
+export async function reviewCableImport(batchId: string, actor: RequestActor): Promise<{ batchId: string; fingerprint: string; rows: ImportRowReview[]; drums?: ImportDrumReview[]; cableDrums?: ImportCableDrumReview[] }> {
   assertSignedIn(actor);
   if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
   const prisma = db();
-  const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, rows: { orderBy: { sheetRow: 'asc' } } } });
+  const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, rows: { orderBy: { sheetRow: 'asc' } }, drumRows: true, cableDrumRows: true } });
   if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
   const { masters, cables, currentBom, tdsByRow, fingerprint } = await batchLiveState(prisma, batch.rows);
   // A code only a stored change still names (a line removed by a decided row) has no description to show.
   const descriptions = await rawMaterialsOf(prisma, [...batch.rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)]);
   const rawMaterials = new Set(descriptions.keys());
   const gate = cableImportDecisionGate({ roleCodes: rolesOf(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
+  const drumState = await drumLiveState(prisma, [batch]);
+  const { drums, cableDrums } = drumReviewsOf(batch, drumState);
   return {
     batchId: batch.id,
-    fingerprint,
+    fingerprint: joinFingerprints(fingerprint, drumFingerprint(batch, drumState)),
+    ...(drums.length ? { drums } : {}),
+    ...(cableDrums.length ? { cableDrums } : {}),
     rows: batch.rows.map((r) => {
       const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
       const cable = r.existingMaterial && master ? cables.get(master.toUpperCase()) : undefined;
@@ -310,6 +352,9 @@ export async function reviewCableImport(batchId: string, actor: RequestActor): P
   };
 }
 
+/** The cable rows' fingerprint, followed by the drum rows' one when the batch has any. */
+const joinFingerprints = (cables: string, drums: string | null): string => (drums ? `${cables}.${drums}` : cables);
+
 function reasonText(value: unknown): string {
   const checked = validateEnglishOnlyText(value, 'Reason');
   if (checked.ok === false) throw issue('VALIDATION_FAILED', checked.message);
@@ -330,6 +375,13 @@ export interface CableImportDecision {
   versioned: Array<{ materialNumber: string; versionNo: number | null; changedFields: string[] }>;
   /** R13-14.2: the TDS files approved (or rejected) with these rows. */
   tdsFiles: number;
+  /** R13-14.6: the drums written (new and changed), the cables whose drum list was approved, and what was rejected. Left out when none. */
+  drumsCreated?: string[];
+  drumsUpdated?: string[];
+  drumRows?: number;
+  cableDrumLists?: string[];
+  rejectedDrumRows?: number;
+  rejectedCableDrumLists?: number;
 }
 
 /**
@@ -340,7 +392,7 @@ export interface CableImportDecision {
 export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor, opts: { rematchInquiryIds?: readonly string[]; /** The review the approver read (the screen's approval always says). */ fingerprint?: string } = {}): Promise<CableImportDecision> {
   assertSignedIn(actor);
   const prisma = db();
-  const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, fileName: true } });
+  const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, uploadedByName: true, fileName: true } });
   if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
   const gate = cableImportDecisionGate({ roleCodes: rolesOf(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
   if (!gate.allowed) throw issue('UNAUTHORIZED', gate.reason!);
@@ -350,29 +402,48 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
   if (decision === 'REJECT' && !reason) throw issue('VALIDATION_FAILED', 'Say why you reject it: a reason is needed.');
   const wanted = Array.isArray(body.rowIds) ? new Set((body.rowIds as unknown[]).map(String)) : null;
 
+  /** The drums written, for the in-memory audit trail once the transaction has gone through. */
+  let drumRecords: Array<{ action: 'CREATE' | 'UPDATE'; drum: unknown; drumCode: string }> = [];
   const result = await prisma.$transaction(async (tx) => {
     // The batch is locked, so two managers deciding at once cannot both apply the same row.
     await tx.$queryRaw`SELECT id FROM "CableImportBatch" WHERE id = ${batchId} FOR UPDATE`;
     const rows = await tx.cableImportRow.findMany({ where: { batchId, status: 'PENDING_APPROVAL', ...(wanted ? { id: { in: [...wanted] } } : {}) }, orderBy: { sheetRow: 'asc' } });
-    if (rows.length === 0) throw issue('INVALID_STATE', wanted ? 'None of those rows is waiting for a decision.' : 'Nothing in this import is waiting for a decision.');
+    const drumRows = await tx.cableImportDrumRow.findMany({ where: { batchId, status: 'PENDING_APPROVAL', ...(wanted ? { id: { in: [...wanted] } } : {}) }, orderBy: { sheetRow: 'asc' } });
+    // A cable's drum list is decided whole: picking any of its rows picks them all.
+    const allListRows = await tx.cableImportCableDrumRow.findMany({ where: { batchId, status: 'PENDING_APPROVAL' }, orderBy: { sheetRow: 'asc' } });
+    const listRows = wanted ? [...groupByCable(allListRows).values()].filter((list) => list.some((r) => wanted.has(r.id))).flat() : allListRows;
+    if (rows.length === 0 && drumRows.length === 0 && listRows.length === 0) throw issue('INVALID_STATE', wanted ? 'None of those rows is waiting for a decision.' : 'Nothing in this import is waiting for a decision.');
     const out: CableImportDecision = { batchId, status: 'PENDING_APPROVAL', approved: 0, rejected: 0, createdCables: [], notApplied: [], versioned: [], tdsFiles: 0 };
     const now = new Date();
     const stamp = { decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null };
     const approver = { id: actor.id ?? null, name: actor.name || actor.email || null };
+    const listCount = groupByCable(listRows).size;
     if (decision === 'REJECT') {
       await tx.cableImportRow.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { status: 'REJECTED', ...stamp } });
       out.rejected = rows.length;
       out.tdsFiles = await rejectRowTds(tx, rows.map((r) => r.id), stamp);
+      if (drumRows.length) {
+        await tx.cableImportDrumRow.updateMany({ where: { id: { in: drumRows.map((r) => r.id) } }, data: { status: 'REJECTED', ...stamp } });
+        out.rejectedDrumRows = drumRows.length;
+      }
+      if (listRows.length) {
+        await tx.cableImportCableDrumRow.updateMany({ where: { id: { in: listRows.map((r) => r.id) } }, data: { status: 'REJECTED', ...stamp } });
+        out.rejectedCableDrumLists = listCount;
+      }
     } else {
       // The batch is locked; then the cables of its rows, always in the same order, so nobody changes them until this is done.
-      const held = [...(await masterNumbersOf(tx, rows.filter((r) => r.existingMaterial).map((r) => r.materialNumber))).values()];
+      const held = [...new Set((await masterNumbersOf(tx, [...rows.filter((r) => r.existingMaterial), ...listRows].map((r) => r.materialNumber))).values())];
       if (held.length) await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" IN (${Prisma.join(held)}) ORDER BY "materialNumber" FOR NO KEY UPDATE`;
+      await lockDrums(tx, [...drumRows, ...listRows].map((r) => r.drumCode));
       /** The BOM in force of each cable as the fingerprint check read it, by upper-case material number. */
       let seenBom: Map<string, CurrentBomLine[]> | null = null;
       if (opts.fingerprint !== undefined) {
-        const all = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, status: true, materialNumber: true, existingMaterial: true } });
+        const all = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, status: true, materialNumber: true, existingMaterial: true, params: true } });
         const live = await batchLiveState(tx, all);
-        if (live.fingerprint !== opts.fingerprint) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
+        const whole = { rows: all, drumRows: await tx.cableImportDrumRow.findMany({ where: { batchId } }), cableDrumRows: await tx.cableImportCableDrumRow.findMany({ where: { batchId } }) };
+        const [seenCables] = opts.fingerprint.split('.');
+        if (live.fingerprint !== seenCables) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
+        if (joinFingerprints(live.fingerprint, drumFingerprint(whole, await drumLiveState(tx, [whole]))) !== opts.fingerprint) throw issue('CONFLICT', DRUMS_CHANGED_SINCE_SEEN_MESSAGE);
         seenBom = live.currentBom;
       }
       // Every row is checked before anything is written, with the same rules and words as the review.
@@ -387,6 +458,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
         ]
           .map((why) => `Row ${row.sheetRow} (${row.materialNumber}) cannot be approved: ${why}`);
       });
+      refused.push(...(await drumApprovalRefusals(tx, drumRows, listRows, rows.map((r) => r.materialNumber))));
       if (refused.length) throw issue('CONFLICT', `Nothing was approved. ${refused.slice(0, 5).join(' ')}${refused.length > 5 ? ` (and ${refused.length - 5} more)` : ''}`, { problems: refused });
       for (const row of rows.filter((r) => r.existingMaterial)) {
         // Never in place: the cable gets its next version, with the approver and the batch on it. The Cable Master's own number is used.
@@ -416,10 +488,24 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       out.tdsFiles += freshFiles.length;
       out.createdCables = fresh.map((r) => r.materialNumber);
       out.approved = rows.length;
+      // After the cables: a list may name a cable or a drum this same decision brings.
+      if (drumRows.length) {
+        const written = await approveDrumRows(tx, drumRows, batch, approver);
+        drumRecords = written.records;
+        await tx.cableImportDrumRow.updateMany({ where: { id: { in: drumRows.map((r) => r.id) } }, data: { status: 'APPROVED_APPLIED', ...stamp } });
+        Object.assign(out, { drumRows: drumRows.length, drumsCreated: written.created, drumsUpdated: written.updated });
+      }
+      if (listRows.length) {
+        out.cableDrumLists = await approveCableDrumLists(tx, listRows, batch, approver, now);
+        await tx.cableImportCableDrumRow.updateMany({ where: { id: { in: listRows.map((r) => r.id) } }, data: { status: 'APPROVED_APPLIED', ...stamp } });
+      }
     }
-    const pending = await tx.cableImportRow.count({ where: { batchId, status: 'PENDING_APPROVAL' } });
-    if (pending === 0) {
-      const approvedAny = await tx.cableImportRow.count({ where: { batchId, status: { in: ['APPROVED_APPLIED', 'APPROVED_NOT_APPLIED'] } } });
+    const countOf = async (status: Array<'PENDING_APPROVAL' | 'APPROVED_APPLIED' | 'APPROVED_NOT_APPLIED'>) =>
+      (await tx.cableImportRow.count({ where: { batchId, status: { in: status } } })) +
+      (await tx.cableImportDrumRow.count({ where: { batchId, status: { in: status } } })) +
+      (await tx.cableImportCableDrumRow.count({ where: { batchId, status: { in: status } } }));
+    if ((await countOf(['PENDING_APPROVAL'])) === 0) {
+      const approvedAny = await countOf(['APPROVED_APPLIED', 'APPROVED_NOT_APPLIED']);
       out.status = approvedAny > 0 ? 'APPROVED' : 'REJECTED';
       await tx.cableImportBatch.update({ where: { id: batchId }, data: { status: approvedAny > 0 ? 'APPROVED' : 'REJECTED', decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null } });
     }
@@ -429,15 +515,23 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       entity: 'CableImportBatch',
       entityId: batchId,
       action: decision === 'APPROVE' ? 'CABLE_IMPORT_APPROVED' : 'CABLE_IMPORT_REJECTED',
-      newValue: { fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, newVersions: out.versioned, tdsFiles: out.tdsFiles },
+      newValue: {
+        fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, newVersions: out.versioned, tdsFiles: out.tdsFiles,
+        ...(drumRows.length ? { drums: drumRows.map((r) => r.drumCode), drumsCreated: out.drumsCreated, drumsUpdated: out.drumsUpdated } : {}),
+        ...(listRows.length ? { cableDrumLists: [...groupByCable(listRows).values()].map((l) => ({ materialNumber: l[0].materialNumber, drums: l.map((r) => ({ drumCode: r.drumCode, lengthM: Number(r.lengthM), isDefault: r.isDefault })) })) } : {}),
+      },
     });
     return out;
   }, CABLE_IMPORT_APPROVAL_TRANSACTION);
 
+  for (const r of drumRecords) appendAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'DrumMaster', entityId: r.drumCode, action: r.action, newValue: r.drum });
+  const drumCount = result.drumRows ?? result.rejectedDrumRows ?? 0;
+  const listsDecided = result.cableDrumLists?.length ?? result.rejectedCableDrumLists ?? 0;
+  const drumWords = `${drumCount ? `, ${drumCount} drum${drumCount === 1 ? '' : 's'}` : ''}${listsDecided ? `, ${listsDecided} cable drum list${listsDecided === 1 ? '' : 's'}` : ''}`;
   await createUserNotification({
     userAccountId: batch.uploadedByUserId,
     title: decision === 'APPROVE' ? 'Cable import approved' : 'Cable import rejected',
-    message: `${batch.fileName}: ${result.approved} approved, ${result.rejected} rejected, ${result.tdsFiles} TDS file${result.tdsFiles === 1 ? '' : 's'}${reason ? `. Reason: ${reason}` : ''}.`,
+    message: `${batch.fileName}: ${result.approved} approved, ${result.rejected} rejected, ${result.tdsFiles} TDS file${result.tdsFiles === 1 ? '' : 's'}${drumWords}${reason ? `. Reason: ${reason}` : ''}.`,
     eventCode: decision === 'APPROVE' ? 'CABLE_IMPORT_APPROVED' : 'CABLE_IMPORT_REJECTED',
     entityType: 'CableImportBatch',
     entityId: batchId,

@@ -80,6 +80,33 @@ export function drumChangeOf(fields: readonly ImportDrumReviewField[]): Record<s
   return out;
 }
 
+/* ------------------------------ what the queue screen reads ------------------------------ */
+
+export interface CableImportDrumView {
+  id: string;
+  sheetRow: number;
+  drumCode: string;
+  isNew: boolean;
+  status: string;
+  decisionReason: string | null;
+  /** For an existing drum: what differs, as { column: { from, to } }. */
+  proposedChange: Record<string, { from: string; to: string }> | null;
+  /** For a waiting row: why approval would refuse it. */
+  cannotApprove?: string[];
+}
+
+/** The drums of one cable in one import. They are picked and decided together. */
+export interface CableImportCableDrumView {
+  /** The first row of the list. */
+  id: string;
+  materialNumber: string;
+  sheetRows: number[];
+  drums: CableDrumEntry[];
+  status: string;
+  decisionReason: string | null;
+  cannotApprove?: string[];
+}
+
 /* ------------------------------ a cable's drum list ------------------------------ */
 
 export interface CableDrumEntry {

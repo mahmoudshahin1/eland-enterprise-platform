@@ -12,6 +12,7 @@
  */
 
 import { normalizeBomStage } from '../customCableBom';
+import type { CableImportCableDrumView, CableImportDrumView } from './importDrumReview';
 import { cellFault, cellNumber, cellText, identifierFault, isBlankCell, type CellNumber } from './importCells';
 
 export const IMPORT_CABLES_SHEET = 'Cables';
@@ -465,6 +466,9 @@ export interface CableImportBatchView {
   /** What the upload did not read (columns the template does not know). */
   readNotes?: string[];
   rows: CableImportRowView[];
+  /** R13-14.6: the rows of the "Drums" sheet and the drum lists of the "Cable drums" sheet (left out when the file had none). */
+  drums?: CableImportDrumView[];
+  cableDrums?: CableImportCableDrumView[];
   unmatchedTds?: CableImportUnmatchedTds[];
   /** Whether the viewer may add, match and remove TDS files now. */
   canChangeTds?: boolean;
