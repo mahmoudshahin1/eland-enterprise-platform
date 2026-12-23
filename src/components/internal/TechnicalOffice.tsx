@@ -161,9 +161,9 @@ export const TechnicalOffice: React.FC = () => {
       {activeTab === 'cable-import' && can('cable-import') && <TechnicalOfficeCableImport />}
       {/* A link to other filters opens the page afresh (it reads its filters from the link once). */}
       {activeTab === 'incoming' && can('incoming') && (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4 [&>*]:min-w-0">
           <TechnicalOfficeIncomingPage key={searchParams.toString()} />
-          {/* R13-3 rule 4: the manager's old Quotations link opens Incoming, so Shared Box and Tracking sit under it. */}
+          {/* R13-3 rule 4: the manager's old Quotations link opens Incoming, so Shared Box and Tracking sit under it (above it on a list a dashboard card counted). */}
           {canSeeLiveDashboard && <SharedBoxTracking />}
         </div>
       )}

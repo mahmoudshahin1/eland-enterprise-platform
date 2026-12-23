@@ -39,10 +39,12 @@ export const EngineerBoxCards: React.FC<{ stats: EngineerDashboard | null; cardP
 /** One line with the engineer's own work at a glance: done this week, my oldest, VIP requests with me, my follow-up. */
 export const EngineerAtAGlance: React.FC<{
   stats: EngineerDashboard;
+  /** Its age as "1 d 6 h", shown before the working days (the new look). */
+  oldestAge?: string;
   onOpenOldest: (inquiryId: string) => void;
   onOpenVip: () => void;
   onOpenFollowUp?: () => void;
-}> = ({ stats: s, onOpenOldest, onOpenVip, onOpenFollowUp }) => (
+}> = ({ stats: s, oldestAge, onOpenOldest, onOpenVip, onOpenFollowUp }) => (
   <p className="flex flex-wrap items-center gap-x-5 gap-y-1 border border-[#ccdcec] bg-[#f8fafd] px-4 py-2 text-[13px] text-slate-800" data-testid="to-at-a-glance">
     <span>
       Done this week: <strong className="tabular-nums">{s.doneThisWeek}</strong>
@@ -51,7 +53,7 @@ export const EngineerAtAGlance: React.FC<{
       My oldest:{' '}
       {s.myOldest ? (
         <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpenOldest(s.myOldest!.inquiryId)}>
-          {s.myOldest.number} · {workingDays(s.myOldest.days)}
+          {s.myOldest.number} · {oldestAge ? `${oldestAge} · ` : ''}{workingDays(s.myOldest.days)}
         </button>
       ) : (
         'none'

@@ -24,6 +24,8 @@ import {
 import { getFlowCounters } from './quotationFlowCounters';
 import { flowActorRoles } from '../domain/quotationFlow';
 import { getTechnicalOfficeManagerPilot } from './technicalOfficeManagerPilot';
+import { getOfficeEngineerFigures, getOfficeManagerFigures } from './dashboardStates/officeDashboardService';
+import { getSalesStates } from './dashboardStates/salesStates';
 import { listQuotationChat, postQuotationChat } from './quotationChatService';
 import { acceptReturnRequest, declineReturnRequest } from './quotationReturnRequestService';
 import { draftQuestionForCustomer, listQuotationClarifications, openCustomerClarification, replyCustomerClarification } from './quotationClarificationService';
@@ -221,6 +223,11 @@ quotationFlowRouter.put('/quotations/:id/technical/container-plan', route((req, 
 quotationFlowRouter.post('/quotations/:id/technical/container-plan/check', route((req, actor) => checkTechnicalContainerArrangement(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get('/technical-office/manager-pilot', route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
+
+// R13-15: the figures of the new dashboards (Finished, Pending, Late and the office's day). Read only.
+quotationFlowRouter.get('/technical-office/manager-states', route((req, actor) => getOfficeManagerFigures({ period: req.query.period }, actor)));
+quotationFlowRouter.get('/technical-office/engineer-states', route((_req, actor) => getOfficeEngineerFigures(actor)));
+quotationFlowRouter.get('/sales/states', route((_req, actor) => getSalesStates(actor)));
 quotationFlowRouter.get('/counters', route((req, actor) => getFlowCounters(actor, req.query.audience)));
 quotationFlowRouter.get('/quotations/:id/chat', route((req, actor) => listQuotationChat(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/chat', route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));

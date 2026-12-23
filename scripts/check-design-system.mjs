@@ -33,6 +33,9 @@ const PILOT_IMPORT_ALLOWLIST = new Set([
   'src/components/quotation-flow/TechnicalOfficeManagerPilot.tsx',
   'src/components/dashboard/SalesManagerPilot.tsx',
   'src/components/profile/NewDesignSwitch.tsx',
+  // R13-15: the engineer's home reads the switch, and the frame of the four new dashboards sets the tokens.
+  'src/components/home/EngineerHomePanel.tsx',
+  'src/components/dashboard/look/LookParts.tsx',
   // R13-11: the pilot Technical Office quotation screen, its header and action bar, and the entry that picks it.
   'src/components/quotation-flow/TechnicalOfficeQuotationEntry.tsx',
   'src/components/quotation-flow/TechnicalOfficeQuotationPilot.tsx',
