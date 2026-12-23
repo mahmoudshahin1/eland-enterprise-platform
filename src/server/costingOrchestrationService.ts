@@ -1002,8 +1002,11 @@ export async function computeInquiryLineCosting(
   );
   const metalPricingSnapshot = buildMetalPricingSnapshot(inquiryMetalPricing);
   const rawMaterialPriceIds = extractPriceIdMap(preview);
+  // The lineage lists the governed rows of the BOM version this run used: the same filter the preview read them with.
+  const usedCable = await loadPinnedCableVersion(request.materialNumber.trim(), cableVersionId);
+  const usedBomVersion = await resolveEffectiveBomVersion(request.materialNumber.trim(), new Date(request.costingDate), usedCable?.bomVersionNo ?? request.bomVersion);
   const governedBomRows = await prisma.governedBomLine.findMany({
-    where: { cableMaterialNumber: request.materialNumber.trim(), status: 'APPROVED' },
+    where: { cableMaterialNumber: request.materialNumber.trim(), status: 'APPROVED', ...(usedBomVersion != null ? { bomVersion: usedBomVersion } : {}) },
     select: { id: true },
   });
 
