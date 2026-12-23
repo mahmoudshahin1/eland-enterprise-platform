@@ -22,13 +22,11 @@ One branch that holds everything built and reviewed so far in Round 13, so work 
 | R13-8A | `wip/r13-08a-container-engine` | `02f8702` |
 | R13-8B | `wip/r13-08b-container-3d-arranging` | `1b1e321` |
 | R13-9 | `wip/r13-09-cable-matching-import` | `76389da` |
-| R13-10A | `wip/r13-10a-cable-versions` | `7de2bea` |
-| R13-10B | `wip/r13-10b-sales-order-revisions` | `852f05e` |
+| R13-10A | `wip/r13-10a-cable-versions` | `f6fe7c3` |
+| R13-10B | `wip/r13-10b-sales-order-revisions` | `515ac5e` |
 | Merged in here | `wip/r13-14c-access` | `a8fe9ae` |
 | Merged in here | `wip/r13-14b-costing-in-quotation` (up to step 14.4) | `0d7692c` |
-| Merged in here | `wip/r13-15-dashboards-look` | `e431216` |
-
-`wip/r13-15-dashboards-look` has one newer commit (`f52fc20`, the Assign screen keeps its own list) that is not in this checkpoint, because the reviewed head is `e431216`.
+| Merged in here | `wip/r13-15-dashboards-look` | `f52fc20` |
 
 Open draft pull requests: #3 to #16 (one per step, stacked). Review comments are on #3.
 
@@ -38,7 +36,7 @@ Open draft pull requests: #3 to #16 (one per step, stacked). Review comments are
 - **R13-7A and 7B:** packing choices, building wire packing, drum and container safety data, lagging.
 - **R13-8A and 8B:** container study (calculated stacking, load units, PRELIMINARY and FINAL plans) and the 3D arranging with live checks and Undo.
 - **R13-9:** cable matching and the import template with the approval queue. Handoff `R13-09.md`.
-- **R13-10A:** cable versions and BOM versions. This round also made: the import rollback keeps the cable (inactive, version kept); scrap and governance edits of a used BOM write the next BOM version; a line pinned to an older cable version is costed with that version's family; a cable with only DRAFT BOM versions is listed in the migration issues. Handoff `R13-10.md`.
+- **R13-10A:** cable versions and BOM versions. This round also made: the import rollback keeps the cable (inactive, version kept); scrap and governance edits of a used BOM write the next BOM version; a line pinned to an older cable version is costed with that version's family; a cable with only DRAFT BOM versions is listed in the migration issues; an edit of a used BOM is always based on the BOM in force, so a second edit keeps the first, and one reopened conflict makes one BOM version. Handoff `R13-10.md`.
 - **R13-10B:** Sales Order revisions and the amendment approval. This round also made: one order per quotation family (group key and customer); no second order number on the customer-accept paths; a revised VIP offer updates its order directly; the Sales list uses the same region scope as the Sales dashboard; a Sales manager can take ownership and then approve; the document is approved again after an amendment. Handoff `R13-10.md`.
 - **Merged in: access by role** (`R13-14c`), with its own tests.
 - **Merged in: costing in the quotation, steps 14.4** (`R13-14b`): Costing opens the quotation already calculated, with both metals, the rates and each BOM's prices; a material with no price says it is counted as 0. Handoff `R13-14b.md`. Step 14.5 (Costing enters a missing price inside the quotation) is not in this checkpoint.
@@ -48,7 +46,7 @@ Open draft pull requests: #3 to #16 (one per step, stacked). Review comments are
 
 - **R13-14, cable group upload:** step 14.1 (read the Excel right, the approver sees every field and BOM line), 14.2 (TDS PDFs in the same group, matched by file name, stored with who approved and when and the cable version), 14.3 (the approved TDS counts on the quotation; built on `wip/r13-14d-tds-on-quotation`, not reviewed here), 14.5 (price entry inside the quotation) and 14.6 (drums sheet in the same Excel). None of 14.1, 14.2 and 14.6 is started. The branch for them is `wip/r13-14-cable-group-upload`, to start from this checkpoint.
 - **R13-10B, not done:** narrowing who reads revisions and the Compare prices by region (needs the permissions table); limiting Change owner to the managers of the quotation's region; the Approve button hidden on the screen for a superseded order (the server already refuses); the side effects of releasing a revised version on the internal path (partial line plan, several direct orders, the commitment); Planning's page showing the revision; foreign keys of the history tables as RESTRICT.
-- **R13-10A, not done:** readers that still mix BOM versions in displays and suggestions; data of old lines read from the current cable; `cableVersionId` in the costing run snapshot; the costing lineage lists governed rows of every version; closing a current version without opening the next; the version author stored as a name.
+- **R13-10A, not done:** the import rollback still deletes the raw materials, drums and BOM lines the import created (only the cable is kept), and a kept inactive cable can have a BOM version with no lines; readers that still mix BOM versions in displays and suggestions; data of old lines read from the current cable; `cableVersionId` in the costing run snapshot; the costing lineage lists governed rows of every version; closing a current version without opening the next; the version author stored as a name.
 - **R13-9, not done:** blank diameter and weight stored as 0 on the approval row (shown as "not given" is open); `matchedFrom` for a Cable Master line; the import queue reads only the newest 50 batches; the import tab for Admin.
 - **Gate:** the fresh-database baseline-versus-final comparison has not been run. It must be run on a fresh isolated database before the final production-readiness review, never by resetting a shared database.
 
