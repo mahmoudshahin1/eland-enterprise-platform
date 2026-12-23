@@ -27,11 +27,22 @@ export interface BomVersionForEdit {
   wroteNext: boolean;
 }
 
-export async function bomVersionForEdit(tx: Tx, material: string, bomVersionNo: number, ctx: BomEditContext): Promise<BomVersionForEdit> {
+/**
+ * The version an edit is based on: the BOM in force (the newest APPROVED or PUBLISHED version), never an older one the caller still holds. A
+ * second edit therefore starts from the first one's result, and an edit of a line shown on an older version lands on the newest BOM.
+ */
+export async function newestBomVersionNo(tx: Tx, material: string, fallback: number): Promise<number> {
+  const newest = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: material, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } });
+  return newest && newest.versionNo > fallback ? newest.versionNo : fallback;
+}
+
+export async function bomVersionForEdit(tx: Tx, material: string, requestedVersionNo: number, ctx: BomEditContext): Promise<BomVersionForEdit> {
   // One writer per cable: the edit and an import of the same cable do not interleave.
   const locked = await tx.$queryRaw<Array<{ materialNumber: string }>>`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${material} FOR UPDATE`;
-  if (locked.length === 0) return { bomVersionNo, wroteNext: false };
+  if (locked.length === 0) return { bomVersionNo: requestedVersionNo, wroteNext: false };
   await ensureFirstBomVersion(tx, material);
+  // The newest BOM: when it is not used yet (an earlier edit made it, nobody quoted with it), the edit goes into it; only a used one is copied.
+  const bomVersionNo = await newestBomVersionNo(tx, material, requestedVersionNo);
   if (!(await bomVersionIsUsed(tx, material, bomVersionNo))) return { bomVersionNo, wroteNext: false };
 
   const next = await nextBomVersionNo(tx, material);

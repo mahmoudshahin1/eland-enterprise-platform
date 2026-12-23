@@ -8,6 +8,7 @@ export function cableFamilyForCosting(
   mapping: { family?: string | null } | null | undefined,
   cable: { family?: string | null } | null | undefined
 ): string | null {
-  if (pinned) return String(pinned.snapshot.family ?? '').trim() || null;
+  // A version that states a family keeps it; one that states none falls back to the mapping's family (the old rule).
+  if (pinned) return String(pinned.snapshot.family ?? '').trim() || mapping?.family || null;
   return mapping?.family || cable?.family || null;
 }
