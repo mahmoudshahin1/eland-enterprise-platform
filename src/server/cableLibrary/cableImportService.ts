@@ -51,7 +51,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 export const CABLE_IMPORT_APPROVAL_TRANSACTION = { maxWait: 15_000, timeout: 10 * 60_000 } as const;
 
 export const CHANGED_SINCE_SEEN_MESSAGE = 'The cable changed since you opened this. Look at it again.';
-export const DRUMS_CHANGED_SINCE_SEEN_MESSAGE = 'A drum, or a cable\'s drum list, changed since you opened this. Look at it again.';
+export const DRUMS_CHANGED_SINCE_SEEN_MESSAGE = 'A drum, or a cable or its drum list, changed since you opened this. Look at it again.';
 
 /** Said on a batch staged before the reading was corrected (its notes column is SQL NULL): what was lost then cannot be checked now. */
 export const OLD_READING_NOTE = 'Uploaded before the reading was corrected: compare the figures with the file, or reject and upload it again.';
@@ -443,10 +443,11 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       await lockDrums(tx, [...drumRows, ...listRows].map((r) => r.drumCode));
       /** The BOM in force of each cable as the fingerprint check read it, by upper-case material number. */
       let seenBom: Map<string, CurrentBomLine[]> | null = null;
+      // The whole import: what the approver saw, and what a drum list may rest on.
+      const all = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, status: true, materialNumber: true, existingMaterial: true, params: true } });
+      const whole = { rows: all, drumRows: await tx.cableImportDrumRow.findMany({ where: { batchId } }), cableDrumRows: await tx.cableImportCableDrumRow.findMany({ where: { batchId } }) };
       if (opts.fingerprint !== undefined) {
-        const all = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, status: true, materialNumber: true, existingMaterial: true, params: true } });
         const live = await batchLiveState(tx, all);
-        const whole = { rows: all, drumRows: await tx.cableImportDrumRow.findMany({ where: { batchId } }), cableDrumRows: await tx.cableImportCableDrumRow.findMany({ where: { batchId } }) };
         const [seenCables] = opts.fingerprint.split('.');
         if (live.fingerprint !== seenCables) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
         if (joinFingerprints(live.fingerprint, drumFingerprint(whole, await drumLiveState(tx, [whole]))) !== opts.fingerprint) throw issue('CONFLICT', DRUMS_CHANGED_SINCE_SEEN_MESSAGE);
@@ -464,7 +465,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
         ]
           .map((why) => `Row ${row.sheetRow} (${row.materialNumber}) cannot be approved: ${why}`);
       });
-      refused.push(...(await drumApprovalRefusals(tx, drumRows, listRows, rows.map((r) => r.materialNumber))));
+      refused.push(...(await drumApprovalRefusals(tx, whole, drumRows, listRows, rows.map((r) => r.materialNumber))));
       if (refused.length) throw issue('CONFLICT', `Nothing was approved. ${refused.slice(0, 5).join(' ')}${refused.length > 5 ? ` (and ${refused.length - 5} more)` : ''}`, { problems: refused });
       for (const row of rows.filter((r) => r.existingMaterial)) {
         // Never in place: the cable gets its next version, with the approver and the batch on it. The Cable Master's own number is used.

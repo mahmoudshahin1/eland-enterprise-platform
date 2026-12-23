@@ -132,7 +132,9 @@ export function groupByCable<T extends { materialNumber: string }>(rows: readonl
   const out = new Map<string, T[]>();
   for (const r of rows) {
     const key = r.materialNumber.toUpperCase();
-    out.set(key, [...(out.get(key) ?? []), r]);
+    const list = out.get(key);
+    if (list) list.push(r);
+    else out.set(key, [r]);
   }
   return out;
 }

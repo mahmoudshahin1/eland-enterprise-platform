@@ -265,6 +265,78 @@ describe('R13-14.6 drums in the cable import', { skip: !hasDb && 'DATABASE_URL n
     assert.deepEqual(await listOf(mat), [[d, 600, true]]);
   });
 
+  /* A list that fits only with a drum or cable change of the same file is approved with that change, never without it. */
+
+  const needsDrum = (drumCode: string, length: number) => `Drum ${drumCode} holds this only with the drum change in this file (${length} m).`;
+  const listIdOf = async (batchId: string) => (await reviewCableImport(batchId, people.manager)).cableDrums![0].id;
+  const drumRowIdOf = async (batchId: string) => (await reviewCableImport(batchId, people.manager)).drums![0].rowId;
+  const bigger = { Flange: 1800 };
+
+  it('a list the drum holds only with the drum change of the file is said so, and is refused without that drum row', async () => {
+    const mat = await cable('DEP');
+    const d = await drum('DEP');
+    const done = await upload({ drums: [drumRow(d, bigger)], lists: [listRow(mat, d, 1500)] });
+    const review = (await reviewCableImport(done.batchId, people.manager)).cableDrums![0];
+    assert.deepEqual([review.blockers, review.notes, review.lines[0].warnings], [[], [needsDrum(d, 1500)], []]);
+    await assert.rejects(approve(done.batchId, [await listIdOf(done.batchId)]), new RegExp(`The drum list of ${mat} cannot be approved: Drum ${d} holds this only with the drum change in this file \\(1500 m\\)\\.`));
+    assert.deepEqual(await listOf(mat), []);
+    assert.equal(Number((await drumOf(d))!.flange), 1400);
+    // With the drum row it passes.
+    const out = await approve(done.batchId, [await listIdOf(done.batchId), await drumRowIdOf(done.batchId)]);
+    assert.deepEqual([out.status, out.cableDrumLists, out.drumsUpdated], ['APPROVED', [mat], [d]]);
+  });
+
+  it('with the drum row rejected first, the list it needs is refused; after the drum row alone, the list passes', async () => {
+    const mat = await cable('REJD');
+    const d = await drum('REJD');
+    const done = await upload({ drums: [drumRow(d, bigger)], lists: [listRow(mat, d, 1500)] });
+    await decideCableImport(done.batchId, { decision: 'REJECT', reason: 'Wrong flange.', rowIds: [await drumRowIdOf(done.batchId)] }, people.manager);
+    const review = (await reviewCableImport(done.batchId, people.manager)).cableDrums![0];
+    assert.deepEqual(review.blockers, [`Cannot be approved: ${needsDrum(d, 1500)}`]);
+    assert.match(review.lines[0].warnings[0], /Maximum usable length is \d+ m/);
+    assert.deepEqual((await listed(done.batchId)).cableDrums![0].cannotApprove, [needsDrum(d, 1500)]);
+    await assert.rejects(approve(done.batchId), /holds this only with the drum change in this file/);
+    assert.deepEqual(await listOf(mat), []);
+
+    const other = await upload({ drums: [drumRow(d, bigger)], lists: [listRow(mat, d, 1500)] });
+    await approve(other.batchId, [await drumRowIdOf(other.batchId)]);
+    assert.deepEqual((await approve(other.batchId, [await listIdOf(other.batchId)])).cableDrumLists, [mat]);
+  });
+
+  it('a list the drum holds only with the cable\'s new weight needs the cable row too', async () => {
+    const mat = await cable('HEAVY');
+    await getPrisma()!.cableMaster.update({ where: { materialNumber: mat }, data: { weight: 3000 } });
+    const d = await drum('HEAVY', { flange: 1800 });
+    const done = await upload({ cables: [cableRow(mat, { 'Weight kg/km': 1200 })], lists: [listRow(mat, d, 1500)] });
+    const words = `Drum ${d} holds this only with the cable change in this file (1500 m).`;
+    assert.deepEqual((await reviewCableImport(done.batchId, people.manager)).cableDrums![0].notes, [words]);
+    await assert.rejects(approve(done.batchId, [await listIdOf(done.batchId)]), /holds this only with the cable change in this file/);
+    assert.deepEqual((await approve(done.batchId)).cableDrumLists, [mat]);
+  });
+
+  it('a length no file value makes fit keeps its warning and can be approved alone, the drum change waiting', async () => {
+    const mat = await cable('NEVER');
+    const d = await drum('NEVER');
+    const done = await upload({ drums: [drumRow(d, bigger)], lists: [listRow(mat, d, 100000)] });
+    const review = (await reviewCableImport(done.batchId, people.manager)).cableDrums![0];
+    assert.deepEqual([review.blockers, review.notes], [[], []]);
+    assert.match(review.lines[0].warnings[0], /Maximum usable length/);
+    assert.deepEqual((await approve(done.batchId, [review.id])).cableDrumLists, [mat]);
+  });
+
+  it('a cable\'s diameter or weight changed since the approver looked refuses the approval of its list', async () => {
+    for (const [key, change] of [['DIA', { diameter: 30 }], ['WGT', { weight: 1500 }]] as const) {
+      const mat = await cable(key);
+      const d = await drum(key);
+      const done = await upload({ lists: [listRow(mat, d, 500)] });
+      const seen = await reviewCableImport(done.batchId, people.manager);
+      await getPrisma()!.cableMaster.update({ where: { materialNumber: mat }, data: change });
+      await assert.rejects(decideCableImport(done.batchId, { decision: 'APPROVE' }, people.manager, { fingerprint: seen.fingerprint }), new RegExp(DRUMS_CHANGED_SINCE_SEEN_MESSAGE));
+      assert.deepEqual(await listOf(mat), []);
+      assert.deepEqual((await approve(done.batchId)).cableDrumLists, [mat]);
+    }
+  });
+
   it('a rejection rejects drums and lists with the reason; nothing is written', async () => {
     const mat = await cable('REJ');
     const d = await drum('REJ');

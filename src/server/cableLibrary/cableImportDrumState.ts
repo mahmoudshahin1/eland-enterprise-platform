@@ -8,7 +8,7 @@ import type { DrumMasterRecord } from '../../types';
 import { storedImportNumber } from '../../domain/cableLibrary/cableImport';
 import { classifyImportDrums, groupByCable } from '../../domain/cableLibrary/importDrumSheets';
 import {
-  cableNotYetMessage, compareImportDrum, drumChangeOf, drumLengthWarnings, drumNotYetMessage, drumRowBlockers, pairCableDrums,
+  cableNotYetMessage, compareImportDrum, drumChangeOf, drumHolds, drumLengthWarnings, drumNotYetMessage, drumRowBlockers, pairCableDrums,
   type CableDrumEntry, type CableImportCableDrumView, type CableImportDrumView, type ImportCableDrumReview, type ImportDrumReview, type ImportDrumReviewField,
 } from '../../domain/cableLibrary/importDrumReview';
 import { drumFromRow } from '../masterDataDto';
@@ -58,32 +58,137 @@ export async function drumLiveState(db: Db, batches: readonly DrumBatchRows[]) {
 
 export type DrumLiveState = Awaited<ReturnType<typeof drumLiveState>>;
 
-/** The waiting rows of one batch that a cable drum list may still depend on. */
-function waitingOfBatch(batch: DrumBatchRows) {
-  return {
-    cables: new Map(batch.rows.filter((r) => r.status === PENDING).map((r) => [r.materialNumber.toUpperCase(), r])),
-    drums: new Map(batch.drumRows.filter((r) => r.status === PENDING).map((r) => [r.drumCode.toUpperCase(), r])),
+type DrumRowOfBatch = DrumBatchRows['drumRows'][number];
+type CableRowOfBatch = DrumBatchRows['rows'][number];
+
+/** A row that still waits, and one the file brought that is not in force (waiting, or rejected). */
+const notInForce = (status: string) => status === PENDING || status === 'REJECTED';
+
+/**
+ * What a cable drum list of one batch is checked against, built once for the whole batch: the rows still waiting, and the drum and cable
+ * figures the file brings that are not in force.
+ */
+export function batchMaps(batch: DrumBatchRows, live: DrumLiveState) {
+  const waitingCables = new Set<string>();
+  const waitingDrums = new Set<string>();
+  const fileCables = new Map<string, CableRowOfBatch>();
+  const fileDrums = new Map<string, DrumRowOfBatch>();
+  for (const r of batch.rows) {
+    if (r.status === PENDING) waitingCables.add(r.materialNumber.toUpperCase());
+    if (notInForce(r.status)) fileCables.set(r.materialNumber.toUpperCase(), r);
+  }
+  for (const r of batch.drumRows) {
+    if (r.status === PENDING) waitingDrums.add(r.drumCode.toUpperCase());
+    if (notInForce(r.status)) fileDrums.set(r.drumCode.toUpperCase(), r);
+  }
+  const written = new Map<string, DrumMasterRecord | null>();
+  /** The drum as the file's row would leave it; undefined when the file brings no row for it that is not in force. */
+  const drumOfFile = (code: string): DrumMasterRecord | undefined => {
+    const key = code.toUpperCase();
+    const row = fileDrums.get(key);
+    if (!row) return undefined;
+    if (!written.has(key)) {
+      const now = live.master.get(code);
+      written.set(key, classifyImportDrums([{ sheetRow: row.sheetRow, values: stagedValuesOf(row.params) }], now ? [now] : [])[0].uploaded);
+    }
+    return written.get(key) ?? undefined;
   };
+  /** The cable's diameter and weight as the file's row would leave them; undefined when the file brings no such row. */
+  const figuresOfFile = (materialNumber: string): CableFigures | undefined => {
+    const row = fileCables.get(materialNumber.toUpperCase());
+    if (!row) return undefined;
+    const now = live.figures.get(materialNumber.toUpperCase());
+    const given = (column: string) => {
+      const n = storedImportNumber(stagedValuesOf(row.params)[column]);
+      return n.ok ? n.value : null;
+    };
+    return { diameterMm: given('Outer Diameter mm') ?? now?.diameterMm ?? null, weightKgKm: given('Weight kg/km') ?? now?.weightKgKm ?? null };
+  };
+  return { waitingCables, waitingDrums, drumOfFile, figuresOfFile };
+}
+
+type BatchMaps = ReturnType<typeof batchMaps>;
+
+interface CableFigures {
+  diameterMm: number | null;
+  weightKgKm: number | null;
+}
+
+interface Approving {
+  cable: boolean;
+  drum: (code: string) => boolean;
+}
+
+const NOTHING_APPROVED: Approving = { cable: false, drum: () => false };
+
+/**
+ * The lines of one waiting list that the drum holds only with a drum or cable change of this file, and that change is neither in force nor
+ * being approved: in words, with whether the row it needs still waits. A length that holds today, or not even with the file's values,
+ * is no dependency (it keeps its warning).
+ */
+function listDependencies(maps: BatchMaps, live: DrumLiveState, materialNumber: string, rows: DrumBatchRows['cableDrumRows'], approving: Approving): Array<{ words: string; possible: boolean }> {
+  const key = materialNumber.toUpperCase();
+  const cableOfFile = maps.figuresOfFile(materialNumber);
+  const out: Array<{ words: string; possible: boolean }> = [];
+  for (const row of rows) {
+    const lengthM = Number(row.lengthM);
+    const drumOfFile = maps.drumOfFile(row.drumCode);
+    // What is new has no "today": whether it may be approved at all is said elsewhere.
+    const drumToday = live.master.get(row.drumCode) ?? drumOfFile ?? null;
+    const cableToday = live.figures.get(key) ?? cableOfFile;
+    if (!drumToday || !cableToday) continue;
+    const drumThen = drumOfFile ?? drumToday;
+    const cableThen = cableOfFile ?? cableToday;
+    const holds = (drum: DrumMasterRecord, cable: CableFigures) => drumHolds(drum, cable, lengthM);
+    if (holds(drumToday, cableToday) || !holds(drumThen, cableThen)) continue;
+    const drumApproved = approving.drum(row.drumCode);
+    if (holds(drumApproved ? drumThen : drumToday, approving.cable ? cableThen : cableToday)) continue;
+    const needsDrum = !drumApproved && !holds(drumToday, cableThen);
+    const needsCable = !approving.cable && !holds(drumThen, cableToday);
+    const drumWaits = maps.waitingDrums.has(row.drumCode.toUpperCase());
+    const cableWaits = maps.waitingCables.has(key);
+    const change = needsDrum && needsCable ? 'drum and cable changes' : needsDrum ? 'drum change' : needsCable ? 'cable change' : 'drum or cable change';
+    out.push({
+      words: `Drum ${row.drumCode} holds this only with the ${change} in this file (${lengthM} m).`,
+      possible: needsDrum || needsCable ? (!needsDrum || drumWaits) && (!needsCable || cableWaits) : drumWaits || cableWaits,
+    });
+  }
+  return out;
 }
 
 /** Why a waiting list cannot be approved at all, and what it waits for when the same import still brings it. */
-function listNeeds(batch: DrumBatchRows, live: DrumLiveState, materialNumber: string, codes: readonly string[]) {
-  const waiting = waitingOfBatch(batch);
+function listNeeds(maps: BatchMaps, live: DrumLiveState, materialNumber: string, rows: DrumBatchRows['cableDrumRows']) {
   const blockers: string[] = [];
   const notes: string[] = [];
   if (!live.cableNumbers.has(materialNumber.toUpperCase())) {
-    if (waiting.cables.has(materialNumber.toUpperCase())) notes.push(cableNotYetMessage(materialNumber));
+    if (maps.waitingCables.has(materialNumber.toUpperCase())) notes.push(cableNotYetMessage(materialNumber));
     else blockers.push(`Cable ${materialNumber} is not in the Cable Master.`);
   }
-  for (const code of new Set(codes)) {
+  for (const code of new Set(rows.map((r) => r.drumCode))) {
     if (live.master.get(code)) continue;
-    if (waiting.drums.has(code.toUpperCase())) notes.push(drumNotYetMessage(code));
+    if (maps.waitingDrums.has(code.toUpperCase())) notes.push(drumNotYetMessage(code));
     else blockers.push(`Drum ${code} is not in the Drum Master.`);
   }
+  for (const d of listDependencies(maps, live, materialNumber, rows, NOTHING_APPROVED)) (d.possible ? notes : blockers).push(d.words);
   return { blockers, notes };
 }
 
 const rowsOfLists = (rows: DrumBatchRows['cableDrumRows']) => [...groupByCable([...rows].sort((a, b) => a.sheetRow - b.sheetRow)).values()];
+
+/**
+ * Why approving these lists with these cable and drum rows would rest on a change of the file that is not approved with them: in the
+ * review's words. `batch` is the whole import.
+ */
+export function listDependencyRefusals(batch: DrumBatchRows, live: DrumLiveState, listRows: DrumBatchRows['cableDrumRows'], cableRows: readonly string[], drumCodes: readonly string[]): string[] {
+  const maps = batchMaps(batch, live);
+  const cables = new Set(cableRows.map((m) => m.toUpperCase()));
+  const drums = new Set(drumCodes.map((c) => c.toUpperCase()));
+  return rowsOfLists(listRows).flatMap((rows) => {
+    const material = rows[0].materialNumber;
+    const approving: Approving = { cable: cables.has(material.toUpperCase()), drum: (code) => drums.has(code.toUpperCase()) };
+    return listDependencies(maps, live, material, rows, approving).map((d) => `The drum list of ${material} cannot be approved: ${d.words}`);
+  });
+}
 
 /** The drum rows and the cable drum lists of one batch as the queue lists them. */
 export function drumViewsOf(batch: DrumBatchRows, live: DrumLiveState): { drums: CableImportDrumView[]; cableDrums: CableImportCableDrumView[] } {
@@ -99,9 +204,10 @@ export function drumViewsOf(batch: DrumBatchRows, live: DrumLiveState): { drums:
       proposedChange: r.existingDrum ? change : null, ...(cannotApprove.length ? { cannotApprove } : {}),
     };
   });
+  const maps = batchMaps(batch, live);
   const cableDrums = rowsOfLists(batch.cableDrumRows).map((rows): CableImportCableDrumView => {
     const [first] = rows;
-    const cannotApprove = first.status === PENDING ? listNeeds(batch, live, first.materialNumber, rows.map((r) => r.drumCode)).blockers : [];
+    const cannotApprove = first.status === PENDING ? listNeeds(maps, live, first.materialNumber, rows).blockers : [];
     return {
       id: first.id, materialNumber: first.materialNumber, sheetRows: rows.map((r) => r.sheetRow), drums: rows.map(listEntryOf), status: first.status, decisionReason: first.decisionReason,
       ...(cannotApprove.length ? { cannotApprove } : {}),
@@ -123,22 +229,11 @@ export function drumReviewsOf(batch: DrumBatchRows, live: DrumLiveState): { drum
       notes: current?.status === 'INACTIVE' ? ['This drum is inactive in the Drum Master and stays inactive.'] : [],
     };
   });
-  const waiting = waitingOfBatch(batch);
+  const maps = batchMaps(batch, live);
   /** The drum as an approval of this batch would leave it, else as it is now. */
-  const drumAfter = (code: string): DrumMasterRecord | null => {
-    const staged = waiting.drums.get(code.toUpperCase());
-    const now = live.master.get(code);
-    return staged ? classifyImportDrums([{ sheetRow: staged.sheetRow, values: stagedValuesOf(staged.params) }], now ? [now] : [])[0].uploaded ?? now : now;
-  };
-  const figuresAfter = (materialNumber: string) => {
-    const staged = waiting.cables.get(materialNumber.toUpperCase());
-    const now = live.figures.get(materialNumber.toUpperCase());
-    const given = (column: string) => {
-      const n = staged ? storedImportNumber(stagedValuesOf(staged.params)[column]) : null;
-      return n && n.ok ? n.value : null;
-    };
-    return { diameterMm: given('Outer Diameter mm') ?? now?.diameterMm ?? null, weightKgKm: given('Weight kg/km') ?? now?.weightKgKm ?? null };
-  };
+  const drumAfter = (code: string): DrumMasterRecord | null => (maps.waitingDrums.has(code.toUpperCase()) ? maps.drumOfFile(code) : undefined) ?? live.master.get(code);
+  const figuresAfter = (materialNumber: string): CableFigures =>
+    (maps.waitingCables.has(materialNumber.toUpperCase()) ? maps.figuresOfFile(materialNumber) : undefined) ?? live.figures.get(materialNumber.toUpperCase()) ?? { diameterMm: null, weightKgKm: null };
   const cableDrums = rowsOfLists(batch.cableDrumRows).map((rows): ImportCableDrumReview => {
     const [first] = rows;
     const pending = first.status === PENDING;
@@ -146,7 +241,7 @@ export function drumReviewsOf(batch: DrumBatchRows, live: DrumLiveState): { drum
     if (!pending) {
       return { id: first.id, materialNumber: first.materialNumber, live: false, lines: pairCableDrums(file, first.listAtUpload as unknown as CableDrumEntry[]), blockers: [], notes: [] };
     }
-    const needs = listNeeds(batch, live, first.materialNumber, rows.map((r) => r.drumCode));
+    const needs = listNeeds(maps, live, first.materialNumber, rows);
     const figures = figuresAfter(first.materialNumber);
     const lines = pairCableDrums(file, live.lists.get(first.materialNumber.toUpperCase()) ?? []).map((l) => (l.state === 'REMOVED' ? l : { ...l, warnings: drumLengthWarnings(drumAfter(l.drumCode), figures, l.lengthM) }));
     return { id: first.id, materialNumber: first.materialNumber, live: true, lines, blockers: needs.blockers.map((b) => `Cannot be approved: ${b}`), notes: needs.notes };

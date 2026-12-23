@@ -154,6 +154,15 @@ export function pairCableDrums(file: readonly CableDrumEntry[], current: readonl
 export const cableNotYetMessage = (materialNumber: string) => `Cable ${materialNumber} is not in the Cable Master yet. Approve its cable row first, or together with this.`;
 export const drumNotYetMessage = (drumCode: string) => `Drum ${drumCode} is not in the Drum Master yet. Approve its drum row first, or together with this.`;
 
+const figuresKnown = (cable: { diameterMm: number | null; weightKgKm: number | null }) => Number(cable.diameterMm) > 0 && Number(cable.weightKgKm) > 0;
+
+const checkLength = (drum: DrumMasterRecord, cable: { diameterMm: number | null; weightKgKm: number | null }, lengthM: number) =>
+  evaluateDrumForCutting({ drum, cable: { cableDiameterMm: Number(cable.diameterMm), approxWeightKgKm: Number(cable.weightKgKm) }, cuttingLengthM: lengthM, cableTolerancePercent: 0 });
+
+/** Whether the capacity rule says the drum holds this length of the cable (false also when it cannot be checked). */
+export const drumHolds = (drum: DrumMasterRecord, cable: { diameterMm: number | null; weightKgKm: number | null }, lengthM: number): boolean =>
+  figuresKnown(cable) && checkLength(drum, cable, lengthM).evaluationStatus === 'SUITABLE';
+
 /**
  * What the Technical Office's capacity rule says about this length on this drum, as warnings for the approver (empty: it holds it). The
  * rule is the one the drum plan uses (evaluateDrumForCutting: flange, barrel, width, clearance and maximum load), with no tolerance on
@@ -162,10 +171,8 @@ export const drumNotYetMessage = (drumCode: string) => `Drum ${drumCode} is not 
 export function drumLengthWarnings(drum: DrumMasterRecord | null, cable: { diameterMm: number | null; weightKgKm: number | null }, lengthM: number): string[] {
   if (!drum) return [];
   const out: string[] = drum.status === 'INACTIVE' ? [`Drum ${drum.drumCode} is inactive, so it will not be suggested on a quotation.`] : [];
-  const diameterMm = Number(cable.diameterMm);
-  const weightKgKm = Number(cable.weightKgKm);
-  if (!(diameterMm > 0) || !(weightKgKm > 0)) return [...out, 'The length was not checked: the cable has no outer diameter or weight.'];
-  const checked = evaluateDrumForCutting({ drum, cable: { cableDiameterMm: diameterMm, approxWeightKgKm: weightKgKm }, cuttingLengthM: lengthM, cableTolerancePercent: 0 });
+  if (!figuresKnown(cable)) return [...out, 'The length was not checked: the cable has no outer diameter or weight.'];
+  const checked = checkLength(drum, cable, lengthM);
   if (checked.evaluationStatus === 'SUITABLE') return out;
   const why = checked.rejectionReasons.join(' ') || checked.decision;
   return [...out, checked.evaluationStatus === 'INCOMPLETE_ENGINEERING_DATA' ? `The length was not checked. ${why}` : why];

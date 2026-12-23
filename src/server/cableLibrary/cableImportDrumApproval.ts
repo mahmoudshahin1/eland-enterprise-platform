@@ -9,7 +9,7 @@ import { classifyImportDrums, groupByCable } from '../../domain/cableLibrary/imp
 import { cableNotYetMessage, drumNotYetMessage, drumRowBlockers } from '../../domain/cableLibrary/importDrumReview';
 import { writeDrumExcelRowTx } from '../drumMasterWriteRepository';
 import { IMPORT_BATCH_PREFIX } from './cableImportApply';
-import { drumMasterOf } from './cableImportDrumState';
+import { drumLiveState, drumMasterOf, listDependencyRefusals, type DrumBatchRows } from './cableImportDrumState';
 import { masterNumbersOf, stagedValuesOf } from './cableImportLive';
 
 type Tx = Prisma.TransactionClient;
@@ -28,11 +28,13 @@ export async function lockDrums(tx: Tx, codes: readonly string[]): Promise<void>
 
 /**
  * Why these waiting rows cannot be approved together, in the review's words, before anything is written. `cableRows` are the material
- * numbers of the cable rows approved in the same decision: a list may name a cable or a drum that the decision itself brings.
+ * numbers of the cable rows approved in the same decision: a list may name a cable or a drum that the decision itself brings, or rest on
+ * a change the decision itself approves. `batch` is the whole import.
  */
-export async function drumApprovalRefusals(tx: Tx, drumRows: readonly CableImportDrumRow[], listRows: readonly CableImportCableDrumRow[], cableRows: readonly string[]): Promise<string[]> {
+export async function drumApprovalRefusals(tx: Tx, batch: DrumBatchRows, drumRows: readonly CableImportDrumRow[], listRows: CableImportCableDrumRow[], cableRows: readonly string[]): Promise<string[]> {
   if (drumRows.length === 0 && listRows.length === 0) return [];
-  const master = await drumMasterOf(tx);
+  const live = await drumLiveState(tx, [batch]);
+  const master = live.master;
   const refused = drumRows.flatMap((r) =>
     drumRowBlockers({ drumCode: r.drumCode, existingDrum: r.existingDrum, values: stagedValuesOf(r.params) }, master.get(r.drumCode)).map((why) => `Drum row ${r.sheetRow} (${r.drumCode}) cannot be approved: ${why}`)
   );
@@ -47,7 +49,7 @@ export async function drumApprovalRefusals(tx: Tx, drumRows: readonly CableImpor
     ];
     refused.push(...why.map((w) => `The drum list of ${material} cannot be approved: ${w}`));
   }
-  return refused;
+  return [...refused, ...listDependencyRefusals(batch, live, listRows, cableRows, drumRows.map((r) => r.drumCode))];
 }
 
 /** Writes the new and changed drums of the approved rows. An unchanged one writes nothing. Returns the codes written. */
