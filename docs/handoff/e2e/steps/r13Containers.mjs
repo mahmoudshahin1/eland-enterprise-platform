@@ -201,7 +201,8 @@ async function openArrange(s, id) {
   const ok = await openStudy(s, id);
   if (!ok) return false;
   await s.click(q(s, 'techquote-arrange-open'), { settle: 600 });
-  await s.waitFor(() => q(s, 'techquote-arrange-state'), { what: 'the arranging panel and its first check', timeout: 30000 }).catch(() => {});
+  // The first check is asked only for those who arrange (the holding engineer and the manager); anyone else sees the plan and the read-only note.
+  await s.waitFor(() => q(s, 'techquote-arrange-state') || q(s, 'techquote-arrange-readonly'), { what: 'the arranging panel and its first check', timeout: 30000 }).catch(() => {});
   return Boolean(q(s, 'techquote-arrange'));
 }
 
