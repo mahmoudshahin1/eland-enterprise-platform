@@ -21,18 +21,28 @@ import { getPrisma } from '../db';
 import { appendServerAuditTx } from '../serverAudit';
 import { createUserNotification } from '../userNotificationService';
 import { validateEnglishOnlyText } from '../../domain/englishOnlyValidation';
-import { normalizeBomStage } from '../../domain/customCableBom';
 import {
-  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, TO_MANAGER_ROLE, repeatedBomLineProblems, cableImportDecisionGate, canSeeCableImports,
-  canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type CurrentBomLine, type ImportBomLine,
+  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, TO_MANAGER_ROLE, repeatedBomLineProblems, importApprovalBlockers, cableImportDecisionGate, canSeeCableImports,
+  canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type ImportBomLine,
 } from '../../domain/cableLibrary/cableImport';
-import { buildImportRowReview, type ImportRowReview } from '../../domain/cableLibrary/cableImportReview';
+import { buildImportRowReview, liveImportChange, type ImportRowReview } from '../../domain/cableLibrary/cableImportReview';
+import { hiddenRowNotes, mergedCellProblems } from '../../domain/cableLibrary/importSheetLayout';
 import { readCableImportWorkbook } from './cableImportWorkbook';
 import { scheduleRematchAfterImport } from './cableProposalService';
-import { applyImportRowToExistingCable, recordFirstBomVersionOfNewCable, IMPORT_BATCH_PREFIX } from './cableImportApply';
-import { setCableVersionContext } from '../cableVersions/cableVersionContext';
+import { applyImportRowToExistingCable } from './cableImportApply';
+import { comparedCablesOf, currentBomLinesOf, masterNumbersOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
+import { createImportedCables } from './cableImportNewCables';
 
 const MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Approving an import is one all-or-nothing transaction, and a full file (2000 cables, 20000 BOM lines, each existing cable getting a new
+ * version) takes longer than the limit of other transactions. This one has its own.
+ */
+export const CABLE_IMPORT_APPROVAL_TRANSACTION = { maxWait: 15_000, timeout: 20 * 60_000 } as const;
+
+/** Said on a batch staged before the reading was corrected (its notes column is SQL NULL): what was lost then cannot be checked now. */
+export const OLD_READING_NOTE = 'Uploaded before the reading was corrected: compare the figures with the file, or reject and upload it again.';
 
 function db() {
   const prisma = getPrisma();
@@ -101,7 +111,12 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   if (bom.missingColumns.length) {
     throw issue('VALIDATION_FAILED', `The "${IMPORT_BOM_SHEET}" sheet is missing the column${bom.missingColumns.length > 1 ? 's' : ''}: ${bom.missingColumns.join(', ')}.`, { missingColumns: bom.missingColumns });
   }
-  const problems = [...cables.problems, ...bom.problems];
+  const problems = [
+    ...mergedCellProblems(workbook.cables, workbook.layout.cables.merges, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET),
+    ...(workbook.bom ? mergedCellProblems(workbook.bom, workbook.layout.bom.merges, IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET) : []),
+    ...cables.problems,
+    ...bom.problems,
+  ];
   if (cables.rows.length === 0 && problems.length === 0) throw issue('VALIDATION_FAILED', 'The cable sheet has no cables.');
 
   const prisma = db();
@@ -129,7 +144,14 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   // The BOM each existing cable has now (the BOM version in force), so the approver sees what the file's BOM would change line by line.
   const currentBom = await currentBomLinesOf(prisma, [...existingByNumber.values()].map((e) => e.materialNumber).filter((m) => bomByNumber.has(m.toUpperCase())));
 
-  const readNotes = [...cables.notes, ...bom.notes];
+  // Always an array, so a batch staged before notes were kept (SQL NULL) can be told apart.
+  const readNotes = [
+    ...cables.notes,
+    ...bom.notes,
+    ...workbook.otherSheets.map((name) => `Sheet "${name}" holds values and was not read.`),
+    ...hiddenRowNotes(workbook.cables, workbook.layout.cables.hiddenRows, IMPORT_CABLES_SHEET),
+    ...(workbook.bom ? hiddenRowNotes(workbook.bom, workbook.layout.bom.hiddenRows, IMPORT_BOM_SHEET) : []),
+  ];
 
   const batch = await prisma.$transaction(async (tx) => {
     const created = await tx.cableImportBatch.create({
@@ -139,7 +161,7 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
         uploadedByUserId: actor.id!,
         uploadedByName: actor.name || actor.email || null,
         rowCount: cables.rows.length,
-        readNotes: readNotes.length ? readNotes : Prisma.JsonNull,
+        readNotes,
         rows: {
           create: cables.rows.map((r) => {
             const found = existingByNumber.get(r.materialNumber.toUpperCase());
@@ -187,18 +209,35 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
   return { batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length, readNotes };
 }
 
-/** The stored notes of a batch as sentences (a batch uploaded before notes were kept has none). */
-export const readNotesOf = (value: Prisma.JsonValue | null): string[] => (Array.isArray(value) ? value.map(String) : []);
+/** The stored notes of a batch as sentences. A batch still waiting from before notes were kept says so. */
+const readNotesOf = (value: Prisma.JsonValue | null, pending: number): string[] => (Array.isArray(value) ? value.map(String) : pending ? [OLD_READING_NOTE] : []);
 
 export async function listCableImports(actor: RequestActor): Promise<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] }> {
   assertSignedIn(actor);
   if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
-  const batches = await db().cableImportBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 50, include: { rows: { orderBy: { sheetRow: 'asc' } } } });
+  const prisma = db();
+  const batches = await prisma.cableImportBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 50, include: { rows: { orderBy: { sheetRow: 'asc' } } } });
+  // A waiting row is shown against what is in force now, read for all batches together.
+  const waiting = batches.flatMap((b) => b.rows.filter((r) => r.status === 'PENDING_APPROVAL'));
+  const masters = await masterNumbersOf(prisma, waiting.map((r) => r.materialNumber));
+  const present = waiting.filter((r) => r.existingMaterial).map((r) => masters.get(r.materialNumber.toUpperCase())).filter((m): m is string => Boolean(m));
+  const cables = await comparedCablesOf(prisma, present);
+  const currentBom = await currentBomLinesOf(prisma, present);
+  const stateNow = (r: (typeof waiting)[number]) => {
+    const stored = r.proposedChange && typeof r.proposedChange === 'object' ? (r.proposedChange as Record<string, { from: string; to: string }>) : null;
+    if (r.status !== 'PENDING_APPROVAL') return { proposedChange: stored };
+    const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
+    const cable = master ? cables.get(master.toUpperCase()) : undefined;
+    const bom = stagedBomOf(r.bom);
+    const cannotApprove = importApprovalBlockers({ materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, values: stagedValuesOf(r.params), bom }, master);
+    const change = r.existingMaterial && cable ? liveImportChange(stagedValuesOf(r.params), bom, { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] }) : null;
+    return { proposedChange: change, cannotApprove };
+  };
   const views = batches.map((b): CableImportBatchView => {
     const gate = cableImportDecisionGate({ roleCodes: rolesOf(actor), userId: actor.id, uploadedByUserId: b.uploadedByUserId });
     const rows = b.rows.map((r): CableImportRowView => ({
       id: r.id, sheetRow: r.sheetRow, materialNumber: r.materialNumber, c2No: r.c2No, designation: r.designation, existingMaterial: r.existingMaterial,
-      proposedChange: r.proposedChange && typeof r.proposedChange === 'object' ? (r.proposedChange as Record<string, { from: string; to: string }>) : null,
+      ...stateNow(r),
       bomLines: Array.isArray(r.bom) ? r.bom.length : 0, status: r.status, appliedMaterialNumber: r.appliedMaterialNumber, decisionReason: r.decisionReason,
     }));
     const pending = rows.filter((r) => r.status === 'PENDING_APPROVAL').length;
@@ -208,7 +247,7 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       canDecide: gate.allowed && pending > 0,
       // The reason is only worth saying to someone who holds the manager role; for others the buttons are not there at all.
       cannotDecideBecause: !gate.allowed && rolesOf(actor).includes(TO_MANAGER_ROLE) ? gate.reason : null,
-      pendingRows: pending, readNotes: readNotesOf(b.readNotes), rows,
+      pendingRows: pending, readNotes: readNotesOf(b.readNotes, pending), rows,
     };
   });
   return { batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
@@ -224,32 +263,29 @@ export async function reviewCableImport(batchId: string, actor: RequestActor): P
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, rows: { orderBy: { sheetRow: 'asc' } } } });
   if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
-  const waiting = batch.rows.filter((r) => r.status === 'PENDING_APPROVAL' && r.existingMaterial).map((r) => r.materialNumber);
-  const cables = waiting.length
-    ? await prisma.cableMaster.findMany({
-        where: { materialNumber: { in: waiting, mode: 'insensitive' } },
-        select: { materialNumber: true, itemCode: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true },
-      })
-    : [];
-  const cableByNumber = new Map(cables.map((c) => [c.materialNumber.toUpperCase(), c]));
-  const currentBom = await currentBomLinesOf(prisma, cables.map((c) => c.materialNumber));
-  const bomOf = (value: Prisma.JsonValue | null): ImportBomLine[] => (Array.isArray(value) ? (value as unknown as ImportBomLine[]) : []);
-  const codes = [...new Set([...batch.rows.flatMap((r) => bomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)])];
+  const waiting = batch.rows.filter((r) => r.status === 'PENDING_APPROVAL');
+  const masters = await masterNumbersOf(prisma, waiting.map((r) => r.materialNumber));
+  const present = waiting.filter((r) => r.existingMaterial).map((r) => masters.get(r.materialNumber.toUpperCase())).filter((m): m is string => Boolean(m));
+  const cables = await comparedCablesOf(prisma, present);
+  const currentBom = await currentBomLinesOf(prisma, present);
+  const codes = [...new Set([...batch.rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)])];
   // A code only a stored change still names (a line removed by a decided row) has no description to show.
   const materials = codes.length ? await prisma.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true, description: true } }) : [];
   const descriptions = new Map(materials.map((m) => [m.code, m.description]));
   return {
     batchId: batch.id,
     rows: batch.rows.map((r) => {
-      const found = cableByNumber.get(r.materialNumber.toUpperCase());
+      const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
+      const cable = r.existingMaterial && master ? cables.get(master.toUpperCase()) : undefined;
       return buildImportRowReview(
         {
           id: r.id, materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, status: r.status,
-          values: (r.params ?? {}) as Record<string, string | undefined>, bom: bomOf(r.bom),
+          values: stagedValuesOf(r.params), bom: stagedBomOf(r.bom),
           proposedChange: r.proposedChange && typeof r.proposedChange === 'object' ? (r.proposedChange as Record<string, { from: string; to: string }>) : null,
         },
-        found ? { cable: found as unknown as Record<string, unknown>, bom: currentBom.get(found.materialNumber.toUpperCase()) ?? [] } : null,
+        cable ? { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] } : null,
         descriptions,
+        master,
       );
     }),
   };
@@ -300,25 +336,36 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
     if (rows.length === 0) throw issue('INVALID_STATE', wanted ? 'None of those rows is waiting for a decision.' : 'Nothing in this import is waiting for a decision.');
     const out: CableImportDecision = { batchId, status: 'PENDING_APPROVAL', approved: 0, rejected: 0, createdCables: [], notApplied: [], versioned: [] };
     const now = new Date();
-    for (const row of rows) {
-      const stamp = { decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null };
-      if (decision === 'REJECT') {
-        await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'REJECTED', ...stamp } });
-        out.rejected += 1;
-        continue;
+    const stamp = { decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null };
+    const approver = { id: actor.id ?? null, name: actor.name || actor.email || null };
+    if (decision === 'REJECT') {
+      await tx.cableImportRow.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { status: 'REJECTED', ...stamp } });
+      out.rejected = rows.length;
+    } else {
+      // Every row is checked before anything is written, with the same rules and words as the review.
+      const masters = await masterNumbersOf(tx, rows.map((r) => r.materialNumber));
+      const refused = rows.flatMap((row) => {
+        const master = masters.get(row.materialNumber.toUpperCase()) ?? null;
+        return importApprovalBlockers({ materialNumber: row.materialNumber, existingMaterial: row.existingMaterial, values: stagedValuesOf(row.params), bom: stagedBomOf(row.bom) }, master)
+          .map((why) => `Row ${row.sheetRow} (${row.materialNumber}) cannot be approved: ${why}`);
+      });
+      if (refused.length) throw issue('CONFLICT', `Nothing was approved. ${refused.slice(0, 5).join(' ')}${refused.length > 5 ? ` (and ${refused.length - 5} more)` : ''}`, { problems: refused });
+      for (const row of rows.filter((r) => r.existingMaterial)) {
+        // Never in place: the cable gets its next version, with the approver and the batch on it. The Cable Master's own number is used.
+        const materialNumber = masters.get(row.materialNumber.toUpperCase())!;
+        const applied = await applyImportRowToExistingCable(tx, { ...row, materialNumber }, approver, { fileName: batch.fileName });
+        await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: materialNumber, ...stamp } });
+        out.versioned.push({ materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields });
       }
-      if (row.existingMaterial) {
-        // Never in place: the cable gets its next version, with the approver and the batch on it.
-        const applied = await applyImportRowToExistingCable(tx, row, { id: actor.id ?? null, name: actor.name || actor.email || null }, { fileName: batch.fileName });
-        await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: row.materialNumber, ...stamp } });
-        out.versioned.push({ materialNumber: row.materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields });
-      } else {
-        await setCableVersionContext(tx, { by: actor.name || actor.email || null, reason: `Cable import ${batch.fileName} approved`, batch: `${IMPORT_BATCH_PREFIX}${row.batchId}` });
-        const created = await applyNewCable(tx, row, actor);
-        await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: created, ...stamp } });
-        out.createdCables.push(created);
+      const fresh = rows.filter((r) => !r.existingMaterial);
+      await createImportedCables(tx, fresh, actor, batch.fileName);
+      if (fresh.length) {
+        const ids = fresh.map((r) => r.id);
+        await tx.cableImportRow.updateMany({ where: { id: { in: ids } }, data: { status: 'APPROVED_APPLIED', ...stamp } });
+        await tx.$executeRaw`UPDATE "CableImportRow" SET "appliedMaterialNumber" = "materialNumber" WHERE "id" IN (${Prisma.join(ids)})`;
       }
-      out.approved += 1;
+      out.createdCables = fresh.map((r) => r.materialNumber);
+      out.approved = rows.length;
     }
     const pending = await tx.cableImportRow.count({ where: { batchId, status: 'PENDING_APPROVAL' } });
     if (pending === 0) {
@@ -335,7 +382,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       newValue: { fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, newVersions: out.versioned },
     });
     return out;
-  });
+  }, CABLE_IMPORT_APPROVAL_TRANSACTION);
 
   await createUserNotification({
     userAccountId: batch.uploadedByUserId,
@@ -349,77 +396,6 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
   // New cables (or new versions of a cable) are in the library now: the open proposals are worked out again (after this answer) and the ones that changed are marked.
   if (result.createdCables.length || result.versioned.some((v) => v.versionNo != null)) scheduleRematchAfterImport(actor, opts.rematchInquiryIds ? { inquiryIds: opts.rematchInquiryIds } : {});
   return result;
-}
-
-type Tx = Prisma.TransactionClient;
-
-/** The lines of the BOM version in force (the highest approved or published one) of each cable, by upper-case material number. */
-export async function currentBomLinesOf(prisma: ReturnType<typeof db>, materials: string[]): Promise<Map<string, CurrentBomLine[]>> {
-  const out = new Map<string, CurrentBomLine[]>();
-  if (materials.length === 0) return out;
-  const versions = await prisma.bomVersion.findMany({ where: { cableMaterialNumber: { in: materials }, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { cableMaterialNumber: true, versionNo: true } });
-  const inForce = new Map<string, number>();
-  for (const v of versions) if (!inForce.has(v.cableMaterialNumber)) inForce.set(v.cableMaterialNumber, v.versionNo);
-  const lines = await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: { in: materials }, status: 'ACTIVE' }, select: { cableMaterialNumber: true, rawMaterialCode: true, processStage: true, consumption: true, uom: true, bomVersion: true } });
-  for (const l of lines) {
-    // A cable with no approved version row keeps its legacy BOM (version 1).
-    if (l.bomVersion !== (inForce.get(l.cableMaterialNumber) ?? 1)) continue;
-    const key = l.cableMaterialNumber.toUpperCase();
-    out.set(key, [...(out.get(key) ?? []), { rawMaterialCode: l.rawMaterialCode, processStage: l.processStage, consumption: Number(l.consumption), uom: l.uom }]);
-  }
-  return out;
-}
-
-async function applyNewCable(tx: Tx, row: { materialNumber: string; designation: string; c2No: string | null; params: Prisma.JsonValue; bom: Prisma.JsonValue; batchId: string }, actor: RequestActor): Promise<string> {
-  const clash = await tx.cableMaster.findFirst({ where: { materialNumber: { equals: row.materialNumber, mode: 'insensitive' } }, select: { materialNumber: true } });
-  if (clash) throw issue('CONFLICT', `Material number ${clash.materialNumber} entered the Cable Master after the file was uploaded. Upload the file again.`);
-  const v = (row.params ?? {}) as Record<string, string>;
-  const num = (s: string | undefined) => {
-    const n = Number(String(s ?? '').replace(',', '.'));
-    return Number.isFinite(n) && n > 0 ? n : 0;
-  };
-  await tx.cableMaster.create({
-    data: {
-      materialNumber: row.materialNumber,
-      itemCode: row.c2No || row.materialNumber,
-      customerCode: 'GLOBAL',
-      description: row.designation,
-      family: v.Family || null,
-      voltage: v.Voltage || null,
-      conductor: v.Conductor || null,
-      conductorSize: v['Size mm2'] || null,
-      cores: v.Cores || null,
-      insulation: v.Insulation || null,
-      screen: v.Screen || null,
-      armour: v.Armour || null,
-      sheath: v.Sheath || null,
-      standard: v.Standard || null,
-      diameter: new Prisma.Decimal(num(v['Outer Diameter mm'])),
-      weight: new Prisma.Decimal(num(v['Weight kg/km'])),
-      uom: 'M',
-      approvalStatus: 'APPROVED',
-      visibilityScope: 'GLOBAL',
-      sourceBatch: `CABLE_IMPORT:${row.batchId}`,
-      createdBy: actor.name || actor.email || null,
-      updatedBy: actor.name || actor.email || null,
-    },
-  });
-  const lines = Array.isArray(row.bom) ? (row.bom as unknown as ImportBomLine[]) : [];
-  if (lines.length) {
-    await tx.cableBomLine.createMany({
-      data: lines.map((l) => ({
-        cableMaterialNumber: row.materialNumber,
-        rawMaterialCode: l.rawMaterialCode,
-        consumption: new Prisma.Decimal(l.consumption),
-        uom: String(l.uom).toLowerCase(),
-        bomVersion: 1,
-        processStage: normalizeBomStage(l.processStage),
-        sourceBatch: `CABLE_IMPORT:${row.batchId}`,
-      })),
-    });
-    await recordFirstBomVersionOfNewCable(tx, row.materialNumber);
-  }
-  return row.materialNumber;
 }
 
 /**
@@ -436,8 +412,9 @@ export async function applyHeldCableImportRows(): Promise<Array<{ materialNumber
       await tx.$queryRaw`SELECT id FROM "CableImportRow" WHERE id = ${id} FOR UPDATE`;
       const row = await tx.cableImportRow.findUnique({ where: { id }, include: { batch: { select: { fileName: true } } } });
       if (!row || row.status !== 'APPROVED_NOT_APPLIED') return;
-      const applied = await applyImportRowToExistingCable(tx, row, { id: row.decidedByUserId, name: row.decidedByName }, { fileName: row.batch.fileName });
-      await tx.cableImportRow.update({ where: { id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: row.materialNumber } });
+      const materialNumber = (await masterNumbersOf(tx, [row.materialNumber])).get(row.materialNumber.toUpperCase()) ?? row.materialNumber;
+      const applied = await applyImportRowToExistingCable(tx, { ...row, materialNumber }, { id: row.decidedByUserId, name: row.decidedByName }, { fileName: row.batch.fileName });
+      await tx.cableImportRow.update({ where: { id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: materialNumber } });
       await appendServerAuditTx(tx, {
         actorId: row.decidedByUserId ?? undefined,
         actorName: row.decidedByName ?? undefined,

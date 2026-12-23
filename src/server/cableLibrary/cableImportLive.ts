@@ -1,0 +1,58 @@
+/**
+ * What is in force now for the cables a waiting import row names (R13-14.1): the queue, the review and the approval read it here, so they
+ * agree. Everything is read in a few queries for all rows together.
+ */
+import type { Prisma } from '@prisma/client';
+import type { CurrentBomLine, ImportBomLine } from '../../domain/cableLibrary/cableImport';
+
+type Db = Prisma.TransactionClient;
+
+export const stagedBomOf = (value: Prisma.JsonValue | null): ImportBomLine[] => (Array.isArray(value) ? (value as unknown as ImportBomLine[]) : []);
+export const stagedValuesOf = (value: Prisma.JsonValue | null): Record<string, string | undefined> => (value ?? {}) as Record<string, string | undefined>;
+
+/**
+ * For each staged material number (by upper case), the number of the cable it means in the Cable Master: the same number, else the one that
+ * differs only in letter case. Absent when there is none (or when several differ only in case and none is exact).
+ */
+export async function masterNumbersOf(db: Db, numbers: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (numbers.length === 0) return out;
+  const exact = new Set((await db.cableMaster.findMany({ where: { materialNumber: { in: [...numbers] } }, select: { materialNumber: true } })).map((c) => c.materialNumber));
+  const rest = numbers.filter((n) => !exact.has(n));
+  const other = rest.length ? await db.cableMaster.findMany({ where: { materialNumber: { in: rest, mode: 'insensitive' } }, select: { materialNumber: true } }) : [];
+  const byCase = new Map<string, string[]>();
+  for (const c of other) byCase.set(c.materialNumber.toUpperCase(), [...(byCase.get(c.materialNumber.toUpperCase()) ?? []), c.materialNumber]);
+  for (const n of numbers) {
+    const found = exact.has(n) ? [n] : byCase.get(n.toUpperCase()) ?? [];
+    if (found.length === 1) out.set(n.toUpperCase(), found[0]);
+  }
+  return out;
+}
+
+/** The lines of the BOM version in force (the highest approved or published one) of each cable, by upper-case material number. */
+export async function currentBomLinesOf(db: Db, materials: string[]): Promise<Map<string, CurrentBomLine[]>> {
+  const out = new Map<string, CurrentBomLine[]>();
+  if (materials.length === 0) return out;
+  const versions = await db.bomVersion.findMany({ where: { cableMaterialNumber: { in: materials }, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { cableMaterialNumber: true, versionNo: true } });
+  const inForce = new Map<string, number>();
+  for (const v of versions) if (!inForce.has(v.cableMaterialNumber)) inForce.set(v.cableMaterialNumber, v.versionNo);
+  const lines = await db.cableBomLine.findMany({ where: { cableMaterialNumber: { in: materials }, status: 'ACTIVE' }, select: { cableMaterialNumber: true, rawMaterialCode: true, processStage: true, consumption: true, uom: true, bomVersion: true } });
+  for (const l of lines) {
+    // A cable with no approved version row keeps its legacy BOM (version 1).
+    if (l.bomVersion !== (inForce.get(l.cableMaterialNumber) ?? 1)) continue;
+    const key = l.cableMaterialNumber.toUpperCase();
+    out.set(key, [...(out.get(key) ?? []), { rawMaterialCode: l.rawMaterialCode, processStage: l.processStage, consumption: Number(l.consumption), uom: l.uom }]);
+  }
+  return out;
+}
+
+/** The cables themselves, with the columns the template is compared with, by upper-case material number. */
+export async function comparedCablesOf(db: Db, materials: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const cables = materials.length
+    ? await db.cableMaster.findMany({
+        where: { materialNumber: { in: materials } },
+        select: { materialNumber: true, itemCode: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true },
+      })
+    : [];
+  return new Map(cables.map((c) => [c.materialNumber.toUpperCase(), c as unknown as Record<string, unknown>]));
+}

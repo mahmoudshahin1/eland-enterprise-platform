@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
+import { Prisma } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
@@ -90,7 +91,6 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
     await prisma.cableImportBatch.deleteMany({ where: { id: { in: made.map((b) => b.id) } } });
     await prisma.userNotification.deleteMany({ where: { OR: [{ userAccountId: { in: userIds } }, { entityId: { in: made.map((b) => b.id) } }] } });
     await prisma.auditEvent.deleteMany({ where: { OR: [{ actorId: { in: userIds } }, { entityId: { in: made.map((b) => b.id) } }] } });
-    await prisma.cableVersion.deleteMany({ where: { cableMaterialNumber: mine } });
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: mine } });
     await prisma.bomVersion.deleteMany({ where: { cableMaterialNumber: mine } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: mine } });
@@ -199,5 +199,95 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
     for (const who of ['sales', 'costing', 'admin']) await assert.rejects(reviewCableImport(done.batchId, people[who]), /Only the Technical Office/, who);
     await assert.rejects(reviewCableImport(done.batchId, { ...people.manager, userType: 'customer' }), /Technical Office/);
     await assert.rejects(reviewCableImport('no-such-batch', people.manager), /not found/);
+  });
+
+  const rowView = async (batchId: string) => (await listCableImports(people.manager)).batches.find((b) => b.id === batchId)!;
+  const approve = (batchId: string, rowIds?: string[]) => decideCableImport(batchId, { decision: 'APPROVE', ...(rowIds ? { rowIds } : {}) }, people.manager, { rematchInquiryIds: [] });
+  const weightOf = async (materialNumber: string) => Number((await getPrisma()!.cableMaster.findUnique({ where: { materialNumber } }))?.weight ?? -1);
+
+  it('a row staged before the change with an unclear figure is marked, cannot be approved, and nothing is written; its batch says it is old', async () => {
+    const prisma = getPrisma()!;
+    const existing = await cable('OLD', { weight: 1000 });
+    const fresh = material('OLDNEW');
+    const done = await upload(workbook([cableRow(existing, { 'Weight kg/km': 1000 }), cableRow(fresh), cableRow(material('OLDOK'))]));
+    assert.deepEqual((await rowView(done.batchId)).readNotes, []);
+    const rows = await rowsOf(done.batchId);
+    for (const r of rows.slice(0, 2)) await prisma.cableImportRow.update({ where: { id: r.id }, data: { params: { ...(r.params as object), 'Weight kg/km': '1,235' } } });
+    await prisma.cableImportBatch.update({ where: { id: done.batchId }, data: { readNotes: Prisma.DbNull } });
+    const review = (await reviewCableImport(done.batchId, people.manager)).rows;
+    for (const r of review.slice(0, 2)) assert.match(r.blockers![0], /^Cannot be approved: column Weight kg\/km: "1,235" can be read two ways.*Reject it and upload the file again\.$/);
+    assert.deepEqual(review[2].blockers, []);
+    const view = await rowView(done.batchId);
+    assert.deepEqual(view.readNotes, ['Uploaded before the reading was corrected: compare the figures with the file, or reject and upload it again.']);
+    assert.deepEqual(view.rows.map((r) => Boolean(r.cannotApprove?.length)), [true, true, false]);
+    await assert.rejects(approve(done.batchId), /Nothing was approved\. Row 2 \(.*\) cannot be approved: column Weight kg\/km: "1,235"/);
+    assert.deepEqual([await weightOf(existing), await weightOf(fresh), await weightOf(material('OLDOK'))], [1000, -1, -1]);
+    assert.deepEqual((await rowsOf(done.batchId)).map((r) => r.status), ['PENDING_APPROVAL', 'PENDING_APPROVAL', 'PENDING_APPROVAL']);
+    await approve(done.batchId, [rows[2].id]);
+    assert.equal(await weightOf(material('OLDOK')), 1200);
+    await decideCableImport(done.batchId, { decision: 'REJECT', reason: 'Upload again.' }, people.manager, { rematchInquiryIds: [] });
+  });
+
+  it('"What changes" of a waiting row is what approval would do now, not what was stored at upload; a decided row keeps the stored change', async () => {
+    const prisma = getPrisma()!;
+    const mat = await cable('LIVE', { sheath: 'PVC', description: `Cable ${material('LIVE')}` });
+    const done = await upload(workbook([cableRow(mat, { Sheath: 'PVC', 'Size mm2': '16', 'Weight kg/km': 1200, 'Outer Diameter mm': 24 })]));
+    assert.deepEqual((await rowView(done.batchId)).rows[0].proposedChange, {});
+    await prisma.cableMaster.update({ where: { materialNumber: mat }, data: { sheath: 'PE' } });
+    assert.deepEqual((await rowView(done.batchId)).rows[0].proposedChange, { sheath: { from: 'PE', to: 'PVC' } });
+    const applied = await approve(done.batchId);
+    assert.deepEqual(applied.versioned[0].changedFields, ['sheath']);
+    await prisma.cableMaster.update({ where: { materialNumber: mat }, data: { sheath: 'LSHF' } });
+    assert.deepEqual((await rowView(done.batchId)).rows[0].proposedChange, {}, 'the stored change of a decided row');
+  });
+
+  it('a number that entered the master after upload, or a cable that is gone, is said in the review with the server\'s words; a letter-case difference uses the master\'s number', async () => {
+    const prisma = getPrisma()!;
+    const later = material('LATER');
+    const gone = await cable('GONE');
+    const cased = await cable('CASE');
+    const done = await upload(workbook([cableRow(later), cableRow(gone, { Sheath: 'LSHF' }), cableRow(cased.toLowerCase(), { Sheath: 'LSHF' })]));
+    await cable('LATER');
+    await prisma.cableMaster.delete({ where: { materialNumber: gone } });
+    const review = (await reviewCableImport(done.batchId, people.manager)).rows;
+    assert.match(review[0].blockers![0], new RegExp(`Material number ${later} entered the Cable Master after the file was uploaded`));
+    assert.match(review[1].blockers![0], new RegExp(`Cable ${gone} is no longer in the Cable Master`));
+    assert.deepEqual(review[2].blockers, []);
+    assert.equal(review[2].fields.find((f) => f.label === 'Sheath')!.current, 'PVC');
+    const rows = await rowsOf(done.batchId);
+    await assert.rejects(approve(done.batchId, [rows[0].id]), new RegExp(`Material number ${later} entered the Cable Master`));
+    await assert.rejects(approve(done.batchId, [rows[1].id]), new RegExp(`Cable ${gone} is no longer in the Cable Master`));
+    const applied = await approve(done.batchId, [rows[2].id]);
+    assert.equal(applied.versioned[0].materialNumber, cased);
+    assert.equal((await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: cased } })).sheath, 'LSHF');
+    assert.equal((await rowsOf(done.batchId))[2].appliedMaterialNumber, cased);
+    await decideCableImport(done.batchId, { decision: 'REJECT', reason: 'Cannot be approved.' }, people.manager, { rematchInquiryIds: [] });
+  });
+
+  it('the review compares only the BOM version in force', async () => {
+    const prisma = getPrisma()!;
+    const mat = await cable('TWO');
+    for (const [versionNo, consumption] of [[1, 5], [2, 7]]) {
+      await prisma.bomVersion.create({ data: { cableMaterialNumber: mat, versionNo, label: `v${versionNo}`, status: 'APPROVED', source: 'TEST' } });
+      await prisma.cableBomLine.create({ data: { cableMaterialNumber: mat, rawMaterialCode: raw(1), consumption, uom: 'kg', processStage: 'SHEATH', bomVersion: versionNo } });
+    }
+    const done = await upload(workbook([cableRow(mat)], [[mat, raw(1), 7, 'kg', 'SHEATH']]));
+    const [row] = (await reviewCableImport(done.batchId, people.manager)).rows;
+    assert.deepEqual(row.bom.map((l) => [l.state, l.currentConsumption]), [['SAME', 7]]);
+    assert.equal((await rowView(done.batchId)).rows[0].proposedChange![`BOM ${raw(1)} (sheath)`], undefined);
+    await decideCableImport(done.batchId, { decision: 'REJECT', reason: 'Not needed.' }, people.manager, { rematchInquiryIds: [] });
+  });
+
+  it('new cables approved together each get version 1 linked to their BOM, with the approver and the batch', async () => {
+    const prisma = getPrisma()!;
+    const [a, b] = [material('BULKA'), material('BULKB')];
+    const done = await upload(workbook([cableRow(a), cableRow(b)], [[a, raw(1), 1, 'KG', ''], [a, raw(2), 2, 'kg', 'SHEATH']]));
+    assert.deepEqual((await approve(done.batchId)).createdCables, [a, b]);
+    const versions = await prisma.cableVersion.findMany({ where: { cableMaterialNumber: { in: [a, b] } }, orderBy: { cableMaterialNumber: 'asc' } });
+    const boms = await prisma.bomVersion.findMany({ where: { cableMaterialNumber: { in: [a, b] } } });
+    assert.deepEqual(boms.map((v) => [v.cableMaterialNumber, v.versionNo, v.status]), [[a, 1, 'APPROVED']]);
+    assert.deepEqual(versions.map((v) => [v.versionNo, v.bomVersionId, v.createdBy, v.sourceBatch]), [[1, boms[0].id, people.manager.name, `CABLE_IMPORT:${done.batchId}`], [1, null, people.manager.name, `CABLE_IMPORT:${done.batchId}`]]);
+    assert.deepEqual((await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: a }, orderBy: { consumption: 'asc' } })).map((l) => [l.uom, l.processStage, l.bomVersion]), [['kg', 'OTHER', 1], ['kg', 'SHEATH', 1]]);
+    assert.deepEqual((await rowsOf(done.batchId)).map((r) => [r.status, r.appliedMaterialNumber]), [['APPROVED_APPLIED', a], ['APPROVED_APPLIED', b]]);
   });
 });

@@ -7,14 +7,25 @@ import * as XLSX from 'xlsx';
 import { issue } from '../../platform/errors/domainError';
 import { IMPORT_BOM_MAX_LINES, IMPORT_BOM_SHEET, IMPORT_CABLES_SHEET, IMPORT_MAX_ROWS, IMPORT_MAX_SHEET_ROWS } from '../../domain/cableLibrary/cableImport';
 import type { ImportCell } from '../../domain/cableLibrary/importCells';
+import type { SheetMerge } from '../../domain/cableLibrary/importSheetLayout';
 
 /** Its own options (other readers keep theirs): formulas and empty stubs are needed to see a formula that has no saved result. One row past the limit is read, so a longer sheet is seen. */
-const IMPORT_READ_OPTIONS = { type: 'buffer', sheetRows: IMPORT_MAX_SHEET_ROWS + 1, cellFormula: true, sheetStubs: true, cellHTML: false } as const;
+// Formats and dates are read to know a date from a number; cellStyles is what makes hidden rows readable.
+const IMPORT_READ_OPTIONS = { type: 'buffer', sheetRows: IMPORT_MAX_SHEET_ROWS + 1, cellFormula: true, sheetStubs: true, cellHTML: false, cellNF: true, cellDates: true, cellStyles: true } as const;
+
+export interface SheetLayout {
+  merges: SheetMerge[];
+  /** Indexes (from 0) of the rows hidden in the sheet. */
+  hiddenRows: number[];
+}
 
 export interface CableImportWorkbook {
   cables: ImportCell[][];
   /** Null when the workbook has no BOM sheet. */
   bom: ImportCell[][] | null;
+  layout: { cables: SheetLayout; bom: SheetLayout };
+  /** Other sheets that hold values: named to the uploader and the approver, not read. */
+  otherSheets: string[];
 }
 
 const EMPTY: ImportCell = { value: null, text: '' };
@@ -24,12 +35,25 @@ function importCellOf(cell: XLSX.CellObject): ImportCell | null {
   if (cell.t === 'e') return { value: null, text, error: true };
   if (cell.f !== undefined && (cell.t === 'z' || cell.v === undefined)) return { value: null, text: '', formulaWithoutValue: true };
   if (cell.t === 'z' || cell.v === undefined || cell.v === null) return null;
-  const value = cell.v instanceof Date ? text : cell.v;
-  return { value, text: text || String(value) };
+  if (cell.t === 'd' || cell.v instanceof Date) return { value: null, text: cell.t === 'd' && cell.z !== 'General' ? text : '', format: 'date' };
+  const value = cell.v;
+  // A percent sign that is part of the format, not a quoted or escaped character.
+  const percent = typeof value === 'number' && /%/.test(String(cell.z ?? '').replace(/"[^"]*"|\\./g, ''));
+  return { value, text: text || String(value), ...(percent ? { format: 'percent' as const } : {}) };
 }
 
+const sheetName = (wb: XLSX.WorkBook, name: string) => wb.SheetNames.find((n) => n.trim().toLowerCase() === name.toLowerCase());
+
+function layoutOf(wb: XLSX.WorkBook, name: string): SheetLayout {
+  const actual = sheetName(wb, name);
+  const sheet = actual ? wb.Sheets[actual] : undefined;
+  return { merges: sheet?.['!merges'] ?? [], hiddenRows: (sheet?.['!rows'] ?? []).flatMap((row, i) => (row?.hidden ? [i] : [])) };
+}
+
+const holdsValues = (sheet: XLSX.WorkSheet) => Object.keys(sheet).some((a) => !a.startsWith('!') && importCellOf(sheet[a] as XLSX.CellObject) !== null);
+
 function sheetTable(wb: XLSX.WorkBook, name: string): ImportCell[][] | null {
-  const actual = wb.SheetNames.find((n) => n.trim().toLowerCase() === name.toLowerCase());
+  const actual = sheetName(wb, name);
   if (!actual) return null;
   const sheet = wb.Sheets[actual];
   const filled: Array<{ r: number; c: number; cell: ImportCell }> = [];
@@ -63,5 +87,11 @@ export function readCableImportWorkbook(bytes: Buffer): CableImportWorkbook {
   }
   const cables = sheetTable(wb, IMPORT_CABLES_SHEET);
   if (!cables) throw issue('VALIDATION_FAILED', `The workbook has no "${IMPORT_CABLES_SHEET}" sheet. Start from the template.`);
-  return { cables, bom: sheetTable(wb, IMPORT_BOM_SHEET) };
+  const read = [sheetName(wb, IMPORT_CABLES_SHEET), sheetName(wb, IMPORT_BOM_SHEET)];
+  return {
+    cables,
+    bom: sheetTable(wb, IMPORT_BOM_SHEET),
+    layout: { cables: layoutOf(wb, IMPORT_CABLES_SHEET), bom: layoutOf(wb, IMPORT_BOM_SHEET) },
+    otherSheets: wb.SheetNames.filter((n) => !read.includes(n) && holdsValues(wb.Sheets[n])),
+  };
 }
