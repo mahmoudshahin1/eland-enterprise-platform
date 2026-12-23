@@ -30,6 +30,15 @@ async function openOrder(s, id) {
 }
 const panel = (s) => (q(s, 'so-revisions') ? s.text(q(s, 'so-revisions')) : '');
 
+/** R13-16: the order's row on Planning's own list must be there, with exactly this revision and with or without "Amendment waiting". */
+async function planningList(s, made, rev, waiting, report, when) {
+  await s.go('/internal/planning');
+  await s.waitFor(() => Boolean(q(s, `order-revision-${made.orderNumber}`) && q(s, 'dept-box-planning')), { what: 'the order on the Planning list', timeout: 20000 }).catch(() => {});
+  const shown = q(s, 'dept-box-planning') ? q(s, `order-revision-${made.orderNumber}`) : null;
+  const said = Boolean(q(s, `order-amendment-waiting-${made.orderNumber}`));
+  report.check(`R13-16 Planning list ${when}: ${made.orderNumber} shows ${rev}${waiting ? ' with' : ' without'} "Amendment waiting"`, Boolean(shown) && s.text(shown) === rev && said === waiting, shown ? `${s.text(shown)}, waiting: ${said}` : 'no row');
+}
+
 async function compare(s, fromLabel, toLabel) {
   const selects = s.all('select', q(s, 'so-revisions-compare'));
   if (selects[0]) await s.select(selects[0], fromLabel);
@@ -44,6 +53,7 @@ export async function r13SoPlanning(ctx, report) {
   ctx.state.soRevisions = made;
   const s = await loginAs('planning.flow.1');
   ctx.sessions.push(s);
+  await planningList(s, made, 'Rev.0', true, report, 'before the approval');
   await openOrder(s, made.orderId);
   report.check('R13-10B Planning: the Sales Order page shows "Now ... Rev.0" and the revision list', /Now .*Rev\.0/.test(panel(s)) && Boolean(q(s, 'so-revision-row-0')), panel(s).slice(0, 120));
   report.check('R13-10B Planning: the waiting amendment is shown (the order would become Rev.1)', Boolean(q(s, 'so-amendment-pending')) && /would become Rev\.1/.test(s.text(q(s, 'so-amendment-pending'))), q(s, 'so-amendment-pending') ? s.text(q(s, 'so-amendment-pending')).slice(0, 140) : 'none');
@@ -95,11 +105,18 @@ export async function r13SoOwner(ctx, report) {
   report.check('R13-10B owner: no amendment is waiting any more', !q(s, 'so-amendment-pending'), '');
   await compare(s, 'Rev.0', 'Rev.1');
   report.check('R13-10B owner: Compare Rev.0 with Rev.1 shows the quantity of line 1 changed from 10 to 12', /10/.test(q(s, 'so-diff-line1-quantity') ? s.text(q(s, 'so-diff-line1-quantity')) : '') && /12/.test(q(s, 'so-diff-line1-quantity') ? s.text(q(s, 'so-diff-line1-quantity')) : ''), q(s, 'so-revisions-comparison') ? s.text(q(s, 'so-revisions-comparison')).slice(0, 140) : 'no comparison');
-  // R13-16: the same owner on an order cancelled after its amendment was prepared.
-  const closed = seed('cancelled');
-  if (!closed?.orderId) { report.check('R13-16 seed: a cancelled order with a waiting amendment', false, JSON.stringify(closed).slice(0, 200)); return; }
-  await openOrder(s, closed.orderId);
-  report.check('R13-16 owner, cancelled order: the amendment is shown with no Approve button, and the page says it cannot be amended', Boolean(q(s, 'so-amendment-pending')) && !q(s, 'so-amendment-approve') && /cancelled, so it cannot be amended/.test(q(s, 'so-amendment-blocked') ? s.text(q(s, 'so-amendment-blocked')) : ''), panel(s).slice(0, 140));
+  // R13-16: the same owner on an order closed after its amendment was prepared. A fresh sign-in each time: the release page reads ?order= once.
+  for (const [how, why] of [['cancelled', /cancelled, so it cannot be amended/], ['superseded', /replaced by another order, so it cannot be amended/]]) {
+    const closed = seed(how);
+    report.check(`R13-16 seed: a ${how} order with a prepared amendment`, Boolean(closed?.orderId), JSON.stringify(closed).slice(0, 200));
+    if (!closed?.orderId) continue;
+    const again = await loginAs('sales.local.1');
+    ctx.sessions.push(again);
+    await openOrder(again, closed.orderId);
+    report.check(`R13-16 owner, ${how} order: its own page is open`, panel(again).includes(closed.orderNumber), panel(again).slice(0, 100) || 'no panel');
+    const reason = q(again, 'so-amendment-blocked') ? again.text(q(again, 'so-amendment-blocked')) : '';
+    report.check(`R13-16 owner, ${how} order: no Approve button, the reason only, nothing about waiting for the owner`, !q(again, 'so-amendment-approve') && !q(again, 'so-amendment-pending') && why.test(reason) && !/until the quotation/.test(panel(again)), reason || panel(again).slice(0, 140));
+  }
 }
 
 export async function r13SoPlanningAfter(ctx, report) {
@@ -112,4 +129,5 @@ export async function r13SoPlanningAfter(ctx, report) {
   await s.click(s.all('button').find((b) => /Back to queue/.test(s.text(b))), { settle: 1200 });
   await s.waitFor(() => Boolean(q(s, `order-revision-${made.orderNumber}`)), { what: 'the queue row', timeout: 20000 }).catch(() => {});
   report.check('R13-10B Planning after the approval: the queue shows Rev.1 and no "Amendment waiting"', /Rev\.1/.test(q(s, `order-revision-${made.orderNumber}`) ? s.text(q(s, `order-revision-${made.orderNumber}`)) : '') && !q(s, `order-amendment-waiting-${made.orderNumber}`), '');
+  await planningList(s, made, 'Rev.1', false, report, 'after the approval');
 }

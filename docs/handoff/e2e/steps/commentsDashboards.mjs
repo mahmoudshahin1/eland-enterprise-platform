@@ -14,8 +14,6 @@ export async function r13PlanningFollow(ctx, report) {
   const box = await s.waitFor(() => s.document.querySelector('[data-testid="dept-box-planning"]'), { what: 'planning screen', timeout: 20000 });
   const heads = s.all('th', box).map((h) => s.text(h));
   report.check('Planning: the list shows status, owning department, engineer and Sales Order', ['Status', 'Owning department', 'Sales Order'].every((h) => heads.some((x) => x.startsWith(h))), heads.join(' | '));
-  const orderCells = [...box.querySelectorAll('[data-testid="planning-sales-order"]')].map((c) => s.text(c));
-  report.check('Planning: every Sales Order in the list shows its revision (R13-16)', orderCells.every((t) => /Rev\.\d/.test(t)), orderCells.join(' | ').slice(0, 200) || 'no order in the list');
   report.check('Planning: filters for status, owning department and Sales Order', Boolean(s.document.querySelector('[data-testid="planning-filters"]')));
   const open = s.all('tbody tr button', box).find((b) => /^Open /.test(s.text(b)) || /Open/.test(b.getAttribute('aria-label') || ''));
   if (!open) { report.check('Planning: a quotation can be opened', false, 'no row'); return; }
@@ -45,6 +43,9 @@ export async function r13ProfileSwitch(ctx, report) {
 }
 
 export async function r13ManagerPilots(ctx, report) {
+  // R13-16: one quotation in the box that nobody has taken, so "Needs you now" has a row whatever the earlier steps left.
+  const boxed = spawnSync('npx', ['tsx', path.join(SCRIPTS, 'seedUrgentQuotation.mts'), 'box'], { cwd: APP_ROOT, encoding: 'utf8', env: process.env, timeout: 120000 });
+  report.check('Seed: a quotation in the Technical Office box', boxed.status === 0, boxed.status === 0 ? (boxed.stdout || '').trim().split('\n').pop() : (boxed.stderr || '').slice(0, 200));
   const to = await loginAs('to.manager', '/login', { design: 'default' });
   ctx.sessions.push(to);
   await to.go('/internal/technical-office?tab=manager-dashboard');
@@ -55,7 +56,7 @@ export async function r13ManagerPilots(ctx, report) {
     const days = await to.waitFor(() => to.document.querySelector('[data-testid="moves-days"]'), { what: 'the days chart', timeout: 20000 }).catch(() => null);
     report.check('TO manager: the in and out chart has its own box of days', Boolean(days) && days.classList.contains('dl-days'), days ? `${days.children.length} days` : 'no chart');
     const needs = [...to.document.querySelectorAll('[data-testid="needs-you-now"] [data-testid="work-row"]')];
-    report.check('TO manager: every "Needs you now" row has its button and stacks on a phone', needs.every((r) => r.classList.contains('dl-row-stack') && Boolean(r.querySelector('button.dl-btn'))), `${needs.length} rows`);
+    report.check('TO manager: every "Needs you now" row has its button and stacks on a phone', needs.length > 0 && needs.every((r) => r.classList.contains('dl-row-stack') && Boolean(r.querySelector('button.dl-btn'))), `${needs.length} rows`);
     // the workload rows load after the pilot frame shows
     const local = await to.waitFor(() => to.document.querySelector('[data-testid="pilot-workload-LOCAL"] button'), { what: 'the Local workload row', timeout: 20000 }).catch(() => null);
     report.check('TO manager: the workload by classification lists Local', Boolean(local));
