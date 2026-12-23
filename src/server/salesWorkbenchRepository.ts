@@ -143,15 +143,6 @@ export async function costingSnapshotsFor(calculationIds: string[]): Promise<Map
   return new Map(rows.map((r) => [r.id, r.outputSnapshot]));
 }
 
-export async function bomRowsFor(materialNumbers: string[]) {
-  if (materialNumbers.length === 0) return [];
-  return requirePrisma().cableBomLine.findMany({
-    where: { cableMaterialNumber: { in: materialNumbers } },
-    include: { rawMaterial: { select: { description: true } } },
-    orderBy: [{ cableMaterialNumber: 'asc' }, { processStage: 'asc' }],
-  });
-}
-
 export async function engineerAssignedAt(requestId: string): Promise<Array<{ createdAt: Date; metadata: unknown }>> {
   return requirePrisma().technicalOfficeRequestEvent.findMany({
     where: { requestId },

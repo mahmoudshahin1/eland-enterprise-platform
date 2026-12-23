@@ -24,6 +24,8 @@ import {
 import { getFlowCounters } from './quotationFlowCounters';
 import { flowActorRoles } from '../domain/quotationFlow';
 import { getTechnicalOfficeManagerPilot } from './technicalOfficeManagerPilot';
+import { getOfficeEngineerFigures, getOfficeManagerFigures } from './dashboardStates/officeDashboardService';
+import { getSalesStates } from './dashboardStates/salesStates';
 import { listQuotationChat, postQuotationChat } from './quotationChatService';
 import { acceptReturnRequest, declineReturnRequest } from './quotationReturnRequestService';
 import { draftQuestionForCustomer, listQuotationClarifications, openCustomerClarification, replyCustomerClarification } from './quotationClarificationService';
@@ -59,6 +61,8 @@ import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import { getCostingPreview } from './costingPreviewService';
 import { setCostingBomScrapChoice } from './costing/costSheetBomScrapService';
 import { setCostingDrumStandardLength } from './costing/costSheetDrumStandardLengthService';
+import { rejectedPriceNotices } from './costing/rejectedPriceNotices';
+import { decideQuotationMaterialPrice, typeQuotationDrumPrice, typeQuotationMaterialPrices } from './costing/quotationMissingPriceService';
 import { listRejectReasons, saveRejectReason } from './rejectReasonService';
 import { removeQuotationFile, uploadQuotationFile } from './quotationFilesService';
 import { regionCoverage } from './salesRegionCoverage';
@@ -178,6 +182,11 @@ quotationFlowRouter.put(
   '/quotations/:id/lines/:lineId/drum-standard-length',
   route((req, actor) => setCostingDrumStandardLength(req.params.id, req.params.lineId, req.body || {}, actor))
 );
+// R13-14.5: Costing enters a missing raw material or drum price from inside the quotation; a Costing manager approves or rejects a typed price.
+quotationFlowRouter.post('/quotations/:id/material-prices', route((req, actor) => typeQuotationMaterialPrices(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/material-prices/:priceId/decision', route((req, actor) => decideQuotationMaterialPrice(req.params.id, req.params.priceId, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/drum-prices', route((req, actor) => typeQuotationDrumPrice(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.get('/quotations/:id/rejected-prices', route((req, actor) => rejectedPriceNotices(req.params.id, actor)));
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));
 // B1: a Sales representative takes an unowned quotation of their region.
@@ -221,6 +230,11 @@ quotationFlowRouter.put('/quotations/:id/technical/container-plan', route((req, 
 quotationFlowRouter.post('/quotations/:id/technical/container-plan/check', route((req, actor) => checkTechnicalContainerArrangement(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get('/technical-office/manager-pilot', route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
+
+// R13-15: the figures of the new dashboards (Finished, Pending, Late and the office's day). Read only.
+quotationFlowRouter.get('/technical-office/manager-states', route((req, actor) => getOfficeManagerFigures({ period: req.query.period }, actor)));
+quotationFlowRouter.get('/technical-office/engineer-states', route((_req, actor) => getOfficeEngineerFigures(actor)));
+quotationFlowRouter.get('/sales/states', route((_req, actor) => getSalesStates(actor)));
 quotationFlowRouter.get('/counters', route((req, actor) => getFlowCounters(actor, req.query.audience)));
 quotationFlowRouter.get('/quotations/:id/chat', route((req, actor) => listQuotationChat(req.params.id, actor)));
 quotationFlowRouter.post('/quotations/:id/chat', route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));

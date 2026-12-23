@@ -76,6 +76,7 @@ export const SALES_LIST_FILTER_PARAMS = [
   'type',
   'attachments',
   'approval',
+  'state',
   'q',
   'pageSize',
   'page',

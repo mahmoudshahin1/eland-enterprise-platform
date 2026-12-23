@@ -5,9 +5,11 @@ import { useAuth } from '../../context/AuthContext';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { quotationFlowLinks } from '../../services/quotationFlowApiService';
 import { ErrorState } from '../ui/ErrorState';
+import { useUiPilotR13 } from '../ui/pilot';
 import { NeedsAttentionStrip } from '../dashboard/DashboardShell';
 import { engineerBoxAttention } from '../dashboard/attentionModels';
 import { engineerAttentionLink, engineerBoxLink } from '../dashboard/dashboardLinks';
+import { EngineerLook } from '../dashboard/look/EngineerLook';
 import { useEngineerDashboard } from '../dashboard/useDashboardData';
 import { EngineerAtAGlance, EngineerBoxCards } from '../quotation-flow/EngineerBoxCards';
 
@@ -23,6 +25,10 @@ export const EngineerHomePanel: React.FC = () => {
   const { currentUser } = useAuth();
   const stats = useEngineerDashboard();
   const s = stats.data;
+  const pilot = useUiPilotR13();
+  // R13-15: with the "New design" switch on, the new look (the same figures, plus Finished, Pending and Late).
+  if (pilot.loading) return null;
+  if (pilot.state?.enabled) return <EngineerLook stats={stats} />;
   return (
     <section className="space-y-4" aria-label="Your work" data-testid="home-engineer">
       <div className="flex justify-end">

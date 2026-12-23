@@ -532,6 +532,8 @@ src/domain/commercialOfferDocumentFreight.test.ts
 src/server/lineCostingAccess.db.test.ts
 src/server/lineCostingAccess.test.ts
 src/domain/lineCostingAccess.test.ts
+src/server/bomAccess.test.ts
+src/server/bomAccess.routes.db.test.ts
 src/domain/homePage.test.ts
 src/components/home/HomePage.dom.test.tsx
 src/components/cable-configurator/v2/components/LineCostingGate.dom.test.tsx
@@ -689,3 +691,12 @@ src/domain/salesOrderRevision/salesOrderRevisionRules.test.ts
 src/server/salesOrderRevisions/salesOrderRevisions.db.test.ts
 src/components/sales-order-revisions/SalesOrderRevisionsPanel.dom.test.tsx
 src/domain/salesOrderDocument.test.ts
+src/domain/dashboardStates.test.ts
+src/server/dashboardStates/dashboardStates.db.test.ts
+src/components/dashboard/look/dashboardsLook.dom.test.tsx
+src/components/quotation-flow/CostPreviewOpens.dom.test.tsx
+src/components/quotation-flow/CostPreviewPriceEntry.dom.test.tsx
+src/domain/costing/quotationPrice.test.ts
+src/server/costing/quotationCostingRates.db.test.ts
+src/server/costing/quotationMissingPriceService.db.test.ts
+src/server/costing/quotationTypedPriceCounts.db.test.ts

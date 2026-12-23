@@ -9,6 +9,7 @@ import { roundMoney } from '../inquiryLineValue';
 import type { CostSheetEstimateInput, CostSheetEstimateResult } from './costSheetTypes';
 import { csAutoRule } from './costSheetScrap';
 import type { CostSheetBomScrapChoices } from './costSheetBomScrap';
+import type { CostPreviewBomPrice, CostPreviewPriceEntry, CostPreviewRateStrip } from './costPreviewPrices';
 
 /** The parts of a line's cost, in the quotation currency, for the whole line (all its metres). */
 export interface CostPreviewParts {
@@ -41,6 +42,10 @@ export interface CostPreviewBomLine {
   chosen: boolean;
   /** Scrap the line was costed with, in percent; null when the engine did not price the line. */
   scrapPercent: number | null;
+  /** The price behind the material on the costing date, with its state. */
+  price?: CostPreviewBomPrice;
+  /** What one kg cost in the costing, in the cost sheet's base currency (LE); null when the engine did not price it. */
+  costPerKg?: number | null;
 }
 
 /** One drum row of a cable (the Technical Office's Cutting & Drums) with Costing's standard production length. */
@@ -74,6 +79,8 @@ export interface CostPreviewLine {
   warnings: string[];
   /** The BOM lines the engine costed, with their scrap choice (empty when the engine did not run). */
   bom?: CostPreviewBomLine[];
+  /** False when the BOM is the cable's own because the engine did not run: it is shown, and its scrap cannot be chosen yet. */
+  bomCosted?: boolean;
   /** The drum rows of the cable with their standard production length (drum scrap). */
   drumRows?: CostPreviewDrumRow[];
   /** True when at least one drum row has a standard production length: only then can a BOM line take scrap from drums. */
@@ -123,6 +130,10 @@ export interface CostPreview {
   quotationBlocker: string | null;
   metals: CostPreviewMetal[];
   exchangeRates: CostPreviewExchangeRate[];
+  /** Both metals and the exchange rates of the quotation, also when no cable can be costed. */
+  rates?: CostPreviewRateStrip;
+  /** Entering a missing price from here (absent: the screen offers none). */
+  priceEntry?: CostPreviewPriceEntry;
   /** The active scrap rules Costing can choose for a BOM line. */
   scrapRules?: string[];
 }
@@ -224,7 +235,10 @@ export function costPreviewLine(input: {
 }
 
 /** Notes the engine always adds that are not warnings about this cable. */
-const ENGINE_NOTES: readonly RegExp[] = [/^Logistics and packing come from the CostSheet estimate/];
+const ENGINE_NOTES: readonly RegExp[] = [/^Logistics and packing come from the CostSheet estimate/, /^ALARM: (MISSING_PRICE|PRICE_NOT_APPROVED): /];
+
+/** Gate codes the costing also says material by material. */
+const PRICE_LINE_CODES: ReadonlySet<string> = new Set(['MISSING_PRICE', 'PRICE_NOT_APPROVED']);
 
 /**
  * What the engine warned about on a line, without its standing notes and without what already stops Costing done
@@ -236,6 +250,8 @@ export function costPreviewWarnings(
 ): string[] {
   const out = (calculationWarnings ?? []).filter((w) => w && !ENGINE_NOTES.some((n) => n.test(w)));
   for (const g of gates ?? []) {
+    // Each missing or not approved price already has its own line above.
+    if (g.status === 'WARN' && g.codes?.length && g.codes.every((c) => PRICE_LINE_CODES.has(c))) continue;
     if (g.status === 'WARN' && !(g.codes ?? []).includes('DRUM_PRICE_MISSING') && g.message) out.push(g.message);
   }
   return Array.from(new Set(out));

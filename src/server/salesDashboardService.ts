@@ -203,6 +203,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
       customerName: o.inquiry.customerName,
       whereNow: SALES_WHERE_NOW_LABEL[salesWhereNow(o) ?? 'TECHNICAL_OFFICE'],
       days: Math.round(workingDaysBetween(o.sentToTechnicalOfficeAt as Date, now) * 10) / 10,
+      /** Clock time since it was sent, for the new look (formatElapsed). */
+      ageMs: Math.max(0, now.getTime() - (o.sentToTechnicalOfficeAt as Date).getTime()),
     })),
     customers: leaders.map((l) => ({ name: l.customerName, quotations: l._count._all })),
     /** The first day the top customers count from (the list a bar opens starts there too). */

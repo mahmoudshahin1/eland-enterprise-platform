@@ -17,6 +17,8 @@ import {
   type OverviewPeriod,
   type SalesDashboard,
 } from '../../services/technicalOfficeDashboardApiService';
+import { dashboardStatesApi, type OfficeEngineerFigures, type OfficeManagerFigures, type SalesStates } from '../../services/dashboardStatesApiService';
+import type { StatePeriod } from '../../domain/dashboardStates';
 import { useVisibleInterval } from '../quotation-flow/ToFlowParts';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
@@ -134,4 +136,17 @@ export function useDepartmentHome(department: 'costing' | 'procurement' | 'plann
     60_000,
     'Your work could not be loaded.'
   );
+}
+
+/** R13-15: the figures of the new dashboards. */
+export function useOfficeManagerFigures(period: StatePeriod) {
+  return useDashboardData<OfficeManagerFigures>((token) => dashboardStatesApi.officeManager(token, period), [period], DASHBOARD_REFRESH_MS, 'The new counts could not be loaded.');
+}
+
+export function useOfficeEngineerFigures() {
+  return useDashboardData<OfficeEngineerFigures>((token) => dashboardStatesApi.officeEngineer(token), [], DASHBOARD_REFRESH_MS, 'The new counts could not be loaded.');
+}
+
+export function useSalesStates() {
+  return useDashboardData<SalesStates>((token) => dashboardStatesApi.sales(token), [], 60_000, 'The new counts could not be loaded.');
 }

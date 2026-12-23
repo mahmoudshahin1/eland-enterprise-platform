@@ -139,3 +139,97 @@
     animation: none !important;
   }
 }
+
+/*
+ * R13-15: the look of the four dashboards (Sales rep, Sales manager, Technical Office manager and engineer), and of nothing else: every
+ * rule sits under .dash-look. Energya blue, dark blue text, light panels; red is a small mark, never a button and never text.
+ * Finished, Pending and Late each have their colour, and always their word and their icon beside it.
+ */
+[data-ui-pilot] .dash-look {
+  --dl-blue: #0050a2;
+  --dl-blue-deep: #003d7c;
+  --dl-text: #15365e;
+  --dl-text-quiet: #4a6485;
+  --dl-line: #d5e2ef;
+  --dl-panel: #ffffff;
+  --dl-tint: #eef4fa;
+  --dl-tint-neutral: #f7f7f7;
+  --dl-accent: #f05335;
+  --dl-in: #0050a2;
+  --dl-out: #1b9a8a;
+  color: var(--dl-text);
+}
+[data-ui-pilot] .dl-finished { --dl-state-text: #3a4a5e; --dl-state-tint: #f1f4f8; --dl-state-mark: #8796a9; }
+[data-ui-pilot] .dl-pending { --dl-state-text: #0050a2; --dl-state-tint: #eef4fa; --dl-state-mark: #0050a2; }
+[data-ui-pilot] .dl-late { --dl-state-text: #9c3523; --dl-state-tint: #faeeeb; --dl-state-mark: #f05335; }
+
+[data-ui-pilot] .dl-panel {
+  background: var(--dl-panel);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--pilot-radius);
+  min-width: 0;
+}
+[data-ui-pilot] .dl-title { font-size: 14px; font-weight: 700; color: var(--dl-text); }
+[data-ui-pilot] .dl-quiet { font-size: 12px; color: var(--dl-text-quiet); }
+[data-ui-pilot] .dl-link { color: var(--dl-blue); font-weight: 600; text-align: left; }
+[data-ui-pilot] .dl-link:hover { color: var(--dl-blue-deep); text-decoration: underline; }
+
+[data-ui-pilot] .dl-state {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  text-align: left;
+  color: var(--dl-state-text);
+  background: var(--dl-state-tint);
+  border: 1px solid transparent;
+  border-left: 3px solid var(--dl-state-mark);
+  border-radius: var(--pilot-radius);
+  transition: box-shadow var(--pilot-motion-fast) var(--pilot-motion-ease);
+}
+[data-ui-pilot] button.dl-state:hover { box-shadow: var(--pilot-shadow-raised); }
+[data-ui-pilot] .dl-state-word { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+[data-ui-pilot] .dl-state-count { font-size: 26px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+[data-ui-pilot] .dl-state-how { font-size: 12px; }
+
+[data-ui-pilot] .dl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--dl-blue);
+  background: var(--dl-panel);
+  border: 1px solid var(--dl-line);
+  border-radius: 999px;
+}
+[data-ui-pilot] .dl-btn:hover:not(:disabled) { background: var(--dl-tint); border-color: var(--dl-blue); }
+[data-ui-pilot] .dl-btn:active:not(:disabled),
+[data-ui-pilot] .dl-btn[aria-pressed='true'] { color: #ffffff; background: var(--dl-blue-deep); border-color: var(--dl-blue-deep); }
+[data-ui-pilot] .dl-btn:disabled { opacity: 0.55; }
+
+[data-ui-pilot] .dl-row { padding: 7px 0; border-top: 1px solid var(--dl-line); font-size: 13px; }
+[data-ui-pilot] .dl-row-late { background: rgba(250, 238, 235, 0.5); }
+[data-ui-pilot] .dl-day { padding: 8px 10px; background: var(--dl-tint-neutral); border-top: 3px solid var(--dl-line); border-radius: 6px; min-width: 0; }
+[data-ui-pilot] .dl-day.dl-late { background: var(--dl-state-tint); border-top-color: var(--dl-state-mark); }
+[data-ui-pilot] .dl-part { padding: 10px 14px; background: var(--dl-tint); border-radius: 8px; }
+[data-ui-pilot] .dl-part-count { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+[data-ui-pilot] .dl-in { background: var(--dl-in); }
+[data-ui-pilot] .dl-out { background: var(--dl-out); }
+
+[data-ui-pilot] .dl-table { width: 100%; font-size: 13px; border-collapse: collapse; }
+[data-ui-pilot] .dl-table th { padding: 6px 8px; font-size: 12px; font-weight: 600; text-align: left; color: var(--dl-text-quiet); }
+[data-ui-pilot] .dl-table td { padding: 7px 8px; border-top: 1px solid var(--dl-line); }
+[data-ui-pilot] .dl-table .dl-num { text-align: right; font-variant-numeric: tabular-nums; }
+[data-ui-pilot] .dl-table .dl-total td { font-weight: 700; background: var(--dl-tint); }
+
+[data-ui-pilot] .dl-more > summary { padding: 10px 14px; font-size: 14px; font-weight: 700; color: var(--dl-blue); cursor: pointer; }
+[data-ui-pilot] .dl-more[open] > summary { border-bottom: 1px solid var(--dl-line); }
+
+[data-ui-pilot] .dash-look button:focus-visible,
+[data-ui-pilot] .dash-look summary:focus-visible { outline: 2px solid var(--dl-blue); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-pilot] .dl-state { transition: none; }
+}

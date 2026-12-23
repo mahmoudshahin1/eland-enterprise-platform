@@ -10,6 +10,7 @@ import {
   type FlowListRow,
   type TechnicalOfficeFilterOptions,
 } from '../../services/quotationFlowApiService';
+import { OFFICE_FINISHED_LISTS, OFFICE_LIST_LABEL, STATE_PERIOD_WORDS, officeListKeyOf, statePeriodOf } from '../../domain/dashboardStates';
 import { LateBadge, lateRowClass } from './LateBadge';
 import { useFlowPage } from './ToFlowParts';
 
@@ -75,15 +76,28 @@ const NO_FILTERS: SharedBoxFilters = { classification: '', status: '', owningDep
 export const SharedBoxTracking: React.FC = () => {
   const { jwtToken } = useAuth();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const token = jwtToken || '';
   // R13-12: the manager dashboard's numbers open Tracking with the filter they counted (?view=tracking&classification=…).
   const fromLink = params.get('view') === 'tracking';
   const [view, setView] = useState<SharedBoxView>(fromLink ? 'tracking' : 'shared');
   const [filters, setFilters] = useState<SharedBoxFilters>(() => (fromLink ? trackingFiltersFrom(params) : NO_FILTERS));
   const [options, setOptions] = useState<TechnicalOfficeFilterOptions | null>(null);
-  const key = JSON.stringify([view, filters]);
-  const list = useFlowPage((page) => quotationFlowApi.technicalOfficeList(token, { ...sharedBoxQuery(view, filters), page }), [key, token]);
+  // R13-15: a figure of the dashboard opens Tracking on exactly what it counted (?state=, &period= for finished work), first on the page.
+  const counted = officeListKeyOf(params.get('state'));
+  const period = statePeriodOf(params.get('period'));
+  const finishedList = counted !== null && OFFICE_FINISHED_LISTS.includes(counted);
+  const key = JSON.stringify([view, filters, counted, period]);
+  const list = useFlowPage(
+    (page) => quotationFlowApi.technicalOfficeList(token, { ...sharedBoxQuery(view, filters), ...(counted ? { scope: 'all', state: counted, ...(finishedList ? { period } : {}) } : {}), page }),
+    [key, token]
+  );
+  const clearCounted = () => {
+    const next = new URLSearchParams(params);
+    next.delete('state');
+    next.delete('period');
+    setParams(next, { replace: true });
+  };
 
   useEffect(() => {
     quotationFlowApi.technicalOfficeFilterOptions(token).then(setOptions).catch(() => setOptions(null));
@@ -93,14 +107,24 @@ export const SharedBoxTracking: React.FC = () => {
   const rows = list.data?.rows ?? [];
 
   return (
-    <section className="eq-panel space-y-3 p-4" aria-label="Shared Box and Tracking" data-testid="shared-box-tracking">
+    <section className={`eq-panel space-y-3 p-4 ${counted ? 'order-first' : ''}`} aria-label="Shared Box and Tracking" data-testid="shared-box-tracking">
       <div className="flex gap-2" role="tablist">
         {([['shared', 'Shared Box'], ['tracking', 'Tracking']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'eq-btn' : 'eq-btn2'} onClick={() => setView(id)} data-testid={`shared-tab-${id}`}>
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'eq-btn' : 'eq-btn2'} onClick={() => { setView(id); if (counted) clearCounted(); }} data-testid={`shared-tab-${id}`}>
             {label}
           </button>
         ))}
       </div>
+      {counted && (
+        <p className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" data-testid="tracking-state-filter">
+          <span>
+            Showing: {OFFICE_LIST_LABEL[counted]}
+            {finishedList ? ` ${STATE_PERIOD_WORDS[period]}` : ''}
+            {list.data ? ` (${list.data.total})` : ''}
+          </span>
+          <button type="button" className="text-[#0050a2] hover:underline" onClick={clearCounted}>Clear</button>
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
           <span className="mb-1 block font-semibold">Classification</span>
@@ -139,7 +163,7 @@ export const SharedBoxTracking: React.FC = () => {
         )}
         <label>
           <span className="mb-1 block font-semibold">Engineer</span>
-          <select className="border border-[#ccdcec] px-2 py-1" value={filters.engineerId} onChange={(e) => set('engineerId', e.target.value)}>
+          <select className="border border-[#ccdcec] px-2 py-1 disabled:opacity-60" value={filters.engineerId} disabled={finishedList} title={finishedList ? 'Finished work has no engineer holding it' : undefined} onChange={(e) => set('engineerId', e.target.value)}>
             <option value="">All</option>
             <option value="none">Unassigned</option>
             {(options?.engineers ?? []).map((e) => (

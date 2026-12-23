@@ -3,7 +3,8 @@
  * Repository layer: reads only. The calculation itself lives in src/domain/costing.
  */
 import { getPrisma } from '../db';
-import { getValidRawMaterialPrice, type StoredPriceRecord } from '../../services/rawMaterialPriceGovernanceService';
+import { priceForQuotation, type QuotationPriceRecord } from '../../domain/costing/quotationPrice';
+import { quotationPriceKeyOf } from './quotationPriceKeyRepository';
 import { canonicalizePriceUom } from '../../domain/priceUom';
 import { isExcludedFromDirectRawMaterialCost } from '../../domain/rawMaterialClassification';
 import type { FxConversionContext } from '../../domain/currencyConversion';
@@ -143,11 +144,12 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   ]);
   const rmByCode = new Map(rawMaterials.map((r) => [r.code.toUpperCase(), r]));
   const paramByCode = new Map(params.filter((p) => effectiveOn(p, costingDate)).map((p) => [p.rawMaterialCode.toUpperCase(), p]));
-  const prices: StoredPriceRecord[] = priceRows.map((p) => ({
+  const quotationKey = await quotationPriceKeyOf(args.inquiryId);
+  const prices: QuotationPriceRecord[] = priceRows.map((p) => ({
     id: p.id, rawMaterialCode: p.rawMaterialCode, price: p.price != null ? Number(p.price) : null, currency: p.currency,
     uom: p.uom, effectiveFrom: p.effectiveFrom, effectiveTo: p.effectiveTo, supplier: p.supplier, source: p.source,
     priceBasis: p.priceBasis, workflowStatus: p.workflowStatus, isCurrent: p.isCurrent, revision: p.revision,
-    temporalStatus: p.temporalStatus,
+    temporalStatus: p.temporalStatus, quotationKey: p.quotationKey,
   }));
 
   const rules: Record<string, CostSheetScrapRules[string]> = {};
@@ -190,8 +192,10 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     const p = paramByCode.get(code.toUpperCase());
     let pricePerTonne: number | null = null;
     let currency = rm.currency || 'USD';
+    let used: { priceId: string; priceApproved: boolean } | null = null;
     if (!metal) {
-      const v = getValidRawMaterialPrice(code, costingDate, 'kg', undefined, 'PER_KG', prices, true);
+      // R13-14.5: an approved price, else one typed in this quotation and not approved yet (it counts, with an alarm).
+      const v = priceForQuotation(code, costingDate, prices, quotationKey);
       if (v.code === 'PRICE_VALID' && v.price != null && v.priceRecord) {
         const uom = canonicalizePriceUom(v.priceRecord.uom);
         // MT and kg convert; any other unit is applied per unit at factor 1 (the engine divides by 1000).
@@ -202,6 +206,11 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
           );
         }
         currency = v.currency || currency;
+        used = { priceId: v.priceRecord.id, priceApproved: !v.waiting };
+        if (v.waiting) {
+          warnings.push(v.message);
+          loadErrors.push({ code: 'PRICE_NOT_APPROVED', message: v.message, materialCode: code });
+        }
       } else {
         // A missing price never stops the selling price: the material is costed at 0 and flagged (R13-0 item 6:
         // the flag also reaches the cost gates, as loadErrors does for every other non-fatal engine condition).
@@ -215,6 +224,7 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
       code, description: rm.description, price: pricePerTonne, currency, metal,
       addon: p ? Number(p.addon) : 0, clr: p ? Number(p.clearance) : 0,
       clrPct: p ? Number(p.clearancePct) : 0, factor: p ? Number(p.factor) : 1,
+      ...(used ?? {}),
     });
     // Costing's scrap choice for this BOM line (kept by material code when the cable is loaded again), else the automatic rule.
     const scrap = resolveBomLineScrap(code, csAutoRule({ description: rm.description, metal }, code, rules), scrapChoices);

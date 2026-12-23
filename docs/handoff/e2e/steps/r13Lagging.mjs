@@ -5,7 +5,7 @@
 //                        pressing the header switch lags everything and raises the alarms for the drum without lagged values;
 //                        a cable off inside it is "changed here" and its alarm goes; a drum on again brings it back; reset.
 //   r13LaggingOther      Another Technical Office engineer: the quotation is read-only for them, the switches are disabled.
-//   r13LaggingCostingScreen  The quotation is released; Costing opens it in the Costing box and presses Run preview: the missing lagged weight
+//   r13LaggingCostingScreen  The quotation is released; Costing opens it in the Costing box and presses Calculate: the missing lagged weight
 //                        and size (naming E2E-D1000) and "Lagging is not priced." are warnings there; Costing done stays on.
 //   r13LaggingManager    Technical Office manager: enters the lagged weight and size of E2E-D1000 in Master Data > Drum Master, and
 //                        the quotation then has no missing-value alarm.
@@ -122,8 +122,8 @@ export async function r13LaggingCostingScreen(ctx, report) {
   report.check('R13-7B Costing screen: the released quotation is in the Costing box', Boolean(row), box ? s.text(box).slice(0, 200) : 'no box');
   if (!row) return;
   await s.click(s.findClickable(made.number, { root: row }) || row, { settle: 1200 });
-  const run = await s.waitFor(() => q(s, 'cost-preview-run'), { what: 'Run preview', timeout: 20000 }).catch(() => null);
-  if (!run) { report.check('R13-7B Costing screen: the Costing box offers Run preview', false, ''); return; }
+  const run = await s.waitFor(() => q(s, 'cost-preview-run'), { what: 'Calculate', timeout: 20000 }).catch(() => null);
+  if (!run) { report.check('R13-7B Costing screen: the Costing box offers Calculate', false, ''); return; }
   await s.click(run, { settle: 300 });
   await s.waitFor(() => q(s, 'cost-preview-table') || q(s, 'cost-preview-error') || q(s, 'cost-preview-missing'), { what: 'the preview', timeout: 45000 }).catch(() => {});
   const warnings = q(s, 'cost-preview-warnings');

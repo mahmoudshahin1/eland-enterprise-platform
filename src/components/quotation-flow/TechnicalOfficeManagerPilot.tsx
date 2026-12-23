@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useTechnicalOfficeManagerHome } from '../dashboard/useDashboardData';
+import type { useTechnicalOfficeManagerHome } from '../dashboard/useDashboardData';
 import { managerFollowLink } from '../dashboard/dashboardLinks';
-import { Card, DataTable, KpiChip, KpiHero, PageHeader, PeriodSwitch as PilotPeriodSwitch, SolidCard, StatusPill, type DataTableColumn } from '../ui/pilot';
+import { Card, DataTable, KpiChip, KpiHero, SolidCard, StatusPill, type DataTableColumn } from '../ui/pilot';
 import { flowErrorMessage, quotationFlowApi, type PilotCount, type TechnicalOfficeManagerPilot } from '../../services/quotationFlowApiService';
 import type { EngineerOverviewRow, OverviewPeriod } from '../../domain/technicalOfficeManagerOverview';
 import { FlowCountersPanel } from './FlowCounters';
@@ -25,20 +24,15 @@ const CHIPS: Array<{ key: ChipKey; view: 'unassigned' | 'in_progress' | 'late' |
   { key: 'done_today', view: 'done_today', label: 'Done today' },
 ];
 
-const PERIODS: Array<{ value: OverviewPeriod; label: string }> = [
-  { value: 'today', label: 'Today' },
-  { value: 'week', label: 'Week' },
-  { value: 'month', label: 'Month' },
-];
-
-/** R13-12 pilot 1 (UI_PILOT_R13): the Technical Office manager's dashboard. Same data and links as the classic page. */
-export const TechnicalOfficeManagerPilotDashboard: React.FC = () => {
+/**
+ * R13-12 pilot 1 (UI_PILOT_R13): the figures of the Technical Office manager's dashboard. Same data and links as the classic page. Since
+ * R13-15 they stand under "More on this page" of the new look (OfficeManagerLook), which owns the header, the period and the reads.
+ */
+export const ManagerPilotFigures: React.FC<{ dash: ReturnType<typeof useTechnicalOfficeManagerHome>; period: OverviewPeriod }> = ({ dash, period }) => {
   const navigate = useNavigate();
-  const { currentUser, jwtToken } = useAuth();
+  const { jwtToken } = useAuth();
   const token = jwtToken || '';
-  const [period, setPeriod] = useState<OverviewPeriod>('week');
   const [chip, setChip] = useState<ChipKey | null>(null);
-  const dash = useTechnicalOfficeManagerHome(period);
   const data = dash.data;
   const [pilot, setPilot] = useState<TechnicalOfficeManagerPilot | null>(null);
   const [pilotError, setPilotError] = useState<string | null>(null);
@@ -57,7 +51,6 @@ export const TechnicalOfficeManagerPilotDashboard: React.FC = () => {
 
   const card = (view: (typeof CHIPS)[number]['view']) => managerCard(MANAGER_CARDS.find((c) => c.view === view)!, data?.summary ?? null);
   const total = data?.overview.total;
-  const greeting = `Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${(currentUser?.fullName || '').split(' ')[0] || 'there'}`;
   const open = data?.summary.cards.open?.total ?? null;
 
   const engineers = (data?.overview.engineers ?? []).filter((e) => {
@@ -93,21 +86,7 @@ export const TechnicalOfficeManagerPilotDashboard: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-4" data-testid="to-manager-pilot">
-      <PageHeader
-        title={greeting}
-        subtitle={data ? `${PERIOD_WORDS[period]}, days count Sunday to Thursday only` : undefined}
-        actions={
-          <>
-            <button type="button" className="pilot-pressable px-3 py-1.5 text-[13px] font-semibold border" style={{ borderColor: 'var(--pilot-border)' }} onClick={() => navigate(managerFollowLink('office'))} data-testid="pilot-whole-office">
-              <Users className="inline h-4 w-4 mr-1" aria-hidden /> Whole office
-            </button>
-            <PilotPeriodSwitch<OverviewPeriod> value={period} onChange={setPeriod} options={PERIODS} />
-          </>
-        }
-      />
-      {dash.error && <p role="alert" className="text-[13px] text-red-700">{dash.error}</p>}
-
+    <div className="space-y-4" data-testid="to-manager-pilot-figures">
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2" data-testid="pilot-hero">
           <KpiHero label="Open in Technical Office" value={open ?? '—'} trend={total ? { direction: 'flat', label: `${total.finished} finished ${PERIOD_WORDS[period]}, ${total.released} released` } : undefined} />

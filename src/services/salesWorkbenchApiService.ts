@@ -47,10 +47,6 @@ export interface SalesLineDto {
     assumedDrumPlan?: boolean;
     unpricedDrums?: string[];
   } | null;
-  bom: {
-    total: number;
-    rows: Array<{ rawMaterialCode: string; rawMaterialName: string | null; quantity: number; unit: string; processStage: string }>;
-  };
 }
 
 export interface SalesDetailDto {

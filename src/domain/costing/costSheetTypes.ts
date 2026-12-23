@@ -22,6 +22,8 @@ export type CostSheetGateCode =
   | 'NO_DRUMS'
   | 'MATERIAL_NOT_FOUND'
   | 'MISSING_PRICE'
+  /** R13-14.5: a price typed in this quotation counts and is not approved yet. */
+  | 'PRICE_NOT_APPROVED'
   | 'MISSING_LME'
   | 'FIXED_METAL_BASE_MISSING'
   | 'SCRAP_RULE_NOT_FOUND'
@@ -54,6 +56,9 @@ export interface CostSheetMaterial {
   clrPct: number;
   factor: number;
   metal: CostSheetMetal;
+  /** The raw material price record used, and whether it was approved when it was used (kept in the locked costing). */
+  priceId?: string;
+  priceApproved?: boolean;
 }
 
 export interface CostSheetScrapPart {

@@ -69,6 +69,8 @@ export const NOTIFICATION_EVENT_DEPARTMENT: Readonly<Record<string, Notification
   COSTING_APPROVAL_RETURNED: 'costing',
   SALES_RETURNED_TO_COSTING: 'costing',
   VIP_AUTO_COST_FALLBACK: 'costing',
+  // R13-14.5: a price typed in a quotation waits for a Costing manager.
+  RAW_MATERIAL_PRICE_PENDING: 'costing',
   CUSTOMER_TO_SALES: 'sales',
   CUSTOMER_ACCEPTED_TO_SALES: 'sales',
   CUSTOMER_APPROVED_TO_SALES: 'sales',

@@ -13,8 +13,8 @@ import { ManagerCards, PeriodSwitch, RegionProgressPanel } from './ManagerDashbo
 import { ManagerEngineersPanel } from './ManagerEngineersPanel';
 import { ManagerTodayPanel } from './ManagerTodayPanel';
 import { engineerIncomingLink } from './ManagerDashboardModel';
-import { PilotProvider, useUiPilotR13 } from '../ui/pilot';
-import { TechnicalOfficeManagerPilotDashboard } from './TechnicalOfficeManagerPilot';
+import { useUiPilotR13 } from '../ui/pilot';
+import { OfficeManagerLook } from '../dashboard/look/OfficeManagerLook';
 
 /**
  * The Technical Office manager's Dashboard (R3), his landing page. With `?follow=office`,
@@ -35,16 +35,12 @@ export const TechnicalOfficeManagerDashboard: React.FC = () => {
   return <ManagerDashboardEntry />;
 };
 
-/** R13-12 (D9): the pilot layout for a user whose "New design" switch is on; the classic page otherwise (and while the switch loads). */
+/** R13-12 (D9), R13-15: the new look for a user whose "New design" switch is on; the classic page otherwise (and while the switch loads). */
 const ManagerDashboardEntry: React.FC = () => {
   const pilot = useUiPilotR13();
   if (pilot.loading) return null;
   if (pilot.state?.enabled) {
-    return (
-      <PilotProvider enabled>
-        <TechnicalOfficeManagerPilotDashboard />
-      </PilotProvider>
-    );
+    return <OfficeManagerLook />;
   }
   return <ManagerDashboardHome />;
 };

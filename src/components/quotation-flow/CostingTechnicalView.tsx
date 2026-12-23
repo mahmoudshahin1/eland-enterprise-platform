@@ -174,6 +174,7 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [urgentApproved, setUrgentApproved] = useState(false);
   const [version, setVersion] = useState(0);
+  const [rejectedPrices, setRejectedPrices] = useState<string[]>([]);
   const inquiryId = flow.inquiryId;
   // Costing writes here only while it owns the quotation (R13-3) and an approved Urgent request deferred the technical offer.
   const costingOwns = flow.owner?.department === 'COSTING';
@@ -198,6 +199,22 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
       live = false;
     };
   }, [token, inquiryId, reloadKey, version]);
+
+  // R13-14.5: once Costing finished this quotation, a price it typed there may have been rejected (before that, the cost preview says it).
+  const costed = flow.events.some((e) => e.action === 'costing_complete') && !flow.availableActions.includes('costing_complete');
+  useEffect(() => {
+    let live = true;
+    setRejectedPrices([]);
+    if (costed) {
+      quotationFlowApi
+        .rejectedPrices(token, inquiryId)
+        .then((r) => live && setRejectedPrices(r.notices ?? []))
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [token, inquiryId, reloadKey, costed]);
 
   const download = (run: () => Promise<void>) => {
     setDownloadError(null);
@@ -232,6 +249,13 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
       }}
       extra={
         <div className="space-y-3">
+          {rejectedPrices.length > 0 && (
+            <div className="border-l-4 border-[#f05335] bg-[#fff6f3] px-3 py-2 text-[13px] font-semibold text-[#9a3412]" role="status" data-testid="costing-rejected-prices">
+              {rejectedPrices.map((n) => (
+                <p key={n}>{n}</p>
+              ))}
+            </div>
+          )}
           <UrgentPanel token={token} inquiryId={inquiryId} reloadKey={reloadKey} />
           <CombinedOfferPanel token={token} inquiryId={inquiryId} lines={technical?.lines ?? []} canWrite={canWriteTds} reloadKey={version} onSaved={(next) => setTechnical(next)} />
           <QuotationFilesPanel token={token} inquiryId={inquiryId} canWrite={costingOwns} files={files} onChanged={() => setVersion((n) => n + 1)} />

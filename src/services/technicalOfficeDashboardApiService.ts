@@ -272,7 +272,7 @@ export interface SalesDashboard {
   byWhereNow: Array<{ key: SalesWhereNow; label: string; count: number }>;
   byRegion: Array<{ region: MarketRegion | 'NONE'; label: string; counts: Record<SalesWhereNow, number>; open: number }>;
   trend: Array<{ day: string; total: number }>;
-  oldest: Array<{ inquiryId: string; number: string; customerName: string; whereNow: string; days: number }>;
+  oldest: Array<{ inquiryId: string; number: string; customerName: string; whereNow: string; days: number; ageMs?: number }>;
   customers: Array<{ name: string; quotations: number }>;
   /** The first day the top customers count from (YYYY-MM-DD). */
   customersFrom: string;

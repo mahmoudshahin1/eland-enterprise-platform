@@ -2,6 +2,7 @@ import { withoutLaggingState } from '../domain/lagging/laggingStorage';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
+import { costingForCustomer, costingTotalsOnly } from './bomAccess';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
 
@@ -170,36 +171,20 @@ export function projectSalesOrderListForActor<T extends { lines?: unknown }>(ord
   return orders.map((order) => projectSalesOrderForActor(order, actor));
 }
 
-export function canViewCostBreakdown(actor: RequestActor): boolean {
-  if (actor.userType !== 'customer') return true;
-  const perms = actor.permissions as Record<string, boolean> | undefined;
-  return Boolean(perms?.costingPricing || perms?.salesQuotations);
+/**
+ * A line's costing result as this reader may see it (bomAccess.ts): a customer the status only, a reader of the BOM everything, and every
+ * other internal user (Sales) the totals without a material line. `bomReadable` is canReadBomOfQuotation for the record it belongs to.
+ */
+export function projectLineCostingForActor<T>(payload: T, actor: RequestActor, bomReadable: boolean): T {
+  if (!payload || typeof payload !== 'object') return payload;
+  if (actor.userType === 'customer') return costingForCustomer(payload) as T;
+  return bomReadable ? payload : costingTotalsOnly(payload);
 }
 
-export function projectLineCostingForActor<T>(payload: T, actor: RequestActor): T {
-  if (!payload || typeof payload !== 'object') return payload;
-  const copy = { ...(payload as Record<string, unknown>) };
-  if (actor.userType === 'customer') {
-    delete copy.unpricedMaterials;
-    delete copy.partial;
-  }
-  if (canViewCostBreakdown(actor)) {
-    return (actor.userType === 'customer' ? copy : payload) as T;
-  }
-  delete copy.materialBreakdown;
-  delete copy.layers;
-  delete copy.formulaTrace;
-  // CostSheet estimate internals (input rates, margin, price, gate reasons) are internal-only.
-  delete copy.costSheet;
-  delete copy.gates;
-  delete copy.assumedDrumPlan;
-  delete copy.freightIncluded;
-  if (copy.totals && typeof copy.totals === 'object') {
-    const totals = { ...(copy.totals as Record<string, unknown>) };
-    delete totals.layerTotals;
-    copy.totals = totals;
-  }
-  return copy as T;
+/** The stored calculation of a line: for whoever does not read the BOM, without the engine's own copies of its input (materials and prices). */
+export function projectLineCalculationForActor<T extends { outputSnapshot: unknown; inputSnapshot?: unknown; referenceSnapshot?: unknown; snapshots?: unknown }>(calculation: T, actor: RequestActor, bomReadable: boolean) {
+  const { inputSnapshot: _input, referenceSnapshot: _reference, snapshots: _snapshots, ...kept } = calculation;
+  return { ...(bomReadable ? calculation : kept), outputSnapshot: projectLineCostingForActor(calculation.outputSnapshot, actor, bomReadable) };
 }
 
 export function canViewInternalInquiryCosts(actor: RequestActor): boolean {

@@ -31,8 +31,15 @@ import {
   type CostPreview,
   type CostPreviewEngineLine,
   type CostPreviewExchangeRate,
+  type CostPreviewLine,
   type CostPreviewMetal,
 } from '../domain/costing/costPreview';
+import { rateStripWithEngine, type CostPreviewRateStrip } from '../domain/costing/costPreviewPrices';
+import type { CostPreviewPriceEntry } from '../domain/costing/costPreviewPrices';
+import { quotationPriceKeyOf } from './costing/quotationPriceKeyRepository';
+import { quotationPriceEntry } from './costing/quotationPriceEntry';
+import { normalizeCostingDate } from '../services/costingRequestService';
+import { loadBomMaterialPrices, loadCableBom, loadQuotationRates } from './costing/quotationCostingRates';
 import { dryRunCostingDone, type CheckedCostingDoneLine } from './quotationFlowCostingDone';
 import type { ComputedInquiryLineCosting } from './costingOrchestrationService';
 import {
@@ -102,6 +109,7 @@ function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
   const lengths = readDrumStandardLengths(metadata, line.lineId);
   const plan = line.prepared?.drumPlan.mapped;
   const sheet = line.computed?.preview.costSheet;
+  const costPerKg = new Map(sheet?.result?.lines.map((l) => [l.materialCode, Math.round(l.costPerKg * 10000) / 10000]) ?? []);
   return costPreviewLine({
     lineId: line.lineId,
     lineNumber: line.lineNumber,
@@ -112,7 +120,7 @@ function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
     engine: engineLine(line.computed),
     blocker: line.reason,
     warnings: line.computed ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates) : [],
-    bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)) : [],
+    bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)).map((b) => ({ ...b, costPerKg: costPerKg.get(b.materialCode) ?? null })) : [],
     drumRows: line.drumRows.map((r) => ({
       drumCode: r.drumCode,
       numberOfDrums: r.numberOfDrums,
@@ -139,6 +147,37 @@ export async function loadVersionWithCosting(inquiryId: string, actor: RequestAc
   return version;
 }
 
+/**
+ * What Costing sees before and beside the cost: every cable's BOM (its own when the engine did not run), the price
+ * and state of each material, both metals and the exchange rates, whether or not a cable can be costed.
+ */
+async function withRatesAndPrices(
+  version: { id: string },
+  metadata: Record<string, unknown>,
+  lines: CostPreviewLine[],
+  engine: { metals: CostPreviewMetal[]; exchangeRates: CostPreviewExchangeRate[]; bomVersionOf: ReadonlyMap<string, number | undefined> },
+  actor: RequestActor
+): Promise<{ rates: CostPreviewRateStrip; priceEntry: CostPreviewPriceEntry }> {
+  const prisma = getPrisma();
+  if (!prisma) throw new QuotationFlowError('PostgreSQL is not configured or not reachable.', 'DB_UNAVAILABLE');
+  const header = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: version.id }, select: { currency: true, inquiryDate: true } });
+  // The costing's own date and currency (buildV2CostingRequestFromHandoff).
+  const costingDate = new Date(normalizeCostingDate(header.inquiryDate));
+  const currency = (header.currency || 'USD').toUpperCase();
+  for (const line of lines) {
+    if (line.bom?.length || !line.materialNumber || !line.lineId) continue;
+    const own = await loadCableBom(line.materialNumber, line.lineId, costingDate, engine.bomVersionOf.get(line.lineId));
+    line.bom = own.lines;
+    line.bomCosted = false;
+    line.warnings = Array.from(new Set([...line.warnings, ...own.notKg]));
+  }
+  const prices = await loadBomMaterialPrices(lines.flatMap((l) => (l.bom ?? []).map((b) => b.materialCode)), costingDate, await quotationPriceKeyOf(version.id));
+  const own = await loadQuotationRates({ metadata, currency, costingDate, usedMetals: prices.metals, priceCurrencies: prices.currencies });
+  const strip = rateStripWithEngine(own, engine.metals, engine.exchangeRates);
+  for (const line of lines) line.bom = (line.bom ?? []).map((b) => ({ ...b, price: prices.priceOf(b.materialCode, strip) }));
+  return { rates: strip, priceEntry: await quotationPriceEntry(version.id, costingDate, actor) };
+}
+
 export async function getCostingPreview(inquiryId: string, actor: RequestActor): Promise<CostPreview> {
   const version = await loadVersionWithCosting(inquiryId, actor);
 
@@ -158,6 +197,11 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
   }
   const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed!);
   const { total, complete } = costPreviewTotal(lines, checks.quotationRefusal);
+  const metals = previewMetals(costed);
+  const exchangeRates = previewExchangeRates(costed);
+  const metadata = (checks.inquiryMetadata ?? version.commercialMetadata ?? {}) as Record<string, unknown>;
+  const bomVersionOf = new Map(checks.lines.map((l) => [l.lineId, l.computed?.request.bomVersion]));
+  const { rates, priceEntry } = await withRatesAndPrices(version, metadata, lines, { metals, exchangeRates, bomVersionOf }, actor);
   return {
     inquiryId: version.id,
     inquiryNumber: displayInquiryNumber(version),
@@ -169,8 +213,10 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
     complete,
     costingDoneWouldPass: costingDoneWouldPass(checks.quotationRefusal, checks.lines.map((l) => l.reason)),
     quotationBlocker: checks.quotationRefusal,
-    metals: previewMetals(costed),
-    exchangeRates: previewExchangeRates(costed),
+    metals,
+    exchangeRates,
+    rates,
+    priceEntry,
     scrapRules: scrapRuleNames(
       checks.lines.map((l) => l.computed?.preview.costSheet?.input).filter((i): i is NonNullable<typeof i> => Boolean(i))
     ),

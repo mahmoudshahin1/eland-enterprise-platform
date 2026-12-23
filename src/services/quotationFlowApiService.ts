@@ -18,6 +18,16 @@ export type {
   CostPreviewDrumRow,
 } from '../domain/costing/costPreview';
 
+/** One price Costing typed in a quotation, as typed; the server checks it. */
+export interface TypedMaterialPrice {
+  materialCode: string;
+  price: string;
+  currency: string;
+  per: 'kg' | 'tonne';
+  /** The waiting price it takes the place of. */
+  replaces?: string | null;
+}
+
 export interface BomScrapInput {
   materialCode: string;
   /** Scrap rule name, '' for no rule, null for the automatic rule. */
@@ -834,6 +844,9 @@ export interface RegionCoverageView {
 }
 
 export interface FlowListQuery {
+  /** R13-15: the list a dashboard card counted, and the period of its finished work. */
+  state?: string;
+  period?: string;
   page?: number;
   pageSize?: number;
   scope?: string;
@@ -959,6 +972,17 @@ export const quotationFlowApi = {
   /** Costing: the scrap rule ('' none, null automatic) and scrap-from-drums tick of one BOM line of a cable line. */
   setBomScrap: (token: string, inquiryId: string, lineId: string, input: BomScrapInput) =>
     httpClient.put<unknown>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/bom-scrap`, input, { token }),
+  /** Costing: missing raw material prices typed in the quotation (they count there at once); a manager can approve them in the same press. */
+  typeMaterialPrices: (token: string, inquiryId: string, input: { prices: TypedMaterialPrice[]; approve: boolean }) =>
+    httpClient.post<{ notApproved: string[] }>(`${BASE}/quotations/${id(inquiryId)}/material-prices`, input, { token }),
+  /** Costing manager: approve, or reject with a reason, a price typed in the quotation. */
+  decideMaterialPrice: (token: string, inquiryId: string, priceId: string, input: { decision: 'approve' | 'reject'; reason?: string }) =>
+    httpClient.post<unknown>(`${BASE}/quotations/${id(inquiryId)}/material-prices/${id(priceId)}/decision`, input, { token }),
+  /** Costing: the price of a drum of the quotation that has none. */
+  typeDrumPrice: (token: string, inquiryId: string, input: { drumCode: string; price: string; currency: string }) =>
+    httpClient.post<unknown>(`${BASE}/quotations/${id(inquiryId)}/drum-prices`, input, { token }),
+  /** Costing, after Costing done: typed prices rejected since. */
+  rejectedPrices: (token: string, inquiryId: string) => httpClient.get<{ notices: string[] }>(`${BASE}/quotations/${id(inquiryId)}/rejected-prices`, { token }),
   /** Costing: the standard production length of one drum row of a cable line (null clears it). */
   setDrumStandardLength: (token: string, inquiryId: string, lineId: string, input: DrumStandardLengthInput) =>
     httpClient.put<unknown>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/drum-standard-length`, input, { token }),
