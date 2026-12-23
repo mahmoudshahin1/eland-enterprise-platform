@@ -66,7 +66,18 @@ export function bomPriceDate(p: CostPreviewBomPrice | undefined): string {
 }
 
 /** A material the costing counts as 0 for want of a price it can use. */
-export const priceIsMissing = (p: CostPreviewBomPrice | undefined): boolean => Boolean(p && p.state !== 'LME' && p.state !== 'APPROVED');
+export const priceIsMissing = (p: CostPreviewBomPrice | undefined): boolean => Boolean(p && p.state !== 'LME' && p.state !== 'APPROVED' && p.state !== 'NOT_APPROVED');
+
+/** The materials with no price that can be entered here, each once, in the order of the cables. */
+export function materialsToPrice(preview: CostPreview): Array<{ materialCode: string; description: string | null }> {
+  const out = new Map<string, { materialCode: string; description: string | null }>();
+  for (const b of preview.lines.flatMap((l) => l.bom ?? [])) {
+    if ((b.price?.state === 'MISSING' || b.price?.state === 'EXPIRED') && !out.has(b.materialCode)) out.set(b.materialCode, { materialCode: b.materialCode, description: b.description });
+  }
+  return Array.from(out.values());
+}
+
+const hasPriceToApprove = (preview: CostPreview): boolean => preview.lines.some((l) => (l.bom ?? []).some((b) => b.price?.state === 'NOT_APPROVED'));
 
 const lineName = (l: { lineNumber: number; materialNumber: string | null }) => `Line ${l.lineNumber}${l.materialNumber ? ` (${l.materialNumber})` : ''}`;
 
@@ -112,6 +123,9 @@ export function costingDoneState(preview: CostPreview | null): { disabled: boole
   }
   if (preview && hasMissingPrice(preview)) {
     return { disabled: false, note: 'A missing price or rate counts as 0, with an alarm. It does not stop Costing done.' };
+  }
+  if (preview && hasPriceToApprove(preview)) {
+    return { disabled: false, note: 'A price typed here is not approved yet. It counts, with an alarm. It does not stop Costing done.' };
   }
   return { disabled: false, note: 'Costing done builds the cutting and drum plans, locks this costing and sends the quotation back to Sales.' };
 }

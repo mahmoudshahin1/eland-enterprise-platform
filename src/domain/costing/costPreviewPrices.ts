@@ -5,13 +5,15 @@
  */
 import type { PriceValidationResultCode, StoredPriceRecord } from '../../services/rawMaterialPriceGovernanceService';
 import { canonicalizePriceUom } from '../priceUom';
+import { isWaitingPrice, type QuotationPriceRecord } from './quotationPrice';
 import type { CostPreviewExchangeRate, CostPreviewMetal } from './costPreview';
 
-export type BomPriceState = 'LME' | 'APPROVED' | 'MISSING' | 'EXPIRED' | 'UNIT_NOT_USABLE' | 'OVERLAP';
+export type BomPriceState = 'LME' | 'APPROVED' | 'NOT_APPROVED' | 'MISSING' | 'EXPIRED' | 'UNIT_NOT_USABLE' | 'OVERLAP';
 
 export const BOM_PRICE_STATE_LABEL: Readonly<Record<BomPriceState, string>> = {
   LME: 'LME',
   APPROVED: 'Approved',
+  NOT_APPROVED: 'Not approved yet',
   MISSING: 'Missing',
   EXPIRED: 'Expired',
   UNIT_NOT_USABLE: 'Approved, but its unit cannot be used',
@@ -31,6 +33,8 @@ export interface CostPreviewBomPrice {
   date: string | null;
   /** One line more when the state alone does not say it. */
   note: string | null;
+  /** R13-14.5: the price typed in this quotation that waits for approval. */
+  waiting?: { priceId: string; typedBy: string | null; typedAt: string } | null;
 }
 
 const dayOf = (d: Date | null | undefined): string | null => (d ? d.toISOString().slice(0, 10) : null);
@@ -65,14 +69,14 @@ const missing = (note: string | null): CostPreviewBomPrice => ({ state: 'MISSING
  * price records (approved or not).
  */
 export function bomPriceFromLookup(
-  lookup: { code: PriceValidationResultCode; priceRecord?: StoredPriceRecord },
-  records: readonly StoredPriceRecord[],
+  lookup: { code: PriceValidationResultCode; priceRecord?: StoredPriceRecord; waiting?: boolean },
+  records: readonly QuotationPriceRecord[],
   costingDate: Date
 ): CostPreviewBomPrice {
   const approved = records.filter((r) => r.workflowStatus === 'APPROVED').sort(newestFirst);
   switch (lookup.code) {
     case 'PRICE_VALID':
-      return shown('APPROVED', lookup.priceRecord);
+      return shown(lookup.waiting ? 'NOT_APPROVED' : 'APPROVED', lookup.priceRecord);
     case 'PRICE_EXPIRED': {
       const ended = approved
         .filter((r) => r.effectiveTo && r.effectiveTo < costingDate)
@@ -92,13 +96,28 @@ export function bomPriceFromLookup(
     default: {
       const later = [...approved].reverse().find((r) => r.effectiveFrom && r.effectiveFrom > costingDate);
       if (later) return missing(`An approved price starts on ${dayOf(later.effectiveFrom)}, after the costing date.`);
-      if (records.some((r) => r.workflowStatus === 'SUBMITTED' || r.workflowStatus === 'UNDER_REVIEW')) {
+      if (records.some(isWaitingPrice)) {
         return missing('A price is waiting for approval in Raw Material Prices.');
       }
       return missing(null);
     }
   }
 }
+
+/** What Costing may enter and decide from inside the quotation (R13-14.5); the server checks each of them again. */
+export interface CostPreviewPriceEntry {
+  /** The quotation's costing date: a typed price applies from this day. YYYY-MM-DD. */
+  appliesFrom: string;
+  canType: boolean;
+  canApprove: boolean;
+  canPriceDrums: boolean;
+  currencies: string[];
+  /** Drums of the quotation with no price in the Drum Master. */
+  drums: Array<{ drumCode: string; lineNumbers: number[] }>;
+}
+
+/** The materials whose price can be entered from the quotation. */
+export const canEnterPrice = (state: BomPriceState): boolean => state === 'MISSING' || state === 'EXPIRED' || state === 'NOT_APPROVED';
 
 /** One metal of the strip; usdPerTonne is null when no price is on the quotation or published. */
 export interface CostPreviewMetalRate extends Omit<CostPreviewMetal, 'usdPerTonne' | 'source'> {

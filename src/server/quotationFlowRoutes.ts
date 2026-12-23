@@ -61,6 +61,8 @@ import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import { getCostingPreview } from './costingPreviewService';
 import { setCostingBomScrapChoice } from './costing/costSheetBomScrapService';
 import { setCostingDrumStandardLength } from './costing/costSheetDrumStandardLengthService';
+import { rejectedPriceNotices } from './costing/rejectedPriceNotices';
+import { decideQuotationMaterialPrice, typeQuotationDrumPrice, typeQuotationMaterialPrices } from './costing/quotationMissingPriceService';
 import { listRejectReasons, saveRejectReason } from './rejectReasonService';
 import { removeQuotationFile, uploadQuotationFile } from './quotationFilesService';
 import { regionCoverage } from './salesRegionCoverage';
@@ -180,6 +182,11 @@ quotationFlowRouter.put(
   '/quotations/:id/lines/:lineId/drum-standard-length',
   route((req, actor) => setCostingDrumStandardLength(req.params.id, req.params.lineId, req.body || {}, actor))
 );
+// R13-14.5: Costing enters a missing raw material or drum price from inside the quotation; a Costing manager approves or rejects a typed price.
+quotationFlowRouter.post('/quotations/:id/material-prices', route((req, actor) => typeQuotationMaterialPrices(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/material-prices/:priceId/decision', route((req, actor) => decideQuotationMaterialPrice(req.params.id, req.params.priceId, req.body || {}, actor)));
+quotationFlowRouter.post('/quotations/:id/drum-prices', route((req, actor) => typeQuotationDrumPrice(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.get('/quotations/:id/rejected-prices', route((req, actor) => rejectedPriceNotices(req.params.id, actor)));
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));
 // B1: a Sales representative takes an unowned quotation of their region.

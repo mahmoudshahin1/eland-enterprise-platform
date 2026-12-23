@@ -8,6 +8,8 @@ export const ALARM_ZERO_MATERIAL_COST = 'ZERO_MATERIAL_COST';
 export const ALARM_ZERO_SELLING_PRICE = 'ZERO_SELLING_PRICE';
 export const ALARM_FALLBACK_0PCT_MARGIN = 'FALLBACK_0PCT_MARGIN';
 export const ALARM_UNPRICED_RAW_MATERIAL = 'UNPRICED_RAW_MATERIAL';
+/** R13-14.5: a raw material price typed by Costing in the quotation counts there and a Costing manager has not approved it yet. */
+export const ALARM_PRICE_NOT_APPROVED = 'PRICE_NOT_APPROVED';
 export const ALARM_DRUM_PRICE_MISSING = 'DRUM_PRICE_MISSING';
 export const ALARM_BOM_UNIT_NOT_KG = 'BOM_UNIT_NOT_KG';
 export const ALARM_FX_NOT_CONFIGURED = 'FX_NOT_CONFIGURED';
@@ -28,6 +30,7 @@ export const PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_Z
 export const PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
   ALARM_FALLBACK_0PCT_MARGIN,
   ALARM_UNPRICED_RAW_MATERIAL,
+  ALARM_PRICE_NOT_APPROVED,
   ALARM_DRUM_PRICE_MISSING,
   ALARM_BOM_UNIT_NOT_KG,
   ALARM_FX_NOT_CONFIGURED,
@@ -73,6 +76,7 @@ const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_ZERO_SELLING_PRICE]: 'Selling price is zero.',
   [ALARM_FALLBACK_0PCT_MARGIN]: 'No approved pricing rule matched; a 0% margin fallback was used.',
   [ALARM_UNPRICED_RAW_MATERIAL]: 'A raw material in the BOM has no price.',
+  [ALARM_PRICE_NOT_APPROVED]: 'A raw material price typed by Costing is not approved yet.',
   [ALARM_DRUM_PRICE_MISSING]: 'The chosen drum has no price.',
   [ALARM_BOM_UNIT_NOT_KG]: 'A BOM line is not in kilograms.',
   [ALARM_FX_NOT_CONFIGURED]: 'The exchange rate is not configured.',
@@ -111,6 +115,7 @@ export function mergeAlarmCodes(...lists: Array<readonly string[] | null | undef
  */
 const COST_GATE_CODE_TO_ALARM: Readonly<Record<string, PricingAlarmApprovalRequiredCode>> = {
   MISSING_PRICE: ALARM_UNPRICED_RAW_MATERIAL,
+  PRICE_NOT_APPROVED: ALARM_PRICE_NOT_APPROVED,
   MISSING_LME: ALARM_LME_NOT_PUBLISHED,
   FIXED_METAL_BASE_MISSING: ALARM_LME_NOT_PUBLISHED,
   FX_NOT_CONFIGURED: ALARM_FX_NOT_CONFIGURED,

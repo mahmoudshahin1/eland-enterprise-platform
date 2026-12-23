@@ -5,7 +5,9 @@ import {
   type BomScrapInput,
   type CostPreview,
   type DrumStandardLengthInput,
+  type TypedMaterialPrice,
 } from '../../services/quotationFlowApiService';
+import { HttpError } from '../../api/httpClient';
 
 /**
  * Costing's cost preview of one quotation: the server runs the Costing done checks and costing as a dry run. It is
@@ -19,6 +21,8 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
   const [savingScrap, setSavingScrap] = useState(false);
   const [scrapError, setScrapError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [savingPrice, setSavingPrice] = useState(false);
+  const [priceMessage, setPriceMessage] = useState<string | null>(null);
   const seq = useRef(0);
 
   const run = useCallback(async () => {
@@ -41,6 +45,7 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
   useEffect(() => {
     setPreview(null);
     setScrapError(null);
+    setPriceMessage(null);
     void run();
     return () => {
       seq.current += 1; // closed or another quotation: a run still under way fills nothing
@@ -88,5 +93,51 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
     [token, inquiryId, saveThenRun]
   );
 
-  return { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength };
+  /** Saves a price or a decision on one, then works the cost out again with it. False when the server refused it. */
+  const savePrice = useCallback(
+    async (save: () => Promise<string | null>): Promise<boolean> => {
+      setSavingPrice(true);
+      setPriceMessage(null);
+      try {
+        setPriceMessage(await save());
+      } catch (e) {
+        setPriceMessage(flowErrorMessage(e, 'The price could not be saved. Try again.'));
+        // Someone else changed it: show what is there now.
+        if (e instanceof HttpError && e.status === 409) void run();
+        return false;
+      } finally {
+        setSavingPrice(false);
+      }
+      await run();
+      return true;
+    },
+    [run]
+  );
+
+  const typePrices = useCallback(
+    (prices: TypedMaterialPrice[], approve: boolean) =>
+      savePrice(async () => {
+        const { notApproved } = await quotationFlowApi.typeMaterialPrices(token, inquiryId, { prices, approve });
+        return notApproved.length ? `Saved, but not approved: ${notApproved.join(' ')}` : null;
+      }),
+    [token, inquiryId, savePrice]
+  );
+  const decidePrice = useCallback(
+    (priceId: string, decision: 'approve' | 'reject', reason?: string) =>
+      savePrice(async () => {
+        await quotationFlowApi.decideMaterialPrice(token, inquiryId, priceId, { decision, reason });
+        return null;
+      }),
+    [token, inquiryId, savePrice]
+  );
+  const typeDrumPrice = useCallback(
+    (input: { drumCode: string; price: string; currency: string }) =>
+      savePrice(async () => {
+        await quotationFlowApi.typeDrumPrice(token, inquiryId, input);
+        return null;
+      }),
+    [token, inquiryId, savePrice]
+  );
+
+  return { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice };
 }

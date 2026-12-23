@@ -259,12 +259,15 @@ model RawMaterialPrice {
   updatedBy       String?
   comment         String?
   sourceBatch     String?
+  /// R13-14.5: the quotation family the price was typed in; until it is approved it counts there only. Null = entered in Raw Material Prices.
+  quotationKey    String?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @default(now()) @updatedAt
 
   @@index([rawMaterialCode])
   @@index([workflowStatus])
   @@index([effectiveFrom, effectiveTo])
+  @@index([quotationKey])
 }
 
 model CableBomLine {

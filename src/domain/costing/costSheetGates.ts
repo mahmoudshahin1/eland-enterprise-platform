@@ -29,6 +29,7 @@ export interface CostSheetGateInput {
 
 const PRICE_CODES: ReadonlySet<CostSheetGateCode> = new Set([
   'MISSING_PRICE',
+  'PRICE_NOT_APPROVED',
   'MISSING_LME',
   'FIXED_METAL_BASE_MISSING',
   'MATERIAL_NOT_FOUND',

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { BomScrapInput, CostPreview, CostPreviewLine, DrumStandardLengthInput } from '../../services/quotationFlowApiService';
 import { BOM_OPEN_UP_TO, COST_PART_COLUMNS, metres, money, totalCaption } from './CostPreviewModel';
 import { CostPreviewBom } from './CostPreviewBom';
+import type { CostPreviewPricing } from './CostPreviewPriceEntry';
 
 /** Line, cable, quantity, the parts, cost per km, line total. */
 const COLUMN_COUNT = 5 + COST_PART_COLUMNS.length;
@@ -53,7 +54,7 @@ const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?
 );
 
 /** Each cable with the parts of its cost, its cost per km and line total, and the quotation total. */
-export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPreviewScrapEditing }> = ({ preview, scrap }) => {
+export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPreviewScrapEditing; pricing?: CostPreviewPricing }> = ({ preview, scrap, pricing }) => {
   const unit = preview.currency ? ` (${preview.currency})` : '';
   // Open by default for a short quotation; what Costing opened or closed by hand is kept when it is calculated again.
   const [byHand, setByHand] = useState<Readonly<Record<number, boolean>>>({});
@@ -102,6 +103,7 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPrev
                         line={line}
                         rules={preview.scrapRules ?? []}
                         saving={Boolean(scrap?.saving)}
+                        pricing={pricing}
                         onChange={editable ? (input) => scrap!.onChange(line.lineId!, input) : undefined}
                         onDrumLength={editable && scrap!.onDrumLength ? (input) => scrap!.onDrumLength!(line.lineId!, input) : undefined}
                       />
