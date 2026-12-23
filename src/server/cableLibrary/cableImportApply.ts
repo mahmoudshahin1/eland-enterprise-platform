@@ -109,6 +109,47 @@ export async function applyImportRowToExistingCable(
   return { materialNumber: row.materialNumber, versionNo: now.versionNo, changedFields: change.changedFields, bomVersionNo: newBomVersion?.versionNo ?? null };
 }
 
+/**
+ * The legacy master-data BOM import (a BOM sheet) for a cable that already has a BOM: the same lines change nothing (a file loaded again);
+ * different lines become the NEXT BOM version, never an edit of the lines in place (a quotation may use them). Lines of the file have no
+ * process stage, so the comparison ignores the stage. Returns what happened, for the batch's report.
+ */
+export async function applyLegacyBomToExistingCable(
+  tx: Tx,
+  material: string,
+  fileLines: ReadonlyArray<{ rawMaterialCode: string; consumption: number; uom: string }>,
+  batch: { id: string; fileName: string },
+  approver: { name: string | null; id: string | null }
+): Promise<{ outcome: 'UNCHANGED' | 'NEW_VERSION'; bomVersionNo: number | null }> {
+  const first = await ensureFirstBomVersion(tx, material);
+  const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: material, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+  const current = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: material, status: 'ACTIVE', ...(currentNo != null ? { bomVersion: currentNo } : {}) } });
+  const total = (lines: ReadonlyArray<{ rawMaterialCode: string; consumption: number; uom: string }>) => {
+    const sums = new Map<string, number>();
+    for (const l of lines) {
+      const key = `${String(l.rawMaterialCode).trim().toUpperCase()}|${String(l.uom).trim().toLowerCase()}`;
+      sums.set(key, (sums.get(key) ?? 0) + Number(l.consumption));
+    }
+    return sums;
+  };
+  const a = total(current.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom })));
+  const b = total(fileLines);
+  const same = a.size === b.size && [...b].every(([k, v]) => Math.abs((a.get(k) ?? NaN) - v) < 1e-6);
+  if (same) return { outcome: 'UNCHANGED', bomVersionNo: null };
+  const applied = await applyImportRowToExistingCable(
+    tx,
+    {
+      materialNumber: material,
+      batchId: batch.id,
+      params: {} as Prisma.JsonValue,
+      bom: fileLines.map((l, i) => ({ sheetRow: i + 1, materialNumber: material, rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: String(l.uom).toLowerCase(), processStage: '' })) as unknown as Prisma.JsonValue,
+    },
+    approver,
+    { fileName: batch.fileName }
+  );
+  return { outcome: 'NEW_VERSION', bomVersionNo: applied.bomVersionNo };
+}
+
 /** A new material: its BOM lines are version 1, written down as a BomVersion the cable's first version uses. */
 export async function recordFirstBomVersionOfNewCable(tx: Tx, materialNumber: string): Promise<void> {
   const first = await ensureFirstBomVersion(tx, materialNumber);

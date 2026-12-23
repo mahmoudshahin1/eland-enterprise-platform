@@ -6186,7 +6186,7 @@ model CableVersion {
   /// description, family, voltage, conductor, conductorSize, cores, insulation, screen, armour, sheath, colours, standard, additives, diameter, weight, uom.
   snapshot            Json
   bomVersionId        String?
-  bomVersion          BomVersion?             @relation(fields: [bomVersionId], references: [id], onDelete: SetNull)
+  bomVersion          BomVersion?             @relation(fields: [bomVersionId], references: [id], onDelete: Restrict)
   reason              String
   createdBy           String?
   sourceBatch         String?

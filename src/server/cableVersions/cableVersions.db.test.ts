@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import dotenv from 'dotenv';
+import express from 'express';
 import { Prisma } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
-import type { RequestActor } from '../auth';
+import { signTestToken, type RequestActor } from '../auth';
 import { runQuotationFlowAction } from '../quotationFlowService';
 import { duplicateInquiryLine } from '../commercialRepository';
 import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
 import { persistCableBomExcelCommit, updateCable } from '../masterDataRepository';
 import { executeCostingForInquiryLine, executeCostingPreview } from '../costingOrchestrationService';
 import { cleanupCostableMasters, seedCostableMasters, type CostableMasters } from '../costingDoneTestFixture';
-import { applyImportRowToExistingCable } from '../cableLibrary/cableImportApply';
+import { applyImportRowToExistingCable, applyLegacyBomToExistingCable } from '../cableLibrary/cableImportApply';
+import { ensureFirstBomVersion } from './bomVersionEnsure';
+import { pinnedBomVersionAlarm, resolveEffectiveBomVersion, updateBomVersion } from '../bomVersionRepository';
 import { applyHeldCableImportRows, decideCableImport, uploadCableImport } from '../cableLibrary/cableImportService';
 import { IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS } from '../../domain/cableLibrary/cableImport';
 import { compareCableVersions, currentCableVersion, lineCableVersionInfo, listCableVersions } from './cableVersionService';
@@ -82,6 +88,9 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
     people.sales = await person('sales', 'SALES_REPRESENTATIVE');
     people.eng1 = await person('eng1', 'TECHNICAL_OFFICE_ENGINEER');
     people.mgr1 = await person('mgr1', 'TECHNICAL_OFFICE_MANAGER');
+    people.eng2 = await person('eng2', 'TECHNICAL_OFFICE_ENGINEER');
+    people.costing = await person('cost', 'COSTING_USER');
+    people.planning = await person('plan', 'PLANNING_USER');
     people.mgr2 = await person('mgr2', 'TECHNICAL_OFFICE_MANAGER');
   });
 
@@ -99,6 +108,13 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiryIds } } });
     await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: materials } } });
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: materials } } });
+    // The guard keeps the BOM link of a cable version for good; this test's own throw-away cables are let go of here (isolated test database only).
+    await prisma.$executeRawUnsafe('ALTER TABLE "CableVersion" DISABLE TRIGGER "CableVersion_r13_guard_upd"');
+    try {
+      await prisma.cableVersion.updateMany({ where: { cableMaterialNumber: { in: materials } }, data: { bomVersionId: null } });
+    } finally {
+      await prisma.$executeRawUnsafe('ALTER TABLE "CableVersion" ENABLE TRIGGER "CableVersion_r13_guard_upd"');
+    }
     await prisma.bomVersion.deleteMany({ where: { cableMaterialNumber: { in: materials } } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: materials } } });
     await cleanupCostableMasters(stamp, masters);
@@ -391,6 +407,133 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
         await prisma.cableBomLine.deleteMany({ where: { rawMaterialCode: rm } });
         await prisma.bomDuplicateObservation.deleteMany({ where: { rawMaterialCode: rm } });
         await prisma.rawMaterial.deleteMany({ where: { code: rm } });
+      }
+    });
+  });
+
+  describe('the BOM a cable version reads, and the legacy BOM import (review fixes)', () => {
+    it('a cable with several approved BOM versions: its open cable version is linked to the BOM in force (the highest), not left open or set to BOM 1', async () => {
+      const prisma = getPrisma()!;
+      const m = await cable('BOMF');
+      const one = await prisma.bomVersion.create({ data: { cableMaterialNumber: m, versionNo: 1, status: 'APPROVED', source: 'LEGACY', approvedAt: new Date() } });
+      const two = await prisma.bomVersion.create({ data: { cableMaterialNumber: m, versionNo: 2, status: 'APPROVED', source: 'LEGACY', approvedAt: new Date() } });
+      assert.equal((await prisma.cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: m, validTo: null } })).bomVersionId, null, 'the new cable version reads no BOM yet');
+      const linked = await prisma.$transaction((tx) => ensureFirstBomVersion(tx, m));
+      assert.equal(linked?.id, two.id, 'the BOM in force is the highest approved version');
+      assert.equal((await prisma.cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: m, validTo: null } })).bomVersionId, two.id);
+      assert.notEqual(one.id, two.id);
+    });
+
+    it('a BOM version that a cable version reads cannot be retired, set back to draft or re-dated; a pinned version that is not approved is still read, with an alarm', async () => {
+      const prisma = getPrisma()!;
+      const m = await cable('BOMP');
+      const bom = await prisma.bomVersion.create({ data: { cableMaterialNumber: m, versionNo: 1, status: 'APPROVED', source: 'LEGACY', approvedAt: new Date() } });
+      await prisma.$transaction((tx) => ensureFirstBomVersion(tx, m));
+      assert.equal((await prisma.cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: m, validTo: null } })).bomVersionId, bom.id);
+      for (const change of [{ status: 'RETIRED' }, { status: 'DRAFT' }, { effectiveTo: '2020-01-01' }]) {
+        const err = await refusal(updateBomVersion(people.mgr1, { id: bom.id, ...change }));
+        assert.match(err.message, /read by cable versions/, JSON.stringify(change));
+      }
+      assert.equal((await prisma.bomVersion.findUniqueOrThrow({ where: { id: bom.id } })).status, 'APPROVED', 'nothing changed');
+      assert.equal((await updateBomVersion(people.mgr1, { id: bom.id, label: 'A label may be written' })).label, 'A label may be written');
+      // Whatever has happened to it since (a change made by hand in the database), a pinned version is read by its number, with an alarm.
+      await prisma.bomVersion.update({ where: { id: bom.id }, data: { status: 'RETIRED' } });
+      assert.equal(await resolveEffectiveBomVersion(m, new Date(), 1), 1, 'read by its number, not refused');
+      assert.match((await pinnedBomVersionAlarm(m, 1)) ?? '', /ALARM: BOM version 1 of .* is retired now/);
+      assert.equal(await pinnedBomVersionAlarm(m, null), null);
+      assert.ok(await refusal(resolveEffectiveBomVersion(m, new Date(), 99)), 'a BOM version that does not exist still stops the costing');
+    });
+
+    it('the link of a cable version to its BOM version is never cleared, and a BOM version a cable version reads is not deleted', async () => {
+      const prisma = getPrisma()!;
+      const m = await cable('BOMK');
+      const bom = await prisma.bomVersion.create({ data: { cableMaterialNumber: m, versionNo: 1, status: 'APPROVED', source: 'LEGACY', approvedAt: new Date() } });
+      await prisma.$transaction((tx) => ensureFirstBomVersion(tx, m));
+      const version = await prisma.cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: m, validTo: null } });
+      assert.equal(version.bomVersionId, bom.id);
+      await assert.rejects(() => prisma.cableVersion.update({ where: { id: version.id }, data: { bomVersionId: null } }), /never changed or cleared/);
+      await assert.rejects(() => prisma.bomVersion.delete({ where: { id: bom.id } }), /Foreign key|violat|constraint/i);
+    });
+
+    it('the legacy BOM import: the same lines change nothing; different lines become the NEXT BOM version; the lines a quotation used are never edited', async () => {
+      const prisma = getPrisma()!;
+      const rm = `RM-L-${stamp.toUpperCase()}`;
+      await prisma.rawMaterial.create({ data: { code: rm, description: `Legacy raw ${stamp}`, uom: 'kg', pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', priceStatus: 'PRICE_NOT_CONFIGURED', currency: 'USD', sourceBatch: stamp } });
+      try {
+        const m = await cable('LEGB');
+        await prisma.cableBomLine.create({ data: { cableMaterialNumber: m, rawMaterialCode: rm, consumption: 2, uom: 'kg', bomVersion: 1, processStage: 'INSULATION', sourceBatch: stamp } });
+        await heldQuotation(m, false);
+        const batch = { id: `batch-${stamp}`, fileName: `legacy-${stamp}.xlsx` };
+        const who = { name: people.mgr1.name ?? null, id: people.mgr1.id ?? null };
+        const same = await prisma.$transaction((tx) => applyLegacyBomToExistingCable(tx, m, [{ rawMaterialCode: rm, consumption: 2, uom: 'kg' }], batch, who));
+        assert.deepEqual([same.outcome, same.bomVersionNo], ['UNCHANGED', null], 'a file loaded again changes nothing');
+        assert.equal(await prisma.cableBomLine.count({ where: { cableMaterialNumber: m } }), 1, 'no line was added (an empty-stage twin of the stage line)');
+        const changed = await prisma.$transaction((tx) => applyLegacyBomToExistingCable(tx, m, [{ rawMaterialCode: rm, consumption: 3, uom: 'kg' }], batch, who));
+        assert.equal(changed.outcome, 'NEW_VERSION');
+        assert.ok((changed.bomVersionNo ?? 0) >= 2, 'the next BOM version');
+        const first = await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: m, bomVersion: 1 } });
+        assert.deepEqual(first.map((l) => [Number(l.consumption), l.processStage]), [[2, 'INSULATION']], 'the first BOM is untouched');
+        const next = await prisma.cableBomLine.findMany({ where: { cableMaterialNumber: m, bomVersion: changed.bomVersionNo! } });
+        assert.deepEqual(next.map((l) => Number(l.consumption)), [3]);
+        const now = await prisma.cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: m, validTo: null }, include: { bomVersion: true } });
+        assert.equal(now.bomVersion?.versionNo, changed.bomVersionNo, 'the new cable version reads the new BOM');
+      } finally {
+        await prisma.cableBomLine.deleteMany({ where: { rawMaterialCode: rm } });
+        await prisma.rawMaterial.deleteMany({ where: { code: rm } });
+      }
+    });
+  });
+
+  describe('who may read versions and move a line (access)', () => {
+    it('the line routes: Costing, Planning, Sales and a customer see no version; nobody but the holding engineer moves a line', async () => {
+      const m = await cable('ACC');
+      const { inquiry, line } = await heldQuotation(m);
+      await updateCable(m, { approxWeightKgKm: 9402 }, { id: people.mgr1.id, name: people.mgr1.name });
+      const customer = { ...people.sales, userType: 'customer' as const };
+      const mustRefuse = async (label: string, p: Promise<unknown>) => {
+        const err = await p.then(() => null, (e: unknown) => e);
+        assert.ok(err instanceof Error, `${label}: a refusal was expected`);
+      };
+      for (const [name, who] of Object.entries({ eng2: people.eng2, costing: people.costing, planning: people.planning, sales: people.sales, customer })) {
+        // Another Technical Office engineer may read what the line was made with; the others may not. Nobody but the holder moves the line.
+        if (name !== 'eng2') await mustRefuse(`${name} reads`, describeLineCableVersion(inquiry.id, line.id, who));
+        await mustRefuse(`${name} uses latest`, useLatestCableVersionOnLine(inquiry.id, line.id, { expectedLatestVersionNo: 2 }, who));
+      }
+      const stored = await getPrisma()!.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.id } });
+      assert.equal((await getPrisma()!.cableVersion.findUniqueOrThrow({ where: { id: stored.cableVersionId! } })).versionNo, 1, 'nothing moved');
+      assert.ok(await describeLineCableVersion(inquiry.id, line.id, people.eng1), 'the holding engineer sees it');
+    });
+
+    it('/api/cable-versions: signed out, a customer and Planning are refused; those who may view the Cable Master (Technical Office, Costing, Sales) read', async () => {
+      const prisma = getPrisma()!;
+      const app = express();
+      app.use('/api/cable-versions', cableVersionRouter);
+      const server = await new Promise<Server>((resolve) => {
+        const sv = app.listen(0, '127.0.0.1', () => resolve(sv));
+      });
+      try {
+        const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        const m = await cable('ACH');
+        const tokenOf = async (actor: RequestActor, userType: 'internal' | 'customer' = 'internal') => {
+          const session = await prisma.userSession.create({ data: { userId: actor.id!, refreshTokenHash: `${stamp}-${randomUUID()}`, expiresAt: new Date(Date.now() + 3600_000) } });
+          return signTestToken({ id: actor.id!, name: actor.name!, email: actor.email ?? undefined, userType, sessionId: session.id });
+        };
+        const status = async (token: string | null) => (await fetch(`${base}/api/cable-versions/${encodeURIComponent(m)}`, { headers: token ? { authorization: `Bearer ${token}` } : {} })).status;
+        assert.ok([401, 403].includes(await status(null)), 'signed out');
+        // A real customer account (the role of the signed token is read back from the database).
+        const customerRole = await prisma.role.findUniqueOrThrow({ where: { code: 'CUSTOMER_USER' } });
+        const customerUser = await prisma.userAccount.create({ data: { username: `cust-${stamp}`.toLowerCase(), email: `cust-${stamp}@test.local`.toLowerCase(), fullName: `Customer ${stamp}`, passwordHash: 'x', userType: 'customer', roles: { create: { roleId: customerRole.id } } } });
+        ids.push(customerUser.id);
+        const asCustomer = await status(await tokenOf({ id: customerUser.id, name: customerUser.fullName, email: customerUser.email } as RequestActor, 'customer'));
+        assert.ok(asCustomer >= 400, `a customer is refused (got ${asCustomer})`);
+        const seen: Record<string, number> = {};
+        for (const [name, who] of Object.entries({ costing: people.costing, planning: people.planning, sales: people.sales })) seen[name] = await status(await tokenOf(who));
+        // The route's own rule: whoever may view the Cable Master (Costing and Sales do) reads versions; Planning may not.
+        assert.deepEqual(seen, { costing: 200, planning: 403, sales: 200 }, JSON.stringify(seen));
+        assert.equal(await status(await tokenOf(people.eng1)), 200, 'a Technical Office engineer reads');
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+        await prisma.userSession.deleteMany({ where: { userId: { in: ids } } });
       }
     });
   });

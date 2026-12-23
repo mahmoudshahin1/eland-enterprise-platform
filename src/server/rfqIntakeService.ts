@@ -20,7 +20,7 @@ import { readIntakeFileLines } from './cableLibrary/cableDocumentReader';
 import { loadCableLibrary } from './cableLibrary/cableLibraryRepository';
 import { recomputeCableMatch } from './cableLibrary/matchRecompute';
 import { intakeLineLengthMeters, intakeLineSourceNote, extractTextLines, proposeLines, type IntakeLineInput } from '../domain/rfqIntakeAgent';
-import { parseCableRequest } from '../domain/cableLibrary/cableRequestParser';
+import { readCableParameters } from '../domain/cableLibrary/cableParameters';
 
 const MAX_FILES = 5;
 const MAX_LINES = 500;
@@ -122,7 +122,7 @@ export async function commitIntake(idOrNumber: string, body: Record<string, unkn
         requestNumber: tcrNumber,
         canonicalStatus: toCanonicalTcrStatus('Submitted'),
         displayStatus: 'Submitted',
-        configuration: { source: 'RFQ_INTAKE_AGENT', inquiryNumber: inquiry.inquiryNumber, requestedText: l.text, parsed: parseCableRequest(String(l.text || '')), origin: l.source ?? null },
+        configuration: { source: 'RFQ_INTAKE_AGENT', inquiryNumber: inquiry.inquiryNumber, requestedText: l.text, parsed: readCableParameters(String(l.text || '')), origin: l.source ?? null },
         customer: inquiry.customerName ?? undefined,
         quantity: `${l.quantity} ${uom}`,
         requesterId: actor.id,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { acceptableAsExactMaterialNumber, MAX_CABLE_CANDIDATES, namedMaterialNumber, proposeCableCandidates } from './cableCandidates';
-import { cableParamsFromAttributes } from './cableParameters';
+import { cableParamsFromAttributes, readCableParameters } from './cableParameters';
 import { compareCableParams, rankCableCandidates, type LibraryCable } from './cableRematch';
 import { descriptionWords, textSimilarity } from './cableTextSimilarity';
 import { extractBoqLines } from '../rfqIntakeAgent';
@@ -114,5 +114,44 @@ describe('R13-9 the one matcher: candidates with separate scores', () => {
     assert.deepEqual(out.lines.map((l) => l.materialNumber ?? null), ['10009500', null, '10009502']);
     assert.equal(out.lines[2].text, '10009502');
     assert.deepEqual(out.lines.map((l) => l.text).slice(0, 2), ['4x240 Cu XLPE SWA PVC 0.6/1kV', '4x95 Cu XLPE SWA PVC 0.6/1kV'], 'an Item column beside Description is not read as the description');
+  });
+});
+
+describe('R13-9 one reader: the same text gives the same parameters and the same score in the proposals and in Rematch', () => {
+  const TEXTS = [
+    'Cu / XLPE / SWA / PVC 600/1000V 4x240 mm2 IEC 60502-1',
+    'Cu XLPE SWA PVC 0.6/1 kV 4x240 mm2 overall diameter 62 mm 9500 kg/km',
+    '4x95 Cu XLPE SWA PVC 600/1000 V OD 45mm',
+  ];
+  for (const text of TEXTS) {
+    it(`"${text}"`, () => {
+      const proposal = proposeCableCandidates({ text }, LIBRARY, { limit: 5 });
+      // The item's parameters are exactly what the library and Rematch read from the same text (the voltage, OD and weight included).
+      const reader = readCableParameters(text);
+      for (const [k, v] of Object.entries(reader)) assert.deepEqual((proposal.params as Record<string, unknown>)[k], v, `parameter ${k}`);
+      // Rematch of a line with that description ranks the same cables with the same percent as the proposals give.
+      const ranked = rankCableCandidates(reader, LIBRARY, { limit: 5 });
+      for (const c of proposal.candidates) {
+        const same = ranked.find((r) => r.materialNumber === c.materialNumber);
+        if (same) assert.equal(same.matchPercent, c.parameterScore, `${c.materialNumber}: the same score in both`);
+      }
+    });
+  }
+});
+
+describe('R13-9 a named material number is a Cable Master number', () => {
+  const earlier = cable('99887766', 'Cu / XLPE / SWA / PVC 0.6/1 kV 4X240 mm2 RM IEC 60502-1', 'QUOTATION');
+  const vip = cable('99887755', 'Cu / XLPE / SWA / PVC 0.6/1 kV 4X95 mm2 RM IEC 60502-1', 'VIP_REQUEST');
+  const lib = [...LIBRARY, earlier, vip];
+  it('a number found only on an earlier quotation line or a VIP request is not shown as an exact number', () => {
+    for (const number of ['99887766', '99887755']) {
+      assert.equal(namedMaterialNumber({ text: 'Power cable 4x240', materialNumber: number }, lib), null, number);
+      const proposal = proposeCableCandidates({ text: `4x240 Cu XLPE SWA PVC 0.6/1kV ${number}` }, lib);
+      assert.equal(proposal.namedMaterialNumber, null);
+      assert.ok(proposal.candidates.every((c) => !c.exactMaterialNumber), 'nothing is shown as a 100% number match');
+    }
+  });
+  it('a Cable Master number still counts (and is the Cable Master row)', () => {
+    assert.equal(namedMaterialNumber({ text: 'x', materialNumber: '10009500' }, lib), '10009500');
   });
 });

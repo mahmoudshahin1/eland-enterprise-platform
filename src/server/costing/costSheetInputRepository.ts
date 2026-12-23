@@ -30,7 +30,7 @@ import {
   loadShipping,
   resolveFxTable,
 } from './costSheetReferenceLoaders';
-import { resolveEffectiveBomVersion } from '../bomVersionRepository';
+import { pinnedBomVersionAlarm, resolveEffectiveBomVersion } from '../bomVersionRepository';
 import { loadPinnedCableVersion } from '../cableVersions/cableVersionService';
 
 export interface CostSheetLoadArgs {
@@ -104,6 +104,8 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   // R13-10A: a line pinned to a cable version is costed with that version's BOM version and its design and weight as they were.
   const pinnedCable = await loadPinnedCableVersion(matNo, request.cableVersionId);
   const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, costingDate, pinnedCable?.bomVersionNo ?? request.bomVersion);
+  const pinnedAlarm = pinnedCable ? await pinnedBomVersionAlarm(matNo, pinnedCable.bomVersionNo) : null;
+  if (pinnedAlarm) warnings.push(pinnedAlarm);
 
   const [cable, mapping, governed, source, settingRow] = await Promise.all([
     prisma.cableMaster.findUnique({ where: { materialNumber: matNo } }),

@@ -14,7 +14,12 @@ export interface EnsuredBomVersion {
 
 export async function ensureFirstBomVersion(tx: Tx, materialNumber: string): Promise<EnsuredBomVersion | null> {
   const existing = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber }, orderBy: { versionNo: 'asc' }, select: { id: true, versionNo: true } });
-  if (existing) return existing;
+  if (existing) {
+    // The cable already has BOM versions written down: a cable version that reads none is linked to the BOM in force (the one Costing reads), not left open.
+    const inForce = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { id: true, versionNo: true } })) ?? existing;
+    await tx.cableVersion.updateMany({ where: { cableMaterialNumber: materialNumber, bomVersionId: null }, data: { bomVersionId: inForce.id } });
+    return inForce;
+  }
   const [source, governed] = await Promise.all([
     tx.cableBomLine.groupBy({ by: ['bomVersion'], where: { cableMaterialNumber: materialNumber } }),
     tx.governedBomLine.groupBy({ by: ['bomVersion'], where: { cableMaterialNumber: materialNumber } }),

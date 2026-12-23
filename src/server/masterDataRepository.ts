@@ -38,6 +38,7 @@ import {
 import { getPrisma } from './db';
 import { setCableVersionContext, withCableVersionContext } from './cableVersions/cableVersionContext';
 import { assertUsedBomUnchanged, bomVersionIsUsed } from './cableVersions/bomUseGuard';
+import { applyLegacyBomToExistingCable } from './cableLibrary/cableImportApply';
 import { bomFromRow, cableFromRow, drumFromRow, rmFromRow } from './masterDataDto';
 import { isOfficialEnergyaCableMasterSource } from '../domain/importedCableCalculationAuthority';
 import { excludeTestCablesWhere } from '../domain/catalogTestCableExclusion';
@@ -1662,8 +1663,21 @@ export async function persistImportTransaction(args: {
       }
     }
     if (args.kind === 'boms' && args.boms) {
+      // A cable that already has a BOM is never edited in place: the same lines change nothing, different lines become the next BOM version.
+      const withBom = new Set((await tx.cableBomLine.findMany({ where: { cableMaterialNumber: { in: [...new Set(args.boms.map((b) => b.cableMaterialNumber))] } }, select: { cableMaterialNumber: true }, distinct: ['cableMaterialNumber'] })).map((l) => l.cableMaterialNumber));
+      const existingByCable = new Map<string, CableBomRawMaterial[]>();
+      for (const line of args.boms) if (withBom.has(line.cableMaterialNumber)) existingByCable.set(line.cableMaterialNumber, [...(existingByCable.get(line.cableMaterialNumber) ?? []), line]);
+      for (const [material, lines] of existingByCable) {
+        await applyLegacyBomToExistingCable(
+          tx,
+          material,
+          lines.filter((l) => l.status !== 'INACTIVE').map((l) => ({ rawMaterialCode: l.rawMaterial, consumption: l.weight, uom: l.unitKm })),
+          { id: committedBatch.id, fileName: args.batch.sourceFile || args.batch.batchNumber },
+          { name: args.actor.name ?? null, id: args.actor.id ?? null }
+        );
+      }
       await writeImportedBomLines({
-        boms: args.boms,
+        boms: args.boms.filter((b) => !withBom.has(b.cableMaterialNumber)),
         batchNumber: args.batch.batchNumber,
         createChunk: (data) => tx.cableBomLine.createMany({ data, skipDuplicates: true }),
         readBatchLines: (sourceBatch) => tx.cableBomLine.findMany({ where: { sourceBatch } }),

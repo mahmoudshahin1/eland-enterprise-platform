@@ -182,6 +182,39 @@ export function proposedChangeOf(row: ImportCableRow, existing: Record<string, u
   return out;
 }
 
+/** One line of the BOM a cable has now (the BOM version in force). */
+export interface CurrentBomLine {
+  rawMaterialCode: string;
+  processStage: string;
+  consumption: number;
+  uom: string;
+}
+
+const bomKey = (code: string, stage: string) => `${String(code).trim().toUpperCase()}|${String(stage ?? '').trim().toUpperCase()}`;
+const bomLabel = (code: string, stage: string) => `BOM ${String(code).trim()}${stage ? ` (${String(stage).trim().toLowerCase()})` : ''}`;
+const bomFigure = (consumption: number, uom: string) => `${Number(consumption.toFixed(6))} ${uom}`.trim();
+
+/**
+ * What the file's BOM would change on a cable that already has one, line by line, for the approver: a raw material the file adds, one it
+ * drops (the file's BOM replaces the cable's BOM as a new BOM version) and one whose quantity or unit differs. A file with no BOM lines for
+ * the cable states no BOM and changes none.
+ */
+export function proposedBomChangeOf(fileLines: readonly ImportBomLine[], current: readonly CurrentBomLine[]): Record<string, { from: string; to: string }> {
+  const out: Record<string, { from: string; to: string }> = {};
+  if (fileLines.length === 0) return out;
+  const now = new Map(current.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
+  const file = new Map(fileLines.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
+  for (const [key, l] of file) {
+    const has = now.get(key);
+    if (!has) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: '—', to: bomFigure(l.consumption, l.uom) };
+    else if (Math.abs(has.consumption - l.consumption) > 1e-9 || String(has.uom).toUpperCase() !== String(l.uom).toUpperCase()) {
+      out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(has.consumption, has.uom), to: bomFigure(l.consumption, l.uom) };
+    }
+  }
+  for (const [key, l] of now) if (!file.has(key)) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(l.consumption, l.uom), to: 'removed' };
+  return out;
+}
+
 /* ------------------------------ who may do what ------------------------------ */
 
 export const TO_MANAGER_ROLE = 'TECHNICAL_OFFICE_MANAGER';

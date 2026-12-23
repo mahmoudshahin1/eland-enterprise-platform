@@ -289,6 +289,29 @@ export async function loadCableLibrary(ctx: CableLibraryContext, kinds?: readonl
   return parts.flat();
 }
 
+/**
+ * The library kept for a short time, for the jobs that read many item lists in a row (an upload's proposals, the rematch after an
+ * approved import). Choosing a cable never uses it: the server works that match out from a fresh read. Cleared when an import adds cables.
+ */
+const LIBRARY_CACHE_MS = 30_000;
+const libraryCache = new Map<string, { at: number; library: Promise<LibraryCable[]> }>();
+
+export function clearCableLibraryCache(): void {
+  libraryCache.clear();
+}
+
+export function loadCableLibraryCached(ctx: CableLibraryContext, kinds?: readonly CableLibrarySourceKind[], nowMs: number = Date.now()): Promise<LibraryCable[]> {
+  const key = JSON.stringify([ctx, kinds ?? null]);
+  const hit = libraryCache.get(key);
+  if (hit && nowMs - hit.at < LIBRARY_CACHE_MS) return hit.library;
+  const library = loadCableLibrary(ctx, kinds);
+  libraryCache.set(key, { at: nowMs, library });
+  // A failed read is not kept.
+  library.catch(() => libraryCache.delete(key));
+  if (libraryCache.size > 50) libraryCache.delete(libraryCache.keys().next().value as string);
+  return library;
+}
+
 /** Every Cable Master cable, a page at a time, for Add cable's "choose from all cables". */
 export async function browseCableMaster(
   q: string,
