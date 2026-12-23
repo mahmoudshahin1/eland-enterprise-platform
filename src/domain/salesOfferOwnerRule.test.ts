@@ -28,6 +28,7 @@ describe('Sales offer owner rule (B3)', () => {
       PRICE: /can price the offer\.$/,
       ISSUE: /can issue the offer\.$/,
       CREATE_SALES_ORDER: /can create the Sales Order\.$/,
+      SO_AMENDMENT: /can approve the Sales Order amendment/,
     };
     for (const step of steps) {
       const refused = salesOfferOwnerRefusal({ step, actor: otherRep, ownerUserIds });
@@ -45,6 +46,17 @@ describe('Sales offer owner rule (B3)', () => {
     assert.equal(salesOfferOwnerExempt(otherRep), false);
     assert.equal(salesOfferOwnerExempt({ id: 'c', roles: ['COSTING_MANAGER', 'TECHNICAL_OFFICE_MANAGER'] }), false);
     assert.equal(salesOfferOwnerExempt(null), false);
+  });
+
+  it('R13-10B: approving a Sales Order amendment is the Sales owner\'s alone: no exception for a Sales manager or an administrator, and a Sales manager who owns it may', () => {
+    const asOwnerManager = { id: 'mgr', roles: ['SALES_MANAGER'] };
+    assert.equal(salesOfferOwnerRefusal({ step: 'SO_AMENDMENT', actor: owner, ownerUserIds }), null);
+    for (const actor of [manager, admin, otherRep, { id: 'c1', roles: ['COSTING_MANAGER'] }, { id: 'p1', roles: ['PLANNING_USER'] }, { id: 't1', roles: ['TECHNICAL_OFFICE_MANAGER'] }]) {
+      assert.match(String(salesOfferOwnerRefusal({ step: 'SO_AMENDMENT', actor, ownerUserIds })), /^Only the quotation's Sales owner can approve the Sales Order amendment/);
+    }
+    assert.equal(salesOfferOwnerRefusal({ step: 'SO_AMENDMENT', actor: asOwnerManager, ownerUserIds: ['mgr'] }), null, 'owner by Change owner or Take ownership');
+    assert.match(String(salesOfferOwnerRefusal({ step: 'SO_AMENDMENT', actor: manager, ownerUserIds: [] })), /Only the quotation's Sales owner/, 'no owner named: nobody');
+    assert.match(String(salesOfferOwnerRefusal({ step: 'SO_AMENDMENT', actor: { roles: ['SALES_REPRESENTATIVE'] }, ownerUserIds })), /could not tell who you are/);
   });
 
   it('anyone else, whatever their role, is refused unless they own it', () => {

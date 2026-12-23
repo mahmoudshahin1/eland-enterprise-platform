@@ -158,13 +158,13 @@ describe('Where the boxes live', () => {
     assert.match(hub, /<CustomCableQueue stage="costing"/);
     assert.match(hub, /<CostingWorkspaceShell token=\{jwtToken\} \/>/);
     // R5: a link may open the box on its releases or its questions (?scope=, the Costing home page's cards).
-    assert.match(hub, /<DepartmentQuotationBox key=\{scopeParam\} department="costing" initialScope=\{scopeParam\}/);
+    assert.match(hub, /<DepartmentQuotationBox key=\{`\$\{scopeParam\}:\$\{lateParam\}`\} department="costing" initialScope=\{scopeParam\} initialLate=\{lateParam\}/); // 6L: the Late rule is part of the box's address
   });
 
   it('Procurement and Planning have their own pages with their boxes (?inquiry= opens one)', () => {
     const page = read('src/components/internal/DepartmentBoxPage.tsx');
     assert.match(page, /searchParams\.get\('inquiry'\)/);
-    assert.match(page, /<DepartmentQuotationBox key=\{department\} department=\{department\}/);
+    assert.match(page, /<DepartmentQuotationBox key=\{`\$\{department\}:\$\{lateParam\}`\} department=\{department\} initialLate=\{lateParam\}/); // 6L: the Late rule is part of the box's address
     const app = read('src/app/InternalPortalPages.tsx');
     assert.match(app, /internalTab === 'procurement_box' && <DepartmentBoxPage department="procurement" \/>/);
     assert.match(app, /internalTab === 'planning_box' && <DepartmentBoxPage department="planning" \/>/);

@@ -55,3 +55,13 @@ describe('buildExcelSheetData', () => {
     assert.deepEqual(data, [['Col A', 'Col B'], ['x', '']]);
   });
 });
+
+describe('the revision on the Sales Order document', () => {
+  const label = (revisionNo?: number) => buildSalesOrderDocument({ ...so, revisionNo }, { printedBy: 'Printer', printedAt: new Date('2026-12-04T00:00:00Z') }).header.find((f) => f.label === 'SO # (Export)')?.value;
+  it('prints the revision the order is at: no label for the first order, Rev. 1 for the first revision, Rev. 2 for the next', () => {
+    assert.equal(label(undefined), 'SO26-00001');
+    assert.equal(label(1), 'SO26-00001');
+    assert.equal(label(2), 'SO26-00001 (Rev. 1)');
+    assert.equal(label(3), 'SO26-00001 (Rev. 2)');
+  });
+});

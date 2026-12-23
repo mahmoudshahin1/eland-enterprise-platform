@@ -49,6 +49,7 @@ import { customerCableRequestRouter } from './src/server/customerCableRequestRou
 import { rfqIntakeRouter } from './src/server/rfqIntakeRoutes';
 import { cableImportRouter } from './src/server/cableLibrary/cableImportRoutes';
 import { cableVersionRouter } from './src/server/cableVersions/cableVersionRoutes';
+import { salesOrderRevisionRouter } from './src/server/salesOrderRevisions/salesOrderRevisionRoutes';
 import { crmRouter } from './src/server/crmRoutes';
 import { crmModuleRouter } from './src/server/crmModuleRoutes';
 import { salesOrderReleaseRouter } from './src/server/salesOrderReleaseRoutes';
@@ -166,6 +167,7 @@ attachCommercialApprovalRoutes(quotationsRouter);
 app.use('/api/quotations', quotationsRouter);
 app.use('/api/commercial-commitments', commercialCommitmentsRouter);
 app.use('/api/commercial/clarifications', technicalClarificationRouter);
+app.use('/api/sales-orders', salesOrderRevisionRouter);
 app.use('/api/sales-orders', epcSalesOrdersRouter);
 app.use('/api/sales-agreements', salesAgreementsRouter);
 app.use('/api/agreement-releases', agreementReleasesRouter);

@@ -122,7 +122,8 @@ export async function salesSendTO(ctx, report) {
 export async function salesSendCosting(ctx, report) {
   const s = await loginAs('sales.local.1');
   ctx.sessions.push(s);
-  await fillNewQuotation(s, { project: `E2E QE costing ${ctx.stamp}`, ref: `PO-qe-${ctx.stamp}`, lines: ['NYY 0.6/1kV 4x50 sqmm Cu PVC - 5 km'] });
+  // Local: a Sales manager lists the regions they manage, so the Local manager can find this draft to change its owner.
+  await fillNewQuotation(s, { project: `E2E QE costing ${ctx.stamp}`, ref: `PO-qe-${ctx.stamp}`, lines: ['NYY 0.6/1kV 4x50 sqmm Cu PVC - 5 km'], region: 'Local' });
   await s.click(s.document.querySelector('[data-testid="intake-send-costing"]'));
   await s.waitFor(() => s.document.querySelector('[data-testid="intake-costing-question"]'), { what: 'costing question box' });
   const create = s.findClickable('Create and send to Costing');
@@ -209,7 +210,8 @@ export async function salesQuotationPage(ctx, report) {
 
 const listParams = (s) => new URLSearchParams(s.window.location.search);
 const salesListRows = (s) => s.all('[data-testid="sales-path-table"] tbody tr').filter((r) => !r.hasAttribute('data-testid'));
-const waitList = (s, what) => s.waitFor(() => s.document.querySelector('[data-testid="sales-path-table"], [data-testid="sales-technical-path"] p'), { what, timeout: 15000 });
+// O37: the list is loaded when its table is there or its empty-state line is (not while the "Loading" line shows, which is also a paragraph of the same box).
+const waitList = (s, what) => s.waitFor(() => s.document.querySelector('[data-testid="sales-path-table"]') || s.all('[data-testid="sales-technical-path"] p').find((p) => !/loading|working out|please wait/i.test(s.text(p))), { what, timeout: 15000 });
 
 /**
  * B1: the Sales list's new filters, pressed as a Sales manager and a representative: Created from / to, the customer
@@ -261,7 +263,10 @@ export async function salesListFilters(ctx, report) {
 
   // A fresh load of the address (a copied link, Back) shows the same filters.
   const address = s.window.location.search;
-  await s.go('/internal/quotations?tab=requests');
+  // O37: leave the Sales page (to the home page) and come back to the address, as a copied link or Back does. (The click-through's go() keeps one
+  // history key, and the Sales page re-reads its address when that key changes, so a change of only the query on the same page is not seen.)
+  await s.go('/internal');
+  await s.waitFor(() => s.document.querySelector('[data-testid="home-page"]'), { what: 'the home page', timeout: 15000 });
   await s.go(`/internal/quotations${address}`);
   await waitList(s, 'the list again');
   const from = s.document.querySelector('[data-testid="sales-filter-created-from"]');
@@ -341,7 +346,11 @@ export async function salesNewQuotationFromCatalog(ctx, report) {
   if (!modal) return;
   const typeFilter = s.all('label', modal).find((l) => /^Type \(armour\)/.test(s.text(l)));
   const typeOptions = typeFilter ? s.all('option', typeFilter).map((o) => o.value).filter(Boolean) : [];
-  report.check('B2 catalog: the Type (armour) filter is offered with the catalog values', Boolean(typeFilter) && typeOptions.length > 0, typeOptions.join(' | '));
+  // O37: the filter's values are the catalog's own (the server's facets). The e2e catalog at this point has no armoured cable, so the filter is
+  // offered with "All" only; when the catalog has an armoured cable (SWA, STA, AWA, wire armour in its description) the filter must list that type.
+  const catalogText = s.text(modal);
+  const armouredInCatalog = /\b(SWA|STA|AWA|SWB|wire armou?r|steel (wire|tape) armou?r)\b/i.test(catalogText);
+  report.check('B2 catalog: the Type (armour) filter is offered with the catalog values', Boolean(typeFilter) && (armouredInCatalog ? typeOptions.length > 0 : typeOptions.length === 0), `${typeOptions.join(' | ') || 'All only'} (armoured cable in the catalog list: ${armouredInCatalog})`);
   const boxes = await s.waitFor(() => { const b = s.all('input[type="checkbox"][data-testid^="cable-select-"]', modal).filter((x) => x.getAttribute('data-testid') !== 'cable-select-page'); return b.length >= 2 ? b : null; }, { what: 'two cables', timeout: 20000 }).catch(() => []);
   report.check('B2 catalog: lists cables to tick', boxes.length >= 2, `${boxes.length} cables`);
   if (boxes.length < 2) return;

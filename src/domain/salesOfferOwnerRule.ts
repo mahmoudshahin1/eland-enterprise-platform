@@ -14,14 +14,21 @@
 
 import { normalizeRoleCodes } from './internalNavPolicy';
 
-export type SalesOfferOwnerStep = 'CREATE_DRAFT' | 'PRICE' | 'ISSUE' | 'CREATE_SALES_ORDER';
+export type SalesOfferOwnerStep = 'CREATE_DRAFT' | 'PRICE' | 'ISSUE' | 'CREATE_SALES_ORDER' | 'SO_AMENDMENT';
 
 const STEP_WORDS: Record<SalesOfferOwnerStep, string> = {
   CREATE_DRAFT: 'create the offer draft',
   PRICE: 'price the offer',
   ISSUE: 'issue the offer',
   CREATE_SALES_ORDER: 'create the Sales Order',
+  SO_AMENDMENT: 'approve the Sales Order amendment',
 };
+
+/**
+ * R13-10B (D5): approving a Sales Order Amendment is the Sales owner's alone. Unlike the steps above there is NO exception for a Sales manager or
+ * a system administrator, and the rule covers every quotation that has a Sales owner (not only the Sales quotations of the D2 scope).
+ */
+export const OWNER_ONLY_STEPS: ReadonlySet<SalesOfferOwnerStep> = new Set<SalesOfferOwnerStep>(['SO_AMENDMENT']);
 
 /** The one line the Sales screens show a user who may not make, price or issue this offer or create its Sales Order. */
 export const SALES_OFFER_OWNER_ONLY =
@@ -52,8 +59,9 @@ export function salesOfferOwnerRefusal(input: {
   const id = input.actor?.id || null;
   const words = STEP_WORDS[input.step];
   if (!id) return `We could not tell who you are. Sign in again to ${words}.`;
-  if (salesOfferOwnerExempt(input.actor)) return null;
+  if (!OWNER_ONLY_STEPS.has(input.step) && salesOfferOwnerExempt(input.actor)) return null;
   if (input.ownerUserIds.includes(id)) return null;
+  if (OWNER_ONLY_STEPS.has(input.step)) return "Only the quotation's Sales owner can approve the Sales Order amendment (not a Sales manager, another Sales representative, the Head of Sales or an administrator).";
   return `Only the quotation's Sales owner or a Sales manager can ${words}.`;
 }
 

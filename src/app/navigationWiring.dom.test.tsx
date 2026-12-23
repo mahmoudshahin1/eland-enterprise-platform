@@ -278,7 +278,7 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     await ui.click(ui.byTestId('home-open-work'));
     await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 1, 'the Incoming rows');
     assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'incoming');
-    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming']);
+    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming', 'Cable import']); // R13-9 added the Cable import tab
     const row = ui.all('[data-testid="assign-row"]')[0];
     assert.ok(ui.button(/Reassign/, row), 'a VIP request already with an engineer can be reassigned from the row');
     // The manager opens the VIP build page of the row's inquiry (review fx-4 #14).
@@ -314,7 +314,7 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
   it('a TO engineer opens VIP Custom Cables from a tab, then a build page from the list (items 20, 33)', async () => {
     const { ui, calls } = await start(engineer, '/internal/technical-office?tab=quotations');
     await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
-    assert.deepEqual(toTabs(ui.host), ['My Work', 'Quotation box', 'VIP Custom Cables']);
+    assert.deepEqual(toTabs(ui.host), ['My Work', 'Quotation box', 'Packing data', 'Cable import', 'VIP Custom Cables']); // R13-7A Packing data, R13-9 Cable import
 
     await ui.click(ui.button('VIP Custom Cables'));
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables');

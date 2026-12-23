@@ -162,12 +162,19 @@ export async function toQbExport(ctx, report) {
   report.check('Export quotation: container study offered with the export wording and its Show button', /Export quotation/.test(s.text(cont())) && Boolean(s.document.querySelector('[data-testid="techquote-show-container"]')), s.text(cont()).slice(0, 200));
   // Drums by Cutting & Drums (automatic choice), then show the study.
   const cut = await cutLine(s, report, 0, null, 'Export qb Cutting popup');
-  report.check('Export qb: Cutting & Drums saves the drums of line 1', cut.closed && /^\d+$/.test(s.text(gridRows(s)[0].querySelector('[data-testid="techquote-drum-count"]'))), s.text(gridRows(s)[0]).slice(0, 250));
+  report.check('Export qb: Cutting & Drums saves the drums of line 1', cut.closed && /^\d+\s+drums?$/.test(s.text(gridRows(s)[0].querySelector('[data-testid="techquote-drum-count"]')).trim()), s.text(gridRows(s)[0]).slice(0, 250));
   await s.click(s.document.querySelector('[data-testid="techquote-show-container"]'), { settle: 1200 });
   const plan = await s.waitFor(() => s.document.querySelector('[data-testid="techquote-container-totals"]'), { what: 'container plan', timeout: 15000 }).catch(() => null);
   report.check('Container study button shows the study (count, type, drums per container)', Boolean(plan) && s.all('[data-testid^="techquote-container-type-"]').length > 0, s.text(cont()).slice(0, 400));
   await s.settle(1000);
-  report.check('Container study: the plan is recorded on the quotation', /\d+ × \S+ ·/.test(s.text(cont()).slice(0, 200)) && !s.document.querySelector('[data-testid="techquote-container-stale"]'), s.text(cont()).slice(0, 200));
+  // O37 (R13-8A): the plan is recorded by Save plan (after Confirm stacking when it stacks); the saved line then reads "N × TYPE · saved ...".
+  const confirmStack = s.document.querySelector('[data-testid="techquote-container-confirm-stacking"]');
+  if (confirmStack && !confirmStack.disabled) await s.click(confirmStack, { settle: 600 });
+  const savePlan = s.document.querySelector('[data-testid="techquote-container-save-plan"]');
+  if (savePlan && !savePlan.disabled) await s.click(savePlan, { settle: 1500 });
+  await s.waitFor(() => s.document.querySelector('[data-testid="techquote-container-saved-line"]'), { what: 'the saved plan line', timeout: 12000 }).catch(() => {});
+  const savedLine = s.document.querySelector('[data-testid="techquote-container-saved-line"]');
+  report.check('Container study: the plan is recorded on the quotation (Save plan)', Boolean(savedLine) && /\d+ × \S+ · saved/.test(s.text(savedLine)) && !s.document.querySelector('[data-testid="techquote-container-stale"]'), savedLine ? s.text(savedLine) : s.text(cont()).slice(0, 200));
   report.note(`3D view: ${s.text(s.document.querySelector('[data-testid="techquote-container-3d"]') || s.document.createElement('i')).slice(0, 160)}`);
   // Change the drums -> the recorded study is out of date.
   const cut2 = await cutLine(s, null, 0, 4200, 'Export qb second cut');

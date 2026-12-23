@@ -248,14 +248,14 @@ describe('Technical Office tab bar per account (items 19, 24)', () => {
 
   it('the TO manager sees Home and Incoming only (R3, R5)', () => {
     const html = renderAs(accountFor('to.manager@energya.local', 'TECHNICAL_OFFICE_MANAGER'), '/internal/technical-office?tab=incoming', <TechnicalOffice />);
-    assert.deepEqual(tabLabels(html), ['Home', 'Incoming']);
+    assert.deepEqual(tabLabels(html), ['Home', 'Incoming', 'Cable import']); // R13-9 added the Cable import tab
     assert.doesNotMatch(html, /Live dashboard|>Assign</);
     assert.doesNotMatch(html, /Design Workbench|Dispatch Queue|Manager View|My Work/);
   });
 
   it('the TO engineer has no Design Workbench tab and opens VIP Custom Cables from a tab (items 24, 33)', () => {
     const html = renderAs(accountFor('technical@energya.com', 'TECHNICAL_OFFICE_ENGINEER'), '/internal/technical-office', <TechnicalOffice />);
-    assert.deepEqual(tabLabels(html), ['My Work', 'Quotation box', 'VIP Custom Cables']);
+    assert.deepEqual(tabLabels(html), ['My Work', 'Quotation box', 'Packing data', 'Cable import', 'VIP Custom Cables']); // R13-7A Packing data, R13-9 Cable import
   });
 
   it('the administrator sees VIP assign where the Dispatch Queue was (item 20)', () => {

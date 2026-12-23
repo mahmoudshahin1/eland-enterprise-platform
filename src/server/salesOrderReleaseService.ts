@@ -332,6 +332,16 @@ export async function listReleaseQueue(actor: RequestActor, stage?: string) {
     orderBy: { createdAt: 'desc' },
     take: 300,
   });
+  // R13-10B: each order shows its revision (Rev.0, Rev.1, ...) and whether an amendment waits for the owner's approval.
+  const ids = orders.map((o) => o.id);
+  const [latestRevisions, waiting] = ids.length
+    ? await Promise.all([
+        db().epcSalesOrderRevision.groupBy({ by: ['salesOrderId'], where: { salesOrderId: { in: ids } }, _max: { revNo: true } }),
+        db().salesOrderAmendment.findMany({ where: { salesOrderId: { in: ids }, status: 'PENDING_APPROVAL' }, select: { salesOrderId: true } }),
+      ])
+    : [[], []];
+  const revisionOf = new Map(latestRevisions.map((r) => [r.salesOrderId, r._max.revNo ?? 0]));
+  const waitingIds = new Set(waiting.map((w) => w.salesOrderId));
   const rows = orders.map((o) => {
     const st = (o.release?.stage as ReleaseStage) || 'PO_VALIDATION';
     const started = o.release?.stageStartedAt || o.createdAt;
@@ -353,6 +363,8 @@ export async function listReleaseQueue(actor: RequestActor, stage?: string) {
       late: age.late,
       returnedReason: o.release?.returnedReason || null,
       started: Boolean(o.release),
+      revisionNo: revisionOf.get(o.id) ?? 0,
+      amendmentPending: waitingIds.has(o.id),
     };
   });
   const counts = { PO_VALIDATION: 0, FINANCIAL_RELEASE: 0, TECHNICAL_RELEASE: 0, RELEASED: 0 } as Record<ReleaseStage, number>;

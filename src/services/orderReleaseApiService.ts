@@ -17,6 +17,9 @@ export interface ReleaseQueueRow {
   late: boolean;
   returnedReason: string | null;
   started: boolean;
+  /** R13-10B: the order's latest revision (0 = Rev.0) and whether an amendment waits for the Sales owner's approval. */
+  revisionNo?: number;
+  amendmentPending?: boolean;
 }
 
 export interface ReleaseCapabilities {

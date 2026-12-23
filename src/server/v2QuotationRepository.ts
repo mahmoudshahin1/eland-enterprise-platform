@@ -2275,8 +2275,11 @@ export async function recordCustomerQuotationDecision(
     } = await import('./inquiryPortalLifecycleRepository');
     const { withPortalLifecycle } = await import('../domain/inquiryPortalLifecycle');
     const { allocateSalesOrderNumber } = await import('./salesOrderNumbering');
-    const salesOrderNumber = await allocateSalesOrderNumber(actor);
     const acceptedAt = decidedAt.toISOString();
+    // R13-10B: when the family already has a live Sales Order (made from an earlier version), the accepted revised version opens no second order:
+    // it prepares an amendment of that order for the Sales owner (told after this commits).
+    let preparedAmendment: Awaited<ReturnType<typeof import('./salesOrderRevisions/salesOrderAmendmentService').prepareSalesOrderAmendment>> = null;
+    let revisedDirectly: import('./salesOrderRevisions/salesOrderAmendmentService').ApprovalDone | null = null;
 
     try {
       updated = await prisma.$transaction(async (tx) => {
@@ -2302,16 +2305,30 @@ export async function recordCustomerQuotationDecision(
         });
         const inquiryRow = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
 
-        await createPortalSalesOrder(tx, {
-          // A reply Sales recorded carries the customer's PO: it goes onto the draft Sales Order only (the inquiry's
-          // own customer reference is unchanged). The customer's portal Accept is unchanged.
-          current: onBehalf?.record.customerReference ? { ...inquiryRow, customerReference: onBehalf.record.customerReference } : inquiryRow,
-          quotation: quoteRow,
-          createdBy: decidedBy,
-          status: 'DRAFT',
-          salesOrderNumber,
-          idempotencyKey: draftOrderIdempotencyKey(quotation.id),
-        });
+        const { findFamilyLiveOrder } = await import('./salesOrderRevisions/salesOrderFamily');
+        const familyOrder = await findFamilyLiveOrder(tx, inquiry.id);
+        if (familyOrder && familyOrder.quotationId !== quotation.id) {
+          const { prepareSalesOrderAmendment, applyRevisedVersionDirectly, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+          if (revisedVersionUpdatesOrderDirectly(inquiryRow)) {
+            // VIP (owner answer O52): the order follows the accepted revised offer directly, same number, no approval step.
+            revisedDirectly = await applyRevisedVersionDirectly(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'A', actor });
+          } else {
+            preparedAmendment = await prepareSalesOrderAmendment(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'A', actor });
+          }
+        } else if (!familyOrder) {
+          // A number is used only when an order is really created (never for an amendment, never for a version that already has its order).
+          const salesOrderNumber = await allocateSalesOrderNumber(actor);
+          await createPortalSalesOrder(tx, {
+            // A reply Sales recorded carries the customer's PO: it goes onto the draft Sales Order only (the inquiry's
+            // own customer reference is unchanged). The customer's portal Accept is unchanged.
+            current: onBehalf?.record.customerReference ? { ...inquiryRow, customerReference: onBehalf.record.customerReference } : inquiryRow,
+            quotation: quoteRow,
+            createdBy: decidedBy,
+            status: 'DRAFT',
+            salesOrderNumber,
+            idempotencyKey: draftOrderIdempotencyKey(quotation.id),
+          });
+        }
 
         await tx.commercialInquiry.update({
           where: { id: inquiry.id },
@@ -2336,6 +2353,14 @@ export async function recordCustomerQuotationDecision(
         throwCode('Quotation already ACCEPT.', 'CONFLICT');
       }
       throw err;
+    }
+    if (preparedAmendment) {
+      const { notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      await notifyOwnersOfAmendment(preparedAmendment, inquiry.id);
+    }
+    if (revisedDirectly) {
+      const { notifyPlanningOfRevision } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      await notifyPlanningOfRevision(revisedDirectly);
     }
   } else {
     const decideOpen = async (db: Prisma.TransactionClient) => {

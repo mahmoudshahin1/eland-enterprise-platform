@@ -14,6 +14,7 @@ import { CONCURRENT_CHANGE_MESSAGE, flowErrorStatus } from './quotationFlowRoute
 import { SALES_OWNER_CHANGE_KEY, readSalesOwnerChange } from '../domain/quotationSalesOwner';
 import type { RequestActor } from './auth';
 import { isActionRequired } from '../domain/notificationCenter';
+import { deleteSalesTeams, joinSalesTeam } from './costingDoneTestFixture';
 
 dotenv.config();
 
@@ -59,6 +60,7 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
         inquiryGroupKey: number,
         createdBy: createdBy.name,
         status,
+        marketRegion: 'LOCAL',
         commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW', inquiryProcessSource: 'CREATED_BY_SALES' },
         lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 }] },
       },
@@ -79,10 +81,13 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     people.repC = await person('repc', 'SALES_REPRESENTATIVE');
     people.manager = await person('smgr', 'SALES_MANAGER');
     people.eng = await person('eng', 'TECHNICAL_OFFICE_ENGINEER');
+    // The Sales list shows a manager the regions they manage (the dashboard's scope): this manager manages Local, where these quotations are.
+    await joinSalesTeam(stamp, people.manager, 'LOCAL');
   });
 
   after(async () => {
     const prisma = getPrisma()!;
+    await deleteSalesTeams(stamp);
     await prisma.commercialInquiry.deleteMany({ where: { OR: [{ inquiryGroupKey: { in: groups } }, { customerName: { contains: stamp } }] } });
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });

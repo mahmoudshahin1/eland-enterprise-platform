@@ -72,7 +72,10 @@ export async function costingBox(ctx, report) {
   report.check('Costing: read-only technical view lists the cables (NYY, N2XSY, H07RN-F added by the engineer)', /E2E-NYY-4X50/.test(page) && /E2E-N2XSY-1X240/.test(page) && /E2E-H07RNF-3X2\.5/.test(page), page.slice(0, 400));
   report.check('Costing: technical summary gives 3 cables and the drums handed over', num('Cables') === 3 && num('Drums') > 0, tiles.join(' | '));
   const ct = ctx.state.qaContainer;
-  report.check('Costing: technical summary shows the container plan the engineer recorded', ct ? num('Containers') === ct.count && s.text(tileOf('Containers')?.children[1]?.querySelector('span') || s.document.createElement('i')) === ct.type : num('Containers') !== null, `${tiles.join(' | ')} / recorded ${ct ? ct.count + ' × ' + ct.type : 'none'}`);
+  // O37: the Containers tile reads "N × TYPE" (the recorded plan; "Preliminary: not verified" and the recommended type follow it).
+  const containerTile = tileOf('Containers') ? s.text(tileOf('Containers').children[1] || tileOf('Containers')) : '';
+  const tileMatch = /^(\d+) × (\S+?)(?=Preliminary|Final|Recommended|$|\s)/.exec(containerTile.trim());
+  report.check('Costing: technical summary shows the container plan the engineer recorded', ct ? Boolean(tileMatch) && Number(tileMatch[1]) === ct.count && tileMatch[2] === ct.type : Boolean(tileMatch) || /—/.test(containerTile), `${tiles.join(' | ')} / recorded ${ct ? ct.count + ' × ' + ct.type : 'none'}`);
   const ec = view.querySelector('[data-testid="costing-engineer-comment"]');
   report.check('Costing: technical view shows the engineer release comment', Boolean(ec) && /Technical offer ready/.test(s.text(ec)) && /Eslam Farouk/.test(s.text(ec)), ec ? s.text(ec) : 'no engineer comment');
   const files = view.querySelector('[data-testid="costing-files"]');

@@ -214,7 +214,7 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     await page.unmount();
   });
 
-  it('says which line would stop Costing done, why and what to fix, totals the rest, and turns Costing done off', async () => {
+  it('says which line would stop Costing done, why and what to fix, totals the rest; Costing done stays on with the ALARM note (O34: the screen of 21 Dec, non-blocking alarms)', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [MISSING]);
     await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
     await page.click(q<HTMLButtonElement>('cost-preview-run')!);
@@ -229,11 +229,12 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     assert.match(total, /Total of the lines that can be costed \(1 of 2\)/);
     assert.match(total, /8,669\.65/);
 
-    assert.equal(costingDone().disabled, true, 'the server said Costing done would be refused');
-    assert.match(q('costing-done-note')!.textContent || '', /Costing done is off: the preview found problems/);
+    // Today's screen (deb26c1, "non-blocking alarms"): the button is NOT turned off; the bar says what was treated as 0 and that Costing done can still be pressed.
+    assert.equal(costingDone().disabled, false, 'Costing done stays on: the server decides when it is pressed');
+    assert.match(q('costing-done-note')!.textContent || '', /ALARM: Some items are missing .* You can still press Costing done to proceed\./);
     await page.click(costingDone());
-    assert.equal(q('flow-action-confirm'), null, 'pressing it opens nothing');
-    assert.equal(dom.calls.filter((c) => c.method !== 'GET').length, 0, 'and sends nothing');
+    assert.ok(q('flow-action-confirm'), 'pressing it opens the Costing done dialog');
+    assert.equal(dom.calls.filter((c) => c.method !== 'GET').length, 0, 'and nothing is sent until the dialog is confirmed');
     await page.unmount();
   });
 
@@ -262,16 +263,17 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     await page.unmount();
   });
 
-  it('Refresh on the box drops the preview, which may be out of date, and Costing done is on again', async () => {
+  it('Refresh on the box drops the preview, which may be out of date, and the Costing done note goes back to its normal words', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [MISSING]);
     await page.waitFor(() => Boolean(q('cost-preview-run')), 'the Run preview button');
     await page.click(q<HTMLButtonElement>('cost-preview-run')!);
     await page.waitFor(() => Boolean(q('cost-preview-missing')), 'the problems');
-    assert.equal(costingDone().disabled, true);
+    assert.match(q('costing-done-note')!.textContent || '', /^ALARM: Some items are missing/);
     await page.click(page.button('Refresh'));
     await page.waitFor(() => Boolean(q('cost-preview-empty')), 'the preview dropped');
     assert.equal(q('cost-preview-missing'), null);
     assert.equal(costingDone().disabled, false);
+    assert.match(q('costing-done-note')!.textContent || '', /^Costing done builds the cutting and drum plans/, 'the alarm note is gone with the preview');
     assert.equal(previewCalls(dom.calls).length, 1, 'not run again by itself');
     await page.unmount();
   });

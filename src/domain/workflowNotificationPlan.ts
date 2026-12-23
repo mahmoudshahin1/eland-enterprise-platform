@@ -18,6 +18,8 @@ export type WorkflowNotificationEvent =
   | 'SALES_ORDER_CREATED'
   /** R13-3: Planning (view-only) is told when a Sales Order is created, with the order number and quotation version. */
   | 'SALES_ORDER_CREATED_TO_PLANNING'
+  /** R13-10B: the owning Sales Rep approved a Sales Order Amendment: Planning (view-only) is told the order is now at its next revision. */
+  | 'SALES_ORDER_AMENDED_TO_PLANNING'
   /** Sales approved the printed Sales Order; the customer gets the PDF by e-mail and a portal notice. */
   | 'SALES_ORDER_DOCUMENT_APPROVED'
   | 'CUSTOMER_TO_TO_SALES_OWNER'
@@ -71,6 +73,8 @@ export interface WorkflowNotificationContext {
   /** Commercial total of the accepted quotation, already formatted with its currency. */
   grandTotalLabel?: string | null;
   salesOrderNumber?: string | null;
+  /** R13-10B: the revision number a Sales Order was amended to (Rev.1 = 1). */
+  salesOrderRevisionNo?: number | null;
   /** The sales order the notice is about (its page opens that order). */
   salesOrderId?: string | null;
   /** Technical Office request reference, e.g. TCR-2026-000001. */
@@ -298,6 +302,20 @@ export function planWorkflowNotification(
           ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId }
           : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : '/internal/order-release'),
         [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : '', `Customer: ${customer}`].filter(Boolean).join('\n')
+      );
+    }
+    case 'SALES_ORDER_AMENDED_TO_PLANNING': {
+      const so = ctx.salesOrderNumber || 'a Sales Order';
+      const rev = ctx.salesOrderRevisionNo != null ? ` Rev.${ctx.salesOrderRevisionNo}` : '';
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ''}` : '';
+      return build(
+        { kind: 'roles', roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} amended to${rev || ' a new revision'}`,
+        `Sales Order ${so} was amended to${rev || ' a new revision'}${quotation ? ` from quotation ${quotation}` : ''} for ${customer}. The earlier revisions are kept.`,
+        ctx.salesOrderId
+          ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId }
+          : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : '/internal/order-release'),
+        [`Sales Order No.: ${so}${rev}`, quotation ? `Quotation: ${quotation}` : '', `Customer: ${customer}`].filter(Boolean).join('\n')
       );
     }
     case 'SALES_ORDER_DOCUMENT_APPROVED': {

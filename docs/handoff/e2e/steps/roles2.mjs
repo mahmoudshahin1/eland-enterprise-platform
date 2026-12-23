@@ -44,6 +44,14 @@ async function scope(s, which) {
 /** Opens the quotation's page from the list (the list must be on screen). */
 const selectRow = (s, number) => openFromList(s, number);
 
+/** The Sales list as the server answers it for this session (the scope the manager's regions give). */
+async function salesListApi(s, query = '') {
+  const token = s.window.localStorage.getItem('jwt_access_token');
+  const res = await s.window.fetch(`/api/quotation-flow/sales/quotations?scope=all&pageSize=100${query}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const body = await res.json().catch(() => ({}));
+  return { status: res.status, rows: Array.isArray(body.rows) ? body.rows : [] };
+}
+
 export async function r2SalesManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('sales.local.manager');
@@ -88,7 +96,15 @@ export async function r2SalesManager(ctx, report) {
   await m.waitFor(() => pathTable(m), { what: 'table', timeout: 15000 });
   const all = pathRows(m).map((r) => m.text(r));
   const owners = new Set(all.map((r) => (/(Mai Ezzat|Ahmed Samir|Heba Lotfy|Khaled Mansour|Mahmoud Zaki|Nadia Wagdy|Sara Galal|Wael Tawfik)/.exec(r) || [])[1]).filter(Boolean));
-  report.check('SM5. All: the team list shows every team quotation', all.length >= 8, `${all.length} rows`);
+  // Owner answer (23 Dec): a Sales manager lists the regions they manage (the dashboard's scope), enforced on the server. This manager manages Local.
+  const mine = await salesListApi(m);
+  const numbersOf = (rows) => rows.map((r) => r.inquiryNumber);
+  report.check('SM5. All: the Local manager’s team list shows the Local quotations (qa, qd), screen and server', mine.status === 200 && [q.qa.number, q.qd.number].every((n) => numbersOf(mine.rows).includes(n)) && [q.qa.number, q.qd.number].every((n) => all.some((r) => r.includes(n))), `${all.length} rows; api ${mine.status} ${numbersOf(mine.rows).join(',')}`);
+  report.check('SM5c. The Local manager’s list holds no quotation of another region (qb Europe, qc Africa), screen and server', mine.rows.every((r) => r.marketRegion === 'LOCAL') && [q.qb.number, q.qc.number].every((n) => !numbersOf(mine.rows).includes(n) && !all.some((r) => r.includes(n))), `regions ${[...new Set(mine.rows.map((r) => r.marketRegion))].join(',')}`);
+  const adminSession = await loginAs('admin.test');
+  ctx.sessions.push(adminSession);
+  const adminAll = await salesListApi(adminSession);
+  report.check('SM5d. The administrator lists every region (qa Local, qb Europe, qc Africa)', adminAll.status === 200 && [q.qa.number, q.qb.number, q.qc.number].every((n) => numbersOf(adminAll.rows).includes(n)), `${adminAll.status} ${adminAll.rows.length} rows`);
   const heads = m.all('thead th', pathTable(m)).map((th) => m.text(th));
   report.check('SM5b. The team list says whose quotation each row is (owner / Sales rep column)', heads.some((h) => /Owner|Sales/i.test(h)) || owners.size > 0, heads.join(' | '));
 
@@ -120,26 +136,30 @@ export async function r2SalesManager(ctx, report) {
     } else report.check('SM7. Owner list offers another Sales rep', false, options.join(' | '));
   }
 
-  // Copy to new version on a rep’s quotation: qc (rejected by the TO). Its page's header offers it (one Copy button).
-  await m.go('/internal/quotations?tab=technical_path&scope=all');
-  await m.waitFor(() => pathTable(m), { what: 'table', timeout: 15000 });
-  await selectRow(m, q.qc.number);
-  const copy = await m.waitFor(() => stepButton(m, 'Copy to new version'), { what: 'Copy to new version', timeout: 20000 }).catch(() => null);
-  report.check('SM9. On a rep’s rejected quotation (qc) the Sales manager sees Copy to new version, enabled', Boolean(copy) && !copy.disabled, copy ? `disabled=${copy.disabled} title=${copy.title}` : `${headerTitle(m)} steps ${stepLabels(m).join('|')} :: ${mainText(m).slice(0, 300)}`);
+  // Copy to new version on a rep’s quotation: qc (Export Africa, rejected by the TO). A Sales manager lists the regions they manage, so the Africa manager opens it.
+  const ma = await loginAs('sales.africa.manager');
+  ctx.sessions.push(ma);
+  const africa = await salesListApi(ma);
+  report.check('SM8b. The Africa manager lists qc (Export Africa) and no Local quotation', africa.status === 200 && africa.rows.some((r) => r.inquiryNumber === q.qc.number) && africa.rows.every((r) => r.marketRegion === 'EXPORT_AFRICA'), `${africa.status} ${africa.rows.map((r) => `${r.inquiryNumber}:${r.marketRegion}`).join(',')}`);
+  await ma.go('/internal/quotations?tab=technical_path&scope=all');
+  await ma.waitFor(() => pathTable(ma), { what: 'table', timeout: 15000 });
+  await selectRow(ma, q.qc.number);
+  const copy = await ma.waitFor(() => stepButton(ma, 'Copy to new version'), { what: 'Copy to new version', timeout: 20000 }).catch(() => null);
+  report.check('SM9. On a rep’s rejected quotation (qc) the Sales manager of its region sees Copy to new version, enabled', Boolean(copy) && !copy.disabled, copy ? `disabled=${copy.disabled} title=${copy.title}` : `${headerTitle(ma)} steps ${stepLabels(ma).join('|')} :: ${mainText(ma).slice(0, 300)}`);
   if (copy && !copy.disabled) {
-    await m.click(copy, { settle: 400 });
-    const box = await m.waitFor(() => m.document.querySelector('[data-testid="copy-version-dialog"]'), { what: 'copy dialog', timeout: 8000 }).catch(() => null);
+    await ma.click(copy, { settle: 400 });
+    const box = await ma.waitFor(() => ma.document.querySelector('[data-testid="copy-version-dialog"]'), { what: 'copy dialog', timeout: 8000 }).catch(() => null);
     const reason = box && box.querySelector('textarea[placeholder="Reason"]');
     if (reason) {
-      await m.type(reason, 'Manager copy: customer accepted the alternative construction.');
-      const n0 = m.requests.length;
-      await m.click(m.all('button', box).find((b) => m.text(b) === 'Copy to new version'), { settle: 2500 });
-      const note = await m.waitFor(() => m.all('[role="status"], [role="alert"], .fixed').map((e) => m.text(e)).find((t) => /V2|Copied|could not|not allowed/i.test(t)), { what: 'copy notice', timeout: 10000 }).catch(() => '');
-      const post = m.requests.slice(n0).filter((r) => r.method === 'POST').map((r) => `${r.url.split('?')[0]} ${r.status}`);
-      const onV2 = await waitPage(m, q.qc.number, 2).then(() => true, () => false);
-      report.check('SM10. Manager copies qc to V2 (POST new-version 201, the page header on V2)', post.some((p) => /new-version 201/.test(p)) && onV2, `notice="${note}" header="${headerTitle(m)}" :: ${post.join(', ')}`);
-      report.check('SM10b. A notice confirms the copy', /V2|Copied|new version/i.test(note) || /V2|Copied|new version/i.test(notices(m)), notices(m).slice(0, 200));
-    } else report.check('SM10. Copy dialog opens with a reason box', false, mainText(m).slice(0, 300));
+      await ma.type(reason, 'Manager copy: customer accepted the alternative construction.');
+      const n0 = ma.requests.length;
+      await ma.click(ma.all('button', box).find((b) => ma.text(b) === 'Copy to new version'), { settle: 2500 });
+      const note = await ma.waitFor(() => ma.all('[role="status"], [role="alert"], .fixed').map((e) => ma.text(e)).find((t) => /V2|Copied|could not|not allowed/i.test(t)), { what: 'copy notice', timeout: 10000 }).catch(() => '');
+      const post = ma.requests.slice(n0).filter((r) => r.method === 'POST').map((r) => `${r.url.split('?')[0]} ${r.status}`);
+      const onV2 = await waitPage(ma, q.qc.number, 2).then(() => true, () => false);
+      report.check('SM10. Manager copies qc to V2 (POST new-version 201, the page header on V2)', post.some((p) => /new-version 201/.test(p)) && onV2, `notice="${note}" header="${headerTitle(ma)}" :: ${post.join(', ')}`);
+      report.check('SM10b. A notice confirms the copy', /V2|Copied|new version/i.test(note) || /V2|Copied|new version/i.test(notices(ma)), notices(ma).slice(0, 200));
+    } else report.check('SM10. Copy dialog opens with a reason box', false, mainText(ma).slice(0, 300));
   }
 }
 
@@ -332,11 +352,12 @@ export async function r2Admin(ctx, report) {
     if (box) {
       const stamp = ctx.stamp.toLowerCase();
       const field = (k) => s.all('label', box).find((l) => s.text(l).startsWith(k))?.querySelector('input, select');
-      await s.type(field('fullName'), `E2E Viewer ${stamp}`);
-      await s.type(field('email'), `e2e.viewer.${stamp}@energya.local`);
-      await s.type(field('username'), `e2e.viewer.${stamp}`);
+      // O37: the form's labels are readable words now (AD6), not the field keys.
+      await s.type(field('Full name'), `E2E Viewer ${stamp}`);
+      await s.type(field('Email'), `e2e.viewer.${stamp}@energya.local`);
+      await s.type(field('Username'), `e2e.viewer.${stamp}`);
       await s.type(field('Initial password'), process.env.TEST_ACCOUNTS_PASSWORD);
-      await s.type(field('department'), 'Management');
+      await s.type(field('Department'), 'Management');
       await s.select(field('Role'), 'REPORT_VIEWER');
       const n0 = s.requests.length;
       await s.click(s.findClickable('Create user', { exact: true, root: box }), { settle: 2000 });
@@ -361,10 +382,16 @@ export async function r2Admin(ctx, report) {
   await visit(s, report, 'AD12. Costing Configuration', '/internal/costing', { wait: 'Costing' });
   const costingBtns = s.all('main button').map((b) => s.text(b)).filter((t) => t && t.length < 40);
   report.note(`Costing page buttons: ${[...new Set(costingBtns)].join(' | ')}`);
-  await clickTabs(s, report, 'AD13. Costing', ['Costing box', 'Costing workspace', 'Costing readiness', 'Production readiness', 'Validation', 'Costing audit trail', 'Dashboard', 'Metal Cost Components'], { settle: 3000, root: () => main(s) });
+  // O37: today's Costing page tabs are Costing workspace, Costing box, Dashboard, Costing readiness, Production readiness and Validation. The audit trail
+  // opens its own page (so it is last), and the metal components are the "Market Metals (LME) & FX" item of the Costing Configuration menu.
+  await clickTabs(s, report, 'AD13. Costing', ['Costing box', 'Costing workspace', 'Costing readiness', 'Production readiness', 'Validation', 'Dashboard'], { settle: 3000, root: () => main(s) });
   const ct = mainText(s);
   const calcToday = /Costing Calculations \(Today\)(\d+)/.exec(ct);
   if (calcToday) report.check('AD13b. Costing dashboard: "Costing Calculations (Today)" agrees with "Recent Costing Calculations"', !(Number(calcToday[1]) > 0 && /No costing calculations recorded/.test(ct)), `today=${calcToday[1]} :: ${(ct.match(/Recent Costing Calculations.{0,80}/) || [''])[0]}`);
+  await clickTabs(s, report, 'AD13. Costing', ['Costing audit trail'], { settle: 3000, root: () => main(s) });
+  await s.go('/internal/costing');
+  await s.settle(1500);
+  await clickTabs(s, report, 'AD13. Costing Configuration menu', ['Market Metals (LME) & FX'], { settle: 3000 });
   for (const [label, p] of [['AD14. Logistics', '/internal/logistics'], ['AD15. Planning', '/internal/planning'], ['AD16. Procurement', '/internal/procurement'], ['AD17. Audit trail', '/internal/audit'], ['AD18. V2 Platform', '/v2'], ['AD19. Technical Office', '/internal/technical-office'], ['AD20. CRM', '/internal/crm'], ['AD21. Order release', '/internal/order-release']]) {
     await visit(s, report, label, p, { settle: 3000 });
   }
@@ -446,6 +473,9 @@ export async function r2CostProc(ctx, report) {
     await e2.clickNotification(q.qd.number);
     const opened = await e2.waitFor(() => e2.document.querySelector('[data-testid="techquote-decisions"]') && e2.has(q.qd.number), { timeout: 15000 }).then(() => true, () => false);
     report.check('NT2. Clicking it opens qd’s Technical Office page', opened, `${e2.path()} :: ${where(e2)}`);
+    // O37: the Procurement answer ("Procurement replied · Not available") is a step of the Tracker tab of the page, which opens on the cables.
+    const trackerTab = e2.all('[role="tab"]').find((t) => e2.text(t) === 'Tracker') || e2.document.querySelector('[data-testid="techquote-pilot-tab-history"]');
+    if (trackerTab) await e2.click(trackerTab, { settle: 1500 });
     report.check('NT3. qd is back with the TO engineer, answer visible (Not available)', /Not available/.test(mainText(e2)), (mainText(e2).match(/.{0,80}Not available.{0,80}/) || [mainText(e2).slice(0, 200)])[0]);
   }
 
@@ -457,6 +487,7 @@ export async function r2CostProc(ctx, report) {
   report.check('CM1. Costing manager lands on the Costing box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
   await c.click('Home', { within: 'aside, nav', exact: true });
   await c.waitFor(() => c.document.querySelector('[data-testid="home-page"][data-work="costing"]'), { what: 'Costing home', timeout: 20000 }).catch(() => {});
+  await c.waitFor(() => c.document.querySelector('[data-testid="home-cards"]'), { what: 'Costing home cards', timeout: 20000 }).catch(() => {});
   report.check('CM1b. Home shows the Costing counts', c.path() === '/internal' && Boolean(c.document.querySelector('[data-testid="home-cards"]')), c.path());
   if (c.document.querySelector('[data-testid="home-open-work"]')) await c.click(c.document.querySelector('[data-testid="home-open-work"]'), { settle: 2000 });
   report.check('CM1c. Open the Costing box opens the box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
@@ -502,6 +533,7 @@ async function dismissTour(s) {
 
 export async function r2Customer(ctx, report) {
   const s = await customerLogin(ctx);
+  await s.waitForText('Welcome back', { timeout: 15000 }).catch(() => {});
   report.check('CU1. Customer (eland.cables) lands on the customer portal home', /^\/customer/.test(s.path()) && /Welcome back/.test(mainText(s)), s.path());
   const r0 = s.requests.length;
   // New inquiry from Inquiry / Quotation.
@@ -634,12 +666,12 @@ export async function r2VipInternal(ctx, report) {
   // TO manager sees it on Incoming (VIP requests) and assigns it.
   const m = await loginAs('to.mohamed.abdelsattar');
   ctx.sessions.push(m);
-  const t = m.all('[role="tab"]').find((x) => m.text(x) === 'Incoming');
-  if (t) await m.click(t, { settle: 2500 });
+  // O37: the manager lands on Home (R13 home pages); Incoming is a tab of the Technical Office workspace, opened by its address.
+  await m.go('/internal/technical-office?tab=incoming');
   await m.waitFor(() => m.document.querySelector('[data-testid="assign-table"]'), { timeout: 20000 }).catch(() => {});
   const vipOnly = m.findClickable('VIP requests', { root: m.document.querySelector('[data-testid="to-incoming-page"]') || m.document.body, exact: true });
   if (vipOnly) await m.click(vipOnly, { settle: 1500 });
-  await m.settle(1500);
+  await m.waitFor(() => m.all('[data-testid="assign-row"]').some((r) => tcr && m.text(r).includes(tcr)), { timeout: 15000 }).catch(() => {});
   const rows = m.all('[data-testid="assign-row"]').map((r) => m.text(r));
   report.note(`Incoming VIP rows: ${rows.map((r) => r.slice(0, 70)).join(' | ')}`);
   const row = rows.find((r) => tcr && r.includes(tcr));
@@ -688,7 +720,7 @@ export async function r2VipInternal(ctx, report) {
     report.note(`VIP build form buttons: ${e.all('main button').map((b) => e.text(b).slice(0, 30) + (b.disabled ? '[x]' : '')).filter(Boolean).slice(0, 40).join(' | ')}`);
   } else report.check('VIP6. The inquiry row on VIP Custom Cables', false, vtext.slice(0, 300));
 
-  // The customer is told an engineer was assigned; the bell opens the request.
+  // O37 (owner decision of 18 Dec): the customer is never told when an engineer is assigned; they follow the request's stage under Custom cable requests.
   const c = await customerLogin(ctx);
   const bell = c.all('button[aria-label^="Notifications"]')[0];
   if (!bell) { report.check('VIP9. Customer portal has a notification bell', false, c.all('header button').map((b) => b.getAttribute('aria-label') || c.text(b)).join(' | ')); return; }
@@ -696,16 +728,13 @@ export async function r2VipInternal(ctx, report) {
   const tabsAll = c.all('button', panel).find((b) => /^All/.test(c.text(b)));
   if (tabsAll) await c.click(tabsAll, { settle: 600 });
   const crow = c.all('[data-testid="notification-row"]', panel).map((r) => c.text(r));
-  const hit = crow.find((r) => r.includes(tcr) || /engineer|assigned/i.test(r));
-  report.check('VIP9. Customer’s bell tells them an engineer was assigned to their request', Boolean(hit), crow.slice(0, 5).join(' || ').slice(0, 400));
-  if (hit) {
-    await c.clickNotification(hit.includes(tcr) ? tcr : /engineer|assigned/i);
-    await c.settle(1500);
-    report.check('VIP10. The customer notification opens the request', /cable-requests|inquiries/.test(c.path()) && c.has(tcr), `${c.path()} :: ${mainText(c).slice(0, 200)}`);
-  }
+  const told = crow.find((r) => (r.includes(tcr) || /custom cable/i.test(r)) && /engineer|assigned/i.test(r));
+  report.check('VIP9. Customer’s bell does not tell them an engineer was assigned (owner decision 18 Dec: the customer follows the stage in the app)', !told, crow.slice(0, 5).join(' || ').slice(0, 400));
+  await c.go('/customer/cable-requests');
+  await c.waitFor(() => c.has(tcr), { timeout: 15000 }).catch(() => {});
+  report.check('VIP10. The customer follows the request under Custom cable requests (the TCR is listed with its stage)', c.has(tcr) && /In Technical Office|Technical Office|Engineer|In progress/i.test(mainText(c)), `${c.path()} :: ${mainText(c).slice(0, 300)}`);
 }
 
-// ---------- TO manager extras (R3, R5: the Dashboard on the home page, follow-up pages, Incoming) ----------
 export async function r2TOManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('to.mohamed.abdelsattar');
@@ -734,12 +763,14 @@ export async function r2TOManager(ctx, report) {
   const openIncoming = m.document.querySelector('[data-testid="home-open-work"]');
   report.check('TM3b. The home page has an Open Incoming button', Boolean(openIncoming) && m.text(openIncoming) === 'Open Incoming', openIncoming ? m.text(openIncoming) : 'none');
   if (openIncoming) await m.click(openIncoming, { settle: 3000 });
-  for (const label of ['Home', 'Incoming']) {
+  // O37: Home leaves the workspace (it opens the home page), so Incoming is opened first and Home last.
+  for (const label of ['Incoming', 'Home']) {
     const t = await tab(label);
     const errs = m.takeErrors();
     report.check(`TM4. Tab "${label}" opens with no error`, Boolean(t) && errs.length === 0 && mainText(m).length > 150, `${m.path()} :: ${mainText(m).slice(0, 250)} ${errs.map((e) => e.msg).join(';').slice(0, 200)}`);
   }
-  // Incoming: reassign the Europe quotation qb to another Europe engineer.
+  // Incoming: reassign the Europe quotation qb to another Europe engineer. (O37: the Home tab above left the workspace: open Incoming again by its address.)
+  await m.go('/internal/technical-office?tab=incoming');
   await m.waitFor(() => m.document.querySelector('[data-testid="to-incoming-page"]'), { timeout: 20000 }).catch(() => {});
   await m.select(m.document.querySelector('[data-testid="incoming-status"]'), 'In progress');
   await m.settle(2000);

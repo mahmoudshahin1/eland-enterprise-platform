@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { displayInquiryNumber, portalLifecycleFromInquiry } from '../domain/inquiryPortalLifecycle';
 import { salesOrderReleaseMetadata } from '../domain/salesOrderCreation';
 import { getPrisma } from './db';
+import { assertNoOtherFamilyOrder } from './salesOrderRevisions/salesOrderFamily';
 import { assertCanMutateCommercialFulfillment } from './rbac';
 import { appendServerAudit } from './serverAudit';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
@@ -81,6 +82,8 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
       // comes later waits until this Sales Order is committed.
       await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotation.id} FOR UPDATE`;
       await assertSalesOfferOwnerDomainInTx(tx, { inquiry: current, actor, step: 'CREATE_SALES_ORDER' });
+      // R13-10B: a revised version never opens a second Sales Order of the same inquiry family.
+      await assertNoOtherFamilyOrder(tx, { inquiryId: current.id, quotationId: quotation.id });
       let order: { id: string; salesOrderNumber: string };
       let adopted = false;
       if (existing) {

@@ -589,6 +589,7 @@ src/domain/salesQuotationPageOwner.test.ts
 src/components/cable-configurator/v2/components/QuotationSectionV2.offerOwner.dom.test.tsx
 src/components/sales-quotation/SalesQuotationHeader.offerOwner.dom.test.tsx
 src/server/salesOfferOwnerRegion.db.test.ts
+src/server/salesListRegionScope.db.test.ts
 src/server/salesOfferOwnerGuardOrder.test.ts
 src/server/salesOfferOwnerTx.test.ts
 src/server/salesOfferOwnerLegacy.db.test.ts
@@ -684,3 +685,7 @@ src/components/technical-office/cable-import/TechnicalOfficeCableImport.dom.test
 src/domain/cableVersions/cableVersionDiff.test.ts
 src/server/cableVersions/cableVersions.db.test.ts
 src/components/cable-versions/CableVersions.dom.test.tsx
+src/domain/salesOrderRevision/salesOrderRevisionRules.test.ts
+src/server/salesOrderRevisions/salesOrderRevisions.db.test.ts
+src/components/sales-order-revisions/SalesOrderRevisionsPanel.dom.test.tsx
+src/domain/salesOrderDocument.test.ts

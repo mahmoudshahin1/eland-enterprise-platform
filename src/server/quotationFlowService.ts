@@ -14,6 +14,7 @@ import { getPrisma } from './db';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
 import { loadQuotationSalesOwners, loadSalesOwnersOfFamilies, salesTeamRegions } from './quotationSalesOwnerRepository';
+import { salesRegionScopeOf } from './salesRegionScope';
 import { isSalesRepresentative, takeOwnershipRefusal } from '../domain/salesTakeOwnership';
 import { DEFAULT_TRANSACTION_TYPE, isTransactionType, salesListParamsRefusal } from '../domain/salesQuotationListFilters';
 import { CHANGE_SALES_OWNER_MANAGER_ONLY, canChangeSalesOwner, readSalesOwnerChange, SALES_OWNER_CHANGE_KEY } from '../domain/quotationSalesOwner';
@@ -1693,7 +1694,10 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
   const prisma = prismaOrThrow();
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
-  const listWhere = salesListWhere(filter, { actor, userId: who.id });
+  // A Sales manager with regions assigned lists quotations of those regions only: the scope the dashboard counts with (salesRegionScope.ts).
+  const regionScope = await salesRegionScopeOf(prisma, actor, who.id);
+  const baseWhere = salesListWhere(filter, { actor, userId: who.id });
+  const listWhere: Prisma.CommercialInquiryWhereInput = regionScope.team && !regionScope.isHeadOfSales ? { AND: [baseWhere, regionScope.regionFilter] } : baseWhere;
   // R13-4: 'approval' is the Sales manager's "Waiting for my approval" list (salesApprovalQueue.ts).
   const counterIds =
     filter.counter === 'clarifications' || filter.counter === 'returnRequests'

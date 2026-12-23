@@ -45,6 +45,7 @@ export const WORKFLOW_HANDOFF_NOTIFICATION_EVENTS = [
   { code: 'CUSTOMER_ACCEPTED_TO_SALES', checklist: 'handoff', description: 'Customer accepted a quotation; Sales can create the Sales Order.' },
   { code: 'SALES_ORDER_CREATED', checklist: 'handoff', description: 'Sales created and confirmed the Sales Order; the customer is told.' },
   { code: 'SALES_ORDER_CREATED_TO_PLANNING', checklist: 'handoff', description: 'Sales created a Sales Order; Planning (view-only) is told with the order number and quotation version.' },
+  { code: 'SALES_ORDER_AMENDED_TO_PLANNING', checklist: 'handoff', description: 'The owning Sales Rep approved a Sales Order Amendment; Planning (view-only) is told the order is at its next revision.' },
   { code: 'SALES_ORDER_DOCUMENT_APPROVED', checklist: 'handoff', description: 'Sales approved the Sales Order document; the customer receives the PDF by e-mail.' },
   { code: 'CUSTOMER_TO_TO', checklist: 'handoff', description: 'Customer requested a custom cable; Technical Office review required.' },
   { code: 'TO_TO_COSTING', checklist: 'handoff', description: 'Technical Office manager approved a custom cable; Costing required.' },
