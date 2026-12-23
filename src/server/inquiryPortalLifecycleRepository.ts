@@ -883,34 +883,11 @@ export async function acceptPortalInquiry(
     if (!existing || existing.status === 'CANCELLED' || existing.integrationStatus !== 'NOT_SENT') {
       throwCode('The sales order can no longer be updated, so this revision cannot be approved.', 'INVALID_STATE');
     }
-    const previousLineCount = await prisma.epcSalesOrderLine.count({ where: { salesOrderId: existing.id } });
-    await prisma.$transaction(async (tx) => {
-      await tx.epcSalesOrderLine.deleteMany({ where: { salesOrderId: existing.id } });
-      await tx.epcSalesOrder.update({
-        where: { id: existing.id },
-        data: {
-          inquiryId: current.id,
-          quotationId: quotation.id,
-          lines: { create: salesOrderLineData(quotation.lines) },
-        },
-      });
-    });
-    await appendServerAudit({
-      actorId: actor.id,
-      actorName: actor.name || actor.email,
-      entity: 'EpcSalesOrder',
-      entityId: existing.salesOrderNumber,
-      action: 'SALES_ORDER_RELINKED',
-      newValue: {
-        salesOrderId: existing.id,
-        previousInquiryId: existing.inquiryId,
-        previousQuotationId: existing.quotationId,
-        nextInquiryId: current.id,
-        nextQuotationId: quotation.id,
-        previousLineCount,
-      },
-      message: `Relinked ${existing.salesOrderNumber} from the previous revision to V${current.versionNo || 1}`,
-    });
+    // R13-10B (D5): the customer's acceptance of a revised version never changes the order (no relink, no deleted lines, no new number). It
+    // prepares a Sales Order Amendment for the quotation's Sales owner, who approves it (a new revision) or leaves it for a newer version.
+    const { prepareSalesOrderAmendment, notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: existing.id, toQuotationId: quotation.id, path: 'A', actor }));
+    if (prepared) await notifyOwnersOfAmendment(prepared, current.id);
   } else {
     await createPortalSalesOrder(prisma, {
       current,

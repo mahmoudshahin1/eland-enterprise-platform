@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
 import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import {
+  OWNER_ONLY_STEPS,
   SALES_OFFER_OWNER_NOT_COVERED,
   SALES_OFFER_OWNER_ONLY,
   salesOfferOwnerExempt,
@@ -74,9 +75,10 @@ export async function salesOfferOwnerRefusalFor(
   step: SalesOfferOwnerStep,
   loadOwners: SalesOwnerIdsLoader = prismaSalesOwnerIds
 ): Promise<string | null> {
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  // Nobody to name, or a Sales manager / administrator: no owners need reading.
-  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const ownerOnly = OWNER_ONLY_STEPS.has(step);
+  if (!ownerOnly && !salesPricingApprovalApplies(inquiry)) return null;
+  // Nobody to name, or a Sales manager / administrator (not for an owner-only step): no owners need reading.
+  if (!actor.id || (!ownerOnly && salesOfferOwnerExempt(actor))) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
   return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await loadOwners(inquiry) });
 }
 
@@ -122,8 +124,9 @@ export interface SalesOfferOwnerTxCheck {
  */
 export async function salesOfferOwnerRefusalInTx(tx: Reader, check: SalesOfferOwnerTxCheck): Promise<string | null> {
   const { inquiry, actor, step } = check;
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const ownerOnly = OWNER_ONLY_STEPS.has(step);
+  if (!ownerOnly && !salesPricingApprovalApplies(inquiry)) return null;
+  if (!actor.id || (!ownerOnly && salesOfferOwnerExempt(actor))) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
   const keys = await tx.commercialInquiry.findUnique({
     where: { id: inquiry.id },
     select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true },

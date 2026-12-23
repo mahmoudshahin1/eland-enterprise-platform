@@ -1443,6 +1443,17 @@ export async function createSalesOrderFromApprovedQuotation(
     );
   }
 
+  // R13-10B (D5): a later version released while an order already exists for the family opens NO new order and no new number: it prepares a
+  // Sales Order Amendment for the quotation's Sales owner to approve (the next revision of the same order).
+  const familyOrder = await findOrderToAmend(quotation);
+  if (familyOrder) {
+    const { prepareSalesOrderAmendment, notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
+    if (prepared) await notifyOwnersOfAmendment(prepared, quotation.inquiryId);
+    const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
+    return { ...order, amendment: prepared ? { id: prepared.amendmentId, alreadyPending: prepared.alreadyPending } : null };
+  }
+
   let commitment = await prisma.commercialCommitment.findFirst({
     where: { quotationId: quotation.id, status: { in: ['ACTIVE', 'COMPLETED', 'DRAFT'] } },
   });
@@ -1472,6 +1483,26 @@ export async function createSalesOrderFromApprovedQuotation(
     console.warn('[sales-order] planning notice failed (order kept)', err);
   }
   return created;
+}
+
+/**
+ * R13-10B: the order an approved later quotation version would amend: the newest not cancelled, not superseded order made from an EARLIER
+ * version of the same quotation, when this version has no order of its own yet (a second release of the same version is the idempotent create).
+ */
+async function findOrderToAmend(quotation: { id: string; quotationNumber: string; versionNo: number }) {
+  const prisma = requirePrisma();
+  const own = await prisma.epcSalesOrder.findFirst({ where: { quotationId: quotation.id, status: { not: 'CANCELLED' } }, select: { id: true } });
+  if (own) return null;
+  const earlier = await prisma.commercialQuotation.findMany({
+    where: { quotationNumber: quotation.quotationNumber, versionNo: { lt: quotation.versionNo } },
+    select: { id: true },
+  });
+  if (earlier.length === 0) return null;
+  return prisma.epcSalesOrder.findFirst({
+    where: { quotationId: { in: earlier.map((q) => q.id) }, status: { notIn: ['SUPERSEDED', 'CANCELLED'] } },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, salesOrderNumber: true },
+  });
 }
 
 /**

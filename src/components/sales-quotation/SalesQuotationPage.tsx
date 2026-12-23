@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
 import { ArrowLeft } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
@@ -154,6 +155,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
               Sales Order <span className="font-mono font-semibold">{salesOrder.existingNumber}</span>
             </p>
           )}
+          {salesOrder.existingNumber && <SalesOrderRevisionsPanel token={page.token} salesOrder={salesOrder.existingNumber} onChanged={() => void page.refreshAll()} />}
           {/* Urgent (R13-5) matters in every section, so it sits above the tabs. */}
           <UrgentPanel token={page.token} inquiryId={flow.inquiryId} onChanged={() => void page.refreshAll()} />
           <div className="eq-panel eq-panel-in">

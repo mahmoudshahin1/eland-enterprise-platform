@@ -2473,6 +2473,9 @@ model EpcSalesOrder {
   lines        EpcSalesOrderLine[]
   serviceCases CustomerServiceCase[]
   release      SalesOrderRelease?
+  /// R13-10B: Rev.0, Rev.1, ... (insert-only) and the amendments waiting to become the next one.
+  revisions    EpcSalesOrderRevision[]
+  amendments   SalesOrderAmendment[]
 
   @@index([commitmentId])
   @@index([quotationId])
@@ -6193,4 +6196,94 @@ model CableVersion {
 
   @@unique([cableMaterialNumber, versionNo])
   @@index([cableMaterialNumber, status])
+}
+
+enum SalesOrderAmendmentStatus {
+  PENDING_APPROVAL
+  APPROVED
+  SUPERSEDED
+}
+
+/// R13-10B: one revision of a Sales Order (Rev.0, Rev.1, ...), immutable: the database refuses every update and every delete while the order exists.
+/// The order number never changes across revisions. Rev.0 is written by the database when the order is created.
+model EpcSalesOrderRevision {
+  id                 String                      @id @default(cuid())
+  salesOrderId       String
+  salesOrder         EpcSalesOrder               @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  salesOrderNumber   String
+  revNo              Int
+  /// The exact Quotation Version (CommercialQuotation row) this revision was approved from.
+  quotationId        String?
+  quotationNumber    String?
+  quotationVersionNo Int?
+  inquiryId          String?
+  /// The commercial header as it was (see r13_so_header_snapshot).
+  headerSnapshot     Json
+  approvedBy         String
+  approvedByUserId   String?
+  approvedAt         DateTime
+  reason             String
+  previousRevisionId String?
+  /// Null for Rev.0.
+  amendmentId        String?                     @unique
+  createdAt          DateTime                    @default(now())
+  lines              EpcSalesOrderRevisionLine[]
+
+  @@unique([salesOrderId, revNo])
+  @@index([quotationId])
+}
+
+model EpcSalesOrderRevisionLine {
+  id                  String                @id @default(cuid())
+  revisionId          String
+  revision            EpcSalesOrderRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  lineNumber          Int
+  quotationLineId     String?
+  materialNumber      String?
+  itemCode            String?
+  itemDescription     String
+  customerCableCode   String?
+  quantity            Decimal
+  quantityUom         String
+  unitPrice           Decimal?
+  discountPercent     Decimal?
+  netPrice            Decimal?
+  lineAmount          Decimal?
+  lengthMeters        Decimal?
+  cuttingLengthMeters Decimal?
+  numberOfCuts        Int?
+  drumType            String?
+  drumSize            String?
+  drumQuantity        Decimal?
+  lineSnapshot        Json
+
+  @@index([revisionId])
+}
+
+/// R13-10B: a revised Quotation Version waiting to become the next revision of an order. It never changes the order by itself; only the approval
+/// by the Sales Rep who owns the quotation does. One PENDING_APPROVAL per order (partial unique index in the migration); kept when superseded.
+model SalesOrderAmendment {
+  id                      String                    @id @default(cuid())
+  salesOrderId            String
+  salesOrder              EpcSalesOrder             @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  salesOrderNumber        String
+  fromRevisionId          String
+  toQuotationId           String
+  toQuotationNumber       String?
+  toQuotationVersionNo    Int?
+  toInquiryId             String?
+  /// A = the customer accepted the revised version in the portal; B = the revised version was approved and released internally.
+  path                    String
+  preparedBy              String
+  preparedByUserId        String?
+  preparedAt              DateTime                  @default(now())
+  status                  SalesOrderAmendmentStatus @default(PENDING_APPROVAL)
+  supersededByAmendmentId String?
+  decidedBy               String?
+  decidedByUserId         String?
+  decidedAt               DateTime?
+  decisionReason          String?
+  approvedRevisionId      String?
+
+  @@index([salesOrderId, status])
 }
