@@ -676,6 +676,55 @@ export interface QuotationFile {
   mimeType?: string | null;
   byteSize?: number | null;
   createdAt?: string;
+  uploadedBy?: string | null;
+  /** R13-5: INTERNAL (the technical path only) or SALES_AND_CUSTOMER. */
+  visibility?: 'INTERNAL' | 'SALES_AND_CUSTOMER' | string | null;
+  uploadedByDepartment?: string | null;
+}
+
+/** R13-5 Urgent (D7). */
+export type UrgentStatusValue = 'PENDING' | 'APPROVED' | 'REJECTED';
+export interface UrgentRequestRow {
+  id: string;
+  inquiryId: string;
+  inquiryNumber: string;
+  versionNo: number;
+  customerName: string;
+  region: string | null;
+  regionLabel: string | null;
+  requestedByName: string | null;
+  reason: string;
+  status: UrgentStatusValue;
+  createdAt: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionBasis: 'REGION_MANAGER' | 'ADMIN_REGION_WITHOUT_MANAGER' | null;
+  rejectionReason: string | null;
+  /** Set while nobody can decide it yet (note): "No Sales Manager for this region". */
+  note: string | null;
+}
+export interface UrgentState {
+  request: UrgentRequestRow | null;
+  canRequest: boolean;
+  cannotRequestReason: string | null;
+  canDecide: boolean;
+}
+export interface CombinedOfferInfo {
+  fileName: string;
+  byteSize: number;
+  uploadedBy: string | null;
+  createdAt: string;
+  lines: Array<{ lineNumber: number; pageFrom: number | null; pageTo: number | null }>;
+  attachmentId: string;
+  lineId: string;
+}
+export interface CombinedOfferPlan {
+  pageCount: number | null;
+  ranges: Array<{ lineId: string; lineNumber: number; from: number; to: number }>;
+}
+export interface RegionCoverageView {
+  gaps: Array<{ region: string; label: string }>;
+  warning: string | null;
 }
 
 export interface FlowListQuery {
@@ -889,6 +938,35 @@ export const quotationFlowApi = {
   downloadTechnicalSheet: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet/${id(file.id)}`, file.fileName),
 
+  urgentState: (token: string, inquiryId: string) => httpClient.get<UrgentState>(`${BASE}/quotations/${id(inquiryId)}/urgent`, { token }),
+  requestUrgent: (token: string, inquiryId: string, reason: string) => httpClient.post<UrgentState>(`${BASE}/quotations/${id(inquiryId)}/urgent`, { reason }, { token }),
+  decideUrgent: (token: string, inquiryId: string, requestId: string, input: { approve: boolean; reason?: string }) =>
+    httpClient.post<UrgentState>(`${BASE}/quotations/${id(inquiryId)}/urgent/${id(requestId)}/decision`, input, { token }),
+  urgentRequests: (token: string) => httpClient.get<{ requests: UrgentRequestRow[]; total: number }>(`${BASE}/urgent-requests`, { token }),
+  regionCoverage: (token: string) => httpClient.get<RegionCoverageView>(`${BASE}/region-coverage`, { token }),
+  combinedOffer: (token: string, inquiryId: string) =>
+    httpClient.get<{ combined: CombinedOfferInfo | null }>(`${BASE}/quotations/${id(inquiryId)}/technical-offer/combined`, { token }).then((r) => r.combined),
+  previewCombinedOffer: async (token: string, inquiryId: string, file: File) =>
+    httpClient.post<CombinedOfferPlan>(
+      `${BASE}/quotations/${id(inquiryId)}/technical-offer/combined/preview`,
+      { fileName: file.name, mimeType: file.type, contentBase64: await fileToBase64(file) },
+      { token }
+    ),
+  uploadCombinedOffer: async (token: string, inquiryId: string, file: File, lines: Array<{ lineId: string; from: number; to: number }>) =>
+    httpClient.post<TechnicalQuotation>(
+      `${BASE}/quotations/${id(inquiryId)}/technical-offer/combined`,
+      { fileName: file.name, mimeType: file.type, contentBase64: await fileToBase64(file), lines },
+      { token }
+    ),
+  downloadCombinedOffer: (token: string, inquiryId: string, combined: CombinedOfferInfo) =>
+    download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(combined.lineId)}/technical-offer/${id(combined.attachmentId)}`, combined.fileName),
+  uploadQuotationFile: async (token: string, inquiryId: string, file: File, visibility: 'INTERNAL' | 'SALES_AND_CUSTOMER') =>
+    httpClient.post<{ file: QuotationFile }>(
+      `${BASE}/quotations/${id(inquiryId)}/files`,
+      { fileName: file.name, mimeType: file.type, contentBase64: await fileToBase64(file), visibility },
+      { token }
+    ),
+  removeQuotationFile: (token: string, inquiryId: string, fileId: string) => httpClient.del<{ deleted: boolean }>(`${BASE}/quotations/${id(inquiryId)}/files/${id(fileId)}`, { token }),
   files: (token: string, inquiryId: string) => httpClient.get<{ files: QuotationFile[] }>(`${BASE}/quotations/${id(inquiryId)}/files`, { token }).then((r) => r.files),
   downloadFile: (token: string, inquiryId: string, file: QuotationFile) => download(token, `${BASE}/quotations/${id(inquiryId)}/files/${id(file.id)}`, file.fileName),
 };

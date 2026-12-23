@@ -34,6 +34,9 @@ const HINT: Partial<Record<FlowAction, string>> = {
   send_to_technical_office: 'Pick the region and the priority. The Technical Office sees the request in its box.',
 };
 
+const RELEASE_URGENT_HINT =
+  'Urgent is approved, so the technical offer (TDS) may follow from Costing. Every cable must still pass the Costing check. Costing, Planning and Sales are told, with the number of drums and containers.';
+
 export interface EngineerGroup {
   label: string;
   engineers: TechnicalOfficeEngineer[];
@@ -76,6 +79,8 @@ export interface FlowActionDialogProps {
   routingFixed?: boolean;
   /** Who holds the quotation now: left out of the Delegate list. */
   holderUserId?: string | null;
+  /** R13-5: Release without the technical offer under an approved Urgent request, so the dialog says so. */
+  releaseWithoutTds?: boolean;
   onClose: () => void;
   onDone: (action: FlowAction) => void;
 }
@@ -84,7 +89,7 @@ export interface FlowActionDialogProps {
  * One dialog for every step of the path that needs more than a click: a comment, a person,
  * Procurement's answer, or the region and priority when Sales sends.
  */
-export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, routingFixed, holderUserId, onClose, onDone }) => {
+export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, routingFixed, holderUserId, releaseWithoutTds = false, onClose, onDone }) => {
   const [comment, setComment] = useState('');
   const [targetUserId, setTargetUserId] = useState('');
   const [answer, setAnswer] = useState<'AVAILABLE' | 'NOT_AVAILABLE' | ''>('');
@@ -164,7 +169,11 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
         </>
       }
     >
-      {HINT[action] && <p className="text-[13px] text-slate-600">{HINT[action]}</p>}
+      {HINT[action] && (
+        <p className="text-[13px] text-slate-600" data-testid="flow-action-hint">
+          {action === 'release' && releaseWithoutTds ? RELEASE_URGENT_HINT : HINT[action]}
+        </p>
+      )}
       {isSend && routingFixed && (
         <p className="text-[13px] text-[#002f60]" data-testid="flow-routing-fixed">
           It goes back with the region and priority it was first sent with:{' '}

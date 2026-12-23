@@ -274,7 +274,7 @@ export async function quotationWithCosting(
   name: string,
   lines: Array<{ materialNumber: string | null; drums: DrumRowInput[] | null; tolerancePercent?: number; negativeTolerancePercent?: number }>,
   people: { sales: RequestActor; engineer: RequestActor },
-  options: { versionA?: boolean; engineerSavesDrums?: boolean } = {}
+  options: { versionA?: boolean; engineerSavesDrums?: boolean; /** R13-5: stop with the engineer holding the quotation, before any technical offer and before release. */ stopBeforeRelease?: boolean } = {}
 ): Promise<{ inquiryId: string; lineIds: string[] }> {
   const prisma = getPrisma()!;
   const inquiry = await prisma.commercialInquiry.create({
@@ -319,6 +319,7 @@ export async function quotationWithCosting(
       );
     }
   }
+  if (options.stopBeforeRelease) return { inquiryId: inquiry.id, lineIds: inquiry.lines.map((l) => l.id) };
   for (const line of inquiry.lines) {
     await uploadTechnicalOffer(inquiry.id, line.id, { fileName: `tds-${line.lineNumber}.pdf`, mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') }, people.engineer);
   }

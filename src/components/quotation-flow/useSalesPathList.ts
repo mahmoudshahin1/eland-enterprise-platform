@@ -173,6 +173,7 @@ export function useSalesPathList(initialFilters: SalesLinkFilters | undefined, o
     salesUsers,
     notice,
     clearNotice: () => setNotice(null),
+    reload: () => void loadList(),
     onTaken,
     onTakeFailed,
   };

@@ -11,6 +11,9 @@ import {
 } from '../../services/quotationFlowApiService';
 import { TechQuoteCableGrid, TechQuoteDrumRows } from './TechQuoteCableGrid';
 import { latestEvent } from './DeptBoxModel';
+import { UrgentPanel } from './UrgentPanel';
+import { CombinedOfferPanel } from './CombinedOfferPanel';
+import { QuotationFilesPanel } from './QuotationFilesPanel';
 
 const noop = () => undefined;
 
@@ -23,6 +26,12 @@ export interface CostingTechnicalPanelProps {
   onDownloadTds?: (line: TechnicalLine) => void;
   onDownloadTechSheet?: (line: TechnicalLine) => void;
   onDownloadFile?: (file: QuotationFile) => void;
+  /** R13-5: Costing owns the quotation and an approved Urgent request deferred the technical offer to it. */
+  canUploadTds?: boolean;
+  onUploadTds?: (line: TechnicalLine, file: File) => void;
+  onRemoveTds?: (line: TechnicalLine) => void;
+  /** Extra panels (Urgent state, combined offer, files) shown above the cables. */
+  extra?: React.ReactNode;
 }
 
 const fileSize = (bytes: number | null | undefined) => {
@@ -36,7 +45,7 @@ const fileSize = (bytes: number | null | undefined) => {
  * why it is here), the engineer's release comment, the drums and containers handed over, the cables with
  * their drums, and the files. Read-only; no prices are added here.
  */
-export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onDownloadTechSheet, onDownloadFile }) => {
+export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onDownloadTechSheet, onDownloadFile, canUploadTds, onUploadTds, onRemoveTds, extra }) => {
   const [drumLine, setDrumLine] = useState<TechnicalLine | null>(null);
   const question = flow.stage === 'COSTING_QUESTION' ? latestEvent(flow.events, 'send_to_costing') : null;
   const release = latestEvent(flow.events, 'release');
@@ -94,20 +103,23 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
         </p>
       )}
 
+      {extra}
+
       <div>
         <h4 className="mb-2 font-semibold text-[#002f60]">Cables and drums</h4>
         {technical ? (
           <TechQuoteCableGrid
             lines={technical.lines}
             canEdit={false}
+            canEditTds={Boolean(canUploadTds)}
             busyLineId={null}
             onSaveDescription2={noop}
             onSaveRequiredLength={noop}
             onOpenCutting={(line) => setDrumLine(line)}
-            onUploadTds={noop}
+            onUploadTds={onUploadTds ?? noop}
             onDownloadTds={onDownloadTds ?? noop}
             onDownloadTechSheet={onDownloadTechSheet}
-            onRemoveTds={noop}
+            onRemoveTds={onRemoveTds ?? noop}
             onDelete={noop}
           />
         ) : (
@@ -155,7 +167,12 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [urgentApproved, setUrgentApproved] = useState(false);
+  const [version, setVersion] = useState(0);
   const inquiryId = flow.inquiryId;
+  // Costing writes here only while it owns the quotation (R13-3) and an approved Urgent request deferred the technical offer.
+  const costingOwns = flow.owner?.department === 'COSTING';
+  const canWriteTds = costingOwns && urgentApproved;
 
   useEffect(() => {
     let live = true;
@@ -163,10 +180,11 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
     setError(null);
     setTechnical(null);
     setFiles(null);
-    Promise.allSettled([quotationFlowApi.technical(token, inquiryId), quotationFlowApi.files(token, inquiryId)]).then(([t, f]) => {
+    Promise.allSettled([quotationFlowApi.technical(token, inquiryId), quotationFlowApi.files(token, inquiryId), quotationFlowApi.urgentState(token, inquiryId)]).then(([t, f, u]) => {
       if (!live) return;
       if (t.status === 'fulfilled') setTechnical(t.value);
       if (f.status === 'fulfilled') setFiles(f.value);
+      setUrgentApproved(u.status === 'fulfilled' && u.value.request?.status === 'APPROVED');
       const failed = t.status === 'rejected' ? t.reason : f.status === 'rejected' ? f.reason : null;
       setError(failed ? flowErrorMessage(failed, 'Part of the technical view could not be loaded.') : null);
       setLoading(false);
@@ -174,7 +192,7 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
     return () => {
       live = false;
     };
-  }, [token, inquiryId, reloadKey]);
+  }, [token, inquiryId, reloadKey, version]);
 
   const download = (run: () => Promise<void>) => {
     setDownloadError(null);
@@ -197,6 +215,23 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
         if (sheet) download(() => quotationFlowApi.downloadTechnicalSheet(token, inquiryId, line.id, sheet));
       }}
       onDownloadFile={(file) => download(() => quotationFlowApi.downloadFile(token, inquiryId, file))}
+      canUploadTds={canWriteTds}
+      onUploadTds={(line, file) =>
+        download(async () => {
+          setTechnical(await quotationFlowApi.uploadTechnicalOffer(token, inquiryId, line.id, file));
+        })
+      }
+      onRemoveTds={(line) => {
+        const offer = line.technicalOffer;
+        if (offer) download(async () => setTechnical(await quotationFlowApi.removeTechnicalOffer(token, inquiryId, line.id, offer.id)));
+      }}
+      extra={
+        <div className="space-y-3">
+          <UrgentPanel token={token} inquiryId={inquiryId} reloadKey={reloadKey} />
+          <CombinedOfferPanel token={token} inquiryId={inquiryId} lines={technical?.lines ?? []} canWrite={canWriteTds} reloadKey={version} onSaved={(next) => setTechnical(next)} />
+          <QuotationFilesPanel token={token} inquiryId={inquiryId} canWrite={costingOwns} files={files} onChanged={() => setVersion((n) => n + 1)} />
+        </div>
+      }
     />
   );
 };

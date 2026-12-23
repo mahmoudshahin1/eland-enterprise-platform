@@ -27,6 +27,15 @@ export function lineHasRequiredTechnicalOffer(
   return (attachments || []).some((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER);
 }
 
+/**
+ * R13-5: the one coverage rule that Release and an approved-Urgent Issue share. A cable is covered when the Technical
+ * Office (or, for an approved Urgent request, Costing) uploaded its technical offer, alone or as part of one combined
+ * PDF. The Cable Master sheet the system attaches on its own (source SYSTEM_TDS) is not an upload.
+ */
+export function lineHasEngineerTechnicalOffer(attachments: Array<{ kind: string; source: string }> | undefined | null): boolean {
+  return (attachments || []).some((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === ATTACHMENT_SOURCE_MANUAL);
+}
+
 export function canEditLineTechnicalAttachments(actor: {
   userType?: string;
   permissions?: Record<string, boolean> | { technicalOffice?: boolean };

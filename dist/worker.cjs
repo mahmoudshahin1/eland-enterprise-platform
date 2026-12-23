@@ -8654,6 +8654,10 @@ var NOTIFICATION_EVENT_DEPARTMENT = {
   QUOTATION_FLOW_COSTING_COMPLETE: "sales",
   QUOTATION_FLOW_RETURN_TO_BOX: "technical_office",
   QUOTATION_FLOW_NEW_VERSION: "viewer",
+  // R13-5 Urgent: the request goes to the region's Sales Managers, the answer to the Sales owner (and, on approval, the Technical Office).
+  QUOTATION_URGENT_REQUESTED: "sales",
+  QUOTATION_URGENT_APPROVED: "viewer",
+  QUOTATION_URGENT_REJECTED: "sales",
   ORDER_RELEASE_PO_VALIDATED: "orders",
   ORDER_RELEASE_FINANCE_RELEASED: "orders",
   ORDER_RELEASE_RELEASED_TO_PRODUCTION: "orders",

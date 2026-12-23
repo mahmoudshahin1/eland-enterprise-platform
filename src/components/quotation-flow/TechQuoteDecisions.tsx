@@ -15,6 +15,8 @@ export interface TechQuoteDecisionsProps {
   tds: TdsProgress;
   /** Why Release waits for the Technical Office manager (a new cable not approved yet), or null. */
   cablesAwaitingApproval?: string | null;
+  /** R13-5: an approved Urgent request lets Release go ahead without the technical offer (TDS). */
+  urgentApproved?: boolean;
   /** Called after a step went through (or failed in a way that may have changed the state). */
   onChanged: (doneAction: FlowAction | null) => void;
 }
@@ -23,12 +25,13 @@ export interface TechQuoteDecisionsProps {
  * The decisions panel, built only from the server's availableActions. Take, Resume and Return to box run
  * with one click; the others open the shared action dialog. Release waits until every cable has its TDS.
  */
-export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, onChanged }) => {
+export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged }) => {
   const [dialogAction, setDialogAction] = useState<FlowAction | null>(null);
   const [running, setRunning] = useState<FlowAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const groups = groupDecisions(detail.availableActions);
-  const releaseBlocked = releaseBlockedReason(tds) ?? cablesAwaitingApproval;
+  const releaseBlocked = releaseBlockedReason(tds, urgentApproved) ?? cablesAwaitingApproval;
+  const urgentDeferral = urgentApproved && !tds.complete && tds.total > 0;
 
   const run = async (action: FlowAction) => {
     setError(null);
@@ -96,6 +99,11 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
           {(groups.primary === 'release' || groups.secondary.includes('release')) && releaseBlocked && (
             <p className="text-[12px] text-[#f05335]">{releaseBlocked}</p>
           )}
+          {urgentDeferral && (groups.primary === 'release' || groups.secondary.includes('release')) && (
+            <p className="text-[12px] text-slate-700" data-testid="techquote-urgent-release-note">
+              Urgent is approved: you may release without the technical offer. Every cable must still pass the Costing check, and Costing uploads the technical offer afterwards.
+            </p>
+          )}
           {groups.reject && (
             <button
               type="button"
@@ -121,6 +129,7 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
         marketRegion={detail.marketRegion}
         priority={detail.priority}
         holderUserId={detail.holderUserId}
+        releaseWithoutTds={urgentDeferral}
         onClose={() => {
           setDialogAction(null);
           // The step may have been refused because someone else moved the quotation; show the latest.

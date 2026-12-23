@@ -1,4 +1,5 @@
 import React from 'react';
+import { UrgentRequestsPanel } from './UrgentRequestsPanel';
 import { SALES_LIST_PAGE_SIZES } from '../../domain/salesQuotationListFilters';
 import { Pager } from './FlowBits';
 import { SalesPathTable } from './SalesPathTable';
@@ -76,6 +77,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
             <button type="button" className="text-[#0050a2] hover:underline" onClick={list.clearNotice}>Dismiss</button>
           </p>
         )}
+        {filters.approval && <UrgentRequestsPanel token={list.token} onOpenQuotation={onOpenQuotation} onChanged={list.reload} />}
         {list.listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{list.listError}</p>}
         {!list.listError && page && rows.length === 0 && <p className="p-4 text-[13px] text-slate-600">No quotations match.</p>}
         {rows.length > 0 && (

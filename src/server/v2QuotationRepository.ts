@@ -13,6 +13,7 @@ import {
   type OfferToleranceLine,
 } from '../domain/commercialOfferDocument';
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { issueMissingUploadedTds } from './urgentRelease';
 import { visibleLineAttachments } from './lineAttachmentVisibility';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -1452,6 +1453,15 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     throwCode('Quotation must be approved before issue.', 'BUSINESS_RULE_REQUIRED');
   }
 
+  // R13-5: an approved Urgent request let the Technical Office release without the technical offer (TDS), never Issue.
+  // The same coverage function as Release decides; the Cable Master sheet the system attaches on its own does not count.
+  const urgentTdsMissing = await issueMissingUploadedTds(inquiryId);
+  if (urgentTdsMissing.length > 0) {
+    throwCode(
+      `Upload the technical offer (TDS) for line ${urgentTdsMissing.join(', ')} before issue. Urgent deferred it to Costing; Issue always needs it.`,
+      'QUOTATION_NOT_READY'
+    );
+  }
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
   const { lines: readinessLines } = await loadLineReadinessInputs(inquiryId, actor);
   const decision5Signed = (await loadDecision5SignOff()).signed;

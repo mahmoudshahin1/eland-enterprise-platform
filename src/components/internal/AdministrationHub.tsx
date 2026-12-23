@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RegionCoverageBanner } from './RegionCoverageBanner';
 import { useAuth } from '../../context/AuthContext';
 import { readAccessToken } from '../../auth/tokenStorage';
 import {
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { AdministrationCustomersPanel } from './AdministrationCustomersPanel';
 import { OrganizationAdmin } from './admin/OrganizationAdmin';
+import { UserRolesList } from './admin/UserRolesList';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { WorkflowAdministrationPanel } from './WorkflowAdministrationPanel';
 import { UserIdentityText } from '../common/UserIdentityText';
@@ -433,6 +435,7 @@ export const AdministrationHub: React.FC = () => {
 
       {tab === 'users' && (
         <div className="space-y-4">
+          <RegionCoverageBanner token={token} reloadKey={users.filter((u) => (u as { isActive?: boolean }).isActive !== false).length} />
           <div className="bg-white rounded-none border border-slate-200 p-4 flex flex-wrap gap-2 items-center">
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
@@ -733,6 +736,11 @@ export const AdministrationHub: React.FC = () => {
             user={editUser}
             users={users}
             roles={roles}
+            onRemoveRole={async (code) => {
+              await api(`/api/admin/users/${editUser.id}/roles/${encodeURIComponent(code)}`, { method: 'DELETE' });
+              setEditUser((prev) => (prev ? { ...prev, roles: (prev.roles || []).filter((r) => r !== code) } : prev));
+              await Promise.all([loadUsers(), loadRoles(), loadSummary()]);
+            }}
             onSave={(payload, roleCode) =>
               runAction(async () => {
                 await api(`/api/admin/users/${editUser.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
@@ -799,11 +807,13 @@ function EditUserForm({
   users,
   roles,
   onSave,
+  onRemoveRole,
 }: {
   user: SafeUser;
   users: SafeUser[];
   roles: SafeRole[];
   onSave: (payload: Record<string, unknown>, roleCode?: string) => void;
+  onRemoveRole: (roleCode: string) => Promise<void>;
 }) {
   const [fullName, setFullName] = useState(user.fullName);
   const [department, setDepartment] = useState(user.department || '');
@@ -839,6 +849,7 @@ function EditUserForm({
         Head of Sales (sees every region's Sales dashboard)
       </label>
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
+      <UserRolesList roles={user.roles || []} onRemove={onRemoveRole} />
       <select className="border rounded-none px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
         {roles.map((r) => (
           <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>

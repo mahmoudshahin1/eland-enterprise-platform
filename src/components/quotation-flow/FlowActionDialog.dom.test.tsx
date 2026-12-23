@@ -79,4 +79,16 @@ describe('Delegate dialog on screen', { skip }, () => {
     assert.deepEqual(ids, ['e-eu-1', 'e-afr-1', 'mgr']);
     await ui.unmount();
   });
+
+  it('R13-5: the Release dialog says the technical offer may follow from Costing only when Urgent is approved', async () => {
+    const hint = (el: ReturnType<typeof mount> extends Promise<infer T> ? T : never) => el.byTestId('flow-action-hint').textContent ?? '';
+    const normal = await mount(<FlowActionDialog token="tok" inquiryId="inq-1" action="release" onClose={() => undefined} onDone={() => undefined} />);
+    assert.match(hint(normal), /Every cable has its technical offer file/);
+    assert.doesNotMatch(hint(normal), /Urgent/);
+    await normal.unmount();
+    const urgent = await mount(<FlowActionDialog token="tok" inquiryId="inq-1" action="release" releaseWithoutTds onClose={() => undefined} onDone={() => undefined} />);
+    assert.match(hint(urgent), /Urgent is approved, so the technical offer \(TDS\) may follow from Costing/);
+    assert.doesNotMatch(hint(urgent), /Every cable has its technical offer file/);
+    await urgent.unmount();
+  });
 });

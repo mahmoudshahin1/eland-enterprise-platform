@@ -3,10 +3,11 @@
  * Sales manager (or an admin) sees the whole team with a row per rep. Grouped counts and small bounded
  * reads only: the current versions are counted in the database, never loaded.
  */
+import { regionCoverage } from './salesRegionCoverage';
 import type { Prisma, QuotationMarketRegion } from '@prisma/client';
 import type { RequestActor } from './auth';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
-import { MARKET_REGIONS, REGION_LABEL, computeFlowCounters, workingDaysBetween } from '../domain/quotationFlow';
+import { MARKET_REGIONS, REGION_LABEL, computeFlowCounters, flowActorRoles, workingDaysBetween } from '../domain/quotationFlow';
 import { SALES_WHERE_NOW, SALES_WHERE_NOW_LABEL, isOpenForSales, salesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 import { cairoMonthStartYmd, cairoYmd, lastWorkingDays } from '../domain/technicalOfficeMetrics';
 import {
@@ -182,6 +183,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     scope: team ? 'team' : 'mine',
     /** D8: a Sales manager with no team/region membership and no Head of Sales flag — nothing to show. */
     noRegionAssigned: team && !isHeadOfSales && managedRegions.length === 0,
+    /** R13-5: an administrator is warned about a region without an active Sales Manager (null for everyone else). */
+    regionCoverageWarning: flowActorRoles(actor).admin ? (await regionCoverage()).warning : null,
     totals: {
       open,
       drafts: byWhereNow.DRAFT,

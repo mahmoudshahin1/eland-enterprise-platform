@@ -10,6 +10,7 @@ import { Tabs } from '../ui/Tabs';
 import { CommercialInquiryDetail } from '../inquiry-quotation/CommercialInquiryDetail';
 import { FlowActionDialog } from '../quotation-flow/FlowActionDialog';
 import { SalesOwnerPanel } from '../quotation-flow/SalesOwnerPanel';
+import { UrgentPanel } from '../quotation-flow/UrgentPanel';
 import { SalesRoutingPanel } from '../quotation-flow/SalesRoutingPanel';
 import { SalesQuotationHeader } from './SalesQuotationHeader';
 import { CustomerReplyDialog } from './CustomerReplyDialog';
@@ -153,6 +154,8 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
               Sales Order <span className="font-mono font-semibold">{salesOrder.existingNumber}</span>
             </p>
           )}
+          {/* Urgent (R13-5) matters in every section, so it sits above the tabs. */}
+          <UrgentPanel token={page.token} inquiryId={flow.inquiryId} onChanged={() => void page.refreshAll()} />
           <div className="eq-panel eq-panel-in">
             <Tabs
               className="px-4"

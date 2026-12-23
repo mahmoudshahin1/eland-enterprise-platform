@@ -34,6 +34,9 @@ import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
 import { TechQuoteActivity, TechQuoteAttachments, TechQuoteChat } from './TechQuotePanels';
+import { UrgentPanel } from './UrgentPanel';
+import { CombinedOfferPanel } from './CombinedOfferPanel';
+import { QuotationFilesPanel } from './QuotationFilesPanel';
 import { ClarificationPanel } from './ClarificationPanel';
 import { TechQuoteHeader } from './TechQuoteHeader';
 import { OlderVersionBanner } from './OlderVersionBanner';
@@ -75,6 +78,8 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
   const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
   const [technical, setTechnical] = useState<TechnicalQuotation | null>(null);
   const [files, setFiles] = useState<QuotationFile[] | null>(null);
+  const [urgentApproved, setUrgentApproved] = useState(false);
+  const onUrgentState = useCallback((s: { request: { status: string } | null }) => setUrgentApproved(s.request?.status === 'APPROVED'), []);
   const [filesError, setFilesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -318,6 +323,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         onCopied={(id) => navigate(quotationFlowLinks.sales(id))}
       />
       <ReadOnlyBanner text={detail.readOnlyBanner} />
+      {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={onUrgentState} />}
       {detail.isCurrent && !canEdit && technical.lockedReason && (
         <div className="flex items-center gap-2 border border-[#ccdcec] bg-[#f2f6fb] px-4 py-3 text-[13px] text-[#002f60]" role="status" data-testid="techquote-locked">
           <Lock className="h-4 w-4 text-[#0050a2]" />
@@ -358,13 +364,16 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
           />
 
           {tab === 'attachments' && (
-            <TechQuoteAttachments
-              files={files}
-              filesError={filesError}
-              lines={technical.lines}
-              onDownloadSalesFile={(f) => download(() => quotationFlowApi.downloadFile(token, detail.inquiryId, f))}
-              onDownloadLineFile={(line, f) => download(() => quotationFlowApi.downloadLineFile(token, detail.inquiryId, line.id, f))}
-            />
+            <div className="space-y-3">
+              <QuotationFilesPanel token={token} inquiryId={detail.inquiryId} canWrite={canEdit} files={files} onChanged={() => void load(false)} />
+              <TechQuoteAttachments
+                files={files}
+                filesError={filesError}
+                lines={technical.lines}
+                onDownloadSalesFile={(f) => download(() => quotationFlowApi.downloadFile(token, detail.inquiryId, f))}
+                onDownloadLineFile={(line, f) => download(() => quotationFlowApi.downloadLineFile(token, detail.inquiryId, line.id, f))}
+              />
+            </div>
           )}
           {tab === 'chat' && (
             <div className="space-y-4">
@@ -425,6 +434,18 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
                   </div>
                 )}
               </div>
+
+              <CombinedOfferPanel
+                token={token}
+                inquiryId={detail.inquiryId}
+                lines={technical.lines}
+                canWrite={canEdit}
+                reloadKey={activityKey}
+                onSaved={(next) => {
+                  setTechnical(next);
+                  setActivityKey((k) => k + 1);
+                }}
+              />
 
               {recalcResults && recalcResults.length > 0 && (
                 <div className="border border-[#ccdcec] bg-white px-3 py-2 text-[12px]" role="status" data-testid="techquote-recalc-results">
@@ -549,7 +570,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         </div>
 
         <aside className="space-y-4">
-          <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={newCablesAwaitingApproval(technical.lines)} onChanged={onDecision} />
+          <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={newCablesAwaitingApproval(technical.lines)} urgentApproved={urgentApproved} onChanged={onDecision} />
         </aside>
       </div>
 

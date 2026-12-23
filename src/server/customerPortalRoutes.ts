@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
+import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
 import { projectInquiryForActor } from './commercialProjection';
@@ -311,7 +312,7 @@ customerPortalRouter.get('/inquiries/:id', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
-    const inquiry = await getInquiryById(req.params.id);
+    const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) {
       res.status(404).json({ error: 'Inquiry not found.' });
       return;

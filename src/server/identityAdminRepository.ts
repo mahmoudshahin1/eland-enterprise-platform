@@ -1,4 +1,5 @@
 import { IdentityStatus, IdentityUserType } from '@prisma/client';
+import { lastRegionManagerRefusal } from './salesRegionCoverage';
 import { hashPassword, hashOpaqueToken, randomOpaqueToken } from '../domain/passwordService';
 import { requirePermission } from '../domain/rbacEngine';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
@@ -255,6 +256,12 @@ export async function updateUser(
   return getUserById(id);
 }
 
+/** R13-5: the last active Sales Manager of a region stays (the server refuses; see salesRegionCoverage). */
+async function protectLastRegionManager(userId: string, kind: 'DEACTIVATE' | 'LOCK' | 'REMOVE_MANAGER_ROLE') {
+  const reason = await lastRegionManagerRefusal(userId, { kind });
+  if (reason) throw Object.assign(new Error(reason), { code: 'CONFLICT', http: 409 });
+}
+
 async function protectLastAdmin(userId: string) {
   const prisma = requirePrisma();
   const link = await prisma.userRole.findFirst({
@@ -272,7 +279,10 @@ async function protectLastAdmin(userId: string) {
 
 export async function setUserActive(id: string, active: boolean, actor: RequestActor) {
   requirePermission(actor, 'ADMIN', 'USER', 'DEACTIVATE');
-  if (!active) await protectLastAdmin(id);
+  if (!active) {
+    await protectLastAdmin(id);
+    await protectLastRegionManager(id, 'DEACTIVATE');
+  }
   const prisma = requirePrisma();
   const previous = await prisma.$transaction(async (tx) => {
     const prev = await tx.userAccount.findUnique({ where: { id } });
@@ -314,7 +324,10 @@ export async function setUserActive(id: string, active: boolean, actor: RequestA
 
 export async function setUserLocked(id: string, locked: boolean, actor: RequestActor) {
   requirePermission(actor, 'ADMIN', 'USER', 'LOCK');
-  if (locked) await protectLastAdmin(id);
+  if (locked) {
+    await protectLastAdmin(id);
+    await protectLastRegionManager(id, 'LOCK');
+  }
   const prisma = requirePrisma();
   const previous = await prisma.userAccount.findUnique({ where: { id } });
   if (!previous) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
@@ -435,6 +448,7 @@ export async function removeRole(userId: string, roleCode: string, actor: Reques
     });
   }
   if (roleCode === SYSTEM_ADMIN_ROLE_CODE) await protectLastAdmin(userId);
+  if (roleCode === 'SALES_MANAGER') await protectLastRegionManager(userId, 'REMOVE_MANAGER_ROLE');
   const prisma = requirePrisma();
   const role = await prisma.role.findUnique({ where: { code: roleCode } });
   if (!role) throw Object.assign(new Error('Role not found.'), { code: 'NOT_FOUND', http: 404 });
