@@ -12,6 +12,7 @@ import { ensureIdentitySeed } from '../identityService';
 import { cairoDayStart, listSalesQuotationFlows, listTechnicalOfficeQuotations, runQuotationFlowAction } from '../quotationFlowService';
 import { cairoYmd } from '../../domain/technicalOfficeMetrics';
 import type { OfficeListKey } from '../../domain/dashboardStates';
+import { listTechnicalOfficeAssignQueue } from '../technicalOfficeAssignService';
 import { getOfficeEngineerFigures, getOfficeManagerFigures, resetOfficeDashboardCache } from './officeDashboardService';
 import { officeScopeKey } from './officeWork';
 import { getSalesStates } from './salesStates';
@@ -144,6 +145,16 @@ describe('R13-15 dashboard figures, their lists and their scope', { skip: !hasDb
     const plain = await listTechnicalOfficeQuotations({ scope: 'all', pageSize: 1 }, p.mgr);
     const unknown = await listTechnicalOfficeQuotations({ scope: 'all', state: 'constructor', pageSize: 1 }, p.mgr);
     assert.equal(unknown.total, plain.total);
+  });
+
+  it("the Assign screen keeps its own list when its request names a card's state", async () => {
+    for (const view of ['open', 'unassigned']) {
+      const own = await listTechnicalOfficeAssignQueue({ view, source: 'SALES', search: `INQ-${stamp}`, pageSize: 100 }, p.mgr);
+      const named = await listTechnicalOfficeAssignQueue({ view, source: 'SALES', search: `INQ-${stamp}`, pageSize: 100, state: 'late', period: 'today' }, p.mgr);
+      assert.ok(own.total > 2 && own.rows.some((r) => r.inquiryId === id.BOX), `${view}: more than the late ones`);
+      assert.equal(named.total, own.total, view);
+      assert.deepEqual(named.rows.map((r) => r.inquiryId), own.rows.map((r) => r.inquiryId));
+    }
   });
 
   it('nothing of Sales that was not sent reaches the Technical Office, in a figure or in a list', async () => {
