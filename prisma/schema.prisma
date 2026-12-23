@@ -123,6 +123,7 @@ model CableMaster {
   bomVersions         BomVersion[]
   cableVersions       CableVersion[]
   cableStandards      CableStandard[]
+  approvedDrums       CableDrum[]
 
   @@index([fulfillmentPolicy])
   @@index([visibilityScope, ownerCustomerId])
@@ -6152,6 +6153,8 @@ model CableImportBatch {
   createdAt        DateTime               @default(now())
   rows             CableImportRow[]
   tds              CableImportTds[]
+  drumRows         CableImportDrumRow[]
+  cableDrumRows    CableImportCableDrumRow[]
 
   @@index([status])
   @@index([uploadedByUserId])
@@ -6182,6 +6185,74 @@ model CableImportRow {
   @@unique([batchId, sheetRow])
   @@index([materialNumber])
   @@index([status])
+}
+
+/// R13-14.6: one row of the "Drums" sheet of a cable import: Drum Master data waiting for a Technical Office manager. Used nowhere else.
+model CableImportDrumRow {
+  id              String               @id @default(cuid())
+  batchId         String
+  batch           CableImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetRow        Int
+  drumCode        String
+  /// Every column of the drum template as read ('' = not given).
+  params          Json
+  /// True when the drum code was in the Drum Master at upload time.
+  existingDrum    Boolean              @default(false)
+  /// The fields as the upload compared them: what a decided row shows.
+  reviewAtUpload  Json
+  status          CableImportRowStatus @default(PENDING_APPROVAL)
+  decisionReason  String?
+  decidedByUserId String?
+  decidedByName   String?
+  decidedAt       DateTime?
+
+  @@unique([batchId, sheetRow])
+  @@index([drumCode])
+}
+
+/// R13-14.6: one row of the "Cable drums" sheet of a cable import. The rows of one cable are decided together. Used nowhere else.
+model CableImportCableDrumRow {
+  id              String               @id @default(cuid())
+  batchId         String
+  batch           CableImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetRow        Int
+  materialNumber  String
+  drumCode        String
+  lengthM         Decimal
+  isDefault       Boolean              @default(false)
+  /// The cable's approved list at upload time: what a decided row is shown against.
+  listAtUpload    Json
+  status          CableImportRowStatus @default(PENDING_APPROVAL)
+  decisionReason  String?
+  decidedByUserId String?
+  decidedByName   String?
+  decidedAt       DateTime?
+
+  @@unique([batchId, sheetRow])
+  @@index([materialNumber])
+}
+
+/// R13-14.6: the approved drum list of a cable, history kept. At most one CURRENT default per cable (partial unique index in the
+/// migration); a row is never changed except to be superseded. On a quotation it is only a suggestion.
+model CableDrum {
+  id               String      @id @default(cuid())
+  materialNumber   String
+  cable            CableMaster @relation(fields: [materialNumber], references: [materialNumber], onDelete: Cascade)
+  drumCode         String
+  lengthM          Decimal
+  isDefault        Boolean     @default(false)
+  /// CURRENT or SUPERSEDED.
+  status           String      @default("CURRENT")
+  supersededAt     DateTime?
+  uploadedByUserId String
+  uploadedByName   String?
+  approvedById     String?
+  approvedByName   String?
+  approvedAt       DateTime
+  sourceBatchId    String
+
+  @@index([materialNumber, status])
+  @@index([sourceBatchId])
 }
 
 /// R13-14.2: a TDS PDF uploaded with a cable import. It waits with its row (no row: not matched) and is never hard-deleted.
