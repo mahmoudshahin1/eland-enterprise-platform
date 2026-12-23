@@ -3,7 +3,7 @@ import { salesPricingApprovalFor } from './salesPricingApproval';
 import { buildPricingAlarmView } from '../domain/pricingAlarms';
 import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
-import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
+import { issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
 import { InquiryStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
@@ -14,6 +14,7 @@ import {
   assertCanViewCustomerQuotation,
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { isInternalActor, projectV2QuotationForCustomer } from './commercialProjection';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
@@ -108,35 +109,6 @@ async function requireV2InquiryAuth(
     throw err;
   }
   return actor;
-}
-
-function projectCustomerQuotation(quotation: Record<string, unknown> | null) {
-  if (!quotation) return null;
-  const lines = Array.isArray(quotation.lines) ? quotation.lines : [];
-  return {
-    id: quotation.id,
-    // "Draft" until Sales issues the offer: the customer never sees a reserved number or the draft placeholder.
-    quotationNumber: customerOfferNumberLabel(quotation as { quotationNumber?: string | null; issuedAt?: Date | null }),
-    versionNo: quotation.versionNo,
-    status: quotation.status,
-    issuedAt: quotation.issuedAt,
-    validUntil: quotation.validUntil,
-    validityDays: quotation.validityDays,
-    commercialPricingStatus: quotation.commercialPricingStatus,
-    technicalOfferStatus: quotation.technicalOfferStatus,
-    commercialOfferStatus: quotation.commercialOfferStatus,
-    sellingPrice: quotation.sellingPrice,
-    customerDecision: quotation.customerDecision,
-    customerDecisionReason: quotation.customerDecisionReason,
-    customerDecisionAt: quotation.customerDecisionAt,
-    lines: lines.map((line: Record<string, unknown>) => ({
-      id: line.id,
-      lineNumber: line.lineNumber,
-      itemDescription: line.itemDescription,
-      plannedLengthM: line.plannedLengthM,
-      sellingPrice: line.sellingPrice,
-    })),
-  };
 }
 
 function handleErr(err: unknown, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
@@ -652,8 +624,8 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
     try {
       await deps.authorizeView(actor);
       const quotation = await deps.getQuotation(req.params.id, actor);
-      if (actor.userType === 'customer') {
-        return res.json({ quotation: projectCustomerQuotation(quotation as Record<string, unknown>) });
+      if (!isInternalActor(actor)) {
+        return res.json({ quotation: projectV2QuotationForCustomer(quotation as Record<string, unknown>) });
       }
       // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
       const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
@@ -772,7 +744,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/customer-decision', async (req
       decision,
       reason: body.reason,
     });
-    res.json({ quotation: actor.userType === 'customer' ? projectCustomerQuotation(quotation as unknown as Record<string, unknown>) : quotation });
+    res.json({ quotation: isInternalActor(actor) ? quotation : projectV2QuotationForCustomer(quotation as unknown as Record<string, unknown>) });
   } catch (err) {
     handleErr(err, res);
   }

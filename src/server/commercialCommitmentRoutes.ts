@@ -1,4 +1,10 @@
-import { projectSalesOrderForActor, projectSalesOrderListForActor } from './commercialProjection';
+import {
+  projectAgreementReleaseForActor,
+  projectCommitmentForActor,
+  projectSalesAgreementForActor,
+  projectSalesOrderForActor,
+  projectSalesOrderListForActor,
+} from './commercialProjection';
 import { Router } from 'express';
 import { getPrisma } from './db';
 import { DomainError } from '../platform/errors/domainError';
@@ -199,7 +205,7 @@ export function attachCommercialApprovalRoutes(quotationsRouter: Router) {
     if (!actor) return;
     try {
       const commitment = await createCommitmentFromQuotation(req.params.id, actor);
-      res.status(201).json({ commitment, message: 'Commercial commitment created from approved quotation.' });
+      res.status(201).json({ commitment: projectCommitmentForActor(commitment, actor), message: 'Commercial commitment created from approved quotation.' });
     } catch (err) {
       sendDomainError(res, err);
     }
@@ -214,7 +220,7 @@ commercialCommitmentsRouter.get('/', async (req, res) => {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : undefined;
     const commitments = await listCommitments(actor, { ...scope, status, inquiryId });
-    res.json({ commitments });
+    res.json({ commitments: commitments.map((commitment) => projectCommitmentForActor(commitment, actor)) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -231,7 +237,7 @@ commercialCommitmentsRouter.post('/', async (req, res) => {
     }
     const fulfillmentType = req.body?.fulfillmentType as 'DIRECT_ORDER' | 'SALES_AGREEMENT' | undefined;
     const commitment = await createCommitmentFromQuotation(quotationId, actor, { fulfillmentType });
-    res.status(201).json({ commitment, message: 'Commercial commitment created from approved quotation.' });
+    res.status(201).json({ commitment: projectCommitmentForActor(commitment, actor), message: 'Commercial commitment created from approved quotation.' });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -242,7 +248,7 @@ commercialCommitmentsRouter.get('/:id', async (req, res) => {
   if (!actor) return;
   try {
     const commitment = await getCommitmentById(req.params.id, actor);
-    res.json({ commitment });
+    res.json({ commitment: projectCommitmentForActor(commitment, actor) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -500,7 +506,7 @@ salesAgreementsRouter.get('/', async (req, res) => {
     const scope = await customerListFilter(actor);
     const commitmentId = typeof req.query.commitmentId === 'string' ? req.query.commitmentId : undefined;
     const agreements = await listSalesAgreements(actor, { ...scope, commitmentId });
-    res.json({ agreements });
+    res.json({ agreements: agreements.map((agreement) => projectSalesAgreementForActor(agreement, actor)) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -529,7 +535,7 @@ salesAgreementsRouter.get('/:id', async (req, res) => {
   if (!actor) return;
   try {
     const agreement = await getSalesAgreementById(req.params.id, actor);
-    res.json({ agreement });
+    res.json({ agreement: projectSalesAgreementForActor(agreement, actor) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -540,7 +546,7 @@ salesAgreementsRouter.get('/:id/releases', async (req, res) => {
   if (!actor) return;
   try {
     const releases = await listAgreementReleases(req.params.id, actor);
-    res.json({ releases });
+    res.json({ releases: releases.map((release) => projectAgreementReleaseForActor(release, actor)) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -566,7 +572,7 @@ agreementReleasesRouter.get('/:id', async (req, res) => {
   if (!actor) return;
   try {
     const release = await getAgreementReleaseById(req.params.id, actor);
-    res.json({ release });
+    res.json({ release: projectAgreementReleaseForActor(release, actor) });
   } catch (err) {
     sendDomainError(res, err);
   }

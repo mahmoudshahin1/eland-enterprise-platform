@@ -549,6 +549,25 @@ export function assertCanAccessInquiryOwnership(
   }
 }
 
+/**
+ * The ownership check as a route asks it: the refusal to answer with (403), or null when the actor may read the record. A check that failed for
+ * any other reason throws, so the route answers an error and never the record.
+ */
+export function inquiryOwnershipRefusal(
+  actor: RequestActor,
+  customerId: string,
+  customerMasterId?: string | null,
+  check: typeof assertCanAccessInquiryOwnership = assertCanAccessInquiryOwnership
+): DomainError | null {
+  try {
+    check(actor, customerId, customerMasterId);
+    return null;
+  } catch (err) {
+    if (err instanceof DomainError) return err;
+    throw err;
+  }
+}
+
 /** Internal costing runs and lineage are not exposed to customer portal actors. */
 export function assertCanRunV2Costing(actor: RequestActor): void {
   if (actor.userType === 'customer') {

@@ -15,7 +15,7 @@ import { getPublishedCableMetalQuotes, getPublishedCableMetalQuotesOnOrBefore } 
 import { exportInquiryExcel } from './inquiryExportService';
 import { sendExcelResponse } from './excelWorkbook';
 import {
-  assertCanAccessInquiryOwnership,
+  inquiryOwnershipRefusal,
   assertCanCalculateInquiryCost,
   assertCanManageInquiry,
   assertCanManageQuotations,
@@ -71,10 +71,14 @@ import {
 } from '../platform/metadata/metadataService';
 import { getPrisma } from './db';
 import {
+  isInternalActor,
+  projectActivityEventForActor,
+  projectCalculateLineForActor,
   projectInquiryForActor,
   projectInquiryListForActor,
   projectLineCalculationForActor,
   projectLineCostingForActor,
+  projectQuotationForActor,
   projectQuotationListForActor,
 } from './commercialProjection';
 import { resolveCustomerScope, assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
@@ -383,11 +387,8 @@ inquiriesRouter.get('/:id', async (req, res) => {
     const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) return res.status(404).json({ error: 'Inquiry not found.' });
 
-    try {
-      assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-    } catch (err) {
-      if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    }
+    const refused = inquiryOwnershipRefusal(actor, inquiry.customerId, inquiry.customerMasterId);
+    if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
 
     let shipmentMasters = {
       destinationPorts: [] as Array<{ code: string; name: string }>,
@@ -486,7 +487,7 @@ inquiriesRouter.post('/:id/lines', async (req, res) => {
     await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
     const inquiry = await getInquiryById(targetInquiryId, inquiryFileViewerOf(actor));
     res.status(201).json({
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
+      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
       message: 'Inquiry line added successfully.',
     });
@@ -527,7 +528,7 @@ inquiriesRouter.patch('/:id/lines/:lineId', async (req, res) => {
       await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
     }
     res.json({
-      line,
+      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
       revisedInquiryId: line.inquiryId !== req.params.id ? line.inquiryId : undefined,
       message: 'Inquiry line updated successfully.',
     });
@@ -544,7 +545,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/confirm', async (req, res
   try {
     const result = await confirmInquiryDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: result.line,
+      line: projectInquiryForActor({ lines: [result.line] }, actor).lines?.[0],
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || 'CONFIRMED',
       message: 'Drum plan confirmed.',
@@ -565,7 +566,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/auto-optimize', async (re
     assertCanUseDrumOptimization(actor);
     const result = await autoOptimizeInquiryLineDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: result.line,
+      line: projectInquiryForActor({ lines: [result.line] }, actor).lines?.[0],
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || 'CONFIRMED',
       summary: result.summary,
@@ -604,7 +605,7 @@ inquiriesRouter.post('/:id/lines/:lineId/duplicate', async (req, res) => {
   try {
     const line = await duplicateInquiryLine(req.params.id, req.params.lineId, actor);
     res.status(201).json({
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
+      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
       message: 'Inquiry line duplicated successfully.',
     });
   } catch (err: any) {
@@ -693,11 +694,11 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
     const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
-      lines: lines.map((row) => ({
+      lines: lines.map((row) => projectCalculateLineForActor({
         ...row,
         blockingReasons: bomReadable ? row.blockingReasons : messagesWithoutMaterials(row.blockingReasons, row.result),
         result: row.result ? projectLineCostingForActor(row.result, actor, bomReadable) : undefined,
-      })),
+      }, actor)),
       message: 'Inquiry costing completed.',
     });
   } catch (err: any) {
@@ -736,7 +737,7 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
     const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id, inquiryFileViewerOf(actor)) : null;
     res.json({
       result: projectLineCostingForActor(result, actor, bomReadable),
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
+      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
       message: 'Cost calculated successfully.',
     });
@@ -769,7 +770,7 @@ inquiriesRouter.get('/:id/lines/:lineId/costing', async (req, res) => {
     res.json({
       ...costing,
       breakdown: projectLineCostingForActor(costing.breakdown, actor, bomReadable),
-      line: projectInquiryForActor({ lines: [costing.line] }, actor).lines?.[0] ?? costing.line,
+      line: projectInquiryForActor({ lines: [costing.line] }, actor).lines?.[0],
       calculation: costing.calculation ? projectLineCalculationForActor(costing.calculation, actor, bomReadable) : null,
     });
   } catch (err: any) {
@@ -842,7 +843,7 @@ inquiriesRouter.get('/:id/activity', async (req, res) => {
 
   try {
     const events = await listInquiryActivity(req.params.id, actor);
-    res.json({ events });
+    res.json({ events: (events as unknown[]).map((event) => projectActivityEventForActor(event, actor)) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -998,7 +999,7 @@ inquiriesRouter.post('/:id/send-to-sales', async (req, res) => {
   try {
     const result = await sendInquiryToSales(req.params.id, req.body || {}, actor);
     res.json({
-      inquiry: result.inquiry,
+      inquiry: result.inquiry ? projectInquiryForActor(result.inquiry, actor) : result.inquiry,
       alreadySent: result.alreadySent,
       message: result.alreadySent ? 'Inquiry was already sent to Sales.' : 'Inquiry sent to Sales.',
     });
@@ -1198,15 +1199,13 @@ quotationsRouter.get('/:id', async (req, res) => {
     );
     if (!quotation) return res.status(404).json({ error: 'Quotation not found.' });
 
-    if (actor.userType === 'customer') {
-      try {
-        assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
-      } catch (err) {
-        if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-      }
+    if (!isInternalActor(actor)) {
+      // An actor whose type is not known is held to the customer's rule: their own records only.
+      const refused = inquiryOwnershipRefusal({ ...actor, userType: 'customer' }, quotation.customerId, quotation.customerMasterId);
+      if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
     }
 
-    res.json({ quotation });
+    res.json({ quotation: projectQuotationForActor(quotation, actor) });
   } catch (err: any) {
     if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
       return res.status(403).json({ error: err.message, code: err.code });

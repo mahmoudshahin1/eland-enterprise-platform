@@ -42,6 +42,8 @@ import { loadImportedCableCalculationEvidence } from './importedCableCalculation
 import { executeCostingForInquiryLine } from './costingOrchestrationService';
 import { buildCostingRequestFromInquiryLine } from '../services/costingRequestService';
 import { approvedCatalogCableCanCalculate } from '../domain/importedCableCalculationAuthority';
+import { messagesWithoutMaterials } from './bomAccess';
+import { isInternalActor, projectCalculateLineForActor } from './commercialProjection';
 import { projectCalculateResultForActor as projectPortalCalculateResult } from '../domain/calculateResultProjection';
 import {
   parseInquiryDrumSchedule,
@@ -109,7 +111,19 @@ export function projectCalculateResultForActor(
   result: VipCalculateResult,
   actor: RequestActor
 ): VipCalculateResult {
-  return projectPortalCalculateResult(result, actor);
+  if (isInternalActor(actor)) return result;
+  // Whoever is not internal: no material named in a reason, no costing run or calculation id.
+  const customer = projectPortalCalculateResult(result, { userType: 'customer' });
+  // The header's own metal prices are the customer's to complete: those messages stay word for word (the page looks for them).
+  const headerMetal = /copper price|alumini?um price|published cash ask/i;
+  const reasons = (messages: string[]) => (messages || []).flatMap((m) => (headerMetal.test(m) ? [m] : messagesWithoutMaterials([m], result)));
+  return {
+    ...customer,
+    gates: (customer.gates || []).map((gate) => ({ ...gate, message: reasons([gate.message])[0] ?? '' })),
+    blockingReasons: reasons(customer.blockingReasons),
+    optionalWarnings: reasons(customer.optionalWarnings),
+    lines: (customer.lines || []).map((line) => projectCalculateLineForActor({ ...line, blockingReasons: reasons(line.blockingReasons) }, actor)),
+  };
 }
 
 async function loadVipLineReadinessInputs(inquiryId: string, actor: RequestActor): Promise<{
