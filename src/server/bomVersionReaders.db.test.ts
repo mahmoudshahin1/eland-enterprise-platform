@@ -196,7 +196,7 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
 
     const run = async (inquiryLineId?: string) => {
       const result = await executeCostingForInquiryLine(
-        { materialNumber: masters!.material, costingDate: '2026-12-23', quantity: 1, lengthMeters: 1000, currency: 'USD' },
+        { materialNumber: masters!.material, costingDate: '2026-12-23', quantity: 1, lengthMeters: 1000, currency: 'USD', previewOnly: false },
         { id: people.admin.id, name: people.admin.name },
         { persist: true, ...(inquiryLineId ? { inquiryLineId, inquiryId: line.inquiryId } : {}) }
       );
