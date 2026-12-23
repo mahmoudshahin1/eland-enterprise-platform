@@ -79,8 +79,10 @@ function toFile(r: Prisma.CableTdsGetPayload<{ include: typeof FILE_INCLUDE }>):
 /**
  * By line id, what the Technical Office sees and opens. Before Release: the TDS approved now. On a released quotation a line that carries
  * an approved TDS shows that file, even when a newer one was approved since; an issued quotation shows only the files its lines carry.
+ * A customer's own inquiry takes no approved TDS, so none is shown, opened or said to be for another version there.
  */
 export async function shownApprovedTds(db: Db, inquiryId: string, lines: ReadonlyArray<LineCable & { id: string }>): Promise<Map<string, LineTdsChoice<ApprovedTdsFile>>> {
+  if (!(await takesApprovedTds(db, inquiryId))) return new Map(lines.map((l) => [l.id, { tds: null, lineVersionNo: null, otherVersionNo: null }]));
   const choices = await approvedTdsOfLines(db, lines);
   const state = await db.commercialInquiry.findUnique({
     where: { id: inquiryId },

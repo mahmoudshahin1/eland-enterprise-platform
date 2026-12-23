@@ -396,6 +396,7 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
         select: {
           lineNumber: true,
           materialNumber: true,
+          cableVersionId: true,
           // Ids only: the file bytes are read just for the lines that match.
           attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: 'MANUAL_UPLOAD' }, select: { id: true } },
         },
@@ -405,18 +406,20 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
   if (!previous) return;
   const lines = await tx.commercialInquiryLine.findMany({
     where: { inquiryId: version.id },
-    select: { id: true, lineNumber: true, materialNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true } } },
+    select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true } } },
   });
   // Only the same Cable Master cable keeps its file: same line first, then (after a reorder) the first
   // unused earlier line with that material. A free-text cable has no material number to prove it is the
   // same cable, so the engineer uploads its file again.
   const pairs = pairLinesWithPreviousVersion(previous.lines, lines);
   for (const line of lines) {
-    // R13-14.3: an approved TDS already on the line gives way to the engineer's file of the version before.
+    // R13-14.3: an approved TDS already on the line gives way to the engineer's file of the version before only when that line used the
+    // same cable version (a missing version counts as different).
     if (line.attachments.some((a) => a.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS)) continue;
     const match = pairs.get(line.id);
     const fileId = match?.attachments[0]?.id;
     if (!fileId) continue;
+    if (line.attachments.length > 0 && !(line.cableVersionId && match.cableVersionId === line.cableVersionId)) continue;
     const file = await tx.commercialInquiryLineAttachment.findUnique({ where: { id: fileId } });
     if (!file) continue;
     if (line.attachments.length > 0) await tx.commercialInquiryLineAttachment.deleteMany({ where: { id: { in: line.attachments.map((a) => a.id) } } });

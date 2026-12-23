@@ -101,6 +101,24 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     });
   const viewLines = async (inquiryId: string) => (await getTechnicalOfficeQuotation(inquiryId, people.engineer)).lines;
 
+  /** Presses the open route of a line's approved TDS, signed in as this person. */
+  async function openApprovedRoute(actor: RequestActor, inquiryId: string, lineId: string) {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/quotation-flow', quotationFlowRouter);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    try {
+      const sessionId = `s-${actor.id}-${inquiryId}`;
+      await getPrisma()!.userSession.create({ data: { id: sessionId, userId: actor.id!, refreshTokenHash: `${sessionId}-refresh`, expiresAt: new Date(Date.now() + 3600_000) } });
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/quotation-flow/quotations/${inquiryId}/technical/lines/${lineId}/approved-tds`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${signTestToken({ ...actor, sessionId })}` } });
+      return { status: res.status, type: res.headers.get('content-type'), disposition: res.headers.get('content-disposition'), text: await res.text() };
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  }
+
   async function priced(inquiryId: string) {
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
     await createV2QuotationDraft(inquiryId, people.sales, {});
@@ -299,43 +317,64 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     const { inquiryId, lineIds } = await atTechnicalOffice('RTE', [cable]);
     await approveTds(cable, 'نشرة rte');
     await release(inquiryId);
-    const app = express();
-    app.use(express.json());
-    app.use('/api/quotation-flow', quotationFlowRouter);
-    const server = app.listen(0, '127.0.0.1');
-    await new Promise((r) => server.once('listening', r));
-    try {
-      const get = async (actor: RequestActor) => {
-        const sessionId = `s-${actor.id}-${stamp}`;
-        await getPrisma()!.userSession.create({ data: { id: sessionId, userId: actor.id!, refreshTokenHash: `${sessionId}-refresh`, expiresAt: new Date(Date.now() + 3600_000) } });
-        const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/quotation-flow/quotations/${inquiryId}/technical/lines/${lineIds[0]}/approved-tds`;
-        return fetch(url, { headers: { Authorization: `Bearer ${signTestToken({ ...actor, sessionId })}` } });
-      };
-      const ok = await get(people.engineer);
-      assert.deepEqual([ok.status, ok.headers.get('content-type')], [200, 'application/pdf']);
-      assert.match(ok.headers.get('content-disposition') ?? '', /^attachment; filename="_+ rte\.pdf"; filename\*=UTF-8''%D9/);
-      assert.equal(await ok.text(), pdfBytes('نشرة rte').toString());
-    } finally {
-      await new Promise((r) => server.close(r));
-    }
+    const ok = await openApprovedRoute(people.engineer, inquiryId, lineIds[0]);
+    assert.deepEqual([ok.status, ok.type], [200, 'application/pdf']);
+    assert.match(ok.disposition ?? '', /^attachment; filename="_+ rte\.pdf"; filename\*=UTF-8''%D9/);
+    assert.equal(ok.text, pdfBytes('نشرة rte').toString());
     const [offer] = await offersOf(inquiryId);
     assert.equal(Buffer.from((await downloadLineAttachmentForActor(people.customer, inquiryId, lineIds[0], offer.id)).content!).toString(), pdfBytes('نشرة rte').toString());
   });
 
-  it('a customer own (Eland / VIP) inquiry takes no approved TDS: its lines are as before this step', async () => {
-    const cable = await freshCable('VIP');
-    await approveTds(cable, 'vip-a');
+  it('a customer own (Eland / VIP) inquiry takes no approved TDS: none on its lines, shown or opened', async () => {
+    const same = await freshCable('VIP');
+    const moved = await freshCable('VIPB');
+    await approveTds(same, 'vip-a');
+    await approveTds(moved, 'vip-b');
+    await nextCableVersion(moved);
     const number = `INQ-${stamp}-VIP`;
     const inquiry = await getPrisma()!.commercialInquiry.create({
       data: {
         inquiryNumber: number, inquiryGroupKey: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, currency: 'USD', createdBy: 'Customer',
         commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' },
-        lines: { create: [{ lineNumber: 1, materialNumber: cable, cableDescription: 'VIP line' }] },
+        lines: { create: [same, moved].map((materialNumber, i) => ({ lineNumber: i + 1, materialNumber, cableDescription: 'VIP line' })) },
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
     await attachMissingLineTds(inquiry.id, people.customer);
-    assert.deepEqual((await offersOf(inquiry.id)).filter((o) => o.source === 'APPROVED_CABLE_TDS'), []);
+    for (const line of inquiry.lines) {
+      const attached = await getPrisma()!.commercialInquiryLineAttachment.findMany({ where: { inquiryLineId: line.id } });
+      assert.deepEqual(attached.map((a) => a.source), ['SYSTEM_TDS']);
+    }
+    // Neither the approved file of its version nor the note about another version.
+    assert.deepEqual((await viewLines(inquiry.id)).map((l) => [l.approvedTds, l.approvedTdsNote]), [[null, null], [null, null]]);
+    await assert.rejects(readApprovedTds(inquiry.id, inquiry.lines[0].id, people.engineer), /no approved TDS/);
+    assert.equal((await openApprovedRoute(people.engineer, inquiry.id, inquiry.lines[0].id)).status, 404);
+  });
+
+  it('an engineer file of another cable version does not replace the approved TDS of a new version line', async () => {
+    const prisma = getPrisma()!;
+    const cable = await freshCable('CARRY');
+    const { inquiryId, lineIds } = await atTechnicalOffice('CARRY', [cable]);
+    await uploadTechnicalOffer(inquiryId, lineIds[0], upload('car-v1-own'), people.engineer);
+    await release(inquiryId);
+    await priced(inquiryId);
+    await nextCableVersion(cable);
+    await approveTds(cable, 'car-v2');
+    const { commercialMetadata } = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    await prisma.commercialInquiry.update({ where: { id: inquiryId }, data: { commercialMetadata: { ...(commercialMetadata as object), inquiryProcessSource: 'CREATED_BY_SALES' } } });
+    const second = await copyInquiryToNewVersion(inquiryId, people.sales, { mode: 'STAFF' });
+    // The line is removed and added again: the new one uses version 2, and gets its approved TDS as a line added on the screen does.
+    await prisma.commercialInquiryLine.deleteMany({ where: { inquiryId: second.id } });
+    await prisma.commercialInquiryLine.create({ data: { inquiryId: second.id, lineNumber: 1, materialNumber: cable, cableDescription: 'added again', requestedLengthMeters: 1000 } });
+    await attachMissingLineTds(second.id, people.sales);
+    const files = async () => (await offersOf(second.id)).map((o) => [o.source, o.fileName]);
+    assert.deepEqual(await files(), [['APPROVED_CABLE_TDS', 'car-v2.pdf']]);
+    await runQuotationFlowAction(second.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
+    assert.deepEqual(await files(), [['APPROVED_CABLE_TDS', 'car-v2.pdf']]);
+    const flow = await prisma.quotationFlow.findUniqueOrThrow({ where: { inquiryId: second.id } });
+    if (!flow.holderUserId) await runQuotationFlowAction(second.id, { action: 'take' }, people.engineer);
+    await release(second.id);
+    assert.deepEqual(await files(), [['APPROVED_CABLE_TDS', 'car-v2.pdf']]);
   });
 
   it('a line that moves to another version or another cable loses the approved TDS', async () => {
