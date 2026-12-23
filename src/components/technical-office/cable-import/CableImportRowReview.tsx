@@ -21,6 +21,11 @@ export const CableImportRowReview: React.FC<{ review: ImportRowReview; material:
         {review.blockers.map((b) => <li key={b}>{b}</li>)}
       </ul>
     ) : null}
+    {review.tds && (
+      <p className="text-[12px]" data-testid="cable-import-review-tds">
+        {review.tds.length ? <>TDS to approve: <span className="font-semibold">{review.tds.map((t) => `${t.fileName} (matched by ${t.matchedBy === 'PERSON' ? 'a person' : 'file name'})`).join(', ')}</span></> : 'No TDS'}
+      </p>
+    )}
     {!review.live && <p className="text-[12px] text-slate-600">This row is decided: it is shown as it was when the file was uploaded.</p>}
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[12px]" data-testid="cable-import-fields" aria-label={`All fields of ${material}`}>

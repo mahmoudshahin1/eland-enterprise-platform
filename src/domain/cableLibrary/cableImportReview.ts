@@ -36,6 +36,8 @@ export interface ImportReviewBomLine {
 }
 
 export interface ImportRowReview {
+  /** R13-14.2: for a waiting row, the TDS files an approval would take, read with the fingerprint. */
+  tds?: Array<{ id: string; fileName: string; matchedBy: string | null }>;
   rowId: string;
   /** True while the row waits: the comparison is with what is in force now. */
   live: boolean;

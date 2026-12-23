@@ -277,12 +277,11 @@ export async function reviewCableImport(batchId: string, actor: RequestActor): P
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, rows: { orderBy: { sheetRow: 'asc' } } } });
   if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
-  const { masters, cables, currentBom, fingerprint } = await batchLiveState(prisma, batch.rows);
+  const { masters, cables, currentBom, tdsByRow, fingerprint } = await batchLiveState(prisma, batch.rows);
   // A code only a stored change still names (a line removed by a decided row) has no description to show.
   const descriptions = await rawMaterialsOf(prisma, [...batch.rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)]);
   const rawMaterials = new Set(descriptions.keys());
   const gate = cableImportDecisionGate({ roleCodes: rolesOf(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
-  const waitingTds = await waitingTdsByRow(prisma, batch.rows.filter((r) => r.status === 'PENDING_APPROVAL').map((r) => r.id));
   return {
     batchId: batch.id,
     fingerprint,
@@ -300,8 +299,13 @@ export async function reviewCableImport(batchId: string, actor: RequestActor): P
         master,
         rawMaterials,
       );
-      const tdsWhy = tdsBlockers(waitingTds.get(r.id) ?? [], gate.allowed ? actor.id : null).map((why) => `Cannot be approved: ${why}`);
-      return tdsWhy.length ? { ...row, blockers: [...(row.blockers ?? []), ...tdsWhy] } : row;
+      const files = tdsByRow.get(r.id) ?? [];
+      const tdsWhy = tdsBlockers(files, gate.allowed ? actor.id : null).map((why) => `Cannot be approved: ${why}`);
+      return {
+        ...row,
+        ...(tdsWhy.length ? { blockers: [...(row.blockers ?? []), ...tdsWhy] } : {}),
+        ...(r.status === 'PENDING_APPROVAL' ? { tds: files.map((f) => ({ id: f.id, fileName: f.fileName, matchedBy: f.matchedBy })) } : {}),
+      };
     }),
   };
 }

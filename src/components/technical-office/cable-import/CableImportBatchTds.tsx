@@ -1,6 +1,7 @@
 /** The TDS files of one import as a whole: Add TDS files, the sending progress, and the PDFs no cable was chosen for. R13-14.2. */
 import React from 'react';
 import type { CableImportBatchView } from '../../../services/cableImportApiService';
+import { CableChoice } from './CableChoice';
 import { QUIET_BUTTON, type TdsActions } from './CableImportRowTds';
 import type { TdsUploads } from './useTdsUploads';
 
@@ -51,10 +52,7 @@ export const CableImportBatchTds: React.FC<Props> = ({ b, busy, actions, uploads
                 <button type="button" className={QUIET_BUTTON} data-testid="cable-import-tds-open" aria-label={`Open ${t.fileName}`} onClick={() => actions.open(b.id, t.id)}>Open</button>
                 {b.canChangeTds && (
                   <>
-                    <select className="eq-input w-auto" aria-label={`Cable for ${t.fileName}`} value="" disabled={busy} onChange={(e) => e.target.value && actions.match(b.id, t.id, e.target.value)}>
-                      <option value="">Choose its cable</option>
-                      {waiting.map((r) => <option key={r.id} value={r.id}>{r.materialNumber}{r.c2No ? ` (C2 ${r.c2No})` : ''}</option>)}
-                    </select>
+                    <CableChoice fileName={t.fileName} cables={waiting} busy={busy} onChoose={(rowId) => actions.match(b.id, t.id, rowId)} />
                     <button type="button" className={QUIET_BUTTON} disabled={busy} data-testid="cable-import-tds-remove" aria-label={`Remove ${t.fileName}`} onClick={() => actions.remove(b.id, t.id)}>Remove</button>
                   </>
                 )}

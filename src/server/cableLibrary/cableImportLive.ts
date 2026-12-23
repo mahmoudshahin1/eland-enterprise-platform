@@ -87,8 +87,11 @@ export async function batchLiveState(db: Db, rows: readonly StagedRowState[]) {
   const cables = await comparedCablesOf(db, present);
   const currentBom = await currentBomLinesOf(db, present);
   // The TDS files on the waiting rows are part of what the approver saw.
-  const tds = waiting.length ? await db.cableImportTds.findMany({ where: { rowId: { in: waiting.map((r) => r.id) }, status: 'PENDING_APPROVAL' }, select: { id: true, rowId: true }, orderBy: { id: 'asc' } }) : [];
-  const tdsOf = (rowId: string) => tds.filter((t) => t.rowId === rowId).map((t) => t.id);
+  // The review shows the files from this same read, so what is shown is what the fingerprint covers.
+  const tds = waiting.length ? await db.cableImportTds.findMany({ where: { rowId: { in: waiting.map((r) => r.id) }, status: 'PENDING_APPROVAL' }, select: { id: true, rowId: true, fileName: true, matchedBy: true, uploadedByUserId: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : [];
+  const tdsByRow = new Map<string, typeof tds>();
+  for (const t of tds) tdsByRow.set(t.rowId!, [...(tdsByRow.get(t.rowId!) ?? []), t]);
+  const tdsOf = (rowId: string) => (tdsByRow.get(rowId) ?? []).map((t) => t.id).sort();
   const seen = [...rows]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((r) => {
@@ -97,5 +100,5 @@ export async function batchLiveState(db: Db, rows: readonly StagedRowState[]) {
       if (!r.existingMaterial || !master) return [r.id, r.status, master, tdsOf(r.id)];
       return [r.id, r.status, master, cables.get(master.toUpperCase()), bomSignature(currentBom.get(master.toUpperCase())), tdsOf(r.id)];
     });
-  return { masters, cables, currentBom, fingerprint: createHash('sha256').update(JSON.stringify(seen)).digest('hex') };
+  return { masters, cables, currentBom, tdsByRow, fingerprint: createHash('sha256').update(JSON.stringify(seen)).digest('hex') };
 }

@@ -420,6 +420,7 @@ describe('the cable import screen in the browser', { skip }, () => {
   it('R13-14.2: each row shows its TDS with Open or "No TDS"; an unmatched PDF is matched by choosing its cable, or removed', async () => {
     const opened: string[] = [];
     await open(manager, { batches: [withTds()] }, {
+      review: () => reviewWithTds({ r1: [['t1', 'NEW-1.pdf']] }),
       tds: (c: FetchCall) => (/\/tds\//.test(c.url) ? { body: c.url.endsWith('/file') ? 'pdf-bytes' : { id: 't' } } : undefined),
     });
     const win = (globalThis as unknown as { window: { open: unknown } }).window;
@@ -451,6 +452,53 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.match(ui!.byTestId('cable-import-row-tds').textContent ?? '', /TDS approved by Mona Manager on .* for version 3/);
     assert.equal(ui!.all('[data-testid="cable-import-tds-remove"]').length, 0);
     assert.equal(ui!.all('[data-testid="cable-import-add-tds"]').length, 0);
+  });
+
+  const reviewWithTds = (byRow: Record<string, Array<[string, string]>>) => ({
+    batchId: 'b1', fingerprint: 'seen',
+    rows: ['r1', 'r2'].map((id) => ({ ...review(id, id === 'r2'), tds: (byRow[id] ?? []).map(([fileId, fileName]) => ({ id: fileId, fileName, matchedBy: 'FILE_NAME' })) })),
+  });
+  const rowTds = () => ui!.all('[data-testid="cable-import-row-tds"]').map((e) => e.textContent ?? '');
+
+  it('R13-14.2: a file a colleague added after the list was read is shown with the review, beside Approve and in its row', async () => {
+    // The list says neither row has a file; the review, read later, has one for NEW-2.
+    await open(manager, { batches: [batch({ canChangeTds: true, rows: [row(1, { tds: [] }), row(2, { tds: [] })] })] }, { review: () => reviewWithTds({ r2: [['t5', 'late.pdf']] }) });
+    await ui!.waitFor(() => !approve().disabled, 'Approve on');
+    assert.match(rowTds()[1], /TDS: late\.pdf/);
+    assert.equal(rowTds()[0], 'No TDS');
+    assert.match(ui!.byTestId('cable-import-approve-tds').textContent ?? '', /TDS files that will be approved: 1.*NEW-2: late\.pdf/);
+    assert.ok(ui!.all('[data-testid="cable-import-review-tds"]').some((e) => /late\.pdf \(matched by file name\)/.test(e.textContent ?? '')));
+    await ui!.click(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-1"]')!);
+    assert.match(ui!.byTestId('cable-import-approve-tds').textContent ?? '', /No TDS file will be approved/);
+  });
+
+  it('R13-14.2: while the review has failed no row says "No TDS"; Retry brings the files', async () => {
+    let n = 0;
+    await open(manager, { batches: [batch({ rows: [row(1, { tds: [] }), row(2, { tds: [] })] })] }, { review: () => ((n += 1) === 1 ? null : reviewWithTds({ r2: [['t5', 'late.pdf']] })) });
+    await ui!.waitFor(() => /could not|not available/.test(ui!.text()), 'the failure');
+    assert.deepEqual(rowTds(), ['TDS not checked yet', 'TDS not checked yet']);
+    assert.equal(approve().disabled, true);
+    await ui!.click(ui!.byTestId('cable-import-review-retry'));
+    await ui!.waitFor(() => !approve().disabled, 'loaded');
+    assert.equal(rowTds()[0], 'No TDS');
+    assert.match(rowTds()[1], /late\.pdf/);
+  });
+
+  it('R13-14.2: a matched file offers another cable beside Open and Remove', async () => {
+    await open(manager, { batches: [withTds()] }, {
+      review: () => reviewWithTds({ r1: [['t1', 'NEW-1.pdf']] }),
+      tds: (c: FetchCall) => (/\/tds\//.test(c.url) ? { body: { id: 't1' } } : undefined),
+    });
+    await ui!.waitFor(() => !approve().disabled, 'Approve on');
+    assert.equal(ui!.host.querySelector('select[aria-label="Cable for NEW-1.pdf"]'), null);
+    await ui!.click(ui!.host.querySelector<HTMLButtonElement>('button[aria-label="Change the cable of NEW-1.pdf"]')!);
+    const select = ui!.host.querySelector<HTMLSelectElement>('select[aria-label="Cable for NEW-1.pdf"]')!;
+    assert.deepEqual(Array.from(select.options).map((o) => o.value), ['', 'r2']);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor((select.ownerDocument.defaultView as unknown as { HTMLSelectElement: typeof HTMLSelectElement }).HTMLSelectElement.prototype, 'value')!.set!.call(select, 'r2');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/imports/b1/tds/t1/match'))!.body, { rowId: 'r2' });
   });
 
   it('R13-14.1: two waiting batches of one cable: deciding one reads the other review again', async () => {

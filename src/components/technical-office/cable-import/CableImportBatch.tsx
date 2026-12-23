@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { cableImportApi, type CableImportBatchView, type ImportRowReview } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { cairoDateTime } from '../../../domain/cairoDateTime';
+import { CableImportApproveTds } from './CableImportApproveTds';
 import { CableImportChangeList } from './CableImportChangeList';
 import { CableImportBatchTds } from './CableImportBatchTds';
 import { CableImportRowTds, type TdsActions } from './CableImportRowTds';
@@ -75,6 +76,12 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
     show(new Set(allPageOpen ? [...open].filter((id) => !onPage.has(id)) : [...open, ...onPage]));
   };
   const columns = b.canDecide ? 7 : 6;
+  // A waiting row shows the files read with the review (what Approve takes), not those of the older queue list.
+  const tdsOf = (r: CableImportBatchView['rows'][number]) => {
+    const read = r.status === 'PENDING_APPROVAL' ? review?.rows.get(r.id) : undefined;
+    const files = read ? (read.tds ?? []).map((t) => ({ id: t.id, fileName: t.fileName, status: 'PENDING_APPROVAL', uploadedByName: null })) : r.tds ?? [];
+    return { files, unchecked: b.canDecide && r.status === 'PENDING_APPROVAL' && !read };
+  };
   return (
     <section className="border border-[#ccdcec] bg-white p-3 space-y-2" data-testid="cable-import-batch" data-batch={b.id} data-status={b.status}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -144,7 +151,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
                 <td className="p-2">
                   {r.designation}
                   {r.bomLines ? <div className="text-slate-500">{r.bomLines} BOM line{r.bomLines === 1 ? '' : 's'}</div> : null}
-                  <CableImportRowTds batchId={b.id} row={r} canChange={Boolean(b.canChangeTds)} busy={busy} actions={tdsActions} />
+                  <CableImportRowTds batchId={b.id} {...tdsOf(r)} otherCables={b.canChangeTds ? pendingRows.filter((x) => x.id !== r.id) : []} canChange={Boolean(b.canChangeTds)} busy={busy} actions={tdsActions} />
                   <button type="button" className="mt-1 block text-[#0050a2] hover:underline" data-testid="cable-import-show" aria-expanded={open.has(r.id)} onClick={() => toggleOpen(r.id)}>
                     {open.has(r.id) ? 'Hide fields and BOM' : 'Show all fields and BOM'}
                   </button>
@@ -167,6 +174,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
       </div>
       {b.canDecide ? (
         <div className="space-y-2">
+          {review && <CableImportApproveTds rows={rowIds.length ? pendingRows.filter((r) => rowIds.includes(r.id)) : pendingRows} review={review.rows} />}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="eq-btn2" disabled={busy || !review} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds, review?.fingerprint).then((done) => { if (done) setPicked(new Set()); })}>
               {rowIds.length ? `Approve the ${rowIds.length} picked` : `Approve all ${pendingRows.length}`}
