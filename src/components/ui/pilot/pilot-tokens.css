@@ -237,7 +237,7 @@
   [data-ui-pilot] .dash-look .dl-row-stack { flex-direction: column; align-items: stretch; gap: 6px; }
   [data-ui-pilot] .dash-look .dl-row-stack .truncate { white-space: normal; overflow-wrap: anywhere; }
   [data-ui-pilot] .dash-look .dl-row-stack .dl-age { text-align: left; }
-  [data-ui-pilot] .dash-look .dl-row-stack > .dl-btn { align-self: flex-start; }
+  [data-ui-pilot] .dash-look .dl-row-stack > .dl-btn { align-self: flex-start; min-height: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

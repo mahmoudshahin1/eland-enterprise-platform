@@ -55,13 +55,14 @@ describe('R13-4 Planning screen', { skip }, () => {
   });
 
   it('R13-16: the order shows its revision and "Amendment waiting"; it is read only, with no price and no button', async () => {
-    await boot({ ...ROW, salesOrder: { ...ROW.salesOrder, revisionNo: 1, amendmentPending: true } });
+    await boot({ ...ROW, salesOrder: { ...ROW.salesOrder, revisionNo: 1, amendmentPending: true, totalValue: 987654, currency: 'USD' } });
     const page = await mount(<DepartmentQuotationBox department="planning" selectedId={null} onSelect={() => undefined} />, '/internal/planning');
     await page.waitFor(() => page.text().includes('QUO26-00007'), 'the row');
     const cell = page.byTestId('planning-sales-order');
     assert.match(cell.textContent ?? '', /SO-26-001\s*Rev\.1/);
     assert.match(page.byTestId('order-amendment-waiting-SO-26-001').textContent ?? '', /Amendment waiting/);
     assert.equal(cell.querySelectorAll('button, a, input').length, 0);
+    assert.ok(!/987|654|USD|price/i.test(page.byTestId('dept-table-planning').textContent ?? ''), 'no price, even if one were sent');
     await page.unmount();
   });
 

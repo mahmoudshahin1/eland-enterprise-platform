@@ -179,6 +179,34 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
     const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
     assert.match(phone, /\.dash-look \.dl-days \{ overflow-x: auto;/);
     assert.match(phone, /\.dash-look \.dl-row-stack \{ flex-direction: column;/);
+    assert.match(phone, /\.dash-look \.dl-days > \* \{ flex: 1 0 2\.75rem; \}/, 'a day keeps a readable width');
+    assert.match(phone, /\.dash-look \.dl-row-stack > \.dl-btn \{[^}]*min-height: 40px;/, 'a finger can press Assign');
+    assert.ok(!css.slice(0, css.indexOf('@media (max-width: 639px)')).includes('.dl-days'), 'a wide screen is as before');
+  });
+
+  it('Technical Office manager: the days box opens at the newest day, scrolls only itself, and a refresh leaves it where the reader put it', async () => {
+    env = installDom(officeScreen.user, server(officeScreen.scope, { newLook: true }));
+    // jsdom lays nothing out: give every element a width to scroll, and remember what is scrolled.
+    const proto = (globalThis as unknown as { window: { HTMLElement: { prototype: object } } }).window.HTMLElement.prototype;
+    const scrolled = new Map<HTMLElement, number>();
+    Object.defineProperty(proto, 'scrollWidth', { configurable: true, get: () => 720 });
+    Object.defineProperty(proto, 'scrollLeft', {
+      configurable: true,
+      get(this: HTMLElement) { return scrolled.get(this) ?? 0; },
+      set(this: HTMLElement, v: number) { scrolled.set(this, v); },
+    });
+    ui = await mount(officeScreen.element, officeScreen.url);
+    const page = ui;
+    await page.waitFor(() => page.all('[data-testid="moves-days"]').length === 1 && !page.text().includes('Loading…'), 'the chart');
+    const box = page.byTestId('moves-days');
+    assert.equal(box.scrollLeft, 720, 'at the newest day');
+    assert.deepEqual([...scrolled.keys()], [box], 'nothing else was scrolled');
+    box.scrollLeft = 100;
+    const reads = () => env!.calls.filter((c) => c.url.includes('manager-states')).length;
+    const before = reads();
+    await page.click(page.button('Refresh'));
+    await page.waitFor(() => reads() > before && !page.text().includes('Loading…'), 'the refresh');
+    assert.equal(page.byTestId('moves-days').scrollLeft, 100);
   });
 
   it('a row with no button (the engineer\'s own list) does not stack', async () => {
