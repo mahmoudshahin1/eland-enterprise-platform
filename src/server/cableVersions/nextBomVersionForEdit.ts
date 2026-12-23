@@ -19,6 +19,11 @@ export interface BomEditContext {
   /** What wrote the version (BomVersion.source). */
   source: 'BOM_SCRAP' | 'BOM_GOVERNANCE';
   approverId?: string | null;
+  /**
+   * The caller names the version Costing reads (the BOM in force, by its dates): the edit is based on exactly that one, not on a newer
+   * approved version dated for another day.
+   */
+  exactVersion?: boolean;
 }
 
 export interface BomVersionForEdit {
@@ -42,7 +47,7 @@ export async function bomVersionForEdit(tx: Tx, material: string, requestedVersi
   if (locked.length === 0) return { bomVersionNo: requestedVersionNo, wroteNext: false };
   await ensureFirstBomVersion(tx, material);
   // The newest BOM: when it is not used yet (an earlier edit made it, nobody quoted with it), the edit goes into it; only a used one is copied.
-  const bomVersionNo = await newestBomVersionNo(tx, material, requestedVersionNo);
+  const bomVersionNo = ctx.exactVersion ? requestedVersionNo : await newestBomVersionNo(tx, material, requestedVersionNo);
   if (!(await bomVersionIsUsed(tx, material, bomVersionNo))) return { bomVersionNo, wroteNext: false };
 
   const next = await nextBomVersionNo(tx, material);

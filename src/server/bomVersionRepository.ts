@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -29,10 +30,11 @@ const startOfToday = () => new Date(new Date().toISOString().slice(0, 10));
 
 /**
  * The same rule for many cables at once, for the screens and suggestions that list BOM lines: each cable's version in force, or null when it has
- * none (resolveEffectiveBomVersion returns null then, and Costing reads all its lines). Without `materialNumbers`, every cable.
+ * none (resolveEffectiveBomVersion returns null then, and Costing reads all its lines). Without `materialNumbers`, every cable. `db` is the
+ * caller's transaction when a writer must read inside it.
  */
-export async function bomVersionsInForce(materialNumbers?: string[], date: Date = startOfToday()): Promise<(materialNumber: string) => number | null> {
-  const rows = await prismaOrThrow().bomVersion.findMany({
+export async function bomVersionsInForce(materialNumbers?: string[], date: Date = startOfToday(), db: Prisma.TransactionClient = prismaOrThrow()): Promise<(materialNumber: string) => number | null> {
+  const rows = await db.bomVersion.findMany({
     where: { ...(materialNumbers ? { cableMaterialNumber: { in: materialNumbers } } : {}), ...inForceOn(date) },
     orderBy: { versionNo: 'desc' },
     select: { cableMaterialNumber: true, versionNo: true },
@@ -49,13 +51,13 @@ export async function bomVersionsInForce(materialNumbers?: string[], date: Date 
  * `noVersionInForce` is what the screens warn about: no version is in force although BOM versions are written, or the lines carry several version
  * numbers. Lines of one number with none written is the ordinary new cable (see bomVersionEnsure): that number is its version, no warning.
  */
-export async function bomLinesCostingReads<T extends { cableMaterialNumber: string; bomVersion: number }>(lines: T[], materialNumbers?: string[]): Promise<Array<T & { versionInForce: number | null; noVersionInForce: boolean }>> {
+export async function bomLinesCostingReads<T extends { cableMaterialNumber: string; bomVersion: number }>(lines: T[], materialNumbers?: string[], db?: Prisma.TransactionClient): Promise<Array<T & { versionInForce: number | null; noVersionInForce: boolean }>> {
   if (lines.length === 0) return [];
-  const versionOf = await bomVersionsInForce(materialNumbers);
+  const versionOf = await bomVersionsInForce(materialNumbers, undefined, db);
   const numbers = new Map<string, Set<number>>();
   for (const line of lines) if (versionOf(line.cableMaterialNumber) === null) numbers.set(line.cableMaterialNumber, (numbers.get(line.cableMaterialNumber) ?? new Set()).add(line.bomVersion));
   const written = numbers.size
-    ? await prismaOrThrow().bomVersion.findMany({ where: { cableMaterialNumber: { in: [...numbers.keys()] } }, distinct: ['cableMaterialNumber'], select: { cableMaterialNumber: true } })
+    ? await (db ?? prismaOrThrow()).bomVersion.findMany({ where: { cableMaterialNumber: { in: [...numbers.keys()] } }, distinct: ['cableMaterialNumber'], select: { cableMaterialNumber: true } })
     : [];
   const marked = new Set([...written.map((row) => row.cableMaterialNumber), ...[...numbers].filter(([, versions]) => versions.size > 1).map(([material]) => material)]);
   return lines

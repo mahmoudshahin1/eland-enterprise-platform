@@ -135,6 +135,17 @@ export async function repinLinesOfPendingCable(tx: Prisma.TransactionClient, mat
   await tx.commercialQuotationLine.updateMany({ where: { materialNumber, NOT: { cableVersionId: current.id } }, data: { cableVersionId: current.id } });
 }
 
+/**
+ * The approval of a custom cable publishes the very BOM its lines were made with. When that was written as the next version (lines already
+ * named the cable), the lines that used `fromVersionId` follow it: same design, same BOM. No other change moves a line this way.
+ */
+export async function followPublishedDraft(tx: Prisma.TransactionClient, materialNumber: string, fromVersionId: string): Promise<void> {
+  const current = await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } });
+  if (!current || current.id === fromVersionId) return;
+  await tx.commercialInquiryLine.updateMany({ where: { materialNumber, cableVersionId: fromVersionId }, data: { cableVersionId: current.id } });
+  await tx.commercialQuotationLine.updateMany({ where: { materialNumber, cableVersionId: fromVersionId }, data: { cableVersionId: current.id } });
+}
+
 export interface LineCableVersionInfo {
   cableVersionId: string;
   versionNo: number;

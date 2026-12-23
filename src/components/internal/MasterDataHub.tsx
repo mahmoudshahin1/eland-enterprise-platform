@@ -16,6 +16,7 @@ import {
 import { WoodenDrumIcon } from '../common/WoodenDrumIcon';
 import { useAuth } from '../../context/AuthContext';
 import { computeMasterDataQuality, type MasterDataQualityResult } from '../../services/masterDataQualityService';
+import { rollbackNotice } from '../../domain/masterImportRollback';
 import { DrumMasterAdminPanel } from './DrumMasterAdminPanel';
 import { CustomerMasterAdminPanel } from './CustomerMasterAdminPanel';
 import {
@@ -234,9 +235,8 @@ export const MasterDataHub: React.FC = () => {
       setActionError(result.error);
       return;
     }
-    if (result.conflicts.length) {
-      setActionError(`Rollback completed with ${result.conflicts.length} protected later edit(s).`);
-    }
+    const notice = rollbackNotice(result);
+    if (notice) setActionError(notice);
     await reload();
   };
 

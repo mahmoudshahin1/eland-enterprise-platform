@@ -26,6 +26,17 @@ export async function bomVersionIsUsed(tx: Tx, materialNumber: string, bomVersio
   return named > 0;
 }
 
+/**
+ * True when Costing reads lines of several BOM version numbers together (none is in force) and one of them is used. Writing the next version
+ * from one of them would leave the others out of the BOM, so no writer edits such a cable until its versions are settled.
+ */
+export async function usedBomSpansVersions(tx: Tx, materialNumber: string, versionNos: readonly number[]): Promise<boolean> {
+  const numbers = [...new Set(versionNos)];
+  if (numbers.length < 2) return false;
+  for (const versionNo of numbers) if (await bomVersionIsUsed(tx, materialNumber, versionNo)) return true;
+  return false;
+}
+
 interface BomLineLike {
   rawMaterialCode: string;
   consumption: number;

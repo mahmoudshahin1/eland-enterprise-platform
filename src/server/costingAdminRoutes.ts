@@ -208,6 +208,7 @@ function handleFormulaError(err: unknown, res: { status: (n: number) => { json: 
   if (e.code === 'P2002') return res.status(409).json({ error: e.message, code: 'DUPLICATE_CODE' });
   if (e.code === 'NOT_FOUND') return res.status(404).json({ error: e.message, code: e.code });
   if (e.code === 'INVALID_SCRAP_RATE') return res.status(422).json({ error: e.message, code: e.code });
+  if (e.code === 'BOM_VERSION_CONFLICT') return res.status(409).json({ error: e.message, code: e.code });
   if (
     e.code === 'INVALID_WORKFLOW_TRANSITION' ||
     e.code === 'VALIDATION_ERROR' ||
