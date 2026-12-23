@@ -205,7 +205,7 @@ describe('R13-14.4: Costing opens calculated', { skip }, () => {
           bom: [
             bom('CU01', price('LME', { price: 9000, source: 'Published market price', date: '2026-12-22' })),
             bom('OK01', price('APPROVED')),
-            bom('MISS', price('MISSING', { ...NONE, note: 'A price is waiting for approval in Raw Material Prices.' })),
+            { ...bom('MISS', price('MISSING', { ...NONE, note: 'A price is waiting for approval in Raw Material Prices.' })), costPerKg: 0 },
             bom('OLD1', price('EXPIRED', { date: '2026-11-30' })),
             bom('UNIT', price('UNIT_NOT_USABLE', { per: 'm' })),
             bom('TWO1', price('OVERLAP', NONE)),
@@ -215,7 +215,7 @@ describe('R13-14.4: Costing opens calculated', { skip }, () => {
     );
     assert.match(textOf('cost-preview-bom-row-CU01'), /9,000\.00 USD per tonne.*22 Dec 2026LME/);
     assert.match(textOf('cost-preview-bom-row-OK01'), /120.*2,150\.00 USD per tonneSupplier A1 Dec 2026Approved.*107\.5$/);
-    assert.match(textOf('cost-preview-bom-row-MISS'), /No price.*MissingA price is waiting for approval in Raw Material Prices\./);
+    assert.match(textOf('cost-preview-bom-row-MISS'), /No price.*MissingA price is waiting for approval in Raw Material Prices\..*Counted as 0$/);
     assert.match(textOf('cost-preview-bom-row-OLD1'), /ended 30 Nov 2026Expired/);
     assert.match(textOf('cost-preview-bom-row-UNIT'), /per m.*Approved, but its unit cannot be used/);
     assert.match(textOf('cost-preview-bom-row-TWO1'), /No price.*Two approved prices overlap/);

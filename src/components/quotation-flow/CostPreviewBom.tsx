@@ -144,7 +144,7 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
             <PriceCells b={b} />
             <ScrapCells line={line} b={b} rules={rules} saving={saving} onChange={onChange} />
             <td className="px-2 py-1 text-right tabular-nums">{scrapPercentText(b.scrapPercent)}</td>
-            <td className="px-2 py-1 text-right tabular-nums">{b.costPerKg == null ? '—' : rateNumber(b.costPerKg)}</td>
+            <td className="px-2 py-1 text-right tabular-nums">{b.costPerKg == null ? '—' : b.costPerKg === 0 && priceIsMissing(b.price) ? <span className="text-[#9a3412]">Counted as 0</span> : rateNumber(b.costPerKg)}</td>
           </tr>
         ))}
       </tbody>
