@@ -39,7 +39,7 @@ import { approveCableDrumLists, approveDrumRows, drumApprovalRefusals, lockDrums
 import { readDrumSheets, stagedDrumRows } from './cableImportDrumStaging';
 import { drumFingerprint, drumLiveState, drumReviewsOf, drumViewsOf } from './cableImportDrumState';
 import { appendAudit } from '../../platform/audit/auditLogService';
-import { groupByCable } from '../../domain/cableLibrary/importDrumSheets';
+import { IMPORT_CABLE_DRUMS_SHEET, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_DRUMS_SHEET, IMPORT_DRUM_COLUMNS, groupByCable } from '../../domain/cableLibrary/importDrumSheets';
 import type { ImportCableDrumReview, ImportDrumReview } from '../../domain/cableLibrary/importDrumReview';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -69,7 +69,7 @@ function assertSignedIn(actor: RequestActor) {
   if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'The cable import is for the Technical Office.');
 }
 
-/** The empty template: the cable sheet with its columns and the BOM sheet with its columns. */
+/** The empty template: the cable, BOM, drum and cable drum sheets, each with its columns. */
 export function importTemplateWorkbook(): Buffer {
   const wb = XLSX.utils.book_new();
   const cables = XLSX.utils.aoa_to_sheet([[...IMPORT_CABLE_COLUMNS]]);
@@ -78,6 +78,11 @@ export function importTemplateWorkbook(): Buffer {
   const bom = XLSX.utils.aoa_to_sheet([[...IMPORT_BOM_COLUMNS]]);
   bom['!cols'] = IMPORT_BOM_COLUMNS.map((c) => ({ wch: Math.max(16, c.length + 2) }));
   XLSX.utils.book_append_sheet(wb, bom, IMPORT_BOM_SHEET);
+  for (const [name, columns] of [[IMPORT_DRUMS_SHEET, IMPORT_DRUM_COLUMNS], [IMPORT_CABLE_DRUMS_SHEET, IMPORT_CABLE_DRUM_COLUMNS]] as const) {
+    const sheet = XLSX.utils.aoa_to_sheet([[...columns]]);
+    sheet['!cols'] = columns.map((c) => ({ wch: Math.max(16, c.length + 2) }));
+    XLSX.utils.book_append_sheet(wb, sheet, name);
+  }
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 }
 

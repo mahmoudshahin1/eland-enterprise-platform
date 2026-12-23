@@ -415,7 +415,7 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
 
     it('the template downloads for the Technical Office with every column, and nobody else', () => {
       const wb = XLSX.read(importTemplateWorkbook(), { type: 'buffer' });
-      assert.deepEqual(wb.SheetNames, ['Cables', 'BOM']);
+      assert.deepEqual(wb.SheetNames, ['Cables', 'BOM', 'Drums', 'Cable drums']);
       const header = XLSX.utils.sheet_to_json<string[]>(wb.Sheets.Cables, { header: 1 })[0];
       assert.deepEqual(header, [...IMPORT_CABLE_COLUMNS]);
       assert.doesNotThrow(() => assertCanDownloadTemplate(people.eng1));
