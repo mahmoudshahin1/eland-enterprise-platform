@@ -5211,6 +5211,9 @@ var NO_PALLET_SETTING = {
   maxPayloadKg: null
 };
 
+// src/server/cableVersions/cableVersionService.ts
+init_db();
+
 // src/domain/customerCableCatalog.ts
 init_v2AdvancedCableSearch();
 var CONDUCTOR_TOKEN = {
@@ -6044,6 +6047,21 @@ async function writeImportedBomLines(args) {
 // src/server/masterDataRepository.ts
 init_auditLogService();
 init_db();
+
+// src/server/cableVersions/cableVersionContext.ts
+async function setCableVersionContext(tx, ctx) {
+  const settings = [
+    ["app.cable_version_by", ctx.by?.trim() ?? ""],
+    ["app.cable_version_reason", ctx.reason?.trim().slice(0, 500) ?? ""],
+    ["app.cable_version_batch", ctx.batch?.trim() ?? ""],
+    ["app.cable_version_bom", ctx.bomVersionId?.trim() ?? ""]
+  ];
+  for (const [name, value] of settings) {
+    await tx.$queryRaw`SELECT set_config(${name}, ${value}, true)`;
+  }
+}
+
+// src/server/masterDataRepository.ts
 init_importedCableCalculationAuthority();
 
 // src/server/cableDerivedFields.ts
@@ -6138,7 +6156,11 @@ async function backfillCableConstructionFromDescriptions(options = {}) {
     const entries = [...patches.entries()];
     for (let i = 0; i < entries.length; i += 200) {
       await prisma2.$transaction(
-        entries.slice(i, i + 200).map(([materialNumber, data]) => prisma2.cableMaster.update({ where: { materialNumber }, data }))
+        async (tx) => {
+          await setCableVersionContext(tx, { by: "System (construction backfill)", reason: "Construction values filled from the cable description" });
+          for (const [materialNumber, data] of entries.slice(i, i + 200)) await tx.cableMaster.update({ where: { materialNumber }, data });
+        },
+        { timeout: 12e4 }
       );
     }
     const recordWrites = [...records.entries()].map(([materialNumber, record]) => cableDerivedRecordWrite(prisma2, materialNumber, record, previousRecords.get(materialNumber) ?? null)).filter((w) => w !== null);
@@ -6203,6 +6225,9 @@ async function persistImportTransaction(args) {
     const committedBatch = await tx.importBatch.create({
       data: importBatchData(args.batch, "COMMITTED")
     });
+    if (args.kind === "cables") {
+      await setCableVersionContext(tx, { by: args.actor.name || args.actor.id || null, reason: `Import ${args.batch.batchNumber}`, batch: args.batch.batchNumber });
+    }
     if (args.kind === "cables" && args.cables) {
       const derivedRecords = await readCableDerivedRecords(tx, args.cables.map((c) => c.cableCode));
       for (const cable of args.cables) {
