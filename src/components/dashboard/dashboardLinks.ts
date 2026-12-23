@@ -22,6 +22,7 @@ import type { ModulePermissions } from '../../types';
 import { parseSalesWhereNow, salesWhereNowParam } from '../../domain/salesDashboard';
 import { cairoYmd } from '../../domain/technicalOfficeMetrics';
 import { isSalesListPageSize, isTransactionType } from '../../domain/salesQuotationListFilters';
+import { OFFICE_FINISHED_LISTS, dashboardStateOf, type DashboardState, type OfficeListKey, type StatePeriod } from '../../domain/dashboardStates';
 
 const TO = '/internal/technical-office';
 
@@ -72,6 +73,11 @@ export function incomingLink(view: AssignView, opts: IncomingLinkOptions = {}): 
 /** The Incoming list behind a "Received today" figure: one region's or all (Sales; done and not done, or not done yet). */
 export function receivedTodayLink(region: string | null, openOnly = false): string {
   return incomingLink('open', { source: 'SALES', region, received: openOnly ? 'today_open' : 'today' });
+}
+
+/** The Technical Office list a figure of the new dashboards counted (R13-15): Tracking, filtered by its state. */
+export function officeListLink(list: OfficeListKey, period?: StatePeriod | null): string {
+  return withParams(TO, { tab: 'quotations', view: 'tracking', state: list, period: OFFICE_FINISHED_LISTS.includes(list) ? period ?? null : null });
 }
 
 /** The manager's Dashboard page. */
@@ -153,7 +159,7 @@ export function managerFollowLink(scope: FollowUpScope, id: string | null = null
 }
 
 // classification, status and owningDepartment are the Shared Box and Tracking filters (R13-3), kept for the manager's links.
-const LEGACY_KEPT = ['view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority', 'classification', 'status', 'owningDepartment'];
+const LEGACY_KEPT = ['state', 'period', 'view', 'source', 'engineer', 'region', 'holder', 'sentBefore', 'due', 'priority', 'classification', 'status', 'owningDepartment'];
 
 /**
  * Old links of the manager's retired screens, opened by the manager: the Assign tab
@@ -246,6 +252,8 @@ export interface SalesListLinkOptions {
   sentFrom?: string | null;
   /** The quotations whose pricing waits for the reader's approval (the Sales manager's "Waiting for my approval"). */
   approval?: boolean;
+  /** A state card of the dashboard: Finished, Pending or Late (the server's withSalesState). */
+  state?: DashboardState | null;
 }
 
 /** The Sales list, filtered with the same rule the dashboard counted with (the server's salesListWhere). */
@@ -261,6 +269,7 @@ export function salesListLink(opts: SalesListLinkOptions = {}): string {
     dateFrom: opts.dateFrom || null,
     sentFrom: opts.sentFrom || null,
     approval: opts.approval ? '1' : null,
+    state: opts.state ?? null,
   });
 }
 
@@ -280,6 +289,8 @@ export interface SalesLinkFilters {
   hasAttachments?: boolean;
   /** Only the quotations whose pricing waits for the reader's approval. */
   approval?: boolean;
+  /** A state card of the dashboard. */
+  state?: DashboardState;
   search?: string;
   pageSize?: number;
   page?: number;
@@ -311,6 +322,8 @@ export function salesFiltersFromSearch(search: string): SalesLinkFilters {
   if (isTransactionType(type)) out.transactionType = type;
   if (p.get('attachments') === '1') out.hasAttachments = true;
   if (p.get('approval') === '1') out.approval = true;
+  const state = dashboardStateOf(p.get('state'));
+  if (state) out.state = state;
   const q = p.get('q')?.trim();
   if (q) out.search = q;
   const pageSize = Number(p.get('pageSize'));

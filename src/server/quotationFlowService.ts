@@ -90,6 +90,8 @@ import {
   type PreparedCostingDone,
   type SavedCostingDone,
 } from './quotationFlowCostingDone';
+import { officeListWhere } from './dashboardStates/officeWork';
+import { withSalesState } from './dashboardStates/salesStates';
 
 export const CONCURRENT_CHANGE_MESSAGE = 'Someone else changed this quotation at the same moment. Try again.';
 
@@ -963,6 +965,9 @@ export async function setQuotationRouting(inquiryId: string, input: { marketRegi
 // Lists (server-side paging: about 120 quotations a day)
 
 export interface FlowListFilter {
+  /** R13-15: the list a dashboard card counted (dashboardStates.ts), and its period. */
+  state?: unknown;
+  period?: unknown;
   page?: unknown;
   pageSize?: unknown;
   region?: unknown;
@@ -1323,7 +1328,9 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   // "Finished today" lists every version finished today, also one Sales has since copied to a new version,
   // so the list matches the manager's Released / Rejected / Finished today cards.
   // A version received today and finished since may have been copied to a new version: it still counts.
-  const and: Prisma.QuotationFlowWhereInput[] = [doneToday || scopeName === 'received_today' ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
+  // R13-15: `?state=` lists what a dashboard card counted, in place of the scope above; every other filter still applies.
+  const stateList = await officeListWhere(filter, who, cairoDayStart, now);
+  const and: Prisma.QuotationFlowWhereInput[] = stateList ? [stateList] : [doneToday || scopeName === 'received_today' ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
   if (scopeName === 'received_today' || scopeName === 'received_today_open') {
     // The manager's "Received today" rings: every version sent to the office today, done or not.
     const sent = await prisma.quotationFlowEvent.findMany({
@@ -1697,7 +1704,7 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
   // A Sales manager with regions assigned lists quotations of those regions only: the scope the dashboard counts with (salesRegionScope.ts).
   const regionScope = await salesRegionScopeOf(prisma, actor, who.id);
   const baseWhere = salesListWhere(filter, { actor, userId: who.id });
-  const listWhere: Prisma.CommercialInquiryWhereInput = regionScope.team && !regionScope.isHeadOfSales ? { AND: [baseWhere, regionScope.regionFilter] } : baseWhere;
+  const listWhere: Prisma.CommercialInquiryWhereInput = await withSalesState(regionScope.team && !regionScope.isHeadOfSales ? { AND: [baseWhere, regionScope.regionFilter] } : baseWhere, filter.state);
   // R13-4: 'approval' is the Sales manager's "Waiting for my approval" list (salesApprovalQueue.ts).
   const counterIds =
     filter.counter === 'clarifications' || filter.counter === 'returnRequests'

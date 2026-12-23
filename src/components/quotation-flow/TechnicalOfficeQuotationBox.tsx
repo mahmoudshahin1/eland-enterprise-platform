@@ -21,7 +21,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
   const roles = flowRolesOf(currentUser);
   if (roles.technicalOfficeManager) {
     return (
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4 [&>*]:min-w-0">
         <FlowCountersPanel token={jwtToken || ''} audience="TECHNICAL_OFFICE" />
         <TechnicalOfficeIncomingPage />
         <SharedBoxTracking />
@@ -39,7 +39,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
     return <TeamFollowUpPage scope="engineer" id={currentUser.id} onBack={() => setFollow(null)} />;
   }
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4 [&>*]:min-w-0">
       <FlowCountersPanel token={jwtToken || ''} audience="TECHNICAL_OFFICE" />
       <EngineerQuotationBox onOpenFollowUp={() => setFollow('me')} />
       <SharedBoxTracking />

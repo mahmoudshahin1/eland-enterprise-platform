@@ -834,6 +834,9 @@ export interface RegionCoverageView {
 }
 
 export interface FlowListQuery {
+  /** R13-15: the list a dashboard card counted, and the period of its finished work. */
+  state?: string;
+  period?: string;
   page?: number;
   pageSize?: number;
   scope?: string;
