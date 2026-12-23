@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { bomVersionForEdit, newestBomVersionNo } from './cableVersions/nextBomVersionForEdit';
+import { bomLinesCostingReads } from './bomVersionRepository';
+import { bomVersionForEdit } from './cableVersions/nextBomVersionForEdit';
+import { bomVersionIsUsed, usedBomSpansVersions } from './cableVersions/bomUseGuard';
+import { followPublishedDraft } from './cableVersions/cableVersionService';
 import { Prisma, MappingWorkflowStatus } from '@prisma/client';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
@@ -799,61 +802,68 @@ export async function ensureEngineeringMappingApprovedForCosting(
 /**
  * Approves the source BOM of a cable as governed lines (Gate 2) unless a duplicate-BOM observation is still open.
  * Shared by the official master import and the Technical Office custom cable approval.
+ *
+ * Only the BOM Costing reads for the cable is published (the version in force), never the lines of an earlier version. A write into a BOM
+ * that is used, new governed lines included, goes onto the NEXT BOM version. `publishingDraft`: the custom cable approval publishes the BOM
+ * its own lines were made with, so those lines follow it there.
  */
-export async function upsertGovernedBomFromSource(materialNumber: string, actorName: string, decisionReference: string): Promise<number> {
+export async function upsertGovernedBomFromSource(materialNumber: string, actorName: string, decisionReference: string, options: { publishingDraft?: boolean } = {}): Promise<number> {
   const prisma = requirePrisma();
   const unresolved = await prisma.bomDuplicateObservation.count({
     where: { cableMaterialNumber: materialNumber, investigationStatus: { not: 'APPROVED' } },
   });
   if (unresolved > 0) return 0;
-  const bomLines = await prisma.cableBomLine.findMany({
-    where: { cableMaterialNumber: materialNumber, status: 'ACTIVE' },
-  });
-  // O50: lines that already exist, are used by a quotation or an earlier cable version and would change are written as the NEXT BOM version.
-  await prisma.$transaction(async (tx) => {
-  const atVersion = new Map<number, number>();
-  for (const line of bomLines) {
-    let at = atVersion.get(line.bomVersion);
-    if (at == null) {
-      // Compared with the BOM in force (the newest version), which an earlier publish may already have written.
-      const target = await newestBomVersionNo(tx, materialNumber, line.bomVersion);
-      const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: target } });
-      const changes = bomLines.filter((l) => l.bomVersion === line.bomVersion).some((l) => {
-        const g = existingGoverned.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
-        return g != null && (Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== 'APPROVED');
+  return prisma.$transaction(async (tx) => {
+    // One writer per cable: no import writes a new BOM version while this one is read and published.
+    await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${materialNumber} FOR UPDATE`;
+    const bomLines = await bomLinesCostingReads(await tx.cableBomLine.findMany({ where: { cableMaterialNumber: materialNumber, status: 'ACTIVE' } }), [materialNumber], tx);
+    const versions = [...new Set(bomLines.map((l) => l.bomVersion))];
+    if (await usedBomSpansVersions(tx, materialNumber, versions)) return 0;
+    const draft = options.publishingDraft ? await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } }) : null;
+    for (const version of versions) {
+      const governed = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: version } });
+      // What publishing would write: governed lines that are new, or that differ from their source line.
+      const pending = bomLines.filter((l) => {
+        if (l.bomVersion !== version) return false;
+        const g = governed.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
+        return !g || Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== 'APPROVED';
       });
-      at = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName, reason: `BOM published as governed lines (${decisionReference})`, source: 'BOM_GOVERNANCE' })).bomVersionNo : target;
-      atVersion.set(line.bomVersion, at);
+      if (pending.length === 0) continue;
+      const at = (await bomVersionIsUsed(tx, materialNumber, version))
+        ? (await bomVersionForEdit(tx, materialNumber, version, { by: actorName, reason: `BOM published as governed lines (${decisionReference})`, source: 'BOM_GOVERNANCE', exactVersion: true })).bomVersionNo
+        : version;
+      for (const line of pending) {
+        await tx.governedBomLine.upsert({
+          where: {
+            cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+              cableMaterialNumber: line.cableMaterialNumber,
+              rawMaterialCode: line.rawMaterialCode,
+              bomVersion: at,
+              processStage: line.processStage,
+            },
+          },
+          create: {
+            cableMaterialNumber: line.cableMaterialNumber,
+            rawMaterialCode: line.rawMaterialCode,
+            consumption: line.consumption,
+            uom: line.uom,
+            bomVersion: at,
+            processStage: line.processStage,
+            status: 'APPROVED',
+            approvedBy: actorName,
+            decisionReference,
+          },
+          update: {
+            consumption: line.consumption,
+            uom: line.uom,
+            status: 'APPROVED',
+          },
+        });
+      }
     }
-    await tx.governedBomLine.upsert({
-      where: {
-        cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
-          cableMaterialNumber: line.cableMaterialNumber,
-          rawMaterialCode: line.rawMaterialCode,
-          bomVersion: at,
-          processStage: line.processStage,
-        },
-      },
-      create: {
-        cableMaterialNumber: line.cableMaterialNumber,
-        rawMaterialCode: line.rawMaterialCode,
-        consumption: line.consumption,
-        uom: line.uom,
-        bomVersion: at,
-        processStage: line.processStage,
-        status: 'APPROVED',
-        approvedBy: actorName,
-        decisionReference,
-      },
-      update: {
-        consumption: line.consumption,
-        uom: line.uom,
-        status: 'APPROVED',
-      },
-    });
-  }
+    if (draft) await followPublishedDraft(tx, materialNumber, draft.id);
+    return bomLines.length;
   }, { timeout: 30000 });
-  return bomLines.length;
 }
 
 /**
@@ -866,7 +876,7 @@ export async function approveCustomCableForCosting(
   requestNumber: string
 ) {
   const mapping = await ensureEngineeringMappingApprovedForCosting(materialNumber, actor);
-  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel(actor), `Custom cable request ${requestNumber}`);
+  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel(actor), `Custom cable request ${requestNumber}`, { publishingDraft: true });
   return { mappingStatus: mapping.status, governedBomLines };
 }
 
