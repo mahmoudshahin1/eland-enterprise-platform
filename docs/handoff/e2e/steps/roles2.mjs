@@ -332,11 +332,12 @@ export async function r2Admin(ctx, report) {
     if (box) {
       const stamp = ctx.stamp.toLowerCase();
       const field = (k) => s.all('label', box).find((l) => s.text(l).startsWith(k))?.querySelector('input, select');
-      await s.type(field('fullName'), `E2E Viewer ${stamp}`);
-      await s.type(field('email'), `e2e.viewer.${stamp}@energya.local`);
-      await s.type(field('username'), `e2e.viewer.${stamp}`);
+      // O37: the form's labels are readable words now (AD6), not the field keys.
+      await s.type(field('Full name'), `E2E Viewer ${stamp}`);
+      await s.type(field('Email'), `e2e.viewer.${stamp}@energya.local`);
+      await s.type(field('Username'), `e2e.viewer.${stamp}`);
       await s.type(field('Initial password'), process.env.TEST_ACCOUNTS_PASSWORD);
-      await s.type(field('department'), 'Management');
+      await s.type(field('Department'), 'Management');
       await s.select(field('Role'), 'REPORT_VIEWER');
       const n0 = s.requests.length;
       await s.click(s.findClickable('Create user', { exact: true, root: box }), { settle: 2000 });
@@ -361,10 +362,16 @@ export async function r2Admin(ctx, report) {
   await visit(s, report, 'AD12. Costing Configuration', '/internal/costing', { wait: 'Costing' });
   const costingBtns = s.all('main button').map((b) => s.text(b)).filter((t) => t && t.length < 40);
   report.note(`Costing page buttons: ${[...new Set(costingBtns)].join(' | ')}`);
-  await clickTabs(s, report, 'AD13. Costing', ['Costing box', 'Costing workspace', 'Costing readiness', 'Production readiness', 'Validation', 'Costing audit trail', 'Dashboard', 'Metal Cost Components'], { settle: 3000, root: () => main(s) });
+  // O37: today's Costing page tabs are Costing workspace, Costing box, Dashboard, Costing readiness, Production readiness and Validation. The audit trail
+  // opens its own page (so it is last), and the metal components are the "Market Metals (LME) & FX" item of the Costing Configuration menu.
+  await clickTabs(s, report, 'AD13. Costing', ['Costing box', 'Costing workspace', 'Costing readiness', 'Production readiness', 'Validation', 'Dashboard'], { settle: 3000, root: () => main(s) });
   const ct = mainText(s);
   const calcToday = /Costing Calculations \(Today\)(\d+)/.exec(ct);
   if (calcToday) report.check('AD13b. Costing dashboard: "Costing Calculations (Today)" agrees with "Recent Costing Calculations"', !(Number(calcToday[1]) > 0 && /No costing calculations recorded/.test(ct)), `today=${calcToday[1]} :: ${(ct.match(/Recent Costing Calculations.{0,80}/) || [''])[0]}`);
+  await clickTabs(s, report, 'AD13. Costing', ['Costing audit trail'], { settle: 3000, root: () => main(s) });
+  await s.go('/internal/costing');
+  await s.settle(1500);
+  await clickTabs(s, report, 'AD13. Costing Configuration menu', ['Market Metals (LME) & FX'], { settle: 3000 });
   for (const [label, p] of [['AD14. Logistics', '/internal/logistics'], ['AD15. Planning', '/internal/planning'], ['AD16. Procurement', '/internal/procurement'], ['AD17. Audit trail', '/internal/audit'], ['AD18. V2 Platform', '/v2'], ['AD19. Technical Office', '/internal/technical-office'], ['AD20. CRM', '/internal/crm'], ['AD21. Order release', '/internal/order-release']]) {
     await visit(s, report, label, p, { settle: 3000 });
   }
@@ -457,6 +464,7 @@ export async function r2CostProc(ctx, report) {
   report.check('CM1. Costing manager lands on the Costing box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
   await c.click('Home', { within: 'aside, nav', exact: true });
   await c.waitFor(() => c.document.querySelector('[data-testid="home-page"][data-work="costing"]'), { what: 'Costing home', timeout: 20000 }).catch(() => {});
+  await c.waitFor(() => c.document.querySelector('[data-testid="home-cards"]'), { what: 'Costing home cards', timeout: 20000 }).catch(() => {});
   report.check('CM1b. Home shows the Costing counts', c.path() === '/internal' && Boolean(c.document.querySelector('[data-testid="home-cards"]')), c.path());
   if (c.document.querySelector('[data-testid="home-open-work"]')) await c.click(c.document.querySelector('[data-testid="home-open-work"]'), { settle: 2000 });
   report.check('CM1c. Open the Costing box opens the box', /\/internal\/costing\?tab=quotation_box/.test(c.path()), c.path());
@@ -634,12 +642,12 @@ export async function r2VipInternal(ctx, report) {
   // TO manager sees it on Incoming (VIP requests) and assigns it.
   const m = await loginAs('to.mohamed.abdelsattar');
   ctx.sessions.push(m);
-  const t = m.all('[role="tab"]').find((x) => m.text(x) === 'Incoming');
-  if (t) await m.click(t, { settle: 2500 });
+  // O37: the manager lands on Home (R13 home pages); Incoming is a tab of the Technical Office workspace, opened by its address.
+  await m.go('/internal/technical-office?tab=incoming');
   await m.waitFor(() => m.document.querySelector('[data-testid="assign-table"]'), { timeout: 20000 }).catch(() => {});
   const vipOnly = m.findClickable('VIP requests', { root: m.document.querySelector('[data-testid="to-incoming-page"]') || m.document.body, exact: true });
   if (vipOnly) await m.click(vipOnly, { settle: 1500 });
-  await m.settle(1500);
+  await m.waitFor(() => m.all('[data-testid="assign-row"]').some((r) => tcr && m.text(r).includes(tcr)), { timeout: 15000 }).catch(() => {});
   const rows = m.all('[data-testid="assign-row"]').map((r) => m.text(r));
   report.note(`Incoming VIP rows: ${rows.map((r) => r.slice(0, 70)).join(' | ')}`);
   const row = rows.find((r) => tcr && r.includes(tcr));
@@ -734,12 +742,14 @@ export async function r2TOManager(ctx, report) {
   const openIncoming = m.document.querySelector('[data-testid="home-open-work"]');
   report.check('TM3b. The home page has an Open Incoming button', Boolean(openIncoming) && m.text(openIncoming) === 'Open Incoming', openIncoming ? m.text(openIncoming) : 'none');
   if (openIncoming) await m.click(openIncoming, { settle: 3000 });
-  for (const label of ['Home', 'Incoming']) {
+  // O37: Home leaves the workspace (it opens the home page), so Incoming is opened first and Home last.
+  for (const label of ['Incoming', 'Home']) {
     const t = await tab(label);
     const errs = m.takeErrors();
     report.check(`TM4. Tab "${label}" opens with no error`, Boolean(t) && errs.length === 0 && mainText(m).length > 150, `${m.path()} :: ${mainText(m).slice(0, 250)} ${errs.map((e) => e.msg).join(';').slice(0, 200)}`);
   }
-  // Incoming: reassign the Europe quotation qb to another Europe engineer.
+  // Incoming: reassign the Europe quotation qb to another Europe engineer. (O37: the Home tab above left the workspace: open Incoming again by its address.)
+  await m.go('/internal/technical-office?tab=incoming');
   await m.waitFor(() => m.document.querySelector('[data-testid="to-incoming-page"]'), { timeout: 20000 }).catch(() => {});
   await m.select(m.document.querySelector('[data-testid="incoming-status"]'), 'In progress');
   await m.settle(2000);

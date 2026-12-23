@@ -333,9 +333,10 @@ export async function toPage(ctx, report) {
   const row1 = gridRows(s)[0];
   const drumCount = s.text(row1.querySelector('[data-testid="techquote-drum-count"]'));
   const cutStatus = s.text(row1.querySelector('[data-testid="techquote-cutting-status"]'));
-  report.check('Cutting & Drums: saved drums show on line 1 (drum count and cutting status)', /^\d+$/.test(drumCount) && Number(drumCount) > 0 && !/Not set/.test(cutStatus), `drums=${drumCount} status=${cutStatus} row=${s.text(row1).slice(0, 200)}`);
+  const drumsOf = (t) => (/^(\d+)\s+drums?$/.exec(String(t).trim()) ? Number(RegExp.$1) : null); // O37: the grid says "1 drum" / "2 drums"
+  report.check('Cutting & Drums: saved drums show on line 1 (drum count and cutting status)', drumsOf(drumCount) !== null && drumsOf(drumCount) > 0 && !/Not set/.test(cutStatus), `drums=${drumCount} status=${cutStatus} row=${s.text(row1).slice(0, 200)}`);
   report.check('Cutting & Drums: line 1 required length saved as 2100 m', s.all('input[aria-label^="Required length (m) of line"]')[0]?.value === '2100', s.all('input[aria-label^="Required length (m) of line"]')[0]?.value);
-  ctx.state.qaLine1Drums = drumCount;
+  ctx.state.qaLine1Drums = drumCount; // the grid's own words, e.g. "1 drum"
   // Drum sub-rows
   // The row is open after Save (the chevron says Hide): the drum rows are listed under it.
   const showDrums = s.document.querySelector('button[aria-label="Show drums of line 1"]');
@@ -377,8 +378,16 @@ export async function toPage(ctx, report) {
     const totals = plan && plan.querySelector('[data-testid="techquote-container-totals"]');
     report.check('Container study button shows the study (totals and container plan for the drums)', Boolean(totals) && Boolean(plan.querySelector('[data-testid="techquote-container-3d"]')), plan ? s.text(plan).slice(0, 400) : 'not shown');
     await s.settle(1000);
-    const stampText = s.text(s.document.querySelector('[data-testid="techquote-container"]')).slice(0, 200);
-    report.check('Container study: showing it records the plan (count × type, time)', /\d+ × \S+/.test(stampText), stampText);
+    // O37 (R13-8A): showing the study only CALCULATES the plan; it is recorded when the engineer presses Save plan (after Confirm stacking when the plan stacks).
+    const calcText = s.text(s.document.querySelector('[data-testid="techquote-container"]')).slice(0, 300);
+    report.check('Container study: showing it calculates the plan (count × type) and does not record it yet', /\d+ × \S+/.test(calcText) && !s.document.querySelector('[data-testid="techquote-container-saved-line"]'), calcText);
+    const confirmStack = s.document.querySelector('[data-testid="techquote-container-confirm-stacking"]');
+    if (confirmStack && !confirmStack.disabled) await s.click(confirmStack, { settle: 600 });
+    const savePlan = s.document.querySelector('[data-testid="techquote-container-save-plan"]');
+    if (savePlan && !savePlan.disabled) await s.click(savePlan, { settle: 1500 });
+    await s.waitFor(() => s.document.querySelector('[data-testid="techquote-container-saved-line"]'), { what: 'the saved plan line', timeout: 12000 }).catch(() => {});
+    const stampText = s.text(s.document.querySelector('[data-testid="techquote-container-saved-line"]') || s.document.createElement('i'));
+    report.check('Container study: Save plan records the plan (count × type, time)', /\d+ × \S+ · saved/.test(stampText), stampText || calcText);
     const m = stampText.match(/(\d+) × (\S+)/);
     if (m) ctx.state.qaContainer = { count: Number(m[1]), type: m[2] };
   }

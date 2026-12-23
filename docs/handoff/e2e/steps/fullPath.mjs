@@ -72,7 +72,7 @@ async function cutTdsRelease(s, report, tag, n0, lengths = []) {
     const drums = s.text(gridRows(s)[i].querySelector('[data-testid="techquote-drum-count"]'));
     const typed = length != null ? `types ${length} m as the required length, ` : '';
     const minDrums = length != null ? 2 : 1;
-    report.check(`${tag} ${n++}. TO engineer presses Cutting & Drums on line ${i + 1}, ${typed}Choose drums automatically, Save: ${minDrums > 1 ? 'two or more drums' : 'drums'} saved`, cut.closed && /^\d+$/.test(drums) && Number(drums) >= minDrums, `drums=${drums} ${cut.dialogText}`);
+    report.check(`${tag} ${n++}. TO engineer presses Cutting & Drums on line ${i + 1}, ${typed}Choose drums automatically, Save: ${minDrums > 1 ? 'two or more drums' : 'drums'} saved`, cut.closed && /^\d+\s+drums?$/.test(drums.trim()) && Number(drums.trim().split(/\s+/)[0]) >= minDrums, `drums=${drums} ${cut.dialogText}`); // O37: the grid says "2 drums"
   }
   for (let i = 1; i <= lines; i++) {
     const inp = s.document.querySelector(`input[type="file"][aria-label="Upload TDS of line ${i}"]`);
