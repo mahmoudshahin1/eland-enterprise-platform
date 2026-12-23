@@ -702,3 +702,4 @@ src/server/costing/quotationMissingPriceService.db.test.ts
 src/server/costing/quotationTypedPriceCounts.db.test.ts
 src/server/bomVersionReaders.db.test.ts
 src/components/internal/BomVersionShown.dom.test.tsx
+scripts/e2eNpxTsx.test.ts

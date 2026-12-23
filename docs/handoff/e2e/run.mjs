@@ -7,10 +7,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { LOG_DIR, STATE, ensureDir, refuseUnlessE2eServer } from './e2eEnv.mjs';
+import { APP_ROOT, LOG_DIR, STATE, ensureDir, refuseUnlessE2eServer } from './e2eEnv.mjs';
+import { runTsxThroughNode } from './npxTsx.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 await refuseUnlessE2eServer();
+runTsxThroughNode(APP_ROOT);
 ensureDir(path.dirname(STATE));
 
 class Report {
