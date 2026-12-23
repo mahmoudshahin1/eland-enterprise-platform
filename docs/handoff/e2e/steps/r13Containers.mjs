@@ -12,6 +12,11 @@
 //   r13ContainersDrumChange     Technical Office manager changes the empty weight of drum E2E-D1000 in Master Data > Drum Master; the engineer
 //                               opens the quotation: the saved plan says "Out of date" (the drums it was worked out from changed); the
 //                               manager puts the weight back and the plan is current again.
+//   r13ContainersArrange        Technical Office engineer, "Arrange by hand" (R13-8B): the panel opens on the calculated plan; a move through
+//                               a wall and a move onto another drum are refused with the reason and the unit stays; a container is added and
+//                               a drum moved to it; the nudge button moves it by 50 mm; Undo takes the moves back; a drum is put on top of
+//                               another (Confirm stacking, the reason) and Save arrangement saves it (who and when); the panel then starts from it.
+//   r13ContainersArrangeReader  Another engineer (not holding the quotation): the panel opens, no Save arrangement, the fields are off.
 // They run after r13Lagging* (fresh.sh). Each step reads ctx.state.containers made by r13ContainersEngineer.
 import { loginAs } from '../harness.mjs';
 import { spawnSync } from 'node:child_process';
@@ -184,5 +189,123 @@ export async function r13ContainersDrumChange(ctx, report) {
   await engineer.waitFor(() => q(engineer, 'techquote-show-container'), { what: 'the quotation page again', timeout: 30000 }).catch(() => {});
   await engineer.settle(500);
   report.check('R13-8A drum change: with the weight back, the saved plan is current again', !q(engineer, 'techquote-container-stale') && Boolean(q(engineer, 'techquote-container-saved-line')), q(engineer, 'techquote-container-stale') ? 'still out of date' : mainText(engineer).slice(0, 120));
+}
+
+const unitRows = (s) => qa(s, 'techquote-arrange-unit');
+const rowOf = (s, id) => unitRows(s).find((b) => b.getAttribute('data-unit-id') === id);
+
+async function openArrange(s, id) {
+  // Leave the page first: the same address would keep the page (and the panel) that is already open.
+  await s.go('/internal/technical-office');
+  await s.settle(600);
+  const ok = await openStudy(s, id);
+  if (!ok) return false;
+  await s.click(q(s, 'techquote-arrange-open'), { settle: 600 });
+  // The first check is asked only for those who arrange (the holding engineer and the manager); anyone else sees the plan and the read-only note.
+  await s.waitFor(() => q(s, 'techquote-arrange-state') || q(s, 'techquote-arrange-readonly'), { what: 'the arranging panel and its first check', timeout: 30000 }).catch(() => {});
+  return Boolean(q(s, 'techquote-arrange'));
+}
+
+export async function r13ContainersArrange(ctx, report) {
+  const made = ctx.state.containers;
+  if (!made) { report.check('R13-8B arrange: the quotation was made by r13ContainersEngineer', false, 'no state'); return; }
+  const s = await loginAs('to.local.1');
+  ctx.sessions.push(s);
+  const ok = await openArrange(s, made.id);
+  report.check('R13-8B engineer: Arrange by hand opens the panel with the state from the server, Undo and Reset to calculated off, Save arrangement off', ok && /Preliminary|Final|rule is broken/.test(s.text(q(s, 'techquote-arrange-state'))) && q(s, 'techquote-arrange-undo').disabled && q(s, 'techquote-arrange-reset').disabled && q(s, 'techquote-arrange-save').disabled, ok ? s.text(q(s, 'techquote-arrange')).slice(0, 200) : mainText(s).slice(0, 160));
+  if (!ok) return;
+  report.check('R13-8B engineer: the panel says where it starts (the calculated plan) and lists the nine drums with their positions', /calculated plan/.test(s.text(q(s, 'techquote-arrange-started'))) && unitRows(s).length === 9 && unitRows(s).every((r) => /along, .* across/.test(s.text(r))), `${unitRows(s).length} rows`);
+
+  const rows = unitRows(s);
+  const d1000 = rows.filter((r) => /E2E-D1000/.test(s.text(r)));
+  const mover = d1000[0];
+  const moverId = mover.getAttribute('data-unit-id');
+  const positionOf = () => s.text(rowOf(s, moverId)).match(/(\d+) along, (\d+) across/)?.slice(1, 3).join('/');
+  const startAt = positionOf();
+  await s.click(mover, { settle: 400 });
+
+  // A move into a wall: refused here, the unit stays where it was.
+  await s.type(q(s, 'techquote-arrange-along'), '100');
+  await s.click(q(s, 'techquote-arrange-move-here'), { settle: 500 });
+  report.check('R13-8B engineer: a move into a wall is refused with the wall named, and the drum is back where it was', /front wall/.test(s.text(q(s, 'techquote-arrange-refusal') || main(s))) && /It is back where it was/.test(s.text(q(s, 'techquote-arrange-refusal') || main(s))) && positionOf() === startAt, s.text(q(s, 'techquote-arrange-refusal') || main(s)).slice(0, 200));
+
+  // A move onto another drum: refused, the same floor space.
+  const other = rows.find((r) => r !== mover && /along, /.test(s.text(r)));
+  const otherAt = s.text(other).match(/(\d+) along, (\d+) across/);
+  await s.type(q(s, 'techquote-arrange-along'), otherAt[1]);
+  await s.type(q(s, 'techquote-arrange-across'), otherAt[2]);
+  await s.click(q(s, 'techquote-arrange-move-here'), { settle: 500 });
+  report.check('R13-8B engineer: a move onto another drum is refused as "the same floor space", and the drum stays', /same floor space/.test(s.text(q(s, 'techquote-arrange-refusal') || main(s))) && positionOf() === startAt, s.text(q(s, 'techquote-arrange-refusal') || main(s)).slice(0, 200));
+  if (q(s, 'techquote-arrange-refusal-dismiss')) await s.click(q(s, 'techquote-arrange-refusal-dismiss'), { settle: 200 });
+
+  // Another container, and the drum moved to it; a nudge; Undo.
+  await s.click(q(s, 'techquote-arrange-add-container'), { settle: 600 });
+  await s.waitFor(() => q(s, 'techquote-arrange-container-2'), { what: 'container 2', timeout: 15000 }).catch(() => {});
+  await s.click(q(s, 'techquote-arrange-container-1'), { settle: 300 });
+  await s.click(rowOf(s, moverId), { settle: 300 });
+  if (!q(s, 'techquote-arrange-selected')) await s.click(rowOf(s, moverId), { settle: 300 });
+  await s.select(q(s, 'techquote-arrange-container-select'), 'Container 2');
+  await s.click(q(s, 'techquote-arrange-to-container'), { settle: 1500 });
+  await s.waitFor(() => /1 unit/.test(s.text(q(s, 'techquote-arrange-container-2'))), { what: 'the drum in container 2', timeout: 20000 }).catch(() => {});
+  report.check('R13-8B engineer: a container is added and the drum is moved to it (container 2 now holds 1 unit, container 1 holds 8)', /1 unit/.test(s.text(q(s, 'techquote-arrange-container-2'))) && /8 units/.test(s.text(q(s, 'techquote-arrange-container-1'))), s.text(q(s, 'techquote-arrange-container-2') || main(s)));
+  await s.click(q(s, 'techquote-arrange-container-2'), { settle: 400 });
+  await s.click(rowOf(s, moverId), { settle: 300 });
+  if (!q(s, 'techquote-arrange-selected')) await s.click(rowOf(s, moverId), { settle: 300 });
+  const before = positionOf();
+  await s.click(q(s, 'techquote-arrange-nudge-right'), { settle: 1200 });
+  await s.waitFor(() => positionOf() !== before, { what: 'the nudge', timeout: 15000 }).catch(() => {});
+  report.check('R13-8B engineer: the nudge button moves the drum 50 mm along the container', Number(positionOf()?.split('/')[0]) === Number(before?.split('/')[0]) + 50, `${before} -> ${positionOf()}`);
+  await s.click(q(s, 'techquote-arrange-undo'), { settle: 600 });
+  await s.waitFor(() => positionOf() === before, { what: 'undo of the nudge', timeout: 15000 }).catch(() => {});
+  report.check('R13-8B engineer: Undo takes the nudge back', positionOf() === before, `${before} vs ${positionOf()}`);
+  await s.click(q(s, 'techquote-arrange-undo'), { settle: 800 });
+  await s.waitFor(() => /9 units/.test(s.text(q(s, 'techquote-arrange-container-1'))), { what: 'undo of the move', timeout: 15000 }).catch(() => {});
+  const backIn1 = /9 units/.test(s.text(q(s, 'techquote-arrange-container-1')));
+  await s.click(q(s, 'techquote-arrange-undo'), { settle: 800 });
+  await s.waitFor(() => !q(s, 'techquote-arrange-container-2'), { what: 'undo of the added container', timeout: 15000 }).catch(() => {});
+  report.check('R13-8B engineer: Undo again puts the drum back in container 1, and once more takes the added container away; Reset to calculated and Undo are off (it is the calculated plan)', backIn1 && !q(s, 'techquote-arrange-container-2') && q(s, 'techquote-arrange-reset').disabled && q(s, 'techquote-arrange-undo').disabled, s.text(q(s, 'techquote-arrange-container-1') || main(s)));
+
+  // A drum on top of another: Confirm stacking, the reason, Save arrangement.
+  await s.click(q(s, 'techquote-arrange-container-1'), { settle: 300 });
+  const upper = unitRows(s).filter((r) => /E2E-D1000/.test(s.text(r)))[0];
+  await s.click(upper, { settle: 300 });
+  if (!q(s, 'techquote-arrange-selected')) await s.click(upper, { settle: 300 });
+  const upperId = upper.getAttribute('data-unit-id');
+  const target = s.all('option', q(s, 'techquote-arrange-stack-select')).find((o) => /E2E-D1000/.test(s.text(o)));
+  await s.select(q(s, 'techquote-arrange-stack-select'), target.value || s.text(target));
+  await s.click(q(s, 'techquote-arrange-stack'), { settle: 1500 });
+  await s.waitFor(() => /on top of another drum/.test(s.text(rowOf(s, upperId))) || q(s, 'techquote-arrange-refusal'), { what: 'the stack', timeout: 20000 }).catch(() => {});
+  report.check('R13-8B engineer: a drum goes on top of another drum (second layer) and the pair is listed with its calculated answer', /on top of another drum/.test(s.text(rowOf(s, upperId))) && Boolean(q(s, 'techquote-arrange-pairs')), q(s, 'techquote-arrange-refusal') ? s.text(q(s, 'techquote-arrange-refusal')) : s.text(rowOf(s, upperId)));
+  report.check('R13-8B engineer: Save arrangement waits for Confirm stacking, then for the reason', q(s, 'techquote-arrange-save').disabled && /Confirm the stacking first/.test(s.text(q(s, 'techquote-arrange-save-block'))), s.text(q(s, 'techquote-arrange-save-block')).slice(0, 160) + ' | ' + s.text(q(s, 'techquote-arrange-findings') || main(s)).slice(0, 300));
+  await s.click(q(s, 'techquote-arrange-confirm-stacking'), { settle: 400 });
+  report.check('R13-8B engineer: after Confirm stacking it asks for the reason arranged by hand (at least 10 characters)', q(s, 'techquote-arrange-save').disabled && /Give the reason for arranging it by hand/.test(s.text(q(s, 'techquote-arrange-save-block'))), s.text(q(s, 'techquote-arrange-save-block')).slice(0, 160));
+  await s.type(q(s, 'techquote-arrange-rationale'), 'E2E: small stack to keep the export to one container.');
+  await s.click(q(s, 'techquote-arrange-save'), { settle: 2000 });
+  await s.waitFor(() => q(s, 'techquote-arrange-saved') || q(s, 'techquote-arrange-save-error'), { what: 'the arrangement saved', timeout: 30000 }).catch(() => {});
+  report.check('R13-8B engineer: Save arrangement saves it; the notice says who saved it (the server checked it again)', Boolean(q(s, 'techquote-arrange-saved')) && /by /.test(s.text(q(s, 'techquote-arrange-saved'))) && !q(s, 'techquote-arrange-save-error'), q(s, 'techquote-arrange-save-error') ? s.text(q(s, 'techquote-arrange-save-error')) : s.text(q(s, 'techquote-arrange-saved') || main(s)).slice(0, 200));
+
+  // Reload: the panel starts from the saved arrangement; Reset to calculated then needs the box ticked to replace it.
+  const again = await openArrange(s, made.id);
+  report.check('R13-8B engineer: after a reload the panel starts from the arrangement saved by hand (the calculated plan did not replace it), with the stack still in it', again && /saved by hand/.test(s.text(q(s, 'techquote-arrange-started'))) && unitRows(s).some((r) => /on top of another drum/.test(s.text(r))), s.text(q(s, 'techquote-arrange-started') || main(s)));
+  if (!again) return;
+  await s.click(q(s, 'techquote-arrange-reset'), { settle: 1500 });
+  await s.waitFor(() => q(s, 'techquote-arrange-replace-manual'), { what: 'the replace box', timeout: 15000 }).catch(() => {});
+  report.check('R13-8B engineer: Reset to calculated brings the calculated plan back, and saving it needs the box "Replace the arrangement I saved by hand" ticked', Boolean(q(s, 'techquote-arrange-replace-manual')) && q(s, 'techquote-arrange-save').disabled, s.text(q(s, 'techquote-arrange-save-block')).slice(0, 200));
+  await s.click(q(s, 'techquote-arrange-undo'), { settle: 1500 });
+  report.check('R13-8B engineer: Undo takes the reset back (the arrangement saved by hand is on screen again)', unitRows(s).some((r) => /on top of another drum/.test(s.text(r))), '');
+}
+
+export async function r13ContainersArrangeReader(ctx, report) {
+  const made = ctx.state.containers;
+  if (!made) { report.check('R13-8B reader: the quotation was made by r13ContainersEngineer', false, 'no state'); return; }
+  const s = await loginAs('to.local.2');
+  ctx.sessions.push(s);
+  const ok = await openArrange(s, made.id);
+  report.check('R13-8B other engineer: the panel opens and shows the saved arrangement, but there is no Save arrangement, no Add container, and the fields are off', ok && Boolean(q(s, 'techquote-arrange-readonly')) && !q(s, 'techquote-arrange-save') && !q(s, 'techquote-arrange-add-container'), ok ? s.text(q(s, 'techquote-arrange')).slice(0, 200) : mainText(s).slice(0, 160));
+  if (!ok) return;
+  report.check('R13-8B other engineer: the arrangement saved by hand is what they see (they cannot replace it)', /saved by hand/.test(s.text(q(s, 'techquote-arrange-started'))), s.text(q(s, 'techquote-arrange-started') || main(s)));
+  const first = unitRows(s)[0];
+  await s.click(first, { settle: 400 });
+  report.check('R13-8B other engineer: moving is off (Move here and the nudge buttons are disabled)', q(s, 'techquote-arrange-move-here')?.disabled === true && q(s, 'techquote-arrange-nudge-right')?.disabled === true, '');
 }
 

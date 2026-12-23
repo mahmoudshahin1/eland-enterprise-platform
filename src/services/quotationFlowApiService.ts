@@ -513,7 +513,7 @@ export interface TechnicalContainerStudyStamp {
   mix?: string | null;
 }
 
-export type { ContainerStudyView, StudyOptionView, StudyPlanView, StudyUnitView, SavedPlanView } from '../domain/containerStudy/containerStudyView';
+export type { ArrangementCheckView, ContainerStudyView, StudyOptionView, StudyPlanView, StudyUnitView, SavedPlanView } from '../domain/containerStudy/containerStudyView';
 
 /** What the Save plan button sends: the arrangement shown, the engineer's confirmation of the stacking and the reason for a plan that is not the recommended one. */
 export interface SaveContainerPlanRequest {
@@ -521,6 +521,8 @@ export interface SaveContainerPlanRequest {
   confirmStacking?: boolean;
   rationale?: string;
   requestedState?: 'PRELIMINARY' | 'FINAL';
+  /** R13-8B: replace the arrangement placed by hand with this calculated plan. */
+  replaceManual?: boolean;
 }
 
 export interface TechnicalContainerPlan {
@@ -1016,6 +1018,9 @@ export const quotationFlowApi = {
   /** R13-8A: saves a plan; the server checks it again and answers with the study (or refuses, naming what is wrong). */
   saveContainerPlan: (token: string, inquiryId: string, body: SaveContainerPlanRequest) =>
     httpClient.put<ContainerStudyView>(`${BASE}/quotations/${id(inquiryId)}/technical/container-plan`, body, { token }),
+  /** R13-8B: is this arrangement allowed (one move)? Nothing is saved. `before` is the arrangement before the move. */
+  checkContainerArrangement: (token: string, inquiryId: string, body: { arrangement: import('../domain/containerStudy/containerStudyTypes').Arrangement; before?: import('../domain/containerStudy/containerStudyTypes').Arrangement | null }) =>
+    httpClient.post<import('../domain/containerStudy/containerStudyView').ArrangementCheckView>(`${BASE}/quotations/${id(inquiryId)}/technical/container-plan/check`, body, { token }),
   activity: (token: string, inquiryId: string) =>
     httpClient.get<{ items: TechnicalActivityItem[] }>(`${BASE}/quotations/${id(inquiryId)}/technical/activity`, { token }).then((r) => r.items),
   chat: (token: string, inquiryId: string) => httpClient.get<QuotationChat>(`${BASE}/quotations/${id(inquiryId)}/chat`, { token }),

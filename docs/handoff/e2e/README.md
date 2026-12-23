@@ -151,3 +151,12 @@ the Eland steps also use the development persona `eland.cables` (`DEMO_CUSTOMER_
 4. Stop the server: `bash docs/handoff/e2e/stop.sh` (the same as
    `kill "$(cat .e2e-work/server.pid)"; rm -f .e2e-work/server.pid .e2e-work/server.winpid .e2e-work/server.base`,
    with `.e2e-work` being `E2E_WORK`).
+
+## A real browser for the 3D scene (R13-8B)
+
+The steps above drive a DOM without WebGL, so they press buttons and fields. `probe3dArrange.mjs` drives the real 3D arranging scene in
+Chromium with software WebGL, against the same server and an `_e2e` database: with the server running (step 2) and a quotation made by
+`seedContainerQuotation.mts`, run `TEST_ACCOUNTS_PASSWORD=... node probe3dArrange.mjs <inquiry id>` (`PW_CHROMIUM` names a Chromium
+binary when Playwright's own is not installed; `PROBE_FIT_FILE` keeps the screen calibration between runs on the same seed). It prints
+PASS/FAIL lines and exits 1 on a FAIL. Nothing in it is a secret and nothing is printed from the environment.
+

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ContactShadows, Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Object3D, PerspectiveCamera, Vector3 } from 'three';
 import type { CertifiedContainerResult, PlacedDrumPosition, StuffingMethod } from '../../../domain/energyaCertifiedContainerStudyEngine';
 import { cameraPresetPose, type ContainerViewPreset } from './CameraPresets';
@@ -36,6 +36,9 @@ export function ContainerScene({
   onHoverDrum,
   onSelectDrum,
   zoom,
+  orbitEnabled = true,
+  onDrumPointerDown,
+  children,
 }: {
   container: CertifiedContainerResult;
   heightM: number;
@@ -46,6 +49,12 @@ export function ContainerScene({
   onHoverDrum: (drum: PlacedDrumPosition | null) => void;
   onSelectDrum: (drum: PlacedDrumPosition) => void;
   zoom: ContainerZoomRequest;
+  /** R13-8B (arranging by hand): the camera stays still while a unit is dragged. Defaults to true; the customer's view never changes it. */
+  orbitEnabled?: boolean;
+  /** R13-8B: a pointer went down on a drum (starts a drag). Not given in the customer's view. */
+  onDrumPointerDown?: (drum: PlacedDrumPosition, event: ThreeEvent<PointerEvent>) => void;
+  /** R13-8B: extra meshes drawn inside the container (pallets, the drop ghost). Not given in the customer's view. */
+  children?: React.ReactNode;
 }) {
   const length = mmToMeters(container.usableLengthMm);
   const width = mmToMeters(container.internalWidthMm);
@@ -164,8 +173,10 @@ export function ContainerScene({
             active={activeDrumId === drum.drumId || selectedDrumId === drum.drumId}
             onHover={onHoverDrum}
             onSelect={onSelectDrum}
+            onPointerDown={onDrumPointerDown}
           />
         ))}
+        {children}
         <FreeBufferZone
           usedLengthMm={container.usedLengthMm}
           usableLengthMm={container.usableLengthMm}
@@ -185,6 +196,7 @@ export function ContainerScene({
       />
       <OrbitControls
         ref={controls}
+        enabled={orbitEnabled}
         enableDamping
         dampingFactor={0.08}
         minDistance={1.8}

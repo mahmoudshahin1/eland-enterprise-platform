@@ -11,7 +11,7 @@ import React from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
 import { buildStudyPlans } from '../../domain/containerStudy/containerPlanBuilder';
 import { drumUnit, fullSpecs, palletUnit, seededSpecs } from '../../domain/containerStudy/containerStudyFixtures';
-import { optionViews, unitView, STACKING_BASIS_NOTE, type ContainerStudyView } from '../../domain/containerStudy/containerStudyView';
+import { containerFloorsView, optionViews, unitView, STACKING_BASIS_NOTE, type ContainerStudyView } from '../../domain/containerStudy/containerStudyView';
 import type { ContainerSpecs, LoadUnit } from '../../domain/containerStudy/containerStudyTypes';
 import type { TechnicalContainerStudyStamp } from '../../services/quotationFlowApiService';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
@@ -38,6 +38,7 @@ function study(units: LoadUnit[], specs: ContainerSpecs = seededSpecs(), over: P
     history: [],
     canEdit: true,
     stackingBasisNote: STACKING_BASIS_NOTE,
+    containerFloors: containerFloorsView(specs.versions, at),
     ...over,
   };
 }

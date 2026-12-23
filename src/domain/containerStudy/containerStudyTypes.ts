@@ -61,6 +61,15 @@ export interface ArrangedUnit {
   layer: 1 | 2;
   /** Layer 2 only: the layer-1 drum this one stands on. */
   onUnitId?: string;
+  /**
+   * R13-8B, a layout placed by hand: the unit's centre along the container from the front bulkhead (xMm) and across it from the port
+   * side (yMm), in mm (the certified engine's own axes). Layer 1 only: a unit on layer 2 stands over the drum under it. A container
+   * either has a position for every unit on its floor or for none (the engine then lays it out by its packing rule).
+   */
+  xMm?: number;
+  yMm?: number;
+  /** Pallets only: the footprint turned 90 degrees (a drum stands on its flange edge, axis across the container, and is not turned). */
+  rotated?: boolean;
 }
 
 export interface ArrangedContainer {

@@ -30,6 +30,8 @@ export interface ContainerStudyControl {
   saveMissing: string[];
   saveNotice: string | null;
   save: () => Promise<void>;
+  /** R13-8B: the arranging panel saved a plan and hands back the study as the server now sees it. */
+  adoptView: (v: ContainerStudyView) => void;
 }
 
 export function useContainerStudy(token: string, inquiryId: string, enabled: boolean, onSaved: () => Promise<void> | void): ContainerStudyControl {
@@ -131,5 +133,6 @@ export function useContainerStudy(token: string, inquiryId: string, enabled: boo
     saveMissing,
     saveNotice,
     save,
+    adoptView: (v) => setView(v),
   };
 }

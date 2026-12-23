@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import * as THREE from 'three';
+import type { ThreeEvent } from '@react-three/fiber';
 import type { PlacedDrumPosition, StuffingMethod } from '../../../domain/energyaCertifiedContainerStudyEngine';
 import { drumWorldPosition, mmToMeters } from './coordinates';
 import { createCableTurnsTexture, createFlangeTexture, useDisposable } from './shellGeometry';
@@ -29,12 +30,15 @@ export function DrumMesh({
   active,
   onHover,
   onSelect,
+  onPointerDown,
 }: {
   drum: PlacedDrumPosition;
   stuffingMethod: StuffingMethod;
   active: boolean;
   onHover: (drum: PlacedDrumPosition | null) => void;
   onSelect: (drum: PlacedDrumPosition) => void;
+  /** R13-8B: starts a drag when arranging by hand. Not given in the customer's view, which then behaves as before. */
+  onPointerDown?: (drum: PlacedDrumPosition, event: ThreeEvent<PointerEvent>) => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const position = drumWorldPosition(drum);
@@ -79,6 +83,14 @@ export function DrumMesh({
         onHover(null);
         document.body.style.cursor = '';
       }}
+      onPointerDown={
+        onPointerDown
+          ? (event) => {
+              event.stopPropagation();
+              onPointerDown(drum, event);
+            }
+          : undefined
+      }
       onClick={(event) => {
         event.stopPropagation();
         onSelect(drum);

@@ -3,6 +3,7 @@ import { AlertTriangle, Box } from 'lucide-react';
 import type { StuffingMethod } from '../../domain/energyaCertifiedContainerStudyEngine';
 import type { TechnicalContainerStudyStamp } from '../../services/quotationFlowApiService';
 import { StateBadge, TechQuoteContainerCards, TechQuoteContainerTotals } from './TechQuoteContainerCards';
+import { TechQuoteContainerArrange } from './TechQuoteContainerArrange';
 import { TechQuoteContainerSave } from './TechQuoteContainerSave';
 import { TechQuoteContainerStacking } from './TechQuoteContainerStacking';
 import { TechQuoteContainerUnits } from './TechQuoteContainerUnits';
@@ -38,6 +39,7 @@ const INTRO: Record<'EXPORT' | 'LOCAL' | 'EX_WORKS', string> = {
  */
 export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = ({ inquiryId, token, shownByDefault, hiddenReason, canEdit, stamp, onSaved }) => {
   const [shown, setShown] = useState(false);
+  const [arranging, setArranging] = useState(false);
   const control = useContainerStudy(token, inquiryId, shown, onSaved);
   const { view, plan, option } = control;
   const intro = INTRO[shownByDefault ? 'EXPORT' : hiddenReason ?? 'LOCAL'];
@@ -148,6 +150,15 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
               </div>
               <TechQuoteContainerStacking option={option} control={control} note={view.stackingBasisNote} canEdit={canEdit && view.canEdit} />
               <TechQuoteContainerUnits plan={plan} units={view.units} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="eq-btn2 font-semibold" onClick={() => setArranging((a) => !a)} aria-pressed={arranging} data-testid="techquote-arrange-open">
+                  {arranging ? 'Close the arranging view' : 'Arrange by hand'}
+                </button>
+                <span className="text-[12px] text-slate-600">Move drums and pallets yourself, in the 3D view or with fields and keys. The checks stay on.</span>
+              </div>
+              {arranging && (
+                <TechQuoteContainerArrange token={token} inquiryId={inquiryId} view={view} plan={plan} canEdit={canEdit && view.canEdit} adoptView={control.adoptView} onSaved={onSaved} onClose={() => setArranging(false)} />
+              )}
               <TechQuoteContainerSave view={view} control={control} canEdit={canEdit && view.canEdit} />
               {view.history.length > 0 && (
                 <details data-testid="techquote-container-history">

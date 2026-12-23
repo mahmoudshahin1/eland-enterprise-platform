@@ -67,7 +67,7 @@ import { getCombinedTechnicalOffer, previewCombinedTechnicalOffer, uploadCombine
 import { listNotificationEventSettings, setNotificationEventSetting } from './notificationEventSettingService';
 import { listLinePackingChoices, setTechnicalLinePacking } from './packing/linePackingService';
 import { setTechnicalLagging } from './lagging/laggingService';
-import { getTechnicalContainerStudy, saveTechnicalContainerPlan } from './containerStudy/containerStudyService';
+import { checkTechnicalContainerArrangement, getTechnicalContainerStudy, saveTechnicalContainerPlan } from './containerStudy/containerStudyService';
 
 export const quotationFlowRouter = Router();
 // Item 6: an old INQ number of a renumbered Sales quotation still opens it.
@@ -217,6 +217,8 @@ quotationFlowRouter.post('/quotations/:id/technical/recalculate', route((req, ac
 // R13-8A: the container study is worked out on the server (a read), and a plan is saved only after the same checks (a write).
 quotationFlowRouter.get('/quotations/:id/technical/container-study', route((req, actor) => getTechnicalContainerStudy(req.params.id, actor, { stuffing: req.query.stuffing })));
 quotationFlowRouter.put('/quotations/:id/technical/container-plan', route((req, actor) => saveTechnicalContainerPlan(req.params.id, actor, req.body || {})));
+// R13-8B: is this arrangement allowed? One move at a time; nothing is saved.
+quotationFlowRouter.post('/quotations/:id/technical/container-plan/check', route((req, actor) => checkTechnicalContainerArrangement(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get('/quotations/:id/technical/activity', route((req, actor) => listTechnicalActivity(req.params.id, actor)));
 quotationFlowRouter.get('/technical-office/manager-pilot', route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
 quotationFlowRouter.get('/counters', route((req, actor) => getFlowCounters(actor, req.query.audience)));
