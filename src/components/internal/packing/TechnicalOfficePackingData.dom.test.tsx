@@ -28,10 +28,10 @@ const MASTER = {
 };
 const DRUM_VERSION = {
   id: 'v1', versionNo: 1, status: 'VERIFIED', manufacturer: 'Maker', manufacturerModel: null, stackingInstructionRef: 'DOC-1 rev A', stackingPermitted: true, maxVerticalLoadKg: 900, supportArrangement: null,
-  permittedOrientations: ['ON_SIDE'], maxTiers: 2, canBeStackedOn: null, approvedSecuringMethod: null, verifiedBy: 'Mona Manager', verifiedAt: '2026-12-01T00:00:00.000Z', createdBy: 'u', createdAt: '2026-11-30T00:00:00.000Z', validFrom: null, validTo: null,
+  permittedOrientations: ['ON_SIDE'], maxTiers: 2, canBeStackedOn: null, approvedSecuringMethod: null, verifiedBy: 'u-mona', verifiedByName: 'Mona Manager', verifiedAt: '2026-12-01T00:00:00.000Z', createdBy: 'u', createdAt: '2026-11-30T00:00:00.000Z', validFrom: null, validTo: null,
 };
 const CONTAINER_VERSION = {
-  id: 'c1', versionNo: 1, status: 'VERIFIED', payloadKg: 25000, sourceRef: 'SPEC rev 1', verifiedBy: 'Mona Manager', verifiedAt: '2026-12-01T00:00:00.000Z', createdBy: 'u', createdAt: '2026-11-30T00:00:00.000Z',
+  id: 'c1', versionNo: 1, status: 'VERIFIED', payloadKg: 25000, sourceRef: 'SPEC rev 1', verifiedBy: 'u-mona', verifiedByName: 'Mona Manager', verifiedAt: '2026-12-01T00:00:00.000Z', createdBy: 'u', createdAt: '2026-11-30T00:00:00.000Z',
 };
 
 const path = (c: FetchCall) => c.url.split('?')[0];

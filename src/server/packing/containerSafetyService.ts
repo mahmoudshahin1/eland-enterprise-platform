@@ -9,7 +9,7 @@ import {
 import { CONTAINER_TYPE_CODES, type ContainerSafetyVersionView, type SafetyStatus } from '../../domain/stackingSafety/safetyTypes';
 import type { RequestActor } from '../auth';
 import { appendServerAuditTx } from '../serverAudit';
-import { actorLabel, requirePackingEdit, requirePackingRead, requirePrisma } from './packingAuth';
+import { actorLabel, requirePackingEdit, requirePackingRead, requirePrisma, verifierName, verifierNames } from './packingAuth';
 import { num } from './packingCatalogRepository';
 
 /**
@@ -23,13 +23,16 @@ type VersionRow = Prisma.ContainerSafetySpecVersionGetPayload<Record<string, nev
 
 export interface ContainerSafetyVersionRecord extends ContainerSafetyVersionView {
   id: string;
+  /** The verifying user's id (an older value may be a name). */
   verifiedBy: string | null;
+  /** The verifier's name, looked up from the id. */
+  verifiedByName: string | null;
   verifiedAt: string | null;
   createdBy: string | null;
   createdAt: string;
 }
 
-export function containerVersionView(row: VersionRow): ContainerSafetyVersionRecord {
+export function containerVersionView(row: VersionRow, names?: Map<string, string>): ContainerSafetyVersionRecord {
   return {
     id: row.id,
     versionNo: row.versionNo,
@@ -51,6 +54,7 @@ export function containerVersionView(row: VersionRow): ContainerSafetyVersionRec
     concentratedLoadMethodRef: row.concentratedLoadMethodRef,
     sourceRef: row.sourceRef,
     verifiedBy: row.verifiedBy,
+    verifiedByName: verifierName(names, row.verifiedBy),
     verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
@@ -78,9 +82,10 @@ export async function listContainerSafety(actor: RequestActor) {
   const prisma = requirePrisma();
   const specs = await prisma.containerSafetySpec.findMany({ include: { versions: { orderBy: { versionNo: 'desc' } } } });
   const byCode = new Map(specs.map((s) => [s.typeCode, s]));
+  const names = await verifierNames(prisma, specs.flatMap((s) => s.versions.map((v) => v.verifiedBy)));
   return {
     access,
-    containers: CONTAINER_TYPE_CODES.map((typeCode) => ({ typeCode, versions: (byCode.get(typeCode)?.versions ?? []).map(containerVersionView) })),
+    containers: CONTAINER_TYPE_CODES.map((typeCode) => ({ typeCode, versions: (byCode.get(typeCode)?.versions ?? []).map((v) => containerVersionView(v, names)) })),
   };
 }
 
@@ -96,7 +101,7 @@ export async function addContainerSafetyVersion(typeCode: string, raw: Record<st
       data: { specId: spec.id, versionNo: (last._max.versionNo ?? 0) + 1, status: 'DRAFT', createdBy: actor.id ?? null, ...versionData(data) },
     });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${row.versionNo}`, action: 'CONTAINER_SAFETY_VERSION_ADDED', newValue: containerVersionView(row) as unknown as object });
-    return containerVersionView(row);
+    return containerVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
 
@@ -117,7 +122,7 @@ export async function updateContainerSafetyDraft(typeCode: string, versionNo: nu
     if (old.status !== 'DRAFT') throw issue('CONFLICT', 'Only a draft version is edited. Add a new version to change a verified one.');
     const row = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: versionData(data) });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${versionNo}`, action: 'CONTAINER_SAFETY_DRAFT_CHANGED', oldValue: containerVersionView(old) as unknown as object, newValue: containerVersionView(row) as unknown as object });
-    return containerVersionView(row);
+    return containerVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
 
@@ -130,9 +135,9 @@ export async function verifyContainerSafetyVersion(typeCode: string, versionNo: 
     if (old.status !== 'DRAFT') throw issue('CONFLICT', 'Only a draft version is verified.');
     const errors = containerVersionVerifyErrors(parsed(containerVersionView(old) as unknown as Record<string, unknown>));
     if (errors.length) throw issue('VALIDATION_FAILED', errors.join(' '), { errors });
-    const row = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: 'VERIFIED', verifiedBy: actorLabel(actor), verifiedAt: new Date() } });
+    const row = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: 'VERIFIED', verifiedBy: actor.id, verifiedAt: new Date() } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${versionNo}`, action: 'CONTAINER_SAFETY_VERIFIED', oldValue: containerVersionView(old) as unknown as object, newValue: containerVersionView(row) as unknown as object });
-    return containerVersionView(row);
+    return containerVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
 
@@ -145,6 +150,6 @@ export async function retireContainerSafetyVersion(typeCode: string, versionNo: 
     if (old.status === 'RETIRED') throw issue('CONFLICT', 'The version is already retired.');
     const row = await tx.containerSafetySpecVersion.update({ where: { id: old.id }, data: { status: 'RETIRED' } });
     await appendServerAuditTx(tx, { actorId: actor.id, actorName: actorLabel(actor), entity: AUDIT_ENTITY, entityId: `${typeCode}#${versionNo}`, action: 'CONTAINER_SAFETY_RETIRED', oldValue: containerVersionView(old) as unknown as object, newValue: containerVersionView(row) as unknown as object });
-    return containerVersionView(row);
+    return containerVersionView(row, await verifierNames(tx, [row.verifiedBy]));
   });
 }
