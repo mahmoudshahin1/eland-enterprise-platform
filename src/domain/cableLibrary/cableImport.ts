@@ -62,7 +62,7 @@ export function missingColumns(header: readonly unknown[], expected: readonly st
   return expected.filter((c) => !have.has(keyOf(c)));
 }
 
-function columnIndex(header: readonly unknown[]): (label: string) => number {
+export function columnIndex(header: readonly unknown[]): (label: string) => number {
   const index = new Map(header.map((h, i) => [keyOf(cell(h)), i]));
   return (label) => index.get(keyOf(label)) ?? -1;
 }
@@ -74,7 +74,7 @@ export function headerOf(table: ReadonlyArray<readonly unknown[]>): { header: re
 }
 
 /** A template column written twice: which of the two is meant cannot be known. */
-function duplicateColumnProblems(header: readonly unknown[], expected: readonly string[], sheet: string): string[] {
+export function duplicateColumnProblems(header: readonly unknown[], expected: readonly string[], sheet: string): string[] {
   const keys = header.map((h) => keyOf(cell(h)));
   return expected.filter((c) => keys.filter((k) => k === keyOf(c)).length > 1).map((c) => `The "${sheet}" sheet has the column ${c} more than once.`);
 }
@@ -82,7 +82,7 @@ function duplicateColumnProblems(header: readonly unknown[], expected: readonly 
 const columnLetter = (index: number): string => (index >= 26 ? columnLetter(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + (index % 26));
 
 /** A column the template does not know that has a value under it: said, never dropped silently. */
-function unreadColumnNotes(table: ReadonlyArray<readonly unknown[]>, headerAt: number, expected: readonly string[], prefix: string): string[] {
+export function unreadColumnNotes(table: ReadonlyArray<readonly unknown[]>, headerAt: number, expected: readonly string[], prefix: string): string[] {
   const known = new Set(expected.map(keyOf));
   const header = table[headerAt] ?? [];
   const used = new Set<number>();
@@ -93,10 +93,10 @@ function unreadColumnNotes(table: ReadonlyArray<readonly unknown[]>, headerAt: n
     .map((i) => `${prefix}olumn ${cell(header[i]) || `${columnLetter(i)} (no heading)`} is not in the template and was not read.`);
 }
 
-const IDENTIFIER_COLUMNS = new Set(['Material No.', 'C2 No.', 'Raw Material Code']);
+const IDENTIFIER_COLUMNS = new Set(['Material No.', 'C2 No.', 'Raw Material Code', 'Drum Code']);
 
 /** The cells of one row that cannot be read at all (an Excel error, a formula with no result, a date, a reformatted code), named by sheet, row and column. */
-function faultsOfRow(raw: readonly unknown[], columns: readonly string[], at: (label: string) => number, sheet: string, sheetRow: number): string[] {
+export function faultsOfRow(raw: readonly unknown[], columns: readonly string[], at: (label: string) => number, sheet: string, sheetRow: number): string[] {
   return columns.flatMap((column) => {
     const fault = cellFault(raw[at(column)]) ?? (IDENTIFIER_COLUMNS.has(column) ? identifierFault(raw[at(column)]) : null);
     return fault ? [`Sheet "${sheet}", row ${sheetRow}, column ${column}: ${fault}`] : [];
