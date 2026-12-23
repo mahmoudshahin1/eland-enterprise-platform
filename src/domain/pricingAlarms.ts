@@ -12,6 +12,10 @@ export const ALARM_DRUM_PRICE_MISSING = 'DRUM_PRICE_MISSING';
 export const ALARM_BOM_UNIT_NOT_KG = 'BOM_UNIT_NOT_KG';
 export const ALARM_FX_NOT_CONFIGURED = 'FX_NOT_CONFIGURED';
 export const ALARM_LME_NOT_PUBLISHED = 'LME_NOT_PUBLISHED';
+/** R13-7A: the line is packed in spools or coils, which have no price yet. Recorded for the line; it neither blocks nor needs approval. */
+export const ALARM_PACKING_NOT_PRICED = 'PACKING_NOT_PRICED';
+/** R13-7A: a drum chosen in the packing could not be priced (its number or length is not given and the drum schedule has no row of that drum). Recorded; it neither blocks nor needs approval. */
+export const ALARM_PACKING_DRUM_NOT_PRICED = 'PACKING_DRUM_NOT_PRICED';
 
 /** Issue is refused for these, on every line, with no override by any role. */
 export const PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE] as const;
@@ -69,6 +73,8 @@ const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_BOM_UNIT_NOT_KG]: 'A BOM line is not in kilograms.',
   [ALARM_FX_NOT_CONFIGURED]: 'The exchange rate is not configured.',
   [ALARM_LME_NOT_PUBLISHED]: 'The LME metal price has not been published.',
+  [ALARM_PACKING_NOT_PRICED]: 'The chosen packing (spool or coil) has no price.',
+  [ALARM_PACKING_DRUM_NOT_PRICED]: 'A drum chosen in the packing could not be priced: its number or length is not given.',
 };
 
 export function pricingAlarmLabel(code: string): string {

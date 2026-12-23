@@ -1,6 +1,7 @@
 import React from 'react';
 import { Download, Trash2, Upload } from 'lucide-react';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
+import { TechQuotePackingButton } from './TechQuotePackingButton';
 
 export interface TechQuoteLineActionsProps {
   line: TechnicalLine;
@@ -12,6 +13,10 @@ export interface TechQuoteLineActionsProps {
   cuttingInPlace: boolean;
   /** The "Cutting & Drums" button; leave out for no button. */
   onOpenCutting?: () => void;
+  /** R13-7A: the Packing button of the cable; leave out for no button (Costing's read-only view). */
+  onTogglePacking?: () => void;
+  /** The server's refusal of the last press of the Packing button, shown right beside it (the cable's row may be closed). */
+  packingError?: string | null;
   onUploadTds: (line: TechnicalLine, file: File) => void;
   onDownloadTds: (line: TechnicalLine) => void;
   onRemoveTds: (line: TechnicalLine) => void;
@@ -29,6 +34,8 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
   canEditTds,
   cuttingInPlace,
   onOpenCutting,
+  onTogglePacking,
+  packingError,
   onUploadTds,
   onDownloadTds,
   onRemoveTds,
@@ -49,6 +56,12 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
       >
         Cutting &amp; Drums
       </button>
+    )}
+    {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}
+    {onTogglePacking && packingError && (
+      <p className="w-full text-[11px] font-semibold text-[#f05335]" role="alert" data-testid="techquote-packing-button-error">
+        {packingError}
+      </p>
     )}
     {line.technicalOffer && (
       <button type="button" className="eq-btn2 inline-flex items-center gap-1" title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>

@@ -1924,6 +1924,13 @@ model CommercialInquiryLine {
    * Multi-drum schedule rows with per-drum tolerance (%).
    */
   drumSchedule          Json?
+  /// R13-7A: the Packing button of the cable. Off by default; on = packing is distributed by the building wire rules.
+  packingEnabled        Boolean  @default(false)
+  packingType           PackingKind?
+  coilType              CoilType?
+  reelCode              String?
+  /// The distribution (rows, pieces, pallets, weights, alarms) the server worked out or the engineer chose.
+  packingPlan           Json?
 
   // Technical Office & Governance
   configurationPayload     Json?
@@ -5857,4 +5864,194 @@ model NotificationEventSetting {
   updatedAt DateTime @updatedAt
 
   @@unique([eventCode, channel])
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// R13-7A: packing options, building wire packing and verified drum / container safety data (D2).
+// Additive. Safety tables ship EMPTY: no default rating, dimension, capacity, tier or orientation exists anywhere in code or seed.
+// ---------------------------------------------------------------------------------------------------------------------
+
+enum SafetyDataStatus {
+  DRAFT
+  VERIFIED
+  RETIRED
+}
+
+enum PackingKind {
+  DRUM
+  COIL
+}
+
+enum CoilType {
+  AIR_COIL
+  PLASTIC_SPOOL
+  CARTON_SPOOL
+  PLYWOOD_SPOOL
+}
+
+enum PackingApprovalStatus {
+  PENDING_APPROVAL
+  APPROVED
+}
+
+/// One safety profile per drum code; the data lives in its versions. Only a VERIFIED, valid version counts.
+model DrumSafetyProfile {
+  id        String                     @id @default(cuid())
+  drumCode  String                     @unique
+  createdAt DateTime                   @default(now())
+  versions  DrumSafetyProfileVersion[]
+}
+
+model DrumSafetyProfileVersion {
+  id                     String            @id @default(cuid())
+  profileId              String
+  profile                DrumSafetyProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  versionNo              Int
+  manufacturer           String?
+  manufacturerModel      String?
+  /// The manufacturer document and its revision.
+  stackingInstructionRef String?
+  /// As the manufacturer states; null = not entered.
+  stackingPermitted      Boolean?
+  /// Allowable load on top of the drum (kg).
+  maxVerticalLoadKg      Decimal?
+  supportArrangement     String?
+  /// JSON array of orientations (ON_SIDE / UPRIGHT).
+  permittedOrientations  Json?
+  maxTiers               Int?
+  /// JSON array of drum codes this drum may be stacked on, or ["*"] for any drum that permits stacking; null = not entered.
+  canBeStackedOn         Json?
+  approvedSecuringMethod String?
+  status                 SafetyDataStatus  @default(DRAFT)
+  verifiedBy             String?
+  verifiedAt             DateTime?
+  validFrom              DateTime?
+  validTo                DateTime?
+  createdBy              String?
+  createdAt              DateTime          @default(now())
+
+  @@unique([profileId, versionNo])
+  @@index([status])
+}
+
+/// One safety spec per container type code (20STD, 40STD, 40HQ, 40OT each separately; 40OT never borrows 40STD values).
+model ContainerSafetySpec {
+  id        String                       @id @default(cuid())
+  typeCode  String                       @unique
+  createdAt DateTime                     @default(now())
+  versions  ContainerSafetySpecVersion[]
+}
+
+model ContainerSafetySpecVersion {
+  id                          String              @id @default(cuid())
+  specId                      String
+  spec                        ContainerSafetySpec @relation(fields: [specId], references: [id], onDelete: Restrict)
+  versionNo                   Int
+  payloadKg                   Decimal?
+  internalLengthMm            Decimal?
+  internalWidthMm             Decimal?
+  internalHeightMm            Decimal?
+  doorWidthMm                 Decimal?
+  doorHeightMm                Decimal?
+  loadingClearanceMm          Decimal?
+  floorUniformLoadRating      Decimal?
+  /// Unit the source states for the uniform rating (KG_PER_M2).
+  floorUniformLoadUnit        String?
+  floorConcentratedLoadRating Decimal?
+  /// Unit the source states for the concentrated rating (KG per contact patch, or KG_PER_M for a line load).
+  floorConcentratedLoadUnit   String?
+  /// The test basis the source states for the floor ratings.
+  loadTestBasis               String?
+  /// How the source says a point or line load is checked.
+  concentratedLoadMethodRef   String?
+  sourceRef                   String?
+  status                      SafetyDataStatus    @default(DRAFT)
+  verifiedBy                  String?
+  verifiedAt                  DateTime?
+  validFrom                   DateTime?
+  validTo                     DateTime?
+  createdBy                   String?
+  createdAt                   DateTime            @default(now())
+
+  @@unique([specId, versionNo])
+  @@index([status])
+}
+
+/// Spools, coils and air coils (not drums, which stay in DrumMaster). Edited in place with an audit entry; retired by validTo, never deleted.
+model PackingItem {
+  id              String          @id @default(cuid())
+  /// Our own stable id: the factory code of a spool, or the id built from the size for an air coil (outer diameter and height), which has no factory code.
+  code            String          @unique
+  itemType        CoilType
+  factoryCode     String?
+  label           String
+  /// Spools: outer diameter x barrel x height (O27, confirmed). Air coils: outer diameter x height.
+  outerDiameterMm Decimal
+  barrelMm        Decimal?
+  heightMm        Decimal
+  emptyWeightKg   Decimal?
+  sourceRef       String?
+  validFrom       DateTime        @default(now())
+  validTo         DateTime?
+  createdBy       String?
+  createdAt       DateTime        @default(now())
+  options         PackingOption[]
+}
+
+/// One packing rule: which cable (family / conductor size / diameter, or the sheet's construction + size) is packed how.
+/// A DRUM option points to DrumMaster by drum code; a COIL option points to a PackingItem. Closed by validTo, never deleted.
+model PackingOption {
+  id                  String       @id @default(cuid())
+  /// The sheet's table number (1, 2 or 3) for the building wire rows.
+  sourceTable         Int?
+  /// Sheet order: the first of several matching rows wins.
+  sequence            Int          @default(0)
+  family              String?
+  construction        String?
+  /// Cores x conductor size, e.g. 1x2.5.
+  sizeLabel           String?
+  minConductorSizeMm2 Decimal?
+  maxConductorSizeMm2 Decimal?
+  minDiameterMm       Decimal?
+  maxDiameterMm       Decimal?
+  packingKind         PackingKind
+  coilType            CoilType?
+  drumCode            String?
+  packingItemId       String?
+  packingItem         PackingItem? @relation(fields: [packingItemId], references: [id], onDelete: Restrict)
+  pieceLengthM        Decimal?
+  piecesPerPallet     Int?
+  maxLengthM          Decimal?
+  maxWeightKg         Decimal?
+  isDefault           Boolean      @default(false)
+  source              String?
+  note                String?
+  validFrom           DateTime     @default(now())
+  validTo             DateTime?
+  createdBy           String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@index([sizeLabel])
+  @@index([packingKind])
+  @@index([validTo])
+}
+
+/// Pallet settings (master data). Footprint 1200 x 800 is derived from the sheet's counts and stays PENDING_APPROVAL; height and weight unknown.
+model PackingPalletSetting {
+  id                String                @id @default(cuid())
+  versionNo         Int                   @unique
+  /// The sheet's maximum stack height; the owner confirmed that it includes the pallet itself.
+  maxStackHeightMm  Decimal
+  footprintLengthMm Decimal?
+  footprintWidthMm  Decimal?
+  footprintStatus   PackingApprovalStatus @default(PENDING_APPROVAL)
+  footprintNote     String?
+  emptyWeightKg     Decimal?
+  ownHeightMm       Decimal?
+  maxPayloadKg      Decimal?
+  validFrom         DateTime              @default(now())
+  validTo           DateTime?
+  createdBy         String?
+  createdAt         DateTime              @default(now())
 }

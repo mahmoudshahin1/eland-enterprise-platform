@@ -11,6 +11,7 @@ import React from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
 import { DepartmentQuotationBox } from './DepartmentQuotationBox';
 import type { CostPreview, FlowAction } from '../../services/quotationFlowApiService';
+import { ALARM_PACKING_NOT_PRICED, pricingAlarmLabel } from '../../domain/pricingAlarms';
 
 const costing: TestUser = { id: 'c1', fullName: 'Cara Costing', roles: ['COSTING_USER'], permissions: { costingPricing: true } };
 const sales: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: {} };
@@ -160,6 +161,21 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     assert.equal(q('cost-preview-missing'), null, 'nothing stops Costing done');
     assert.match(q('cost-preview-warnings')!.textContent || '', /Warnings \(they do not stop Costing done\).*Line 2 \(PVC-3X2\.5\): Raw material PVC price is in kg/);
     assert.equal(costingDone().disabled, false, 'a passing preview leaves Costing done on');
+    await page.unmount();
+  });
+
+  it('R13-7A: a cable packed in spools or coils shows "the chosen packing has no price" on Costing\'s own screen, as a warning that leaves Costing done on', async () => {
+    const packed: CostPreview = { ...PREVIEW, lines: [{ ...PREVIEW.lines[0], warnings: [pricingAlarmLabel(ALARM_PACKING_NOT_PRICED)] }, { ...PREVIEW.lines[1], warnings: [] }] };
+    const { page } = await openBox(costing, ['costing_complete'], [packed]);
+    await page.waitFor(() => Boolean(q('cost-preview-empty')), 'the preview before it is run');
+    await page.click(page.button(/Run preview/, q('cost-preview')!));
+    await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');
+    const warnings = q('cost-preview-warnings')!.textContent || '';
+    assert.match(warnings, /Warnings \(they do not stop Costing done\)/);
+    assert.match(warnings, /Line 1 \(CU-4X70\): The chosen packing \(spool or coil\) has no price\./);
+    assert.doesNotMatch(warnings, /Line 2/, 'the cable on drums has no such warning');
+    assert.equal(q('cost-preview-missing'), null, 'it is not a blocker');
+    assert.equal(costingDone().disabled, false, 'Costing done stays on: the packing price is only recorded as an alarm');
     await page.unmount();
   });
 

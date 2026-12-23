@@ -122,6 +122,7 @@ import { realQuotationNumber } from '../domain/quotationDraftNumber';
 import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
+import { allowedDrumCodesForLine } from './packing/linePackingResolve';
 
 /** A JSON column value: a missing or null payload is stored as JSON null. */
 function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
@@ -1984,6 +1985,8 @@ export async function confirmInquiryDrumSchedule(
  */
 export function buildAutoDrumProposal(input: {
   drums: Awaited<ReturnType<typeof listDrums>>;
+  /** R13-7A: when the cable's packing rules name the reels allowed, only those drums are proposed. Null/absent = every drum. */
+  allowedDrumCodes?: readonly string[] | null;
   diameterMm: number;
   weightKgKm: number;
   totalLengthM: number;
@@ -1995,8 +1998,9 @@ export function buildAutoDrumProposal(input: {
   const override = raw != null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
   const lineTolerance = input.lineTolerancePercent != null && input.lineTolerancePercent !== '' && Number.isFinite(Number(input.lineTolerancePercent)) ? Number(input.lineTolerancePercent) : null;
   const cableTolerancePercent = override ?? input.storedTolerancePercent ?? lineTolerance ?? 1;
+  const allowed = input.allowedDrumCodes && input.allowedDrumCodes.length ? new Set(input.allowedDrumCodes) : null;
   const plan = optimizeDrumPlan({
-    drums: input.drums,
+    drums: allowed ? input.drums.filter((d) => allowed.has(d.drumCode)) : input.drums,
     cable: { cableDiameterMm: input.diameterMm, approxWeightKgKm: input.weightKgKm },
     totalOrderLengthM: input.totalLengthM,
     cableTolerancePercent,
@@ -2058,6 +2062,7 @@ export async function autoOptimizeInquiryLineDrumSchedule(
 
   const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
+    allowedDrumCodes: await allowedDrumCodesForLine(prisma, line.id),
     diameterMm: diameter,
     weightKgKm: weight,
     totalLengthM,

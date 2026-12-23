@@ -101,6 +101,10 @@ export async function loadDrumPlan(args: {
     return d?.unitPrice != null ? { price: Number(d.unitPrice), currency: d.priceCurrency || undefined } : null;
   };
 
+  // R13-7A: an explicit empty list (a line packed in spools or coils only) is "no drums to price", not "find a drum plan".
+  if (args.rows !== undefined && args.rows.length === 0) {
+    return { rows: [], assumedDrumPlan: false, priceMissing: false, warnings: [], source: 'V2_DRUM_PLAN' };
+  }
   if (args.rows?.length || args.drumPlanId) {
     const lines: Array<{ drumCode: string; numberOfDrums: number; cuttingLengthM: unknown; standardProductionLengthM?: unknown }> =
       args.rows?.length

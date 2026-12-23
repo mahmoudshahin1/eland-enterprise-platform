@@ -16,6 +16,7 @@ import { TechQuoteDrumSummary } from './TechQuoteDrumSummary';
 import { InlineEdit } from './TechQuoteInlineEdit';
 import { TechQuoteLineActions } from './TechQuoteLineActions';
 import { TechQuoteOpenRowBody } from './TechQuoteOpenRowBody';
+import { useLinePacking } from './useLinePacking';
 import { TechQuoteDiscardDialog } from './TechQuoteDiscardDialog';
 import { useCuttingRows } from './useCuttingRows';
 
@@ -109,6 +110,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
 }) => {
   const mover = useLineMove(lines, onReorder, canEdit);
   const rowsState = useCuttingRows(lines, Boolean(cutting), cutting?.onUnsavedChange);
+  // R13-7A: the Packing button of each cable (Technical Office page only).
+  const packing = useLinePacking(cutting ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
   const { expanded, discardId, setLineUnsaved, closeRow, toggle, openCuttingRow } = rowsState;
 
   if (lines.length === 0) {
@@ -264,6 +267,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       canEditTds={canEditTds}
                       cuttingInPlace={Boolean(cutting)}
                       onOpenCutting={cutting || onOpenCutting ? () => (cutting ? openCuttingRow(line) : onOpenCutting?.(line)) : undefined}
+                      onTogglePacking={cutting && canEdit ? () => void packing.set(line, !line.packing?.enabled, undefined, 'button') : undefined}
+                      packingError={cutting && canEdit ? packing.errorOf(line.id, 'button') : null}
                       onUploadTds={onUploadTds}
                       onDownloadTds={onDownloadTds}
                       onRemoveTds={onRemoveTds}
@@ -299,6 +304,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                         onSaveDescription2={onSaveDescription2}
                         onSaveColour={onSaveColour}
                         renderLineExtra={renderLineExtra}
+                        packing={cutting ? packing : undefined}
                       />
                     </td>
                   </tr>

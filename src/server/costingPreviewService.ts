@@ -6,6 +6,8 @@
  * (dryRunCostingDone), as a dry run: it saves nothing, locks nothing, and changes no status, version or audit trail.
  */
 import type { RequestActor } from './auth';
+import { getPrisma } from './db';
+import { packingPreviewWarnings } from './packing/linePackingCosting';
 import { availableFlowActions } from '../domain/quotationFlow';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveFxRate } from '../domain/currencyConversion';
@@ -141,6 +143,15 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
 
   const checks = await dryRunCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
   const lines = checks.lines.map((l) => previewLine(l, checks.inquiryMetadata ?? version.commercialMetadata));
+  // R13-7A: the packing alarm of a line ("the chosen packing has no price") is a warning on its preview row; it does not stop Costing done.
+  const prisma = getPrisma();
+  if (prisma) {
+    const packingNotes = await packingPreviewWarnings(prisma, lines.map((l) => l.lineId).filter((id): id is string => Boolean(id)));
+    for (const line of lines) {
+      const notes = line.lineId ? packingNotes.get(line.lineId) : undefined;
+      if (notes?.length) line.warnings = Array.from(new Set([...line.warnings, ...notes]));
+    }
+  }
   const costed = checks.lines.filter((l) => l.computed && !l.reason).map((l) => l.computed!);
   const { total, complete } = costPreviewTotal(lines, checks.quotationRefusal);
   return {
