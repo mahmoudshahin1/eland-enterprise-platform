@@ -35,14 +35,17 @@ export const TechnicalOfficeCableImport: React.FC = () => {
     void load();
   }, [load]);
 
-  const run = async (fn: () => Promise<void>, fallback: string) => {
+  /** True when it went through; a refusal is shown and answers false. */
+  const run = async (fn: () => Promise<void>, fallback: string): Promise<boolean> => {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       await fn();
+      return true;
     } catch (e) {
       setError(flowErrorMessage(e, fallback));
+      return false;
     } finally {
       setBusy(false);
     }

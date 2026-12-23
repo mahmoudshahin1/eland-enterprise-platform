@@ -17,7 +17,7 @@ interface Props {
   busy: boolean;
   /** Counts the loads of the queue: the review is read again with each. */
   queueLoad: number;
-  onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) => Promise<void>;
+  onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) => Promise<boolean>;
 }
 
 export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, onDecide }) => {
@@ -161,7 +161,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, o
       {b.canDecide ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="eq-btn2" disabled={busy || !review} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds, review?.fingerprint)}>
+            <button type="button" className="eq-btn2" disabled={busy || !review} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds, review?.fingerprint).then((done) => { if (done) setPicked(new Set()); })}>
               {rowIds.length ? `Approve the ${rowIds.length} picked` : `Approve all ${pendingRows.length}`}
             </button>
             {!rejecting && (

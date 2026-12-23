@@ -47,6 +47,10 @@ export async function currentBomLinesOf(db: Db, materials: string[]): Promise<Ma
   return out;
 }
 
+/** One cable's BOM as a list that compares equal whatever order the lines were read in. */
+export const bomSignature = (lines: readonly CurrentBomLine[] | undefined): string =>
+  JSON.stringify((lines ?? []).map((l) => `${l.rawMaterialCode}|${l.processStage}|${l.consumption}|${l.uom}`).sort());
+
 /** The cables themselves, with the columns the template is compared with, by upper-case material number. */
 export async function comparedCablesOf(db: Db, materials: string[]): Promise<Map<string, Record<string, unknown>>> {
   const cables = materials.length
@@ -88,8 +92,7 @@ export async function batchLiveState(db: Db, rows: readonly StagedRowState[]) {
       if (r.status !== 'PENDING_APPROVAL') return [r.id, r.status];
       const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
       if (!r.existingMaterial || !master) return [r.id, r.status, master];
-      const bom = (currentBom.get(master.toUpperCase()) ?? []).map((l) => `${l.rawMaterialCode}|${l.processStage}|${l.consumption}|${l.uom}`).sort();
-      return [r.id, r.status, master, cables.get(master.toUpperCase()), bom];
+      return [r.id, r.status, master, cables.get(master.toUpperCase()), bomSignature(currentBom.get(master.toUpperCase()))];
     });
   return { masters, cables, currentBom, fingerprint: createHash('sha256').update(JSON.stringify(seen)).digest('hex') };
 }

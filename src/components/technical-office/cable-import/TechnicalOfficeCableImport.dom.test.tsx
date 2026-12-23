@@ -331,6 +331,16 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.deepEqual(sent, ['seen-1', 'seen-2']);
   });
 
+  it('R13-14.1: picks are cleared once the picked rows are approved, so Approve all comes back', async () => {
+    await open(manager, { batches: [batch()] }, { review: () => ({ batchId: 'b1', fingerprint: 'seen', rows: [review('r1', false), review('r2', true)] }) });
+    await ui!.waitFor(() => !approve().disabled, 'Approve on');
+    await ui!.click(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-1"]')!);
+    assert.match(approve().textContent ?? '', /Approve the 1 picked/);
+    await ui!.click(approve());
+    await ui!.waitFor(() => /Approve all 2/.test(approve().textContent ?? ''), 'the picks cleared');
+    assert.equal(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-1"]')!.checked, false);
+  });
+
   it('R13-14.1: two waiting batches of one cable: deciding one reads the other review again', async () => {
     await open(manager, { batches: two }, { review: () => ({ batchId: 'b1', fingerprint: 'f', rows: [review('r1', true), review('r2', true)] }) });
     await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'both open');

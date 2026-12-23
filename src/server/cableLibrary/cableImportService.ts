@@ -23,14 +23,14 @@ import { createUserNotification } from '../userNotificationService';
 import { validateEnglishOnlyText } from '../../domain/englishOnlyValidation';
 import {
   IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, TO_MANAGER_ROLE, repeatedBomLineProblems, importApprovalBlockers, cableImportDecisionGate, canSeeCableImports,
-  canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type ImportBomLine,
+  canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type CurrentBomLine, type ImportBomLine,
 } from '../../domain/cableLibrary/cableImport';
 import { buildImportRowReview, liveImportChange, type ImportRowReview } from '../../domain/cableLibrary/cableImportReview';
 import { hiddenRowNotes, mergedCellProblems } from '../../domain/cableLibrary/importSheetLayout';
 import { readCableImportWorkbook } from './cableImportWorkbook';
 import { scheduleRematchAfterImport } from './cableProposalService';
 import { applyImportRowToExistingCable } from './cableImportApply';
-import { batchLiveState, comparedCablesOf, currentBomLinesOf, masterNumbersOf, rawMaterialsOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
+import { batchLiveState, bomSignature, comparedCablesOf, currentBomLinesOf, masterNumbersOf, rawMaterialsOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
 import { createImportedCables } from './cableImportNewCables';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -346,9 +346,13 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       // The batch is locked; then the cables of its rows, always in the same order, so nobody changes them until this is done.
       const held = [...(await masterNumbersOf(tx, rows.filter((r) => r.existingMaterial).map((r) => r.materialNumber))).values()];
       if (held.length) await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" IN (${Prisma.join(held)}) ORDER BY "materialNumber" FOR NO KEY UPDATE`;
+      /** The BOM in force of each cable as the fingerprint check read it, by upper-case material number. */
+      let seenBom: Map<string, CurrentBomLine[]> | null = null;
       if (opts.fingerprint !== undefined) {
         const all = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, status: true, materialNumber: true, existingMaterial: true } });
-        if ((await batchLiveState(tx, all)).fingerprint !== opts.fingerprint) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
+        const live = await batchLiveState(tx, all);
+        if (live.fingerprint !== opts.fingerprint) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
+        seenBom = live.currentBom;
       }
       // Every row is checked before anything is written, with the same rules and words as the review.
       const masters = await masterNumbersOf(tx, rows.map((r) => r.materialNumber));
@@ -362,6 +366,12 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       for (const row of rows.filter((r) => r.existingMaterial)) {
         // Never in place: the cable gets its next version, with the approver and the batch on it. The Cable Master's own number is used.
         const materialNumber = masters.get(row.materialNumber.toUpperCase())!;
+        // A BOM can be written without the cable's lock: it is compared once more just before this cable is written.
+        if (seenBom) {
+          const key = materialNumber.toUpperCase();
+          const nowBom = (await currentBomLinesOf(tx, [materialNumber])).get(key);
+          if (bomSignature(nowBom) !== bomSignature(seenBom.get(key))) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
+        }
         const applied = await applyImportRowToExistingCable(tx, { ...row, materialNumber }, approver, { fileName: batch.fileName });
         await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: materialNumber, ...stamp } });
         out.versioned.push({ materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields });

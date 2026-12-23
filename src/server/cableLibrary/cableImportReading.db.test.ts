@@ -357,6 +357,48 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
     assert.equal(await weightOf(mat), -1);
   });
 
+  /** Holds the current version row of a cable, so an approval that reaches that cable waits there until `during` is done. */
+  const whileApprovalWaitsOn = async <T>(materialNumber: string, approval: () => Promise<T>, during: () => Promise<void>): Promise<T> => {
+    const prisma = getPrisma()!;
+    let running: Promise<T> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "CableVersion" WHERE "cableMaterialNumber" = ${materialNumber} AND "validTo" IS NULL FOR UPDATE`;
+      running = approval();
+      running.catch(() => undefined);
+      for (let n = 0; ; n += 1) {
+        const [{ waiting }] = await prisma.$queryRaw<Array<{ waiting: number }>>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (waiting > 0) break;
+        assert.ok(n < 200, 'the approval never waited on the held cable');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await during();
+    }, { timeout: 60_000 });
+    return running!;
+  };
+
+  it('a BOM written without the cable lock while the approval runs refuses the whole approval; left alone it goes through', async () => {
+    const prisma = getPrisma()!;
+    const a = await cable('RACEA');
+    const b = await cable('RACEB');
+    await prisma.cableBomLine.create({ data: { cableMaterialNumber: b, rawMaterialCode: raw(1), consumption: 1, uom: 'kg', processStage: 'SHEATH', bomVersion: 1 } });
+    const done = await upload(workbook([cableRow(a, { Sheath: 'LSHF' }), cableRow(b, { Sheath: 'LSHF' })], [[b, raw(1), 2, 'kg', 'SHEATH']]));
+    const before = [await versionsOf(a), await versionsOf(b)];
+
+    const first = await seen(done.batchId);
+    await assert.rejects(
+      whileApprovalWaitsOn(a, () => approveSeen(done.batchId, first), async () => {
+        await prisma.bomVersion.create({ data: { cableMaterialNumber: b, versionNo: 2, label: 'v2', status: 'APPROVED', source: 'TEST' } });
+        await prisma.cableBomLine.create({ data: { cableMaterialNumber: b, rawMaterialCode: raw(1), consumption: 9, uom: 'kg', processStage: 'SHEATH', bomVersion: 2 } });
+      }),
+      CHANGED,
+    );
+    assert.deepEqual([await versionsOf(a), await versionsOf(b)], before, 'nothing written');
+    assert.equal((await rowsOf(done.batchId)).filter((r) => r.status === 'PENDING_APPROVAL').length, 2);
+
+    const second = await seen(done.batchId);
+    assert.equal((await whileApprovalWaitsOn(a, () => approveSeen(done.batchId, second), async () => undefined)).approved, 2);
+  });
+
   it('through the upload itself: merged cells are refused; another sheet and hidden rows are stored in the notes', async () => {
     const mat = material('WIRE');
     await refusedWithNothingStaged(workbook([cableRow(mat, { Family: 'LV' }), cableRow(material('WIRE2'))], [], { layout: (c) => { c['!merges'] = [XLSX.utils.decode_range('D2:D3')]; } }), /Sheet "Cables": the cells D2:D3 are merged/);
