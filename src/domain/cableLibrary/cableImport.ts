@@ -427,6 +427,24 @@ export interface CableImportRowView {
   decisionReason: string | null;
   /** For a waiting row: why approval would refuse it. */
   cannotApprove?: string[];
+  /** R13-14.2: the TDS files on this row (removed ones left out). */
+  tds?: CableImportTdsView[];
+}
+
+export interface CableImportTdsView {
+  id: string;
+  fileName: string;
+  status: string;
+  uploadedByName: string | null;
+  /** Once approved: by whom, when, and for which version of the cable. */
+  approved?: { byName: string | null; at: string; versionNo: number };
+}
+
+/** R13-14.2: a PDF that no cable of the batch was chosen for. It is not used by any approval. */
+export interface CableImportUnmatchedTds {
+  id: string;
+  fileName: string;
+  why: string;
 }
 
 export interface CableImportBatchView {
@@ -447,6 +465,9 @@ export interface CableImportBatchView {
   /** What the upload did not read (columns the template does not know). */
   readNotes?: string[];
   rows: CableImportRowView[];
+  unmatchedTds?: CableImportUnmatchedTds[];
+  /** Whether the viewer may add, match and remove TDS files now. */
+  canChangeTds?: boolean;
 }
 
 /* ------------------- what an approved row changes on an existing cable (R13-10A) ------------------- */

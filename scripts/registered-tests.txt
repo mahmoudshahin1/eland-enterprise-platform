@@ -438,6 +438,8 @@ src/server/cableLibrary/cableLibrary.db.test.ts
 src/server/cableLibrary/cableMatching.db.test.ts
 src/server/cableLibrary/cableImportReading.db.test.ts
 src/server/cableLibrary/cableImportWorkbook.test.ts
+src/domain/cableLibrary/tdsFileMatch.test.ts
+src/server/cableLibrary/cableImportTds.db.test.ts
 src/components/quotation-flow/TechQuoteAddCable.dom.test.tsx
 src/components/quotation-flow/TechQuoteLineCablePanel.dom.test.tsx
 src/components/technical-office/vip-cables/VipCableBuildPage.dom.test.tsx

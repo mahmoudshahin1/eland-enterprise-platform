@@ -9,6 +9,7 @@ import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
 import { signTestToken, type RequestActor } from '../auth';
 import { cableImportRouter } from './cableImportRoutes';
+import { whileApprovalWaitsOn } from './holdCableVersion.testutil';
 import { decideCableImport, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
 import { IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS, IMPORT_MAX_SHEET_ROWS } from '../../domain/cableLibrary/cableImport';
 
@@ -356,25 +357,6 @@ describe('R13-14.1 reading the cable workbook and reviewing it', { skip: !hasDb 
     await assert.rejects(approve(done.batchId), new RegExp(words.replace(/\./g, '\\.')));
     assert.equal(await weightOf(mat), -1);
   });
-
-  /** Holds the current version row of a cable, so an approval that reaches that cable waits there until `during` is done. */
-  const whileApprovalWaitsOn = async <T>(materialNumber: string, approval: () => Promise<T>, during: () => Promise<void>): Promise<T> => {
-    const prisma = getPrisma()!;
-    let running: Promise<T> | undefined;
-    await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "CableVersion" WHERE "cableMaterialNumber" = ${materialNumber} AND "validTo" IS NULL FOR UPDATE`;
-      running = approval();
-      running.catch(() => undefined);
-      for (let n = 0; ; n += 1) {
-        const [{ waiting }] = await prisma.$queryRaw<Array<{ waiting: number }>>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-        if (waiting > 0) break;
-        assert.ok(n < 200, 'the approval never waited on the held cable');
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      await during();
-    }, { timeout: 60_000 });
-    return running!;
-  };
 
   it('a BOM written without the cable lock while the approval runs refuses the whole approval; left alone it goes through', async () => {
     const prisma = getPrisma()!;

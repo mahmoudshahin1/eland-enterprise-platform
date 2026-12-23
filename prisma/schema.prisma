@@ -5802,6 +5802,8 @@ model StoredFile {
   caseAttachments              CaseAttachment[]
   marketMetalImportBatches     MarketMetalImportBatch[]
   importSourceFiles            ImportSourceFile[]
+  cableImportTds               CableImportTds[]
+  cableTds                     CableTds[]
 
   @@index([sha256])
   @@index([ownerCustomerId, createdAt])
@@ -6144,6 +6146,7 @@ model CableImportBatch {
   decisionReason   String?
   createdAt        DateTime               @default(now())
   rows             CableImportRow[]
+  tds              CableImportTds[]
 
   @@index([status])
   @@index([uploadedByUserId])
@@ -6169,10 +6172,65 @@ model CableImportRow {
   decidedByUserId       String?
   decidedByName         String?
   decidedAt             DateTime?
+  tds                   CableImportTds[]
 
   @@unique([batchId, sheetRow])
   @@index([materialNumber])
   @@index([status])
+}
+
+/// R13-14.2: a TDS PDF uploaded with a cable import. It waits with its row (no row: not matched) and is never hard-deleted.
+model CableImportTds {
+  id               String           @id @default(cuid())
+  batchId          String
+  batch            CableImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  storedFileId     String
+  storedFile       StoredFile       @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
+  fileName         String
+  sha256           String
+  rowId            String?
+  row              CableImportRow?  @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  /// FILE_NAME or PERSON; null while not matched.
+  matchedBy        String?
+  uploadedByUserId String
+  uploadedByName   String?
+  createdAt        DateTime         @default(now())
+  /// PENDING_APPROVAL, APPROVED, REJECTED or REMOVED.
+  status           String           @default("PENDING_APPROVAL")
+  decidedByUserId  String?
+  decidedByName    String?
+  decidedAt        DateTime?
+  decisionReason   String?
+
+  @@index([batchId])
+  @@index([rowId])
+  @@index([storedFileId])
+}
+
+/// R13-14.2: the approved TDS of a cable version, history kept. At most one CURRENT per version (partial unique index in the migration);
+/// a row is never changed except to be superseded.
+model CableTds {
+  id                  String       @id @default(cuid())
+  cableMaterialNumber String
+  cableVersionId      String
+  cableVersion        CableVersion @relation(fields: [cableVersionId], references: [id], onDelete: Restrict)
+  storedFileId        String
+  storedFile          StoredFile   @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
+  fileName            String
+  uploadedByUserId    String
+  uploadedByName      String?
+  approvedById        String?
+  approvedByName      String?
+  approvedAt          DateTime
+  sourceBatchId       String
+  /// CURRENT or SUPERSEDED.
+  status              String       @default("CURRENT")
+  supersededAt        DateTime?
+
+  @@index([cableVersionId])
+  @@index([cableMaterialNumber])
+  @@index([sourceBatchId])
+  @@index([storedFileId])
 }
 
 /// R13-10A: a version of a cable (its design and weight as they were, the BOM version it used, who and why). Opened by database triggers on
@@ -6198,6 +6256,7 @@ model CableVersion {
   createdAt           DateTime                @default(now())
   lines               CommercialInquiryLine[]
   quotationLines      CommercialQuotationLine[]
+  tds                 CableTds[]
 
   @@unique([cableMaterialNumber, versionNo])
   @@index([cableMaterialNumber, status])

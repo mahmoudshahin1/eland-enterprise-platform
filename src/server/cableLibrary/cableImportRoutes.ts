@@ -8,12 +8,17 @@
  *   GET  /imports/:id/review        every column and BOM line of each row of one batch, before deciding
  *   POST /imports/:id/decision      { decision: 'APPROVE' | 'REJECT', reason?, rowIds? }; APPROVE also needs the header If-Match with the
  *                                   fingerprint of the review the approver read
+ *   POST /imports/:id/tds           one TDS PDF of a waiting batch: { fileName, contentBase64 }; matched to a cable by its name
+ *   POST /imports/:id/tds/:tdsId/match   { rowId }: a person says which cable it belongs to
+ *   DELETE /imports/:id/tds/:tdsId  the file is removed from the import (never hard-deleted)
+ *   GET  /imports/:id/tds/:tdsId/file    the PDF, Technical Office only
  */
 import { Router, type Request, type Response } from 'express';
 import { resolveRequestActor, type RequestActor } from '../auth';
 import { sendHttpError } from '../httpErrorMapper';
 import { issue } from '../../platform/errors/domainError';
 import { assertCanDownloadTemplate, decideCableImport, importTemplateWorkbook, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
+import { addImportTds, matchImportTds, readImportTds, removeImportTds } from './cableImportTdsService';
 
 export const cableImportRouter = Router();
 
@@ -47,6 +52,44 @@ cableImportRouter.get('/imports', async (req, res) => {
 cableImportRouter.post('/imports', async (req, res) => {
   try {
     res.status(201).json(await uploadCableImport(req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.post('/imports/:id/tds', async (req, res) => {
+  try {
+    res.status(201).json(await addImportTds(req.params.id, req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.post('/imports/:id/tds/:tdsId/match', async (req, res) => {
+  try {
+    res.json(await matchImportTds(req.params.id, req.params.tdsId, req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.delete('/imports/:id/tds/:tdsId', async (req, res) => {
+  try {
+    res.json(await removeImportTds(req.params.id, req.params.tdsId, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.get('/imports/:id/tds/:tdsId/file', async (req, res) => {
+  try {
+    const { fileName, content } = await readImportTds(req.params.id, req.params.tdsId, await actorOf(req));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', String(content.byteLength));
+    res.setHeader('Content-Disposition', `inline; filename="${fileName.replace(/[^ -~]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(content);
   } catch (err) {
     fail(res, err);
   }
