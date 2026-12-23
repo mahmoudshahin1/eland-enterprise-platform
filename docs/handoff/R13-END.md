@@ -28,6 +28,11 @@ Owner decisions **O34** and **O37**: the older checks were brought to today's sc
 | `tsc --noEmit` | 42 errors, the same set as the baseline (none in changed files) |
 | `npm run check:secrets`, `npm run check:design` | pass |
 
+## Review items applied after the end-of-round runs
+
+- Step 7A, two more items (see `R13-07.md`): the packing choices follow the engineer rule, and the verifier of a drum or container safety version is stored as the user id with the name looked up from it. Applied on the 7A branch and merged forward through the whole stack. Merging them forward showed one call site in the container study that passed the view function straight to `map`; fixed on the 8A branch (26 of 26 study database tests) and merged forward again.
+- Rechecked on the last branch: `tsc` 42 errors (the baseline set); every packing and container study test (all pass); the Packing steps of the click-through 97 of 97. The full regression and the full click-through were not rerun after these small changes.
+
 ## Not done and open
 
 1. **The fresh-database baseline-versus-final comparison is the mandatory gate** before the final production-readiness review, before R13-9 and R13-10 are approved. It was not run: the standing instruction was to defer it and never to reset `energya_dev` or any shared database. It needs an isolated, newly created database.
