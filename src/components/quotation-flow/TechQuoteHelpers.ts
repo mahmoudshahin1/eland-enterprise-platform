@@ -97,10 +97,10 @@ export interface TdsProgress {
   complete: boolean;
 }
 
-/** Release needs a technical offer (TDS) on every cable, and at least one cable. */
-export function tdsProgress(lines: Array<Pick<TechnicalLine, 'technicalOffer'>>): TdsProgress {
+/** Release needs a technical offer (TDS) on every cable, uploaded or approved for its cable version, and at least one cable. */
+export function tdsProgress(lines: Array<Pick<TechnicalLine, 'technicalOffer' | 'approvedTds'>>): TdsProgress {
   const total = lines.length;
-  const done = lines.filter((l) => Boolean(l.technicalOffer)).length;
+  const done = lines.filter((l) => Boolean(l.technicalOffer || l.approvedTds)).length;
   return { done, total, complete: total > 0 && done === total };
 }
 

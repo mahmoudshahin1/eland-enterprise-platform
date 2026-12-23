@@ -431,6 +431,13 @@ export interface ManualPackingRowBody {
   pieces?: number | null;
 }
 
+export interface ApprovedTdsSummary {
+  fileName: string;
+  versionNo: number;
+  approvedByName: string | null;
+  approvedAt: string;
+}
+
 export interface TechnicalLine {
   id: string;
   lineNumber: number;
@@ -463,6 +470,10 @@ export interface TechnicalLine {
   /** True for a cable built from parameters or designed by the engineer (not in the Cable Master). */
   isCustom?: boolean;
   technicalOffer: TechnicalOfferFile | null;
+  /** R13-14.3: the approved TDS of the line's cable version; it covers the line without an upload. */
+  approvedTds?: ApprovedTdsSummary | null;
+  /** Why the approved TDS of the cable does not cover this line (it is for another version), or null. */
+  approvedTdsNote?: string | null;
   /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */
   technicalSheet?: TechnicalOfferFile | null;
   /** The design file kept on a custom cable. */
@@ -1072,6 +1083,8 @@ export const quotationFlowApi = {
     httpClient.del<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(attachmentId)}`, { token }),
   downloadTechnicalOffer: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(file.id)}`, file.fileName),
+  downloadApprovedTds: (token: string, inquiryId: string, lineId: string, tds: ApprovedTdsSummary) =>
+    download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/approved-tds`, tds.fileName),
   uploadTechnicalSheet: async (token: string, inquiryId: string, lineId: string, file: File) =>
     httpClient.post<TechnicalQuotation>(
       `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet`,

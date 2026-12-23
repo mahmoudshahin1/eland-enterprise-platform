@@ -24,6 +24,7 @@ export interface CostingTechnicalPanelProps {
   loading?: boolean;
   error?: string | null;
   onDownloadTds?: (line: TechnicalLine) => void;
+  onOpenApprovedTds?: (line: TechnicalLine) => void;
   onDownloadTechSheet?: (line: TechnicalLine) => void;
   onDownloadFile?: (file: QuotationFile) => void;
   /** R13-5: Costing owns the quotation and an approved Urgent request deferred the technical offer to it. */
@@ -45,7 +46,7 @@ const fileSize = (bytes: number | null | undefined) => {
  * why it is here), the engineer's release comment, the drums and containers handed over, the cables with
  * their drums, and the files. Read-only; no prices are added here.
  */
-export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onDownloadTechSheet, onDownloadFile, canUploadTds, onUploadTds, onRemoveTds, extra }) => {
+export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onOpenApprovedTds, onDownloadTechSheet, onDownloadFile, canUploadTds, onUploadTds, onRemoveTds, extra }) => {
   const [drumLine, setDrumLine] = useState<TechnicalLine | null>(null);
   const question = flow.stage === 'COSTING_QUESTION' ? latestEvent(flow.events, 'send_to_costing') : null;
   const release = latestEvent(flow.events, 'release');
@@ -123,6 +124,7 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
             onOpenCutting={(line) => setDrumLine(line)}
             onUploadTds={onUploadTds ?? noop}
             onDownloadTds={onDownloadTds ?? noop}
+            onOpenApprovedTds={onOpenApprovedTds}
             onDownloadTechSheet={onDownloadTechSheet}
             onRemoveTds={onRemoveTds ?? noop}
             onDelete={noop}
@@ -231,6 +233,10 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
       onDownloadTds={(line) => {
         const file = line.technicalOffer;
         if (file) download(() => quotationFlowApi.downloadTechnicalOffer(token, inquiryId, line.id, file));
+      }}
+      onOpenApprovedTds={(line) => {
+        const tds = line.approvedTds;
+        if (tds) download(() => quotationFlowApi.downloadApprovedTds(token, inquiryId, line.id, tds));
       }}
       onDownloadTechSheet={(line) => {
         const sheet = line.technicalSheet;
