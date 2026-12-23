@@ -473,7 +473,7 @@ describe('R3 TO manager pages in a real DOM', { skip }, () => {
     await ui.click(ui.card('Late'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'the Incoming page');
     assert.match(ui.byTestId('incoming-title').textContent || '', /^All open · Late/);
-    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming']);
+    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming', 'Cable import']); // R13-9 added the Cable import tab
     await ui.click(ui.button('Home'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="manager-cards"]')), 'back on the home page');
     assert.equal(ui.where.path, '/internal');
