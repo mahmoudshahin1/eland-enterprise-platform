@@ -1220,7 +1220,7 @@ async function hydrateActorFromDatabase(actor) {
         )
       )
     ];
-    const roleCodes = user.roles.map((ur) => ur.role.code);
+    const roleCodes = user.roles.filter((ur) => ur.role.isActive).map((ur) => ur.role.code);
     const links = user.customerUsers;
     const isCustomer = user.userType === "customer";
     let customerScopeStatus = "internal";
@@ -44357,11 +44357,11 @@ var init_cableTextSimilarity = __esm({
 
 // src/domain/cableLibrary/cableCandidates.ts
 function namedMaterialNumber(item, library) {
-  const known5 = /* @__PURE__ */ new Map();
-  for (const c of library) if (c.materialNumber) known5.set(norm3(c.materialNumber), c.materialNumber);
+  const held = prepareLibrary(library).holdersByNumber;
+  const known5 = (key2) => held.get(key2)?.find((c) => c.source === "CABLE_MASTER")?.materialNumber ?? null;
   const column = norm3(item.materialNumber);
-  if (column && known5.has(column)) return known5.get(column);
-  for (const word4 of descriptionWords(item.text)) if (word4.length >= 6 && /\d/.test(word4) && known5.has(word4)) return known5.get(word4);
+  if (column && known5(column)) return known5(column);
+  for (const word4 of descriptionWords(item.text)) if (word4.length >= 6 && /\d/.test(word4) && known5(word4)) return known5(word4);
   return null;
 }
 function viewOf(cable, params, itemText, exactMaterialNumber) {
@@ -44386,23 +44386,45 @@ function viewOf(cable, params, itemText, exactMaterialNumber) {
   };
 }
 function itemParams(item, extra) {
-  return cleanCableParams({ ...parseCableRequest(item.text), ...extra ?? {} });
+  return cleanCableParams({ ...readCableParameters(item.text), ...extra ?? {} });
+}
+function prepareLibrary(library) {
+  const found = preparedLibraries.get(library);
+  if (found) return found;
+  const bySource = [...library].sort((a, b) => SOURCE_ORDER2[a.source] - SOURCE_ORDER2[b.source]);
+  const holdersByNumber = /* @__PURE__ */ new Map();
+  const oneRowPerNumber = [];
+  for (const c of bySource) {
+    const key2 = norm3(c.materialNumber);
+    if (!key2) {
+      oneRowPerNumber.push(c);
+      continue;
+    }
+    const held = holdersByNumber.get(key2);
+    if (held) held.push(c);
+    else {
+      holdersByNumber.set(key2, [c]);
+      oneRowPerNumber.push(c);
+    }
+  }
+  const prepared = { oneRowPerNumber, holdersByNumber };
+  preparedLibraries.set(library, prepared);
+  return prepared;
 }
 function proposeCableCandidates(item, library, opts = {}) {
   const limit = Math.max(1, Math.min(opts.limit ?? MAX_CABLE_CANDIDATES, 10));
   const params = itemParams(item, opts.params);
   const named = namedMaterialNumber(item, library);
   const views = [];
+  const prepared = prepareLibrary(library);
   if (named) {
-    const holders = library.filter((c) => norm3(c.materialNumber) === norm3(named)).sort((a, b) => SOURCE_ORDER2[a.source] - SOURCE_ORDER2[b.source]);
-    if (holders[0]) views.push(viewOf(holders[0], params, item.text, true));
+    const holder = prepared.holdersByNumber.get(norm3(named))?.find((c) => c.source === "CABLE_MASTER");
+    if (holder) views.push(viewOf(holder, params, item.text, true));
   }
   if (!isEmptyCableParams(params) && params.cores && params.sizeMm2) {
     const taken = new Set(views.map((v) => norm3(v.materialNumber)).filter(Boolean));
     const seen = /* @__PURE__ */ new Set();
-    const bySource = [...library].sort((a, b) => SOURCE_ORDER2[a.source] - SOURCE_ORDER2[b.source]);
-    const oneRowPerNumber = bySource.filter((c, i) => !c.materialNumber || bySource.findIndex((o) => norm3(o.materialNumber) === norm3(c.materialNumber)) === i);
-    const rest = oneRowPerNumber.filter((c) => !(c.materialNumber && taken.has(norm3(c.materialNumber)))).map((c) => viewOf(c, params, item.text, false)).filter((v) => v.parameterScore > 0).sort(
+    const rest = prepared.oneRowPerNumber.filter((c) => !(c.materialNumber && taken.has(norm3(c.materialNumber)))).map((c) => viewOf(c, params, item.text, false)).filter((v) => v.parameterScore > 0).sort(
       (a, b) => Number(b.exact) - Number(a.exact) || Number(b.coreMatch) - Number(a.coreMatch) || b.parameterScore - a.parameterScore || a.differences.length - b.differences.length || b.textSimilarity - a.textSimilarity || SOURCE_ORDER2[a.source] - SOURCE_ORDER2[b.source]
     ).filter((v) => {
       const key2 = v.materialNumber ? `M|${norm3(v.materialNumber)}` : `${v.source}|${v.id}`;
@@ -44421,16 +44443,16 @@ function evaluateCandidate(item, cable, extraParams) {
 function acceptableAsExactMaterialNumber(c) {
   return c.exactMaterialNumber && !c.materialNumberConflict;
 }
-var MAX_CABLE_CANDIDATES, SOURCE_ORDER2, norm3;
+var MAX_CABLE_CANDIDATES, SOURCE_ORDER2, norm3, preparedLibraries;
 var init_cableCandidates = __esm({
   "src/domain/cableLibrary/cableCandidates.ts"() {
     init_cableParameters();
     init_cableRematch();
-    init_cableRequestParser();
     init_cableTextSimilarity();
     MAX_CABLE_CANDIDATES = 3;
     SOURCE_ORDER2 = { CABLE_MASTER: 0, C2_LIBRARY: 1, QUOTATION: 2, VIP_REQUEST: 3 };
     norm3 = (v) => String(v ?? "").trim().toUpperCase();
+    preparedLibraries = /* @__PURE__ */ new WeakMap();
   }
 });
 
@@ -44444,11 +44466,16 @@ function intakeLineSourceNote(source) {
   if (!s2) return null;
   return s2 === CATALOG_LINE_SOURCE ? "From the cable catalog" : `From ${s2}`;
 }
+function lengthMetersOf(quantity, uom) {
+  const unit = normaliseUom(uom);
+  if (!unit || !(quantity > 0)) return null;
+  return unit === "M" ? quantity : quantity * 1e3;
+}
 function intakeLineLengthMeters(quantity, uom) {
   return String(uom || "KM").toUpperCase() === "M" ? quantity : quantity * 1e3;
 }
 function proposeLine(input, library) {
-  const parsed3 = parseCableRequest(input.text);
+  const parsed3 = readCableParameters(input.text);
   const quantity = typeof input.quantity === "number" && Number.isFinite(input.quantity) && input.quantity > 0 ? input.quantity : null;
   const uom = normaliseUom(input.uom);
   const questions = [];
@@ -44570,7 +44597,7 @@ var CORE_PARAMS, PARAM_LABEL, UOM_ALIASES, CATALOG_LINE_SOURCE, DESC_HEADERS, WE
 var init_rfqIntakeAgent = __esm({
   "src/domain/rfqIntakeAgent.ts"() {
     init_cableCandidates();
-    init_cableRequestParser();
+    init_cableParameters();
     CORE_PARAMS = ["conductor", "cores", "sizeMm2", "voltage"];
     PARAM_LABEL = {
       conductor: "conductor",
@@ -44899,6 +44926,11 @@ function readIntakeFileLines(file, warnings) {
   warnings.push(`${name}: ${ext.toUpperCase() || "this"} files are kept as attachments but not read yet. Paste the cable lines or attach the BOQ as Excel.`);
   return [];
 }
+function looksLikeCableItem(line) {
+  const p = readCableParameters(line.text);
+  if (p.cores && p.sizeMm2) return true;
+  return /\b(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{5,}\b/i.test(line.text) && !/^\s*(page|tel|fax|date)\b/i.test(line.text);
+}
 async function readItemListLines(file, warnings) {
   const name = String(file.name || "file").slice(0, 200);
   const ext = extensionOf(name);
@@ -44913,9 +44945,11 @@ async function readItemListLines(file, warnings) {
   }
   try {
     const text18 = (await readPdfLines(file.bytes)).map((l) => l.text).join("\n");
-    const out = extractTextLines(text18, name);
-    if (out.lines.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; attach the list as Excel or enter the cables by hand.`);
-    return out.lines;
+    const all = extractTextLines(text18, name).lines;
+    const lines = all.filter(looksLikeCableItem).map((l, i) => ({ ...l, lineNo: i + 1 }));
+    if (all.length > lines.length && lines.length > 0) warnings.push(`${name}: ${all.length - lines.length} line${all.length - lines.length === 1 ? "" : "s"} that do not read as a cable (page numbers, dates, addresses) were left out.`);
+    if (lines.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; attach the list as Excel or enter the cables by hand.`);
+    return lines;
   } catch (err) {
     warnings.push(`${name}: the file could not be read (${err instanceof Error ? err.message : "unknown error"}).`);
     return [];
@@ -45013,6 +45047,7 @@ var init_cableDocumentReader = __esm({
   "src/server/cableLibrary/cableDocumentReader.ts"() {
     XLSX10 = __toESM(require("xlsx"), 1);
     init_rfqIntakeAgent();
+    init_cableParameters();
     init_cableDocumentSplit();
     CABLE_DOCUMENT_MAX_FILES = 10;
     CABLE_DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
@@ -45189,6 +45224,19 @@ async function loadCableLibrary(ctx, kinds) {
   const parts = await Promise.all(wanted.map((s2) => s2.load(ctx)));
   return parts.flat();
 }
+function clearCableLibraryCache() {
+  libraryCache.clear();
+}
+function loadCableLibraryCached(ctx, kinds, nowMs = Date.now()) {
+  const key2 = JSON.stringify([ctx, kinds ?? null]);
+  const hit = libraryCache.get(key2);
+  if (hit && nowMs - hit.at < LIBRARY_CACHE_MS) return hit.library;
+  const library = loadCableLibrary(ctx, kinds);
+  libraryCache.set(key2, { at: nowMs, library });
+  library.catch(() => libraryCache.delete(key2));
+  if (libraryCache.size > 50) libraryCache.delete(libraryCache.keys().next().value);
+  return library;
+}
 async function browseCableMaster(q, page, pageSize, customerMasterIds, approvedOnly = false) {
   const text18 = q.trim();
   const where = {
@@ -45232,7 +45280,7 @@ async function searchCableMaster(criteria, page, pageSize, customerMasterIds, ap
   }).map(({ r, params }) => ({ materialNumber: r.materialNumber, itemCode: r.itemCode, customerCode: r.customerCode, description: r.description, params }));
   return { total: hits.length, page, pageSize, hits: hits.slice((page - 1) * pageSize, page * pageSize) };
 }
-var str4, iso, CABLE_MASTER_SELECT, cableMasterSource, DESIGN_BOM_SELECT, c2LibrarySource, QUOTATION_LINE_SELECT, quotationSource, VIP_REQUEST_SELECT, vipRequestSource, sources;
+var str4, iso, CABLE_MASTER_SELECT, cableMasterSource, DESIGN_BOM_SELECT, c2LibrarySource, QUOTATION_LINE_SELECT, quotationSource, VIP_REQUEST_SELECT, vipRequestSource, sources, LIBRARY_CACHE_MS, libraryCache;
 var init_cableLibraryRepository = __esm({
   "src/server/cableLibrary/cableLibraryRepository.ts"() {
     init_db();
@@ -45335,6 +45383,8 @@ var init_cableLibraryRepository = __esm({
       }
     };
     sources = [cableMasterSource, c2LibrarySource, quotationSource, vipRequestSource];
+    LIBRARY_CACHE_MS = 3e4;
+    libraryCache = /* @__PURE__ */ new Map();
   }
 });
 
@@ -45634,7 +45684,8 @@ __export(cableProposalService_exports, {
   proposeForAttachment: () => proposeForAttachment,
   readItemListNow: () => readItemListNow,
   refreshItemProposals: () => refreshItemProposals,
-  scheduleItemListProposals: () => scheduleItemListProposals
+  scheduleItemListProposals: () => scheduleItemListProposals,
+  scheduleRematchAfterImport: () => scheduleRematchAfterImport
 });
 function db2() {
   const prisma5 = getPrisma();
@@ -45643,7 +45694,7 @@ function db2() {
 }
 function scheduleItemListProposals(inquiryId, attachmentId, fileName, uploaderDepartment, actor) {
   if (uploaderDepartment !== "SALES" || !isItemListFile(fileName)) return;
-  const job = proposeForAttachment(inquiryId, attachmentId, actor).catch((err) => {
+  const job = proposeForAttachment(inquiryId, attachmentId, actor, { sharedLibraryRead: true }).catch((err) => {
     console.error("[cableProposals] the item list could not be read", err instanceof Error ? err.message : err);
   });
   pendingProposalJobs.add(job);
@@ -45656,7 +45707,9 @@ async function proposeForAttachment(inquiryId, attachmentId, actor, opts = {}) {
   if (!isItemListFile(attachment.fileName)) throw issue("VALIDATION_FAILED", `${attachment.fileName} is not an item list (Excel, CSV, PDF or text).`);
   const warnings = [];
   const bytes = attachment.storedFileId ? (await readStoredFile(actor, attachment.storedFileId)).content : attachment.content ? Buffer.from(attachment.content) : Buffer.alloc(0);
-  const items = (await readItemListLines({ name: attachment.fileName, bytes }, warnings)).slice(0, MAX_ITEMS);
+  const read6 = await readItemListLines({ name: attachment.fileName, bytes }, warnings);
+  if (read6.length > MAX_ITEMS) warnings.push(`${attachment.fileName}: the list has ${read6.length} items; only the first ${MAX_ITEMS} were read. Split the list to read the rest.`);
+  const items = read6.slice(0, MAX_ITEMS);
   const existing = new Map((await prisma5.cableItemProposal.findMany({ where: { attachmentId } })).map((p) => [p.itemNo, p]));
   const result = { items: items.length, created: 0, changed: 0, unchanged: 0, warnings };
   if (items.length === 0) return result;
@@ -45665,7 +45718,7 @@ async function proposeForAttachment(inquiryId, attachmentId, actor, opts = {}) {
     return result;
   }
   const ctx = await quotationLibraryContext(inquiryId, { approvedCableMasterOnly: true });
-  const library = await loadCableLibrary(ctx);
+  const library = opts.sharedLibraryRead ? await loadCableLibraryCached(ctx) : await loadCableLibrary(ctx);
   for (const [i, item] of items.entries()) {
     const itemNo = i + 1;
     const prior = existing.get(itemNo);
@@ -45708,7 +45761,7 @@ async function proposeOne(item, library) {
   const base = proposeCableCandidates({ text: item.text, materialNumber: item.materialNumber }, library);
   if (aiCableParseEnabled() && !(base.params.cores && base.params.sizeMm2)) {
     const ai = await aiParseDescription(item.text);
-    if (ai) return proposeCableCandidates({ text: item.text, materialNumber: item.materialNumber }, library, { params: cleanCableParams({ ...ai, ...parseCableRequest(item.text) }) });
+    if (ai) return proposeCableCandidates({ text: item.text, materialNumber: item.materialNumber }, library, { params: cleanCableParams({ ...ai, ...readCableParameters(item.text) }) });
   }
   return base;
 }
@@ -45742,30 +45795,41 @@ async function listItemProposals(inquiryId, actor) {
   };
 }
 async function readItemListNow(inquiryId, attachmentId, actor) {
-  assertCanUseCableLibrary(actor);
+  requireEngineer(actor);
+  await loadWritableInquiry(inquiryId, actor);
   const ctx = await quotationLibraryContext(inquiryId);
   return { ...await proposeForAttachment(ctx.inquiryId, attachmentId, actor), ...await listItemProposals(ctx.inquiryId, actor) };
 }
 async function refreshItemProposals(inquiryId, actor) {
-  assertCanUseCableLibrary(actor);
+  requireEngineer(actor);
+  await loadWritableInquiry(inquiryId, actor);
   const ctx = await quotationLibraryContext(inquiryId);
   const lists = await db2().cableItemProposal.findMany({ where: { inquiryId: ctx.inquiryId }, select: { attachmentId: true }, distinct: ["attachmentId"] });
   let changed = 0;
   for (const l of lists) changed += (await proposeForAttachment(ctx.inquiryId, l.attachmentId, actor, { refresh: true })).changed;
   return { changed, ...await listItemProposals(ctx.inquiryId, actor) };
 }
-async function afterCableImportApproved(actor) {
+async function afterCableImportApproved(actor, opts = {}) {
   const prisma5 = db2();
-  const open = await prisma5.cableItemProposal.findMany({ where: { status: "OPEN", inquiry: { isCurrent: true, status: { not: "CANCELLED" } } }, select: { inquiryId: true, attachmentId: true }, distinct: ["inquiryId", "attachmentId"] });
+  clearCableLibraryCache();
+  const open = await prisma5.cableItemProposal.findMany({ where: { status: "OPEN", ...opts.inquiryIds ? { inquiryId: { in: [...opts.inquiryIds] } } : {}, inquiry: { isCurrent: true, status: { not: "CANCELLED" } } }, select: { inquiryId: true, attachmentId: true }, distinct: ["inquiryId", "attachmentId"] });
   let changed = 0;
   for (const o of open) {
     try {
-      changed += (await proposeForAttachment(o.inquiryId, o.attachmentId, actor, { refresh: true })).changed;
+      changed += (await proposeForAttachment(o.inquiryId, o.attachmentId, actor, { refresh: true, sharedLibraryRead: true })).changed;
     } catch (err) {
       console.error("[cableProposals] rematch after import failed", err instanceof Error ? err.message : err);
     }
   }
   return { quotations: new Set(open.map((o) => o.inquiryId)).size, changed };
+}
+function scheduleRematchAfterImport(actor, opts = {}) {
+  clearCableLibraryCache();
+  const job = new Promise((resolve) => setImmediate(resolve)).then(() => afterCableImportApproved(actor, opts)).then(() => void 0).catch((err) => {
+    console.error("[cableProposals] the rematch after an import failed", err instanceof Error ? err.message : err);
+  });
+  pendingProposalJobs.add(job);
+  void job.finally(() => pendingProposalJobs.delete(job));
 }
 async function addBoundLine(inquiry, item, chosen, lengthMeters, actor) {
   if (chosen.cable.source === "CABLE_MASTER" && chosen.cable.materialNumber) {
@@ -45790,8 +45854,9 @@ async function addBoundLine(inquiry, item, chosen, lengthMeters, actor) {
 function lengthOf(row2, body2) {
   const typed = Number(body2.lengthMeters);
   if (typed > 0) return typed;
-  if (row2.quantity && row2.quantity > 0) return intakeLineLengthMeters(row2.quantity, row2.uom);
-  throw issue("VALIDATION_FAILED", `Enter the length in metres for item ${row2.itemNo}: the list does not state it.`);
+  const stated = row2.quantity ? lengthMetersOf(row2.quantity, row2.uom) : null;
+  if (stated) return stated;
+  throw issue("VALIDATION_FAILED", row2.quantity && row2.quantity > 0 ? `Enter the length in metres for item ${row2.itemNo}: the list gives the number ${row2.quantity} but no unit (km or m).` : `Enter the length in metres for item ${row2.itemNo}: the list does not state it.`);
 }
 async function bindItemProposal(inquiryId, proposalId, body2, actor) {
   requireEngineer(actor);
@@ -45858,7 +45923,6 @@ var init_cableProposalService = __esm({
     init_quotationFlowTechnicalRepository();
     init_cableCandidates();
     init_cableParameters();
-    init_cableRequestParser();
     init_rfqIntakeAgent();
     init_cableAiParse();
     init_cableDocumentReader();
@@ -73089,7 +73153,10 @@ async function getNearestCable(requestId, actor) {
   const design = toSpec(own, detail.bom.map((b) => b.rawMaterialCode));
   const library = (await loadCableLibrary({ approvedCableMasterOnly: true }, ["CABLE_MASTER"])).filter((c) => c.materialNumber !== materialNumber);
   if (!library.length) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
-  const shortlist = library.map((c) => ({ c, cmp: compareCableParams(design.params, c.params) })).sort((x, y) => Number(y.cmp.coreMatch) - Number(x.cmp.coreMatch) || y.cmp.matchPercent - x.cmp.matchPercent || String(x.c.materialNumber).localeCompare(String(y.c.materialNumber))).slice(0, 5);
+  const ranked = library.map((c) => ({ c, cmp: compareCableParams(design.params, c.params) })).sort((x, y) => Number(y.cmp.coreMatch) - Number(x.cmp.coreMatch) || y.cmp.matchPercent - x.cmp.matchPercent || String(x.c.materialNumber).localeCompare(String(y.c.materialNumber)));
+  const topOne = ranked[0];
+  const tied = ranked.filter((x) => x.cmp.coreMatch === topOne.cmp.coreMatch && x.cmp.matchPercent === topOne.cmp.matchPercent);
+  const shortlist = (tied.length >= 5 ? tied : ranked.slice(0, 5)).slice(0, 200);
   const bom = await db9.cableBomLine.findMany({
     where: { cableMaterialNumber: { in: shortlist.map((x) => String(x.c.materialNumber)) }, status: "ACTIVE" },
     select: { cableMaterialNumber: true, rawMaterialCode: true }
@@ -79701,6 +79768,9 @@ function searchCriteriaOf(source) {
   for (const key2 of PARAM_QUERY_KEYS) if (source[key2] !== void 0 && source[key2] !== "") raw[key2] = source[key2];
   return { q: typeof source.q === "string" ? source.q.slice(0, 100) : "", params: cleanCableParams(raw) };
 }
+function libraryReadApprovedOnly(query) {
+  return typeof query.inquiryId === "string" && query.inquiryId.trim() !== "" || String(query.forQuotationLine) === "true";
+}
 async function searchCables2(query, actor, customerMasterIds, approvedOnly) {
   assertCanUseCableLibrary(actor);
   const page = Math.max(1, Math.floor(Number(query.page) || 1));
@@ -80063,7 +80133,7 @@ cableLibraryRouter.get(
     assertCanUseCableLibrary(actor);
     const inquiryId = typeof req.query.inquiryId === "string" ? req.query.inquiryId : "";
     const owners = inquiryId ? (await quotationLibraryContext(inquiryId)).customerMasterIds ?? [] : [];
-    return browseCables(req.query, actor, owners, req.query.forQuotationLine === "true");
+    return browseCables(req.query, actor, owners, libraryReadApprovedOnly(req.query));
   })
 );
 cableLibraryRouter.get(
@@ -80072,7 +80142,7 @@ cableLibraryRouter.get(
     assertCanUseCableLibrary(actor);
     const inquiryId = typeof req.query.inquiryId === "string" ? req.query.inquiryId : "";
     const owners = inquiryId ? (await quotationLibraryContext(inquiryId)).customerMasterIds ?? [] : [];
-    return searchCables2(req.query, actor, owners, req.query.forQuotationLine === "true");
+    return searchCables2(req.query, actor, owners, libraryReadApprovedOnly(req.query));
   })
 );
 cableLibraryRouter.post("/quotations/:inquiryId/lines/bind-searched", route2((req, actor) => bindSearchedCable(req.params.inquiryId, req.body || {}, actor)));
@@ -104354,7 +104424,7 @@ init_cableDocumentReader();
 init_cableLibraryRepository();
 init_matchRecompute();
 init_rfqIntakeAgent();
-init_cableRequestParser();
+init_cableParameters();
 var MAX_FILES = 5;
 var MAX_LINES = 500;
 function requirePrisma77() {
@@ -104425,7 +104495,7 @@ async function commitIntake(idOrNumber, body2, actor) {
         requestNumber: tcrNumber,
         canonicalStatus: toCanonicalTcrStatus("Submitted"),
         displayStatus: "Submitted",
-        configuration: { source: "RFQ_INTAKE_AGENT", inquiryNumber: inquiry.inquiryNumber, requestedText: l.text, parsed: parseCableRequest(String(l.text || "")), origin: l.source ?? null },
+        configuration: { source: "RFQ_INTAKE_AGENT", inquiryNumber: inquiry.inquiryNumber, requestedText: l.text, parsed: readCableParameters(String(l.text || "")), origin: l.source ?? null },
         customer: inquiry.customerName ?? void 0,
         quantity: `${l.quantity} ${uom}`,
         requesterId: actor.id,
@@ -104670,6 +104740,24 @@ function proposedChangeOf(row2, existing) {
   }
   return out;
 }
+var bomKey = (code, stage) => `${String(code).trim().toUpperCase()}|${String(stage ?? "").trim().toUpperCase()}`;
+var bomLabel = (code, stage) => `BOM ${String(code).trim()}${stage ? ` (${String(stage).trim().toLowerCase()})` : ""}`;
+var bomFigure = (consumption, uom) => `${Number(consumption.toFixed(6))} ${uom}`.trim();
+function proposedBomChangeOf(fileLines, current) {
+  const out = {};
+  if (fileLines.length === 0) return out;
+  const now = new Map(current.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
+  const file = new Map(fileLines.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
+  for (const [key2, l] of file) {
+    const has = now.get(key2);
+    if (!has) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: "\u2014", to: bomFigure(l.consumption, l.uom) };
+    else if (Math.abs(has.consumption - l.consumption) > 1e-9 || String(has.uom).toUpperCase() !== String(l.uom).toUpperCase()) {
+      out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(has.consumption, has.uom), to: bomFigure(l.consumption, l.uom) };
+    }
+  }
+  for (const [key2, l] of now) if (!file.has(key2)) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(l.consumption, l.uom), to: "removed" };
+  return out;
+}
 var TO_MANAGER_ROLE = "TECHNICAL_OFFICE_MANAGER";
 var TO_ENGINEER_ROLE = "TECHNICAL_OFFICE_ENGINEER";
 var hasRole3 = (roleCodes, code) => roleCodes.some((r) => String(r).toUpperCase() === code);
@@ -104752,6 +104840,13 @@ async function uploadCableImport(body2, actor) {
   const prisma5 = db7();
   const numbers = new Set(cables.rows.map((r) => r.materialNumber.toUpperCase()));
   for (const line of bom.lines) if (!numbers.has(line.materialNumber.toUpperCase())) problems.push(`BOM row ${line.sheetRow}: material ${line.materialNumber} is not on the cable sheet.`);
+  const seenBomLines = /* @__PURE__ */ new Map();
+  for (const line of bom.lines) {
+    const key2 = `${line.materialNumber.toUpperCase()}|${line.rawMaterialCode.toUpperCase()}|${String(line.processStage ?? "").toUpperCase()}`;
+    const first = seenBomLines.get(key2);
+    if (first !== void 0) problems.push(`BOM row ${line.sheetRow}: ${line.rawMaterialCode} is repeated for ${line.materialNumber}${line.processStage ? ` in the ${line.processStage.toLowerCase()} stage` : ""} (first on row ${first}). Give each raw material once per stage.`);
+    else seenBomLines.set(key2, line.sheetRow);
+  }
   const codes = [...new Set(bom.lines.map((l) => l.rawMaterialCode))];
   const known5 = codes.length ? new Set((await prisma5.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code)) : /* @__PURE__ */ new Set();
   for (const line of bom.lines) if (!known5.has(line.rawMaterialCode)) problems.push(`BOM row ${line.sheetRow}: raw material ${line.rawMaterialCode} is not in the raw material master.`);
@@ -104765,6 +104860,7 @@ async function uploadCableImport(body2, actor) {
   for (const e of other) existingByNumber.set(e.materialNumber.toUpperCase(), e);
   const bomByNumber = /* @__PURE__ */ new Map();
   for (const l of bom.lines) bomByNumber.set(l.materialNumber.toUpperCase(), [...bomByNumber.get(l.materialNumber.toUpperCase()) ?? [], l]);
+  const currentBom = await currentBomLinesOf(prisma5, [...existingByNumber.values()].map((e) => e.materialNumber).filter((m2) => bomByNumber.has(m2.toUpperCase())));
   const batch = await prisma5.$transaction(async (tx) => {
     const created = await tx.cableImportBatch.create({
       data: {
@@ -104776,7 +104872,9 @@ async function uploadCableImport(body2, actor) {
         rows: {
           create: cables.rows.map((r) => {
             const found = existingByNumber.get(r.materialNumber.toUpperCase());
-            const change = found ? proposedChangeOf(r, found) : null;
+            const cableChange = found ? proposedChangeOf(r, found) : {};
+            const bomChange = found ? proposedBomChangeOf(bomByNumber.get(r.materialNumber.toUpperCase()) ?? [], currentBom.get(found.materialNumber.toUpperCase()) ?? []) : {};
+            const change = found ? { ...cableChange, ...bomChange } : null;
             return {
               sheetRow: r.sheetRow,
               c2No: r.c2No,
@@ -104810,7 +104908,7 @@ async function uploadCableImport(body2, actor) {
       eventCode: "CABLE_IMPORT_PENDING",
       entityType: "CableImportBatch",
       entityId: batch.id,
-      link: "/internal/cable-imports"
+      link: "/internal/technical-office?tab=cable-import"
     });
   }
   return { batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length };
@@ -104861,7 +104959,7 @@ function reasonText2(value) {
   if (text18.length > 500) throw issue("VALIDATION_FAILED", "Reason can have at most 500 characters.");
   return text18;
 }
-async function decideCableImport(batchId, body2, actor) {
+async function decideCableImport(batchId, body2, actor, opts = {}) {
   assertSignedIn(actor);
   const prisma5 = db7();
   const batch = await prisma5.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, fileName: true } });
@@ -104919,10 +105017,24 @@ async function decideCableImport(batchId, body2, actor) {
     eventCode: decision === "APPROVE" ? "CABLE_IMPORT_APPROVED" : "CABLE_IMPORT_REJECTED",
     entityType: "CableImportBatch",
     entityId: batchId,
-    link: "/internal/cable-imports"
+    link: "/internal/technical-office?tab=cable-import"
   });
-  if (result.createdCables.length) await afterCableImportApproved(actor);
+  if (result.createdCables.length) scheduleRematchAfterImport(actor, opts.rematchInquiryIds ? { inquiryIds: opts.rematchInquiryIds } : {});
   return result;
+}
+async function currentBomLinesOf(prisma5, materials) {
+  const out = /* @__PURE__ */ new Map();
+  if (materials.length === 0) return out;
+  const versions = await prisma5.bomVersion.findMany({ where: { cableMaterialNumber: { in: materials }, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { cableMaterialNumber: true, versionNo: true } });
+  const inForce = /* @__PURE__ */ new Map();
+  for (const v of versions) if (!inForce.has(v.cableMaterialNumber)) inForce.set(v.cableMaterialNumber, v.versionNo);
+  const lines = await prisma5.cableBomLine.findMany({ where: { cableMaterialNumber: { in: materials }, status: "ACTIVE" }, select: { cableMaterialNumber: true, rawMaterialCode: true, processStage: true, consumption: true, uom: true, bomVersion: true } });
+  for (const l of lines) {
+    if (l.bomVersion !== (inForce.get(l.cableMaterialNumber) ?? 1)) continue;
+    const key2 = l.cableMaterialNumber.toUpperCase();
+    out.set(key2, [...out.get(key2) ?? [], { rawMaterialCode: l.rawMaterialCode, processStage: l.processStage, consumption: Number(l.consumption), uom: l.uom }]);
+  }
+  return out;
 }
 async function applyNewCable(tx, row2, actor) {
   const clash = await tx.cableMaster.findFirst({ where: { materialNumber: { equals: row2.materialNumber, mode: "insensitive" } }, select: { materialNumber: true } });
