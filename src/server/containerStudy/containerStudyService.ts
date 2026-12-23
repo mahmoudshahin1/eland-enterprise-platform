@@ -323,7 +323,9 @@ export interface CheckArrangementBody {
  * The screen calls it when the engineer drops a unit; a refused move snaps back with `reasons`.
  */
 export async function checkTechnicalContainerArrangement(inquiryId: string, actor: RequestActor, body: CheckArrangementBody): Promise<ArrangementCheckView> {
-  await requireContentViewer(actor, inquiryId);
+  // Checking a move is part of arranging: the engineer who holds the quotation and a Technical Office manager (the same people who save).
+  requireEngineer(actor);
+  await loadWritableInquiry(inquiryId, actor);
   const prisma = prismaOrThrow();
   const after = parseArrangement(body.arrangement);
   const before = body.before === undefined || body.before === null ? null : parseArrangement(body.before);

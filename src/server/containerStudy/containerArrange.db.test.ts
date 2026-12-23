@@ -40,6 +40,8 @@ describe('R13-8B arranging the containers (database)', { skip: !hasDb && 'DATABA
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.engineer2 = await testPerson(stamp, 'eng2', 'TECHNICAL_OFFICE_ENGINEER');
     people.manager = await testPerson(stamp, 'mgr', 'TECHNICAL_OFFICE_MANAGER');
+    people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+    people.planning = await testPerson(stamp, 'plan', 'PLANNING_USER');
     const prisma = getPrisma()!;
     masters = await seedCostableMasters(stamp);
     // The fixture cable as a plain single core 1x2.5 (copper, PVC, no sheath), 3400 kg/km: its drums are small enough to stack.
@@ -212,9 +214,13 @@ describe('R13-8B arranging the containers (database)', { skip: !hasDb && 'DATABA
     assert.match(replaced.history[1].message ?? '', /arranged by hand/);
   });
 
-  it('who may do what: Sales can check a move (reading); a manager and the holding engineer save; another engineer and Sales cannot save', async () => {
+  it('who may do what: the holding engineer and a manager check a move and save; Sales, Costing, Planning and another engineer can do neither', async () => {
     const { arrangement } = await startFrom();
-    assert.ok((await checkTechnicalContainerArrangement(inquiryId, people.sales, { arrangement, before: arrangement })).ok !== undefined, 'a reader can check');
+    const verdict = (who: RequestActor) => checkTechnicalContainerArrangement(inquiryId, who, { arrangement, before: arrangement });
+    assert.ok((await verdict(people.engineer)).ok !== undefined, 'the holding engineer checks');
+    assert.ok((await verdict(people.manager)).ok !== undefined, 'a Technical Office manager checks');
+    for (const who of ['sales', 'costing', 'planning'] as const) assert.equal((await refusal(verdict(people[who]))).code, 'FORBIDDEN', `${who} cannot check a move`);
+    assert.equal((await refusal(verdict(people.engineer2))).code, 'INVALID_STATE', 'another engineer: the quotation is not theirs'); 
     const body = { arrangement: arrangement, rationale: 'Placed by hand for the test, who may save.' };
     assert.equal((await refusal(saveTechnicalContainerPlan(inquiryId, people.sales, body))).code, 'FORBIDDEN');
     assert.equal((await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer2, body))).code, 'INVALID_STATE', 'another engineer: the quotation is not theirs');
