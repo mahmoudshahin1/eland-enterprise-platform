@@ -25,10 +25,10 @@ afterEach(() => {
   restore?.();
   restore = null;
 });
-const boot = async () => {
+const boot = async (row: Record<string, unknown> = ROW) => {
   const dom = installDom(planning, (call: FetchCall) => {
     const p = call.url.split('?')[0];
-    if (p === '/api/quotation-flow/departments/planning/quotations') return { body: { page: 1, pageSize: 20, total: 1, rows: [ROW] } };
+    if (p === '/api/quotation-flow/departments/planning/quotations') return { body: { page: 1, pageSize: 20, total: 1, rows: [row] } };
     if (p === '/api/quotation-flow/quotations/inq-7') return { body: DETAIL };
     if (p === '/api/quotation-flow/quotations/inq-7/chat') return { body: { messages: [], available: true, reason: null, ownerDepartment: 'COSTING', canRequestReturn: false, canResolve: false } };
     return undefined;
@@ -51,6 +51,32 @@ describe('R13-4 Planning screen', { skip }, () => {
     const q = new URL(last.url, 'http://localhost').searchParams;
     assert.equal(q.get('owningDepartment'), 'COSTING');
     assert.equal(q.get('hasSalesOrder'), 'true');
+    await page.unmount();
+  });
+
+  it('R13-16: the order shows its revision and "Amendment waiting"; it is read only, with no price and no button', async () => {
+    await boot({ ...ROW, salesOrder: { ...ROW.salesOrder, revisionNo: 1, amendmentPending: true } });
+    const page = await mount(<DepartmentQuotationBox department="planning" selectedId={null} onSelect={() => undefined} />, '/internal/planning');
+    await page.waitFor(() => page.text().includes('QUO26-00007'), 'the row');
+    const cell = page.byTestId('planning-sales-order');
+    assert.match(cell.textContent ?? '', /SO-26-001\s*Rev\.1/);
+    assert.match(page.byTestId('order-amendment-waiting-SO-26-001').textContent ?? '', /Amendment waiting/);
+    assert.equal(cell.querySelectorAll('button, a, input').length, 0);
+    await page.unmount();
+  });
+
+  it('R13-16: no amendment waiting says nothing of one; a quotation without an order shows no revision', async () => {
+    await boot();
+    let page = await mount(<DepartmentQuotationBox department="planning" selectedId={null} onSelect={() => undefined} />, '/internal/planning');
+    await page.waitFor(() => page.text().includes('QUO26-00007'), 'the row');
+    assert.match(page.byTestId('planning-sales-order').textContent ?? '', /Rev\.0/);
+    assert.ok(!page.text().includes('Amendment waiting'));
+    await page.unmount();
+    restore?.();
+    await boot({ ...ROW, salesOrder: null });
+    page = await mount(<DepartmentQuotationBox department="planning" selectedId={null} onSelect={() => undefined} />, '/internal/planning');
+    await page.waitFor(() => page.text().includes('No order yet'), 'the row');
+    assert.ok(!/Rev\.\d|Amendment waiting/.test(page.text()));
     await page.unmount();
   });
 

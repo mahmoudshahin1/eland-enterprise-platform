@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
+import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevisionMarks';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { liveTopics } from '../../domain/liveTopics';
 import { RefreshCw } from 'lucide-react';
@@ -166,7 +167,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
               ) : (
                 rows.map((r) => (
                   <tr key={r.salesOrderId}>
-                    <td className="font-semibold">{r.salesOrderNumber}<span className="ms-1 font-normal eq-muted" data-testid={`order-revision-${r.salesOrderNumber}`}>Rev.{r.revisionNo ?? 0}</span>{r.amendmentPending ? <span className="ms-1 border border-[#f05335] px-1 text-[11px] font-semibold text-[#f05335]" data-testid={`order-amendment-waiting-${r.salesOrderNumber}`}>Amendment waiting</span> : null}{r.returnedReason ? <div className="eq-muted">Returned: {r.returnedReason}</div> : null}</td>
+                    <td className="font-semibold">{r.salesOrderNumber}<SalesOrderRevisionMarks salesOrderNumber={r.salesOrderNumber} revisionNo={r.revisionNo} amendmentPending={r.amendmentPending} />{r.returnedReason ? <div className="eq-muted">Returned: {r.returnedReason}</div> : null}</td>
                     <td>{r.customerName}</td>
                     <td className="tabular-nums">{money(r.totalValue, r.currency)}</td>
                     <td className="tabular-nums">{r.totalQuantityKm ?? '—'} km · {r.lineCount} lines</td>

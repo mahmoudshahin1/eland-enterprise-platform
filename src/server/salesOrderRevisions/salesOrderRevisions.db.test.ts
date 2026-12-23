@@ -7,6 +7,7 @@ import { ensureIdentitySeed } from '../identityService';
 import type { RequestActor } from '../auth';
 import { approveCommercialQuotation, createSalesOrderFromApprovedQuotation } from '../commercialCommitmentRepository';
 import { notifyOwnersOfAmendment, prepareSalesOrderAmendment, approveSalesOrderAmendment } from './salesOrderAmendmentService';
+import { listDepartmentQuotations } from '../quotationFlowService';
 import { compareSalesOrderRevisions, loadSalesOrderRevisionsView, salesOrderOfInquiryFamily } from './salesOrderRevisionService';
 import { assertNoOtherFamilyOrder, familyInquiryIds, findFamilyLiveOrder } from './salesOrderFamily';
 import { recordCustomerQuotationDecision } from '../v2QuotationRepository';
@@ -395,6 +396,33 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       assert.deepEqual([(await find()).revisionNo, (await find()).amendmentPending], [0, true]);
       await approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Approved for the queue' }, people.owner);
       assert.deepEqual([(await find()).revisionNo, (await find()).amendmentPending], [1, false]);
+    });
+
+    // R13-16: Planning's list says the same as the queue, from the same reading.
+    it('Planning\'s list shows the order\'s revision and whether an amendment waits, as the queue does; no prices; a quotation without an order shows none', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const bare = await family();
+      await prisma.epcSalesOrder.delete({ where: { id: bare.order.id } });
+      for (const inq of [f.inq1, bare.inq1]) {
+        await prisma.quotationFlow.create({
+          data: { inquiryId: inq.id, inquiryGroupKey: inq.inquiryGroupKey, stage: 'COSTING', toStatus: 'RELEASED', sentToTechnicalOfficeAt: new Date(), lastActionAt: new Date(), stageEnteredAt: new Date() },
+        });
+      }
+      const row = async (inq: { id: string; inquiryNumber: string }) =>
+        (await listDepartmentQuotations('planning', { search: inq.inquiryNumber, pageSize: 100 }, people.planning)).rows.find((r) => r.inquiryId === inq.id)!;
+      const q2 = await f.revised(2);
+      const prepared = await prepare(f.order.id, q2.id);
+      const waiting = (await row(f.inq1)).salesOrder!;
+      assert.deepEqual(Object.keys(waiting).sort(), ['amendmentPending', 'id', 'revisionNo', 'salesOrderNumber', 'status']);
+      assert.deepEqual([waiting.salesOrderNumber, waiting.revisionNo, waiting.amendmentPending], [f.order.salesOrderNumber, 0, true]);
+      await approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Approved' }, people.owner);
+      // The approved order moves to the revised version of the family; the first version's row still finds it.
+      const after = (await row(f.inq1)).salesOrder!;
+      const queue = (await listReleaseQueue(people.owner)).rows.find((r) => r.salesOrderId === f.order.id)!;
+      assert.deepEqual([after.revisionNo, after.amendmentPending], [1, false]);
+      assert.deepEqual([queue.revisionNo, queue.amendmentPending], [after.revisionNo, after.amendmentPending]);
+      assert.equal((await row(bare.inq1)).salesOrder, null);
     });
 
     it('a customer reads no revisions or amendments', async () => {

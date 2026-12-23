@@ -92,6 +92,7 @@ import {
 } from './quotationFlowCostingDone';
 import { officeListWhere } from './dashboardStates/officeWork';
 import { withSalesState } from './dashboardStates/salesStates';
+import { revisionMarksOfOrders } from './salesOrderRevisions/salesOrderRevisionMarks';
 
 export const CONCURRENT_CHANGE_MESSAGE = 'Someone else changed this quotation at the same moment. Try again.';
 
@@ -1939,7 +1940,9 @@ export interface PlanningSalesOrder {
   id: string;
   salesOrderNumber: string;
   status: string;
+  /** Rev.0, Rev.1, ... as the Order Release queue shows it. */
   revisionNo: number;
+  amendmentPending: boolean;
 }
 
 /** The newest Sales Order of each row's quotation (any of its versions), keyed by the row's version id. */
@@ -1955,16 +1958,17 @@ async function salesOrdersOfRows(rows: Array<{ inquiryId: string; inquiryGroupKe
     ? await prisma.epcSalesOrder.findMany({
         where: { inquiryId: { in: allIds } },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, inquiryId: true, salesOrderNumber: true, status: true, revisionNo: true },
+        select: { id: true, inquiryId: true, salesOrderNumber: true, status: true },
       })
     : [];
-  const out = new Map<string, PlanningSalesOrder>();
+  const shown = new Map<string, (typeof orders)[number]>();
   for (const r of rows) {
     const ids = new Set(idsOf(r));
     const newest = orders.find((o) => o.inquiryId && ids.has(o.inquiryId));
-    if (newest) out.set(r.inquiryId, { id: newest.id, salesOrderNumber: newest.salesOrderNumber, status: newest.status, revisionNo: newest.revisionNo });
+    if (newest) shown.set(r.inquiryId, newest);
   }
-  return out;
+  const marks = await revisionMarksOfOrders(prisma, [...new Set([...shown.values()].map((o) => o.id))]);
+  return new Map([...shown].map(([inquiryId, o]) => [inquiryId, { id: o.id, salesOrderNumber: o.salesOrderNumber, status: o.status, ...marks.get(o.id)! }]));
 }
 
 // ---------------------------------------------------------------------------------------------

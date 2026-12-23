@@ -14,6 +14,8 @@ export async function r13PlanningFollow(ctx, report) {
   const box = await s.waitFor(() => s.document.querySelector('[data-testid="dept-box-planning"]'), { what: 'planning screen', timeout: 20000 });
   const heads = s.all('th', box).map((h) => s.text(h));
   report.check('Planning: the list shows status, owning department, engineer and Sales Order', ['Status', 'Owning department', 'Sales Order'].every((h) => heads.some((x) => x.startsWith(h))), heads.join(' | '));
+  const orderCells = [...box.querySelectorAll('[data-testid="planning-sales-order"]')].map((c) => s.text(c));
+  report.check('Planning: every Sales Order in the list shows its revision (R13-16)', orderCells.every((t) => /Rev\.\d/.test(t)), orderCells.join(' | ').slice(0, 200) || 'no order in the list');
   report.check('Planning: filters for status, owning department and Sales Order', Boolean(s.document.querySelector('[data-testid="planning-filters"]')));
   const open = s.all('tbody tr button', box).find((b) => /^Open /.test(s.text(b)) || /Open/.test(b.getAttribute('aria-label') || ''));
   if (!open) { report.check('Planning: a quotation can be opened', false, 'no row'); return; }

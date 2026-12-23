@@ -12,6 +12,7 @@ import { donutArcs, shortDate, workingDays, type DonutSegment } from './ToFlowMo
 import { costingSourceLabel, departmentDaysHere } from './DeptBoxModel';
 import { WorkflowButton } from './WorkflowButton';
 import { LateBadge, lateRowClass } from './LateBadge';
+import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevisionMarks';
 
 /** Loads one server page of a quotation list; reloads when `deps` change and goes back to page 1. */
 export function useFlowPage(load: (page: number) => Promise<FlowPage>, deps: unknown[]) {
@@ -245,6 +246,7 @@ function cell(row: FlowListRow, column: ToFlowColumn, lateBesideNumber = false):
       return row.salesOrder ? (
         <span className="whitespace-nowrap" data-testid="planning-sales-order">
           {row.salesOrder.salesOrderNumber}
+          <SalesOrderRevisionMarks salesOrderNumber={row.salesOrder.salesOrderNumber} revisionNo={row.salesOrder.revisionNo} amendmentPending={row.salesOrder.amendmentPending} />
           <span className="block text-[11px] text-slate-500">{row.salesOrder.status.toLowerCase()}</span>
         </span>
       ) : (
