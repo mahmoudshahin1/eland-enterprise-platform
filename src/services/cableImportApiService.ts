@@ -1,8 +1,9 @@
 /** Client for the cable import (/api/cable-library): the template, the upload, the approval queue and the decision. R13-9. */
 import { httpClient } from '../api/httpClient';
 import type { CableImportBatchView, CableImportRowView } from '../domain/cableLibrary/cableImport';
+import type { ImportReviewBomLine, ImportReviewField, ImportRowReview } from '../domain/cableLibrary/cableImportReview';
 
-export type { CableImportBatchView, CableImportRowView };
+export type { CableImportBatchView, CableImportRowView, ImportReviewBomLine, ImportReviewField, ImportRowReview };
 
 const BASE = '/api/cable-library';
 
@@ -12,6 +13,8 @@ export interface UploadedCableImport {
   rows: number;
   existingMaterials: number;
   managersNotified: number;
+  /** What the file held that was not read. */
+  readNotes?: string[];
 }
 
 export interface CableImportDecisionResult {
@@ -28,6 +31,7 @@ export interface CableImportDecisionResult {
 export const cableImportApi = {
   list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] }>(`${BASE}/imports`, { token }),
   upload: (token: string, file: { fileName: string; contentBase64: string }) => httpClient.post<UploadedCableImport>(`${BASE}/imports`, file, { token }),
+  review: (token: string, batchId: string) => httpClient.get<{ batchId: string; rows: ImportRowReview[] }>(`${BASE}/imports/${encodeURIComponent(batchId)}/review`, { token }),
   decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[] }) =>
     httpClient.post<CableImportDecisionResult>(`${BASE}/imports/${encodeURIComponent(batchId)}/decision`, input, { token }),
   /** Saves the empty Excel template. */

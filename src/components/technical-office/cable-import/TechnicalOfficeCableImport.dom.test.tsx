@@ -8,7 +8,8 @@ import { afterEach, describe, it } from 'node:test';
 import React from 'react';
 import { act } from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../../dashboard/domTestHarness';
-import type { CableImportBatchView, CableImportRowView } from '../../../services/cableImportApiService';
+import { IMPORT_CABLE_COLUMNS } from '../../../domain/cableLibrary/cableImport';
+import type { CableImportBatchView, CableImportRowView, ImportRowReview } from '../../../services/cableImportApiService';
 import { TechnicalOfficeCableImport } from './TechnicalOfficeCableImport';
 
 const manager: TestUser = { id: 'm1', fullName: 'Mona Manager', roles: ['TECHNICAL_OFFICE_MANAGER'], permissions: { technicalOffice: true } };
@@ -21,6 +22,15 @@ const row = (n: number, over: Partial<CableImportRowView> = {}): CableImportRowV
 const batch = (over: Partial<CableImportBatchView> = {}): CableImportBatchView => ({
   id: 'b1', fileName: 'c2-export.xlsx', uploadedByName: 'Omar Engineer', uploadedByYou: false, createdAt: '2026-12-23T08:00:00Z', status: 'PENDING_APPROVAL', decidedByName: null, decidedAt: null, decisionReason: null,
   canDecide: true, cannotDecideBecause: null, pendingRows: 2, rows: [row(1), row(2, { existingMaterial: true, proposedChange: { sheath: { from: 'PVC', to: 'LSHF' } } })], ...over,
+});
+
+const review = (rowId: string, existing: boolean): ImportRowReview => ({
+  rowId, live: true, bomKept: false,
+  fields: IMPORT_CABLE_COLUMNS.map((label) => ({ label, file: label === 'Sheath' ? 'LSHF' : '', current: existing && label === 'Sheath' ? 'PVC' : null, state: label === 'Sheath' ? (existing ? 'CHANGED' : 'NEW') : 'NOT_GIVEN', keptByRule: false })),
+  bom: [
+    { rawMaterialCode: 'RM-CU', description: 'Copper wire', processStage: 'CONDUCTOR', consumption: 1234.5, uom: 'kg', currentConsumption: existing ? 1 : null, currentUom: existing ? 'kg' : null, state: existing ? 'CHANGED' : 'ADDED' },
+    ...(existing ? [{ rawMaterialCode: 'RM-OLD', description: null, processStage: 'SHEATH', consumption: null, uom: null, currentConsumption: 2, currentUom: 'kg', state: 'REMOVED' as const }] : []),
+  ],
 });
 
 describe('the cable import screen in the browser', { skip }, () => {
@@ -37,6 +47,11 @@ describe('the cable import screen in the browser', { skip }, () => {
   const open = async (user: TestUser, queue: { batches: CableImportBatchView[]; notAppliedChanges?: CableImportRowView[] }, answers: Record<string, unknown> = {}) => {
     dom = installDom(user, (call: FetchCall) => {
       if (call.method === 'GET' && call.url.endsWith('/api/cable-library/imports')) return { body: { notAppliedChanges: [], ...queue } };
+      if (call.method === 'GET' && call.url.endsWith('/review')) {
+        const asked = (answers.review as () => unknown) ?? (() => ({ batchId: 'b1', rows: [review('r1', false), review('r2', true)] }));
+        const body = asked();
+        return body ? { body } : { status: 500, body: { error: 'The review is not available.', code: 'INTERNAL' } };
+      }
       if (call.method === 'GET' && call.url.endsWith('/import-template.xlsx')) return { body: 'xlsx-bytes' };
       if (call.method === 'POST' && call.url.endsWith('/api/cable-library/imports')) {
         if (answers.uploadError) return { status: 400, body: { error: answers.uploadError, code: 'VALIDATION_FAILED' } };
@@ -150,5 +165,62 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.match(ui!.text(), /Decided by Aya Head/);
     assert.match(ui!.byTestId('cable-import-not-applied').textContent ?? '', /NEW-2.*Sheath: PVC → LSHF/s);
     assert.match(ui!.byTestId('cable-import-not-applied').textContent ?? '', /never overwritten/);
+  });
+
+  const reviewCalls = () => calls().filter((c) => c.url.endsWith('/imports/b1/review')).length;
+  const button = (label: RegExp) => ui!.all('button').find((b) => label.test(b.textContent ?? '')) as HTMLButtonElement;
+
+  it('R13-14.1: a small batch the manager decides shows every field and every BOM line before Approve is pressed', async () => {
+    await open(manager, { batches: [batch()] });
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'both rows open');
+    const second = ui!.host.querySelector('[data-testid="cable-import-review"][data-material="NEW-2"]')!;
+    assert.equal(second.querySelectorAll('[data-testid="cable-import-fields"] tbody tr').length, 15);
+    assert.match(second.querySelector('[data-field="Sheath"]')!.textContent ?? '', /LSHF.*PVC.*Changed/);
+    assert.match(second.querySelector('[data-raw="RM-CU"]')!.textContent ?? '', /Copper wire.*conductor.*1234\.5.*kg.*1 kg.*Changed/);
+    assert.match(second.querySelector('[data-raw="RM-OLD"]')!.textContent ?? '', /2 kg.*Removed/);
+    assert.equal(reviewCalls(), 1, 'loaded once');
+    assert.equal(calls().some((c) => c.url.includes('/decision')), false);
+  });
+
+  it('R13-14.1: Hide and Show on a row, and Show all / Hide all', async () => {
+    await open(manager, { batches: [batch()] });
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'both rows open');
+    await ui!.click(button(/^Hide fields and BOM$/));
+    assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 1);
+    await ui!.click(button(/^Show all fields and BOM$/));
+    assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 2);
+    await ui!.click(ui!.byTestId('cable-import-show-all'));
+    assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 0);
+    await ui!.click(ui!.byTestId('cable-import-show-all'));
+    assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 2);
+    assert.equal(reviewCalls(), 1);
+  });
+
+  it('R13-14.1: a batch of more than five waiting rows starts closed and loads nothing until Show is pressed', async () => {
+    await open(manager, { batches: [batch({ rows: [1, 2, 3, 4, 5, 6].map((n) => row(n)), pendingRows: 6 })] });
+    assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 0);
+    assert.equal(reviewCalls(), 0);
+    await ui!.click(button(/^Show all fields and BOM$/));
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 1, 'the pressed row only');
+  });
+
+  it('R13-14.1: what was not read is shown above the rows; a batch without notes shows none', async () => {
+    await open(manager, { batches: [batch({ readNotes: ['Column Colour is not in the template and was not read.'] })] });
+    assert.match(ui!.byTestId('cable-import-read-notes').textContent ?? '', /Column Colour is not in the template/);
+    await ui!.unmount();
+    dom!.restore();
+    await open(manager, { batches: [batch()] });
+    assert.equal(ui!.all('[data-testid="cable-import-read-notes"]').length, 0);
+  });
+
+  it('R13-14.1: when the fields cannot be loaded the screen says so, and Retry loads them', async () => {
+    let ok = false;
+    await open(manager, { batches: [batch()] }, { review: () => (ok ? { batchId: 'b1', rows: [review('r1', false), review('r2', true)] } : null) });
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review-error"]').length === 1, 'the error');
+    assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 0);
+    ok = true;
+    await ui!.click(ui!.byTestId('cable-import-review-retry'));
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'the rows after Retry');
+    assert.equal(ui!.all('[data-testid="cable-import-review-error"]').length, 0);
   });
 });

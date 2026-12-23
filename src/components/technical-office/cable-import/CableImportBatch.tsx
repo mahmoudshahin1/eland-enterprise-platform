@@ -1,0 +1,164 @@
+/** One uploaded file in the approval queue: its rows, what each would do, and (for who may) Approve and Reject. R13-9, R13-14.1. */
+import React, { useCallback, useEffect, useState } from 'react';
+import { cableImportApi, type CableImportBatchView, type ImportRowReview } from '../../../services/cableImportApiService';
+import { flowErrorMessage } from '../../../services/quotationFlowApiService';
+import { cairoDateTime } from '../../../domain/cairoDateTime';
+import { CableImportChangeList } from './CableImportChangeList';
+import { CableImportRowReview } from './CableImportRowReview';
+import { STATUS_LABEL } from './cableImportLabels';
+
+/** A batch to decide with this many waiting rows or fewer opens with every row's fields and BOM visible. */
+const OPEN_ALL_UP_TO = 5;
+
+export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView; busy: boolean; onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[]) => Promise<void> }> = ({ token, b, busy, onDecide }) => {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const pendingRows = b.rows.filter((r) => r.status === 'PENDING_APPROVAL');
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const rowIds = picked.size ? [...picked] : [];
+  // A small batch the viewer decides opens with everything visible; a larger one (or a batch only being read) opens row by row.
+  const allOpen = b.canDecide && pendingRows.length <= OPEN_ALL_UP_TO;
+  const [open, setOpen] = useState<Set<string>>(() => new Set(allOpen ? b.rows.map((r) => r.id) : []));
+  const [review, setReview] = useState<Map<string, ImportRowReview> | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewAsked, setReviewAsked] = useState(allOpen);
+  const loadReview = useCallback(async () => {
+    setReviewError(null);
+    try {
+      const r = await cableImportApi.review(token, b.id);
+      setReview(new Map(r.rows.map((row) => [row.rowId, row])));
+    } catch (e) {
+      setReviewError(flowErrorMessage(e, 'The fields and the BOM could not be loaded.'));
+    }
+  }, [token, b.id]);
+  // Loaded once when first shown, and again only when a decision changed which rows wait.
+  useEffect(() => {
+    if (reviewAsked) void loadReview();
+  }, [reviewAsked, loadReview, pendingRows.length]);
+  const show = (ids: Set<string>) => {
+    setOpen(ids);
+    if (ids.size) setReviewAsked(true);
+  };
+  const toggleOpen = (id: string) => show(new Set(open.has(id) ? [...open].filter((x) => x !== id) : [...open, id]));
+  const columns = b.canDecide ? 7 : 6;
+  return (
+    <section className="border border-[#ccdcec] bg-white p-3 space-y-2" data-testid="cable-import-batch" data-batch={b.id} data-status={b.status}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <span className="font-semibold">{b.fileName}</span>
+          <span className="ml-2 text-[12px] text-slate-600">
+            uploaded by {b.uploadedByYou ? 'you' : b.uploadedByName ?? 'a Technical Office user'} · {cairoDateTime(b.createdAt)}
+          </span>
+        </div>
+        <span className="border border-[#ccdcec] px-2 py-0.5 text-[12px] font-semibold" data-testid="cable-import-status">{STATUS_LABEL[b.status] ?? b.status}</span>
+      </div>
+      {b.decidedAt && (
+        <p className="text-[12px] text-slate-600">
+          {b.status === 'REJECTED' ? 'Rejected' : 'Decided'} by {b.decidedByName} · {cairoDateTime(b.decidedAt)}
+          {b.decisionReason ? ` · Reason: ${b.decisionReason}` : ''}
+        </p>
+      )}
+      {b.readNotes?.length ? (
+        <ul className="m-0 list-disc pl-5 text-[12px] font-semibold text-[#003d7c]" data-testid="cable-import-read-notes">
+          {b.readNotes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="eq-btn3" data-testid="cable-import-show-all" onClick={() => show(new Set(open.size === b.rows.length ? [] : b.rows.map((r) => r.id)))}>
+          {open.size === b.rows.length ? 'Hide all' : 'Show all'}
+        </button>
+        {reviewAsked && !review && !reviewError && <span className="text-[12px] text-slate-600">Loading the fields and the BOM…</span>}
+        {reviewError && (
+          <span className="flex items-center gap-2 text-[12px] text-red-700" role="alert" data-testid="cable-import-review-error">
+            {reviewError}
+            <button type="button" className="eq-btn3" data-testid="cable-import-review-retry" onClick={() => void loadReview()}>Retry</button>
+          </span>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-[12px]">
+          <thead>
+            <tr className="bg-[#eef4fa] text-left uppercase tracking-wide text-[#003d7c]">
+              {b.canDecide && <th className="p-2">Pick</th>}
+              <th className="p-2">Row</th>
+              <th className="p-2">Material no.</th>
+              <th className="p-2">Designation</th>
+              <th className="p-2">Is it new?</th>
+              <th className="p-2">What changes</th>
+              <th className="p-2">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.rows.map((r) => (
+              <React.Fragment key={r.id}>
+              <tr className="border-t border-[#ccdcec] align-top" data-testid="cable-import-row" data-material={r.materialNumber}>
+                {b.canDecide && (
+                  <td className="p-2">
+                    {r.status === 'PENDING_APPROVAL' && <input type="checkbox" aria-label={`Pick ${r.materialNumber}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}
+                  </td>
+                )}
+                <td className="p-2">{r.sheetRow}</td>
+                <td className="p-2 font-semibold">{r.materialNumber}{r.c2No ? <div className="font-normal text-slate-500">C2 {r.c2No}</div> : null}</td>
+                <td className="p-2">
+                  {r.designation}
+                  {r.bomLines ? <div className="text-slate-500">{r.bomLines} BOM line{r.bomLines === 1 ? '' : 's'}</div> : null}
+                  <button type="button" className="eq-btn3 mt-1" data-testid="cable-import-show" aria-expanded={open.has(r.id)} onClick={() => toggleOpen(r.id)}>
+                    {open.has(r.id) ? 'Hide fields and BOM' : 'Show all fields and BOM'}
+                  </button>
+                </td>
+                <td className="p-2">{r.existingMaterial ? 'Already a cable' : 'New cable'}</td>
+                <td className="p-2"><CableImportChangeList row={r} /></td>
+                <td className="p-2">{STATUS_LABEL[r.status] ?? r.status}{r.decisionReason && r.status === 'REJECTED' ? <div className="text-slate-500">{r.decisionReason}</div> : null}</td>
+              </tr>
+              {open.has(r.id) && review?.get(r.id) && (
+                <tr>
+                  <td className="p-2" colSpan={columns}>
+                    <CableImportRowReview review={review.get(r.id)!} material={r.materialNumber} existing={r.existingMaterial} />
+                  </td>
+                </tr>
+              )}
+              </React.Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {b.canDecide ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="eq-btn2" disabled={busy} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds)}>
+              {rowIds.length ? `Approve the ${rowIds.length} picked` : `Approve all ${pendingRows.length}`}
+            </button>
+            {!rejecting && (
+              <button type="button" className="eq-btn3" disabled={busy} data-testid="cable-import-reject" onClick={() => setRejecting(true)}>
+                {rowIds.length ? `Reject the ${rowIds.length} picked` : `Reject all ${pendingRows.length}`}
+              </button>
+            )}
+          </div>
+          {rejecting && (
+            <div className="space-y-1" data-testid="cable-import-reject-form">
+              <label className="block text-[12px] font-semibold">
+                Why do you reject it? (needed, in English)
+                <textarea className="eq-input mt-1" rows={2} aria-label="Reason for rejecting" value={reason} onChange={(e) => setReason(e.target.value)} />
+              </label>
+              <div className="flex gap-2">
+                <button type="button" className="eq-btn2" disabled={busy || !reason.trim()} data-testid="cable-import-reject-confirm" onClick={() => void onDecide(b, 'REJECT', reason.trim(), rowIds).then(() => { setRejecting(false); setReason(''); setPicked(new Set()); })}>
+                  Reject
+                </button>
+                <button type="button" className="eq-btn3" onClick={() => { setRejecting(false); setReason(''); }}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        pendingRows.length > 0 && (
+          <p className="text-[12px] text-slate-600" data-testid="cable-import-cannot-decide">
+            {b.uploadedByYou ? 'You uploaded this file, so another Technical Office manager approves or rejects it.' : b.cannotDecideBecause ?? 'Waiting for a Technical Office manager.'}
+          </p>
+        )
+      )}
+    </section>
+  );
+};
