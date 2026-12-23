@@ -6192,6 +6192,8 @@ model CableImportTds {
   row              CableImportRow?  @relation(fields: [rowId], references: [id], onDelete: Cascade)
   /// FILE_NAME or PERSON; null while not matched.
   matchedBy        String?
+  /// Why the file name did not choose a cable, worked out when it was added.
+  unmatchedReason  String?
   uploadedByUserId String
   uploadedByName   String?
   createdAt        DateTime         @default(now())

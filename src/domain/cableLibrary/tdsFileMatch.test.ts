@@ -28,10 +28,45 @@ describe('R13-14.2 matching a TDS file name to a cable', () => {
     assert.equal(of('TDS 1000123.pdf', [row('x', '100012')]), null);
   });
 
-  it('the whole name wins over a word inside it', () => {
-    const list = [row('long', 'TDS 500'), row('short', '500')];
+  it('the whole name wins over a word inside it; a short number counts only as the whole name', () => {
+    const list = [row('long', 'TDS 500'), row('short', '500'), row('c2', '3000789', '16')];
     assert.equal(of('TDS 500.pdf', list), 'long');
-    assert.equal(of('sheet 500.pdf', list), 'short');
+    assert.equal(of('500.pdf', list), 'short');
+    assert.equal(of('16.pdf', list), 'c2');
+    assert.equal(of('sheet 500.pdf', list), null);
+    assert.equal(of('TDS 4 x 16 LSHF.pdf', list), null);
+    assert.equal(of('TDS 9999999 rev 2.pdf', [row('a', '1000123', '2')]), null);
+  });
+
+  it('a longer number is not its base; words, a revision and brackets around the number are fine', () => {
+    const one = [row('a', '1000123', '2')];
+    for (const name of ['1000123-1', '1000123_2', '1000123.5', '1000123,1000124', '1000123 - 1', '1000123\u20131', '2024-1000123', '1000123\u0301', 'TDS 1000123 and 1000123-1']) {
+      assert.equal(of(`${name}.pdf`, one), null, name);
+    }
+    for (const name of ['TDS 1000123 rev2', 'TDS 1000123 rev 2', '(1000123) final', '1000123(2)', 'TDS - 1000123 - final']) assert.equal(of(`${name}.pdf`, one), 'a', name);
+    assert.equal(of('1000123-1.pdf', [row('a', '1000123'), row('b', '1000123-1')]), 'b');
+    assert.equal(of('TDS 1000123-1 rev2.pdf', [row('a', '1000123'), row('b', '1000123-1')]), 'b');
+  });
+
+  it('every row of the batch counts: a decided row is not replaced by a waiting one with a shorter number', () => {
+    const list = [row('a', 'AB9000'), { ...row('b', 'AB9000-1'), status: 'APPROVED_APPLIED' }];
+    for (const name of ['AB9000-1 rev2.pdf', 'AB9000-1.pdf']) {
+      const match = matchTdsFile(name, list);
+      assert.deepEqual([match.rowId, /AB9000-1, which is already decided/.test(match.why ?? '')], [null, true], name);
+    }
+    const two = [row('x', '1000123'), { ...row('y', '2000456'), status: 'REJECTED' }];
+    assert.match(matchTdsFile('1000123 and 2000456.pdf', two).why ?? '', /more than one cable/);
+    assert.equal(of('2000456 replaces 1000123.pdf', two), null);
+    assert.equal(of('1000123.pdf', two), 'x');
+  });
+
+  it('a number of another cable in the Cable Master leaves it unmatched; the matched cable\'s own numbers do not', () => {
+    const one = [row('a', '1000123', 'C2-000055')];
+    const master = [{ materialNumber: '7000001', itemCode: 'C2-700001' }, { materialNumber: '1000123', itemCode: 'IC-000123' }];
+    assert.equal(matchTdsFile('7000001 replaced by 1000123.pdf', one, master).rowId, null);
+    assert.match(matchTdsFile('1000123 C2-700001.pdf', one, master).why ?? '', /another cable \(7000001\)/);
+    assert.equal(matchTdsFile('1000123 C2-000055 IC-000123.pdf', one, master).rowId, 'a');
+    assert.equal(matchTdsFile('TDS 1000123 2025.pdf', one, master).rowId, 'a');
   });
 
   it('two possible cables, or none, is not matched and says why', () => {

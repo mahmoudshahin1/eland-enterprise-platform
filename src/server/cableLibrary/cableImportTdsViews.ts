@@ -1,11 +1,10 @@
 /** What the import queue shows about TDS files (R13-14.2), read for all its batches together. */
 import type { Prisma } from '@prisma/client';
 import type { CableImportTdsView, CableImportUnmatchedTds } from '../../domain/cableLibrary/cableImport';
-import { matchTdsFile } from '../../domain/cableLibrary/tdsFileMatch';
 
 interface Batch {
   id: string;
-  rows: ReadonlyArray<{ id: string; status: string; materialNumber: string; c2No: string | null; appliedMaterialNumber: string | null }>;
+  rows: ReadonlyArray<{ id: string; appliedMaterialNumber: string | null }>;
 }
 
 export async function tdsViewsOf(db: Prisma.TransactionClient, batches: readonly Batch[]) {
@@ -28,11 +27,8 @@ export async function tdsViewsOf(db: Prisma.TransactionClient, batches: readonly
   }
   return {
     ofRow: (rowId: string): CableImportTdsView[] => byRow.get(rowId) ?? [],
-    unmatchedOf: (batch: Batch): CableImportUnmatchedTds[] => {
-      const waiting = batch.rows.filter((r) => r.status === 'PENDING_APPROVAL');
-      return files
-        .filter((f) => f.batchId === batch.id && !f.rowId)
-        .map((f) => ({ id: f.id, fileName: f.fileName, why: matchTdsFile(f.fileName, waiting).why ?? 'No cable has been chosen for it.' }));
-    },
+    // The reason was worked out when the file was added: no name is matched again on a list.
+    unmatchedOf: (batch: Batch): CableImportUnmatchedTds[] =>
+      files.filter((f) => f.batchId === batch.id && !f.rowId).map((f) => ({ id: f.id, fileName: f.fileName, why: f.unmatchedReason ?? 'No cable has been chosen for it.' })),
   };
 }

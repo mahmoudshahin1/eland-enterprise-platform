@@ -37,6 +37,7 @@ CREATE TABLE "CableImportTds" (
   "sha256" TEXT NOT NULL,
   "rowId" TEXT,
   "matchedBy" TEXT,
+  "unmatchedReason" TEXT,
   "uploadedByUserId" TEXT NOT NULL,
   "uploadedByName" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
