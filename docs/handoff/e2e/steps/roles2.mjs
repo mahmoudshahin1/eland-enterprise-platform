@@ -453,6 +453,9 @@ export async function r2CostProc(ctx, report) {
     await e2.clickNotification(q.qd.number);
     const opened = await e2.waitFor(() => e2.document.querySelector('[data-testid="techquote-decisions"]') && e2.has(q.qd.number), { timeout: 15000 }).then(() => true, () => false);
     report.check('NT2. Clicking it opens qd’s Technical Office page', opened, `${e2.path()} :: ${where(e2)}`);
+    // O37: the Procurement answer ("Procurement replied · Not available") is a step of the Tracker tab of the page, which opens on the cables.
+    const trackerTab = e2.all('[role="tab"]').find((t) => e2.text(t) === 'Tracker') || e2.document.querySelector('[data-testid="techquote-pilot-tab-history"]');
+    if (trackerTab) await e2.click(trackerTab, { settle: 1500 });
     report.check('NT3. qd is back with the TO engineer, answer visible (Not available)', /Not available/.test(mainText(e2)), (mainText(e2).match(/.{0,80}Not available.{0,80}/) || [mainText(e2).slice(0, 200)])[0]);
   }
 
@@ -510,6 +513,7 @@ async function dismissTour(s) {
 
 export async function r2Customer(ctx, report) {
   const s = await customerLogin(ctx);
+  await s.waitForText('Welcome back', { timeout: 15000 }).catch(() => {});
   report.check('CU1. Customer (eland.cables) lands on the customer portal home', /^\/customer/.test(s.path()) && /Welcome back/.test(mainText(s)), s.path());
   const r0 = s.requests.length;
   // New inquiry from Inquiry / Quotation.
@@ -696,7 +700,7 @@ export async function r2VipInternal(ctx, report) {
     report.note(`VIP build form buttons: ${e.all('main button').map((b) => e.text(b).slice(0, 30) + (b.disabled ? '[x]' : '')).filter(Boolean).slice(0, 40).join(' | ')}`);
   } else report.check('VIP6. The inquiry row on VIP Custom Cables', false, vtext.slice(0, 300));
 
-  // The customer is told an engineer was assigned; the bell opens the request.
+  // O37 (owner decision of 18 Dec): the customer is never told when an engineer is assigned; they follow the request's stage under Custom cable requests.
   const c = await customerLogin(ctx);
   const bell = c.all('button[aria-label^="Notifications"]')[0];
   if (!bell) { report.check('VIP9. Customer portal has a notification bell', false, c.all('header button').map((b) => b.getAttribute('aria-label') || c.text(b)).join(' | ')); return; }
@@ -704,16 +708,13 @@ export async function r2VipInternal(ctx, report) {
   const tabsAll = c.all('button', panel).find((b) => /^All/.test(c.text(b)));
   if (tabsAll) await c.click(tabsAll, { settle: 600 });
   const crow = c.all('[data-testid="notification-row"]', panel).map((r) => c.text(r));
-  const hit = crow.find((r) => r.includes(tcr) || /engineer|assigned/i.test(r));
-  report.check('VIP9. Customer’s bell tells them an engineer was assigned to their request', Boolean(hit), crow.slice(0, 5).join(' || ').slice(0, 400));
-  if (hit) {
-    await c.clickNotification(hit.includes(tcr) ? tcr : /engineer|assigned/i);
-    await c.settle(1500);
-    report.check('VIP10. The customer notification opens the request', /cable-requests|inquiries/.test(c.path()) && c.has(tcr), `${c.path()} :: ${mainText(c).slice(0, 200)}`);
-  }
+  const told = crow.find((r) => (r.includes(tcr) || /custom cable/i.test(r)) && /engineer|assigned/i.test(r));
+  report.check('VIP9. Customer’s bell does not tell them an engineer was assigned (owner decision 18 Dec: the customer follows the stage in the app)', !told, crow.slice(0, 5).join(' || ').slice(0, 400));
+  await c.go('/customer/cable-requests');
+  await c.waitFor(() => c.has(tcr), { timeout: 15000 }).catch(() => {});
+  report.check('VIP10. The customer follows the request under Custom cable requests (the TCR is listed with its stage)', c.has(tcr) && /In Technical Office|Technical Office|Engineer|In progress/i.test(mainText(c)), `${c.path()} :: ${mainText(c).slice(0, 300)}`);
 }
 
-// ---------- TO manager extras (R3, R5: the Dashboard on the home page, follow-up pages, Incoming) ----------
 export async function r2TOManager(ctx, report) {
   const q = ctx.state.q;
   const m = await loginAs('to.mohamed.abdelsattar');
