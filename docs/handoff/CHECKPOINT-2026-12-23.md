@@ -1,5 +1,7 @@
 # Checkpoint, 23 December 2026
 
+> **Newer: start from `HANDOFF-2026-12-24.md` on branch `wip/r13-final-20261224`.** This file stays for the rules and how to run.
+
 One branch that holds everything built and reviewed so far in Round 13, so work can go on in a new conversation from a single head.
 
 - Branch: `wip/r13-checkpoint-20261223`. It starts from the head of `wip/r13-10b-sales-order-revisions` and merges three reviewed branches into it.
