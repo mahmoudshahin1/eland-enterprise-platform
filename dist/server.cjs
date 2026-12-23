@@ -77879,7 +77879,8 @@ async function saveTechnicalContainerPlan(inquiryId, actor, body2) {
   return study(fresh, arrangement.stuffing, true, await planHistory(inputs.inquiry.id)).view;
 }
 async function checkTechnicalContainerArrangement(inquiryId, actor, body2) {
-  await requireContentViewer(actor, inquiryId);
+  requireEngineer(actor);
+  await loadWritableInquiry(inquiryId, actor);
   const prisma5 = prismaOrThrow();
   const after = parseArrangement(body2.arrangement);
   const before = body2.before === void 0 || body2.before === null ? null : parseArrangement(body2.before);
