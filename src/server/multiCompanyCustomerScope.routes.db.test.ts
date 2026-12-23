@@ -150,6 +150,8 @@ describe('multi-company customer scope fails closed', { skip: !hasDb && 'DATABAS
       },
     });
     userIds.push(staff.id);
+    // R13-4: one access rule for both route sets; this staff user is the Sales owner of both quotations.
+    await prisma.commercialInquiry.updateMany({ where: { id: { in: [company.a.inquiryId, company.b.inquiryId] } }, data: { salesAssigneeUserId: staff.id } });
     users.staff = { id: staff.id, email: staff.email || '', token: await sessionToken(staff, { roles: ['SALES_MANAGER'] }) };
     for (const key of ['a', 'b'] as const) {
       const thread = await prisma.technicalClarificationThread.create({

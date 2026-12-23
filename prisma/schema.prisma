@@ -1338,7 +1338,8 @@ model TechnicalClarificationThread {
   inquiryId                String?
   inquiryLineId            String?
   quotationId              String?
-  customerId               String
+  /// Null only for the internal quotation chat on an inquiry that has no Customer Master customer.
+  customerId               String?
   topic                    String
   status                   String   @default("OPEN")
   createdByUserId          String
@@ -1350,7 +1351,7 @@ model TechnicalClarificationThread {
   updatedAt                DateTime @updatedAt
 
   technicalOfficeRequest TechnicalOfficeRequest?         @relation(fields: [technicalOfficeRequestId], references: [id], onDelete: SetNull)
-  customer               Customer                        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer               Customer?                       @relation(fields: [customerId], references: [id], onDelete: Cascade)
   inquiry                CommercialInquiry?              @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
   inquiryLine            CommercialInquiryLine?          @relation(fields: [inquiryLineId], references: [id], onDelete: SetNull)
   quotation              CommercialQuotation?            @relation(fields: [quotationId], references: [id], onDelete: SetNull)
@@ -1374,11 +1375,49 @@ model TechnicalClarificationMessage {
   content      String
   attachments  Json?
   metadata     Json?
+  /// Quotation chat: the department the message is directed to (null = to everyone).
+  toDepartment String?
+  /// Quotation chat: COMMENT | RETURN_REQUEST.
+  messageType  String                       @default("COMMENT")
   createdAt    DateTime                     @default(now())
+
+  returnRequest QuotationReturnRequest?
 
   @@index([threadId])
   @@index([authorUserId])
   @@index([createdAt])
+}
+
+/// A department asks the owning department to formally return the quotation. It never changes owner, stage,
+/// holder or edit rights; only the owner's formal transition does, which the request then links to.
+model QuotationReturnRequest {
+  id                    String                        @id @default(cuid())
+  messageId             String                        @unique
+  message               TechnicalClarificationMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  inquiryId             String
+  /// The quotation family (all versions): inquiryGroupKey, or the inquiry id when it has none.
+  rootKey               String
+  versionNo             Int                           @default(1)
+  requestedByUserId     String
+  requestedByDepartment String
+  /// The owning department when the request was sent; only it can accept or decline.
+  toDepartment          String
+  reason                String
+  /// OPEN | ACCEPTED | DECLINED
+  status                String                        @default("OPEN")
+  resolvedByUserId      String?
+  resolvedAt            DateTime?
+  /// Decline: the reason. Accept: the optional comment sent with the transition.
+  resolutionReason      String?
+  /// Accept: the formal step that was executed (a FlowAction, or COPY_TO_NEW_VERSION) and its history event.
+  linkedAction          String?
+  linkedFlowEventId     String?
+  createdAt             DateTime                      @default(now())
+
+  @@index([rootKey, status])
+  @@index([toDepartment, status])
+  @@index([requestedByUserId])
+  @@index([inquiryId])
 }
 
 enum CostingRunStatus {

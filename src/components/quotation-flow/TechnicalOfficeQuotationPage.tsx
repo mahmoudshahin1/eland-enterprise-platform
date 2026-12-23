@@ -34,6 +34,7 @@ import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
 import { TechQuoteActivity, TechQuoteAttachments, TechQuoteChat } from './TechQuotePanels';
+import { ClarificationPanel } from './ClarificationPanel';
 import { TechQuoteHeader } from './TechQuoteHeader';
 import { OlderVersionBanner } from './OlderVersionBanner';
 import { WorkflowButton } from './WorkflowButton';
@@ -365,7 +366,12 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
               onDownloadLineFile={(line, f) => download(() => quotationFlowApi.downloadLineFile(token, detail.inquiryId, line.id, f))}
             />
           )}
-          {tab === 'chat' && <TechQuoteChat token={token} inquiryId={detail.inquiryId} title={chatTitle} onCount={setChatCount} />}
+          {tab === 'chat' && (
+            <div className="space-y-4">
+              <TechQuoteChat token={token} inquiryId={detail.inquiryId} title={chatTitle} onCount={setChatCount} onChanged={() => void load(false)} />
+              <ClarificationPanel token={token} inquiryId={detail.inquiryId} mode="technical-office" />
+            </div>
+          )}
           {tab === 'tracker' && (
             <div className="space-y-4">
               <FlowTracker flow={detail} onOpenVersion={(id) => navigate(quotationFlowLinks.technicalOffice(id))} />

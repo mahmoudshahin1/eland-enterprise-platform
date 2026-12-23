@@ -7,6 +7,8 @@ import { DashboardShell } from './DashboardShell';
 import { BarList, ChartFrame, ColumnTrend, SERIES_COLORS, StackedBar } from './DashboardCharts';
 import { useSalesDashboard } from './useDashboardData';
 import { salesListLink } from './dashboardLinks';
+import { PilotProvider, useUiPilotR13 } from '../ui/pilot';
+import { SalesManagerPilot } from './SalesManagerPilot';
 
 /** The four open groups drawn per region, in the fixed series order. */
 const REGION_PARTS: Array<{ key: SalesWhereNow; label: string }> = [
@@ -26,6 +28,7 @@ export const SalesDashboard: React.FC = () => {
   const dash = useSalesDashboard();
   const d = dash.data;
   const team = d?.scope === 'team';
+  const pilot = useUiPilotR13();
   const go = (whereNow?: SalesWhereNow | 'OPEN' | null, region?: string | null) => navigate(salesListLink({ whereNow, region, team }));
 
   const regionNames = d?.byRegion?.filter((r) => r.region !== 'NONE' && (r.open > 0 || Object.values(r.counts).some((v) => v > 0))).map((r) => r.label) ?? [];
@@ -36,6 +39,15 @@ export const SalesDashboard: React.FC = () => {
       : regionNames.length === 1
         ? `${regionNames[0]} division — your team’s quotations.`
         : 'Your team’s quotations.';
+
+  // R13-12 (D9): a Sales manager whose "New design" switch is on sees the pilot layout (same data, same links).
+  if (team && pilot.state?.enabled) {
+    return (
+      <PilotProvider enabled>
+        <SalesManagerPilot dash={dash} />
+      </PilotProvider>
+    );
+  }
 
   return (
     <DashboardShell

@@ -4,12 +4,11 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
+import { listQuotationChat, postQuotationChat } from './quotationChatService';
 import {
   addTechnicalOfficeLine,
   getTechnicalOfficeQuotation,
-  listQuotationChat,
   listTechnicalActivity,
-  postQuotationChat,
   recalculateTechnicalOfficeQuotation,
   stampTechnicalContainerStudy,
   suggestTechnicalOfficeDrums,
@@ -374,9 +373,11 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
   it('the inquiry chat is shared by Sales and the Technical Office and stays internal', async () => {
     const prisma = getPrisma()!;
     const noCustomer = await takenQuotation({ lines: 1 });
-    const off = await listQuotationChat(noCustomer.id, people.eng1);
-    assert.equal(off.available, false);
-    await assert.rejects(postQuotationChat(noCustomer.id, { content: 'Hello' }, people.eng1), /chat is off/);
+    // R13-4 rule 4: the chat is on for every inquiry, also one with no Customer Master customer.
+    const noCustomerChat = await listQuotationChat(noCustomer.id, people.eng1);
+    assert.equal(noCustomerChat.available, true);
+    const hello = await postQuotationChat(noCustomer.id, { content: 'Hello' }, people.eng1);
+    assert.equal(hello.content, 'Hello');
 
     const row = await takenQuotation({ lines: 1, withCustomer: true });
     await assert.rejects(postQuotationChat(row.id, { content: '   ' }, people.eng1), /Write a message/);

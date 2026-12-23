@@ -2,6 +2,7 @@
 // engineers, follow-up pages), the Incoming page (Home and Incoming tabs; filters from a link, Assign), and an
 // engineer's Delegate.
 import { loginAs } from '../harness.mjs';
+import { chooseNewDesign } from './newDesignChoice.mjs';
 import { openBox, pickCard, boxRows } from './to.mjs';
 
 function lastDialog(s) { const d = s.all('[role="dialog"]'); return d[d.length - 1] || null; }
@@ -41,6 +42,9 @@ export async function managerDashboard(ctx, report) {
   const q = ctx.state.q;
   const s = await loginAs('to.mohamed.abdelsattar');
   ctx.sessions.push(s);
+  // This step checks the classic manager dashboard; the new design (the default) is checked by r13ManagerPilots.
+  await chooseNewDesign(s, 'off');
+  await s.go('/internal');
   await waitDashboard(s);
   await s.waitForText(/Updated (just now|\d+ (s|sec|min))/, { timeout: 20000 });
   const main = () => s.text(s.document.querySelector('main'));

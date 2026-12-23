@@ -161,7 +161,7 @@ describe('R13-3 Technical Office page: Decisions buttons', { skip }, () => {
     assert.equal(confirm().disabled, true, 'nothing chosen yet');
     await ui.change(q<HTMLSelectElement>('flow-reject-reason')!, 'OUTSIDE_MANUFACTURING_RANGE');
     assert.equal(confirm().disabled, true, 'a reason alone is not enough: a comment is required too');
-    await typeInto(ui, document.querySelector('textarea')!, 'We do not make this cable');
+    await typeInto(ui, document.querySelector('[role="dialog"] textarea')!, 'We do not make this cable');
     assert.equal(confirm().disabled, false);
     await ui.click(confirm());
     await ui.waitFor(() => sentActions(dom.calls).length === 1, 'the Reject request');
@@ -202,7 +202,7 @@ describe('R13-3 Technical Office page: Decisions buttons', { skip }, () => {
     await ui.click(q('techquote-action-return_to_box')!);
     const confirm = () => q<HTMLButtonElement>('flow-action-confirm')!;
     assert.equal(confirm().disabled, true, 'no comment yet');
-    await typeInto(ui, document.querySelector('textarea')!, 'Wrong team, Africa please');
+    await typeInto(ui, document.querySelector('[role="dialog"] textarea')!, 'Wrong team, Africa please');
     await ui.click(confirm());
     await ui.waitFor(() => sentActions(dom.calls).length === 1, 'the Return to box request');
     assert.deepEqual(sentActions(dom.calls)[0].body, { action: 'return_to_box', comment: 'Wrong team, Africa please' });
@@ -287,7 +287,7 @@ describe('R13-3 Costing box: Return to Technical Office, banner and history', { 
     await ui.click(docButton('Return to Technical Office')!);
     const confirm = () => q<HTMLButtonElement>('flow-action-confirm')!;
     assert.equal(confirm().disabled, true, 'a comment is required');
-    await typeInto(ui, document.querySelector('textarea')!, 'Cable 2 has no drums');
+    await typeInto(ui, document.querySelector('[role="dialog"] textarea')!, 'Cable 2 has no drums');
     assert.equal(confirm().disabled, false);
     await ui.click(confirm());
     await ui.waitFor(() => sentActions(dom.calls).length === 1, 'the return request');

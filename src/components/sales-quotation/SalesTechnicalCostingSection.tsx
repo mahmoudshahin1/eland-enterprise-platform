@@ -6,6 +6,7 @@ import { FlowHistory } from '../quotation-flow/FlowHistory';
 import { ReadOnlyBanner } from '../quotation-flow/ReadOnlyBanner';
 import { DEPARTMENT_LABEL } from '../quotation-flow/FlowTrackerModel';
 import { TechQuoteChat } from '../quotation-flow/TechQuotePanels';
+import { ClarificationPanel } from '../quotation-flow/ClarificationPanel';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 
 const when = (iso: string | null | undefined) => cairoDateTime(iso);
@@ -131,6 +132,7 @@ export const SalesTechnicalCostingSection: React.FC<{
           </section>
         </div>
         <TechQuoteChat token={token} inquiryId={flow.inquiryId} placeholder="Ask the Technical Office or Costing…" />
+        <ClarificationPanel token={token} inquiryId={flow.inquiryId} mode="sales" />
       </div>
       <FlowTracker flow={flow} onOpenVersion={onOpenVersion} />
       <section className="eq-card space-y-2 p-4" aria-label="History" data-testid="sales-flow-history">

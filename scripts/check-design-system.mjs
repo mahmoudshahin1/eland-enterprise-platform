@@ -29,6 +29,10 @@ const PILOT_IMPORT_ALLOWLIST = new Set([
   'src/components/quotation-flow/TechnicalOfficeManagerDashboard.tsx',
   'src/components/dashboard/SalesDashboard.tsx',
   'src/components/quotation-flow/TechnicalOfficeIncomingPage.tsx',
+  // R13-12: the two manager pilot screens and the profile's New design switch (reads the switch hook only).
+  'src/components/quotation-flow/TechnicalOfficeManagerPilot.tsx',
+  'src/components/dashboard/SalesManagerPilot.tsx',
+  'src/components/profile/NewDesignSwitch.tsx',
 ]);
 const PILOT_IMPORT_RE = /from\s+['"][^'"]*\bui\/pilot\b[^'"]*['"]/;
 const HEX_COLOR_RE = /#[0-9a-fA-F]{3,8}\b/;

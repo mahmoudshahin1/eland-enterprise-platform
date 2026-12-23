@@ -60,6 +60,8 @@ import { resolveRejectReason } from './rejectReasonService';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
 import { recordNoun } from '../domain/salesQuotationNumber';
+import { counterInquiryIds, isCounterKey, technicalOfficeCounterWhere } from './quotationCounterQueries';
+import { approvalWaitingInquiryIds } from './salesApprovalQueue';
 import { SALES_PRICED_DONE_STATUSES, parseSalesWhereNow, type SalesWhereNow } from '../domain/salesDashboard';
 import { NEAR_LIMIT_WORKING_DAYS, isNearTechnicalOfficeLimit } from '../domain/technicalOfficeAssign';
 import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
@@ -943,6 +945,10 @@ export interface FlowListFilter {
   owningDepartment?: unknown;
   /** Tracking tab: include rejected and issued quotations. */
   includeClosed?: unknown;
+  /** Planning list: only quotations with (true) or without (false) a Sales Order. */
+  hasSalesOrder?: unknown;
+  /** R13-4 counters: new, updates, clarifications or returnRequests (see quotationFlowCounters.ts); the Sales list also takes 'approval' (salesApprovalQueue.ts). */
+  counter?: unknown;
   /** Only quotations whose Technical Office round passed the due working days. */
   lateOnly?: unknown;
   /** Only open rounds within one working day of the limit (not late, not on hold). */
@@ -1371,6 +1377,11 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   if (classification) and.push(classification);
   const owning = owningDepartmentWhere(filter.owningDepartment);
   if (owning) and.push(owning);
+  if (isCounterKey(filter.counter)) {
+    const ids = filter.counter === 'clarifications' || filter.counter === 'returnRequests' ? await counterInquiryIds(filter.counter, 'TECHNICAL_OFFICE') : null;
+    const counter = technicalOfficeCounterWhere(filter.counter, ids);
+    if (counter) and.push(counter);
+  }
   if (scopeName === 'tracking' && !flag(filter.includeClosed)) {
     // Rejected and issued quotations are out of the tracking view unless asked for.
     and.push({ toStatus: { not: 'REJECTED' }, inquiry: { status: { not: 'QUOTED' } } });
@@ -1694,7 +1705,15 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
   const listWhere = salesListWhere(filter, { actor, userId: who.id });
-  const where: Prisma.CommercialInquiryWhereInput = ownerWhere ? { AND: [listWhere, ownerWhere] } : listWhere;
+  // R13-4: 'approval' is the Sales manager's "Waiting for my approval" list (salesApprovalQueue.ts).
+  const counterIds =
+    filter.counter === 'clarifications' || filter.counter === 'returnRequests'
+      ? await counterInquiryIds(filter.counter, 'SALES')
+      : filter.counter === 'approval'
+        ? await approvalWaitingInquiryIds(actor)
+        : null;
+  const scoped: Prisma.CommercialInquiryWhereInput = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
+  const where: Prisma.CommercialInquiryWhereInput = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
   // Every path step and every new version touches the version, so the newest activity comes first.
   const [total, inquiries] = await Promise.all([
     prisma.commercialInquiry.count({ where }),
@@ -1872,8 +1891,9 @@ export async function listDepartmentQuotations(department: unknown, filter: Flow
     where = filter.scope === 'questions' ? { stage: 'COSTING_QUESTION' } : filter.scope === 'released' ? { stage: 'COSTING' } : { stage: { in: ['COSTING', 'COSTING_QUESTION'] } };
   } else if (department === 'planning') {
     if (!who.roles.planning) throw new QuotationFlowError('Only Planning sees this list.', 'FORBIDDEN');
-    where = { releasedAt: { not: null } };
-    order = [{ releasedAt: 'desc' }];
+    // R13-4: Planning follows every live quotation from the moment it is sent to the Technical Office.
+    where = { sentToTechnicalOfficeAt: { not: null } };
+    order = [{ lastActionAt: 'desc' }, { id: 'asc' }];
   } else {
     throw new QuotationFlowError('Unknown department.', 'NOT_FOUND');
   }
@@ -1882,12 +1902,63 @@ export async function listDepartmentQuotations(department: unknown, filter: Flow
   if (region) and.push({ inquiry: { marketRegion: region } });
   const search = searchFilter(filter.search);
   if (search) and.push(search);
+  if (department === 'planning') {
+    if (typeof filter.status === 'string' && (TO_LIST_STATUSES as string[]).includes(filter.status)) and.push({ toStatus: filter.status as FlowToStatus });
+    const owning = owningDepartmentWhere(filter.owningDepartment);
+    if (owning) and.push(owning);
+    const soFilter = filter.hasSalesOrder === 'true' || filter.hasSalesOrder === true ? 'yes' : filter.hasSalesOrder === 'false' || filter.hasSalesOrder === false ? 'no' : null;
+    if (soFilter) {
+      const ordered = await inquiriesWithSalesOrders();
+      and.push(soFilter === 'yes' ? { inquiryId: { in: [...ordered] } } : { inquiryId: { notIn: [...ordered] } });
+    }
+  }
   const finalWhere: Prisma.QuotationFlowWhereInput = { AND: and };
   const [total, rows] = await Promise.all([
     prisma.quotationFlow.count({ where: finalWhere }),
     prisma.quotationFlow.findMany({ where: finalWhere, orderBy: order, skip, take, select: LIST_SELECT }),
   ]);
-  return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
+  const decorated = await decorateRows(rows, who.roles);
+  // Only Planning's list shows the Sales Order; the other boxes carry the field empty.
+  const orders = department === 'planning' ? await salesOrdersOfRows(rows) : new Map<string, PlanningSalesOrder>();
+  return { page, pageSize, total, rows: decorated.map((r) => ({ ...r, salesOrder: orders.get(r.inquiryId) ?? null })) };
+}
+
+/** Versions that have a Sales Order (the order stores the version it was created from). */
+async function inquiriesWithSalesOrders(): Promise<Set<string>> {
+  const rows = await prismaOrThrow().epcSalesOrder.findMany({ where: { inquiryId: { not: null } }, select: { inquiryId: true }, distinct: ['inquiryId'] });
+  return new Set(rows.map((r) => r.inquiryId as string));
+}
+
+export interface PlanningSalesOrder {
+  id: string;
+  salesOrderNumber: string;
+  status: string;
+  revisionNo: number;
+}
+
+/** The newest Sales Order of each row's quotation (any of its versions), keyed by the row's version id. */
+async function salesOrdersOfRows(rows: Array<{ inquiryId: string; inquiryGroupKey: string | null }>): Promise<Map<string, PlanningSalesOrder>> {
+  const prisma = prismaOrThrow();
+  const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
+  const family = groupKeys.length ? await prisma.commercialInquiry.findMany({ where: { inquiryGroupKey: { in: groupKeys } }, select: { id: true, inquiryGroupKey: true } }) : [];
+  const versionsOf = new Map<string, string[]>();
+  for (const v of family) versionsOf.set(v.inquiryGroupKey as string, [...(versionsOf.get(v.inquiryGroupKey as string) ?? []), v.id]);
+  const idsOf = (r: { inquiryId: string; inquiryGroupKey: string | null }) => (r.inquiryGroupKey ? versionsOf.get(r.inquiryGroupKey) ?? [r.inquiryId] : [r.inquiryId]);
+  const allIds = [...new Set(rows.flatMap(idsOf))];
+  const orders = allIds.length
+    ? await prisma.epcSalesOrder.findMany({
+        where: { inquiryId: { in: allIds } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, inquiryId: true, salesOrderNumber: true, status: true, revisionNo: true },
+      })
+    : [];
+  const out = new Map<string, PlanningSalesOrder>();
+  for (const r of rows) {
+    const ids = new Set(idsOf(r));
+    const newest = orders.find((o) => o.inquiryId && ids.has(o.inquiryId));
+    if (newest) out.set(r.inquiryId, { id: newest.id, salesOrderNumber: newest.salesOrderNumber, status: newest.status, revisionNo: newest.revisionNo });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------

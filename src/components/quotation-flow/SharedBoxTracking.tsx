@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
 import {
@@ -50,6 +50,21 @@ export interface SharedBoxFilters {
   includeClosed: boolean;
 }
 
+const CLASSIFICATIONS = ['LOCAL', 'EXPORT', 'EXPORT_EUROPE', 'EXPORT_AFRICA', 'NOT_SET'] as const;
+const OWNERS = ['SALES', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING'] as const;
+/** The Tracking filters carried in a dashboard link; a value that is not one of the known ones is dropped. */
+export function trackingFiltersFrom(params: URLSearchParams): SharedBoxFilters {
+  const c = params.get('classification');
+  const o = params.get('owningDepartment');
+  return {
+    classification: (CLASSIFICATIONS as readonly string[]).includes(c ?? '') ? (c as SharedBoxFilters['classification']) : '',
+    status: params.get('status') ?? '',
+    owningDepartment: (OWNERS as readonly string[]).includes(o ?? '') ? (o as SharedBoxFilters['owningDepartment']) : '',
+    engineerId: '',
+    includeClosed: false,
+  };
+}
+
 const NO_FILTERS: SharedBoxFilters = { classification: '', status: '', owningDepartment: '', engineerId: '', includeClosed: false };
 
 /**
@@ -59,9 +74,12 @@ const NO_FILTERS: SharedBoxFilters = { classification: '', status: '', owningDep
 export const SharedBoxTracking: React.FC = () => {
   const { jwtToken } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const token = jwtToken || '';
-  const [view, setView] = useState<SharedBoxView>('shared');
-  const [filters, setFilters] = useState<SharedBoxFilters>(NO_FILTERS);
+  // R13-12: the manager dashboard's numbers open Tracking with the filter they counted (?view=tracking&classification=…).
+  const fromLink = params.get('view') === 'tracking';
+  const [view, setView] = useState<SharedBoxView>(fromLink ? 'tracking' : 'shared');
+  const [filters, setFilters] = useState<SharedBoxFilters>(() => (fromLink ? trackingFiltersFrom(params) : NO_FILTERS));
   const [options, setOptions] = useState<TechnicalOfficeFilterOptions | null>(null);
   const key = JSON.stringify([view, filters]);
   const list = useFlowPage((page) => quotationFlowApi.technicalOfficeList(token, { ...sharedBoxQuery(view, filters), page }), [key, token]);

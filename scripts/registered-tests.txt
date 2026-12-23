@@ -602,5 +602,15 @@ src/server/noCaseOnlyDuplicateFilenames.test.ts
 src/server/lineAttachmentVisibility.db.test.ts
 src/domain/quotationFlowOwnership.test.ts
 src/server/quotationFlowOwnership.db.test.ts
+src/domain/quotationComments.test.ts
+src/server/quotationChat.db.test.ts
+src/server/technicalOfficeManagerPilot.db.test.ts
+src/server/planningFollow.db.test.ts
+src/components/quotation-flow/QuotationChat.dom.test.tsx
+src/components/quotation-flow/ManagerPilot.dom.test.tsx
+src/components/profile/NewDesignSwitch.dom.test.tsx
+src/components/quotation-flow/PlanningScreen.dom.test.tsx
+src/server/salesScopeBothRouteSets.db.test.ts
+src/server/salesApprovalQueue.db.test.ts
 src/server/planningWriteRoutes.db.test.ts
 src/components/quotation-flow/WorkflowScreens.dom.test.tsx

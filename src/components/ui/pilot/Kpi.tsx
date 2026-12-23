@@ -16,12 +16,41 @@ export const KpiHero: React.FC<{ label: string; value: React.ReactNode; trend?: 
   </div>
 );
 
-/** A small inline KPI chip — a compact number for a row of secondary metrics beside a KpiHero. */
-export const KpiChip: React.FC<{ label: string; value: React.ReactNode; tone?: StatusTone }> = ({ label, value }) => (
-  <div className="pilot-card px-3 py-2 min-w-[96px]">
-    <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--pilot-fg-subtle)' }}>
-      {label}
-    </p>
-    <p className="text-[18px] font-bold">{value}</p>
-  </div>
-);
+/**
+ * A small inline KPI chip — a compact number for a row of secondary metrics beside a KpiHero. With `onSelect` it is a
+ * button (the selected chip is solid accent); with `onOpen` the number also has a "Show" button that opens its list.
+ */
+export const KpiChip: React.FC<{
+  label: string;
+  value: React.ReactNode;
+  tone?: StatusTone;
+  selected?: boolean;
+  onSelect?: () => void;
+  onOpen?: () => void;
+  testId?: string;
+}> = ({ label, value, selected, onSelect, onOpen, testId }) => {
+  const body = (
+    <>
+      <span className="block text-[11px] font-semibold uppercase tracking-wide" style={{ color: selected ? 'inherit' : 'var(--pilot-fg-subtle)' }}>
+        {label}
+      </span>
+      <span className="block text-[18px] font-bold">{value}</span>
+    </>
+  );
+  return (
+    <div className={`pilot-card min-w-[96px] ${selected ? 'pilot-card--solid' : ''}`} data-testid={testId}>
+      {onSelect ? (
+        <button type="button" aria-pressed={Boolean(selected)} onClick={onSelect} className="block w-full px-3 py-2 text-left" data-testid={testId ? `${testId}-select` : undefined}>
+          {body}
+        </button>
+      ) : (
+        <div className="px-3 py-2">{body}</div>
+      )}
+      {onOpen && (
+        <button type="button" onClick={onOpen} className="block w-full px-3 pb-2 text-left text-[11px] font-semibold underline" data-testid={testId ? `${testId}-open` : undefined} aria-label={`Show the list: ${label}`}>
+          Show
+        </button>
+      )}
+    </div>
+  );
+};

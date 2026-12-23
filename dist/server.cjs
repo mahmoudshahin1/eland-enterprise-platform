@@ -1853,9 +1853,9 @@ function parseCableDescriptionConstruction(description) {
     sheath: null,
     standard: null
   };
-  const text15 = String(description || "").replace(/\s+/g, " ").trim();
-  if (!text15) return result;
-  const words = text15.split(" ");
+  const text16 = String(description || "").replace(/\s+/g, " ").trim();
+  if (!text16) return result;
+  const words = text16.split(" ");
   const firstNumeric = words.findIndex((w) => /^\(?\d/.test(w));
   const prefix = (firstNumeric < 0 ? words : words.slice(0, firstNumeric)).join(" ");
   const layers = prefix.split("/").map((layer) => layer.trim().split(" ")[0] || "").filter(Boolean);
@@ -1865,7 +1865,7 @@ function parseCableDescriptionConstruction(description) {
     result.conductor = firstConductor;
     rest = layers.slice(1);
   } else {
-    result.conductor = conductorFromLooseText(text15, layers.length === 1 ? layers[0] : "");
+    result.conductor = conductorFromLooseText(text16, layers.length === 1 ? layers[0] : "");
   }
   const layered = layers.length >= 2;
   if (layered && rest.length) {
@@ -1879,37 +1879,37 @@ function parseCableDescriptionConstruction(description) {
     if (rest.length >= 2 && SHEATH_TOKEN[last]) result.sheath = SHEATH_TOKEN[last];
     if (!result.armour && result.conductor && result.insulation && result.sheath) result.armour = "Unarmoured";
   }
-  const screen = text15.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
+  const screen = text16.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
   if (screen) result.screen = SCREEN_TOKEN[screen[1].replace(/\s+/g, "").toUpperCase()] ?? screen[1].toUpperCase();
-  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text15)) result.screen = "AF";
-  const coresAndSize = parseCoresAndSize(text15);
+  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text16)) result.screen = "AF";
+  const coresAndSize = parseCoresAndSize(text16);
   result.cores = coresAndSize.cores;
   result.conductorSize = coresAndSize.size;
-  const standard = text15.match(
+  const standard = text16.match(
     /(?:^|[\s(])((?:IEC|BS|EN|HD|VDE|DIN|NFC|NF C|ICEA|AS\/NZS|SANS|UL|SASO|GSO)\s*\d[\dA-Za-z.\-]*(?:\s*(?:Pt|Part)\.?\s*[\dA-Za-z.\-]+)?)/i
   );
   if (standard) result.standard = standard[1].replace(/\s+/g, " ").trim();
   return result;
 }
 function parseCableDescriptionVoltage(description) {
-  const text15 = String(description || "");
-  const kv = text15.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
+  const text16 = String(description || "");
+  const kv = text16.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
   if (kv) return `${kv[1]}/${kv[2]} kV`;
-  const volts = text15.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
+  const volts = text16.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
   if (volts) return `${volts[1]}/${volts[2]} V`;
   return null;
 }
-function conductorFromLooseText(text15, designation2) {
-  const metal = text15.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
+function conductorFromLooseText(text16, designation2) {
+  const metal = text16.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
   if (metal) return CONDUCTOR_TOKEN[metal[1].toLowerCase()] ?? null;
   const vde = designation2.match(/^\(?N(A)?\)?(?:2X|Y)/);
   if (vde) return vde[1] ? "Aluminium" : "Copper";
   return null;
 }
-function parseCoresAndSize(text15) {
-  const pairs = text15.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX\xD7]\\s*(\\d+)\\s*[xX\xD7]\\s*(${NUM})`));
+function parseCoresAndSize(text16) {
+  const pairs = text16.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX\xD7]\\s*(\\d+)\\s*[xX\xD7]\\s*(${NUM})`));
   if (pairs) return { cores: String(Number(pairs[1]) * Number(pairs[2])), size: pairs[3] };
-  const main = text15.match(
+  const main = text16.match(
     new RegExp(`(?<![\\w.])(${NUM})\\s*[xX\xD7]\\s*(${NUM})(?:\\s*\\/\\s*${NUM})?(?:\\s*\\+\\s*(?:(\\d+)\\s*[xX\xD7]\\s*)?(${NUM})(?:\\s*\\/\\s*${NUM})?)?`)
   );
   if (main) {
@@ -1917,9 +1917,9 @@ function parseCoresAndSize(text15) {
     if (extraSize) return { cores: String(Number(cores) + Number(extraCores || 1)), size: `${size}+${extraSize}` };
     return { cores, size };
   }
-  const coreWord = text15.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text15) ? [null, "1"] : null);
-  const coreSize = text15.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX\xD7]\\s*(${NUM})`, "i"));
-  const plainSize = text15.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm\xB2|sq\\.?\\s*mm|sqmm)`, "i"));
+  const coreWord = text16.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text16) ? [null, "1"] : null);
+  const coreSize = text16.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX\xD7]\\s*(${NUM})`, "i"));
+  const plainSize = text16.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm\xB2|sq\\.?\\s*mm|sqmm)`, "i"));
   return {
     cores: coreWord ? String(coreWord[1]) : null,
     size: coreSize ? coreSize[1] : plainSize ? plainSize[1] : null
@@ -2075,10 +2075,10 @@ function canonicalVoltage(raw) {
   return v;
 }
 function voltageFromDescription(description) {
-  const text15 = clean(description);
-  const kv = text15.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV\b/i);
+  const text16 = clean(description);
+  const kv = text16.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV\b/i);
   if (kv) return canonicalVoltage(`${kv[1]}/${kv[2]} kV`);
-  const volts = text15.match(/(\d{3,})\s*\/\s*(\d{3,})\s*V\b/i);
+  const volts = text16.match(/(\d{3,})\s*\/\s*(\d{3,})\s*V\b/i);
   if (volts) return canonicalVoltage(`${volts[1]}/${volts[2]}V`);
   return null;
 }
@@ -2772,10 +2772,10 @@ function screenToken(screen) {
   if (/^Copper Wire/i.test(s2)) return "CWS";
   return "";
 }
-function coreColourList(sel, count2) {
+function coreColourList(sel, count3) {
   const raw = sel.coreColors;
   const out = [];
-  for (let i = 0; i < count2; i += 1) {
+  for (let i = 0; i < count3; i += 1) {
     const value = Array.isArray(raw) ? raw[i] : raw ? raw[i + 1] : "";
     out.push(text(value));
   }
@@ -6487,7 +6487,7 @@ function requirePrisma4() {
 function cableFamilyFilterWhere(family) {
   const value = family.trim();
   const key2 = value.toUpperCase();
-  const contains = (text15) => ({ contains: text15, mode: "insensitive" });
+  const contains = (text16) => ({ contains: text16, mode: "insensitive" });
   const or = [{ family: contains(value) }, { voltage: contains(value) }];
   if (key2 === "LV") {
     or.push(
@@ -7452,11 +7452,11 @@ function sentConstructionKeys(input) {
 }
 function cableUpdateAuthority(existing, input) {
   const sent = (key2) => Object.prototype.hasOwnProperty.call(input, key2);
-  const text15 = (value) => value == null || String(value).trim() === "" ? null : String(value).trim();
+  const text16 = (value) => value == null || String(value).trim() === "" ? null : String(value).trim();
   const authority = input.authorityFields;
   const pick3 = (key2, inputKey) => {
-    if (authority && Object.prototype.hasOwnProperty.call(authority, key2)) return text15(authority[key2]);
-    if (inputKey && sent(inputKey)) return text15(input[inputKey]);
+    if (authority && Object.prototype.hasOwnProperty.call(authority, key2)) return text16(authority[key2]);
+    if (inputKey && sent(inputKey)) return text16(input[inputKey]);
     return existing[key2];
   };
   const size = sent("crossSectionMm2") ? input.crossSectionMm2 != null && Number(input.crossSectionMm2) > 0 ? String(input.crossSectionMm2) : null : existing.conductorSize;
@@ -7464,7 +7464,7 @@ function cableUpdateAuthority(existing, input) {
     family: pick3("family", "family"),
     voltage: pick3("voltage", "voltageClass"),
     conductor: pick3("conductor", "conductor"),
-    conductorSize: authority && "conductorSize" in authority ? text15(authority.conductorSize) : size,
+    conductorSize: authority && "conductorSize" in authority ? text16(authority.conductorSize) : size,
     cores: pick3("cores", "cores"),
     insulation: pick3("insulation", "insulation"),
     screen: pick3("screen", "screen"),
@@ -7473,7 +7473,7 @@ function cableUpdateAuthority(existing, input) {
     sheathColour: pick3("sheathColour", "sheathColour"),
     coreColour: pick3("coreColour", "coreColour"),
     standard: pick3("standard", "standard"),
-    uom: text15(authority?.uom) ?? (sent("uom") ? text15(input.uom) : existing.uom)
+    uom: text16(authority?.uom) ?? (sent("uom") ? text16(input.uom) : existing.uom)
   };
 }
 async function backfillCableConstructionFromDescriptions(options = {}) {
@@ -9353,13 +9353,13 @@ async function ensureIdentitySeed() {
   await pruneFinanceCommercialWrites(prisma5);
 }
 async function pruneFinanceCommercialWrites(prisma5) {
-  const { count: count2 } = await prisma5.rolePermission.deleteMany({
+  const { count: count3 } = await prisma5.rolePermission.deleteMany({
     where: {
       role: { code: "FINANCE_MANAGER" },
       permission: { module: "COMMERCIAL", action: { notIn: ["VIEW", "EXPORT"] } }
     }
   });
-  return count2;
+  return count3;
 }
 async function countSystemAdministrators() {
   const prisma5 = requirePrisma6();
@@ -11282,9 +11282,9 @@ function inquiryDrumScheduleIsConfirmed(schedule) {
 function inquiryDrumScheduleHasPhysicalPopulation(schedule) {
   if (!schedule?.rows.length) return false;
   return schedule.rows.some((row2) => {
-    const count2 = Math.floor(Number(row2.noOfDrums) || 0);
+    const count3 = Math.floor(Number(row2.noOfDrums) || 0);
     const cutting = Number(row2.cuttingLengthM);
-    return count2 > 0 && cutting > 0 && Boolean(String(row2.drumCode || "").trim());
+    return count3 > 0 && cutting > 0 && Boolean(String(row2.drumCode || "").trim());
   });
 }
 function canEditInquiryDrumScheduleInPlace(schedule) {
@@ -11307,10 +11307,10 @@ function inquiryDrumScheduleRowsEquivalent(left, right) {
 function expandPhysicalDrumsFromInquirySchedule(schedule, inquiryLineId) {
   const out = [];
   schedule.rows.forEach((row2, rowIndex) => {
-    const count2 = Math.floor(Number(row2.noOfDrums) || 0);
+    const count3 = Math.floor(Number(row2.noOfDrums) || 0);
     const cutting = Number(row2.cuttingLengthM);
-    if (!count2 || !(cutting > 0)) return;
-    for (let i = 0; i < count2; i += 1) {
+    if (!count3 || !(cutting > 0)) return;
+    for (let i = 0; i < count3; i += 1) {
       out.push({
         physicalDrumKey: `${inquiryLineId}#${rowIndex + 1}#${i + 1}`,
         sourceLineId: inquiryLineId,
@@ -11371,8 +11371,8 @@ function splitVersionedNumber(value) {
   return { first: match[1], versionNo: Number(match[2]) };
 }
 function looksLikeRecordNumber(value) {
-  const text15 = String(value || "").trim();
-  return STANDARD_NUMBER.test(text15) || VERSIONED_NUMBER.test(text15);
+  const text16 = String(value || "").trim();
+  return STANDARD_NUMBER.test(text16) || VERSIONED_NUMBER.test(text16);
 }
 var SALES_QUOTATION_SEQUENCE_CODE, SALES_QUOTATION_COUNTER_CODE, INQUIRY_SEQUENCE_CODE, SALES_QUOTATION_PREFIX, SALES_QUOTATION_FORMAT, LEGACY_INQUIRY_NUMBERS_META_KEY, SALES_QUOTATION_RENUMBERED_AT_META_KEY, SALES_QUOTATION_REFERENCES_AT_META_KEY, SALES_QUOTATION_RENUMBER_META_KEYS, SHARED_COUNTERS, STANDARD_NUMBER, VERSIONED_NUMBER;
 var init_salesQuotationNumber = __esm({
@@ -12138,9 +12138,9 @@ function sendToTechnicalOfficeRefusedReason(roles, salesOwner) {
   return salesOwner ? null : SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY;
 }
 function requireComment(input, what) {
-  const text15 = String(input.comment ?? "").trim();
-  if (!text15) throw new FlowRuleError(`${what} needs a comment.`, "REASON_REQUIRED");
-  return text15;
+  const text16 = String(input.comment ?? "").trim();
+  if (!text16) throw new FlowRuleError(`${what} needs a comment.`, "REASON_REQUIRED");
+  return text16;
 }
 function requireStage(state, stages, what) {
   if (!stages.includes(state.stage)) {
@@ -12896,7 +12896,7 @@ async function deleteUnusedStoredFile(id) {
     const file = await prisma5.storedFile.findUnique({ where: { id }, select: { storageKey: true } });
     if (!file) return;
     const none = { none: {} };
-    const { count: count2 } = await prisma5.storedFile.deleteMany({
+    const { count: count3 } = await prisma5.storedFile.deleteMany({
       where: {
         id,
         customerDocuments: none,
@@ -12908,7 +12908,7 @@ async function deleteUnusedStoredFile(id) {
         importSourceFiles: none
       }
     });
-    if (count2 === 1) await import_node_fs2.promises.rm(safeStoragePath(file.storageKey), { force: true });
+    if (count3 === 1) await import_node_fs2.promises.rm(safeStoragePath(file.storageKey), { force: true });
   } catch (err) {
     console.warn("[file-storage] could not remove an unused file", id, err);
   }
@@ -14848,7 +14848,7 @@ function summarizeUnsuitableReasons(candidates) {
     }
     counts.set(key2, (counts.get(key2) || 0) + 1);
   }
-  return Array.from(counts.entries()).map(([reason, count2]) => ({ reason, count: count2 })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+  return Array.from(counts.entries()).map(([reason, count3]) => ({ reason, count: count3 })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
 }
 function computeCuttingLengthToleranceBand(nominalCuttingLengthM, cableTolerancePercent, directed) {
   const nominal = Math.max(0, Number(nominalCuttingLengthM) || 0);
@@ -15484,18 +15484,18 @@ function optimizeDrumPlanCore(args) {
       (a, b) => b.cutting - a.cutting || a.rankScore - b.rankScore || a.drum.drumCode.localeCompare(b.drum.drumCode)
     );
     const pick3 = options[0];
-    const count2 = Math.max(1, Math.floor(remaining / pick3.cutting));
+    const count3 = Math.max(1, Math.floor(remaining / pick3.cutting));
     const line = buildPlanLine({
       drum: pick3.drum,
       capacity: pick3.capacity,
-      numberOfDrums: count2,
+      numberOfDrums: count3,
       cuttingLengthM: pick3.cutting,
       cableTolerancePercent: args.cableTolerancePercent,
       drumTolerancePercent: drumTol,
       includeEngineering
     });
     lines.push(line);
-    remaining -= count2 * pick3.cutting;
+    remaining -= count3 * pick3.cutting;
   }
   if (remaining > 0) {
     return {
@@ -18170,20 +18170,20 @@ function referenceBadge(reference) {
   if (!ref2) return null;
   return REFERENCE_BADGES.find(([pattern]) => pattern.test(ref2))?.[1] ?? "Reference";
 }
-function firstReferenceIn(text15) {
-  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text15);
+function firstReferenceIn(text16) {
+  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text16);
   return match ? match[1] : null;
 }
 function buildNotificationEmail(input) {
   const greeting = input.greetingName ? `Hello ${input.greetingName},` : null;
   const textParts = [greeting, input.lines.join("\n"), input.actionUrl ? `Open: ${input.actionUrl}` : null, `\u2014 ${EMAIL_SIGNATURE}`];
-  const text15 = textParts.filter((part) => Boolean(part)).join("\n\n");
+  const text16 = textParts.filter((part) => Boolean(part)).join("\n\n");
   const badge = referenceBadge(input.reference);
   const badgeHtml = badge ? `<div style="margin:0 0 12px"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${TDS_PALETTE.rowShade};border:1px solid ${TDS_PALETTE.panel};color:${TDS_PALETTE.navy};font-size:11px;font-weight:700">${esc(badge)}${input.reference ? ` \xB7 ${esc(input.reference)}` : ""}</span></div>` : "";
   const linesHtml = input.lines.map((line) => `<p style="margin:0 0 6px;font-size:13px;line-height:1.5;color:${TDS_PALETTE.text}">${esc(line)}</p>`).join("");
   const action = input.actionUrl ? `<p style="margin:16px 0 0"><a href="${esc(input.actionUrl)}" style="display:inline-block;padding:8px 16px;border-radius:6px;background:${TDS_PALETTE.navy};color:#ffffff;font-size:13px;font-weight:700;text-decoration:none">${esc(input.actionLabel || "Open in Energya Connect")}</a></p>` : "";
   const html = `<!doctype html><html lang="en"><body style="margin:0;padding:0;background:${TDS_PALETTE.rowShade};font-family:Segoe UI,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px"><table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${TDS_PALETTE.panel};border-radius:8px"><tr><td style="background:${TDS_PALETTE.navy};padding:12px 20px;border-radius:8px 8px 0 0;border-bottom:3px solid ${TDS_PALETTE.accent};color:#ffffff;font-size:14px;font-weight:700">Energya Connect</td></tr><tr><td style="padding:20px"><h1 style="margin:0 0 12px;font-size:16px;color:${TDS_PALETTE.navy}">${esc(input.subject)}</h1>${badgeHtml}${greeting ? `<p style="margin:0 0 10px;font-size:13px;color:${TDS_PALETTE.text}">${esc(greeting)}</p>` : ""}${linesHtml}${action}</td></tr><tr><td style="padding:10px 20px;border-top:1px solid ${TDS_PALETTE.rule};color:${TDS_PALETTE.muted};font-size:11px">${esc(EMAIL_SIGNATURE)}</td></tr></table></td></tr></table></body></html>`;
-  return { subject: input.subject, text: text15, html };
+  return { subject: input.subject, text: text16, html };
 }
 function plainTextToEmailHtml(subject, bodyText) {
   const lines = bodyText.split(/\r?\n/).filter((line, index, all) => line.trim() !== "" || index > 0 && all[index - 1].trim() !== "");
@@ -19476,9 +19476,9 @@ function cleanSelections(sel) {
     const value = str2(input[field2.key]);
     if (value && optionsFor(field2.key, input).includes(value)) out[field2.key] = value;
   }
-  const count2 = Math.min(configuratorCoreCount(out), MAX_COLOURED_CORES);
+  const count3 = Math.min(configuratorCoreCount(out), MAX_COLOURED_CORES);
   const colours = Array.isArray(input.coreColors) ? input.coreColors : [];
-  out.coreColors = Array.from({ length: count2 }, (_, i) => {
+  out.coreColors = Array.from({ length: count3 }, (_, i) => {
     const colour = str2(colours[i]);
     return CORE_COLOURS.includes(colour) ? colour : "";
   });
@@ -20186,19 +20186,19 @@ function customCableActorFrom(source) {
   const roles = new Set(
     [...source.roles || [], source.role || ""].map((r) => String(r).trim().toUpperCase()).filter(Boolean)
   );
-  const hasRole = (codes) => codes.some((code) => roles.has(code));
+  const hasRole2 = (codes) => codes.some((code) => roles.has(code));
   const isAdmin = roles.has("SYSTEM_ADMINISTRATOR");
   const flags = source.permissions || {};
-  const canWorkTechnicalOffice = hasRole(TECHNICAL_OFFICE_ROLES) || isAdmin || flags.technicalOffice === true;
+  const canWorkTechnicalOffice = hasRole2(TECHNICAL_OFFICE_ROLES) || isAdmin || flags.technicalOffice === true;
   return {
     userId,
     canWorkTechnicalOffice,
     // Engineers are handed work, never distributors; supervisors are promoted by the server from their team position.
-    canDistributeWork: hasRole(APPROVER_ROLES) || canWorkTechnicalOffice && !roles.has("TECHNICAL_OFFICE_ENGINEER"),
-    canApproveCustomCable: hasRole(APPROVER_ROLES),
-    canWorkCosting: hasRole(COSTING_ROLES) || flags.costingPricing === true,
-    canWorkSales: hasRole(SALES_ROLES) || flags.salesQuotations === true,
-    canApproveCosting: hasRole(COSTING_APPROVER_ROLES)
+    canDistributeWork: hasRole2(APPROVER_ROLES) || canWorkTechnicalOffice && !roles.has("TECHNICAL_OFFICE_ENGINEER"),
+    canApproveCustomCable: hasRole2(APPROVER_ROLES),
+    canWorkCosting: hasRole2(COSTING_ROLES) || flags.costingPricing === true,
+    canWorkSales: hasRole2(SALES_ROLES) || flags.salesQuotations === true,
+    canApproveCosting: hasRole2(COSTING_APPROVER_ROLES)
   };
 }
 function tcrStatusForCustomCableState(state) {
@@ -20606,11 +20606,11 @@ function missingNumericAsZero(value, warning) {
   return { value: n2, warning: null };
 }
 function missingDescriptiveAsNotSet(value, warning) {
-  const text15 = String(value ?? "").trim();
-  if (!text15) {
+  const text16 = String(value ?? "").trim();
+  if (!text16) {
     return { value: DESCRIPTIVE_NOT_SET, warning: { ...warning, treatedAs: DESCRIPTIVE_NOT_SET } };
   }
-  return { value: text15, warning: null };
+  return { value: text16, warning: null };
 }
 function shippingChargesUnavailableInformation(missingNumericCount) {
   const n2 = Math.max(0, missingNumericCount);
@@ -21677,7 +21677,7 @@ function layerList(p) {
   const shape = clean2(specValue(p, "conductor_shape", "Circular"));
   const cls = clean2(p.conductor_class) || "Stranded";
   const out = [];
-  const add = (label, text15, key2) => out.push({ label, text: text15, key: key2 });
+  const add = (label, text16, key2) => out.push({ label, text: text16, key: key2 });
   const shapeText = shape === "Circular" ? cls === "Stranded" ? "Compact circular" : "Circular" : shape;
   add(`${mat} Conductor`, `${shapeText} ${cls.toLowerCase()} plain ${mat.toLowerCase()} conductor`, "conductor");
   if (p.water_blocking_conductor) add("Conductor Water Blocking", "Longitudinal water blocking at the conductor", "conductor");
@@ -21845,7 +21845,7 @@ function voltageClassOf(voltage) {
   return uKv <= 1 ? "L.V" : uKv <= 36 ? "M.V" : "H.V";
 }
 function tdsPayloadFromCable(cable) {
-  const text15 = `${cable.description || ""} ${cable.insulation || ""} ${cable.screen || ""} ${cable.armour || ""} ${cable.sheath || ""}`;
+  const text16 = `${cable.description || ""} ${cable.insulation || ""} ${cable.screen || ""} ${cable.armour || ""} ${cable.sheath || ""}`;
   const sizeFromDescription = pick(/\d+\s*[xX]\s*([\d.]+)/, cable.description);
   const size = num3(cable.conductorSize, 0) || num3(sizeFromDescription, 0) || 1;
   const cores = Math.max(1, Math.trunc(num3(cable.cores, 0) || num3(pick(/(\d+)\s*[xX]\s*[\d.]+/, cable.description), 1)));
@@ -22121,18 +22121,18 @@ var init_tdsServiceDeps = __esm({
         if (scope.matchKeys.length) or.push({ customerId: { in: scope.matchKeys } });
         if (scope.masterIds.length) or.push({ customerMasterId: { in: scope.masterIds } });
         if (!or.length) return false;
-        const count2 = await requirePrisma22().commercialInquiryLine.count({
+        const count3 = await requirePrisma22().commercialInquiryLine.count({
           where: { materialNumber, inquiry: { OR: or } }
         });
-        return count2 > 0;
+        return count3 > 0;
       }
     };
   }
 });
 
 // src/server/tds/tdsPdfCanvas.ts
-function pdfSafeText(text15) {
-  return text15.replace(/Ω/g, "ohm").replace(/≈/g, "~").replace(/[→⇒]/g, "->").replace(/[^\u0000-ÿ–—‘’“”•…€]/g, "?");
+function pdfSafeText(text16) {
+  return text16.replace(/Ω/g, "ohm").replace(/≈/g, "~").replace(/[→⇒]/g, "->").replace(/[^\u0000-ÿ–—‘’“”•…€]/g, "?");
 }
 function logoImage() {
   if (logoCache === void 0) {
@@ -22211,7 +22211,7 @@ function createPdfKitCanvas(doc) {
       doc.strokeOpacity(opacity).lineWidth(pt(width)).moveTo(pt(x1), pt(y1)).lineTo(pt(x2), pt(y2)).stroke(color);
       doc.restore();
     },
-    text(text15, x, y, options) {
+    text(text16, x, y, options) {
       font(options.bold).fontSize(pt(options.size)).fillColor(options.color);
       const settings = {
         width: options.width === void 0 ? void 0 : pt(options.width),
@@ -22219,22 +22219,22 @@ function createPdfKitCanvas(doc) {
         lineGap: pt(options.lineGap ?? 0),
         characterSpacing: pt(options.letterSpacing ?? 0)
       };
-      const safe = pdfSafeText(text15);
+      const safe = pdfSafeText(text16);
       const height = doc.heightOfString(safe, settings);
       doc.text(safe, pt(x), pt(y), settings);
       return height / PT;
     },
-    measureText(text15, width, options) {
+    measureText(text16, width, options) {
       font(options.bold).fontSize(pt(options.size));
-      return doc.heightOfString(pdfSafeText(text15), {
+      return doc.heightOfString(pdfSafeText(text16), {
         width: pt(width),
         lineGap: pt(options.lineGap ?? 0),
         characterSpacing: pt(options.letterSpacing ?? 0)
       }) / PT;
     },
-    textWidth(text15, options) {
+    textWidth(text16, options) {
       font(options.bold).fontSize(pt(options.size));
-      return doc.widthOfString(pdfSafeText(text15), { characterSpacing: pt(options.letterSpacing ?? 0) }) / PT;
+      return doc.widthOfString(pdfSafeText(text16), { characterSpacing: pt(options.letterSpacing ?? 0) }) / PT;
     },
     icon(paths, x, y, size, style) {
       doc.save();
@@ -22378,19 +22378,19 @@ var init_elsewedyHelalWordmark = __esm({
 });
 
 // src/domain/tds/tdsDiagramGeometry.ts
-function packed(count2, spacing) {
-  if (count2 <= 1) return [[0, 0]];
-  if (count2 === 2) return [[-spacing / 2, 0], [spacing / 2, 0]];
-  if (count2 === 3) {
+function packed(count3, spacing) {
+  if (count3 <= 1) return [[0, 0]];
+  if (count3 === 2) return [[-spacing / 2, 0], [spacing / 2, 0]];
+  if (count3 === 3) {
     const r = spacing / Math.sqrt(3);
     return [0, 1, 2].map((i) => [Math.cos(-Math.PI / 2 + i * TAU / 3) * r, Math.sin(-Math.PI / 2 + i * TAU / 3) * r]);
   }
-  if (count2 === 4) {
+  if (count3 === 4) {
     const o = spacing * 0.52;
     return [[o, o], [o, -o], [-o, o], [-o, -o]];
   }
   const cand = [[0, 0, 0, 0]];
-  const range = Math.max(5, Math.ceil(Math.sqrt(count2)) + 1);
+  const range = Math.max(5, Math.ceil(Math.sqrt(count3)) + 1);
   for (let q = -range; q <= range; q++) {
     for (let r = -range; r <= range; r++) {
       if (!q && !r) continue;
@@ -22401,9 +22401,9 @@ function packed(count2, spacing) {
     }
   }
   cand.sort((a, b) => a[2] - b[2] || a[3] - b[3]);
-  const sel = cand.slice(0, count2);
-  const my = sel.reduce((s2, p) => s2 + p[0], 0) / count2;
-  const mz = sel.reduce((s2, p) => s2 + p[1], 0) / count2;
+  const sel = cand.slice(0, count3);
+  const my = sel.reduce((s2, p) => s2 + p[0], 0) / count3;
+  const mz = sel.reduce((s2, p) => s2 + p[1], 0) / count3;
   return sel.map((p) => [p[0] - my, p[1] - mz]);
 }
 function wirePattern(radius, area, cls, cores) {
@@ -22561,9 +22561,9 @@ function frontArc(x, cy, r, rx, t0, t1, steps = 12) {
   }
   return pts;
 }
-function helices(xs, xe, cy, r, rx, pitch, count2, phase = 0) {
+function helices(xs, xe, cy, r, rx, pitch, count3, phase = 0) {
   const out = [];
-  const spacing = pitch / count2;
+  const spacing = pitch / count3;
   for (let a0 = xs - pitch / 2 + phase % 1 * spacing; a0 < xe; a0 += spacing) {
     const t0 = Math.max(0, (xs - a0) * 2 * Math.PI / pitch);
     const t1 = Math.min(Math.PI, (xe - a0) * 2 * Math.PI / pitch);
@@ -22702,9 +22702,9 @@ function buildCableHeroScene(sheet) {
     const light = shade(step.colour, 0.6);
     const wires = (pitch, width, gap, colour, phase = 0) => {
       const beta = Math.atan(2 * Math.PI * r / pitch);
-      const count2 = Math.max(6, Math.round(pitch * Math.sin(beta) / (width * gap)));
+      const count3 = Math.max(6, Math.round(pitch * Math.sin(beta) / (width * gap)));
       const rw = Math.max(1, r - width * 0.4);
-      helices(xs2, xe, yc, rw, rx * (rw / r), pitch, count2, phase).forEach((pts) => {
+      helices(xs2, xe, yc, rw, rx * (rw / r), pitch, count3, phase).forEach((pts) => {
         shapes.push({ kind: "path", points: pts, stroke: shade(colour, -0.5), strokeWidth: width * 1.08 });
         shapes.push({ kind: "path", points: pts, stroke: colour, strokeWidth: width * 0.82 });
         shapes.push({ kind: "path", points: pts.map(([x, y]) => [x - width * 0.12, y - width * 0.16]), stroke: shade(colour, 0.65), strokeWidth: width * 0.26, strokeOpacity: 0.9 });
@@ -22753,9 +22753,9 @@ function buildCableHeroScene(sheet) {
       shapes.push({ kind: "text", x: xs2 + 30, y: yc - r * 0.28 + size * 0.36, text: sheet.marking.brand, fill: shade(sheathColour, 0.72), size, weight: 700, anchor: "start", letterSpacing: size * 0.12 });
     }
     shapes.push({ kind: "ellipse", cx: xe, cy: yc, rx, ry: r, fill: cutFacePaint(step.colour), stroke: shade(step.colour, -0.55), strokeWidth: 0.6, strokeOpacity: 0.7 });
-    const ringOfEnds = (dotR, count2, rMid, colour) => {
-      for (let i = 0; i < count2; i++) {
-        const t = i * 2 * Math.PI / count2;
+    const ringOfEnds = (dotR, count3, rMid, colour) => {
+      for (let i = 0; i < count3; i++) {
+        const t = i * 2 * Math.PI / count3;
         const ex = xe - rx * (rMid / r) * Math.sin(t);
         const ey = yc - rMid * Math.cos(t);
         shapes.push({ kind: "ellipse", cx: ex, cy: ey, rx: dotR * ratio * 1.6, ry: dotR, fill: shade(colour, 0.15), stroke: shade(colour, -0.5), strokeWidth: dotR * 0.3 });
@@ -22940,10 +22940,10 @@ var init_tdsTableLabels = __esm({
 });
 
 // src/server/tds/tdsPdfBlocks.ts
-function textBlock(c, text15, size, color, bold = false) {
+function textBlock(c, text16, size, color, bold = false) {
   return {
-    height: (w) => c.measureText(text15, w, { size, bold, lineGap: size * LINE }),
-    draw: (x, y, w) => void c.text(text15, x, y, { size, color, bold, width: w, lineGap: size * LINE })
+    height: (w) => c.measureText(text16, w, { size, bold, lineGap: size * LINE }),
+    draw: (x, y, w) => void c.text(text16, x, y, { size, color, bold, width: w, lineGap: size * LINE })
   };
 }
 function stack(blocks, gap = 0) {
@@ -22960,30 +22960,30 @@ function stack(blocks, gap = 0) {
 }
 function numberedList(c, items, s2) {
   const indent = 4.6;
-  const itemHeight = (text15, w) => c.measureText(text15, w - indent, { size: s2.body, lineGap: s2.body * LINE });
+  const itemHeight = (text16, w) => c.measureText(text16, w - indent, { size: s2.body, lineGap: s2.body * LINE });
   return {
     height: (w) => items.reduce((sum, t) => sum + itemHeight(t, w) + s2.itemGap, 0) - (items.length ? s2.itemGap : 0),
     draw(x, y, w) {
       let cursor = y;
-      items.forEach((text15, i) => {
+      items.forEach((text16, i) => {
         c.text(`${i + 1}.`, x, cursor, { size: s2.body, color: TDS_PALETTE.navy, bold: true });
-        c.text(text15, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
-        cursor += itemHeight(text15, w) + s2.itemGap;
+        c.text(text16, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
+        cursor += itemHeight(text16, w) + s2.itemGap;
       });
     }
   };
 }
 function bulletList(c, items, s2) {
   const indent = 3.1;
-  const itemHeight = (text15, w) => c.measureText(text15, w - indent, { size: s2.body, lineGap: s2.body * LINE });
+  const itemHeight = (text16, w) => c.measureText(text16, w - indent, { size: s2.body, lineGap: s2.body * LINE });
   return {
     height: (w) => items.reduce((sum, t) => sum + itemHeight(t, w) + s2.itemGap, 0) - (items.length ? s2.itemGap : 0),
     draw(x, y, w) {
       let cursor = y;
-      items.forEach((text15) => {
+      items.forEach((text16) => {
         c.circle(x + 0.75, cursor + 1.5, 0.75, { fill: TDS_PALETTE.blue });
-        c.text(text15, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
-        cursor += itemHeight(text15, w) + s2.itemGap;
+        c.text(text16, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
+        cursor += itemHeight(text16, w) + s2.itemGap;
       });
     }
   };
@@ -22995,7 +22995,7 @@ function tableBlock(c, s2, columns, rows) {
   const headSize = (row2, w) => {
     for (let size = s2.th; size > MIN_HEAD_SIZE; size -= 0.05) {
       const fits = row2.cells.every(
-        (text15, i) => text15.split(" ").every((word) => c.textWidth(word, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
+        (text16, i) => text16.split(" ").every((word) => c.textWidth(word, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
       );
       if (fits) return size;
     }
@@ -23004,7 +23004,7 @@ function tableBlock(c, s2, columns, rows) {
   const sizeOf = (row2, w) => row2.head ? headSize(row2, w) : s2.body;
   const rowHeight = (row2, w) => Math.max(
     ...row2.cells.map(
-      (text15, i) => c.measureText(text15, colWidth(i, w) - 2 * padOf(row2), {
+      (text16, i) => c.measureText(text16, colWidth(i, w) - 2 * padOf(row2), {
         size: sizeOf(row2, w),
         bold: row2.head || row2.keyFirst && i === 0,
         lineGap: sizeOf(row2, w) * LINE
@@ -23018,11 +23018,11 @@ function tableBlock(c, s2, columns, rows) {
       rows.forEach((row2) => {
         const h = rowHeight(row2, w);
         let cx = x;
-        row2.cells.forEach((text15, i) => {
+        row2.cells.forEach((text16, i) => {
           const cw = colWidth(i, w);
           const isKey = row2.keyFirst && i === 0;
           c.rect(cx, cursor, cw, h, { fill: row2.head ? TDS_PALETTE.panel : isKey ? TDS_PALETTE.rowShade : TDS_PALETTE.white, stroke: TDS_PALETTE.rule, strokeWidth: 0.2 });
-          c.text(text15, cx + padOf(row2), cursor + s2.cellY, {
+          c.text(text16, cx + padOf(row2), cursor + s2.cellY, {
             size: sizeOf(row2, w),
             color: row2.head ? TDS_PALETTE.navy : TDS_PALETTE.text,
             bold: row2.head || isKey,
@@ -26257,9 +26257,9 @@ function parseDateOnly2(value, field2, required) {
     }
     return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
   }
-  const text15 = String(value).trim();
-  const iso6 = /^(\d{4})-(\d{2})-(\d{2})/.exec(text15);
-  const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text15);
+  const text16 = String(value).trim();
+  const iso6 = /^(\d{4})-(\d{2})-(\d{2})/.exec(text16);
+  const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text16);
   let y;
   let m2;
   let d;
@@ -26272,7 +26272,7 @@ function parseDateOnly2(value, field2, required) {
     m2 = Number(dmy[2]);
     y = Number(dmy[3]);
   } else {
-    const parsed = new Date(text15);
+    const parsed = new Date(text16);
     if (Number.isNaN(parsed.getTime())) {
       throw Object.assign(new Error(`${field2} is not a valid date.`), { code: "VALIDATION_ERROR" });
     }
@@ -29042,7 +29042,7 @@ function previewFormula(input) {
   }
 }
 function assertSafeExpression(expression) {
-  const forbidden = [
+  const forbidden2 = [
     /\beval\b/i,
     /\bFunction\b/,
     /\bnew\s+Function/i,
@@ -29060,7 +29060,7 @@ function assertSafeExpression(expression) {
     /\{/,
     /\}/
   ];
-  for (const pattern of forbidden) {
+  for (const pattern of forbidden2) {
     if (pattern.test(expression)) {
       throw new FormulaError("INVALID_SYNTAX", "Expression contains forbidden syntax.");
     }
@@ -30439,8 +30439,8 @@ function buildCostSheetGates(input) {
   const unitErrors = (errors ?? []).filter((e) => e.code === "BOM_UNIT_NOT_KG");
   if (unitErrors.length > 0) {
     const bom = gates[1];
-    const text15 = `ALARM: ${unitErrors.map((e) => e.message).join(" ")}`;
-    bom.message = bom.status === "WARN" ? `${bom.message} ${text15}` : text15;
+    const text16 = `ALARM: ${unitErrors.map((e) => e.message).join(" ")}`;
+    bom.message = bom.status === "WARN" ? `${bom.message} ${text16}` : text16;
     bom.status = "WARN";
     bom.codes = Array.from(/* @__PURE__ */ new Set([...bom.codes, "BOM_UNIT_NOT_KG"]));
   }
@@ -35098,10 +35098,10 @@ function isCanonicalContainerType(value) {
   return CANONICAL_CONTAINER_TYPES.includes(value);
 }
 function canonicalDeliveryPointFromText(value) {
-  const text15 = String(value ?? "").trim();
-  if (!text15) return null;
-  if (isCanonicalDeliveryPoint(text15)) return text15;
-  const upper2 = text15.toUpperCase();
+  const text16 = String(value ?? "").trim();
+  if (!text16) return null;
+  if (isCanonicalDeliveryPoint(text16)) return text16;
+  const upper2 = text16.toUpperCase();
   return CANONICAL_DELIVERY_POINTS.find((point) => point.toUpperCase() === upper2) ?? null;
 }
 function mapDestinationPortToShippingDeliveryPoint(destinationPortCode, destinationPorts = []) {
@@ -35113,10 +35113,10 @@ function mapDestinationPortToShippingDeliveryPoint(destinationPortCode, destinat
   return canonicalDeliveryPointFromText(code);
 }
 function mapContainerTypeToCanonicalShippingType(value) {
-  const text15 = String(value ?? "").trim();
-  if (!text15) return null;
-  if (isCanonicalContainerType(text15)) return text15;
-  const compact = text15.toUpperCase().replace(/[\s']/g, "");
+  const text16 = String(value ?? "").trim();
+  if (!text16) return null;
+  if (isCanonicalContainerType(text16)) return text16;
+  const compact = text16.toUpperCase().replace(/[\s']/g, "");
   if (compact === "20STD" || compact === "20SD") return "20' SD";
   if (compact === "40STD" || compact === "40HQ" || compact === "40SD/HC" || compact === "40SDHC") return "40' SD/HC";
   return null;
@@ -36043,8 +36043,8 @@ function calculateValidUntil(from, validityDays) {
 function pushBomBlock(input, stage, blocking) {
   if (!input.configurationSnapshot) return;
   if (input.configurationSnapshot.bomGovernanceBlocked && (stage === "PRICE" || stage === "READY_FOR_APPROVAL" || stage === "APPROVE" || stage === "ISSUE")) {
-    const count2 = input.configurationSnapshot.unresolvedBomConflictCount ?? 81;
-    blocking.push(`Line ${input.lineNumber}: BOM Gate 2 blocked (${count2} unresolved conflicts).`);
+    const count3 = input.configurationSnapshot.unresolvedBomConflictCount ?? 81;
+    blocking.push(`Line ${input.lineNumber}: BOM Gate 2 blocked (${count3} unresolved conflicts).`);
   }
 }
 function vipCatalogCable(input, options) {
@@ -36425,8 +36425,8 @@ var init_costingInputOverrides = __esm({
 });
 
 // src/server/legacyInquiryNumber.ts
-function legacyNumberWhere(text15) {
-  const value = typeof text15 === "string" ? text15.trim().toUpperCase() : "";
+function legacyNumberWhere(text16) {
+  const value = typeof text16 === "string" ? text16.trim().toUpperCase() : "";
   if (!value || !looksLikeRecordNumber(value)) return null;
   return { commercialMetadata: { path: [LEGACY_INQUIRY_NUMBERS_META_KEY], array_contains: [value] } };
 }
@@ -37273,10 +37273,10 @@ function enrichPhysicalDrumsForStudy(drums, masters, cableWeightKgPerKmByLine) {
 function expandPhysicalDrumsFromPlanLines(lines) {
   const out = [];
   for (const line of lines) {
-    const count2 = Math.floor(Number(line.numberOfDrums) || 0);
+    const count3 = Math.floor(Number(line.numberOfDrums) || 0);
     const cutting = Number(line.cuttingLengthM);
-    if (!count2 || !(cutting > 0)) continue;
-    for (let i = 0; i < count2; i += 1) {
+    if (!count3 || !(cutting > 0)) continue;
+    for (let i = 0; i < count3; i += 1) {
       out.push({
         physicalDrumKey: `${line.id}#${i + 1}`,
         sourceLineId: line.id,
@@ -37560,10 +37560,10 @@ function expandConfirmPhysicalDrums(rows) {
   const out = [];
   for (const row2 of rows) {
     const cuttingLengthM = positiveLength(row2.cuttingLengthM);
-    const count2 = positiveInt(row2.numberOfDrums ?? row2.noOfDrums);
+    const count3 = positiveInt(row2.numberOfDrums ?? row2.noOfDrums);
     const drumCode = String(row2.drumCode || "").trim();
-    if (!cuttingLengthM || !count2) continue;
-    for (let i = 0; i < count2; i += 1) {
+    if (!cuttingLengthM || !count3) continue;
+    for (let i = 0; i < count3; i += 1) {
       out.push({ cuttingLengthM, drumCode });
     }
   }
@@ -37632,9 +37632,9 @@ function evaluateDrumPlanConfirmReadiness(input) {
   }
   for (const row2 of input.rows) {
     const cuttingLengthM = positiveLength(row2.cuttingLengthM);
-    const count2 = positiveInt(row2.numberOfDrums ?? row2.noOfDrums);
+    const count3 = positiveInt(row2.numberOfDrums ?? row2.noOfDrums);
     const drumCode = String(row2.drumCode || "").trim();
-    if (cuttingLengthM && count2 && !drumCode) {
+    if (cuttingLengthM && count3 && !drumCode) {
       issues.push({
         code: "DRUM_NOT_SELECTED",
         message: `Cutting length ${cuttingLengthM} m has no valid selected drum.`
@@ -37880,7 +37880,7 @@ var init_inquiryHeaderFormService = __esm({
 function smtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_FROM);
 }
-async function sendSmtp(to, subject, text15) {
+async function sendSmtp(to, subject, text16) {
   if (!smtpConfigured()) return false;
   try {
     const nodemailer2 = await import("nodemailer");
@@ -37894,7 +37894,7 @@ async function sendSmtp(to, subject, text15) {
       from: process.env.SMTP_FROM,
       to,
       subject,
-      text: text15
+      text: text16
     });
     return true;
   } catch (err) {
@@ -37904,7 +37904,7 @@ async function sendSmtp(to, subject, text15) {
 }
 async function notifyInquirySubmitted(payload) {
   const subject = `Inquiry submitted: ${payload.inquiryNumber}`;
-  const text15 = [
+  const text16 = [
     `Commercial inquiry ${payload.inquiryNumber} has been submitted.`,
     `Customer: ${payload.customerName}`,
     `Lines: ${payload.lineCount}`,
@@ -37915,14 +37915,14 @@ async function notifyInquirySubmitted(payload) {
   const recipients = (process.env.NOTIFY_SALES_EMAIL || process.env.SMTP_FROM || "").split(",").map((e) => e.trim()).filter(Boolean);
   if (recipients.length === 0) {
     console.info("[notification] Inquiry submitted (no SMTP recipients configured):", subject);
-    console.info(text15);
+    console.info(text16);
     return;
   }
   for (const to of recipients) {
-    const sent = await sendSmtp(to, subject, text15);
+    const sent = await sendSmtp(to, subject, text16);
     if (!sent) {
       console.info("[notification] Queued (SMTP unavailable):", { to, subject });
-      console.info(text15);
+      console.info(text16);
     }
   }
 }
@@ -38024,8 +38024,8 @@ function diffInquiryVersions(before, after) {
       items.push({ kind: "changed", label: field2.label, from: from || "\u2014", to: to || "\u2014" });
     }
   }
-  const count2 = Math.max(before.lines.length, after.lines.length);
-  for (let index = 0; index < count2; index += 1) {
+  const count3 = Math.max(before.lines.length, after.lines.length);
+  for (let index = 0; index < count3; index += 1) {
     const left = before.lines[index];
     const right = after.lines[index];
     if (left && !right) {
@@ -39093,9 +39093,9 @@ function planQuotationFlowNotice(n2) {
   const label = `${n2.inquiryNumber} V${n2.versionNo}`;
   const urgent = n2.priority === "URGENT" ? "Urgent: " : "";
   const region = n2.marketRegion ? ` (${REGION_LABEL[n2.marketRegion]})` : "";
-  const withComment = (text15) => n2.comment ? `${text15}
+  const withComment = (text16) => n2.comment ? `${text16}
 
-${n2.actorName}: ${n2.comment}` : text15;
+${n2.actorName}: ${n2.comment}` : text16;
   const sales = n2.salesUserId ? [n2.salesUserId] : [];
   switch (n2.action) {
     case "send_to_technical_office":
@@ -39369,9 +39369,9 @@ async function listRejectReasons(actor, options = {}) {
   return rows.map(toView2);
 }
 async function resolveRejectReason(code, comment) {
-  const text15 = typeof code === "string" ? code.trim() : "";
-  if (!text15) throw new QuotationFlowError("Choose the reason for rejecting.", "REASON_REQUIRED");
-  const row2 = await prismaOrThrow4().rejectReason.findUnique({ where: { code: text15 } });
+  const text16 = typeof code === "string" ? code.trim() : "";
+  if (!text16) throw new QuotationFlowError("Choose the reason for rejecting.", "REASON_REQUIRED");
+  const row2 = await prismaOrThrow4().rejectReason.findUnique({ where: { code: text16 } });
   if (!row2 || !row2.isActive) throw new QuotationFlowError("That reject reason is not on the list.", "VALIDATION_FAILED");
   if (row2.requiresComment && !comment.trim()) throw new QuotationFlowError(`"${row2.label}" needs a comment.`, "REASON_REQUIRED");
   return toView2(row2);
@@ -39395,6 +39395,583 @@ var init_rejectReasonService = __esm({
   "src/server/rejectReasonService.ts"() {
     init_quotationFlow();
     init_quotationFlowService();
+  }
+});
+
+// src/server/quotationCounterQueries.ts
+function isCounterKey(value) {
+  return value === "new" || value === "updates" || value === "clarifications" || value === "returnRequests";
+}
+async function counterInquiryIds(key2, audience) {
+  const prisma5 = getPrisma();
+  if (!prisma5) return [];
+  if (key2 === "returnRequests") {
+    const rows = await prisma5.quotationReturnRequest.findMany({ where: { status: "OPEN", toDepartment: audience }, select: { inquiryId: true } });
+    return [...new Set(rows.map((r) => r.inquiryId))];
+  }
+  if (key2 === "clarifications") {
+    if (audience === "TECHNICAL_OFFICE") {
+      const rows2 = await prisma5.technicalClarificationThread.findMany({
+        where: { visibility: "INTERNAL", topic: "TO_QUESTION_FOR_CUSTOMER", status: "OPEN", inquiryId: { not: null } },
+        select: { inquiryId: true }
+      });
+      return [...new Set(rows2.map((r) => r.inquiryId))];
+    }
+    const rows = await prisma5.technicalClarificationThread.findMany({
+      where: { visibility: "CUSTOMER", status: "OPEN", technicalOfficeRequestId: null, inquiryId: { not: null } },
+      select: { inquiryId: true, messages: { orderBy: { createdAt: "desc" }, take: 1, select: { authorRole: true } } }
+    });
+    return [...new Set(rows.filter((r) => r.messages[0]?.authorRole === "CUSTOMER").map((r) => r.inquiryId))];
+  }
+  return [];
+}
+function technicalOfficeCounterWhere(key2, ids) {
+  switch (key2) {
+    case "new":
+      return { stage: "TECHNICAL_OFFICE", toStatus: "IN_BOX", inquiry: { versionNo: 1 } };
+    case "updates":
+      return { stage: "TECHNICAL_OFFICE", toStatus: "IN_BOX", inquiry: { versionNo: { gt: 1 } } };
+    case "clarifications":
+    case "returnRequests":
+      return { inquiryId: { in: ids ?? [] } };
+  }
+}
+var init_quotationCounterQueries = __esm({
+  "src/server/quotationCounterQueries.ts"() {
+    init_db();
+  }
+});
+
+// src/server/quotationChatAccess.ts
+function hasRole(actor, code) {
+  return [...actor.roles || [], actor.role || ""].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_")).includes(code);
+}
+function requireChatReader(actor) {
+  if (!actor.id) throw new QuotationFlowError("Sign in is required.", "UNAUTHORIZED");
+  if (actor.userType === "customer") throw new QuotationFlowError("Customers cannot open the quotation chat.", "FORBIDDEN");
+  const roles = flowActorRoles(actor);
+  if (!(roles.technicalOffice || roles.procurement || roles.costing || roles.planning || roles.sales)) {
+    throw new QuotationFlowError("Your role does not take part in the quotation path.", "FORBIDDEN");
+  }
+  return roles;
+}
+async function assertChatScope(actor, roles, inquiry) {
+  if (roles.admin || roles.technicalOffice || roles.costing || roles.procurement || roles.planning) return;
+  await assertSalesScope(actor, roles, inquiry);
+}
+async function assertSalesScope(actor, roles, inquiry) {
+  if (roles.admin) return;
+  if (!roles.sales) throw new QuotationFlowError("Only Sales does this.", "FORBIDDEN");
+  const prisma5 = getPrisma();
+  if (!prisma5 || !actor.id) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  if (hasRole(actor, "SALES_MANAGER")) {
+    if (await isUserHeadOfSales(prisma5, actor.id)) return;
+    const regions = await salesTeamRegions(prisma5, actor.id);
+    if (inquiry.marketRegion && regions.includes(inquiry.marketRegion)) return;
+  }
+  const own = await prisma5.commercialInquiry.count({ where: { AND: [{ id: inquiry.id }, salesOwnerWhere(actor, actor.id)] } });
+  if (!own) throw new QuotationFlowError("This quotation belongs to another Sales owner or region.", "FORBIDDEN");
+}
+async function salesScopeWhere(actor, roles) {
+  if (roles.admin) return null;
+  if (!roles.sales || !actor.id) return { id: { in: [] } };
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  const own = salesOwnerWhere(actor, actor.id);
+  if (hasRole(actor, "SALES_MANAGER")) {
+    if (await isUserHeadOfSales(prisma5, actor.id)) return null;
+    const regions = await salesTeamRegions(prisma5, actor.id);
+    if (regions.length) return { OR: [{ marketRegion: { in: regions } }, own] };
+  }
+  return own;
+}
+var init_quotationChatAccess = __esm({
+  "src/server/quotationChatAccess.ts"() {
+    init_db();
+    init_quotationFlow();
+    init_quotationFlowService();
+    init_quotationSalesOwnerRepository();
+  }
+});
+
+// src/domain/salesPricingApproval.ts
+function record2(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function salesPricingApprovalApplies(inquiry) {
+  return isSalesQuotationRecord(inquiry.commercialMetadata) || isSentOnTechnicalOfficePath(inquiry);
+}
+function readSalesPricedBy(commercialOfferSnapshot) {
+  const v = record2(record2(commercialOfferSnapshot)[SALES_PRICED_BY_KEY]);
+  if (typeof v.userId !== "string" || !v.userId) return null;
+  return { userId: v.userId, name: typeof v.name === "string" ? v.name : null, at: typeof v.at === "string" ? v.at : "" };
+}
+function decideSalesPricingApproval(facts) {
+  const roles = new Set(normalizeRoleCodes([...facts.actor.roles || [], facts.actor.role || ""]));
+  const admin = roles.has("SYSTEM_ADMINISTRATOR");
+  const salesManager = roles.has("SALES_MANAGER");
+  const id = facts.actor.id || null;
+  const refuse = (refusedCode, refusedReason) => ({
+    canApprove: false,
+    refusedReason,
+    refusedCode
+  });
+  const who = salesManager || admin ? "Another Sales manager or an administrator" : "A Sales manager";
+  if (!id) return refuse("UNKNOWN_ACTOR", "We could not tell who you are. Sign in again to approve the pricing.");
+  if (facts.priced && !facts.pricedByUserId) {
+    return refuse("NEEDS_PRICE", `${UNKNOWN_PRICER_TEXT} Price it again before approval.`);
+  }
+  if (facts.ownerUserIds.includes(id)) {
+    return refuse("OWNER", `You own this quotation, so you cannot approve its pricing. ${who} approves it.`);
+  }
+  if (facts.pricedByUserId === id) {
+    return refuse("PRICER", `You priced this quotation, so you cannot approve its pricing. ${who} approves it.`);
+  }
+  if (!admin && !salesManager) return refuse("NOT_SALES_MANAGER", "Only a Sales manager approves the pricing of a Sales quotation.");
+  return { canApprove: true, refusedReason: null };
+}
+function salesPricingRegionApplies(actor) {
+  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
+  return roles.has("SALES_MANAGER") && !roles.has("SYSTEM_ADMINISTRATOR");
+}
+function salesPricingRegionRefusal(input) {
+  if (!salesPricingRegionApplies(input.actor)) return null;
+  if (!isMarketRegion(input.region)) {
+    return {
+      refusedCode: "REGION_UNKNOWN",
+      refusedReason: "This quotation has no market region, so a Sales manager cannot approve its pricing. An administrator approves it."
+    };
+  }
+  const label = REGION_LABEL[input.region];
+  if (input.regionApproverIds.length === 0) {
+    return {
+      refusedCode: "REGION_NO_MANAGER",
+      refusedReason: `No Sales manager of the ${label} region is set up. An administrator approves it.`
+    };
+  }
+  const id = input.actor.id || null;
+  if (id && input.regionApproverIds.includes(id)) return null;
+  return {
+    refusedCode: "OTHER_REGION",
+    refusedReason: `This is a ${label} quotation. Only a Sales manager of the ${label} region approves its pricing.`
+  };
+}
+function quotationIsPriced(quotation) {
+  if (!quotation) return false;
+  const status = String(quotation.commercialPricingStatus || "");
+  return quotation.sellingPrice != null || WAITING_PRICING_STATUSES.has(status) || status === "PRICING_APPROVED";
+}
+function pricingStartsWaitingForApproval(previousStatus, nextStatus) {
+  return WAITING_PRICING_STATUSES.has(String(nextStatus || "")) && !WAITING_PRICING_STATUSES.has(String(previousStatus || ""));
+}
+function approvalClearedOnReprice(inquiry) {
+  if (!salesPricingApprovalApplies(inquiry)) return { quotation: {}, lineSnapshot: {} };
+  return {
+    quotation: { quotationApprovedAt: null, quotationApprovedBy: null },
+    lineSnapshot: { approvedBy: null, approvedAt: null }
+  };
+}
+function commerciallyApprovedImmutableMessage(quotation) {
+  return `Commercially approved quotation ${quotation.quotationNumber} V${quotation.versionNo} is immutable. Create a new revision to reprice.`;
+}
+function salesPriceRefusal(row2) {
+  if (row2.commercialApprovalStatus === "APPROVED") return { code: "BUSINESS_RULE_REQUIRED", message: commerciallyApprovedImmutableMessage(row2) };
+  if (row2.issuedAt != null) return { code: "BUSINESS_RULE_REQUIRED", message: "Issued quotations are immutable." };
+  return null;
+}
+function pricingApprovalState(row2) {
+  const at2 = row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString();
+  return [row2.commercialPricingStatus || "", at2, row2.quotationApprovedBy || ""].join("|");
+}
+function salesPriceWriteRefusal(read5, locked) {
+  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
+  const frozen = salesPriceRefusal(locked);
+  if (frozen) return { code: "CONFLICT", message: frozen.message };
+  if (pricingApprovalState(read5) !== pricingApprovalState(locked)) {
+    return { code: "CONFLICT", message: "The quotation changed while you were pricing. Reload and price again." };
+  }
+  return null;
+}
+function salesIssueWriteRefusal(read5, locked) {
+  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
+  if (locked.issuedAt != null) return { code: "CONFLICT", message: "Quotation already issued." };
+  if (issueStateText(read5) !== issueStateText(locked)) {
+    return { code: "CONFLICT", message: "The quotation changed while you were issuing it. Reload and check it before issuing." };
+  }
+  return null;
+}
+var SALES_PRICED_BY_KEY, UNKNOWN_PRICER_TEXT, WAITING_PRICING_STATUSES, issueStateText;
+var init_salesPricingApproval = __esm({
+  "src/domain/salesPricingApproval.ts"() {
+    init_internalNavPolicy();
+    init_quotationFlow();
+    init_salesQuotationNumber();
+    SALES_PRICED_BY_KEY = "salesPricedBy";
+    UNKNOWN_PRICER_TEXT = "We do not know who priced this quotation.";
+    WAITING_PRICING_STATUSES = /* @__PURE__ */ new Set(["PRICING_CALCULATED", "PRICING_APPROVAL_REQUIRED"]);
+    issueStateText = (row2) => [
+      row2.sellingPrice == null ? "" : String(row2.sellingPrice),
+      row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString(),
+      row2.commercialPricingStatus || ""
+    ].join("|");
+  }
+});
+
+// src/domain/salesOfferOwnerRule.ts
+function salesOfferOwnerExempt(actor) {
+  if (!actor) return false;
+  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
+  return roles.has("SALES_MANAGER") || roles.has("SYSTEM_ADMINISTRATOR");
+}
+function salesOfferOwnerRefusal(input) {
+  const id = input.actor?.id || null;
+  const words = STEP_WORDS[input.step];
+  if (!id) return `We could not tell who you are. Sign in again to ${words}.`;
+  if (salesOfferOwnerExempt(input.actor)) return null;
+  if (input.ownerUserIds.includes(id)) return null;
+  return `Only the quotation's Sales owner or a Sales manager can ${words}.`;
+}
+var STEP_WORDS, SALES_OFFER_OWNER_ONLY, SALES_OFFER_OWNER_NOT_COVERED;
+var init_salesOfferOwnerRule = __esm({
+  "src/domain/salesOfferOwnerRule.ts"() {
+    init_internalNavPolicy();
+    STEP_WORDS = {
+      CREATE_DRAFT: "create the offer draft",
+      PRICE: "price the offer",
+      ISSUE: "issue the offer",
+      CREATE_SALES_ORDER: "create the Sales Order"
+    };
+    SALES_OFFER_OWNER_ONLY = "Only the quotation's Sales owner or a Sales manager creates, prices and issues this offer and creates its Sales Order.";
+    SALES_OFFER_OWNER_NOT_COVERED = { applies: false, canAct: true, refusedReason: null };
+  }
+});
+
+// src/server/salesOfferOwnerGuard.ts
+async function familyOwnerIds(db7, inquiry) {
+  const keys = inquiry.inquiryNumber && inquiry.customerId !== void 0 ? { inquiryNumber: inquiry.inquiryNumber, inquiryGroupKey: inquiry.inquiryGroupKey ?? null, customerId: inquiry.customerId } : await db7.commercialInquiry.findUnique({
+    where: { id: inquiry.id },
+    select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true }
+  });
+  if (!keys) return [];
+  const group = keys.inquiryGroupKey || keys.inquiryNumber;
+  const family = await db7.commercialInquiry.findMany({
+    where: { OR: [{ inquiryGroupKey: group, customerId: keys.customerId }, { id: inquiry.id }] },
+    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
+  });
+  return (await loadQuotationSalesOwners(db7, family)).ownerUserIds;
+}
+async function salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners = prismaSalesOwnerIds) {
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await loadOwners(inquiry) });
+}
+async function assertSalesOfferOwner(inquiry, actor, step, loadOwners) {
+  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
+  if (refused) throw new SalesOfferOwnerError(refused);
+}
+async function assertSalesOfferOwnerDomain(inquiry, actor, step, loadOwners) {
+  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
+  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
+}
+async function salesOfferOwnerRefusalInTx(tx, check) {
+  const { inquiry, actor, step } = check;
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const keys = await tx.commercialInquiry.findUnique({
+    where: { id: inquiry.id },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true }
+  });
+  if (!keys) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
+  const group = keys.inquiryGroupKey || keys.inquiryNumber;
+  await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${keys.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${keys.customerId}) ORDER BY id FOR UPDATE`;
+  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await familyOwnerIds(tx, { ...inquiry, ...keys }) });
+}
+async function assertSalesOfferOwnerInTx(tx, check) {
+  const refused = await salesOfferOwnerRefusalInTx(tx, check);
+  if (refused) throw new SalesOfferOwnerError(refused);
+}
+async function assertSalesOfferOwnerDomainInTx(tx, check) {
+  const refused = await salesOfferOwnerRefusalInTx(tx, check);
+  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
+}
+async function assertSalesOfferOwnerOfInquiryDomainInTx(tx, inquiryId, actor, step) {
+  const inquiry = await tx.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
+  });
+  if (inquiry) await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor, step });
+}
+function salesOrderOwnerCheck(loadOwners) {
+  return (actor, target) => assertSalesOfferOwnerDomain({ id: target.inquiryId, commercialMetadata: target.metadata }, actor, "CREATE_SALES_ORDER", loadOwners);
+}
+async function assertSalesOfferOwnerOfInquiryDomain(inquiryId, actor, step) {
+  const prisma5 = getPrisma();
+  const inquiry = prisma5 ? await prisma5.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
+  }) : null;
+  if (inquiry) await assertSalesOfferOwnerDomain(inquiry, actor, step);
+}
+async function salesOfferOwnerView(inquiry, actor, loadOwners = prismaSalesOwnerIds) {
+  if (!inquiry || !salesPricingApprovalApplies(inquiry)) return SALES_OFFER_OWNER_NOT_COVERED;
+  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, "CREATE_DRAFT", loadOwners);
+  if (refused === null) return { applies: true, canAct: true, refusedReason: null };
+  return { applies: true, canAct: false, refusedReason: actor.id ? SALES_OFFER_OWNER_ONLY : refused };
+}
+async function findSalesOfferInquiry(db7, inquiryIdOrNumber) {
+  const exact = await db7.commercialInquiry.findUnique({ where: { id: inquiryIdOrNumber }, select: VIEW_INQUIRY_SELECT });
+  if (exact) return exact;
+  return db7.commercialInquiry.findFirst({
+    where: { inquiryNumber: inquiryIdOrNumber },
+    orderBy: { versionNo: "desc" },
+    select: VIEW_INQUIRY_SELECT
+  });
+}
+async function salesOfferOwnerViewFor(inquiryId, actor, db7 = getPrisma(), loadOwners = prismaSalesOwnerIds) {
+  if (!db7) return SALES_OFFER_OWNER_NOT_COVERED;
+  return salesOfferOwnerView(await findSalesOfferInquiry(db7, inquiryId), actor, loadOwners);
+}
+var SalesOfferOwnerError, prismaSalesOwnerIds, VIEW_INQUIRY_SELECT;
+var init_salesOfferOwnerGuard = __esm({
+  "src/server/salesOfferOwnerGuard.ts"() {
+    init_domainError();
+    init_salesPricingApproval();
+    init_salesOfferOwnerRule();
+    init_db();
+    init_quotationSalesOwnerRepository();
+    SalesOfferOwnerError = class extends Error {
+      constructor() {
+        super(...arguments);
+        this.code = "FORBIDDEN";
+        this.statusCode = 403;
+      }
+    };
+    prismaSalesOwnerIds = async (inquiry) => {
+      const prisma5 = getPrisma();
+      return prisma5 ? familyOwnerIds(prisma5, inquiry) : [];
+    };
+    VIEW_INQUIRY_SELECT = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true };
+  }
+});
+
+// src/server/salesPricingApproval.ts
+async function loadInquiry(inquiryId, db7) {
+  if (!db7) return null;
+  return db7.commercialInquiry.findFirst({
+    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
+    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true, marketRegion: true }
+  });
+}
+async function resolveSalesPricedByUserId(quotation, db7 = getPrisma()) {
+  const recorded = readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId;
+  if (recorded) return recorded;
+  if (!db7 || !quotation?.id) return null;
+  const entityIds = [quotation.id];
+  if (quotation.quotationNumber && quotation.versionNo != null) entityIds.push(`${quotation.quotationNumber}-V${quotation.versionNo}`);
+  const last = await db7.auditEvent.findFirst({
+    where: { entity: "CommercialQuotation", action: "PRICE", entityId: { in: entityIds } },
+    orderBy: { at: "desc" },
+    select: { actorId: true }
+  });
+  return last?.actorId || null;
+}
+async function salesPricingApprovalFor(inquiryId, quotation, actor, db7) {
+  const prisma5 = db7 ?? getPrisma();
+  const inquiry = await loadInquiry(inquiryId, prisma5);
+  if (!inquiry || !prisma5 || !salesPricingApprovalApplies(inquiry)) return NOT_COVERED;
+  const group = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
+  const family = await prisma5.commercialInquiry.findMany({
+    where: { OR: [{ inquiryGroupKey: group, customerId: inquiry.customerId }, { id: inquiry.id }] },
+    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
+  });
+  const owners = await loadQuotationSalesOwners(prisma5, family);
+  const decision = decideSalesPricingApproval({
+    actor,
+    ownerUserIds: owners.ownerUserIds,
+    pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma5),
+    priced: quotationIsPriced(quotation)
+  });
+  if (!decision.canApprove) return { applies: true, ...decision };
+  const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma5);
+  return region ? { applies: true, canApprove: false, ...region } : { applies: true, ...decision };
+}
+async function salesPricingRegionRefusalFor(actor, region, db7 = getPrisma()) {
+  if (!salesPricingRegionApplies(actor)) return null;
+  const known = isMarketRegion(region) ? region : null;
+  const regionApproverIds = known ? (await salesManagersInRegion(known, db7)).map((u) => u.id) : [];
+  return salesPricingRegionRefusal({ actor, region: known, regionApproverIds });
+}
+async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db7) {
+  const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db7);
+  if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || "You cannot approve this pricing.");
+  return view;
+}
+function withSalesPricedBy(inquiry, snapshot, actor, at2 = /* @__PURE__ */ new Date()) {
+  if (!salesPricingApprovalApplies(inquiry)) return null;
+  const base = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? { ...snapshot } : {};
+  if (!actor.id) {
+    delete base[SALES_PRICED_BY_KEY];
+    return base;
+  }
+  const pricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at2.toISOString() };
+  return { ...base, [SALES_PRICED_BY_KEY]: pricedBy };
+}
+async function lockQuotationForApproval(tx, quotationId) {
+  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotationId} FOR UPDATE`;
+  return tx.commercialQuotation.findUnique({
+    where: { id: quotationId },
+    include: { lines: { include: { pricingSnapshot: true } } }
+  });
+}
+async function lockQuotationForSalesPrice(tx, read5, owner) {
+  const locked = await lockQuotationForApproval(tx, read5.id);
+  const refusal = salesPriceWriteRefusal(read5, locked);
+  if (refusal || !locked) {
+    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
+    throw Object.assign(new Error(r.message), { code: r.code });
+  }
+  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "PRICE" });
+  return locked;
+}
+async function lockQuotationForSalesIssue(tx, read5, owner) {
+  const locked = await lockQuotationForApproval(tx, read5.id);
+  const refusal = salesIssueWriteRefusal(read5, locked);
+  if (refusal || !locked) {
+    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
+    throw Object.assign(new Error(r.message), { code: r.code });
+  }
+  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "ISSUE" });
+  return locked;
+}
+function sameSellingPrice(a, b) {
+  const text16 = (v) => v == null ? "" : String(v);
+  return text16(a) === text16(b);
+}
+async function salesManagersInRegion(region, db7 = getPrisma()) {
+  if (!db7) return [];
+  return db7.userAccount.findMany({
+    where: {
+      ...ACTIVE_SALES_MANAGER,
+      orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: "SALES" } } } }
+    },
+    select: { id: true, email: true }
+  });
+}
+async function salesManagersForRegion(region, db7 = getPrisma()) {
+  if (!db7) return [];
+  if (region) {
+    const inRegion = await salesManagersInRegion(region, db7);
+    if (inRegion.length) return inRegion;
+  }
+  return db7.userAccount.findMany({ where: ACTIVE_SALES_MANAGER, select: { id: true, email: true } });
+}
+async function notifySalesPricingWaiting(input) {
+  const prisma5 = getPrisma();
+  if (!prisma5) return;
+  try {
+    const inquiry = await prisma5.commercialInquiry.findUnique({
+      where: { id: input.inquiryId },
+      select: { id: true, marketRegion: true, commercialMetadata: true }
+    });
+    if (!inquiry || !salesPricingApprovalApplies(inquiry)) return;
+    const managers = (await salesManagersForRegion(inquiry.marketRegion)).filter((u) => u.id !== input.actor.id);
+    const link = notificationPaths.salesQuotation(inquiry.id);
+    const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : "";
+    const title = `Pricing waits for your approval: ${input.label}`;
+    const message = `${input.actor.name || input.actor.email || "Sales"} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves the pricing before the offer is issued.`;
+    const eventCode = "SALES_PRICING_APPROVAL_WAITING";
+    for (const u of managers) {
+      await createUserNotification({ userAccountId: u.id, title, message, eventCode, entityType: "CommercialInquiry", entityId: inquiry.id, link });
+    }
+    const emails = managers.map((u) => u.email).filter((e) => Boolean(e));
+    for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
+      await enqueueEmail({
+        toAddress,
+        subject: title,
+        bodyText: `${message}
+
+Open in Energya Quotation: ${absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+        eventCode,
+        entityType: "CommercialInquiry",
+        entityId: inquiry.id
+      }).catch((err) => console.warn("[sales-pricing] email enqueue failed (pricing kept)", err));
+    }
+  } catch (err) {
+    console.warn("[sales-pricing] notification failed (pricing kept)", err);
+  }
+}
+var SalesPricingApprovalError, NOT_COVERED, ACTIVE_SALES_MANAGER;
+var init_salesPricingApproval2 = __esm({
+  "src/server/salesPricingApproval.ts"() {
+    init_salesPricingApproval();
+    init_quotationFlow();
+    init_notificationTargets();
+    init_workflowNotificationPlan();
+    init_db();
+    init_userNotificationService();
+    init_emailOutboxService();
+    init_notificationRecipients();
+    init_quotationSalesOwnerRepository();
+    init_salesOfferOwnerGuard();
+    SalesPricingApprovalError = class extends Error {
+      constructor() {
+        super(...arguments);
+        this.code = "FORBIDDEN";
+        this.statusCode = 403;
+      }
+    };
+    NOT_COVERED = { applies: false, canApprove: true, refusedReason: null, refusedCode: null };
+    ACTIVE_SALES_MANAGER = { isActive: true, isLocked: false, roles: { some: { role: { code: "SALES_MANAGER" } } } };
+  }
+});
+
+// src/server/salesApprovalQueue.ts
+async function approvalWaitingInquiryIds(actor) {
+  const roles = flowActorRoles(actor);
+  const manager = [...actor.roles || [], actor.role || ""].map((r) => String(r).trim().toUpperCase()).includes("SALES_MANAGER");
+  if (!actor.id || !roles.sales || !(manager || roles.admin)) return [];
+  const prisma5 = prismaOrThrow4();
+  const scope = await salesScopeWhere(actor, roles);
+  const candidates = await prisma5.commercialQuotation.findMany({
+    where: {
+      isCurrent: true,
+      issuedAt: null,
+      status: { in: ["DRAFT", "OPEN"] },
+      inquiry: { AND: [LIVE_INQUIRY, ...scope ? [scope] : []] },
+      lines: { some: { OR: PRICING_ALARM_APPROVAL_REQUIRED_CODES.map((code) => ({ alarmCodes: { array_contains: [code] } })) } }
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    take: CANDIDATE_LIMIT,
+    select: {
+      id: true,
+      inquiryId: true,
+      quotationNumber: true,
+      versionNo: true,
+      sellingPrice: true,
+      commercialPricingStatus: true,
+      commercialOfferSnapshot: true,
+      pricingAlarmApprovedCodes: true,
+      lines: { select: { id: true, alarmCodes: true } }
+    }
+  });
+  const waiting = [];
+  for (const q of candidates) {
+    const snapshot = approvalRequiredLineSnapshot(q.lines);
+    if (!snapshot.length || alarmApprovalMatches(q.pricingAlarmApprovedCodes, snapshot)) continue;
+    const view = await salesPricingApprovalFor(q.inquiryId, q, actor);
+    if (view.applies && view.canApprove) waiting.push(q.inquiryId);
+  }
+  return [...new Set(waiting)];
+}
+var CANDIDATE_LIMIT;
+var init_salesApprovalQueue = __esm({
+  "src/server/salesApprovalQueue.ts"() {
+    init_quotationFlow();
+    init_pricingAlarms();
+    init_quotationFlowService();
+    init_quotationChatAccess();
+    init_salesPricingApproval2();
+    CANDIDATE_LIMIT = 300;
   }
 });
 
@@ -39566,18 +40143,18 @@ function isNearTechnicalOfficeLimit(counter, toStatus) {
 function salesTimer(counters, toStatus) {
   const days = counters.technicalOfficeWorkingDays;
   const due = TECHNICAL_OFFICE_DUE_WORKING_DAYS;
-  const text15 = `${days.toFixed(1)} of ${due} working days`;
+  const text16 = `${days.toFixed(1)} of ${due} working days`;
   switch (counters.technicalOfficeTone) {
     case "LATE":
-      return { tone: "LATE", label: `Late: ${text15}` };
+      return { tone: "LATE", label: `Late: ${text16}` };
     case "DONE":
       return { tone: "DONE", label: `Done in ${days.toFixed(1)} working days` };
     case "DONE_LATE":
       return { tone: "DONE_LATE", label: `Done late: ${days.toFixed(1)} working days` };
     case "PAUSED":
-      return { tone: "PAUSED", label: `Paused: ${text15}` };
+      return { tone: "PAUSED", label: `Paused: ${text16}` };
     default:
-      return { tone: isNearTechnicalOfficeLimit({ workingMs: counters.technicalOfficeWorkingMs, late: false }, toStatus) ? "NEAR" : "ON_TIME", label: text15 };
+      return { tone: isNearTechnicalOfficeLimit({ workingMs: counters.technicalOfficeWorkingMs, late: false }, toStatus) ? "NEAR" : "ON_TIME", label: text16 };
   }
 }
 function vipTimer(oldestUpdatedAt, state, now) {
@@ -39728,15 +40305,15 @@ function technicalDrumRows(drumSchedule, tolerance2) {
   for (const [i, entry] of raw.entries()) {
     const r = entry && typeof entry === "object" ? entry : {};
     const drumCode = String(r.drumCode ?? "").trim();
-    const count2 = positive6(r.noOfDrums);
+    const count3 = positive6(r.noOfDrums);
     const length = positive6(r.cuttingLengthM);
-    if (!drumCode && length === null && count2 === null) continue;
+    if (!drumCode && length === null && count3 === null) continue;
     if (!drumCode) return { rows: [], problem: `drum line ${i + 1} has no drum` };
     if (length === null) return { rows: [], problem: `drum line ${i + 1} (${drumCode}) has no cutting length` };
-    if (count2 === null || !Number.isInteger(count2)) return { rows: [], problem: `drum line ${i + 1} (${drumCode}) needs a whole number of drums` };
+    if (count3 === null || !Number.isInteger(count3)) return { rows: [], problem: `drum line ${i + 1} (${drumCode}) needs a whole number of drums` };
     rows.push({
       drumCode,
-      numberOfDrums: count2,
+      numberOfDrums: count3,
       cuttingLengthM: length,
       drumTolerancePercent: percent3(r.drumTolerancePositivePercent) ?? percent3(r.drumTolerancePercent) ?? tolerance2.plusPercent
     });
@@ -41340,17 +41917,17 @@ function regionFilter(value) {
   return isMarketRegion(value) ? value : void 0;
 }
 function searchFilter(value) {
-  const text15 = typeof value === "string" ? value.trim() : "";
-  if (!text15) return void 0;
-  const legacy = legacyNumberWhere(text15);
+  const text16 = typeof value === "string" ? value.trim() : "";
+  if (!text16) return void 0;
+  const legacy = legacyNumberWhere(text16);
   return {
     inquiry: {
       OR: [
-        { inquiryNumber: { contains: text15, mode: "insensitive" } },
-        { inquiryGroupKey: { contains: text15, mode: "insensitive" } },
-        { customerName: { contains: text15, mode: "insensitive" } },
-        { projectName: { contains: text15, mode: "insensitive" } },
-        { customerReference: { contains: text15, mode: "insensitive" } },
+        { inquiryNumber: { contains: text16, mode: "insensitive" } },
+        { inquiryGroupKey: { contains: text16, mode: "insensitive" } },
+        { customerName: { contains: text16, mode: "insensitive" } },
+        { projectName: { contains: text16, mode: "insensitive" } },
+        { customerReference: { contains: text16, mode: "insensitive" } },
         // Item 6: the old INQ number of a renumbered Sales quotation still finds it.
         ...legacy ? [legacy] : []
       ]
@@ -41482,6 +42059,11 @@ async function technicalOfficeListWindow(filter, who, skip, take) {
   if (classification) and.push(classification);
   const owning = owningDepartmentWhere(filter.owningDepartment);
   if (owning) and.push(owning);
+  if (isCounterKey(filter.counter)) {
+    const ids = filter.counter === "clarifications" || filter.counter === "returnRequests" ? await counterInquiryIds(filter.counter, "TECHNICAL_OFFICE") : null;
+    const counter = technicalOfficeCounterWhere(filter.counter, ids);
+    if (counter) and.push(counter);
+  }
   if (scopeName === "tracking" && !flag(filter.includeClosed)) {
     and.push({ toStatus: { not: "REJECTED" }, inquiry: { status: { not: "QUOTED" } } });
   }
@@ -41693,7 +42275,9 @@ async function listSalesQuotationFlows(filter, actor) {
   const { page, pageSize, skip, take } = pageArgs(filter);
   const ownerWhere = await salesOwnerFilterWhere(filter.owner);
   const listWhere = salesListWhere(filter, { actor, userId: who.id });
-  const where = ownerWhere ? { AND: [listWhere, ownerWhere] } : listWhere;
+  const counterIds = filter.counter === "clarifications" || filter.counter === "returnRequests" ? await counterInquiryIds(filter.counter, "SALES") : filter.counter === "approval" ? await approvalWaitingInquiryIds(actor) : null;
+  const scoped = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
+  const where = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
   const [total, inquiries] = await Promise.all([
     prisma5.commercialInquiry.count({ where }),
     prisma5.commercialInquiry.findMany({ where, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], skip, take, select: SALES_LIST_SELECT })
@@ -41841,8 +42425,8 @@ async function listDepartmentQuotations(department, filter, actor) {
     where = filter.scope === "questions" ? { stage: "COSTING_QUESTION" } : filter.scope === "released" ? { stage: "COSTING" } : { stage: { in: ["COSTING", "COSTING_QUESTION"] } };
   } else if (department === "planning") {
     if (!who.roles.planning) throw new QuotationFlowError("Only Planning sees this list.", "FORBIDDEN");
-    where = { releasedAt: { not: null } };
-    order = [{ releasedAt: "desc" }];
+    where = { sentToTechnicalOfficeAt: { not: null } };
+    order = [{ lastActionAt: "desc" }, { id: "asc" }];
   } else {
     throw new QuotationFlowError("Unknown department.", "NOT_FOUND");
   }
@@ -41851,12 +42435,49 @@ async function listDepartmentQuotations(department, filter, actor) {
   if (region) and.push({ inquiry: { marketRegion: region } });
   const search = searchFilter(filter.search);
   if (search) and.push(search);
+  if (department === "planning") {
+    if (typeof filter.status === "string" && TO_LIST_STATUSES.includes(filter.status)) and.push({ toStatus: filter.status });
+    const owning = owningDepartmentWhere(filter.owningDepartment);
+    if (owning) and.push(owning);
+    const soFilter = filter.hasSalesOrder === "true" || filter.hasSalesOrder === true ? "yes" : filter.hasSalesOrder === "false" || filter.hasSalesOrder === false ? "no" : null;
+    if (soFilter) {
+      const ordered = await inquiriesWithSalesOrders();
+      and.push(soFilter === "yes" ? { inquiryId: { in: [...ordered] } } : { inquiryId: { notIn: [...ordered] } });
+    }
+  }
   const finalWhere = { AND: and };
   const [total, rows] = await Promise.all([
     prisma5.quotationFlow.count({ where: finalWhere }),
     prisma5.quotationFlow.findMany({ where: finalWhere, orderBy: order, skip, take, select: LIST_SELECT })
   ]);
-  return { page, pageSize, total, rows: await decorateRows(rows, who.roles) };
+  const decorated = await decorateRows(rows, who.roles);
+  const orders = department === "planning" ? await salesOrdersOfRows(rows) : /* @__PURE__ */ new Map();
+  return { page, pageSize, total, rows: decorated.map((r) => ({ ...r, salesOrder: orders.get(r.inquiryId) ?? null })) };
+}
+async function inquiriesWithSalesOrders() {
+  const rows = await prismaOrThrow4().epcSalesOrder.findMany({ where: { inquiryId: { not: null } }, select: { inquiryId: true }, distinct: ["inquiryId"] });
+  return new Set(rows.map((r) => r.inquiryId));
+}
+async function salesOrdersOfRows(rows) {
+  const prisma5 = prismaOrThrow4();
+  const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
+  const family = groupKeys.length ? await prisma5.commercialInquiry.findMany({ where: { inquiryGroupKey: { in: groupKeys } }, select: { id: true, inquiryGroupKey: true } }) : [];
+  const versionsOf = /* @__PURE__ */ new Map();
+  for (const v of family) versionsOf.set(v.inquiryGroupKey, [...versionsOf.get(v.inquiryGroupKey) ?? [], v.id]);
+  const idsOf = (r) => r.inquiryGroupKey ? versionsOf.get(r.inquiryGroupKey) ?? [r.inquiryId] : [r.inquiryId];
+  const allIds = [...new Set(rows.flatMap(idsOf))];
+  const orders = allIds.length ? await prisma5.epcSalesOrder.findMany({
+    where: { inquiryId: { in: allIds } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, inquiryId: true, salesOrderNumber: true, status: true, revisionNo: true }
+  }) : [];
+  const out = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const ids = new Set(idsOf(r));
+    const newest = orders.find((o) => o.inquiryId && ids.has(o.inquiryId));
+    if (newest) out.set(r.inquiryId, { id: newest.id, salesOrderNumber: newest.salesOrderNumber, status: newest.status, revisionNo: newest.revisionNo });
+  }
+  return out;
 }
 async function regionOfInquiries(ids) {
   const prisma5 = prismaOrThrow4();
@@ -42014,7 +42635,7 @@ async function buildManagerDashboard(actor) {
     if (!a.region) continue;
     receivedByRegion[a.region][a.isUpdate ? "updates" : "new"] += 1;
   }
-  const count2 = (...actions) => new Set(todayEvents.filter((e) => actions.includes(e.action)).map((e) => e.inquiryId)).size;
+  const count3 = (...actions) => new Set(todayEvents.filter((e) => actions.includes(e.action)).map((e) => e.inquiryId)).size;
   const receivedToday = arrivals.size;
   const lastFinishOf = /* @__PURE__ */ new Map();
   for (const e of todayEvents) {
@@ -42041,8 +42662,8 @@ async function buildManagerDashboard(actor) {
     onHold: countBy(statusGroups, (g) => g.stage === "TECHNICAL_OFFICE" && g.toStatus === "ON_HOLD"),
     atProcurement: countBy(statusGroups, (g) => g.stage === "PROCUREMENT"),
     returnedToSales: countBy(statusGroups, (g) => g.stage === "SALES" && g.toStatus === "RETURNED_TO_SALES"),
-    releasedToday: count2("release"),
-    rejectedToday: count2("reject"),
+    releasedToday: count3("release"),
+    rejectedToday: count3("reject"),
     urgentOpen,
     late: lateCount,
     nearLimit
@@ -42082,9 +42703,9 @@ async function buildManagerDashboard(actor) {
     generatedAt: now.toISOString(),
     receivedToday,
     workedOnToday,
-    finishedToday: count2(...FINISH_ACTIONS2),
+    finishedToday: count3(...FINISH_ACTIONS2),
     releasedToday: status.releasedToday,
-    returnedToday: count2("return_to_sales"),
+    returnedToday: count3("return_to_sales"),
     rejectedToday: status.rejectedToday,
     // Of the quotations that reached the box today, the share already finished today (never above 100%).
     completionPercent: receivedToday > 0 ? Math.min(100, Math.round(finishedOfReceivedToday / receivedToday * 100)) : null,
@@ -42202,6 +42823,8 @@ var init_quotationFlowService = __esm({
     init_quotationFlowReleaseSummary();
     init_legacyInquiryNumber();
     init_salesQuotationNumber();
+    init_quotationCounterQueries();
+    init_salesApprovalQueue();
     init_salesDashboard();
     init_technicalOfficeAssign();
     init_costingDonePlan();
@@ -42312,437 +42935,6 @@ var init_vipCommercialRelease = __esm({
   }
 });
 
-// src/domain/salesPricingApproval.ts
-function record2(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-function salesPricingApprovalApplies(inquiry) {
-  return isSalesQuotationRecord(inquiry.commercialMetadata) || isSentOnTechnicalOfficePath(inquiry);
-}
-function readSalesPricedBy(commercialOfferSnapshot) {
-  const v = record2(record2(commercialOfferSnapshot)[SALES_PRICED_BY_KEY]);
-  if (typeof v.userId !== "string" || !v.userId) return null;
-  return { userId: v.userId, name: typeof v.name === "string" ? v.name : null, at: typeof v.at === "string" ? v.at : "" };
-}
-function decideSalesPricingApproval(facts) {
-  const roles = new Set(normalizeRoleCodes([...facts.actor.roles || [], facts.actor.role || ""]));
-  const admin = roles.has("SYSTEM_ADMINISTRATOR");
-  const salesManager = roles.has("SALES_MANAGER");
-  const id = facts.actor.id || null;
-  const refuse = (refusedCode, refusedReason) => ({
-    canApprove: false,
-    refusedReason,
-    refusedCode
-  });
-  const who = salesManager || admin ? "Another Sales manager or an administrator" : "A Sales manager";
-  if (!id) return refuse("UNKNOWN_ACTOR", "We could not tell who you are. Sign in again to approve the pricing.");
-  if (facts.priced && !facts.pricedByUserId) {
-    return refuse("NEEDS_PRICE", `${UNKNOWN_PRICER_TEXT} Price it again before approval.`);
-  }
-  if (facts.ownerUserIds.includes(id)) {
-    return refuse("OWNER", `You own this quotation, so you cannot approve its pricing. ${who} approves it.`);
-  }
-  if (facts.pricedByUserId === id) {
-    return refuse("PRICER", `You priced this quotation, so you cannot approve its pricing. ${who} approves it.`);
-  }
-  if (!admin && !salesManager) return refuse("NOT_SALES_MANAGER", "Only a Sales manager approves the pricing of a Sales quotation.");
-  return { canApprove: true, refusedReason: null };
-}
-function salesPricingRegionApplies(actor) {
-  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
-  return roles.has("SALES_MANAGER") && !roles.has("SYSTEM_ADMINISTRATOR");
-}
-function salesPricingRegionRefusal(input) {
-  if (!salesPricingRegionApplies(input.actor)) return null;
-  if (!isMarketRegion(input.region)) {
-    return {
-      refusedCode: "REGION_UNKNOWN",
-      refusedReason: "This quotation has no market region, so a Sales manager cannot approve its pricing. An administrator approves it."
-    };
-  }
-  const label = REGION_LABEL[input.region];
-  if (input.regionApproverIds.length === 0) {
-    return {
-      refusedCode: "REGION_NO_MANAGER",
-      refusedReason: `No Sales manager of the ${label} region is set up. An administrator approves it.`
-    };
-  }
-  const id = input.actor.id || null;
-  if (id && input.regionApproverIds.includes(id)) return null;
-  return {
-    refusedCode: "OTHER_REGION",
-    refusedReason: `This is a ${label} quotation. Only a Sales manager of the ${label} region approves its pricing.`
-  };
-}
-function quotationIsPriced(quotation) {
-  if (!quotation) return false;
-  const status = String(quotation.commercialPricingStatus || "");
-  return quotation.sellingPrice != null || WAITING_PRICING_STATUSES.has(status) || status === "PRICING_APPROVED";
-}
-function pricingStartsWaitingForApproval(previousStatus, nextStatus) {
-  return WAITING_PRICING_STATUSES.has(String(nextStatus || "")) && !WAITING_PRICING_STATUSES.has(String(previousStatus || ""));
-}
-function approvalClearedOnReprice(inquiry) {
-  if (!salesPricingApprovalApplies(inquiry)) return { quotation: {}, lineSnapshot: {} };
-  return {
-    quotation: { quotationApprovedAt: null, quotationApprovedBy: null },
-    lineSnapshot: { approvedBy: null, approvedAt: null }
-  };
-}
-function commerciallyApprovedImmutableMessage(quotation) {
-  return `Commercially approved quotation ${quotation.quotationNumber} V${quotation.versionNo} is immutable. Create a new revision to reprice.`;
-}
-function salesPriceRefusal(row2) {
-  if (row2.commercialApprovalStatus === "APPROVED") return { code: "BUSINESS_RULE_REQUIRED", message: commerciallyApprovedImmutableMessage(row2) };
-  if (row2.issuedAt != null) return { code: "BUSINESS_RULE_REQUIRED", message: "Issued quotations are immutable." };
-  return null;
-}
-function pricingApprovalState(row2) {
-  const at2 = row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString();
-  return [row2.commercialPricingStatus || "", at2, row2.quotationApprovedBy || ""].join("|");
-}
-function salesPriceWriteRefusal(read5, locked) {
-  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
-  const frozen = salesPriceRefusal(locked);
-  if (frozen) return { code: "CONFLICT", message: frozen.message };
-  if (pricingApprovalState(read5) !== pricingApprovalState(locked)) {
-    return { code: "CONFLICT", message: "The quotation changed while you were pricing. Reload and price again." };
-  }
-  return null;
-}
-function salesIssueWriteRefusal(read5, locked) {
-  if (!locked) return { code: "NOT_FOUND", message: "Quotation not found." };
-  if (locked.issuedAt != null) return { code: "CONFLICT", message: "Quotation already issued." };
-  if (issueStateText(read5) !== issueStateText(locked)) {
-    return { code: "CONFLICT", message: "The quotation changed while you were issuing it. Reload and check it before issuing." };
-  }
-  return null;
-}
-var SALES_PRICED_BY_KEY, UNKNOWN_PRICER_TEXT, WAITING_PRICING_STATUSES, issueStateText;
-var init_salesPricingApproval = __esm({
-  "src/domain/salesPricingApproval.ts"() {
-    init_internalNavPolicy();
-    init_quotationFlow();
-    init_salesQuotationNumber();
-    SALES_PRICED_BY_KEY = "salesPricedBy";
-    UNKNOWN_PRICER_TEXT = "We do not know who priced this quotation.";
-    WAITING_PRICING_STATUSES = /* @__PURE__ */ new Set(["PRICING_CALCULATED", "PRICING_APPROVAL_REQUIRED"]);
-    issueStateText = (row2) => [
-      row2.sellingPrice == null ? "" : String(row2.sellingPrice),
-      row2.quotationApprovedAt == null ? "" : new Date(row2.quotationApprovedAt).toISOString(),
-      row2.commercialPricingStatus || ""
-    ].join("|");
-  }
-});
-
-// src/domain/salesOfferOwnerRule.ts
-function salesOfferOwnerExempt(actor) {
-  if (!actor) return false;
-  const roles = new Set(normalizeRoleCodes([...actor.roles || [], actor.role || ""]));
-  return roles.has("SALES_MANAGER") || roles.has("SYSTEM_ADMINISTRATOR");
-}
-function salesOfferOwnerRefusal(input) {
-  const id = input.actor?.id || null;
-  const words = STEP_WORDS[input.step];
-  if (!id) return `We could not tell who you are. Sign in again to ${words}.`;
-  if (salesOfferOwnerExempt(input.actor)) return null;
-  if (input.ownerUserIds.includes(id)) return null;
-  return `Only the quotation's Sales owner or a Sales manager can ${words}.`;
-}
-var STEP_WORDS, SALES_OFFER_OWNER_ONLY, SALES_OFFER_OWNER_NOT_COVERED;
-var init_salesOfferOwnerRule = __esm({
-  "src/domain/salesOfferOwnerRule.ts"() {
-    init_internalNavPolicy();
-    STEP_WORDS = {
-      CREATE_DRAFT: "create the offer draft",
-      PRICE: "price the offer",
-      ISSUE: "issue the offer",
-      CREATE_SALES_ORDER: "create the Sales Order"
-    };
-    SALES_OFFER_OWNER_ONLY = "Only the quotation's Sales owner or a Sales manager creates, prices and issues this offer and creates its Sales Order.";
-    SALES_OFFER_OWNER_NOT_COVERED = { applies: false, canAct: true, refusedReason: null };
-  }
-});
-
-// src/server/salesOfferOwnerGuard.ts
-async function familyOwnerIds(db7, inquiry) {
-  const keys = inquiry.inquiryNumber && inquiry.customerId !== void 0 ? { inquiryNumber: inquiry.inquiryNumber, inquiryGroupKey: inquiry.inquiryGroupKey ?? null, customerId: inquiry.customerId } : await db7.commercialInquiry.findUnique({
-    where: { id: inquiry.id },
-    select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true }
-  });
-  if (!keys) return [];
-  const group = keys.inquiryGroupKey || keys.inquiryNumber;
-  const family = await db7.commercialInquiry.findMany({
-    where: { OR: [{ inquiryGroupKey: group, customerId: keys.customerId }, { id: inquiry.id }] },
-    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
-  });
-  return (await loadQuotationSalesOwners(db7, family)).ownerUserIds;
-}
-async function salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners = prismaSalesOwnerIds) {
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
-  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await loadOwners(inquiry) });
-}
-async function assertSalesOfferOwner(inquiry, actor, step, loadOwners) {
-  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
-  if (refused) throw new SalesOfferOwnerError(refused);
-}
-async function assertSalesOfferOwnerDomain(inquiry, actor, step, loadOwners) {
-  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners);
-  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
-}
-async function salesOfferOwnerRefusalInTx(tx, check) {
-  const { inquiry, actor, step } = check;
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  if (!actor.id || salesOfferOwnerExempt(actor)) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
-  const keys = await tx.commercialInquiry.findUnique({
-    where: { id: inquiry.id },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true }
-  });
-  if (!keys) return salesOfferOwnerRefusal({ step, actor, ownerUserIds: [] });
-  const group = keys.inquiryGroupKey || keys.inquiryNumber;
-  await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${keys.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${keys.customerId}) ORDER BY id FOR UPDATE`;
-  return salesOfferOwnerRefusal({ step, actor, ownerUserIds: await familyOwnerIds(tx, { ...inquiry, ...keys }) });
-}
-async function assertSalesOfferOwnerInTx(tx, check) {
-  const refused = await salesOfferOwnerRefusalInTx(tx, check);
-  if (refused) throw new SalesOfferOwnerError(refused);
-}
-async function assertSalesOfferOwnerDomainInTx(tx, check) {
-  const refused = await salesOfferOwnerRefusalInTx(tx, check);
-  if (refused) throw new DomainError("UNAUTHORIZED", refused, { reason: "NOT_SALES_OWNER" });
-}
-async function assertSalesOfferOwnerOfInquiryDomainInTx(tx, inquiryId, actor, step) {
-  const inquiry = await tx.commercialInquiry.findUnique({
-    where: { id: inquiryId },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
-  });
-  if (inquiry) await assertSalesOfferOwnerDomainInTx(tx, { inquiry, actor, step });
-}
-function salesOrderOwnerCheck(loadOwners) {
-  return (actor, target) => assertSalesOfferOwnerDomain({ id: target.inquiryId, commercialMetadata: target.metadata }, actor, "CREATE_SALES_ORDER", loadOwners);
-}
-async function assertSalesOfferOwnerOfInquiryDomain(inquiryId, actor, step) {
-  const prisma5 = getPrisma();
-  const inquiry = prisma5 ? await prisma5.commercialInquiry.findUnique({
-    where: { id: inquiryId },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true }
-  }) : null;
-  if (inquiry) await assertSalesOfferOwnerDomain(inquiry, actor, step);
-}
-async function salesOfferOwnerView(inquiry, actor, loadOwners = prismaSalesOwnerIds) {
-  if (!inquiry || !salesPricingApprovalApplies(inquiry)) return SALES_OFFER_OWNER_NOT_COVERED;
-  const refused = await salesOfferOwnerRefusalFor(inquiry, actor, "CREATE_DRAFT", loadOwners);
-  if (refused === null) return { applies: true, canAct: true, refusedReason: null };
-  return { applies: true, canAct: false, refusedReason: actor.id ? SALES_OFFER_OWNER_ONLY : refused };
-}
-async function findSalesOfferInquiry(db7, inquiryIdOrNumber) {
-  const exact = await db7.commercialInquiry.findUnique({ where: { id: inquiryIdOrNumber }, select: VIEW_INQUIRY_SELECT });
-  if (exact) return exact;
-  return db7.commercialInquiry.findFirst({
-    where: { inquiryNumber: inquiryIdOrNumber },
-    orderBy: { versionNo: "desc" },
-    select: VIEW_INQUIRY_SELECT
-  });
-}
-async function salesOfferOwnerViewFor(inquiryId, actor, db7 = getPrisma(), loadOwners = prismaSalesOwnerIds) {
-  if (!db7) return SALES_OFFER_OWNER_NOT_COVERED;
-  return salesOfferOwnerView(await findSalesOfferInquiry(db7, inquiryId), actor, loadOwners);
-}
-var SalesOfferOwnerError, prismaSalesOwnerIds, VIEW_INQUIRY_SELECT;
-var init_salesOfferOwnerGuard = __esm({
-  "src/server/salesOfferOwnerGuard.ts"() {
-    init_domainError();
-    init_salesPricingApproval();
-    init_salesOfferOwnerRule();
-    init_db();
-    init_quotationSalesOwnerRepository();
-    SalesOfferOwnerError = class extends Error {
-      constructor() {
-        super(...arguments);
-        this.code = "FORBIDDEN";
-        this.statusCode = 403;
-      }
-    };
-    prismaSalesOwnerIds = async (inquiry) => {
-      const prisma5 = getPrisma();
-      return prisma5 ? familyOwnerIds(prisma5, inquiry) : [];
-    };
-    VIEW_INQUIRY_SELECT = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true };
-  }
-});
-
-// src/server/salesPricingApproval.ts
-async function loadInquiry(inquiryId, db7) {
-  if (!db7) return null;
-  return db7.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true, marketRegion: true }
-  });
-}
-async function resolveSalesPricedByUserId(quotation, db7 = getPrisma()) {
-  const recorded = readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId;
-  if (recorded) return recorded;
-  if (!db7 || !quotation?.id) return null;
-  const entityIds = [quotation.id];
-  if (quotation.quotationNumber && quotation.versionNo != null) entityIds.push(`${quotation.quotationNumber}-V${quotation.versionNo}`);
-  const last = await db7.auditEvent.findFirst({
-    where: { entity: "CommercialQuotation", action: "PRICE", entityId: { in: entityIds } },
-    orderBy: { at: "desc" },
-    select: { actorId: true }
-  });
-  return last?.actorId || null;
-}
-async function salesPricingApprovalFor(inquiryId, quotation, actor, db7) {
-  const prisma5 = db7 ?? getPrisma();
-  const inquiry = await loadInquiry(inquiryId, prisma5);
-  if (!inquiry || !prisma5 || !salesPricingApprovalApplies(inquiry)) return NOT_COVERED;
-  const group = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
-  const family = await prisma5.commercialInquiry.findMany({
-    where: { OR: [{ inquiryGroupKey: group, customerId: inquiry.customerId }, { id: inquiry.id }] },
-    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
-  });
-  const owners = await loadQuotationSalesOwners(prisma5, family);
-  const decision = decideSalesPricingApproval({
-    actor,
-    ownerUserIds: owners.ownerUserIds,
-    pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma5),
-    priced: quotationIsPriced(quotation)
-  });
-  if (!decision.canApprove) return { applies: true, ...decision };
-  const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma5);
-  return region ? { applies: true, canApprove: false, ...region } : { applies: true, ...decision };
-}
-async function salesPricingRegionRefusalFor(actor, region, db7 = getPrisma()) {
-  if (!salesPricingRegionApplies(actor)) return null;
-  const known = isMarketRegion(region) ? region : null;
-  const regionApproverIds = known ? (await salesManagersInRegion(known, db7)).map((u) => u.id) : [];
-  return salesPricingRegionRefusal({ actor, region: known, regionApproverIds });
-}
-async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db7) {
-  const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db7);
-  if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || "You cannot approve this pricing.");
-  return view;
-}
-function withSalesPricedBy(inquiry, snapshot, actor, at2 = /* @__PURE__ */ new Date()) {
-  if (!salesPricingApprovalApplies(inquiry)) return null;
-  const base = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? { ...snapshot } : {};
-  if (!actor.id) {
-    delete base[SALES_PRICED_BY_KEY];
-    return base;
-  }
-  const pricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at2.toISOString() };
-  return { ...base, [SALES_PRICED_BY_KEY]: pricedBy };
-}
-async function lockQuotationForApproval(tx, quotationId) {
-  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotationId} FOR UPDATE`;
-  return tx.commercialQuotation.findUnique({
-    where: { id: quotationId },
-    include: { lines: { include: { pricingSnapshot: true } } }
-  });
-}
-async function lockQuotationForSalesPrice(tx, read5, owner) {
-  const locked = await lockQuotationForApproval(tx, read5.id);
-  const refusal = salesPriceWriteRefusal(read5, locked);
-  if (refusal || !locked) {
-    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
-    throw Object.assign(new Error(r.message), { code: r.code });
-  }
-  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "PRICE" });
-  return locked;
-}
-async function lockQuotationForSalesIssue(tx, read5, owner) {
-  const locked = await lockQuotationForApproval(tx, read5.id);
-  const refusal = salesIssueWriteRefusal(read5, locked);
-  if (refusal || !locked) {
-    const r = refusal ?? { code: "NOT_FOUND", message: "Quotation not found." };
-    throw Object.assign(new Error(r.message), { code: r.code });
-  }
-  if (owner) await assertSalesOfferOwnerInTx(tx, { ...owner, step: "ISSUE" });
-  return locked;
-}
-function sameSellingPrice(a, b) {
-  const text15 = (v) => v == null ? "" : String(v);
-  return text15(a) === text15(b);
-}
-async function salesManagersInRegion(region, db7 = getPrisma()) {
-  if (!db7) return [];
-  return db7.userAccount.findMany({
-    where: {
-      ...ACTIVE_SALES_MANAGER,
-      orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: "SALES" } } } }
-    },
-    select: { id: true, email: true }
-  });
-}
-async function salesManagersForRegion(region, db7 = getPrisma()) {
-  if (!db7) return [];
-  if (region) {
-    const inRegion = await salesManagersInRegion(region, db7);
-    if (inRegion.length) return inRegion;
-  }
-  return db7.userAccount.findMany({ where: ACTIVE_SALES_MANAGER, select: { id: true, email: true } });
-}
-async function notifySalesPricingWaiting(input) {
-  const prisma5 = getPrisma();
-  if (!prisma5) return;
-  try {
-    const inquiry = await prisma5.commercialInquiry.findUnique({
-      where: { id: input.inquiryId },
-      select: { id: true, marketRegion: true, commercialMetadata: true }
-    });
-    if (!inquiry || !salesPricingApprovalApplies(inquiry)) return;
-    const managers = (await salesManagersForRegion(inquiry.marketRegion)).filter((u) => u.id !== input.actor.id);
-    const link = notificationPaths.salesQuotation(inquiry.id);
-    const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : "";
-    const title = `Pricing waits for your approval: ${input.label}`;
-    const message = `${input.actor.name || input.actor.email || "Sales"} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves the pricing before the offer is issued.`;
-    const eventCode = "SALES_PRICING_APPROVAL_WAITING";
-    for (const u of managers) {
-      await createUserNotification({ userAccountId: u.id, title, message, eventCode, entityType: "CommercialInquiry", entityId: inquiry.id, link });
-    }
-    const emails = managers.map((u) => u.email).filter((e) => Boolean(e));
-    for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
-      await enqueueEmail({
-        toAddress,
-        subject: title,
-        bodyText: `${message}
-
-Open in Energya Quotation: ${absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
-        eventCode,
-        entityType: "CommercialInquiry",
-        entityId: inquiry.id
-      }).catch((err) => console.warn("[sales-pricing] email enqueue failed (pricing kept)", err));
-    }
-  } catch (err) {
-    console.warn("[sales-pricing] notification failed (pricing kept)", err);
-  }
-}
-var SalesPricingApprovalError, NOT_COVERED, ACTIVE_SALES_MANAGER;
-var init_salesPricingApproval2 = __esm({
-  "src/server/salesPricingApproval.ts"() {
-    init_salesPricingApproval();
-    init_quotationFlow();
-    init_notificationTargets();
-    init_workflowNotificationPlan();
-    init_db();
-    init_userNotificationService();
-    init_emailOutboxService();
-    init_notificationRecipients();
-    init_quotationSalesOwnerRepository();
-    init_salesOfferOwnerGuard();
-    SalesPricingApprovalError = class extends Error {
-      constructor() {
-        super(...arguments);
-        this.code = "FORBIDDEN";
-        this.statusCode = 403;
-      }
-    };
-    NOT_COVERED = { applies: false, canApprove: true, refusedReason: null, refusedCode: null };
-    ACTIVE_SALES_MANAGER = { isActive: true, isLocked: false, roles: { some: { role: { code: "SALES_MANAGER" } } } };
-  }
-});
-
 // src/domain/inquiryGrandTotal.ts
 function unitSeaFreightUsd(containerType, destination, defaultUnitFreightUsd) {
   const type = (containerType || "40HQ").toUpperCase();
@@ -42781,8 +42973,8 @@ function resolveInquiryFreight(input) {
   if (coverage) {
     return { freightTotal: coverage.pricedFreight + unit * Math.max(0, coverage.estimatedContainers), freightIncludedInPrices: false };
   }
-  const count2 = Math.max(1, Math.floor(Number(input.containerCount) || 1));
-  return { freightTotal: unit * count2, freightIncludedInPrices: false };
+  const count3 = Math.max(1, Math.floor(Number(input.containerCount) || 1));
+  return { freightTotal: unit * count3, freightIncludedInPrices: false };
 }
 function resolveInquiryCommercialTotals(input) {
   const products = Number(input.productsTotal);
@@ -45674,12 +45866,12 @@ function metricsFromDrumSchedule(schedule) {
   let firstCutting = null;
   let firstCode = null;
   for (const row2 of rows) {
-    const count2 = Math.floor(Number(row2.noOfDrums));
+    const count3 = Math.floor(Number(row2.noOfDrums));
     const cutting = Number(row2.cuttingLengthM);
     const code = String(row2.drumCode || "").trim();
-    if (!(count2 > 0) || !(cutting > 0) || !code) continue;
-    drums += count2;
-    length += count2 * cutting;
+    if (!(count3 > 0) || !(cutting > 0) || !code) continue;
+    drums += count3;
+    length += count3 * cutting;
     cuttings.add(cutting);
     if (firstCutting == null) firstCutting = cutting;
     if (!firstCode) firstCode = code;
@@ -50748,8 +50940,8 @@ var init_v2QuotationRepository = __esm({
 function pdfKitMetrics(doc) {
   const use = (style) => doc.font(style.font).fontSize(style.size);
   return {
-    height: (text15, width, style) => use(style).heightOfString(text15, { width, lineGap: style.lineGap ?? 0 }),
-    width: (text15, style) => use(style).widthOfString(text15)
+    height: (text16, width, style) => use(style).heightOfString(text16, { width, lineGap: style.lineGap ?? 0 }),
+    width: (text16, style) => use(style).widthOfString(text16)
   };
 }
 function splitDescription(description) {
@@ -51191,7 +51383,7 @@ ${offer.greeting.companyName}`,
         `${symbol} ${formatDocumentNumber(line.unitSellingPrice, 2)}`,
         `${symbol} ${formatDocumentNumber(line.lineTotal, 2)}`
       ];
-      const otherCells = cells.map((text15, index) => ({ text: text15, width: widths[index] - 6 })).filter((_, index) => index !== 1);
+      const otherCells = cells.map((text16, index) => ({ text: text16, width: widths[index] - 6 })).filter((_, index) => index !== 1);
       let row2 = layoutCableRow(metrics, y, description, widths[1] - 6, otherCells);
       if (row2.bottom > PAGE_BOTTOM) {
         doc.addPage();
@@ -52062,21 +52254,21 @@ function replySupportChat(message, chipId) {
   if (chip?.id === "technical_standards") return { reply: APPROVED_CHAT_REPLIES.technical_standards, action: "open_engineer" };
   if (chip?.id === "track_inquiry") return { reply: APPROVED_CHAT_REPLIES.track_inquiry, action: "open_inquiries" };
   if (chip?.id === "speak_engineer") return { reply: APPROVED_CHAT_REPLIES.speak_engineer, action: "open_engineer" };
-  const text15 = message.trim().toLowerCase();
-  if (!text15) return { reply: ENGINEER_FALLBACK };
-  if (/\b(urgent|complaint|damaged|damage|short(?:age)?|missing|wrong length)\b/.test(text15)) {
+  const text16 = message.trim().toLowerCase();
+  if (!text16) return { reply: ENGINEER_FALLBACK };
+  if (/\b(urgent|complaint|damaged|damage|short(?:age)?|missing|wrong length)\b/.test(text16)) {
     return { reply: APPROVED_CHAT_REPLIES.urgent, action: "open_new_case" };
   }
-  if (/\b(track|status|where is|my inquiry|quotation)\b/.test(text15)) {
+  if (/\b(track|status|where is|my inquiry|quotation)\b/.test(text16)) {
     return { reply: APPROVED_CHAT_REPLIES.track_inquiry, action: "open_inquiries" };
   }
-  if (/\b(engineer|technical office|speak to|talk to)\b/.test(text15)) {
+  if (/\b(engineer|technical office|speak to|talk to)\b/.test(text16)) {
     return { reply: APPROVED_CHAT_REPLIES.speak_engineer, action: "open_engineer" };
   }
-  if (/\b(standard|iec|bs |bs-|ieee|specification|spec)\b/.test(text15)) {
+  if (/\b(standard|iec|bs |bs-|ieee|specification|spec)\b/.test(text16)) {
     return { reply: APPROVED_CHAT_REPLIES.technical_standards, action: "open_engineer" };
   }
-  if (/\b(select|selection|which cable|recommend|size|mm2|mm²|core|voltage|configur)\b/.test(text15)) {
+  if (/\b(select|selection|which cable|recommend|size|mm2|mm²|core|voltage|configur)\b/.test(text16)) {
     return { reply: APPROVED_CHAT_REPLIES.cable_selection, action: "open_new_inquiry" };
   }
   return { reply: ENGINEER_FALLBACK, action: "open_engineer" };
@@ -53162,10 +53354,10 @@ function normalizeSalesOrderFormDetails(input) {
   for (const field2 of SALES_ORDER_FORM_FIELDS) {
     const value = raw[field2.key];
     if (value == null) continue;
-    const text15 = String(value).trim();
-    if (!text15) continue;
+    const text16 = String(value).trim();
+    if (!text16) continue;
     if (field2.kind === "percent" || field2.kind === "number") {
-      const n2 = Number(text15);
+      const n2 = Number(text16);
       if (!Number.isFinite(n2) || n2 < 0) {
         problems.push(`${field2.label} must be a number of 0 or more.`);
         continue;
@@ -53178,19 +53370,19 @@ function normalizeSalesOrderFormDetails(input) {
       continue;
     }
     if (field2.kind === "date") {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(text15) || Number.isNaN((/* @__PURE__ */ new Date(`${text15}T00:00:00Z`)).getTime())) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(text16) || Number.isNaN((/* @__PURE__ */ new Date(`${text16}T00:00:00Z`)).getTime())) {
         problems.push(`${field2.label} must be a date (YYYY-MM-DD).`);
         continue;
       }
-      out[field2.key] = text15;
+      out[field2.key] = text16;
       continue;
     }
     const max = field2.kind === "longText" ? MAX_LONG_TEXT : MAX_TEXT2;
-    if (text15.length > max) {
+    if (text16.length > max) {
       problems.push(`${field2.label} must be at most ${max} characters.`);
       continue;
     }
-    out[field2.key] = text15;
+    out[field2.key] = text16;
   }
   if (problems.length) throw new SalesOrderFormValidationError(problems);
   return out;
@@ -53273,10 +53465,10 @@ function statusLabel(status) {
   }
 }
 function splitDescription2(description) {
-  const text15 = String(description || "").trim();
-  const cut = text15.search(/\s[-–|]\s/);
-  if (cut < 0) return { name: text15, secondary: "" };
-  return { name: text15.slice(0, cut).trim(), secondary: text15.slice(cut + 3).trim() };
+  const text16 = String(description || "").trim();
+  const cut = text16.search(/\s[-–|]\s/);
+  if (cut < 0) return { name: text16, secondary: "" };
+  return { name: text16.slice(0, cut).trim(), secondary: text16.slice(cut + 3).trim() };
 }
 function buildSalesOrderDocument(input, context) {
   const form = context.includeFormDetails === false ? {} : readSalesOrderFormDetails(input.formDetails);
@@ -54069,8 +54261,8 @@ function numEq(a, b) {
 function displayValue(value) {
   if (value == null || value === "") return null;
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  const text15 = String(value).trim();
-  return text15 || null;
+  const text16 = String(value).trim();
+  return text16 || null;
 }
 function findExisting(code, existing) {
   const key2 = normCode(code);
@@ -55939,7 +56131,7 @@ function analyzeWorkbook(wb, input = {}) {
       const values = XLSX6.utils.sheet_to_json(wb.Sheets[selected.name], { defval: "" }).map((row2) => valueText(row2[source])).filter(Boolean);
       const counts = /* @__PURE__ */ new Map();
       for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
-      const duplicates = [...counts.values()].filter((count2) => count2 > 1).reduce((sum, count2) => sum + count2 - 1, 0);
+      const duplicates = [...counts.values()].filter((count3) => count3 > 1).reduce((sum, count3) => sum + count3 - 1, 0);
       relationships.push({ key: key2, duplicateCount: duplicates, sampleValues: [...counts.keys()].slice(0, 5) });
     }
   }
@@ -60367,8 +60559,8 @@ function instrumentForLabel(label) {
   const cleaned = label.replace(/\(suspended\)/i, "").replace(/\([^)]*\)/g, "").trim().toLowerCase();
   return LME_INSTRUMENTS.find((row2) => row2.name.toLowerCase() === cleaned) || LME_INSTRUMENTS.find((row2) => cleaned.startsWith(row2.name.toLowerCase())) || null;
 }
-function parseLmeOfficialPriceTable(text15) {
-  const lines = text15.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+function parseLmeOfficialPriceTable(text16) {
+  const lines = text16.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const sheetDate = parseLmeDate(lines.find((line) => /^\d{1,2}\s+[A-Za-z]{3}\s+\d{2}/.test(line)) || "");
   const rows = [];
   for (const line of lines) {
@@ -60886,9 +61078,9 @@ async function readCapped(r) {
   const declared = Number(r.headers?.get("content-length") ?? NaN);
   if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
   if (!r.body) {
-    const text15 = await r.text();
-    if (Buffer.byteLength(text15, "utf8") > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
-    return text15;
+    const text16 = await r.text();
+    if (Buffer.byteLength(text16, "utf8") > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
+    return text16;
   }
   const reader = r.body.getReader();
   const chunks = [];
@@ -64487,11 +64679,11 @@ function conflictMessageFor(action) {
   return action === "take" || action === "assign" ? ASSIGN_CONFLICT_MESSAGE : CHANGED_CONFLICT_MESSAGE;
 }
 async function updateRequestIfUnchanged(tx, row2, action, data) {
-  const { count: count2 } = await tx.technicalOfficeRequest.updateMany({
+  const { count: count3 } = await tx.technicalOfficeRequest.updateMany({
     where: { id: row2.id, customCableState: row2.customCableState, assignedToUserId: row2.assignedToUserId },
     data
   });
-  if (count2 === 0) {
+  if (count3 === 0) {
     throw Object.assign(new Error(conflictMessageFor(action)), { code: "CONFLICT" });
   }
 }
@@ -64514,8 +64706,8 @@ function isVipProcess(processCode) {
 }
 function formatAutoCostReasons(reasons) {
   const unique3 = Array.from(new Set(reasons.map((r) => r.trim()).filter(Boolean)));
-  const text15 = unique3.length ? unique3.join(" | ") : "Costing is not ready.";
-  return text15.length > MAX_REASON_LENGTH ? `${text15.slice(0, MAX_REASON_LENGTH - 3)}...` : text15;
+  const text16 = unique3.length ? unique3.join(" | ") : "Costing is not ready.";
+  return text16.length > MAX_REASON_LENGTH ? `${text16.slice(0, MAX_REASON_LENGTH - 3)}...` : text16;
 }
 function reasonsOf(err) {
   const coded2 = err;
@@ -64585,13 +64777,13 @@ async function autoCostVipRequest(input) {
       await notifySalesOwnersCopy("VIP_AUTO_COSTED_TO_SALES", { ...context, salesOwnerUserIds });
       return { outcome: "SALES_READY" };
     }
-    const reasonText = formatAutoCostReasons(reasons);
+    const reasonText2 = formatAutoCostReasons(reasons);
     const same = tcrStatusForCustomCableState("COSTING_IN_PROGRESS");
     await prisma5.technicalOfficeRequest.updateMany({
       where: { id: row2.id, customCableState: "COSTING_IN_PROGRESS" },
-      data: { lastReason: reasonText }
+      data: { lastReason: reasonText2 }
     });
-    await recordAutoCostEvent(row2, same, "COSTING_IN_PROGRESS", `VIP auto-costing blocked: ${reasonText}`, actor);
+    await recordAutoCostEvent(row2, same, "COSTING_IN_PROGRESS", `VIP auto-costing blocked: ${reasonText2}`, actor);
     await appendServerAudit({
       actorId: actor.id,
       actorName: actorName6,
@@ -64599,11 +64791,11 @@ async function autoCostVipRequest(input) {
       entityId: row2.requestNumber,
       action: "VIP_AUTO_COST_FALLBACK",
       oldValue: { state: "COSTING_IN_PROGRESS" },
-      newValue: { state: "COSTING_IN_PROGRESS", reason: reasonText },
+      newValue: { state: "COSTING_IN_PROGRESS", reason: reasonText2 },
       message: `VIP request ${row2.requestNumber}: auto-costing blocked, manual costing required`
     }).catch((e) => console.warn("[vip-auto-cost] audit failed", row2.requestNumber, e));
-    await notifyWorkflowTransition("VIP_AUTO_COST_FALLBACK", { ...context, reason: reasonText, recipientGroup: "costing" });
-    await notifyWorkflowTransition("VIP_AUTO_COST_FALLBACK", { ...context, reason: reasonText, recipientGroup: "tech_lead" });
+    await notifyWorkflowTransition("VIP_AUTO_COST_FALLBACK", { ...context, reason: reasonText2, recipientGroup: "costing" });
+    await notifyWorkflowTransition("VIP_AUTO_COST_FALLBACK", { ...context, reason: reasonText2, recipientGroup: "tech_lead" });
     return { outcome: "FALLBACK", reasons };
   } catch (err) {
     console.error("[vip-auto-cost] failed (approve response not affected)", requestId, err);
@@ -67252,7 +67444,7 @@ function summarizeTickets(events, now, mode, calendar) {
   return {
     perTicket,
     perUser: [...userMs].map(([userId, ms2]) => ({ userId, engineerMs: ms2, tickets: userTickets.get(userId)?.size || 0 })),
-    closedPerDay: [...closedDays].map(([day, count2]) => ({ day, count: count2 })).sort((a, b) => a.day.localeCompare(b.day))
+    closedPerDay: [...closedDays].map(([day, count3]) => ({ day, count: count3 })).sort((a, b) => a.day.localeCompare(b.day))
   };
 }
 
@@ -67750,11 +67942,11 @@ function rankDesignBomCandidates(targetSpec, candidates, opts = {}) {
   return scored.slice(0, limit);
 }
 function inferBomStage(layerPart, componentType) {
-  const text15 = `${layerPart || ""} ${componentType || ""}`.toUpperCase();
-  if (/ARMOU?R|SWA|STA|AWA/.test(text15)) return "ARMOURING";
-  if (/SHEATH|JACKET/.test(text15)) return "SHEATHING";
-  if (/INSUL|XLPE/.test(text15)) return "INSULATION";
-  if (/SCREEN|TAPE|BEDDING|LAY/.test(text15)) return "ASSEMBLING";
+  const text16 = `${layerPart || ""} ${componentType || ""}`.toUpperCase();
+  if (/ARMOU?R|SWA|STA|AWA/.test(text16)) return "ARMOURING";
+  if (/SHEATH|JACKET/.test(text16)) return "SHEATHING";
+  if (/INSUL|XLPE/.test(text16)) return "INSULATION";
+  if (/SCREEN|TAPE|BEDDING|LAY/.test(text16)) return "ASSEMBLING";
   return "WIRE_DRAWING";
 }
 function designBomToCustomCablePrefill(bom) {
@@ -69025,6 +69217,231 @@ var import_express12 = require("express");
 init_auth();
 init_quotationFlowService();
 
+// src/server/quotationFlowCounters.ts
+init_quotationFlowService();
+var LABEL = {
+  new: "New inquiries",
+  updates: "Updates",
+  clarifications: "Clarifications waiting",
+  returnRequests: "Return requests open"
+};
+async function getFlowCounters(actor, audienceParam) {
+  const who = requireActor(actor);
+  const wanted = audienceParam === "SALES" || audienceParam === "TECHNICAL_OFFICE" ? audienceParam : null;
+  const audience = wanted ?? (who.roles.technicalOffice ? "TECHNICAL_OFFICE" : "SALES");
+  if (audience === "TECHNICAL_OFFICE" && !who.roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office has these counters.", "FORBIDDEN");
+  if (audience === "SALES" && !who.roles.sales) throw new QuotationFlowError("Only Sales has these counters.", "FORBIDDEN");
+  const keys = ["new", "updates", "clarifications", "returnRequests"];
+  if (audience === "TECHNICAL_OFFICE") {
+    const scopeFor = (key2) => key2 === "new" || key2 === "updates" ? "box" : who.roles.technicalOfficeManager ? "all" : "mine";
+    const counters2 = await Promise.all(
+      keys.map(async (key2) => {
+        const query = { scope: scopeFor(key2), counter: key2 };
+        const list = await listTechnicalOfficeQuotations({ ...query, pageSize: 1 }, actor);
+        return { key: key2, label: LABEL[key2], count: list.total, open: { list: "technical-office", query } };
+      })
+    );
+    return { audience, counters: counters2 };
+  }
+  const manager = [...actor.roles || [], actor.role || ""].map((r) => String(r).toUpperCase()).some((r) => r === "SALES_MANAGER" || r === "SYSTEM_ADMINISTRATOR");
+  const scope = manager ? "all" : "mine";
+  const queryFor = (key2) => key2 === "new" ? { scope, whereNow: "DRAFT" } : key2 === "updates" ? { scope, whereNow: "RETURNED,PRICED" } : { scope, counter: key2 };
+  const counters = await Promise.all(
+    keys.map(async (key2) => {
+      const query = queryFor(key2);
+      const list = await listSalesQuotationFlows({ ...query, pageSize: 1 }, actor);
+      return { key: key2, label: LABEL[key2], count: list.total, open: { list: "sales", query } };
+    })
+  );
+  return { audience, counters };
+}
+
+// src/server/technicalOfficeManagerPilot.ts
+init_quotationFlowService();
+var PILOT_CLASSIFICATIONS = [
+  { key: "LOCAL", label: "Local" },
+  { key: "EXPORT_EUROPE", label: "Export Europe" },
+  { key: "EXPORT_AFRICA", label: "Export Africa" },
+  { key: "NOT_SET", label: "Region not set" }
+];
+var PILOT_STATUSES = [
+  { key: "IN_BOX", label: "In the box" },
+  { key: "IN_PROGRESS", label: "In progress" },
+  { key: "ON_HOLD", label: "On hold" },
+  { key: "AT_PROCUREMENT", label: "At Procurement" },
+  { key: "RETURNED_TO_SALES", label: "Returned to Sales" },
+  { key: "RELEASED", label: "Released" }
+];
+var PILOT_OWNERS = [
+  { key: "TECHNICAL_OFFICE", label: "Technical Office" },
+  { key: "PROCUREMENT", label: "Procurement" },
+  { key: "COSTING", label: "Costing" },
+  { key: "SALES", label: "Sales" }
+];
+async function count(query, actor) {
+  const list = await listTechnicalOfficeQuotations({ ...query, pageSize: 1 }, actor);
+  return { count: list.total, open: { list: "technical-office", query } };
+}
+async function getTechnicalOfficeManagerPilot(actor) {
+  const who = requireActor(actor);
+  if (!who.roles.technicalOfficeManager) throw new QuotationFlowError("Only the Technical Office manager sees this dashboard.", "FORBIDDEN");
+  const classifications = await Promise.all(
+    PILOT_CLASSIFICATIONS.map(async (c) => ({
+      key: c.key,
+      label: c.label,
+      total: await count({ scope: "tracking", classification: c.key }, actor),
+      byStatus: await Promise.all(PILOT_STATUSES.map(async (s2) => ({ key: s2.key, label: s2.label, ...await count({ scope: "tracking", classification: c.key, status: s2.key }, actor) })))
+    }))
+  );
+  const owners = await Promise.all(PILOT_OWNERS.map(async (o) => ({ key: o.key, label: o.label, ...await count({ scope: "tracking", owningDepartment: o.key }, actor) })));
+  return { classifications, owners };
+}
+
+// src/server/quotationChatService.ts
+init_db();
+init_quotationFlowService();
+init_quotationChatAccess();
+
+// src/server/quotationChatNotifications.ts
+init_db();
+init_userNotificationService();
+init_notificationEventChannels();
+init_quotationFlowNotifications();
+init_notificationTargets();
+
+// src/domain/quotationComments.ts
+init_quotationFlow();
+var COMMENT_DEPARTMENTS = ["SALES", "TECHNICAL_OFFICE", "COSTING", "PROCUREMENT", "PLANNING"];
+var CHAT_MESSAGE_TYPES = ["COMMENT", "RETURN_REQUEST"];
+var DEPARTMENT_LABEL = {
+  SALES: "Sales",
+  TECHNICAL_OFFICE: "Technical Office",
+  COSTING: "Costing",
+  PROCUREMENT: "Procurement",
+  PLANNING: "Planning"
+};
+function isCommentDepartment(value) {
+  return typeof value === "string" && COMMENT_DEPARTMENTS.includes(value);
+}
+function isChatMessageType(value) {
+  return typeof value === "string" && CHAT_MESSAGE_TYPES.includes(value);
+}
+function actorDepartments(roles) {
+  const out = [];
+  if (roles.sales) out.push("SALES");
+  if (roles.technicalOffice) out.push("TECHNICAL_OFFICE");
+  if (roles.procurement) out.push("PROCUREMENT");
+  if (roles.costing) out.push("COSTING");
+  if (roles.planning) out.push("PLANNING");
+  return out;
+}
+function chatPostViolation(roles, input) {
+  if (input.type === "COMMENT") return null;
+  if (isViewOnlyPlanning(roles)) {
+    return { code: "FORBIDDEN", message: "Planning writes comments only. A return request comes from a department in the flow." };
+  }
+  if (!input.ownerDepartment) {
+    return { code: "INVALID_STATE", message: "This quotation is closed, so there is nothing to return." };
+  }
+  if (input.toDepartment && input.toDepartment !== input.ownerDepartment) {
+    return { code: "VALIDATION_FAILED", message: `A return request goes to the department that owns the quotation now: ${DEPARTMENT_LABEL[input.ownerDepartment]}.` };
+  }
+  const mine = actorDepartments(roles).filter((d) => d !== "PLANNING");
+  if (!mine.length) return { code: "FORBIDDEN", message: "Your role cannot send a return request." };
+  if (mine.includes(input.ownerDepartment)) {
+    return { code: "VALIDATION_FAILED", message: "Your department owns this quotation. Use the step itself, not a return request." };
+  }
+  if (!input.reason.trim()) return { code: "VALIDATION_FAILED", message: "A return request needs a reason." };
+  return null;
+}
+function requesterDepartment(roles, ownerDepartment) {
+  const mine = actorDepartments(roles).filter((d) => d !== "PLANNING");
+  return mine.find((d) => d !== ownerDepartment) ?? null;
+}
+function mayResolveReturnRequest(roles, requestDepartment) {
+  if (isViewOnlyPlanning(roles)) return false;
+  return actorDepartments(roles).includes(requestDepartment);
+}
+function acceptStepFor(ownerDepartment) {
+  switch (ownerDepartment) {
+    case "COSTING":
+      return { kind: "FLOW_ACTION", action: "costing_return_to_technical_office" };
+    case "TECHNICAL_OFFICE":
+      return { kind: "FLOW_ACTION", action: "return_to_sales" };
+    case "SALES":
+      return { kind: "COPY_TO_NEW_VERSION" };
+    default:
+      return { kind: "NONE", reason: "Procurement answers through its own reply step, so a return request cannot be accepted there." };
+  }
+}
+function resolutionViolation(status, decision, reason) {
+  if (status !== "OPEN") return { code: "INVALID_STATE", message: `This request is already ${status.toLowerCase()}.` };
+  if (decision === "DECLINE" && !reason.trim()) return { code: "VALIDATION_FAILED", message: "Say why the request is declined." };
+  return null;
+}
+
+// src/server/quotationChatNotifications.ts
+function audienceOf({ department, salesUserId, holderUserId, onlyUsers, extraRoles }) {
+  if (onlyUsers) return { users: onlyUsers, roles: extraRoles ?? [] };
+  switch (department) {
+    case "SALES":
+      return { users: salesUserId ? [salesUserId] : [], roles: [] };
+    case "TECHNICAL_OFFICE":
+      return holderUserId ? { users: [holderUserId], roles: ["TECHNICAL_OFFICE_MANAGER"] } : { users: [], roles: TECHNICAL_OFFICE_ROLES2 };
+    case "COSTING":
+      return { users: [], roles: COSTING_ROLES2 };
+    case "PROCUREMENT":
+      return { users: [], roles: PROCUREMENT_ROLES };
+    case "PLANNING":
+      return { users: [], roles: PLANNING_ROLES };
+  }
+}
+function linkFor(department, inquiryId) {
+  switch (department) {
+    case "SALES":
+      return notificationPaths.salesQuotation(inquiryId);
+    case "TECHNICAL_OFFICE":
+      return notificationPaths.toQuotation(inquiryId);
+    case "COSTING":
+      return notificationPaths.costingQuotation(inquiryId);
+    case "PROCUREMENT":
+      return notificationPaths.departmentBox("procurement", inquiryId);
+    case "PLANNING":
+      return notificationPaths.departmentBox("planning", inquiryId);
+  }
+}
+async function notifyChat(notice) {
+  const prisma5 = getPrisma();
+  if (!prisma5) return;
+  try {
+    const off = await disabledChannelsFor(notice.eventCode).catch(() => /* @__PURE__ */ new Set());
+    if (off.has("BELL")) return;
+    const told = /* @__PURE__ */ new Set();
+    for (const a of notice.audiences) {
+      const { users, roles } = audienceOf(a);
+      const fresh = (await recipientsFor(users.filter(Boolean), roles, notice.actorUserId)).filter((u) => !told.has(u.id));
+      for (const u of fresh) told.add(u.id);
+      const link = linkFor(a.department, notice.inquiryId);
+      for (const u of fresh) {
+        await createUserNotification({
+          userAccountId: u.id,
+          title: notice.title,
+          message: notice.message,
+          eventCode: notice.eventCode,
+          entityType: "CommercialInquiry",
+          entityId: notice.inquiryId,
+          link
+        });
+      }
+    }
+  } catch (err) {
+    console.warn("[quotation-chat] notification failed:", err instanceof Error ? err.message : err);
+  }
+}
+function directedTitle(inquiryNumber, versionNo, from, to) {
+  return `${from} wrote to ${DEPARTMENT_LABEL[to]}: ${inquiryNumber} V${versionNo}`;
+}
+
 // src/server/quotationFlowTechnicalRepository.ts
 init_db();
 init_liveHub();
@@ -69106,18 +69523,18 @@ var COLOURS = ["BLACK", "RED", "BLUE", "GREY", "GRAY", "ORANGE", "YELLOW", "GREE
 function num9(s2) {
   return Number(s2.replace(",", "."));
 }
-function firstMatch(text15, table2) {
-  for (const [re, value] of table2) if (re.test(text15)) return value;
+function firstMatch(text16, table2) {
+  for (const [re, value] of table2) if (re.test(text16)) return value;
   return void 0;
 }
-function normaliseVoltage(text15) {
-  const m2 = text15.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text15.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
+function normaliseVoltage(text16) {
+  const m2 = text16.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text16.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
   if (m2) {
     const uo = num9(m2[1]);
     const u = num9(m2[2]);
     if (uo > 0 && u > uo && u <= 800) return `${trimNum(uo)}/${trimNum(u)}`;
   }
-  const single = text15.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
+  const single = text16.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
   if (single) {
     const u = num9(single[1]);
     const pairs = { "1": "0.6/1", "11": "6.35/11", "10": "6/10", "20": "12/20", "33": "19/33", "30": "18/30", "132": "76/132", "220": "127/220" };
@@ -69129,34 +69546,34 @@ function trimNum(n2) {
   return String(Number(n2.toFixed(3)));
 }
 function parseCableRequest(raw) {
-  const text15 = ` ${String(raw || "").replace(/×/g, "x").replace(/\s+/g, " ").trim()} `;
+  const text16 = ` ${String(raw || "").replace(/×/g, "x").replace(/\s+/g, " ").trim()} `;
   const out = {};
-  if (/\b(CU|COPPER)\b/i.test(text15) || /^\s*N(?!A)\d?/.test(text15)) out.conductor = "CU";
-  if (/\b(AL|ALU|ALUMINIUM|ALUMINUM)\b/i.test(text15) || /\bNA2X/i.test(text15)) out.conductor = "AL";
-  const csa = text15.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text15.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
+  if (/\b(CU|COPPER)\b/i.test(text16) || /^\s*N(?!A)\d?/.test(text16)) out.conductor = "CU";
+  if (/\b(AL|ALU|ALUMINIUM|ALUMINUM)\b/i.test(text16) || /\bNA2X/i.test(text16)) out.conductor = "AL";
+  const csa = text16.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text16.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
   if (csa) {
     out.cores = Number(csa[1]);
     out.sizeMm2 = num9(csa[2]);
     if (csa[3]) out.screenMm2 = num9(csa[3]);
   }
-  out.insulation = firstMatch(text15, INSULATIONS);
-  out.armour = firstMatch(text15, ARMOURS);
-  out.screen = firstMatch(text15, SCREENS);
+  out.insulation = firstMatch(text16, INSULATIONS);
+  out.armour = firstMatch(text16, ARMOURS);
+  out.screen = firstMatch(text16, SCREENS);
   const sheathHits = SHEATHS.flatMap(([re, value]) => {
     const g = new RegExp(re.source, "gi");
     const hits = [];
     let m2;
-    while (m2 = g.exec(text15)) hits.push({ at: m2.index, value });
+    while (m2 = g.exec(text16)) hits.push({ at: m2.index, value });
     return hits;
   }).sort((a, b) => a.at - b.at);
   const lastSheath = sheathHits[sheathHits.length - 1];
   if (lastSheath && !(lastSheath.value === "PVC" && out.insulation === "PVC" && sheathHits.length === 1)) {
     out.sheath = lastSheath.value;
   }
-  out.voltage = normaliseVoltage(text15);
-  const std = text15.match(/\b(IEC|BS|SASO|VDE|NFC|IEEE)\s*-?\s*(\d{3,5}(?:-\d+)?)/i);
+  out.voltage = normaliseVoltage(text16);
+  const std = text16.match(/\b(IEC|BS|SASO|VDE|NFC|IEEE)\s*-?\s*(\d{3,5}(?:-\d+)?)/i);
   if (std) out.standard = `${std[1].toUpperCase()} ${std[2]}`;
-  const colour = COLOURS.find((c) => new RegExp(`\\b${c}\\b`, "i").test(text15));
+  const colour = COLOURS.find((c) => new RegExp(`\\b${c}\\b`, "i").test(text16));
   if (colour) out.colour = colour === "GRAY" ? "GREY" : colour;
   for (const k of Object.keys(out)) {
     if (out[k] === void 0) delete out[k];
@@ -69254,15 +69671,15 @@ function proposeLine(input, catalogue) {
 }
 function proposeLines(lines, catalogue) {
   const proposals = lines.map((l) => proposeLine(l, catalogue));
-  const count2 = (o) => proposals.filter((p) => p.outcome === o).length;
+  const count3 = (o) => proposals.filter((p) => p.outcome === o).length;
   return {
     proposals,
     summary: {
       total: proposals.length,
-      exists: count2("EXISTS"),
-      close: count2("CLOSE"),
-      newDesign: count2("NEW_DESIGN"),
-      needsInfo: count2("NEEDS_INFO"),
+      exists: count3("EXISTS"),
+      close: count3("CLOSE"),
+      newDesign: count3("NEW_DESIGN"),
+      needsInfo: count3("NEEDS_INFO"),
       missingQuantity: proposals.filter((p) => p.quantity === null).length
     },
     questions: proposals.flatMap((p) => p.questions)
@@ -69296,8 +69713,8 @@ function extractBoqLines(rows, sourceName) {
   const start = headerRow === null ? 0 : headerRow + 1;
   for (let r = start; r < rows.length; r += 1) {
     const cells = (rows[r] || []).map(cell3);
-    const text15 = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
-    if (!text15 || !/\d/.test(text15)) continue;
+    const text16 = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
+    if (!text16 || !/\d/.test(text16)) continue;
     const qtyRaw = qtyCol >= 0 ? cells[qtyCol] : "";
     const qty = qtyRaw ? Number(qtyRaw.replace(/,/g, "")) : NaN;
     let uom = uomCol >= 0 ? cells[uomCol] : "";
@@ -69307,7 +69724,7 @@ function extractBoqLines(rows, sourceName) {
     }
     lines.push({
       lineNo: lines.length + 1,
-      text: text15,
+      text: text16,
       quantity: Number.isFinite(qty) && qty > 0 ? qty : null,
       uom: uom || null,
       source: `${sourceName} \xB7 row ${r + 1}`
@@ -69316,9 +69733,9 @@ function extractBoqLines(rows, sourceName) {
   if (lines.length === 0) warnings.push("No cable lines were found in this file.");
   return { lines, headerRow, warnings };
 }
-function extractTextLines(text15, sourceName = "Pasted text") {
+function extractTextLines(text16, sourceName = "Pasted text") {
   const lines = [];
-  for (const [i, rawLine] of String(text15 || "").split(/\r?\n/).entries()) {
+  for (const [i, rawLine] of String(text16 || "").split(/\r?\n/).entries()) {
     const line = rawLine.trim();
     if (!line || !/\d/.test(line)) continue;
     const q = line.match(/[-–,;]\s*(\d+(?:[.,]\d+)?)\s*(km|kms|m|mtr|mtrs|meters?|metres?)\s*$/i);
@@ -69361,24 +69778,24 @@ function kvFromVolts(uo, u) {
   return `${kvFigure(a / 1e3)}/${kvFigure(b / 1e3)}`;
 }
 function cableVoltageKv(raw) {
-  const text15 = String(raw ?? "");
-  if (!text15.trim()) return void 0;
-  const kvPair = text15.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, "i"));
+  const text16 = String(raw ?? "");
+  if (!text16.trim()) return void 0;
+  const kvPair = text16.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, "i"));
   if (kvPair) return normaliseVoltage(kvPair[0]);
-  const voltPair = text15.match(new RegExp(`${PAIR}\\s*v\\b`, "i"));
+  const voltPair = text16.match(new RegExp(`${PAIR}\\s*v\\b`, "i"));
   if (voltPair) return kvFromVolts(voltPair[1], voltPair[2]);
-  for (const m2 of text15.matchAll(new RegExp(`(?<![\\dx\xD7.,/])${PAIR}(?![\\d.,/])`, "gi"))) {
+  for (const m2 of text16.matchAll(new RegExp(`(?<![\\dx\xD7.,/])${PAIR}(?![\\d.,/])`, "gi"))) {
     if (VOLT_RATINGS.has(`${Number(m2[1])}/${Number(m2[2])}`)) return kvFromVolts(m2[1], m2[2]);
   }
-  return normaliseVoltage(text15);
+  return normaliseVoltage(text16);
 }
 function cableVoltageLabel(raw) {
   const kv = cableVoltageKv(raw);
   return kv ? `${kv} kV` : String(raw ?? "").trim();
 }
 var CORE_PARAM_KEYS = ["conductor", "cores", "sizeMm2", "voltage"];
-function num10(text15) {
-  const t = String(text15).trim();
+function num10(text16) {
+  const t = String(text16).trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
   return Number(t.replace(",", "."));
 }
@@ -69389,26 +69806,26 @@ function positive7(value) {
 }
 var NUMBER = "(\\d[\\d,]*(?:\\.\\d+)?)";
 function readCableFigures(raw) {
-  const text15 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
+  const text16 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
   const out = {};
-  const dia = text15.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text15.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
+  const dia = text16.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text16.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
   if (dia) out.outerDiameterMm = positive7(dia[1]);
-  const weight = text15.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
+  const weight = text16.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
   if (weight) out.approxWeightKgKm = positive7(weight[1]);
-  const tolerance2 = text15.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
+  const tolerance2 = text16.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
   if (tolerance2) out.tolerancePercent = positive7(tolerance2[1]);
-  const length = text15.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
+  const length = text16.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
   if (length) {
     const value = positive7(length[1]);
     if (value) out.lengthMeters = /^km/i.test(length[2]) ? value * 1e3 : value;
   }
   return out;
 }
-function readCableParameters(text15) {
-  const parsed = parseCableRequest(text15);
-  const figures2 = readCableFigures(text15);
+function readCableParameters(text16) {
+  const parsed = parseCableRequest(text16);
+  const figures2 = readCableFigures(text16);
   const out = { ...parsed };
-  const voltage = cableVoltageKv(text15);
+  const voltage = cableVoltageKv(text16);
   if (voltage) out.voltage = voltage;
   if (figures2.outerDiameterMm) out.outerDiameterMm = figures2.outerDiameterMm;
   if (figures2.approxWeightKgKm) out.approxWeightKgKm = figures2.approxWeightKgKm;
@@ -69434,9 +69851,9 @@ var FIELD_NAMES = [
   [/^(length\s*)?tolerance(\s*\(.*\))?$/i, "tolerance"]
 ];
 function cableFieldOf(label) {
-  const text15 = String(label || "").trim().replace(/[:：]$/, "").trim();
-  if (!text15 || text15.length > 60) return null;
-  for (const [re, field2] of FIELD_NAMES) if (re.test(text15)) return field2;
+  const text16 = String(label || "").trim().replace(/[:：]$/, "").trim();
+  if (!text16 || text16.length > 60) return null;
+  for (const [re, field2] of FIELD_NAMES) if (re.test(text16)) return field2;
   return null;
 }
 function headerUnit(label) {
@@ -69533,10 +69950,10 @@ function cleanCableParams(input) {
       const n2 = positive7(v);
       if (n2 !== void 0) out[f.key] = n2;
     } else {
-      const text15 = String(v).trim().slice(0, 60);
-      if (!text15) continue;
-      if (f.key === "voltage") out[f.key] = cableVoltageKv(text15) ?? text15;
-      else out[f.key] = f.key === "conductor" ? text15.toUpperCase() : text15;
+      const text16 = String(v).trim().slice(0, 60);
+      if (!text16) continue;
+      if (f.key === "voltage") out[f.key] = cableVoltageKv(text16) ?? text16;
+      else out[f.key] = f.key === "conductor" ? text16.toUpperCase() : text16;
     }
   }
   return out;
@@ -69699,6 +70116,18 @@ function requireViewer(actor) {
   }
   return roles;
 }
+async function requireContentViewer(actor, inquiryId) {
+  const roles = requireViewer(actor);
+  if (!isViewOnlyPlanning(roles)) return roles;
+  const flow = await prismaOrThrow6().quotationFlow.findFirst({
+    where: { OR: [{ inquiryId }, { inquiry: { inquiryNumber: inquiryId } }] },
+    select: { releasedAt: true }
+  });
+  if (!flow?.releasedAt) {
+    throw new QuotationFlowError("Planning reads the technical content after release. Until then it follows the status and the history.", "FORBIDDEN");
+  }
+  return roles;
+}
 function requireEngineer(actor) {
   const roles = requireViewer(actor);
   if (!roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office changes the technical side of a quotation.", "FORBIDDEN");
@@ -69799,7 +70228,7 @@ function withoutKind(file) {
   return rest;
 }
 async function getTechnicalOfficeQuotation(inquiryId, actor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   const prisma5 = prismaOrThrow6();
   const inquiry = await loadInquiryForTechnical(inquiryId);
   const materialNumbers = [...new Set(inquiry.lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
@@ -70010,8 +70439,8 @@ function technicalLinePatch(body) {
     result.negativeTolerancePercent = minus.value;
   }
   if (body.description2 !== void 0) {
-    const text15 = body.description2 === null ? null : String(body.description2).trim().slice(0, 500);
-    result.description2 = text15 || null;
+    const text16 = body.description2 === null ? null : String(body.description2).trim().slice(0, 500);
+    result.description2 = text16 || null;
   }
   return result;
 }
@@ -70093,9 +70522,9 @@ function requiredLength(value) {
 function englishText(value, label, max) {
   const checked = validateEnglishOnlyText(value, label);
   if (checked.ok === false) throw new QuotationFlowError(checked.message, "VALIDATION_FAILED");
-  const text15 = checked.value.trim();
-  if (text15.length > max) throw new QuotationFlowError(`${label} can have at most ${max} characters.`, "VALIDATION_FAILED");
-  return text15;
+  const text16 = checked.value.trim();
+  if (text16.length > max) throw new QuotationFlowError(`${label} can have at most ${max} characters.`, "VALIDATION_FAILED");
+  return text16;
 }
 async function addTechnicalOfficeLine(inquiryId, body, actor) {
   requireEngineer(actor);
@@ -70347,7 +70776,7 @@ async function removeTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 async function readTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   await assertLineOfInquiry(inquiryId, lineId);
   return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
 }
@@ -70388,26 +70817,26 @@ async function readTechnicalSheet(inquiryId, lineId, attachmentId, actor) {
   return getInquiryLineAttachmentContent(lineId, attachmentId, { only: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
 }
 async function listQuotationFiles(inquiryId, actor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   return listInquiryAttachments(inquiryId, actor);
 }
 async function readQuotationFile(inquiryId, attachmentId, actor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   return getInquiryAttachmentContent(inquiryId, attachmentId, actor);
 }
 async function searchTechnicalCables(search, actor) {
   requireEngineer(actor);
-  const text15 = typeof search === "string" ? search.trim() : "";
-  if (text15.length < 2) return { cables: [], adverse: { status: adverseCableSourceEnabled() ? "ready" : "not_connected" } };
+  const text16 = typeof search === "string" ? search.trim() : "";
+  if (text16.length < 2) return { cables: [], adverse: { status: adverseCableSourceEnabled() ? "ready" : "not_connected" } };
   const prisma5 = prismaOrThrow6();
   const rows = await prisma5.cableMaster.findMany({
     // The catalog's own filter: active, GLOBAL cables only (no customer's private cables), test cables left out.
-    where: cableSearchWhere({ q: text15, customerMasterIds: [] }),
+    where: cableSearchWhere({ q: text16, customerMasterIds: [] }),
     take: 20,
     orderBy: { materialNumber: "asc" },
     select: { materialNumber: true, itemCode: true, description: true, voltage: true, conductor: true, conductorSize: true, cores: true, diameter: true, weight: true }
   });
-  const adverse = await lookupAdverseCable(text15);
+  const adverse = await lookupAdverseCable(text16);
   return {
     cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num11(r.diameter), weight: num11(r.weight) })),
     adverse: { status: adverse.status === "not_connected" ? "not_connected" : adverse.status }
@@ -70437,9 +70866,6 @@ async function stampTechnicalContainerStudy(inquiryId, actor, body = {}) {
 async function readTechnicalLineFile(inquiryId, lineId, attachmentId, actor) {
   return readTechnicalOffer(inquiryId, lineId, attachmentId, actor);
 }
-var CHAT_TOPIC = "QUOTATION_CHAT";
-var CHAT_VISIBILITY = "INTERNAL";
-var CHAT_MAX_LENGTH = 2e3;
 async function chatScope(inquiryId) {
   const prisma5 = prismaOrThrow6();
   const inquiry = await prisma5.commercialInquiry.findFirst({
@@ -70449,86 +70875,6 @@ async function chatScope(inquiryId) {
   if (!inquiry) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
   const versions = inquiry.inquiryGroupKey ? await prisma5.commercialInquiry.findMany({ where: { inquiryGroupKey: inquiry.inquiryGroupKey }, select: { id: true, versionNo: true } }) : [{ id: inquiry.id, versionNo: inquiry.versionNo }];
   return { inquiry, versions };
-}
-async function listQuotationChat(inquiryId, actor) {
-  requireViewer(actor);
-  const prisma5 = prismaOrThrow6();
-  const { inquiry, versions } = await chatScope(inquiryId);
-  const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
-  const threads = await prisma5.technicalClarificationThread.findMany({
-    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
-    select: {
-      inquiryId: true,
-      messages: {
-        orderBy: { createdAt: "asc" },
-        take: 500,
-        select: { id: true, authorUserId: true, authorRole: true, content: true, metadata: true, createdAt: true, authorUser: { select: { fullName: true } } }
-      }
-    }
-  });
-  const messages = threads.flatMap(
-    (t) => t.messages.map((m2) => {
-      const meta2 = m2.metadata && typeof m2.metadata === "object" ? m2.metadata : {};
-      return {
-        id: m2.id,
-        authorName: m2.authorUser?.fullName || "Unknown",
-        authorRole: m2.authorRole,
-        versionNo: typeof meta2.versionNo === "number" ? meta2.versionNo : t.inquiryId ? versionOf.get(t.inquiryId) ?? null : null,
-        content: m2.content,
-        createdAt: m2.createdAt.toISOString(),
-        mine: Boolean(actor.id) && m2.authorUserId === actor.id
-      };
-    })
-  ).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const customerId = await chatCustomerId(inquiry);
-  return { messages, available: Boolean(customerId), reason: customerId ? null : "This quotation has no Customer Master customer, so the chat is off." };
-}
-async function chatCustomerId(inquiry) {
-  const ids = [inquiry.customerMasterId, inquiry.customerId].filter((v) => Boolean(v));
-  if (!ids.length) return null;
-  const rows = await prismaOrThrow6().customer.findMany({ where: { id: { in: ids } }, select: { id: true } });
-  return ids.find((id) => rows.some((r) => r.id === id)) ?? null;
-}
-async function postQuotationChat(inquiryId, body, actor) {
-  requireViewer(actor);
-  if (!actor.id) throw new QuotationFlowError("Sign in is required.", "UNAUTHORIZED");
-  const content = englishText(body.content, "The message", CHAT_MAX_LENGTH);
-  if (!content) throw new QuotationFlowError("Write a message first.", "VALIDATION_FAILED");
-  const prisma5 = prismaOrThrow6();
-  const { inquiry, versions } = await chatScope(inquiryId);
-  const customerId = await chatCustomerId(inquiry);
-  if (!customerId) throw new QuotationFlowError("This quotation has no Customer Master customer, so the chat is off.", "INVALID_STATE");
-  let thread = await prisma5.technicalClarificationThread.findFirst({
-    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
-    orderBy: { createdAt: "asc" },
-    select: { id: true }
-  });
-  if (!thread) {
-    thread = await prisma5.technicalClarificationThread.create({
-      data: { inquiryId: inquiry.id, customerId, topic: CHAT_TOPIC, createdByUserId: actor.id, visibility: CHAT_VISIBILITY },
-      select: { id: true }
-    });
-  }
-  const message = await prisma5.technicalClarificationMessage.create({
-    data: {
-      threadId: thread.id,
-      authorUserId: actor.id,
-      authorRole: primaryStaffRole([...actor.roles || [], actor.role || ""].filter(Boolean)),
-      content,
-      metadata: { versionNo: inquiry.versionNo, inquiryId: inquiry.id }
-    },
-    select: { id: true, authorRole: true, content: true, createdAt: true, authorUser: { select: { fullName: true } } }
-  });
-  await prisma5.technicalClarificationThread.update({ where: { id: thread.id }, data: { updatedAt: /* @__PURE__ */ new Date() } });
-  return {
-    id: message.id,
-    authorName: message.authorUser?.fullName || actor.name || "Unknown",
-    authorRole: message.authorRole,
-    versionNo: inquiry.versionNo,
-    content: message.content,
-    createdAt: message.createdAt.toISOString(),
-    mine: true
-  };
 }
 async function listTechnicalActivity(inquiryId, actor) {
   requireViewer(actor);
@@ -70552,6 +70898,517 @@ async function listTechnicalActivity(inquiryId, actor) {
   };
 }
 
+// src/server/quotationChatService.ts
+init_quotationFlow();
+var CHAT_TOPIC = "QUOTATION_CHAT";
+var CHAT_VISIBILITY = "INTERNAL";
+var CHAT_MAX_LENGTH = 2e3;
+function englishText2(value, label, max) {
+  const checked = validateEnglishOnlyText(value, label);
+  if (checked.ok === false) throw new QuotationFlowError(checked.message, "VALIDATION_FAILED");
+  const text16 = checked.value.trim();
+  if (text16.length > max) throw new QuotationFlowError(`${label} can have at most ${max} characters.`, "VALIDATION_FAILED");
+  return text16;
+}
+function prismaOrThrow7() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  return prisma5;
+}
+async function chatScopeOf(inquiryId) {
+  const prisma5 = prismaOrThrow7();
+  const inquiry = await loadVersion(inquiryId);
+  const versions = inquiry.inquiryGroupKey ? await prisma5.commercialInquiry.findMany({ where: { inquiryGroupKey: inquiry.inquiryGroupKey }, select: { id: true, versionNo: true } }) : [{ id: inquiry.id, versionNo: inquiry.versionNo }];
+  return { inquiry, versions, rootKey: inquiry.inquiryGroupKey || inquiry.id };
+}
+async function chatCustomerId(inquiry) {
+  const ids = [inquiry.customerMasterId, inquiry.customerId].filter((v) => Boolean(v));
+  if (!ids.length) return null;
+  const rows = await prismaOrThrow7().customer.findMany({ where: { id: { in: ids } }, select: { id: true } });
+  return ids.find((id) => rows.some((r) => r.id === id)) ?? null;
+}
+function metaOf3(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function toDepartmentOf(value) {
+  return isCommentDepartment(value) ? value : null;
+}
+async function listQuotationChat(inquiryId, actor) {
+  const roles = requireChatReader(actor);
+  const prisma5 = prismaOrThrow7();
+  const { inquiry, versions } = await chatScopeOf(inquiryId);
+  await assertChatScope(actor, roles, { id: inquiry.id, marketRegion: inquiry.marketRegion });
+  const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
+  const threads = await prisma5.technicalClarificationThread.findMany({
+    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
+    select: {
+      inquiryId: true,
+      messages: {
+        orderBy: { createdAt: "asc" },
+        take: 500,
+        select: {
+          id: true,
+          authorUserId: true,
+          authorRole: true,
+          content: true,
+          metadata: true,
+          toDepartment: true,
+          messageType: true,
+          createdAt: true,
+          authorUser: { select: { fullName: true } },
+          returnRequest: true
+        }
+      }
+    }
+  });
+  const personIds = /* @__PURE__ */ new Set();
+  for (const t of threads) for (const m2 of t.messages) if (m2.returnRequest) [m2.returnRequest.resolvedByUserId].forEach((id) => id && personIds.add(id));
+  const names = new Map(
+    personIds.size ? (await prisma5.userAccount.findMany({ where: { id: { in: [...personIds] } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]) : []
+  );
+  const hideCosting = isViewOnlyPlanning(roles);
+  const messages = threads.flatMap(
+    (t) => t.messages.map((m2) => {
+      const meta2 = metaOf3(m2.metadata);
+      const authorDepartment = toDepartmentOf(meta2.authorDepartment);
+      const hidden = hideCosting && authorDepartment === "COSTING";
+      const rr = m2.returnRequest;
+      return {
+        id: m2.id,
+        authorName: m2.authorUser?.fullName || "Unknown",
+        authorRole: m2.authorRole,
+        authorDepartment,
+        versionNo: typeof meta2.versionNo === "number" ? meta2.versionNo : t.inquiryId ? versionOf.get(t.inquiryId) ?? null : null,
+        content: hidden ? null : m2.content,
+        contentHidden: hidden,
+        createdAt: m2.createdAt.toISOString(),
+        mine: Boolean(actor.id) && m2.authorUserId === actor.id,
+        type: isChatMessageType(m2.messageType) ? m2.messageType : "COMMENT",
+        toDepartment: toDepartmentOf(m2.toDepartment),
+        returnRequest: rr ? {
+          id: rr.id,
+          status: rr.status,
+          toDepartment: rr.toDepartment,
+          requestedByName: m2.authorUser?.fullName ?? null,
+          requestedByDepartment: rr.requestedByDepartment,
+          reason: hidden ? "" : rr.reason,
+          resolvedByName: rr.resolvedByUserId ? names.get(rr.resolvedByUserId) ?? null : null,
+          resolvedAt: rr.resolvedAt ? rr.resolvedAt.toISOString() : null,
+          resolutionReason: rr.resolutionReason,
+          linkedAction: rr.linkedAction,
+          linkedFlowEventId: rr.linkedFlowEventId
+        } : null
+      };
+    })
+  ).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const owner = flowOwnerOf(stateOf(inquiry));
+  const ownerDepartment = owner.department ?? null;
+  const mine = actorDepartments(roles).filter((d) => d !== "PLANNING");
+  return {
+    messages,
+    available: true,
+    reason: null,
+    ownerDepartment,
+    canRequestReturn: Boolean(inquiry.isCurrent && ownerDepartment && !isViewOnlyPlanning(roles) && mine.length > 0 && !mine.includes(ownerDepartment)),
+    canResolve: Boolean(ownerDepartment && !isViewOnlyPlanning(roles) && mine.includes(ownerDepartment))
+  };
+}
+async function postQuotationChat(inquiryId, body, actor) {
+  const roles = requireChatReader(actor);
+  const actorId5 = actor.id;
+  const type = body.type === void 0 || body.type === null || body.type === "" ? "COMMENT" : isChatMessageType(body.type) ? body.type : (() => {
+    throw new QuotationFlowError("The message type is COMMENT or RETURN_REQUEST.", "VALIDATION_FAILED");
+  })();
+  if (body.toDepartment !== void 0 && body.toDepartment !== null && body.toDepartment !== "" && !isCommentDepartment(body.toDepartment)) {
+    throw new QuotationFlowError("Choose Sales, Technical Office, Costing, Procurement or Planning.", "VALIDATION_FAILED");
+  }
+  const toDepartment = toDepartmentOf(body.toDepartment);
+  const content = englishText2(type === "RETURN_REQUEST" ? body.reason ?? body.content : body.content, type === "RETURN_REQUEST" ? "The reason" : "The message", CHAT_MAX_LENGTH);
+  if (!content) {
+    throw new QuotationFlowError(type === "RETURN_REQUEST" ? "A return request needs a reason." : "Write a message first.", "VALIDATION_FAILED");
+  }
+  const prisma5 = prismaOrThrow7();
+  const { inquiry, versions, rootKey } = await chatScopeOf(inquiryId);
+  await assertChatScope(actor, roles, { id: inquiry.id, marketRegion: inquiry.marketRegion });
+  const owner = flowOwnerOf(stateOf(inquiry));
+  const ownerDepartment = owner.department ?? null;
+  if (type === "RETURN_REQUEST" && !inquiry.isCurrent) {
+    throw new QuotationFlowError(`V${inquiry.versionNo} is an earlier version. Send the request on the current version.`, "INVALID_STATE");
+  }
+  const violation = chatPostViolation(roles, { type, toDepartment, reason: content, ownerDepartment });
+  if (violation) throw new QuotationFlowError(violation.message, violation.code);
+  const customerId = await chatCustomerId(inquiry);
+  const authorDepartment = roles.admin ? null : requesterDepartment(roles, ownerDepartment) ?? actorDepartments(roles)[0] ?? null;
+  const targetDepartment = type === "RETURN_REQUEST" ? ownerDepartment : toDepartment;
+  const saved = await prisma5.$transaction(async (tx) => {
+    let thread = await tx.technicalClarificationThread.findFirst({
+      where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
+      orderBy: { createdAt: "asc" },
+      select: { id: true }
+    });
+    if (!thread) {
+      thread = await tx.technicalClarificationThread.create({
+        data: { inquiryId: inquiry.id, customerId, topic: CHAT_TOPIC, createdByUserId: actorId5, visibility: CHAT_VISIBILITY },
+        select: { id: true }
+      });
+    }
+    const message = await tx.technicalClarificationMessage.create({
+      data: {
+        threadId: thread.id,
+        authorUserId: actorId5,
+        authorRole: primaryStaffRole([...actor.roles || [], actor.role || ""].filter(Boolean)),
+        content,
+        toDepartment: targetDepartment,
+        messageType: type,
+        metadata: { versionNo: inquiry.versionNo, inquiryId: inquiry.id, authorDepartment }
+      },
+      select: { id: true, authorRole: true, content: true, createdAt: true, authorUser: { select: { fullName: true } } }
+    });
+    let returnRequestId = null;
+    if (type === "RETURN_REQUEST") {
+      const created = await tx.quotationReturnRequest.create({
+        data: {
+          messageId: message.id,
+          inquiryId: inquiry.id,
+          rootKey,
+          versionNo: inquiry.versionNo,
+          requestedByUserId: actorId5,
+          requestedByDepartment: authorDepartment ?? "SALES",
+          toDepartment: ownerDepartment,
+          reason: content
+        },
+        select: { id: true }
+      });
+      returnRequestId = created.id;
+    }
+    await tx.technicalClarificationThread.update({ where: { id: thread.id }, data: { updatedAt: /* @__PURE__ */ new Date() } });
+    return { message, returnRequestId };
+  });
+  const who = actor.name || actor.email || "Someone";
+  if (type === "RETURN_REQUEST") {
+    await recordTechnicalActivity(inquiry.id, actor, "RETURN_REQUESTED", `${who} asked ${DEPARTMENT_LABEL[ownerDepartment]} to return the quotation: ${content}`);
+    await notifyChat({
+      eventCode: "QUOTATION_RETURN_REQUESTED",
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      versionNo: inquiry.versionNo,
+      actorUserId: actorId5,
+      actorName: who,
+      title: `Return requested: ${inquiry.inquiryNumber} V${inquiry.versionNo}`,
+      message: `${who} (${DEPARTMENT_LABEL[authorDepartment ?? "SALES"]}) asks for the quotation back: ${content}`,
+      audiences: [{ department: ownerDepartment, salesUserId: await salesOwnerId(inquiry), holderUserId: inquiry.quotationFlow?.holderUserId ?? null }]
+    });
+  } else if (toDepartment) {
+    await notifyChat({
+      eventCode: "QUOTATION_COMMENT_DIRECTED",
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      versionNo: inquiry.versionNo,
+      actorUserId: actorId5,
+      actorName: who,
+      title: directedTitle(inquiry.inquiryNumber, inquiry.versionNo, who, toDepartment),
+      message: content.length > 200 ? `${content.slice(0, 197)}\u2026` : content,
+      audiences: [{ department: toDepartment, salesUserId: await salesOwnerId(inquiry), holderUserId: inquiry.quotationFlow?.holderUserId ?? null }]
+    });
+  }
+  return {
+    id: saved.message.id,
+    authorName: saved.message.authorUser?.fullName || actor.name || "Unknown",
+    authorRole: saved.message.authorRole,
+    authorDepartment,
+    versionNo: inquiry.versionNo,
+    content: saved.message.content,
+    contentHidden: false,
+    createdAt: saved.message.createdAt.toISOString(),
+    mine: true,
+    type,
+    toDepartment: targetDepartment,
+    returnRequest: saved.returnRequestId ? {
+      id: saved.returnRequestId,
+      status: "OPEN",
+      toDepartment: ownerDepartment,
+      requestedByName: saved.message.authorUser?.fullName ?? null,
+      requestedByDepartment: authorDepartment ?? "SALES",
+      reason: content,
+      resolvedByName: null,
+      resolvedAt: null,
+      resolutionReason: null,
+      linkedAction: null,
+      linkedFlowEventId: null
+    } : null
+  };
+}
+async function salesOwnerId(inquiry) {
+  return inquiry.quotationFlow?.salesUserId || inquiry.salesAssigneeUserId || null;
+}
+
+// src/server/quotationReturnRequestService.ts
+init_db();
+init_quotationFlowService();
+init_quotationChatAccess();
+init_inquiryPortalLifecycleRepository();
+init_quotationFlow();
+function prismaOrThrow8() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  return prisma5;
+}
+function reasonText(value, label, required) {
+  if ((value === void 0 || value === null || value === "") && !required) return "";
+  const checked = validateEnglishOnlyText(value, label);
+  if (checked.ok === false) throw new QuotationFlowError(checked.message, "VALIDATION_FAILED");
+  const out = checked.value.trim();
+  if (required && !out) throw new QuotationFlowError(`${label} is required.`, "VALIDATION_FAILED");
+  if (out.length > 2e3) throw new QuotationFlowError(`${label} can have at most 2000 characters.`, "VALIDATION_FAILED");
+  return out;
+}
+async function loadRequest2(inquiryId, requestId, actor) {
+  const roles = requireChatReader(actor);
+  const prisma5 = prismaOrThrow8();
+  const { inquiry, rootKey } = await chatScopeOf(inquiryId);
+  await assertChatScope(actor, roles, { id: inquiry.id, marketRegion: inquiry.marketRegion });
+  const request = await prisma5.quotationReturnRequest.findFirst({ where: { id: requestId, rootKey } });
+  if (!request) throw new QuotationFlowError("Return request not found.", "NOT_FOUND");
+  const toDepartment = request.toDepartment;
+  if (!mayResolveReturnRequest(roles, toDepartment)) {
+    throw new QuotationFlowError(`Only ${DEPARTMENT_LABEL[toDepartment]}, which owns the quotation, accepts or declines a return request.`, "FORBIDDEN");
+  }
+  return { roles, request, toDepartment, inquiry };
+}
+async function tellResolution(kind, request, actor, inquiry) {
+  const who = actor.name || actor.email || "Someone";
+  const tm = request.requestedByDepartment === "TECHNICAL_OFFICE" || request.toDepartment === "TECHNICAL_OFFICE";
+  await notifyChat({
+    eventCode: kind === "ACCEPTED" ? "QUOTATION_RETURN_ACCEPTED" : "QUOTATION_RETURN_DECLINED",
+    inquiryId: request.inquiryId,
+    inquiryNumber: inquiry.inquiryNumber,
+    versionNo: request.versionNo,
+    actorUserId: actor.id,
+    actorName: who,
+    title: `Return request ${kind === "ACCEPTED" ? "accepted" : "declined"}: ${inquiry.inquiryNumber} V${request.versionNo}`,
+    message: `${who} (${DEPARTMENT_LABEL[request.toDepartment]}) ${kind === "ACCEPTED" ? "accepted" : "declined"} the return request.`,
+    audiences: [
+      { department: request.requestedByDepartment, salesUserId: null, holderUserId: null, onlyUsers: [request.requestedByUserId] },
+      ...tm ? [{ department: "TECHNICAL_OFFICE", salesUserId: null, holderUserId: null, onlyUsers: [], extraRoles: ["TECHNICAL_OFFICE_MANAGER"] }] : []
+    ]
+  });
+}
+async function acceptReturnRequest(inquiryId, requestId, body, actor) {
+  const { roles, request, toDepartment, inquiry } = await loadRequest2(inquiryId, requestId, actor);
+  const violation = resolutionViolation(request.status, "ACCEPT", "");
+  if (violation) throw new QuotationFlowError(violation.message, violation.code);
+  const prisma5 = prismaOrThrow8();
+  const version = await loadVersion(request.inquiryId);
+  const owner = flowOwnerOf(stateOf(version));
+  if (!version.isCurrent || owner.department !== toDepartment) {
+    throw new QuotationFlowError(`The quotation is no longer with ${DEPARTMENT_LABEL[toDepartment]}. Decline this request to close it.`, "INVALID_STATE");
+  }
+  const step = acceptStepFor(toDepartment);
+  if (step.kind === "NONE") throw new QuotationFlowError(step.reason, "INVALID_STATE");
+  if (step.kind === "COPY_TO_NEW_VERSION") await assertSalesScope(actor, roles, { id: version.id, marketRegion: version.marketRegion });
+  const comment = reasonText(body.comment, "The comment", false) || `Return request accepted: ${request.reason}`;
+  const claimed = await prisma5.quotationReturnRequest.updateMany({
+    where: { id: request.id, status: "OPEN" },
+    data: { status: "ACCEPTED", resolvedByUserId: actor.id, resolvedAt: /* @__PURE__ */ new Date(), resolutionReason: comment, linkedAction: step.kind === "FLOW_ACTION" ? step.action : "COPY_TO_NEW_VERSION" }
+  });
+  if (claimed.count !== 1) throw new QuotationFlowError("This request was just resolved by someone else.", "INVALID_STATE");
+  try {
+    let linkedFlowEventId = null;
+    if (step.kind === "FLOW_ACTION") {
+      await runQuotationFlowAction(request.inquiryId, { action: step.action, comment }, actor);
+      const event = await prisma5.quotationFlowEvent.findFirst({
+        where: { inquiryId: request.inquiryId, action: step.action, actorUserId: actor.id },
+        orderBy: { createdAt: "desc" },
+        select: { id: true }
+      });
+      linkedFlowEventId = event?.id ?? null;
+    } else {
+      await copyInquiryToNewVersion(request.inquiryId, actor, { mode: "STAFF", reason: comment });
+    }
+    if (linkedFlowEventId) await prisma5.quotationReturnRequest.update({ where: { id: request.id }, data: { linkedFlowEventId } });
+  } catch (err) {
+    await prisma5.quotationReturnRequest.updateMany({
+      where: { id: request.id, status: "ACCEPTED" },
+      data: { status: "OPEN", resolvedByUserId: null, resolvedAt: null, resolutionReason: null, linkedAction: null, linkedFlowEventId: null }
+    });
+    throw err;
+  }
+  await recordTechnicalActivity(request.inquiryId, actor, "RETURN_REQUEST_ACCEPTED", `${actor.name || actor.email || "Someone"} accepted the return request and ran the step.`);
+  await tellResolution("ACCEPTED", request, actor, inquiry);
+  return prisma5.quotationReturnRequest.findUniqueOrThrow({ where: { id: request.id } });
+}
+async function declineReturnRequest(inquiryId, requestId, body, actor) {
+  const { request, inquiry } = await loadRequest2(inquiryId, requestId, actor);
+  const reason = reasonText(body.reason, "The reason", false);
+  const violation = resolutionViolation(request.status, "DECLINE", reason);
+  if (violation) throw new QuotationFlowError(violation.message, violation.code);
+  const prisma5 = prismaOrThrow8();
+  const done = await prisma5.quotationReturnRequest.updateMany({
+    where: { id: request.id, status: "OPEN" },
+    data: { status: "DECLINED", resolvedByUserId: actor.id, resolvedAt: /* @__PURE__ */ new Date(), resolutionReason: reason }
+  });
+  if (done.count !== 1) throw new QuotationFlowError("This request was just resolved by someone else.", "INVALID_STATE");
+  await recordTechnicalActivity(request.inquiryId, actor, "RETURN_REQUEST_DECLINED", `${actor.name || actor.email || "Someone"} declined the return request: ${reason}`);
+  await tellResolution("DECLINED", request, actor, inquiry);
+  return prisma5.quotationReturnRequest.findUniqueOrThrow({ where: { id: request.id } });
+}
+
+// src/server/quotationClarificationService.ts
+init_db();
+init_quotationFlowService();
+init_quotationChatAccess();
+var TO_QUESTION_TOPIC = "TO_QUESTION_FOR_CUSTOMER";
+var MAX_LENGTH = 2e3;
+function prismaOrThrow9() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  return prisma5;
+}
+function text11(value, label) {
+  const checked = validateEnglishOnlyText(value, label);
+  if (checked.ok === false) throw new QuotationFlowError(checked.message, "VALIDATION_FAILED");
+  const out = checked.value.trim();
+  if (!out) throw new QuotationFlowError(`${label} is required.`, "VALIDATION_FAILED");
+  if (out.length > MAX_LENGTH) throw new QuotationFlowError(`${label} can have at most ${MAX_LENGTH} characters.`, "VALIDATION_FAILED");
+  return out;
+}
+var roleOf = (actor) => primaryStaffRole([...actor.roles || [], actor.role || ""].filter(Boolean));
+async function listQuotationClarifications(inquiryId, actor) {
+  const roles = requireChatReader(actor);
+  const prisma5 = prismaOrThrow9();
+  const { inquiry, versions } = await chatScopeOf(inquiryId);
+  const salesSide = roles.admin || roles.sales;
+  if (salesSide && !roles.technicalOffice) await assertSalesScope(actor, roles, { id: inquiry.id, marketRegion: inquiry.marketRegion });
+  const rows = await prisma5.technicalClarificationThread.findMany({
+    where: {
+      inquiryId: { in: versions.map((v) => v.id) },
+      OR: [
+        ...salesSide ? [{ visibility: "CUSTOMER", technicalOfficeRequestId: null }] : [],
+        ...salesSide || roles.technicalOffice ? [{ visibility: "INTERNAL", topic: TO_QUESTION_TOPIC }] : []
+      ]
+    },
+    orderBy: { updatedAt: "desc" },
+    select: {
+      id: true,
+      inquiryId: true,
+      topic: true,
+      status: true,
+      visibility: true,
+      createdAt: true,
+      updatedAt: true,
+      messages: { orderBy: { createdAt: "asc" }, select: { id: true, authorRole: true, content: true, createdAt: true, authorUser: { select: { fullName: true } } } }
+    }
+  });
+  const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
+  return {
+    threads: rows.map((t) => {
+      const last = t.messages[t.messages.length - 1];
+      return {
+        id: t.id,
+        kind: t.visibility === "CUSTOMER" ? "CUSTOMER" : "TO_DRAFT",
+        topic: t.topic,
+        status: t.status,
+        versionNo: t.inquiryId ? versionOf.get(t.inquiryId) ?? null : null,
+        createdAt: t.createdAt.toISOString(),
+        updatedAt: t.updatedAt.toISOString(),
+        waitingForSales: t.visibility === "CUSTOMER" && t.status === "OPEN" && Boolean(last) && last.authorRole === "CUSTOMER",
+        messages: t.messages.map((m2) => ({ id: m2.id, authorName: m2.authorUser?.fullName || "Unknown", authorRole: m2.authorRole, content: m2.content, createdAt: m2.createdAt.toISOString() }))
+      };
+    }),
+    canSend: salesSide,
+    canDraft: roles.technicalOffice
+  };
+}
+async function openCustomerClarification(inquiryId, body, actor) {
+  const roles = requireChatReader(actor);
+  if (!(roles.sales || roles.admin)) throw new QuotationFlowError("Only Sales sends a question to the customer.", "FORBIDDEN");
+  const topic = text11(body.topic, "The topic");
+  const message = text11(body.message, "The question");
+  const prisma5 = prismaOrThrow9();
+  const { inquiry } = await chatScopeOf(inquiryId);
+  await assertSalesScope(actor, roles, { id: inquiry.id, marketRegion: inquiry.marketRegion });
+  if (!inquiry.isCurrent) throw new QuotationFlowError(`V${inquiry.versionNo} is an earlier version. Ask on the current version.`, "INVALID_STATE");
+  const full = await prisma5.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { customerId: true, customerMasterId: true } });
+  const ids = [full.customerMasterId, full.customerId].filter((v) => Boolean(v));
+  const known = ids.length ? await prisma5.customer.findMany({ where: { id: { in: ids } }, select: { id: true } }) : [];
+  const customerId = ids.find((id) => known.some((k) => k.id === id));
+  if (!customerId) throw new QuotationFlowError("This quotation has no Customer Master customer, so it cannot be sent to the customer.", "INVALID_STATE");
+  const draftId = typeof body.draftId === "string" && body.draftId.trim() ? body.draftId.trim() : null;
+  const thread = await prisma5.$transaction(async (tx) => {
+    if (draftId) {
+      const draft = await tx.technicalClarificationThread.findFirst({ where: { id: draftId, topic: TO_QUESTION_TOPIC, visibility: "INTERNAL", status: "OPEN" }, select: { id: true, inquiryId: true } });
+      if (!draft) throw new QuotationFlowError("That draft was not found or is already sent.", "NOT_FOUND");
+      await tx.technicalClarificationThread.update({ where: { id: draft.id }, data: { status: "RESOLVED" } });
+    }
+    return tx.technicalClarificationThread.create({
+      data: {
+        inquiryId: inquiry.id,
+        customerId,
+        topic,
+        status: "OPEN",
+        visibility: "CUSTOMER",
+        createdByUserId: actor.id,
+        messages: { create: [{ authorUserId: actor.id, authorRole: roleOf(actor), content: message }] }
+      },
+      select: { id: true }
+    });
+  });
+  await recordTechnicalActivity(inquiry.id, actor, "CLARIFICATION_TO_CUSTOMER", `${actor.name || actor.email || "Sales"} asked the customer: ${topic}`);
+  const created = (await listQuotationClarifications(inquiryId, actor)).threads.find((t) => t.id === thread.id);
+  if (!created) throw new QuotationFlowError("The question was saved but could not be read back.", "INVALID_STATE");
+  return created;
+}
+async function draftQuestionForCustomer(inquiryId, body, actor) {
+  const roles = requireChatReader(actor);
+  if (!roles.technicalOffice) throw new QuotationFlowError("Only the Technical Office drafts a question for Sales.", "FORBIDDEN");
+  const question = text11(body.question ?? body.message, "The question");
+  const prisma5 = prismaOrThrow9();
+  const { inquiry } = await chatScopeOf(inquiryId);
+  const full = await prisma5.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { customerId: true, customerMasterId: true, salesAssigneeUserId: true, quotationFlow: { select: { salesUserId: true } } } });
+  const thread = await prisma5.technicalClarificationThread.create({
+    data: {
+      inquiryId: inquiry.id,
+      customerId: null,
+      topic: TO_QUESTION_TOPIC,
+      status: "OPEN",
+      visibility: "INTERNAL",
+      createdByUserId: actor.id,
+      messages: { create: [{ authorUserId: actor.id, authorRole: roleOf(actor), content: question }] }
+    },
+    select: { id: true }
+  });
+  const who = actor.name || actor.email || "The Technical Office";
+  await notifyChat({
+    eventCode: "QUOTATION_COMMENT_DIRECTED",
+    inquiryId: inquiry.id,
+    inquiryNumber: inquiry.inquiryNumber,
+    versionNo: inquiry.versionNo,
+    actorUserId: actor.id,
+    actorName: who,
+    title: `Question for the customer: ${inquiry.inquiryNumber} V${inquiry.versionNo}`,
+    message: `${who} drafted a question for the customer: ${question.length > 200 ? `${question.slice(0, 197)}\u2026` : question}`,
+    audiences: [{ department: "SALES", salesUserId: await salesOwnerId(full), holderUserId: null }]
+  });
+  await recordTechnicalActivity(inquiry.id, actor, "CLARIFICATION_DRAFTED", `${who} drafted a question for the customer.`);
+  const draft = (await listQuotationClarifications(inquiryId, actor)).threads.find((t) => t.id === thread.id);
+  if (!draft) throw new QuotationFlowError("The draft was saved but could not be read back.", "INVALID_STATE");
+  return draft;
+}
+async function replyCustomerClarification(inquiryId, threadId, body, actor) {
+  const roles = requireChatReader(actor);
+  if (!(roles.sales || roles.admin)) throw new QuotationFlowError("Only Sales writes to the customer.", "FORBIDDEN");
+  const content = text11(body.content, "The message");
+  const prisma5 = prismaOrThrow9();
+  const { inquiry, versions } = await chatScopeOf(inquiryId);
+  await assertSalesScope(actor, roles, { id: inquiry.id, marketRegion: inquiry.marketRegion });
+  const thread = await prisma5.technicalClarificationThread.findFirst({ where: { id: threadId, inquiryId: { in: versions.map((v) => v.id) }, visibility: "CUSTOMER" }, select: { id: true } });
+  if (!thread) throw new QuotationFlowError("Clarification thread not found.", "NOT_FOUND");
+  await prisma5.technicalClarificationMessage.create({ data: { threadId: thread.id, authorUserId: actor.id, authorRole: roleOf(actor), content } });
+  await prisma5.technicalClarificationThread.update({ where: { id: thread.id }, data: { updatedAt: /* @__PURE__ */ new Date() } });
+  const view = (await listQuotationClarifications(inquiryId, actor)).threads.find((t) => t.id === thread.id);
+  return view;
+}
+
 // src/server/technicalOfficeAssignService.ts
 init_inquiryPortalLifecycle();
 init_technicalOfficeAssign();
@@ -70563,7 +71420,7 @@ var MAX_PAGE_SIZE2 = 100;
 var MAX_OFFSET = 500;
 var VIP_READ_LIMIT = 1e3;
 var VIP_SENT_ON_ACTION = "approve";
-function text11(value) {
+function text12(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 function doneSinceOf(view, now) {
@@ -70704,18 +71561,18 @@ function salesAssignRow(r) {
 }
 function vipFilterOf(filter) {
   const from = cairoDayStart(filter.dateFrom);
-  const to = cairoDayStart(filter.dateTo) ? cairoDayStart(shiftYmd(text11(filter.dateTo), 1)) : null;
+  const to = cairoDayStart(filter.dateTo) ? cairoDayStart(shiftYmd(text12(filter.dateTo), 1)) : null;
   return {
-    search: text11(filter.search),
-    customer: text11(filter.customer),
+    search: text12(filter.search),
+    customer: text12(filter.customer),
     region: isMarketRegion(filter.region) ? filter.region : "",
     priority: isPriority(filter.priority) ? filter.priority : "",
-    engineerId: text11(filter.engineerId),
+    engineerId: text12(filter.engineerId),
     dateFrom: from,
     dateToExclusive: to,
     sentBefore: cairoDayStart(filter.sentBefore),
     // Who sent it from Sales, a reference number or files only exist on a Sales quotation.
-    salesOnly: Boolean(text11(filter.salesUserId) || text11(filter.refNo) || filter.hasAttachments === true || filter.hasAttachments === "true")
+    salesOnly: Boolean(text12(filter.salesUserId) || text12(filter.refNo) || filter.hasAttachments === true || filter.hasAttachments === "true")
   };
 }
 async function releasedVersionsSince(since) {
@@ -71455,6 +72312,7 @@ init_salesDashboard();
 init_technicalOfficeMetrics();
 init_quotationFlowService();
 init_quotationSalesOwnerRepository();
+init_salesApprovalQueue();
 var TREND_DAYS2 = 20;
 var TURNAROUND_DAYS = 30;
 var TURNAROUND_LIMIT = 500;
@@ -71589,6 +72447,8 @@ async function getSalesDashboard(actor, now = /* @__PURE__ */ new Date()) {
       open,
       drafts: byWhereNow.DRAFT,
       waitingOnSales: byWhereNow.RETURNED,
+      /** R13-4: priced drafts with an approval-required pricing alarm that this manager may approve and has not (the "Waiting for my approval" chip; the list is counter=approval). */
+      waitingForMyApproval: team ? (await approvalWaitingInquiryIds(actor)).length : 0,
       priced: byWhereNow.PRICED,
       atTechnicalOffice: byWhereNow.TECHNICAL_OFFICE,
       atCosting: byWhereNow.COSTING,
@@ -71759,27 +72619,27 @@ async function engineerAssignedAt(requestId) {
 async function assignIfUnassigned(inquiryId, userId) {
   return requirePrisma46().$transaction(async (tx) => {
     await lockSalesOwnerFamily(tx, inquiryId);
-    const { count: count2 } = await tx.commercialInquiry.updateMany({
+    const { count: count3 } = await tx.commercialInquiry.updateMany({
       where: { id: inquiryId, salesAssigneeUserId: null, salesOutcome: null },
       data: { salesAssigneeUserId: userId, salesAssignedAt: /* @__PURE__ */ new Date() }
     });
-    if (count2 > 0) await clearSalesOwnerChangeOnAssign(tx, inquiryId, userId);
-    return count2 > 0;
+    if (count3 > 0) await clearSalesOwnerChangeOnAssign(tx, inquiryId, userId);
+    return count3 > 0;
   });
 }
 async function releaseIfHeldBy(inquiryId, holderUserId) {
-  const { count: count2 } = await requirePrisma46().commercialInquiry.updateMany({
+  const { count: count3 } = await requirePrisma46().commercialInquiry.updateMany({
     where: { id: inquiryId, salesAssigneeUserId: holderUserId, salesOutcome: null },
     data: { salesAssigneeUserId: null, salesAssignedAt: null }
   });
-  return count2 > 0;
+  return count3 > 0;
 }
 async function closeIfHeldBy(inquiryId, holderUserId, outcome, reason) {
-  const { count: count2 } = await requirePrisma46().commercialInquiry.updateMany({
+  const { count: count3 } = await requirePrisma46().commercialInquiry.updateMany({
     where: { id: inquiryId, salesAssigneeUserId: holderUserId, salesOutcome: null },
     data: { salesOutcome: outcome, salesOutcomeReason: reason, salesClosedAt: /* @__PURE__ */ new Date() }
   });
-  return count2 > 0;
+  return count3 > 0;
 }
 async function ownedCustomerIdsOf(userId) {
   const links = await requirePrisma46().orgTeamCustomer.findMany({
@@ -71790,11 +72650,11 @@ async function ownedCustomerIdsOf(userId) {
 }
 async function returnUpstream(args) {
   await requirePrisma46().$transaction(async (tx) => {
-    const { count: count2 } = await tx.commercialInquiry.updateMany({
+    const { count: count3 } = await tx.commercialInquiry.updateMany({
       where: { id: args.inquiryId, salesAssigneeUserId: args.holderUserId, salesOutcome: null },
       data: { salesOutcome: "RETURNED", salesOutcomeReason: args.reason, salesAssigneeUserId: null, salesAssignedAt: null }
     });
-    if (count2 === 0) {
+    if (count3 === 0) {
       throw Object.assign(new Error("This request was changed by someone else. Refresh and try again."), { code: "CONFLICT" });
     }
     for (const move of args.moves) {
@@ -71864,7 +72724,7 @@ var FAMILY_SELECT = {
   commercialMetadata: true,
   quotationFlow: { select: { id: true } }
 };
-function metaOf3(value) {
+function metaOf4(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 async function changeQuotationSalesOwner(inquiryId, input, actor) {
@@ -71907,7 +72767,7 @@ async function changeQuotationSalesOwner(inquiryId, input, actor) {
     await tx.commercialInquiry.update({
       where: { id: current.id },
       data: {
-        commercialMetadata: { ...metaOf3(current.commercialMetadata), [SALES_OWNER_CHANGE_KEY]: { ...change } },
+        commercialMetadata: { ...metaOf4(current.commercialMetadata), [SALES_OWNER_CHANGE_KEY]: { ...change } },
         salesAssigneeUserId: userId,
         salesAssignedAt: now,
         // The register's "Quotation Owner" column reads this display name.
@@ -72286,13 +73146,13 @@ init_costingDonePlan();
 init_technicalOfficeLine();
 init_costSheetDrumStandardLength();
 init_quotationFlowService();
-function prismaOrThrow7() {
+function prismaOrThrow10() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("PostgreSQL is not configured or not reachable.", "DB_UNAVAILABLE");
   return prisma5;
 }
 async function loadLineWithDrumRows(versionId, lineId) {
-  const line = await prismaOrThrow7().commercialInquiryLine.findFirst({
+  const line = await prismaOrThrow10().commercialInquiryLine.findFirst({
     where: { id: lineId, inquiryId: versionId },
     select: {
       id: true,
@@ -72311,7 +73171,7 @@ async function setCostingDrumStandardLength(inquiryId, lineId, body, actor) {
   if (drumRows.length === 0) throw new QuotationFlowError("The Technical Office saved no drums for this cable line.", "INVALID_STATE");
   const checked = checkDrumStandardLengthInput(body, drumRows);
   if (checked.ok === false) throw new QuotationFlowError(checked.error, "VALIDATION_FAILED");
-  const prisma5 = prismaOrThrow7();
+  const prisma5 = prismaOrThrow10();
   await prisma5.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
     const fresh = await tx.commercialInquiry.findUnique({ where: { id: version.id }, select: { commercialMetadata: true } });
@@ -72328,14 +73188,14 @@ async function setCostingDrumStandardLength(inquiryId, lineId, body, actor) {
 init_bomVersionRepository();
 init_quotationFlowService();
 init_costSheetReferenceLoaders();
-function prismaOrThrow8() {
+function prismaOrThrow11() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("PostgreSQL is not configured or not reachable.", "DB_UNAVAILABLE");
   return prisma5;
 }
 var effectiveOn2 = (r, d) => (!r.effectiveFrom || r.effectiveFrom <= d) && (!r.effectiveTo || r.effectiveTo >= d);
 async function bomCodesOf(materialNumber, today) {
-  const prisma5 = prismaOrThrow8();
+  const prisma5 = prismaOrThrow11();
   const version = await resolveEffectiveBomVersion(materialNumber, today, void 0);
   const where = { cableMaterialNumber: materialNumber, ...version != null ? { bomVersion: version } : {} };
   const governed = await prisma5.governedBomLine.findMany({ where: { ...where, status: "APPROVED" }, select: { rawMaterialCode: true } });
@@ -72343,7 +73203,7 @@ async function bomCodesOf(materialNumber, today) {
   return Array.from(new Set(rows.map((r) => r.rawMaterialCode)));
 }
 async function activeScrapRuleNames(today) {
-  const rows = await prismaOrThrow8().costingScrapRule.findMany({
+  const rows = await prismaOrThrow11().costingScrapRule.findMany({
     where: { ruleName: { not: null }, status: "ACTIVE", isCurrent: true, workflowStatus: { in: [...ACTIVE_WORKFLOW] } },
     select: { ruleName: true, effectiveFrom: true, effectiveTo: true }
   });
@@ -72351,7 +73211,7 @@ async function activeScrapRuleNames(today) {
 }
 async function setCostingBomScrapChoice(inquiryId, lineId, body, actor) {
   const version = await loadVersionWithCosting(inquiryId, actor);
-  const prisma5 = prismaOrThrow8();
+  const prisma5 = prismaOrThrow11();
   const { line, drumRows } = await loadLineWithDrumRows(version.id, lineId);
   if (!line.materialNumber) throw new QuotationFlowError("This line has no cable chosen, so it has no BOM.", "INVALID_STATE");
   const today = /* @__PURE__ */ new Date();
@@ -72521,8 +73381,16 @@ quotationFlowRouter.post(
 quotationFlowRouter.post("/quotations/:id/technical/recalculate", route((req, actor) => recalculateTechnicalOfficeQuotation(req.params.id, actor)));
 quotationFlowRouter.post("/quotations/:id/technical/container-study/calculated", route((req, actor) => stampTechnicalContainerStudy(req.params.id, actor, req.body || {})));
 quotationFlowRouter.get("/quotations/:id/technical/activity", route((req, actor) => listTechnicalActivity(req.params.id, actor)));
+quotationFlowRouter.get("/technical-office/manager-pilot", route((_req, actor) => getTechnicalOfficeManagerPilot(actor)));
+quotationFlowRouter.get("/counters", route((req, actor) => getFlowCounters(actor, req.query.audience)));
 quotationFlowRouter.get("/quotations/:id/chat", route((req, actor) => listQuotationChat(req.params.id, actor)));
 quotationFlowRouter.post("/quotations/:id/chat", route((req, actor) => postQuotationChat(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post("/quotations/:id/return-requests/:requestId/accept", route((req, actor) => acceptReturnRequest(req.params.id, req.params.requestId, req.body || {}, actor)));
+quotationFlowRouter.post("/quotations/:id/return-requests/:requestId/decline", route((req, actor) => declineReturnRequest(req.params.id, req.params.requestId, req.body || {}, actor)));
+quotationFlowRouter.get("/quotations/:id/clarifications", route((req, actor) => listQuotationClarifications(req.params.id, actor)));
+quotationFlowRouter.post("/quotations/:id/clarifications", route((req, actor) => openCustomerClarification(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.post("/quotations/:id/clarifications/:threadId/messages", route((req, actor) => replyCustomerClarification(req.params.id, req.params.threadId, req.body || {}, actor)));
+quotationFlowRouter.post("/quotations/:id/clarification-drafts", route((req, actor) => draftQuestionForCustomer(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.get(
   "/quotations/:id/technical/lines/:lineId/files/:attachmentId",
   route(async (req, actor, res) => {
@@ -72683,7 +73551,7 @@ function buildCableHistory(target, occurrences, opts = {}) {
     differentCount: items.filter((i) => !i.identical).length,
     quotationCount: items.filter((i) => i.source === "QUOTATION").length,
     vipRequestCount: items.filter((i) => i.source === "VIP_REQUEST").length,
-    customers: [...byCustomer.entries()].map(([name, count2]) => ({ name, count: count2 })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    customers: [...byCustomer.entries()].map(([name, count3]) => ({ name, count: count3 })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     items: items.slice(0, opts.limit ?? 25)
   };
 }
@@ -72931,13 +73799,13 @@ async function loadCableLibrary(ctx, kinds) {
   return parts.flat();
 }
 async function browseCableMaster(q, page, pageSize, customerMasterIds, approvedOnly = false) {
-  const text15 = q.trim();
+  const text16 = q.trim();
   const where = {
     status: "ACTIVE",
     ...approvedOnly ? { approvalStatus: { in: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } } : {},
     AND: [
       { OR: [{ visibilityScope: "GLOBAL" }, ...customerMasterIds.length ? [{ ownerCustomerId: { in: customerMasterIds } }] : []] },
-      ...text15 ? [{ OR: [{ materialNumber: { contains: text15, mode: "insensitive" } }, { itemCode: { contains: text15, mode: "insensitive" } }, { description: { contains: text15, mode: "insensitive" } }] }] : []
+      ...text16 ? [{ OR: [{ materialNumber: { contains: text16, mode: "insensitive" } }, { itemCode: { contains: text16, mode: "insensitive" } }, { description: { contains: text16, mode: "insensitive" } }] }] : []
     ]
   };
   const db7 = prisma4();
@@ -72953,8 +73821,8 @@ var XLSX11 = __toESM(require("xlsx"), 1);
 
 // src/domain/cableLibrary/cableDocumentSplit.ts
 var CABLE_UPLOAD_MAX_CABLES = 300;
-function tooManyCablesMessage(count2) {
-  return `At most ${CABLE_UPLOAD_MAX_CABLES} cables can be added at once; ${count2} were sent. Add the rest in a second upload.`;
+function tooManyCablesMessage(count3) {
+  return `At most ${CABLE_UPLOAD_MAX_CABLES} cables can be added at once; ${count3} were sent. Add the rest in a second upload.`;
 }
 var cellText = (v) => v == null ? "" : String(v).replace(/\s+/g, " ").trim();
 function blankDraft(source) {
@@ -72966,8 +73834,8 @@ function lengthFrom(quantity, uom) {
   if (uom === "KM") return quantity * 1e3;
   return null;
 }
-function positiveNumber2(text15) {
-  const t = text15.replace(/\s+/g, "");
+function positiveNumber2(text16) {
+  const t = text16.replace(/\s+/g, "");
   const n2 = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? Number(t.replace(/,/g, "")) : Number(t.replace(",", ".").replace(/[^\d.]/g, ""));
   return Number.isFinite(n2) && n2 > 0 ? n2 : null;
 }
@@ -73101,12 +73969,12 @@ function splitCableText(lines, fileName) {
   const where = (page) => page ? `${fileName} \xB7 page ${page}` : fileName;
   const current = () => drafts[drafts.length - 1];
   for (const { text: raw, page } of lines) {
-    const text15 = cellText(raw);
-    if (!text15) continue;
-    const heading = text15.match(HEADING);
-    const parsed = readCableParameters(text15);
+    const text16 = cellText(raw);
+    if (!text16) continue;
+    const heading = text16.match(HEADING);
+    const parsed = readCableParameters(text16);
     const hasConstruction = Boolean(parsed.cores && parsed.sizeMm2);
-    const labelValue = text15.match(LABEL_VALUE);
+    const labelValue = text16.match(LABEL_VALUE);
     const labelField = labelValue ? cableFieldOf(labelValue[1]) : null;
     if (heading) {
       const draft = blankDraft(`${where(page)}`);
@@ -73136,7 +74004,7 @@ function splitCableText(lines, fileName) {
     }
     if (hasConstruction) {
       const cur2 = current();
-      const q = readTextQuantity(text15);
+      const q = readTextQuantity(text16);
       if (cur2 && cur2.fromHeading && !cur2.hasConstruction) {
         cur2.draft.description = q.text;
         cur2.hasConstruction = true;
@@ -73151,7 +74019,7 @@ function splitCableText(lines, fileName) {
     }
     const cur = current();
     if (cur) {
-      const figures2 = readCableFigures(text15);
+      const figures2 = readCableFigures(text16);
       if (figures2.outerDiameterMm && !cur.draft.params.outerDiameterMm) cur.draft.params.outerDiameterMm = figures2.outerDiameterMm;
       if (figures2.approxWeightKgKm && !cur.draft.params.approxWeightKgKm) cur.draft.params.approxWeightKgKm = figures2.approxWeightKgKm;
       if (figures2.tolerancePercent && cur.draft.tolerancePercent == null) cur.draft.tolerancePercent = figures2.tolerancePercent;
@@ -73252,8 +74120,8 @@ async function readPdfLines(bytes) {
       }
       rows.sort((a, b) => b.y - a.y);
       for (const row2 of rows) {
-        const text15 = row2.parts.sort((a, b) => a.x - b.x).map((part) => part.s.trim()).join(" ");
-        out.push({ text: text15, page: p });
+        const text16 = row2.parts.sort((a, b) => a.x - b.x).map((part) => part.s.trim()).join(" ");
+        out.push({ text: text16, page: p });
       }
     }
   } finally {
@@ -73283,7 +74151,7 @@ async function readCableDocuments(files) {
         if (out.entries.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; enter its cables by hand.`);
         groups.push(out.entries);
       } else if (ext === "txt") {
-        const out = splitCableText(bytes.toString("utf8").split(/\r?\n/).map((text15) => ({ text: text15 })), name);
+        const out = splitCableText(bytes.toString("utf8").split(/\r?\n/).map((text16) => ({ text: text16 })), name);
         warnings.push(...out.warnings);
         groups.push(out.entries);
       } else {
@@ -77362,7 +78230,7 @@ function summarizeReadinessKpis(list) {
       blockerCounts.set(normalized2, (blockerCounts.get(normalized2) || 0) + 1);
     }
   }
-  const topBlockers = [...blockerCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([reason, count2]) => ({ reason, count: count2 }));
+  const topBlockers = [...blockerCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([reason, count3]) => ({ reason, count: count3 }));
   return {
     total: list.length,
     ready: list.filter((c) => c.overallStatus === "READY_FOR_COSTING").length,
@@ -79953,7 +80821,7 @@ var costingCostSheetAdminRouter = (0, import_express19.Router)();
 var InputError = class extends Error {
 };
 var record4 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
-var text12 = (value, label) => {
+var text13 = (value, label) => {
   const s2 = String(value ?? "").trim();
   if (!s2) throw new InputError(`${label} is required.`);
   return s2;
@@ -80021,7 +80889,7 @@ table(
   "rows",
   (b, actor) => saveRawMaterialParameter(
     {
-      rawMaterialCode: text12(b.rawMaterialCode, "Raw material code"),
+      rawMaterialCode: text13(b.rawMaterialCode, "Raw material code"),
       addon: num12(b.addon, "Add-on", 0),
       addonCurrency: currencyCode(b.addonCurrency),
       clearance: num12(b.clearance, "Clearance", 0),
@@ -80049,8 +80917,8 @@ table(
   (b, actor) => saveScrapRule(
     {
       id: b.id ? String(b.id) : void 0,
-      ruleName: text12(b.ruleName, "Rule name").toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
-      name: text12(b.name, "Name"),
+      ruleName: text13(b.ruleName, "Rule name").toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
+      name: text13(b.name, "Name"),
       active: b.active !== false,
       parts: scrapParts(b.parts)
     },
@@ -80091,7 +80959,7 @@ table(
   listDrumPrices,
   "rows",
   (b) => saveDrumPrice({
-    drumCode: text12(b.drumCode, "Drum code"),
+    drumCode: text13(b.drumCode, "Drum code"),
     unitPrice: optionalNum(b.unitPrice, "Drum price", 0),
     priceCurrency: currencyCode(b.priceCurrency)
   })
@@ -80101,7 +80969,7 @@ table(
   listIncotermInsurance,
   "rows",
   (b, actor) => saveIncotermInsurance(
-    { code: text12(b.code, "Incoterm code"), insuranceCharged: typeof b.insuranceCharged === "boolean" ? b.insuranceCharged : null },
+    { code: text13(b.code, "Incoterm code"), insuranceCharged: typeof b.insuranceCharged === "boolean" ? b.insuranceCharged : null },
     actorLabel13(actor)
   )
 );
@@ -80943,7 +81811,7 @@ function assertCanViewCompanyOverview(actor) {
 function assertCanViewOwnDepartmentOverview(actor) {
   assertSignedInInternal(actor, "Customer users cannot view department counts.");
 }
-function count(groups, match) {
+function count2(groups, match) {
   return groups.filter(match).reduce((n2, g) => n2 + g._count._all, 0);
 }
 async function buildOverview2(now) {
@@ -80993,8 +81861,8 @@ async function buildOverview2(now) {
         key: "technicalOffice",
         label: "Technical Office",
         cards: [
-          { key: "inBox", label: "In the box", value: count(paths, (g) => g.stage === "TECHNICAL_OFFICE" && g.toStatus === "IN_BOX") },
-          { key: "inProgress", label: "In progress", value: count(paths, (g) => g.stage === "TECHNICAL_OFFICE" && g.toStatus === "IN_PROGRESS") },
+          { key: "inBox", label: "In the box", value: count2(paths, (g) => g.stage === "TECHNICAL_OFFICE" && g.toStatus === "IN_BOX") },
+          { key: "inProgress", label: "In progress", value: count2(paths, (g) => g.stage === "TECHNICAL_OFFICE" && g.toStatus === "IN_PROGRESS") },
           { key: "late", label: "Late (over 3 working days)", value: lateCount, tone: lateCount > 0 ? "critical" : void 0 },
           { key: "vip", label: "VIP requests", value: vipOpen },
           { key: "finishedToday", label: "Finished today", value: finishedToday }
@@ -81004,7 +81872,7 @@ async function buildOverview2(now) {
         key: "procurement",
         label: "Procurement",
         cards: [
-          { key: "atProcurement", label: "Waiting for an answer", value: count(paths, (g) => g.stage === "PROCUREMENT") },
+          { key: "atProcurement", label: "Waiting for an answer", value: count2(paths, (g) => g.stage === "PROCUREMENT") },
           { key: "answeredToday", label: "Answered today", value: step("procurement_reply") }
         ]
       },
@@ -81012,8 +81880,8 @@ async function buildOverview2(now) {
         key: "costing",
         label: "Costing",
         cards: [
-          { key: "toPrice", label: "To price", value: count(paths, (g) => g.stage === "COSTING") },
-          { key: "questions", label: "Questions from Sales", value: count(paths, (g) => g.stage === "COSTING_QUESTION") },
+          { key: "toPrice", label: "To price", value: count2(paths, (g) => g.stage === "COSTING") },
+          { key: "questions", label: "Questions from Sales", value: count2(paths, (g) => g.stage === "COSTING_QUESTION") },
           { key: "pricedToday", label: "Priced today", value: step("costing_complete") }
         ]
       },
@@ -86627,11 +87495,11 @@ async function closeSalesQuotationAsLost(inquiryId, body, actor) {
   if (lost.ok === false) return fail19("VALIDATION", lost.message);
   const reason = lost.reason;
   const prisma5 = requirePrisma62();
-  const { count: count2 } = await prisma5.commercialInquiry.updateMany({
+  const { count: count3 } = await prisma5.commercialInquiry.updateMany({
     where: { id: ctx.inquiry.id, salesOutcome: null },
     data: { salesOutcome: "LOST", salesOutcomeReason: reason, salesClosedAt: /* @__PURE__ */ new Date() }
   });
-  if (count2 === 0) fail19("CONFLICT", "This quotation is already closed in Sales.");
+  if (count3 === 0) fail19("CONFLICT", "This quotation is already closed in Sales.");
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -88268,7 +89136,7 @@ init_domainError();
 function asRecord5(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
-function text13(value) {
+function text14(value) {
   if (value == null) return null;
   const s2 = String(value).trim();
   return s2 ? s2 : null;
@@ -88279,9 +89147,9 @@ function upper(value) {
 function readSavedInquiryDeliveryCombination(inquiry) {
   void inquiry.deliveryTerms;
   const meta2 = asRecord5(inquiry.commercialMetadata);
-  const destinationPortCode = upper(text13(meta2?.destinationPortCode));
-  const incotermCode2 = upper(text13(meta2?.incoterms) || text13(inquiry.incoterms));
-  const deliveryDestination = text13(meta2?.deliveryDestination);
+  const destinationPortCode = upper(text14(meta2?.destinationPortCode));
+  const incotermCode2 = upper(text14(meta2?.incoterms) || text14(inquiry.incoterms));
+  const deliveryDestination = text14(meta2?.deliveryDestination);
   if (!destinationPortCode || !incotermCode2) return null;
   return { destinationPortCode, incotermCode: incotermCode2, deliveryDestination };
 }
@@ -88296,18 +89164,18 @@ function resolveShipmentGroupDeliveryIdentity(input) {
     };
   }
   return {
-    destinationPortCode: text13(input.clientDestinationPortCode) || text13(input.clientDestinationKey),
-    incotermCode: text13(input.clientIncotermCode),
+    destinationPortCode: text14(input.clientDestinationPortCode) || text14(input.clientDestinationKey),
+    incotermCode: text14(input.clientIncotermCode),
     deliveryDestination: null
   };
 }
 function assertShipmentGroupDeliveryComplete(input) {
-  if (!text13(input.destinationPortCode)) {
+  if (!text14(input.destinationPortCode)) {
     throw issue("VALIDATION_FAILED", "Shipment group is missing destinationPortCode.", {
       issueCode: "MISSING_DESTINATION"
     });
   }
-  if (!text13(input.incotermCode)) {
+  if (!text14(input.incotermCode)) {
     throw issue("VALIDATION_FAILED", "Shipment group is missing Incoterm.", {
       issueCode: "MISSING_INCOTERM"
     });
@@ -90746,8 +91614,8 @@ function flattenLineageFromDrumPlans(inquiryId, shipment, drumPlans) {
   const physicalDrumPins = [];
   for (const plan of drumPlans) {
     for (const line of plan.drumLinePins) {
-      const count2 = Number.isInteger(line.numberOfDrums) && line.numberOfDrums > 0 ? line.numberOfDrums : 0;
-      for (let instanceIndex = 1; instanceIndex <= count2; instanceIndex += 1) {
+      const count3 = Number.isInteger(line.numberOfDrums) && line.numberOfDrums > 0 ? line.numberOfDrums : 0;
+      for (let instanceIndex = 1; instanceIndex <= count3; instanceIndex += 1) {
         physicalDrumPins.push({
           physicalDrumKey: `${line.v2DrumPlanLineId}#${instanceIndex}`,
           sourceLineId: line.v2DrumPlanLineId,
@@ -91515,8 +92383,8 @@ function metadataRecord6(value) {
 }
 function asText(value) {
   if (value == null) return null;
-  const text15 = String(value).trim();
-  return text15 ? text15 : null;
+  const text16 = String(value).trim();
+  return text16 ? text16 : null;
 }
 function parseRegion(value) {
   return value === "Europe" || value === "Africa" ? value : null;
@@ -93580,7 +94448,7 @@ init_rbac();
 
 // src/domain/inquiryLineExcelExport.ts
 init_inquiryDrumSchedule();
-function text14(value) {
+function text15(value) {
   return String(value ?? "").trim();
 }
 function formatInquiryCuttingLengthDisplay(line) {
@@ -93598,14 +94466,14 @@ function formatInquiryCuttingLengthDisplay(line) {
 function formatInquiryDrumCodes(line) {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
   if (schedule?.rows.length) {
-    return [...new Set(schedule.rows.map((row2) => text14(row2.drumCode)).filter(Boolean))].join(", ");
+    return [...new Set(schedule.rows.map((row2) => text15(row2.drumCode)).filter(Boolean))].join(", ");
   }
-  return text14(line.drumType);
+  return text15(line.drumType);
 }
 function formatInquiryDrumDescriptions(line, drumsByCode) {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
-  const codes = schedule?.rows.length ? [...new Set(schedule.rows.map((row2) => text14(row2.drumCode)).filter(Boolean))] : [text14(line.drumType)].filter(Boolean);
-  return codes.map((code) => text14(drumsByCode.get(code)?.description) || code).filter(Boolean).join(", ");
+  const codes = schedule?.rows.length ? [...new Set(schedule.rows.map((row2) => text15(row2.drumCode)).filter(Boolean))] : [text15(line.drumType)].filter(Boolean);
+  return codes.map((code) => text15(drumsByCode.get(code)?.description) || code).filter(Boolean).join(", ");
 }
 function inquiryLineTotalLengthMeters(line) {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
@@ -93637,7 +94505,7 @@ function expandInquiryDrumScheduleRows(line) {
     return [
       {
         lineNumber,
-        drumCode: text14(line.drumType),
+        drumCode: text15(line.drumType),
         noOfDrums: Number.isFinite(qty) && qty > 0 ? qty : 1,
         cuttingLengthM: cutting
       }
@@ -95051,20 +95919,20 @@ async function requireQuotationListActor(req, res) {
   return actor;
 }
 async function loadScopedQuotations(actor, req) {
-  const text15 = (key2) => typeof req.query[key2] === "string" ? req.query[key2] : void 0;
+  const text16 = (key2) => typeof req.query[key2] === "string" ? req.query[key2] : void 0;
   const filter = {
-    status: text15("status"),
-    portalStatus: text15("portalStatus"),
+    status: text16("status"),
+    portalStatus: text16("portalStatus"),
     isCurrent: req.query.isCurrent !== void 0 ? req.query.isCurrent === "true" : void 0,
-    q: text15("q"),
-    dateFrom: text15("dateFrom"),
-    dateTo: text15("dateTo")
+    q: text16("q"),
+    dateFrom: text16("dateFrom"),
+    dateTo: text16("dateTo")
   };
   if (actor.userType === "customer") {
     const scope = await resolveCustomerScope(actor);
     return listQuotations({ customerIds: scope.matchKeys, customerMasterIds: scope.masterIds, ...filter });
   }
-  return listQuotations({ customerId: text15("customerId"), ...filter });
+  return listQuotations({ customerId: text16("customerId"), ...filter });
 }
 quotationsRouter.get("/", async (req, res) => {
   const actor = await requireQuotationListActor(req, res);
@@ -100708,12 +101576,12 @@ async function returnRelease(actor, salesOrderId, reason) {
   const cap = stage === "PO_VALIDATION" ? "po" : stage === "FINANCIAL_RELEASE" ? "finance" : "technical";
   if (stage === "RELEASED") throw issue("CONFLICT", "A released order cannot be returned here; raise a change with Planning.");
   assertCap(actor, cap, "return this order");
-  const text15 = (reason || "").trim();
-  if (text15.length < 10) throw issue("VALIDATION_FAILED", "Give a reason of at least 10 characters.");
+  const text16 = (reason || "").trim();
+  if (text16.length < 10) throw issue("VALIDATION_FAILED", "Give a reason of at least 10 characters.");
   const to = previousStage(stage);
   await db6().$transaction(async (tx) => {
-    await tx.salesOrderRelease.update({ where: { id: order.release.id }, data: { stage: to, stageStartedAt: /* @__PURE__ */ new Date(), returnedReason: text15 } });
-    await record5(tx, actor, order, { action: "RETURN", fromStage: stage, toStage: stage === "PO_VALIDATION" ? "SALES" : to, note: text15 });
+    await tx.salesOrderRelease.update({ where: { id: order.release.id }, data: { stage: to, stageStartedAt: /* @__PURE__ */ new Date(), returnedReason: text16 } });
+    await record5(tx, actor, order, { action: "RETURN", fromStage: stage, toStage: stage === "PO_VALIDATION" ? "SALES" : to, note: text16 });
   });
   await notifyOrderReleaseHandoff({
     handoff: "RETURNED",
@@ -100723,7 +101591,7 @@ async function returnRelease(actor, salesOrderId, reason) {
     customerMasterId: order.customerMasterId ?? null,
     createdBy: order.createdBy ?? null,
     toStage: stage === "PO_VALIDATION" ? "SALES" : to,
-    reason: text15
+    reason: text16
   });
   return present(await loadOrder(salesOrderId));
 }
@@ -100928,7 +101796,7 @@ function summarizeStudy(s2) {
     stuffingMethod: s2.stuffingMethod,
     region: s2.region,
     containerCount: containers.length,
-    containerTypes: Object.entries(types).map(([type, count2]) => `${count2} \xD7 ${type}`).join(", ") || null,
+    containerTypes: Object.entries(types).map(([type, count3]) => `${count3} \xD7 ${type}`).join(", ") || null,
     drums: containers.reduce((sum, c) => sum + (c.drumCountQ3 || 0), 0),
     loadedWeightKg: containers.reduce((sum, c) => sum + (num16(c.loadedWeightKg) || 0), 0),
     avgWeightUtilizationPct: util.length ? Math.round(util.reduce((a, b) => a + b, 0) / util.length * 10) / 10 : null,
@@ -102039,11 +102907,66 @@ async function resolveNewThreadBinding(actor, body, lookups) {
   };
 }
 
+// src/server/technicalClarificationSalesScope.ts
+init_db();
+init_quotationFlow();
+init_quotationChatAccess();
+init_quotationFlowService();
+init_quotationSalesOwnerRepository();
+var forbidden = (error) => ({ status: 403, code: "FORBIDDEN", error });
+function clarificationNeedsSalesScope(actor, need) {
+  if (isCustomerActor2(actor)) return false;
+  const roles = flowActorRoles(actor);
+  if (roles.admin) return false;
+  if (need === "write") return true;
+  return roles.sales && !(roles.technicalOffice || roles.costing || roles.procurement || roles.planning);
+}
+function asDenial(err) {
+  if (err instanceof QuotationFlowError && (err.code === "FORBIDDEN" || err.code === "UNAUTHORIZED")) return forbidden(err.message);
+  throw err;
+}
+async function isHead(actor) {
+  const prisma5 = getPrisma();
+  if (!prisma5 || !actor.id) return false;
+  if (!(actor.roles || []).concat(actor.role || "").some((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, "_") === "SALES_MANAGER")) return false;
+  return isUserHeadOfSales(prisma5, actor.id);
+}
+async function salesScopeDenialForInquiry(actor, inquiryId, threadOwnerUserId) {
+  const roles = flowActorRoles(actor);
+  if (roles.admin) return null;
+  if (!inquiryId) {
+    if (!roles.sales) return forbidden("Only Sales does this.");
+    if (threadOwnerUserId === null || threadOwnerUserId === actor.id) return null;
+    return await isHead(actor) ? null : forbidden("This clarification belongs to another Sales owner.");
+  }
+  const prisma5 = getPrisma();
+  if (!prisma5) throw new QuotationFlowError("Database is not configured.", "INVALID_STATE");
+  const inquiry = await prisma5.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { id: true, marketRegion: true } });
+  if (!inquiry) return ANCHOR_NOT_FOUND;
+  try {
+    await assertSalesScope(actor, roles, inquiry);
+    return null;
+  } catch (err) {
+    return asDenial(err);
+  }
+}
+async function salesScopeThreadWhere(actor) {
+  const roles = flowActorRoles(actor);
+  const filter = await salesScopeWhere(actor, roles);
+  if (!filter) return null;
+  return { OR: [{ inquiry: { is: filter } }, { inquiryId: null, createdByUserId: actor.id ?? "" }] };
+}
+
 // src/server/technicalClarificationRoutes.ts
 var defaultDeps6 = {
   resolveActor: resolveRequestActor,
   getPrisma,
   customerPortalPermissions: resolveCustomerPortalPermissions
+};
+var realSalesScope = {
+  needsScope: clarificationNeedsSalesScope,
+  denialForInquiry: salesScopeDenialForInquiry,
+  threadWhere: salesScopeThreadWhere
 };
 var sendDenial = (res, denial) => res.status(denial.status).json({ error: denial.error, code: denial.code });
 function sendErr5(res, err) {
@@ -102053,6 +102976,7 @@ function sendErr5(res, err) {
 var authorSelect = (actor) => isCustomerActor2(actor) ? { id: true, fullName: true } : { id: true, fullName: true, email: true };
 var inquiryOwnerSelect = { select: { customerId: true, customerMasterId: true } };
 function createTechnicalClarificationRouter(deps = defaultDeps6) {
+  const salesScope = deps.salesScope ?? realSalesScope;
   const technicalClarificationRouter2 = (0, import_express49.Router)();
   async function authorize(req, res, need) {
     const actor = await deps.resolveActor(req.headers.authorization);
@@ -102110,19 +103034,23 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
         existingCustomerIds: async (ids) => ids.length ? (await prisma5.customer.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row2) => row2.id) : []
       });
       if (isDenial(binding)) return sendDenial(res, binding);
-      const text15 = typeof message === "string" ? message.trim() : "";
+      if (salesScope.needsScope(actor, "write")) {
+        const scope = await salesScope.denialForInquiry(actor, binding.inquiryId, null);
+        if (scope) return sendDenial(res, scope);
+      }
+      const text16 = typeof message === "string" ? message.trim() : "";
       const thread = await prisma5.technicalClarificationThread.create({
         data: {
           ...binding,
           topic: topic.trim(),
           status: "OPEN",
           createdByUserId: actor.id,
-          messages: text15 ? {
+          messages: text16 ? {
             create: [
               {
                 authorUserId: actor.id,
                 authorRole: messageAuthorRole(actor),
-                content: text15
+                content: text16
               }
             ]
           } : void 0
@@ -102141,8 +103069,18 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
     try {
       const actor = await authorize(req, res, "read");
       if (!actor) return;
-      const where = threadListWhere(actor, req.query);
-      if (isDenial(where)) return sendDenial(res, where);
+      const baseWhere = threadListWhere(actor, req.query);
+      if (isDenial(baseWhere)) return sendDenial(res, baseWhere);
+      let where = baseWhere;
+      if (salesScope.needsScope(actor, "read")) {
+        const named = typeof req.query.inquiryId === "string" && req.query.inquiryId ? req.query.inquiryId : null;
+        if (named) {
+          const scope = await salesScope.denialForInquiry(actor, named, null);
+          if (scope) return sendDenial(res, scope);
+        }
+        const scoped = await salesScope.threadWhere(actor);
+        if (scoped) where = { AND: [baseWhere, scoped] };
+      }
       const prisma5 = deps.getPrisma();
       if (!prisma5) return res.json({ threads: [] });
       const rows = await prisma5.technicalClarificationThread.findMany({
@@ -102175,6 +103113,10 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
       }
       const loaded = await loadAccessibleThread(prisma5, req.params.id, actor);
       if (!loaded.thread) return sendDenial(res, loaded.denial);
+      if (salesScope.needsScope(actor, "write")) {
+        const scope = await salesScope.denialForInquiry(actor, loaded.thread.inquiryId, loaded.thread.createdByUserId);
+        if (scope) return sendDenial(res, scope);
+      }
       const threadId = loaded.thread.id;
       const msg = await prisma5.technicalClarificationMessage.create({
         data: {
@@ -102208,6 +103150,10 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
       if (!prisma5) return res.status(503).json({ error: "Database unavailable" });
       const loaded = await loadAccessibleThread(prisma5, req.params.id, actor);
       if (!loaded.thread) return sendDenial(res, loaded.denial);
+      if (salesScope.needsScope(actor, "write")) {
+        const scope = await salesScope.denialForInquiry(actor, loaded.thread.inquiryId, loaded.thread.createdByUserId);
+        if (scope) return sendDenial(res, scope);
+      }
       const thread = await prisma5.technicalClarificationThread.update({
         where: { id: loaded.thread.id },
         data: { status, updatedAt: /* @__PURE__ */ new Date() },

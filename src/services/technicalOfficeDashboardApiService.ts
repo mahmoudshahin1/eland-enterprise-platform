@@ -253,6 +253,8 @@ export interface SalesDashboard {
     open: number;
     drafts: number;
     waitingOnSales: number;
+    /** Sales manager: priced drafts whose approval-required pricing alarms wait for this reader's approval (0 for a rep). */
+    waitingForMyApproval: number;
     priced: number;
     atTechnicalOffice: number;
     atCosting: number;

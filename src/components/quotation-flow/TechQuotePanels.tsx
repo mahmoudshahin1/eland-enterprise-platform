@@ -1,10 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Send } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download } from 'lucide-react';
 import {
   flowErrorMessage,
   quotationFlowApi,
   type FlowEvent,
-  type QuotationChatMessage,
   type QuotationFile,
   type TechnicalActivityItem,
   type TechnicalLine,
@@ -109,121 +108,7 @@ export const TechQuoteAttachments: React.FC<{
 /** Chat and activity times in Cairo time ('' when not a date), as the tracker and the Sales list. */
 const when = (iso: string) => cairoDateTime(iso);
 
-/**
- * The inquiry chat: one internal thread for the quotation and all its versions, between Sales, the
- * Technical Office and the other departments. The customer never sees it. Open before Take as well.
- */
-/** `title` follows the record type (item 6): "Quotation chat" for a Sales quotation, "Inquiry chat" for a VIP inquiry. */
-export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?: string; placeholder?: string; onCount?: (n: number) => void }> = ({
-  token,
-  inquiryId,
-  title = 'Quotation chat',
-  placeholder = 'Ask Sales or answer a question…',
-  onCount,
-}) => {
-  const [messages, setMessages] = useState<QuotationChatMessage[] | null>(null);
-  const [available, setAvailable] = useState(true);
-  const [reason, setReason] = useState<string | null>(null);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const onCountRef = useRef(onCount);
-  onCountRef.current = onCount;
-
-  const load = useCallback(async () => {
-    try {
-      const chat = await quotationFlowApi.chat(token, inquiryId);
-      setMessages(chat.messages);
-      setAvailable(chat.available);
-      setReason(chat.reason);
-      setError(null);
-    } catch (e) {
-      setError(flowErrorMessage(e, 'The chat could not be loaded.'));
-    }
-  }, [token, inquiryId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // Tell the page the message count after render, never from inside a state update (React warns when a
-  // parent's state is set while this component renders).
-  useEffect(() => {
-    if (messages) onCountRef.current?.(messages.length);
-  }, [messages]);
-
-  const send = async () => {
-    const content = text.trim();
-    if (!content) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const sent = await quotationFlowApi.postChat(token, inquiryId, content);
-      setText('');
-      setMessages((prev) => [...(prev ?? []), sent]);
-    } catch (e) {
-      setError(flowErrorMessage(e, 'The message was not sent.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="eq-card space-y-3 p-4" data-testid="techquote-chat">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-[#002f60]">{title}</h3>
-        <button type="button" className="eq-btn2" onClick={() => void load()}>
-          Refresh
-        </button>
-      </div>
-      <p className="text-[12px] text-slate-500">Internal: Sales, Technical Office, Procurement and Costing. The customer does not see it.</p>
-      {messages === null && !error && <p className="text-[12px] text-slate-500">Loading…</p>}
-      {messages && messages.length === 0 && <p className="text-[12px] text-slate-500">No messages yet.</p>}
-      {messages && messages.length > 0 && (
-        <ul className="max-h-[420px] space-y-2 overflow-y-auto">
-          {messages.map((m) => (
-            <li key={m.id} className={`border px-3 py-2 text-[13px] ${m.mine ? 'ml-8 border-[#0050a2] bg-[#f2f6fb]' : 'mr-8 border-[#ccdcec] bg-white'}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                <span>
-                  <span className="font-semibold text-[#002f60]">{m.authorName}</span> · {staffRoleLabel(m.authorRole)}
-                  {m.versionNo ? ` · V${m.versionNo}` : ''}
-                </span>
-                <span>{when(m.createdAt)}</span>
-              </div>
-              <p className="mt-1 whitespace-pre-wrap text-slate-800">{m.content}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {available ? (
-        <div className="space-y-2">
-          <textarea
-            rows={2}
-            maxLength={2000}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
-            }}
-            placeholder={placeholder}
-            aria-label="New chat message"
-            className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px] focus:border-[#0050a2] focus:outline-none"
-          />
-          <button type="button" className="eq-btn inline-flex items-center gap-1" disabled={busy || !text.trim()} onClick={() => void send()} data-testid="techquote-chat-send">
-            <Send className="h-3.5 w-3.5" /> {busy ? 'Sending…' : 'Send'}
-          </button>
-        </div>
-      ) : (
-        <p className="text-[12px] text-slate-500">{reason}</p>
-      )}
-      {error && (
-        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-};
+export { TechQuoteChat } from './QuotationChat';
 
 const TECHNICAL_ACTION_LABEL: Record<string, string> = {
   CABLE_ADDED: 'Cable added',

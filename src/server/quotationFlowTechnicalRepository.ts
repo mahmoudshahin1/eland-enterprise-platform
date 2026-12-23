@@ -7,7 +7,7 @@
 import { getPrisma } from './db';
 import { liveHub } from './live/liveHub';
 import type { RequestActor } from './auth';
-import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
+import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, isViewOnlyPlanning, readFlowLockMeta } from '../domain/quotationFlow';
 import { actorMaySeeCostingTechnicalSheet } from './lineAttachmentVisibility';
 import {
   LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET,
@@ -36,7 +36,6 @@ import { cableSearchWhere, listDrums } from './masterDataRepository';
 import { formatCableColourCoding, withCableConstructionFill } from '../domain/cableConstructionFill';
 import { parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
 import { inquiryDrumScheduleHasPhysicalPopulation, inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
-import { primaryStaffRole } from '../domain/staffRoleLabel';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
 import { cableVisibilityWhere } from '../domain/cableVisibility';
 import type { Prisma } from '@prisma/client';
@@ -78,6 +77,23 @@ export function requireViewer(actor: RequestActor) {
   const roles = flowActorRoles(actor);
   if (!(roles.technicalOffice || roles.procurement || roles.costing || roles.planning || roles.sales)) {
     throw new QuotationFlowError('Your role does not take part in the quotation path.', 'FORBIDDEN');
+  }
+  return roles;
+}
+
+/**
+ * R13-4: the cables, drums, files and offer of a quotation. Planning reads them only after release (until then it
+ * follows the status, the owner and the history); everyone else who may view the quotation reads them as before.
+ */
+export async function requireContentViewer(actor: RequestActor, inquiryId: string) {
+  const roles = requireViewer(actor);
+  if (!isViewOnlyPlanning(roles)) return roles;
+  const flow = await prismaOrThrow().quotationFlow.findFirst({
+    where: { OR: [{ inquiryId }, { inquiry: { inquiryNumber: inquiryId } }] },
+    select: { releasedAt: true },
+  });
+  if (!flow?.releasedAt) {
+    throw new QuotationFlowError('Planning reads the technical content after release. Until then it follows the status and the history.', 'FORBIDDEN');
   }
   return roles;
 }
@@ -198,7 +214,7 @@ function withoutKind<T extends { kind: string }>(file: T): Omit<T, 'kind'> {
 
 /** The technical view: no price, cost, currency, payment or delivery terms. */
 export async function getTechnicalOfficeQuotation(inquiryId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   const prisma = prismaOrThrow();
   const inquiry = await loadInquiryForTechnical(inquiryId);
   const materialNumbers = [...new Set(inquiry.lines.map((l) => l.materialNumber).filter((v): v is string => Boolean(v)))];
@@ -906,7 +922,7 @@ export async function removeTechnicalOffer(inquiryId: string, lineId: string, at
 }
 
 export async function readTechnicalOffer(inquiryId: string, lineId: string, attachmentId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   await assertLineOfInquiry(inquiryId, lineId);
   // The technical offer, or any other file of the line (a design file), but never the Costing-only Technical Sheet.
   return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
@@ -955,12 +971,12 @@ export async function readTechnicalSheet(inquiryId: string, lineId: string, atta
 
 /** The files Sales attached (the customer's request), read-only for the Technical Office. */
 export async function listQuotationFiles(inquiryId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   return listInquiryAttachments(inquiryId, actor);
 }
 
 export async function readQuotationFile(inquiryId: string, attachmentId: string, actor: RequestActor) {
-  requireViewer(actor);
+  await requireContentViewer(actor, inquiryId);
   return getInquiryAttachmentContent(inquiryId, attachmentId, actor);
 }
 
@@ -1017,25 +1033,7 @@ export async function readTechnicalLineFile(inquiryId: string, lineId: string, a
   return readTechnicalOffer(inquiryId, lineId, attachmentId, actor);
 }
 
-// -------------------------------------------------------------------------------------------------
-// Inquiry chat: one internal thread per quotation (all its versions), for Sales, the Technical Office
-// and the other departments on the path. It reuses the clarification thread tables with visibility
-// INTERNAL, so the customer-facing clarification endpoints never list it.
-
-const CHAT_TOPIC = 'QUOTATION_CHAT';
-const CHAT_VISIBILITY = 'INTERNAL';
-export const CHAT_MAX_LENGTH = 2000;
-
-export interface QuotationChatMessage {
-  id: string;
-  authorName: string;
-  authorRole: string;
-  versionNo: number | null;
-  content: string;
-  createdAt: string;
-  mine: boolean;
-}
-
+// The quotation's versions (the activity list reads every version). The chat itself lives in quotationChatService.ts.
 async function chatScope(inquiryId: string) {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findFirst({
@@ -1049,91 +1047,6 @@ async function chatScope(inquiryId: string) {
   return { inquiry, versions };
 }
 
-export async function listQuotationChat(inquiryId: string, actor: RequestActor): Promise<{ messages: QuotationChatMessage[]; available: boolean; reason: string | null }> {
-  requireViewer(actor);
-  const prisma = prismaOrThrow();
-  const { inquiry, versions } = await chatScope(inquiryId);
-  const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
-  const threads = await prisma.technicalClarificationThread.findMany({
-    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
-    select: {
-      inquiryId: true,
-      messages: {
-        orderBy: { createdAt: 'asc' },
-        take: 500,
-        select: { id: true, authorUserId: true, authorRole: true, content: true, metadata: true, createdAt: true, authorUser: { select: { fullName: true } } },
-      },
-    },
-  });
-  const messages = threads
-    .flatMap((t) =>
-      t.messages.map((m) => {
-        const meta = (m.metadata && typeof m.metadata === 'object' ? m.metadata : {}) as { versionNo?: unknown };
-        return {
-          id: m.id,
-          authorName: m.authorUser?.fullName || 'Unknown',
-          authorRole: m.authorRole,
-          versionNo: typeof meta.versionNo === 'number' ? meta.versionNo : (t.inquiryId ? versionOf.get(t.inquiryId) ?? null : null),
-          content: m.content,
-          createdAt: m.createdAt.toISOString(),
-          mine: Boolean(actor.id) && m.authorUserId === actor.id,
-        };
-      })
-    )
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const customerId = await chatCustomerId(inquiry);
-  return { messages, available: Boolean(customerId), reason: customerId ? null : 'This quotation has no Customer Master customer, so the chat is off.' };
-}
-
-async function chatCustomerId(inquiry: { customerId: string; customerMasterId: string | null }): Promise<string | null> {
-  const ids = [inquiry.customerMasterId, inquiry.customerId].filter((v): v is string => Boolean(v));
-  if (!ids.length) return null;
-  const rows = await prismaOrThrow().customer.findMany({ where: { id: { in: ids } }, select: { id: true } });
-  return ids.find((id) => rows.some((r) => r.id === id)) ?? null;
-}
-
-export async function postQuotationChat(inquiryId: string, body: Record<string, unknown>, actor: RequestActor): Promise<QuotationChatMessage> {
-  requireViewer(actor);
-  if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
-  const content = englishText(body.content, 'The message', CHAT_MAX_LENGTH);
-  if (!content) throw new QuotationFlowError('Write a message first.', 'VALIDATION_FAILED');
-  const prisma = prismaOrThrow();
-  const { inquiry, versions } = await chatScope(inquiryId);
-  const customerId = await chatCustomerId(inquiry);
-  if (!customerId) throw new QuotationFlowError('This quotation has no Customer Master customer, so the chat is off.', 'INVALID_STATE');
-  // One thread per quotation: the first version that has one keeps it for every later version.
-  let thread = await prisma.technicalClarificationThread.findFirst({
-    where: { inquiryId: { in: versions.map((v) => v.id) }, visibility: CHAT_VISIBILITY, topic: CHAT_TOPIC },
-    orderBy: { createdAt: 'asc' },
-    select: { id: true },
-  });
-  if (!thread) {
-    thread = await prisma.technicalClarificationThread.create({
-      data: { inquiryId: inquiry.id, customerId, topic: CHAT_TOPIC, createdByUserId: actor.id, visibility: CHAT_VISIBILITY },
-      select: { id: true },
-    });
-  }
-  const message = await prisma.technicalClarificationMessage.create({
-    data: {
-      threadId: thread.id,
-      authorUserId: actor.id,
-      authorRole: primaryStaffRole([...(actor.roles || []), actor.role || ''].filter(Boolean)),
-      content,
-      metadata: { versionNo: inquiry.versionNo, inquiryId: inquiry.id },
-    },
-    select: { id: true, authorRole: true, content: true, createdAt: true, authorUser: { select: { fullName: true } } },
-  });
-  await prisma.technicalClarificationThread.update({ where: { id: thread.id }, data: { updatedAt: new Date() } });
-  return {
-    id: message.id,
-    authorName: message.authorUser?.fullName || actor.name || 'Unknown',
-    authorRole: message.authorRole,
-    versionNo: inquiry.versionNo,
-    content: message.content,
-    createdAt: message.createdAt.toISOString(),
-    mine: true,
-  };
-}
 
 // -------------------------------------------------------------------------------------------------
 // Activity: the technical changes made on the quotation (cables, drums, TDS, containers), every version.

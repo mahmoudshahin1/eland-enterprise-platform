@@ -49,7 +49,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   const page = list.list;
   const rows = page?.rows ?? [];
   // Filters with their own field show there; the line names only those a dashboard link sets alone.
-  const linkFilterText = salesLinkFilterText({ whereNow: filters.whereNow, sentFrom: filters.sentFrom });
+  const linkFilterText = salesLinkFilterText({ whereNow: filters.whereNow, sentFrom: filters.sentFrom, approval: filters.approval });
 
   return (
     <div className="space-y-4" data-testid="sales-technical-path">
@@ -61,7 +61,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
         {linkFilterText && (
           <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" data-testid="sales-link-filter">
             <span>Showing: {linkFilterText}</span>
-            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => updateFilter({ whereNow: undefined, sentFrom: undefined })}>
+            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => updateFilter({ whereNow: undefined, sentFrom: undefined, approval: undefined })}>
               Clear
             </button>
           </p>
