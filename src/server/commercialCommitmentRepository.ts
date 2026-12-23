@@ -8,6 +8,7 @@ import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
 import { getPrisma } from './db';
+import { assertNoOtherFamilyOrder, findFamilyLiveOrder } from './salesOrderRevisions/salesOrderFamily';
 import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { isDemoFallbackAllowed } from './demoMode';
 import { assertCanAccessInquiryOwnership } from './rbac';
@@ -605,6 +606,8 @@ export async function createSalesOrderFromCommitment(
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
   // B3: a Sales quotation's Sales Order is created by its Sales owner (or a Sales manager / administrator) only.
   await assertSalesOfferOwnerOfInquiryDomain(commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
+  // R13-10B: a later version never opens a second Sales Order for the inquiry family.
+  await assertNoOtherFamilyOrder(prisma, { inquiryId: commitment.quotation.inquiryId, quotationId: commitment.quotation.id });
 
   if (commitment.status !== 'ACTIVE' && commitment.status !== 'COMPLETED') {
     throw issue('BUSINESS_RULE_REQUIRED', `Commitment ${commitment.commitmentNumber} is not ACTIVE.`);
@@ -1446,6 +1449,11 @@ export async function createSalesOrderFromApprovedQuotation(
   // R13-10B (D5): a later version released while an order already exists for the family opens NO new order and no new number: it prepares a
   // Sales Order Amendment for the quotation's Sales owner to approve (the next revision of the same order).
   const familyOrder = await findOrderToAmend(quotation);
+  if (!familyOrder) {
+    // The order of this very version (an amendment approved earlier, or a second release): the idempotent answer, never a second order.
+    const own = await findFamilyLiveOrder(prisma, quotation.inquiryId);
+    if (own && own.quotationId === quotation.id) return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: own.id }, include: { lines: true } });
+  }
   if (familyOrder) {
     const { prepareSalesOrderAmendment, notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
     const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
@@ -1489,20 +1497,11 @@ export async function createSalesOrderFromApprovedQuotation(
  * R13-10B: the order an approved later quotation version would amend: the newest not cancelled, not superseded order made from an EARLIER
  * version of the same quotation, when this version has no order of its own yet (a second release of the same version is the idempotent create).
  */
-async function findOrderToAmend(quotation: { id: string; quotationNumber: string; versionNo: number }) {
-  const prisma = requirePrisma();
-  const own = await prisma.epcSalesOrder.findFirst({ where: { quotationId: quotation.id, status: { not: 'CANCELLED' } }, select: { id: true } });
-  if (own) return null;
-  const earlier = await prisma.commercialQuotation.findMany({
-    where: { quotationNumber: quotation.quotationNumber, versionNo: { lt: quotation.versionNo } },
-    select: { id: true },
-  });
-  if (earlier.length === 0) return null;
-  return prisma.epcSalesOrder.findFirst({
-    where: { quotationId: { in: earlier.map((q) => q.id) }, status: { notIn: ['SUPERSEDED', 'CANCELLED'] } },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true, salesOrderNumber: true },
-  });
+async function findOrderToAmend(quotation: { id: string; quotationNumber: string; versionNo: number; inquiryId: string }) {
+  // The family is the inquiry's versions (their shared group key), not the quotation number (a revised version can change it).
+  const family = await findFamilyLiveOrder(requirePrisma(), quotation.inquiryId);
+  if (!family || family.quotationId === quotation.id) return null;
+  return { id: family.id, salesOrderNumber: family.salesOrderNumber };
 }
 
 /**

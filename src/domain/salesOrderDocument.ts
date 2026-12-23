@@ -134,7 +134,8 @@ export function buildSalesOrderDocument(
   }, 0);
   const discounts = lines.map((line) => toNumber(line.discountPercent)).filter((d): d is number => d != null && d > 0);
   const special = discounts.length ? Math.max(...discounts) : null;
-  const soLabel = `${input.salesOrderNumber}${input.revisionNo && input.revisionNo > 1 ? ` (Rev. ${input.revisionNo})` : ''}`;
+  // revisionNo counts the first order as 1 (a revision is the number plus one), so the label is one less: revision 2 is "Rev. 1".
+  const soLabel = `${input.salesOrderNumber}${input.revisionNo && input.revisionNo > 1 ? ` (Rev. ${input.revisionNo - 1})` : ''}`;
 
   return {
     title: 'SALES ORDER',

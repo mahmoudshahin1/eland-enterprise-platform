@@ -847,6 +847,7 @@ export async function acceptPortalInquiry(
   const prisma = requirePrisma();
   const acceptedAt = new Date().toISOString();
   let releasedAgreementId: string | null = null;
+  let amendmentToAnnounce: { prepared: import("./salesOrderRevisions/salesOrderAmendmentService").PreparedAmendment; inquiryId: string } | null = null;
   if (fulfillmentType === 'SALES_AGREEMENT') {
     const { approveCommercialQuotation, createSalesAgreementFromApprovedQuotation } = await import(
       './commercialCommitmentRepository'
@@ -887,7 +888,8 @@ export async function acceptPortalInquiry(
     // prepares a Sales Order Amendment for the quotation's Sales owner, who approves it (a new revision) or leaves it for a newer version.
     const { prepareSalesOrderAmendment, notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
     const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: existing.id, toQuotationId: quotation.id, path: 'A', actor }));
-    if (prepared) await notifyOwnersOfAmendment(prepared, current.id);
+    // The owner is told after the acceptance itself has committed (below), never before.
+    if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
   } else {
     await createPortalSalesOrder(prisma, {
       current,
@@ -966,6 +968,10 @@ export async function acceptPortalInquiry(
     },
     include: inquiryInclude(),
   });
+  if (amendmentToAnnounce) {
+    const { notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    await notifyOwnersOfAmendment(amendmentToAnnounce.prepared, amendmentToAnnounce.inquiryId);
+  }
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
+import { salesOrderRevisionApi } from '../../services/salesOrderRevisionApiService';
 import { ArrowLeft } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
@@ -60,6 +61,21 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   const [notice, setNotice] = useState<string | null>(openedNotice);
   const [copyRequest, setCopyRequest] = useState(0);
   const [takeError, setTakeError] = useState<string | null>(null);
+  // A revised version has no order number of its own: the family's order is asked of the server so its waiting amendment can be approved here.
+  const [familyOrder, setFamilyOrder] = useState<string | null>(null);
+  const ownOrderNumber = salesOrder.existingNumber;
+  useEffect(() => {
+    let live = true;
+    if (ownOrderNumber || !page.token) {
+      setFamilyOrder(null);
+      return undefined;
+    }
+    void salesOrderRevisionApi
+      .forInquiry(page.token, inquiryId)
+      .then((o) => { if (live) setFamilyOrder(o?.salesOrderNumber ?? null); })
+      .catch(() => { if (live) setFamilyOrder(null); });
+    return () => { live = false; };
+  }, [page.token, inquiryId, ownOrderNumber]);
 
   const requested = salesSectionFromSearch(location.search);
   const section: SalesSection = requested ?? (flow ? defaultSalesSection(flow) : 'details');
@@ -156,6 +172,15 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             </p>
           )}
           {salesOrder.existingNumber && <SalesOrderRevisionsPanel token={page.token} salesOrder={salesOrder.existingNumber} onChanged={() => void page.refreshAll()} />}
+          {/* A revised version has no order of its own: the family's order (made from an earlier version) and its waiting amendment are shown here. */}
+          {!salesOrder.existingNumber && familyOrder && (
+            <>
+              <p className="text-[13px] text-slate-700" data-testid="sales-quotation-family-order">
+                Sales Order <span className="font-mono font-semibold">{familyOrder}</span> (made from an earlier version of this quotation)
+              </p>
+              <SalesOrderRevisionsPanel token={page.token} salesOrder={familyOrder} onChanged={() => void page.refreshAll()} />
+            </>
+          )}
           {/* Urgent (R13-5) matters in every section, so it sits above the tabs. */}
           <UrgentPanel token={page.token} inquiryId={flow.inquiryId} onChanged={() => void page.refreshAll()} />
           <div className="eq-panel eq-panel-in">

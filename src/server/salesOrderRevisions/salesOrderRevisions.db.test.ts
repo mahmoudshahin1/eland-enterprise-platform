@@ -7,7 +7,8 @@ import { ensureIdentitySeed } from '../identityService';
 import type { RequestActor } from '../auth';
 import { approveCommercialQuotation, createSalesOrderFromApprovedQuotation } from '../commercialCommitmentRepository';
 import { notifyOwnersOfAmendment, prepareSalesOrderAmendment, approveSalesOrderAmendment } from './salesOrderAmendmentService';
-import { compareSalesOrderRevisions, loadSalesOrderRevisionsView } from './salesOrderRevisionService';
+import { compareSalesOrderRevisions, loadSalesOrderRevisionsView, salesOrderOfInquiryFamily } from './salesOrderRevisionService';
+import { assertNoOtherFamilyOrder, findFamilyLiveOrder } from './salesOrderFamily';
 import { salesOrderRevisionRouter } from './salesOrderRevisionRoutes';
 import { listReleaseQueue } from '../salesOrderReleaseService';
 import { deleteQuoteToCashDependentsForQuotations } from '../quoteToCashTestCleanup';
@@ -381,10 +382,10 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       assert.equal((await refusal(compareSalesOrderRevisions(f.order.id, 0, 0, people.customer))).code, 'UNAUTHORIZED');
     });
 
-    it('the revision router has two read routes and the one approval; no route creates, changes or deletes a revision or an amendment', () => {
+    it('the revision router has three read routes and the one approval; no route creates, changes or deletes a revision or an amendment', () => {
       const stack = (salesOrderRevisionRouter as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack;
       const routes = stack.filter((l) => l.route).flatMap((l) => Object.keys(l.route!.methods).map((m) => `${m.toUpperCase()} ${l.route!.path}`)).sort();
-      assert.deepEqual(routes, ['GET /:id/revisions', 'GET /:id/revisions/compare', 'POST /amendments/:amendmentId/approve']);
+      assert.deepEqual(routes, ['GET /:id/revisions', 'GET /:id/revisions/compare', 'GET /by-inquiry/:inquiryId', 'POST /amendments/:amendmentId/approve']);
     });
   });
 
@@ -426,6 +427,83 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       const again = (await createSalesOrderFromApprovedQuotation(q2.id, {}, manager)) as typeof released;
       assert.equal(again.amendment?.alreadyPending, true);
       assert.equal(await prisma.salesOrderAmendment.count({ where: { salesOrderId: so1.id } }), 1);
+    });
+  });
+
+  describe('review fixes: one order for the family, the header and the label follow the revised version', () => {
+    it('the family guard: a revised version opens no second Sales Order (any creating path), whatever the quotation number; the order\'s own version and an approved amendment are fine', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await f.revised(2);
+      const own = { inquiryId: f.inq1.id, quotationId: f.q1.id };
+      await assertNoOtherFamilyOrder(prisma, own);
+      const refused = await refusal(assertNoOtherFamilyOrder(prisma, { inquiryId: q2.inquiryId, quotationId: q2.id }));
+      assert.equal(refused.code, 'CONFLICT');
+      assert.match(refused.message, new RegExp(`${f.order.salesOrderNumber} already exists`));
+      // The family is the inquiry's versions, not the quotation number: another number on the revised version changes nothing.
+      await prisma.commercialQuotation.update({ where: { id: q2.id }, data: { quotationNumber: `${f.quotationNumber}-X` } });
+      assert.equal((await refusal(assertNoOtherFamilyOrder(prisma, { inquiryId: q2.inquiryId, quotationId: q2.id }))).code, 'CONFLICT');
+      assert.equal((await findFamilyLiveOrder(prisma, q2.inquiryId))?.id, f.order.id);
+      // After the owner approves the amendment, the order is the revised version's own: no second order, and the earlier version no longer is.
+      const prepared = await prepare(f.order.id, q2.id);
+      await approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Revised version approved.' }, people.owner);
+      await assertNoOtherFamilyOrder(prisma, { inquiryId: q2.inquiryId, quotationId: q2.id });
+      assert.equal((await refusal(assertNoOtherFamilyOrder(prisma, own))).code, 'CONFLICT');
+      // A cancelled order is no live order of the family.
+      await prisma.epcSalesOrder.update({ where: { id: f.order.id }, data: { status: 'CANCELLED' } });
+      await assertNoOtherFamilyOrder(prisma, own);
+    });
+
+    it('releasing the revised version again after its amendment was approved gives the same order, never a second one', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await f.revised(2);
+      const manager = { ...people.manager, permissions: { salesQuotations: true, masterData: true, costingPricing: true } } as RequestActor;
+      const first = (await createSalesOrderFromApprovedQuotation(q2.id, {}, manager)) as { id: string; amendment?: { id: string } | null };
+      assert.equal(first.id, f.order.id, 'the family\'s order, not a new one');
+      assert.ok(first.amendment?.id, 'an amendment was prepared');
+      await approveSalesOrderAmendment(first.amendment!.id, { reason: 'Approved after release.' }, people.owner);
+      const again = (await createSalesOrderFromApprovedQuotation(q2.id, {}, manager)) as { id: string };
+      assert.equal(again.id, f.order.id, 'the same order after the approval');
+      assert.equal(await prisma.epcSalesOrder.count({ where: { OR: [{ quotationId: { in: [f.q1.id, q2.id] } }, { inquiryId: { in: [f.inq1.id, q2.inquiryId] } }] } }), 1, 'one order, one number');
+    });
+
+    it('the approval carries the revised version\'s commercial header (terms, currency, reference) and Compare shows it before the approval', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await f.revised(2);
+      await prisma.commercialInquiry.update({ where: { id: q2.inquiryId }, data: { paymentTerms: 'LC 60 days', incoterms: 'CIF Alexandria', currency: 'EUR', customerReference: 'PO-REV-2' } });
+      const prepared = await prepare(f.order.id, q2.id);
+      const compared = await compareSalesOrderRevisions(f.order.id, 0, 'pending', people.owner);
+      const changedKeys = JSON.stringify(compared.differences);
+      for (const word of ['LC 60 days', 'CIF Alexandria', 'EUR', 'PO-REV-2']) assert.ok(changedKeys.includes(word), `Compare shows ${word}`);
+      await approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Terms follow the revised version.' }, people.owner);
+      const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: f.order.id } });
+      assert.deepEqual([order.paymentTerms, order.incoterms, order.currency, order.customerReference], ['LC 60 days', 'CIF Alexandria', 'EUR', 'PO-REV-2']);
+      const rev1 = await prisma.epcSalesOrderRevision.findFirstOrThrow({ where: { salesOrderId: f.order.id, revNo: 1 } });
+      const header = rev1.headerSnapshot as Record<string, unknown>;
+      assert.deepEqual([header.paymentTerms, header.currency], ['LC 60 days', 'EUR'], 'the revision records what the order now has');
+    });
+
+    it('an order that another order replaced cannot be amended or approved', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await f.revised(2);
+      const prepared = await prepare(f.order.id, q2.id);
+      await prisma.epcSalesOrder.update({ where: { id: f.order.id }, data: { status: 'SUPERSEDED' } });
+      assert.match((await refusal(approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Try.' }, people.owner))).message, /replaced by another order/);
+      const f2 = await family();
+      const q22 = await f2.revised(2);
+      await prisma.epcSalesOrder.update({ where: { id: f2.order.id }, data: { status: 'SUPERSEDED' } });
+      assert.match((await refusal(prepare(f2.order.id, q22.id))).message, /superseded/i);
+    });
+
+    it('a revised version\'s page finds the family\'s order (so the amendment can be approved there); a customer is refused', async () => {
+      const f = await family();
+      const q2 = await f.revised(2);
+      assert.equal((await salesOrderOfInquiryFamily(q2.inquiryId, people.owner))?.salesOrderNumber, f.order.salesOrderNumber);
+      assert.equal(await salesOrderOfInquiryFamily(`missing-${stamp}`, people.owner), null);
+      await refusal(salesOrderOfInquiryFamily(q2.inquiryId, people.customer));
     });
   });
 });

@@ -58,6 +58,8 @@ export interface RevisionComparisonDto {
 const enc = encodeURIComponent;
 
 export const salesOrderRevisionApi = {
+  /** The live Sales Order of the inquiry's family (null when it has none). */
+  forInquiry: (token: string, inquiryId: string) => httpClient.get<{ salesOrder: { salesOrderNumber: string; status: string } | null }>(`/api/sales-orders/by-inquiry/${enc(inquiryId)}`, { token }).then((r) => r.salesOrder),
   list: (token: string, orderIdOrNumber: string) => httpClient.get<SalesOrderRevisionsDto>(`/api/sales-orders/${enc(orderIdOrNumber)}/revisions`, { token }),
   compare: (token: string, orderIdOrNumber: string, from: number, to: number | 'pending') =>
     httpClient.get<RevisionComparisonDto>(`/api/sales-orders/${enc(orderIdOrNumber)}/revisions/compare?from=${from}&to=${to}`, { token }),

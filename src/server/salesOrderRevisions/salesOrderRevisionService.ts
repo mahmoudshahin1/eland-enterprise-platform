@@ -11,6 +11,7 @@ import { assertCanAccessInquiryOwnership, assertCanViewCustomerFulfillment } fro
 import { salesOfferOwnerRefusalFor } from '../salesOfferOwnerGuard';
 import { salesOrderLineData } from '../inquiryPortalLifecycleRepository';
 import { releaseCapabilities } from '../salesOrderReleaseService';
+import { findFamilyLiveOrder } from './salesOrderFamily';
 import {
   compareRevisionContent,
   readHeaderSnapshot,
@@ -98,7 +99,14 @@ export async function loadOrderForRevisions(client: Db, idOrNumber: string, acto
 /** An order created before revisions (or by a path that did not write one) gets its Rev.0 from its present state the first time it is read. */
 export async function ensureRevisionZero(client: Db, orderId: string): Promise<void> {
   const count = await client.epcSalesOrderRevision.count({ where: { salesOrderId: orderId } });
-  if (count === 0) await client.$queryRaw`SELECT r13_so_record_rev0(${orderId})`;
+  if (count > 0) return;
+  try {
+    await client.$queryRaw`SELECT r13_so_record_rev0(${orderId})`;
+  } catch (err) {
+    // Two readers at once: the other one wrote Rev.0 first (unique number). That is the answer wanted, not an error.
+    const again = await client.epcSalesOrderRevision.count({ where: { salesOrderId: orderId } });
+    if (again === 0) throw err;
+  }
 }
 
 const toRevisionSummary = (r: Prisma.EpcSalesOrderRevisionGetPayload<{ include: { _count: { select: { lines: true } } } }>): RevisionSummary => ({
@@ -131,6 +139,16 @@ const toAmendmentSummary = (a: Prisma.SalesOrderAmendmentGetPayload<object>, rev
   decisionReason: a.decisionReason,
   supersededByAmendmentId: a.supersededByAmendmentId,
 });
+
+/** The live Sales Order of an inquiry's family (a revised version's page has none of its own): its number, or null. Read access as for the revisions. */
+export async function salesOrderOfInquiryFamily(inquiryId: string, actor: RequestActor): Promise<{ salesOrderNumber: string; status: string } | null> {
+  assertCanReadRevisions(actor);
+  const prisma = db();
+  const order = await findFamilyLiveOrder(prisma, inquiryId);
+  if (!order) return null;
+  await loadOrderForRevisions(prisma, order.id, actor);
+  return { salesOrderNumber: order.salesOrderNumber, status: order.status };
+}
 
 export async function loadSalesOrderRevisionsView(idOrNumber: string, actor: RequestActor): Promise<SalesOrderRevisionsView> {
   const prisma = db();
@@ -181,6 +199,16 @@ async function revisionContent(client: Db, orderId: string, revNo: number): Prom
   };
 }
 
+/**
+ * The commercial header a revised version carries: the same fields a new order takes from its inquiry version (customer reference, currency,
+ * payment and delivery terms, incoterms). Bill to, ship to and the requested delivery date are the order's own and stay.
+ */
+export async function versionHeaderFields(client: Db, inquiryId: string | null): Promise<Record<string, unknown>> {
+  if (!inquiryId) return {};
+  const inq = await client.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { customerReference: true, currency: true, paymentTerms: true, deliveryTerms: true, incoterms: true } });
+  return inq ? { customerReference: inq.customerReference, currency: inq.currency, paymentTerms: inq.paymentTerms, deliveryTerms: inq.deliveryTerms, incoterms: inq.incoterms } : {};
+}
+
 /** The content the order would have if the pending amendment were approved: its quotation version's lines under the order's own header. */
 async function pendingContent(client: Db, orderId: string): Promise<{ label: string; content: RevisionContent }> {
   const amendment = await client.salesOrderAmendment.findFirst({ where: { salesOrderId: orderId, status: 'PENDING_APPROVAL' } });
@@ -191,7 +219,7 @@ async function pendingContent(client: Db, orderId: string): Promise<{ label: str
     include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
   });
   if (!quotation) throw issue('NOT_FOUND', 'The prepared quotation version is no longer there.');
-  const header = readHeaderSnapshot({ ...order, quotationId: quotation.id, inquiryId: amendment.toInquiryId ?? order.inquiryId });
+  const header = readHeaderSnapshot({ ...order, ...(await versionHeaderFields(client, amendment.toInquiryId)), quotationId: quotation.id, inquiryId: amendment.toInquiryId ?? order.inquiryId });
   const lines = salesOrderLineData(quotation.lines).map((l, i) => readLineSnapshot({ ...l, lineNumber: l.lineNumber ?? i + 1 }));
   return { label: `${order.salesOrderNumber} prepared from ${quotation.quotationNumber} V${quotation.versionNo}`, content: { header, lines } };
 }

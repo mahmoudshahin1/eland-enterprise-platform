@@ -29,7 +29,7 @@ import {
   type AmendmentPath,
   SALES_ORDER_HEADER_FIELDS,
 } from '../../domain/salesOrderRevision/salesOrderRevisionRules';
-import { ensureRevisionZero, loadOrderForRevisions } from './salesOrderRevisionService';
+import { ensureRevisionZero, loadOrderForRevisions, versionHeaderFields } from './salesOrderRevisionService';
 
 type Tx = Prisma.TransactionClient;
 
@@ -193,12 +193,15 @@ export async function approveSalesOrderAmendment(amendmentId: string, body: { re
 
     // The live order takes the new version under the same number; revisionNo (kept for compatibility) is the revision number plus one.
     await tx.epcSalesOrderLine.deleteMany({ where: { salesOrderId: order.id } });
+    // The header follows the revised version too (currency, terms, incoterms, customer reference), as Compare showed before the approval.
+    const versionHeader = await versionHeaderFields(tx, amendment.toInquiryId);
     await tx.epcSalesOrder.update({
       where: { id: order.id },
       data: {
         inquiryId: amendment.toInquiryId ?? order.inquiryId,
         quotationId: quotation!.id,
         revisionNo: next + 1,
+        ...(versionHeader as Prisma.EpcSalesOrderUncheckedUpdateInput),
         lines: { create: lineData },
       },
     });

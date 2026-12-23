@@ -147,6 +147,7 @@ export function amendmentApprovalRefusal(input: {
     return { code: 'NOT_PENDING', message: input.amendmentStatus === 'APPROVED' ? 'This amendment was already approved.' : 'A newer revised version replaced this amendment.' };
   }
   if (input.orderStatus === 'CANCELLED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order is cancelled, so it cannot be amended.' };
+  if (input.orderStatus === 'SUPERSEDED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order was replaced by another order, so it cannot be amended.' };
   if (input.integrationStatus !== 'NOT_SENT') return { code: 'ORDER_SENT_TO_ERP', message: 'Order already sent to the ERP: the amendment stays pending and nothing is sent.' };
   if (!input.quotationStillAccepted) return { code: 'QUOTATION_NOT_CURRENT', message: 'The revised quotation version is no longer the accepted or released version that prepared this amendment.' };
   const reason = input.reason.trim();
