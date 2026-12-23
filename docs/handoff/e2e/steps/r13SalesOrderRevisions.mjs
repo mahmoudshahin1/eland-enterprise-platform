@@ -18,8 +18,8 @@ const q = (s, id) => s.document.querySelector(`[data-testid="${id}"]`);
 const main = (s) => s.document.querySelector('main') || s.document.body;
 const mainText = (s) => s.text(main(s));
 
-function seed() {
-  const r = spawnSync('npx', ['tsx', path.join(SCRIPTS, 'seedSalesOrderRevisions.mts')], { cwd: APP_ROOT, encoding: 'utf8', env: process.env, timeout: 240000, maxBuffer: 20 * 1024 * 1024 });
+function seed(...args) {
+  const r = spawnSync('npx', ['tsx', path.join(SCRIPTS, 'seedSalesOrderRevisions.mts'), ...args], { cwd: APP_ROOT, encoding: 'utf8', env: process.env, timeout: 240000, maxBuffer: 20 * 1024 * 1024 });
   try { return JSON.parse(r.stdout.trim().split('\n').pop()); } catch { return { error: (r.stderr || r.stdout || '').slice(0, 300) }; }
 }
 
@@ -95,6 +95,11 @@ export async function r13SoOwner(ctx, report) {
   report.check('R13-10B owner: no amendment is waiting any more', !q(s, 'so-amendment-pending'), '');
   await compare(s, 'Rev.0', 'Rev.1');
   report.check('R13-10B owner: Compare Rev.0 with Rev.1 shows the quantity of line 1 changed from 10 to 12', /10/.test(q(s, 'so-diff-line1-quantity') ? s.text(q(s, 'so-diff-line1-quantity')) : '') && /12/.test(q(s, 'so-diff-line1-quantity') ? s.text(q(s, 'so-diff-line1-quantity')) : ''), q(s, 'so-revisions-comparison') ? s.text(q(s, 'so-revisions-comparison')).slice(0, 140) : 'no comparison');
+  // R13-16: the same owner on an order cancelled after its amendment was prepared.
+  const closed = seed('cancelled');
+  if (!closed?.orderId) { report.check('R13-16 seed: a cancelled order with a waiting amendment', false, JSON.stringify(closed).slice(0, 200)); return; }
+  await openOrder(s, closed.orderId);
+  report.check('R13-16 owner, cancelled order: the amendment is shown with no Approve button, and the page says it cannot be amended', Boolean(q(s, 'so-amendment-pending')) && !q(s, 'so-amendment-approve') && /cancelled, so it cannot be amended/.test(q(s, 'so-amendment-blocked') ? s.text(q(s, 'so-amendment-blocked')) : ''), panel(s).slice(0, 140));
 }
 
 export async function r13SoPlanningAfter(ctx, report) {

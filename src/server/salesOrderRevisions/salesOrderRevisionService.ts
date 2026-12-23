@@ -13,6 +13,7 @@ import { salesOrderLineData } from '../inquiryPortalLifecycleRepository';
 import { releaseCapabilities } from '../salesOrderReleaseService';
 import { findFamilyLiveOrder } from './salesOrderFamily';
 import {
+  amendmentOrderRefusal,
   compareRevisionContent,
   readHeaderSnapshot,
   readLineSnapshot,
@@ -171,8 +172,7 @@ export async function loadSalesOrderRevisionsView(idOrNumber: string, actor: Req
     approveBlockedReason = inquiry
       ? await salesOfferOwnerRefusalFor(inquiry, { id: actor.id, roles: actor.roles, role: actor.role }, 'SO_AMENDMENT')
       : 'The order has no quotation, so nobody can be named its Sales owner.';
-    if (!approveBlockedReason && order.status === 'CANCELLED') approveBlockedReason = 'The Sales Order is cancelled, so it cannot be amended.';
-    if (!approveBlockedReason && order.integrationStatus !== 'NOT_SENT') approveBlockedReason = 'Order already sent to the ERP: the amendment stays pending and nothing is sent.';
+    approveBlockedReason ??= amendmentOrderRefusal({ orderStatus: order.status, integrationStatus: order.integrationStatus })?.message ?? null;
     canApprove = approveBlockedReason === null;
   }
   return {

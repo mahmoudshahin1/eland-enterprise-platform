@@ -368,6 +368,24 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       assert.equal((await compareSalesOrderRevisions(f.order.id, 1, 1, people.planning)).differences.length, 0);
     });
 
+    // R13-16: the screen offers the button only where this answer says so.
+    it('the view offers no approval on an order that can no longer be amended, and says why in the words the approval refuses with', async () => {
+      const prisma = getPrisma()!;
+      for (const status of ['SUPERSEDED', 'CANCELLED'] as const) {
+        const f = await family();
+        const q2 = await f.revised(2);
+        const prepared = await prepare(f.order.id, q2.id);
+        const open = await loadSalesOrderRevisionsView(f.order.id, people.owner);
+        assert.deepEqual([open.canApprove, open.approveBlockedReason], [true, null], 'a confirmed order is offered');
+        await prisma.epcSalesOrder.update({ where: { id: f.order.id }, data: { status } });
+        const view = await loadSalesOrderRevisionsView(f.order.id, people.owner);
+        const refused = await refusal(approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Try.' }, people.owner));
+        assert.equal(view.canApprove, false, status);
+        assert.equal(view.approveBlockedReason, refused.message, status);
+        assert.equal(await prisma.epcSalesOrderRevision.count({ where: { salesOrderId: f.order.id } }), 1, 'nothing was approved');
+      }
+    });
+
     it('the order release queue (what Planning reads) shows each order\'s revision and whether an amendment waits', async () => {
       const f = await family();
       const q2 = await f.revised(2);

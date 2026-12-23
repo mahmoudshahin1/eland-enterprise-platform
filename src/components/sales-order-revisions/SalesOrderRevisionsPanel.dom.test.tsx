@@ -79,6 +79,14 @@ describe('R13-10B Sales Order revisions in the browser', { skip }, () => {
     assert.match(ui!.byTestId('so-amendment-blocked').textContent ?? '', /Only the quotation's Sales owner/);
   });
 
+  it('on an order that can no longer be amended the owner has no Approve button and no reason box, and reads why as the server says it', async () => {
+    const why = 'The Sales Order was replaced by another order, so it cannot be amended.';
+    await open([view({ status: 'SUPERSEDED', canApprove: false, approveBlockedReason: why })]);
+    assert.equal(ui!.host.querySelector('[data-testid="so-amendment-approve"]'), null);
+    assert.equal(ui!.host.querySelector('textarea'), null);
+    assert.equal(ui!.byTestId('so-amendment-blocked').textContent, why);
+  });
+
   it('Compare asks the server for the chosen revisions or the prepared version and lists the differences', async () => {
     await open([view()], (call) =>
       call.method === 'GET' && call.url.includes('/revisions/compare')

@@ -133,6 +133,17 @@ export function amendmentPrepareRefusal(input: { orderStatus: string }): string 
 }
 
 /**
+ * Why this order, as it stands, can no longer be amended, or null. The approval refuses with it and the revisions view tells the screen with it,
+ * so the button is not offered where the approval would be refused for the order itself.
+ */
+export function amendmentOrderRefusal(input: { orderStatus: string; integrationStatus: string }): { code: 'ORDER_CANCELLED' | 'ORDER_SENT_TO_ERP'; message: string } | null {
+  if (input.orderStatus === 'CANCELLED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order is cancelled, so it cannot be amended.' };
+  if (input.orderStatus === 'SUPERSEDED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order was replaced by another order, so it cannot be amended.' };
+  if (input.integrationStatus !== 'NOT_SENT') return { code: 'ORDER_SENT_TO_ERP', message: 'Order already sent to the ERP: the amendment stays pending and nothing is sent.' };
+  return null;
+}
+
+/**
  * Why the approval is refused (the server re-checks this in the transaction), or null. Open item O25 (safe defaults): an order already sent to
  * the ERP is refused, with the amendment left pending (nothing is sent); there is no decline, only approval or being replaced by a newer version.
  */
@@ -146,9 +157,8 @@ export function amendmentApprovalRefusal(input: {
   if (input.amendmentStatus !== 'PENDING_APPROVAL') {
     return { code: 'NOT_PENDING', message: input.amendmentStatus === 'APPROVED' ? 'This amendment was already approved.' : 'A newer revised version replaced this amendment.' };
   }
-  if (input.orderStatus === 'CANCELLED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order is cancelled, so it cannot be amended.' };
-  if (input.orderStatus === 'SUPERSEDED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order was replaced by another order, so it cannot be amended.' };
-  if (input.integrationStatus !== 'NOT_SENT') return { code: 'ORDER_SENT_TO_ERP', message: 'Order already sent to the ERP: the amendment stays pending and nothing is sent.' };
+  const order = amendmentOrderRefusal(input);
+  if (order) return order;
   if (!input.quotationStillAccepted) return { code: 'QUOTATION_NOT_CURRENT', message: 'The revised quotation version is no longer the accepted or released version that prepared this amendment.' };
   const reason = input.reason.trim();
   if (!reason) return { code: 'REASON_REQUIRED', message: 'Say why you approve the amendment: a reason is needed.' };

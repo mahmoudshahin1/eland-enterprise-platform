@@ -48,5 +48,7 @@ if (prepared) await notifyOwnersOfAmendment(prepared, inq2.id);
 // existing behaviour of that page, not part of this step).
 const release = await prisma.salesOrderRelease.create({ data: { salesOrderId: order.id, stage: 'PO_VALIDATION', createdBy: rep.fullName } });
 await prisma.salesOrderReleaseEvent.create({ data: { releaseId: release.id, action: 'STARTED', toStage: 'PO_VALIDATION', actorId: rep.id, actorName: rep.fullName } });
+// "cancelled": the order is cancelled after its amendment was prepared, so the approval must not be offered (R13-16).
+if (process.argv[2] === 'cancelled') await prisma.epcSalesOrder.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
 console.log(JSON.stringify({ orderId: order.id, orderNumber: order.salesOrderNumber, quotationNumber, stamp }));
 await disconnectPrisma();
