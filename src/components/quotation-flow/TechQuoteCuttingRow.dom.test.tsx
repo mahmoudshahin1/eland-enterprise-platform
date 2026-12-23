@@ -1,0 +1,384 @@
+/**
+ * R13-6 on the screen: the cutting lengths and drums of a cable are edited in a row under it (no popup). jsdom with a
+ * mocked fetch: the buttons are pressed and the requests they send are checked. The first cable's row is open by default,
+ * Save and Cancel belong to one cable, unsaved changes are flagged and asked about before the row closes, and a holder
+ * who may not edit sees the row read-only with the server's reason.
+ */
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import React, { useState } from 'react';
+import { installDom, mount, skip, type FetchCall } from '../cable-build/jsdomHarness';
+import type { TechnicalLine, TechnicalQuotation } from '../../services/quotationFlowApiService';
+import { TechQuoteCableGrid } from './TechQuoteCableGrid';
+import { TechQuoteCuttingRow, savedCuttingKey } from './TechQuoteCuttingRow';
+import type { DrumMasterRecord } from '../../types';
+
+const drum = (code: string, flange: number): DrumMasterRecord => ({
+  id: code,
+  drumCode: code,
+  drumType: 'Wooden',
+  description: code,
+  flange,
+  barrel: Math.round(flange / 2),
+  innerWidth: 400,
+  outerWidth: 480,
+  capacity: 2000,
+  maxWeight: 2500,
+  clearanceMm: 50,
+  emptyDrumNetWeightKg: 60,
+  dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
+  capacityUom: 'CONFIGURATION_REQUIRED',
+  status: 'ACTIVE',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+});
+const DRUM_MASTER = [drum('EWD630', 630), drum('EWD800', 800)];
+
+const line = (over: Partial<TechnicalLine> = {}): TechnicalLine => ({
+  id: 'l1',
+  lineNumber: 1,
+  materialNumber: '10009487',
+  itemCode: 'IC-16',
+  customerCode: null,
+  description: 'Cu / XLPE / PVC 0.6/1 kV 1X16',
+  description2: null,
+  voltage: '0.6/1 kV',
+  conductorMaterial: 'Cu',
+  size: '16',
+  cores: 1,
+  colorCoding: null,
+  diameterMm: 12.5,
+  weightKgPerKm: 210,
+  requestedQuantity: 1,
+  quantityUom: 'M',
+  requestedLengthMeters: 1000,
+  cuttingLengthMeters: null,
+  drumType: null,
+  cableTolerancePercent: 1,
+  drumSchedule: {
+    cableTolerancePercent: 1,
+    rows: [
+      { drumCode: 'EWD630', noOfDrums: 2, cuttingLengthM: 400, drumTolerancePercent: 1 },
+      { drumCode: 'EWD800', noOfDrums: 1, cuttingLengthM: 200, drumTolerancePercent: 1 },
+    ],
+    source: 'MANUAL',
+  },
+  notes: null,
+  technicalOffer: null,
+  ...over,
+});
+
+const view = (lines: TechnicalLine[]): TechnicalQuotation => ({ inquiryId: 'q1', lines } as unknown as TechnicalQuotation);
+
+let calls: FetchCall[] = [];
+let answer: (call: FetchCall) => { status?: number; body: unknown } | undefined = () => undefined;
+let lines: TechnicalLine[] = [];
+
+function route(call: FetchCall) {
+  const custom = answer(call);
+  if (custom) return custom;
+  if (call.method === 'GET' && /\/api\/master\/drums$/.test(call.url)) return { body: { drums: [] } };
+  // The drum panel's own evaluations are not what these tests are about.
+  if (/\/drums\/optimize$/.test(call.url)) return { status: 503, body: { error: 'Not available in this test.' } };
+  if (call.method === 'PATCH' && /\/technical\/lines\/[^/]+$/.test(call.url)) {
+    const id = call.url.split('/').pop()!;
+    const patch = call.body as Partial<TechnicalLine>;
+    lines = lines.map((l) => (l.id === id ? { ...l, ...patch } : l));
+    return { body: view(lines) };
+  }
+  return undefined;
+}
+
+const patches = () => calls.filter((c) => c.method === 'PATCH');
+const cutInputs = (host: HTMLElement) => Array.from(host.querySelectorAll<HTMLInputElement>('input[placeholder="e.g. 1000"]'));
+const countInputs = (host: HTMLElement) => Array.from(host.querySelectorAll<HTMLInputElement>('input[aria-label^="Number of drums for row"]'));
+const rowOf = (host: HTMLElement, lineId: string) => host.querySelector<HTMLElement>(`[data-testid="techquote-cutting-row"][data-line-id="${lineId}"]`);
+const within = (el: HTMLElement | null, id: string) => el?.querySelector<HTMLElement>(`[data-testid="${id}"]`) ?? null;
+
+describe('R13-6 cutting row (one cable)', { skip }, () => {
+  let restore: () => void = () => undefined;
+  before(() => {
+    const dom = installDom(route);
+    calls = dom.calls;
+    restore = dom.restore;
+  });
+  after(() => restore());
+
+  const props = (over: Partial<React.ComponentProps<typeof TechQuoteCuttingRow>> = {}) => ({
+    token: 'tok',
+    inquiryId: 'q1',
+    line: line(),
+    drumMaster: DRUM_MASTER,
+    canEdit: true,
+    onUpdated: () => undefined,
+    onDirtyChange: () => undefined,
+    onRequestClose: () => undefined,
+    ...over,
+  });
+
+  it('shows the saved drums, the required length and the tolerance, with nothing unsaved', async () => {
+    const dirt: boolean[] = [];
+    const page = await mount(<TechQuoteCuttingRow {...props({ onDirtyChange: (_id, d) => dirt.push(d) })} />);
+    assert.equal((page.byTestId('techquote-cutting-required') as HTMLInputElement).value, '1000');
+    assert.match(page.text(), /Cutting Length and Drum Selection/);
+    assert.match(page.text(), /tolerance \+1 % \/ −1 %/);
+    assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['400', '200'], 'one cutting length per drum line');
+    assert.equal(page.all('[data-testid="techquote-cutting-unsaved"]').length, 0);
+    assert.ok(!dirt.includes(true), 'opening a saved cable is not a change');
+    for (const id of ['techquote-save-cutting', 'techquote-suggest', 'techquote-cutting-cancel']) assert.ok(page.byTestId(id), id);
+    await page.unmount();
+  });
+
+  it('editing the number of drums flags the row unsaved; Save sends this cable only, and the row stays open showing Saved', async () => {
+    lines = [line(), line({ id: 'l2', lineNumber: 2 })];
+    const dirt: Array<[string, boolean]> = [];
+    let updated: TechnicalQuotation | null = null;
+    const page = await mount(<TechQuoteCuttingRow {...props({ onDirtyChange: (id, d) => dirt.push([id, d]), onUpdated: (n) => (updated = n) })} />);
+    // 2 × 400 m + 1 × 200 m becomes 1 × 400 m + 3 × 200 m: still the required 1000 m.
+    const [first, second] = countInputs(page.host);
+    await page.type(first, '1');
+    assert.ok(page.byTestId('techquote-cutting-unsaved'), 'the row is flagged');
+    assert.deepEqual(dirt.at(-1), ['l1', true]);
+    await page.type(second, '3');
+    calls.length = 0;
+    await page.click(page.byTestId('techquote-save-cutting'));
+    assert.equal(patches().length, 1);
+    assert.ok(/\/technical\/lines\/l1$/.test(patches()[0].url), 'the PATCH is for this cable only');
+    const body = patches()[0].body as { requestedLengthMeters: number; drumSchedule: { source: string; rows: Array<{ drumCode: string; noOfDrums: number; cuttingLengthM: number }> } };
+    assert.equal(body.requestedLengthMeters, 1000);
+    assert.equal(body.drumSchedule.source, 'MANUAL');
+    assert.deepEqual(body.drumSchedule.rows.map((r) => [r.drumCode, r.noOfDrums, r.cuttingLengthM]), [['EWD630', 1, 400], ['EWD800', 3, 200]]);
+    assert.ok(updated, 'the page gets the server view');
+    assert.equal(page.all('[data-testid="techquote-cutting-unsaved"]').length, 0, 'nothing unsaved after Save');
+    assert.ok(page.byTestId('techquote-cutting-saved'));
+    assert.deepEqual(dirt.at(-1), ['l1', false]);
+    assert.ok(page.byTestId('techquote-cutting-row'), 'the row stays open');
+    await page.unmount();
+  });
+
+  it('negative: Save checks the drums against the required length first; nothing is sent until the engineer fixes it', async () => {
+    lines = [line()];
+    const page = await mount(<TechQuoteCuttingRow {...props()} />);
+    // 1 × 400 m + 1 × 200 m = 600 m of the 1000 m required.
+    await page.type(countInputs(page.host)[0], '1');
+    calls.length = 0;
+    await page.click(page.byTestId('techquote-save-cutting'));
+    assert.equal(patches().length, 0, 'nothing is sent');
+    assert.match(page.byTestId('drum-mismatch').textContent ?? '', /400 m of cable is not on a drum yet/);
+    await page.click(page.button('Keep editing'));
+    assert.equal(patches().length, 0);
+    assert.ok(page.byTestId('techquote-cutting-unsaved'), 'the edit is still there');
+    await page.unmount();
+  });
+
+  it('negative: when the server refuses the save, its words show in the row and the changes stay unsaved', async () => {
+    lines = [line()];
+    answer = (call) => (call.method === 'PATCH' ? { status: 422, body: { error: 'A cutting length is above the ordered length.' } } : undefined);
+    let updated = 0;
+    const page = await mount(<TechQuoteCuttingRow {...props({ onUpdated: () => (updated += 1) })} />);
+    const [first, second] = countInputs(page.host);
+    await page.type(first, '1');
+    await page.type(second, '3');
+    await page.click(page.byTestId('techquote-save-cutting'));
+    assert.match(page.byTestId('techquote-cutting-error').textContent ?? '', /above the ordered length/);
+    assert.equal(updated, 0, 'nothing was saved');
+    assert.ok(page.byTestId('techquote-cutting-unsaved'), 'still unsaved');
+    assert.equal(page.all('[data-testid="techquote-cutting-saved"]').length, 0);
+    answer = () => undefined;
+    await page.unmount();
+  });
+
+  it('negative: a holder who may not edit sees the server\'s reason and no way to change anything', async () => {
+    const reason = 'Read only — owned by Costing';
+    const page = await mount(<TechQuoteCuttingRow {...props({ canEdit: false, readOnlyReason: reason })} />);
+    assert.equal(page.byTestId('techquote-cutting-readonly').textContent, reason);
+    assert.equal((page.byTestId('techquote-cutting-required') as HTMLInputElement).disabled, true);
+    assert.ok(cutInputs(page.host).every((i) => i.disabled), 'the drum lines are locked');
+    for (const id of ['techquote-save-cutting', 'techquote-suggest']) assert.equal(page.all(`[data-testid="${id}"]`).length, 0, `${id} is not offered`);
+    assert.equal(page.byTestId('techquote-cutting-cancel').textContent, 'Close');
+    calls.length = 0;
+    assert.equal(patches().length, 0);
+    await page.unmount();
+  });
+
+  it('Cancel asks the grid to close the row; "Show all drum choices" adds the Auto / Manual selection', async () => {
+    let closed = 0;
+    const page = await mount(<TechQuoteCuttingRow {...props({ onRequestClose: () => (closed += 1) })} />);
+    assert.ok(!/Automatic Optimization/.test(page.text()), 'the short layout hides the selection');
+    await page.click(page.byTestId('techquote-cutting-choices'));
+    assert.match(page.text(), /Automatic Optimization/);
+    assert.match(page.text(), /Manual Selection/);
+    assert.match(page.text(), /Suitable drums/);
+    await page.click(page.byTestId('techquote-cutting-choices'));
+    assert.ok(!/Automatic Optimization/.test(page.text()));
+    await page.click(page.byTestId('techquote-cutting-cancel'));
+    assert.equal(closed, 1);
+    await page.unmount();
+  });
+
+  it('a saved change by someone else shows in an unchanged row, and never overwrites an edited one', async () => {
+    const Host: React.FC = () => {
+      const [l, setL] = useState(line());
+      return (
+        <div>
+          <button type="button" data-testid="other-user" onClick={() => setL(line({ drumSchedule: { cableTolerancePercent: 1, source: 'MANUAL', rows: [{ drumCode: 'EWD630', noOfDrums: 2, cuttingLengthM: 500, drumTolerancePercent: 1 }] } }))}>other</button>
+          <TechQuoteCuttingRow {...props({ line: l })} />
+        </div>
+      );
+    };
+    const page = await mount(<Host />);
+    await page.click(page.byTestId('other-user'));
+    assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['500'], 'unchanged row follows what is saved');
+    await page.type(countInputs(page.host)[0], '3');
+    await page.click(page.byTestId('other-user'));
+    assert.equal(savedCuttingKey(line()).includes('EWD630x2@400'), true);
+    assert.deepEqual(countInputs(page.host).map((i) => i.value), ['3'], 'an edited row keeps what the engineer typed');
+    await page.unmount();
+  });
+});
+
+describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () => {
+  let restore: () => void = () => undefined;
+  before(() => {
+    const dom = installDom(route);
+    calls = dom.calls;
+    restore = dom.restore;
+  });
+  after(() => restore());
+
+  const Grid: React.FC<{ unsaved: boolean[]; canEdit?: boolean }> = ({ unsaved, canEdit = true }) => {
+    const [current, setCurrent] = useState<TechnicalLine[]>(lines);
+    return (
+      <TechQuoteCableGrid
+        lines={current}
+        canEdit={canEdit}
+        busyLineId={null}
+        onSaveDescription2={() => undefined}
+        onSaveRequiredLength={() => undefined}
+        onUploadTds={() => undefined}
+        onDownloadTds={() => undefined}
+        onRemoveTds={() => undefined}
+        onDelete={() => undefined}
+        cutting={{
+          token: 'tok',
+          inquiryId: 'q1',
+          drumMaster: DRUM_MASTER,
+          readOnlyReason: canEdit ? null : 'Read only — owned by Costing',
+          onUpdated: (next) => setCurrent(next.lines),
+          onUnsavedChange: (u) => unsaved.push(u),
+        }}
+      />
+    );
+  };
+
+  it('the first cable\'s row is open by default, the second opens with its chevron or its Cutting & Drums button', async () => {
+    lines = [line(), line({ id: 'l2', lineNumber: 2 })];
+    const page = await mount(<Grid unsaved={[]} />);
+    assert.equal(page.all('[data-testid="techquote-cutting-row"]').length, 1);
+    assert.ok(rowOf(page.host, 'l1'));
+    await page.click(page.all('[data-testid="techquote-open-cutting"]')[1]);
+    assert.ok(rowOf(page.host, 'l2'), 'the button opens the cable\'s row');
+    assert.ok(rowOf(page.host, 'l1'), 'the first stays open');
+    await page.unmount();
+  });
+
+  it('a grid that goes away (its tab is left) tells the page it holds nothing unsaved', async () => {
+    lines = [line(), line({ id: 'l2', lineNumber: 2 })];
+    const unsaved: boolean[] = [];
+    const page = await mount(<Grid unsaved={unsaved} />);
+    await page.type(countInputs(page.host)[0], '1');
+    assert.equal(unsaved.at(-1), true, 'the page is told about the edit');
+    await page.unmount();
+    assert.equal(unsaved.at(-1), false, 'and told it is gone, so it stops counting the page as unsaved');
+  });
+
+  it('closing a row with unsaved changes asks first; Keep editing keeps them, Discard closes the row', async () => {
+    lines = [line(), line({ id: 'l2', lineNumber: 2 })];
+    const unsaved: boolean[] = [];
+    const page = await mount(<Grid unsaved={unsaved} />);
+    await page.type(countInputs(page.host)[0], '1');
+    assert.equal(unsaved.at(-1), true, 'the page is told');
+    const chevron = () => page.all('button[aria-label="Hide drums of line 1"]')[0];
+    await page.click(chevron());
+    assert.ok(page.byTestId('techquote-discard-message'));
+    assert.match(page.byTestId('techquote-discard-message').textContent ?? '', /Line 1 has cutting lengths or drums that are not saved/);
+    await page.click(page.byTestId('techquote-discard-keep'));
+    assert.ok(rowOf(page.host, 'l1'), 'Keep editing leaves the row open');
+    assert.equal(countInputs(page.host)[0].value, '1', 'with what was typed');
+    // Cancel in the row asks the same question.
+    await page.click(page.byTestId('techquote-cutting-cancel'));
+    assert.ok(page.byTestId('techquote-discard-confirm'));
+    await page.click(page.byTestId('techquote-discard-confirm'));
+    assert.equal(rowOf(page.host, 'l1'), null, 'Discard closes the row');
+    assert.equal(unsaved.at(-1), false, 'and nothing is unsaved any more');
+    // Opened again it starts from what is saved.
+    await page.click(page.all('button[aria-label="Show drums of line 1"]')[0]);
+    assert.equal(countInputs(page.host)[0].value, '2', 'the saved count is back');
+    await page.unmount();
+  });
+
+  it('a clean row closes without a question', async () => {
+    lines = [line()];
+    const page = await mount(<Grid unsaved={[]} />);
+    await page.click(page.all('button[aria-label="Hide drums of line 1"]')[0]);
+    assert.equal(page.all('[data-testid="techquote-discard-message"]').length, 0);
+    assert.equal(rowOf(page.host, 'l1'), null);
+    await page.unmount();
+  });
+
+  it('saving one cable does not reload the others: another row keeps its unsaved edits', async () => {
+    lines = [line(), line({ id: 'l2', lineNumber: 2 })];
+    const unsaved: boolean[] = [];
+    const page = await mount(<Grid unsaved={unsaved} />);
+    await page.click(page.all('[data-testid="techquote-open-cutting"]')[1]);
+    const a = rowOf(page.host, 'l1')!;
+    const b = rowOf(page.host, 'l2')!;
+    const inputsOf = (row: HTMLElement) => Array.from(row.querySelectorAll<HTMLInputElement>('input[aria-label^="Number of drums for row"]'));
+    await page.type(inputsOf(b)[0], '5');
+    await page.type(inputsOf(a)[0], '1');
+    await page.type(inputsOf(a)[1], '3');
+    calls.length = 0;
+    await page.click(within(a, 'techquote-save-cutting')!);
+    assert.equal(patches().length, 1);
+    assert.ok(/\/lines\/l1$/.test(patches()[0].url));
+    assert.ok(within(rowOf(page.host, 'l1'), 'techquote-cutting-saved'), 'cable 1 shows Saved');
+    const bAfter = rowOf(page.host, 'l2')!;
+    assert.ok(within(bAfter, 'techquote-cutting-unsaved'), 'cable 2 still holds its unsaved change');
+    assert.equal(inputsOf(bAfter)[0].value, '5');
+    assert.equal(unsaved.at(-1), true, 'the page is still told something is unsaved');
+    await page.unmount();
+  });
+
+  it('negative: a read-only holder gets the same rows, read-only, with the reason, and cannot save', async () => {
+    lines = [line()];
+    const page = await mount(<Grid unsaved={[]} canEdit={false} />);
+    const row = rowOf(page.host, 'l1')!;
+    assert.match(within(row, 'techquote-cutting-readonly')?.textContent ?? '', /Read only — owned by Costing/);
+    assert.equal(within(row, 'techquote-save-cutting'), null);
+    assert.ok(Array.from(row.querySelectorAll<HTMLInputElement>('input[placeholder="e.g. 1000"]')).every((i) => i.disabled));
+    await page.unmount();
+  });
+
+  it('Costing\'s grid (no cutting row) keeps its read-only drums button', async () => {
+    lines = [line()];
+    let opened = 0;
+    const page = await mount(
+      <TechQuoteCableGrid
+        lines={lines}
+        canEdit={false}
+        busyLineId={null}
+        onSaveDescription2={() => undefined}
+        onSaveRequiredLength={() => undefined}
+        onOpenCutting={() => (opened += 1)}
+        onUploadTds={() => undefined}
+        onDownloadTds={() => undefined}
+        onRemoveTds={() => undefined}
+        onDelete={() => undefined}
+      />
+    );
+    assert.equal(page.all('[data-testid="techquote-cutting-row"]').length, 0);
+    await page.click(page.byTestId('techquote-open-cutting'));
+    assert.equal(opened, 1);
+    await page.unmount();
+  });
+});

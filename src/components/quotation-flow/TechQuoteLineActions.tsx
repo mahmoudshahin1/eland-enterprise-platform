@@ -1,0 +1,133 @@
+import React from 'react';
+import { Download, Trash2, Upload } from 'lucide-react';
+import type { TechnicalLine } from '../../services/quotationFlowApiService';
+
+export interface TechQuoteLineActionsProps {
+  line: TechnicalLine;
+  busy: boolean;
+  canEdit: boolean;
+  /** R13-5: Costing uploads the technical offer (TDS) only. Defaults to canEdit. */
+  canEditTds?: boolean;
+  /** True when the cutting is edited in a row under the cable (the Technical Office page): only the button's tooltip differs. */
+  cuttingInPlace: boolean;
+  /** The "Cutting & Drums" button; leave out for no button. */
+  onOpenCutting?: () => void;
+  onUploadTds: (line: TechnicalLine, file: File) => void;
+  onDownloadTds: (line: TechnicalLine) => void;
+  onRemoveTds: (line: TechnicalLine) => void;
+  onUploadTechSheet?: (line: TechnicalLine, file: File) => void;
+  onDownloadTechSheet?: (line: TechnicalLine) => void;
+  onRemoveTechSheet?: (line: TechnicalLine) => void;
+  onDelete: (line: TechnicalLine) => void;
+}
+
+/** The buttons of one cable's Actions cell: Cutting & Drums, the TDS file, the Costing-only Tech Sheet and Delete. */
+export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
+  line,
+  busy,
+  canEdit,
+  canEditTds,
+  cuttingInPlace,
+  onOpenCutting,
+  onUploadTds,
+  onDownloadTds,
+  onRemoveTds,
+  onUploadTechSheet,
+  onDownloadTechSheet,
+  onRemoveTechSheet,
+  onDelete,
+}) => (
+  <div className="flex flex-wrap items-center gap-1 [&_.eq-btn2]:!whitespace-normal [&_.eq-btn2]:!px-2 [&_.eq-btn2]:text-left">
+    {onOpenCutting && (
+      <button
+        type="button"
+        className="eq-btn2 font-semibold"
+        onClick={onOpenCutting}
+        disabled={busy}
+        title={cuttingInPlace ? 'Open the cutting lengths and drums of this cable under it' : undefined}
+        data-testid="techquote-open-cutting"
+      >
+        Cutting &amp; Drums
+      </button>
+    )}
+    {line.technicalOffer && (
+      <button type="button" className="eq-btn2 inline-flex items-center gap-1" title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
+        <Download className="h-3.5 w-3.5" /> TDS
+      </button>
+    )}
+    {(canEditTds ?? canEdit) && (
+      <label
+        className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 ${busy ? 'pointer-events-none opacity-55' : ''}`}
+        title={line.technicalOffer ? 'Replace the technical offer file (visible to Sales)' : 'Upload the technical offer file (visible to Sales)'}
+      >
+        <Upload className="h-3.5 w-3.5" />
+        {line.technicalOffer ? 'Replace TDS' : 'Upload TDS'}
+        <input
+          type="file"
+          className="hidden"
+          disabled={busy}
+          aria-label={`${line.technicalOffer ? 'Replace' : 'Upload'} TDS of line ${line.lineNumber}`}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) onUploadTds(line, file);
+          }}
+        />
+      </label>
+    )}
+    {(canEditTds ?? canEdit) && line.technicalOffer && (
+      <button type="button" className="eq-btn2" disabled={busy} onClick={() => onRemoveTds(line)}>
+        Remove TDS
+      </button>
+    )}
+    {line.technicalSheet && onDownloadTechSheet && (
+      <button
+        type="button"
+        className="eq-btn2 inline-flex items-center gap-1 border-[#0050a2] text-[#0050a2]"
+        title="Download Technical Sheet / BOM (Costing only)"
+        aria-label={`Download Technical Sheet of line ${line.lineNumber}`}
+        data-testid="techquote-download-tech-sheet"
+        onClick={() => onDownloadTechSheet(line)}
+      >
+        <Download className="h-3.5 w-3.5" /> Tech Sheet
+      </button>
+    )}
+    {canEdit && onUploadTechSheet && (
+      <label
+        className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 border-[#0050a2] text-[#0050a2] ${busy ? 'pointer-events-none opacity-55' : ''}`}
+        title="Upload Technical Sheet / BOM for Costing only (hidden from Sales)"
+      >
+        <Upload className="h-3.5 w-3.5" />
+        {line.technicalSheet ? 'Replace Tech Sheet' : 'Upload Tech Sheet'}
+        <input
+          type="file"
+          className="hidden"
+          disabled={busy}
+          aria-label={`${line.technicalSheet ? 'Replace' : 'Upload'} Technical Sheet of line ${line.lineNumber}`}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) onUploadTechSheet(line, file);
+          }}
+        />
+      </label>
+    )}
+    {canEdit && line.technicalSheet && onRemoveTechSheet && (
+      <button type="button" className="eq-btn2" disabled={busy} onClick={() => onRemoveTechSheet(line)}>
+        Remove Tech Sheet
+      </button>
+    )}
+    {canEdit && (
+      <button
+        type="button"
+        className="eq-btn2 text-red-700"
+        disabled={busy}
+        title="Delete this cable"
+        aria-label={`Delete line ${line.lineNumber}`}
+        onClick={() => onDelete(line)}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    )}
+  </div>
+);

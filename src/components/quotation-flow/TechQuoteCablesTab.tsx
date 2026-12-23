@@ -1,0 +1,209 @@
+import React from 'react';
+import { Plus, RefreshCw } from 'lucide-react';
+import { quotationFlowApi, type RecalculateLineResult } from '../../services/quotationFlowApiService';
+import { cableLibraryApi } from '../../services/cableLibraryApiService';
+import { CombinedOfferPanel } from './CombinedOfferPanel';
+import { TechQuoteAddCable } from './TechQuoteAddCable';
+import { TechQuoteCableGrid } from './TechQuoteCableGrid';
+import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
+import { TechQuoteRematchAll } from './TechQuoteRematchAll';
+import type { TechQuotationPage } from './useTechQuotationPage';
+
+const RESULT_TONE: Record<RecalculateLineResult['status'], string> = {
+  UPDATED: 'text-green-700',
+  KEPT: 'text-[#0050a2]',
+  SKIPPED: 'text-slate-500',
+  FAILED: 'text-red-700',
+};
+
+/**
+ * The Cables tab of a Technical Office quotation, shared by the classic page and the pilot page (R13-11):
+ * the TDS counter, Recalculate / Rematch / Add cable, the combined offer, the recalculate result, the add-cable
+ * form and the cable grid with its inline cutting rows. `pilot` only swaps the button style; nothing else differs.
+ */
+export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boolean }> = ({ page, pilot = false }) => {
+  const {
+    token, detail, technical, canEdit, tds, drumMaster, recalcBusy, recalcResults, setRecalcResults, addingCable, setAddingCable,
+    setConfirm, recalculateAll, activityKey, bumpActivity, setTechnical, setNotice, setOpError, busyLineId, lineOp, onCableChanged,
+    reorderLines, saveTolerance, download, setCuttingUnsaved, confirmDiscard, cuttingResetKey,
+  } = page;
+  const secondary = pilot ? 'pilot-btn pilot-btn--secondary' : 'eq-btn2';
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <h2 className="font-bold text-[#002f60]">Cables</h2>
+          <span
+            className={`border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${tds.complete ? 'border-green-600 text-green-700' : 'border-[#f05335] text-[#f05335]'}`}
+            data-testid="techquote-tds-counter"
+            title="Every cable needs its technical offer (TDS) file before release"
+          >
+            TDS {tds.done} of {tds.total}
+          </span>
+        </div>
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={`${secondary} inline-flex items-center gap-1`}
+              disabled={recalcBusy || technical.lines.length === 0}
+              title="Suggest drums again for every cable. Drums you set by hand are kept."
+              data-testid="techquote-recalculate-all"
+              onClick={() => {
+                // Recalculate suggests the drums again and reloads the rows: a row holding unsaved drums is asked about first.
+                if (!confirmDiscard()) return;
+                setConfirm({
+                  title: 'Recalculate drums?',
+                  message:
+                    'Drums are suggested again for every cable from its required length and tolerance. Cables whose drums you set by hand keep them. The container study may need a new calculation after this.',
+                  confirmLabel: 'Recalculate drums',
+                  run: recalculateAll,
+                });
+              }}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${recalcBusy ? 'animate-spin' : ''}`} /> {recalcBusy ? 'Recalculating…' : 'Recalculate drums'}
+            </button>
+            <TechQuoteRematchAll token={token} inquiryId={detail.inquiryId} canEdit={canEdit} disabled={technical.lines.length === 0} onChanged={onCableChanged} />
+            {!addingCable && (
+              <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
+                <Plus className="h-3.5 w-3.5" /> Add cable
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <CombinedOfferPanel
+        token={token}
+        inquiryId={detail.inquiryId}
+        lines={technical.lines}
+        canWrite={canEdit}
+        reloadKey={activityKey}
+        onSaved={(next) => {
+          setTechnical(next);
+          bumpActivity();
+        }}
+      />
+
+      {recalcResults && recalcResults.length > 0 && (
+        <div className="border border-[#ccdcec] bg-white px-3 py-2 text-[12px]" role="status" data-testid="techquote-recalc-results">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#002f60]">Recalculate result</span>
+            <button type="button" className="text-[#0050a2] underline" onClick={() => setRecalcResults(null)}>
+              Hide
+            </button>
+          </div>
+          <ul className="mt-1 space-y-0.5">
+            {recalcResults.map((r) => (
+              <li key={r.lineId}>
+                <span className="font-semibold">Line {r.lineNumber}: </span>
+                <span className={RESULT_TONE[r.status]}>{r.message}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {canEdit && addingCable && (
+        <TechQuoteAddCable
+          token={token}
+          inquiryId={detail.inquiryId}
+          adverseConnected={technical.adverseConnected}
+          onClose={() => setAddingCable(false)}
+          onAdded={(next) => {
+            setTechnical(next);
+            setNotice('Cable added.');
+            setOpError(null);
+            bumpActivity();
+          }}
+        />
+      )}
+
+      <TechQuoteCableGrid
+        key={cuttingResetKey}
+        lines={technical.lines}
+        canEdit={canEdit}
+        renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary === true} canApproveNewCable={technical.canApproveNewCables === true} onChanged={onCableChanged} />}
+        busyLineId={busyLineId}
+        drums={technical.drums}
+        onSaveColour={(line, value) =>
+          void lineOp(line, () => cableLibraryApi.saveLineColour(token, detail.inquiryId, line.id, value), value.trim() ? 'Colour coding saved.' : 'Colour coding cleared.')
+        }
+        onSaveDescription2={(line, value) =>
+          void lineOp(line, () => quotationFlowApi.updateLine(token, detail.inquiryId, line.id, { description2: value }), 'Description 2 saved.')
+        }
+        onSaveRequiredLength={(line, metres) =>
+          void lineOp(line, () => quotationFlowApi.updateLine(token, detail.inquiryId, line.id, { requestedLengthMeters: metres }), 'Required length saved.')
+        }
+        cutting={{
+          token,
+          inquiryId: detail.inquiryId,
+          drumMaster,
+          readOnlyReason: detail.readOnlyBanner ?? technical.lockedReason ?? null,
+          onUpdated: (next) => {
+            setTechnical(next);
+            setOpError(null);
+            setNotice('Cutting and drums saved.');
+            bumpActivity();
+          },
+          onUnsavedChange: setCuttingUnsaved,
+        }}
+        onReorder={reorderLines}
+        onSaveTolerance={saveTolerance}
+        onUploadTds={(line, file) =>
+          void lineOp(line, () => quotationFlowApi.uploadTechnicalOffer(token, detail.inquiryId, line.id, file), `Technical offer uploaded for line ${line.lineNumber}.`)
+        }
+        onDownloadTds={(line) => {
+          const offer = line.technicalOffer;
+          if (offer) download(() => quotationFlowApi.downloadTechnicalOffer(token, detail.inquiryId, line.id, offer));
+        }}
+        onUploadTechSheet={(line, file) =>
+          void lineOp(
+            line,
+            () => quotationFlowApi.uploadTechnicalSheet(token, detail.inquiryId, line.id, file),
+            `Technical sheet (Costing only) uploaded for line ${line.lineNumber}.`
+          )
+        }
+        onDownloadTechSheet={(line) => {
+          const sheet = line.technicalSheet;
+          if (sheet) download(() => quotationFlowApi.downloadTechnicalSheet(token, detail.inquiryId, line.id, sheet));
+        }}
+        onRemoveTechSheet={(line) => {
+          const sheet = line.technicalSheet;
+          if (!sheet) return;
+          setConfirm({
+            title: 'Remove the technical sheet?',
+            message: `The Costing technical sheet “${sheet.fileName}” is removed from line ${line.lineNumber}.`,
+            confirmLabel: 'Remove Tech Sheet',
+            danger: true,
+            run: () => lineOp(line, () => quotationFlowApi.removeTechnicalSheet(token, detail.inquiryId, line.id, sheet.id), 'Technical sheet removed.'),
+          });
+        }}
+        onDownloadDesign={(line) => {
+          const f = line.designFile;
+          if (f) download(() => quotationFlowApi.downloadLineFile(token, detail.inquiryId, line.id, f));
+        }}
+        onRemoveTds={(line) => {
+          const offer = line.technicalOffer;
+          if (!offer) return;
+          setConfirm({
+            title: 'Remove the technical offer?',
+            message: `The TDS file “${offer.fileName}” is removed from line ${line.lineNumber}. The quotation cannot be released until this cable has one again.`,
+            confirmLabel: 'Remove TDS',
+            danger: true,
+            run: () => lineOp(line, () => quotationFlowApi.removeTechnicalOffer(token, detail.inquiryId, line.id, offer.id), 'Technical offer removed.'),
+          });
+        }}
+        onDelete={(line) =>
+          setConfirm({
+            title: 'Delete this cable?',
+            message: `Line ${line.lineNumber} (${line.itemCode ?? line.materialNumber ?? 'cable'}) is removed from the quotation with its drums and technical offer.`,
+            confirmLabel: 'Delete cable',
+            danger: true,
+            run: () => lineOp(line, () => quotationFlowApi.deleteLine(token, detail.inquiryId, line.id), 'Cable deleted.'),
+          })
+        }
+      />
+    </>
+  );
+};

@@ -33,6 +33,10 @@ const PILOT_IMPORT_ALLOWLIST = new Set([
   'src/components/quotation-flow/TechnicalOfficeManagerPilot.tsx',
   'src/components/dashboard/SalesManagerPilot.tsx',
   'src/components/profile/NewDesignSwitch.tsx',
+  // R13-11: the pilot Technical Office quotation screen, its header and action bar, and the entry that picks it.
+  'src/components/quotation-flow/TechnicalOfficeQuotationEntry.tsx',
+  'src/components/quotation-flow/TechnicalOfficeQuotationPilot.tsx',
+  'src/components/quotation-flow/TechQuotePilotHeader.tsx',
 ]);
 const PILOT_IMPORT_RE = /from\s+['"][^'"]*\bui\/pilot\b[^'"]*['"]/;
 const HEX_COLOR_RE = /#[0-9a-fA-F]{3,8}\b/;

@@ -84,8 +84,56 @@
   100% { background-position: 0 50%; }
 }
 
+/* R13-11: buttons and tabs of the pilot screens. One primary (accent fill), secondary (outline) and danger (outline in the critical tone). */
+[data-ui-pilot] .pilot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 1px solid var(--pilot-accent);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background var(--pilot-motion-fast) var(--pilot-motion-ease), box-shadow var(--pilot-motion-fast) var(--pilot-motion-ease);
+}
+[data-ui-pilot] .pilot-btn--primary { background: var(--pilot-accent); color: #ffffff; }
+[data-ui-pilot] .pilot-btn--primary:hover:not(:disabled) { background: var(--pilot-accent-dark); border-color: var(--pilot-accent-dark); }
+[data-ui-pilot] .pilot-btn--secondary { background: var(--pilot-surface); color: var(--pilot-accent); }
+[data-ui-pilot] .pilot-btn--secondary:hover:not(:disabled) { background: var(--pilot-accent-tint); }
+[data-ui-pilot] .pilot-btn--danger { background: var(--pilot-surface); color: var(--pilot-critical); border-color: var(--pilot-critical); }
+[data-ui-pilot] .pilot-btn--danger:hover:not(:disabled) { background: #fdecea; }
+[data-ui-pilot] .pilot-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+[data-ui-pilot] .pilot-btn:focus-visible,
+[data-ui-pilot] .pilot-tab:focus-visible { outline: 2px solid var(--pilot-accent); outline-offset: 2px; }
+
+[data-ui-pilot] .pilot-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--pilot-border);
+}
+[data-ui-pilot] .pilot-tab {
+  padding: 10px 14px;
+  margin-bottom: -1px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--pilot-fg-subtle);
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+[data-ui-pilot] .pilot-tab:hover { color: var(--pilot-accent); }
+[data-ui-pilot] .pilot-tab[aria-selected='true'] { color: var(--pilot-accent); border-bottom-color: var(--pilot-accent); }
+
 @media (prefers-reduced-motion: reduce) {
   [data-ui-pilot] .pilot-pressable,
+  [data-ui-pilot] .pilot-btn,
   [data-ui-pilot] .pilot-skeleton {
     transition: none !important;
     animation: none !important;

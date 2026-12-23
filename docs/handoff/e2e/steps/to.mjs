@@ -204,8 +204,10 @@ export async function blur(s, el) {
   el.dispatchEvent(new s.window.FocusEvent('blur'));
   await s.settle(200);
 }
-function cuttingDialog(s) {
-  return s.document.querySelector('[data-testid="techquote-cutting-dialog"]');
+/** R13-6: the inline cutting row of the cable at grid position lineIdx, or null while that cable's row is closed. */
+export function cuttingRowOf(s, lineIdx) {
+  const id = s.all('[data-testid="techquote-cable-row"]')[lineIdx]?.getAttribute('data-line-id');
+  return id ? s.document.querySelector(`[data-testid="techquote-cutting-row"][data-line-id="${id}"]`) : null;
 }
 function summaryValue(s, root, label) {
   const strip = root.querySelector('[data-testid="drum-schedule-summary-strip"]');
@@ -213,29 +215,38 @@ function summaryValue(s, root, label) {
   const card = Array.from(strip.children).find((c) => s.text(c).toUpperCase().startsWith(label.toUpperCase()));
   return card ? s.text(card).slice(label.length).trim() : '';
 }
-/** Cutting & Drums: open the line's popup, set the length, choose drums automatically, Save. */
+/**
+ * Cutting & Drums (R13-6, inline row): open the cable's row (the first cable's is open by default), set the length, choose
+ * drums automatically, Save, and wait for the row to say Saved. The row stays open after Save; `closed` is kept as an alias of
+ * `saved` for the steps that asked whether the save went through.
+ */
 export async function cutLine(s, report, lineIdx, length, tag) {
-  await s.click(s.all('[data-testid="techquote-open-cutting"]')[lineIdx], { settle: 500 });
-  const dlg = await s.waitFor(() => cuttingDialog(s), { what: 'cutting dialog' });
-  const req = dlg.querySelector('[data-testid="techquote-cutting-required"]');
+  let row = cuttingRowOf(s, lineIdx);
+  if (!row) {
+    await s.click(s.all('[data-testid="techquote-open-cutting"]')[lineIdx], { settle: 500 });
+    row = await s.waitFor(() => cuttingRowOf(s, lineIdx), { what: 'cutting row' });
+  }
+  const req = row.querySelector('[data-testid="techquote-cutting-required"]');
   if (length != null) {
     await s.type(req, String(length));
     await blur(s, req);
   }
-  await s.click(dlg.querySelector('[data-testid="techquote-suggest"]'), { settle: 800 });
-  const drums = await s.waitFor(() => { const v = summaryValue(s, dlg, 'Total Drums'); return /^\d+$/.test(v) && Number(v) > 0 ? v : null; }, { what: 'drums chosen', timeout: 20000 }).catch(() => null);
-  if (report) report.check(`${tag}: Choose drums automatically fills drum lines`, Boolean(drums), s.text(dlg).slice(0, 500));
-  const before = s.text(dlg).slice(0, 600);
-  await s.click(dlg.querySelector('[data-testid="techquote-save-cutting"]'), { settle: 800 });
+  row = cuttingRowOf(s, lineIdx) || row;
+  await s.click(row.querySelector('[data-testid="techquote-suggest"]'), { settle: 800 });
+  const drums = await s.waitFor(() => { const v = summaryValue(s, cuttingRowOf(s, lineIdx) || row, 'Total Drums'); return /^\d+$/.test(v) && Number(v) > 0 ? v : null; }, { what: 'drums chosen', timeout: 20000 }).catch(() => null);
+  if (report) report.check(`${tag}: Choose drums automatically fills drum lines`, Boolean(drums), s.text(cuttingRowOf(s, lineIdx) || row).slice(0, 500));
+  const before = s.text(cuttingRowOf(s, lineIdx) || row).slice(0, 600);
+  await s.click((cuttingRowOf(s, lineIdx) || row).querySelector('[data-testid="techquote-save-cutting"]'), { settle: 800 });
   // A length mismatch asks how to settle it: distribute the rest (the default choice) and save.
-  const notice = await s.waitFor(() => s.all('[role="dialog"], [role="alertdialog"]').find((d) => !d.closest('[data-testid="techquote-cutting-dialog"]') || d !== dlg.querySelector('[role="dialog"]')), { timeout: 1500 }).catch(() => null);
-  if (notice && cuttingDialog(s) && s.document.contains(notice) && !notice.querySelector('[data-testid="techquote-save-cutting"]')) {
+  const notice = await s.waitFor(() => s.document.querySelector('[data-testid="drum-mismatch"]'), { timeout: 1500 }).catch(() => null);
+  if (notice) {
     s.log('[cutting] mismatch dialog', s.text(notice).slice(0, 300));
-    const go = s.all('button', notice).find((b) => /Save|Distribute|Continue|Apply/.test(s.text(b)) && !/Back/.test(s.text(b)));
+    const go = s.all('button', notice).find((b) => /fix it and save/i.test(s.text(b)));
     if (go) await s.click(go, { settle: 800 });
   }
-  await s.waitFor(() => !cuttingDialog(s), { what: 'cutting dialog closed', timeout: 15000 }).catch(() => {});
-  return { drums: drums ? Number(drums) : 0, closed: !cuttingDialog(s), before, dialogText: cuttingDialog(s) ? s.text(cuttingDialog(s)).slice(0, 500) : '' };
+  const saved = await s.waitFor(() => (cuttingRowOf(s, lineIdx) || row).querySelector('[data-testid="techquote-cutting-saved"]'), { what: 'the row to say Saved', timeout: 15000 }).then(() => true).catch(() => false);
+  const after = cuttingRowOf(s, lineIdx);
+  return { drums: drums ? Number(drums) : 0, saved, closed: saved, before, dialogText: after ? s.text(after).slice(0, 500) : 'row closed' };
 }
 
 export async function toPage(ctx, report) {
@@ -310,15 +321,14 @@ export async function toPage(ctx, report) {
   const closeAdd = s.findClickable('Close', { root: add, exact: true });
   if (closeAdd) await s.click(closeAdd, { settle: 300 });
 
-  // Cutting & Drums on line 1: the popup, length 2100, automatic drums, Save.
-  await s.click(s.all('[data-testid="techquote-open-cutting"]')[0], { settle: 500 });
-  const dlg = await s.waitFor(() => cuttingDialog(s), { what: 'cutting dialog' });
+  // Cutting & Drums on line 1: the inline row (open by default), length 2100, automatic drums, Save.
+  const dlg = await s.waitFor(() => cuttingRowOf(s, 0), { what: 'cutting row of line 1 (open by default)' });
   const reqIn = dlg.querySelector('[data-testid="techquote-cutting-required"]');
-  report.check('Cutting popup: opens with the line\'s required length (2000 m)', reqIn && reqIn.value === '2000', reqIn && reqIn.value);
-  report.check('Cutting popup: Eland drum panel with its summary strip', Boolean(dlg.querySelector('[data-testid="drum-schedule-summary-strip"]')) && /Cutting Length and Drum Selection/.test(s.text(dlg)), s.text(dlg).slice(0, 200));
-  await s.click(dlg.querySelector('[aria-label="Close cutting length and drum selection"]'), { settle: 300 });
-  const cut = await cutLine(s, report, 0, 2100, 'Cutting popup');
-  report.check('Cutting popup: Save closes the popup', cut.closed, cut.dialogText);
+  report.check('Cutting row: line 1\'s row is open by default, with the line\'s required length (2000 m)', reqIn && reqIn.value === '2000', reqIn && reqIn.value);
+  report.check('Cutting row: Eland drum panel with its summary strip', Boolean(dlg.querySelector('[data-testid="drum-schedule-summary-strip"]')) && /Cutting Length and Drum Selection/.test(s.text(dlg)), s.text(dlg).slice(0, 200));
+  report.check('Cutting row: there is no popup any more', !s.document.querySelector('[data-testid="techquote-cutting-dialog"]'), '');
+  const cut = await cutLine(s, report, 0, 2100, 'Cutting row');
+  report.check('Cutting row: Save keeps the row open and it says Saved', cut.saved && Boolean(cuttingRowOf(s, 0)), cut.dialogText);
   await s.settle(600);
   const row1 = gridRows(s)[0];
   const drumCount = s.text(row1.querySelector('[data-testid="techquote-drum-count"]'));
@@ -327,7 +337,9 @@ export async function toPage(ctx, report) {
   report.check('Cutting & Drums: line 1 required length saved as 2100 m', s.all('input[aria-label^="Required length (m) of line"]')[0]?.value === '2100', s.all('input[aria-label^="Required length (m) of line"]')[0]?.value);
   ctx.state.qaLine1Drums = drumCount;
   // Drum sub-rows
-  await s.click(s.document.querySelector('button[aria-label="Show drums of line 1"]'), { settle: 400 });
+  // The row is open after Save (the chevron says Hide): the drum rows are listed under it.
+  const showDrums = s.document.querySelector('button[aria-label="Show drums of line 1"]');
+  if (showDrums) await s.click(showDrums, { settle: 400 });
   const sub = s.all('[data-testid="techquote-drum-row"]');
   report.check('TO page: drum sub-rows open under the cable', sub.length > 0, s.text(s.document.querySelector('[data-testid="techquote-drum-rows"]') || s.document.createElement('i')).slice(0, 300));
 

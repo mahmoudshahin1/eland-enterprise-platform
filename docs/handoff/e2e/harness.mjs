@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { BASE, BUILD, LOG_DIR, TOOLS } from './e2eEnv.mjs';
 import { PERSONA_PASSWORD_ENV, firstUsablePassword } from '../../../src/server/personaPasswordRules.mjs';
+import { chooseNewDesign } from './steps/newDesignChoice.mjs';
 
 const require = createRequire(import.meta.url);
 function loadJsdom() {
@@ -556,9 +557,21 @@ export function elandPassword() {
   throw new Error(`${names.join(' or ')} is not set to a usable value (set it in the shell; see README.md)`);
 }
 
-export async function loginAs(username, startPath = '/login') {
+/**
+ * Signs in as `username`. R13-11: the steps written before the pilot screens test the classic screens, so by default an
+ * internal account chooses "Off" for the New design switch of its own profile right after signing in (design: 'classic');
+ * a step for the pilot screens passes design: 'default' (follow the platform default, on) and one that must see the account
+ * as it is passes 'as-is'. Accounts without the switch (a customer portal user) are left alone.
+ */
+export async function loginAs(username, startPath = '/login', { design = 'classic' } = {}) {
   const s = new Session(username);
   await s.open(startPath);
   await s.login(username, password());
+  if (design === 'classic' || design === 'default') {
+    // The choice is made on My profile; the session then goes back to the page the sign-in landed on.
+    const landing = s.path();
+    const chose = await chooseNewDesign(s, design === 'classic' ? 'off' : 'default', { timeout: 8000 }).then(() => true, () => false);
+    if (chose && landing && !/^\/login/.test(landing) && landing !== s.path()) await s.go(landing);
+  }
   return s;
 }

@@ -27,7 +27,8 @@ export async function r13PlanningFollow(ctx, report) {
 
 export async function r13ProfileSwitch(ctx, report) {
   for (const name of ['sales.manager', 'to.manager', 'costing.manager', 'planning.flow.1']) {
-    const s = await loginAs(name);
+    // As-is: the sign-in must not press Off itself, so pressing Off here is the save that is being proved.
+    const s = await loginAs(name, '/login', { design: 'as-is' });
     ctx.sessions.push(s);
     await s.go('/internal/profile');
     // the switch box shows at once; its three buttons appear when the saved choice has loaded
@@ -42,7 +43,7 @@ export async function r13ProfileSwitch(ctx, report) {
 }
 
 export async function r13ManagerPilots(ctx, report) {
-  const to = await loginAs('to.manager');
+  const to = await loginAs('to.manager', '/login', { design: 'default' });
   ctx.sessions.push(to);
   await to.go('/internal/technical-office?tab=manager-dashboard');
   const pilot = await to.waitFor(() => to.document.querySelector('[data-testid="to-manager-pilot"]'), { what: 'TO manager pilot', timeout: 20000 }).catch(() => null);
@@ -57,7 +58,7 @@ export async function r13ManagerPilots(ctx, report) {
   const seeded = spawnSync('npx', ['tsx', path.join(SCRIPTS, 'seedApprovalQuotation.mts')], { cwd: APP_ROOT, encoding: 'utf8', env: process.env, timeout: 120000 });
   const waiting = (() => { try { return JSON.parse(seeded.stdout.trim().split('\n').pop()); } catch { return null; } })();
   report.check('Seed: a Local quotation waiting for a pricing approval', Boolean(waiting), waiting ? waiting.number : (seeded.stderr || '').slice(0, 200));
-  const sales = await loginAs('sales.local.manager');
+  const sales = await loginAs('sales.local.manager', '/login', { design: 'default' });
   ctx.sessions.push(sales);
   // r2SalesManager chose Off for this account to test the classic dashboard: give the choice back (follow the default).
   await chooseNewDesign(sales, 'default');
@@ -89,7 +90,7 @@ export async function r13ManagerPilots(ctx, report) {
   }
 
   // Another region's manager is not offered it: the Export Europe manager's chip stays 0.
-  const europe = await loginAs('sales.europe.manager');
+  const europe = await loginAs('sales.europe.manager', '/login', { design: 'default' });
   ctx.sessions.push(europe);
   const euChip = await europe.waitFor(() => { const c = europe.document.querySelector('[data-testid="pilot-sales-chip-APPROVAL"]'); return c && /Waiting for my approval/.test(europe.text(c)) ? c : null; }, { what: 'Export Europe manager chip', timeout: 25000 }).catch(() => null);
   report.check('Sales manager (Export Europe): the chip stays 0 for a Local quotation', Boolean(euChip) && /approval\s*0(?!\d)/.test(europe.text(euChip)), euChip ? europe.text(euChip) : 'no chip');

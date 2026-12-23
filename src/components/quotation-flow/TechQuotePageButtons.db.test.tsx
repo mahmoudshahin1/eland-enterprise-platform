@@ -259,37 +259,43 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     }
   });
 
-  it('chooses the drums automatically in the Cutting & Drums popup, saves, and shows them under the cable', async () => {
+  const rowOf = (n: number) => byTestId('techquote-cutting-row').find((r) => r.getAttribute('data-line-id') === lineIds[n])!;
+  const inRow = (n: number, testId: string) => rowOf(n)?.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ?? null;
+  const scheduledText = (n: number) => inRow(n, 'drum-schedule-summary-strip')?.textContent ?? '';
+
+  it('opens the first cable\'s cutting row by default, chooses the drums automatically, saves, and shows them under the cable', async () => {
     await waitFor('the grid', () => byTestId('techquote-cable-row').length === 2);
-    const openButtons = await waitFor('Cutting & Drums buttons', () => {
-      const b = byTestId('techquote-open-cutting');
-      return b.length === 2 && b;
-    });
-    click(openButtons[0]);
-    const dialog = await waitFor('the popup', () => one('techquote-cutting-dialog'));
-    assert.match(dialog.textContent ?? '', /Cutting Length and Drum Selection/);
-    assert.match(one('techquote-cutting-help')?.textContent ?? '', /hold each length plus the line's \+ tolerance \(\+1 %\)/);
-    // The drums are chosen as the popup opens (no drums saved yet) with the Eland drum engine.
-    await waitFor('automatic drums', () => /Scheduled Length\s*1,?200 m/.test(doc().querySelector('[data-testid="drum-schedule-summary-strip"]')?.textContent ?? ''));
+    // One row is open by default: the first cable's. There is no popup any more.
+    await waitFor('the first cutting row', () => byTestId('techquote-cutting-row').length === 1);
+    assert.equal(byTestId('techquote-cutting-row')[0].getAttribute('data-line-id'), lineIds[0]);
+    assert.equal(byTestId('techquote-cutting-dialog').length, 0, 'the popup is gone');
+    assert.match(rowOf(0).textContent ?? '', /Cutting Length and Drum Selection/);
+    assert.match(inRow(0, 'techquote-cutting-help')?.textContent ?? '', /hold each length plus the line's \+ tolerance \(\+1 %\)/);
+    // The drums are chosen as the row opens (no drums saved yet) with the Eland drum engine.
+    await waitFor('automatic drums', () => /Scheduled Length\s*1,?200 m/.test(scheduledText(0)));
     // The automatic choice holds the line's + tolerance (1 % when nobody set it), so Costing done can accept it.
     assert.ok(optimizeTolerances.length > 0 && optimizeTolerances.every((t) => t === 1), `tolerances sent: ${optimizeTolerances.join(', ')}`);
-    click(one('techquote-save-cutting'));
-    await waitFor('the popup to close', () => !one('techquote-cutting-dialog'));
+    // The proposal made as the row opens is not an edit the engineer would lose.
+    assert.equal(byTestId('techquote-cutting-unsaved').length, 0, 'the automatic proposal is not an unsaved change');
+    click(inRow(0, 'techquote-save-cutting')!);
+    await waitFor('the row to say Saved', () => inRow(0, 'techquote-cutting-saved'));
+    assert.ok(rowOf(0), 'the row stays open after Save');
     const summary = await waitFor('drums under the cable', () => one('techquote-drum-summary'));
     assert.match(summary.textContent ?? '', /chosen automatically/);
     assert.ok(byTestId('techquote-drum-chip').length >= 1);
+    assert.match(doc().body.textContent ?? '', /Cutting and drums saved/);
 
-
-    // The second cable: its popup also offers "Choose drums automatically", which starts the choice again.
+    // The second cable: its Cutting & Drums button opens its row beside the first, which stays as it was.
     click(byTestId('techquote-open-cutting')[1]);
-    await waitFor('the second popup', () => one('techquote-cutting-dialog'));
-    await waitFor('automatic drums for 800 m', () => /Scheduled Length\s*800 m/.test(one('drum-schedule-summary-strip')?.textContent ?? ''));
+    await waitFor('the second row', () => byTestId('techquote-cutting-row').length === 2);
+    await waitFor('automatic drums for 800 m', () => /Scheduled Length\s*800 m/.test(scheduledText(1)));
+    assert.ok(inRow(0, 'techquote-cutting-saved'), 'saving or opening another cable leaves the first row alone');
     const before = optimizeCalls;
-    click(one('techquote-suggest'));
+    click(inRow(1, 'techquote-suggest')!);
     await waitFor('the automatic choice to run again', () => optimizeCalls > before);
-    await waitFor('the drums chosen again', () => /Scheduled Length\s*800 m/.test(one('drum-schedule-summary-strip')?.textContent ?? ''));
-    click(one('techquote-save-cutting'));
-    await waitFor('the second popup to close', () => !one('techquote-cutting-dialog'));
+    await waitFor('the drums chosen again', () => /Scheduled Length\s*800 m/.test(scheduledText(1)));
+    click(inRow(1, 'techquote-save-cutting')!);
+    await waitFor('the second row to say Saved', () => inRow(1, 'techquote-cutting-saved'));
     await waitFor('drums under both cables', () => byTestId('techquote-drum-summary').length === 2);
 
     const saved = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
@@ -297,6 +303,41 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     assert.equal(schedule.source, 'AUTO');
     assert.equal(schedule.rows.reduce((s, r) => s + r.noOfDrums * r.cuttingLengthM, 0), 1200, 'the drums carry the required length');
     assert.ok(schedule.rows.every((r) => r.drumTolerancePercent === 1), 'the line tolerance (1 % when nobody set it)');
+  });
+
+  it('a manual change is saved as set by hand; the row flags it unsaved until Save, and closing it asks first', async () => {
+    const countBox = await waitFor('the number-of-drums box', () => rowOf(0).querySelector<HTMLInputElement>('input[aria-label="Number of drums for row 1"]'));
+    const savedBefore = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    const rowsBefore = (savedBefore.drumSchedule as { rows: Array<{ noOfDrums: number; cuttingLengthM: number }> }).rows;
+    // One more drum of the first line, with the length put on that line: the total stays 1200 m.
+    typeInto(countBox, String(rowsBefore[0].noOfDrums + 1));
+    await waitFor('the row to be flagged', () => inRow(0, 'techquote-cutting-unsaved'));
+    // Closing a row with an unsaved change asks first; Keep editing leaves everything as it is.
+    click(doc().querySelector('button[aria-label="Hide drums of line 1"]')!);
+    await waitFor('the question', () => one('techquote-discard-message'));
+    click(one('techquote-discard-keep'));
+    await waitFor('the question to close', () => !one('techquote-discard-message'));
+    assert.ok(inRow(0, 'techquote-cutting-unsaved'), 'still unsaved');
+    // The drums now hold more than the required length: the existing question, and nothing is sent.
+    const patchesBefore = sent.filter((c) => c.method === 'PATCH').length;
+    click(inRow(0, 'techquote-save-cutting')!);
+    const question = await waitFor('the length question', () => one('drum-mismatch'));
+    assert.match(question.textContent ?? '', /more than the required length|not on a drum yet/);
+    assert.equal(sent.filter((c) => c.method === 'PATCH').length, patchesBefore, 'nothing is saved while the drums do not match');
+    // Cancel throws the edit away (after the question) and the row shows what is saved.
+    click(doc().querySelector('[data-testid="drum-mismatch"] button')!);
+    await waitFor('the length question to close', () => !one('drum-mismatch'));
+    click(inRow(0, 'techquote-cutting-cancel')!);
+    await waitFor('the discard question', () => one('techquote-discard-confirm'));
+    click(one('techquote-discard-confirm'));
+    await waitFor('the row to close', () => !rowOf(0));
+    const after = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+    assert.deepEqual(after.drumSchedule, savedBefore.drumSchedule, 'nothing was saved');
+    // Open it again: it shows what is saved, nothing unsaved.
+    click(doc().querySelector('button[aria-label="Show drums of line 1"]')!);
+    await waitFor('the row again', () => rowOf(0));
+    assert.equal(byTestId('techquote-cutting-unsaved').length, 0);
+    assert.equal(rowOf(0).querySelector<HTMLInputElement>('input[aria-label="Number of drums for row 1"]')?.value, String(rowsBefore[0].noOfDrums));
   });
 
   it('saves the + / − tolerance typed in the grid', async () => {
