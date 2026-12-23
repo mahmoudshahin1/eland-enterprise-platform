@@ -15,7 +15,7 @@ import { duplicateInquiryLine } from '../commercialRepository';
 import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
 import { persistCableBomExcelCommit, persistImportTransaction, rollbackImportBatch, updateCable } from '../masterDataRepository';
 import { bulkUpdateBomScrap } from '../costingBomScrapRepository';
-import { processBomGovernanceWorkflowAction } from '../governanceRepository';
+import { processBomGovernanceWorkflowAction, upsertGovernedBomFromSource } from '../governanceRepository';
 import { cableFamilyForCosting } from './cableFamilyForCosting';
 import { readFileSync } from 'node:fs';
 import { executeCostingForInquiryLine, executeCostingPreview } from '../costingOrchestrationService';
@@ -571,12 +571,15 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       assert.ok((await prisma.cableVersion.count({ where: { cableMaterialNumber: code } })) >= 1);
     });
 
-    async function usedBom(key: string) {
+    async function usedBom(key: string, lineCount = 1) {
       const prisma = getPrisma()!;
       const m = await cable(key);
-      await prisma.rawMaterial.upsert({ where: { code: `RM-${stamp}` }, update: {}, create: { code: `RM-${stamp}`, description: `Raw ${stamp}`, uom: 'kg', category: 'OTHER' } as never });
-      await prisma.cableBomLine.create({ data: { cableMaterialNumber: m, rawMaterialCode: `RM-${stamp}`, consumption: 12, uom: 'kg', bomVersion: 1, processStage: 'CONDUCTOR' } });
-      await prisma.governedBomLine.create({ data: { cableMaterialNumber: m, rawMaterialCode: `RM-${stamp}`, consumption: 12, uom: 'kg', bomVersion: 1, processStage: 'CONDUCTOR', status: 'APPROVED', scrapPercentage: 0.02, approvedBy: 'seed' } });
+      for (let i = 0; i < lineCount; i += 1) {
+        const code = i === 0 ? `RM-${stamp}` : `RM${i}-${stamp}`;
+        await prisma.rawMaterial.upsert({ where: { code }, update: {}, create: { code, description: `Raw ${code}`, uom: 'kg', category: 'OTHER' } as never });
+        await prisma.cableBomLine.create({ data: { cableMaterialNumber: m, rawMaterialCode: code, consumption: 12, uom: 'kg', bomVersion: 1, processStage: 'CONDUCTOR' } });
+        await prisma.governedBomLine.create({ data: { cableMaterialNumber: m, rawMaterialCode: code, consumption: 12, uom: 'kg', bomVersion: 1, processStage: 'CONDUCTOR', status: 'APPROVED', scrapPercentage: 0.02, approvedBy: 'seed' } });
+      }
       const first = await prisma.$transaction((tx) => ensureFirstBomVersion(tx, m));
       assert.ok(first, 'BOM version 1 is written down');
       await prisma.cableVersion.updateMany({ where: { cableMaterialNumber: m, bomVersionId: null }, data: { bomVersionId: first!.id } }).catch(() => undefined);
@@ -624,10 +627,54 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       assert.equal(await prisma.bomVersion.count({ where: { cableMaterialNumber: m } }), 2);
     });
 
+    it('O50, two edits in a row: the second starts from the first one\'s result, so both are kept on one new BOM version', async () => {
+      const prisma = getPrisma()!;
+      const { m } = await usedBom('SCRAPTWICE', 2);
+      await heldQuotation(m);
+      const [g1, g2] = await prisma.governedBomLine.findMany({ where: { cableMaterialNumber: m, bomVersion: 1 }, orderBy: { rawMaterialCode: 'asc' } });
+      await bulkUpdateBomScrap(m, [{ id: g1.id, source: 'GOVERNED', scrapPercent: 7 }], actorLike);
+      // The screen still holds the old line (version 1): the second edit lands on the newest BOM, not on a fresh copy of the old one.
+      const out = await bulkUpdateBomScrap(m, [{ id: g2.id, source: 'GOVERNED', scrapPercent: 9 }], actorLike);
+      assert.equal(out.lines[0].bomVersion, 2);
+      assert.equal(await prisma.bomVersion.count({ where: { cableMaterialNumber: m } }), 2, 'one new BOM version, not two');
+      const v2 = await prisma.governedBomLine.findMany({ where: { cableMaterialNumber: m, bomVersion: 2 }, orderBy: { rawMaterialCode: 'asc' } });
+      assert.deepEqual(v2.map((l) => Number(l.scrapPercentage)), [0.07, 0.09], 'both edits are on the BOM in force');
+      assert.deepEqual((await prisma.governedBomLine.findMany({ where: { cableMaterialNumber: m, bomVersion: 1 }, orderBy: { rawMaterialCode: 'asc' } })).map((l) => Number(l.scrapPercentage)), [0.02, 0.02], 'the used version is untouched');
+      assert.equal(await prisma.cableVersion.count({ where: { cableMaterialNumber: m } }), 2, 'one new cable version');
+    });
+
+    it('O50: a reopened conflict that covers three lines makes one BOM version and one cable version, with every line reopened on it', async () => {
+      const prisma = getPrisma()!;
+      const { m } = await usedBom('GOVTHREE', 3);
+      await heldQuotation(m);
+      const conflictId = `CONF3-${stamp}`;
+      await prisma.bomDuplicateObservation.create({ data: { conflictId, cableMaterialNumber: m, rawMaterialCode: `RM-${stamp}`, weightA: 12, weightB: 13, occurrenceCount: 2, sourceRows: [1, 2], classification: 'BUSINESS_DECISION_REQUIRED', investigationStatus: 'APPROVED', selectedWeight: 12 } as never });
+      await prisma.governedBomLine.updateMany({ where: { cableMaterialNumber: m, bomVersion: 1 }, data: { conflictId } });
+      await processBomGovernanceWorkflowAction(conflictId, 'REOPEN', {} as never, { id: actorLike.id, name: actorLike.name });
+      assert.equal(await prisma.bomVersion.count({ where: { cableMaterialNumber: m } }), 2, 'one new BOM version');
+      assert.equal(await prisma.cableVersion.count({ where: { cableMaterialNumber: m } }), 2, 'one new cable version');
+      assert.deepEqual((await prisma.governedBomLine.findMany({ where: { cableMaterialNumber: m, bomVersion: 2 } })).map((l) => l.status), ['UNDER_REVIEW', 'UNDER_REVIEW', 'UNDER_REVIEW']);
+      assert.deepEqual((await prisma.governedBomLine.findMany({ where: { cableMaterialNumber: m, bomVersion: 1 } })).map((l) => l.status), ['APPROVED', 'APPROVED', 'APPROVED']);
+    });
+
+    it('O50: publishing the source BOM as governed lines twice makes one new version; the second publish changes nothing', async () => {
+      const prisma = getPrisma()!;
+      const { m } = await usedBom('PUBTWICE');
+      await heldQuotation(m);
+      await prisma.governedBomLine.updateMany({ where: { cableMaterialNumber: m, bomVersion: 1 }, data: { consumption: 11 } });
+      assert.equal(await upsertGovernedBomFromSource(m, 'Review Test', 'REF-1'), 1);
+      assert.equal(await prisma.bomVersion.count({ where: { cableMaterialNumber: m } }), 2);
+      await upsertGovernedBomFromSource(m, 'Review Test', 'REF-2');
+      assert.equal(await prisma.bomVersion.count({ where: { cableMaterialNumber: m } }), 2, 'no third version');
+      assert.equal(Number((await prisma.governedBomLine.findFirstOrThrow({ where: { cableMaterialNumber: m, bomVersion: 1 } })).consumption), 11, 'the used version is untouched');
+      assert.equal(Number((await prisma.governedBomLine.findFirstOrThrow({ where: { cableMaterialNumber: m, bomVersion: 2 } })).consumption), 12);
+    });
+
     it('a line pinned to an older cable version takes the family of that version for its margin and scrap rules; an unpinned line the current mapping, then the current cable', async () => {
       const pinned = { snapshot: { family: 'FAM-OLD' } };
       assert.equal(cableFamilyForCosting(pinned, { family: 'FAM-MAPPED' }, { family: 'FAM-NEW' }), 'FAM-OLD');
-      assert.equal(cableFamilyForCosting({ snapshot: { family: null } }, { family: 'FAM-MAPPED' }, { family: 'FAM-NEW' }), null, 'a pinned version without a family is not given today\'s');
+      assert.equal(cableFamilyForCosting({ snapshot: { family: null } }, { family: 'FAM-MAPPED' }, { family: 'FAM-NEW' }), 'FAM-MAPPED', 'a pinned version that states no family falls back to the mapping, never to today\'s cable');
+      assert.equal(cableFamilyForCosting({ snapshot: { family: null } }, null, { family: 'FAM-NEW' }), null);
       assert.equal(cableFamilyForCosting(null, { family: 'FAM-MAPPED' }, { family: 'FAM-NEW' }), 'FAM-MAPPED');
       assert.equal(cableFamilyForCosting(null, null, { family: 'FAM-NEW' }), 'FAM-NEW');
       assert.equal(cableFamilyForCosting(null, null, null), null);

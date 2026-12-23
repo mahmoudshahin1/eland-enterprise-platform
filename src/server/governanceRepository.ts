@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { bomVersionForEdit } from './cableVersions/nextBomVersionForEdit';
+import { bomVersionForEdit, newestBomVersionNo } from './cableVersions/nextBomVersionForEdit';
 import { Prisma, MappingWorkflowStatus } from '@prisma/client';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
@@ -815,12 +815,14 @@ export async function upsertGovernedBomFromSource(materialNumber: string, actorN
   for (const line of bomLines) {
     let at = atVersion.get(line.bomVersion);
     if (at == null) {
-      const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: line.bomVersion } });
+      // Compared with the BOM in force (the newest version), which an earlier publish may already have written.
+      const target = await newestBomVersionNo(tx, materialNumber, line.bomVersion);
+      const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: target } });
       const changes = bomLines.filter((l) => l.bomVersion === line.bomVersion).some((l) => {
         const g = existingGoverned.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
         return g != null && (Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== 'APPROVED');
       });
-      at = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName, reason: `BOM published as governed lines (${decisionReference})`, source: 'BOM_GOVERNANCE' })).bomVersionNo : line.bomVersion;
+      at = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName, reason: `BOM published as governed lines (${decisionReference})`, source: 'BOM_GOVERNANCE' })).bomVersionNo : target;
       atVersion.set(line.bomVersion, at);
     }
     await tx.governedBomLine.upsert({
