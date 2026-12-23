@@ -4,6 +4,7 @@
  * Which TDS covers a line is decided by approvedTdsOfLine (domain). This module reads it for many lines at once and writes it on the
  * lines as their technical offer (source APPROVED_CABLE_TDS, linked to the CableTds, the same stored file, no copy of the bytes).
  * An engineer's own upload is never replaced. The database removes the file when a line moves to another cable or version.
+ * It is for Sales quotations and the Technical Office path only: a customer's own (Eland / VIP) inquiry gets its files as before.
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { RequestActor } from './auth';
@@ -11,6 +12,7 @@ import { getPrisma } from './db';
 import { approvedTdsOfLine, approvedTdsOtherVersionNote, type LineCable, type LineTdsChoice } from '../domain/approvedCableTds';
 import { ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, ATTACHMENT_SOURCE_MANUAL, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { inquiryWriteLockedReason } from '../domain/inquiryVersioning';
+import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -160,13 +162,19 @@ export async function attachApprovedTdsAtRelease(tx: Prisma.TransactionClient, i
   await putApprovedTds(tx, lines, await approvedTdsOfLines(tx, lines), { otherSheets: true, superseded: true });
 }
 
+/** Whether this record takes approved TDS files: a Sales quotation or one on the Technical Office path, never a customer's own inquiry. */
+export async function takesApprovedTds(db: Db, inquiryId: string): Promise<boolean> {
+  const inquiry = await db.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { id: true, commercialMetadata: true } });
+  return Boolean(inquiry && salesPricingApprovalApplies(inquiry));
+}
+
 /**
  * Outside Release (a line added, pricing approved, Issue): covered lines get the approved TDS instead of a generated sheet. A released
  * quotation keeps the approved file it was released with; an issued one keeps every file it has. Returns the cables written.
  */
 export async function attachApprovedLineTds(inquiryId: string, actor: RequestActor, opts: { onlyCustomLines?: boolean } = {}): Promise<string[]> {
   const prisma = getPrisma();
-  if (!prisma) return [];
+  if (!prisma || !(await takesApprovedTds(prisma, inquiryId))) return [];
   const where = { inquiryId, materialNumber: { not: null }, ...(opts.onlyCustomLines ? { technicalOfficeRequestId: { not: null } } : {}) };
   const lines = await prisma.commercialInquiryLine.findMany({ where, select: LINE_SELECT });
   const covered = [...(await approvedTdsOfLines(prisma, lines)).values()].some((c) => c.tds);

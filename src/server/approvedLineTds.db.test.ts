@@ -282,6 +282,9 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     await release(inquiryId);
     await priced(inquiryId);
 
+    // As a quotation Sales created carries it: the new version is one before it reaches the Technical Office.
+    const { commercialMetadata } = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    await prisma.commercialInquiry.update({ where: { id: inquiryId }, data: { commercialMetadata: { ...(commercialMetadata as object), inquiryProcessSource: 'CREATED_BY_SALES' } } });
     const second = await copyInquiryToNewVersion(inquiryId, people.sales, { mode: 'STAFF' });
     // Pricing the new version may put the approved TDS on its lines before it reaches the Technical Office.
     await attachMissingLineTds(second.id, people.sales);
@@ -317,6 +320,22 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     }
     const [offer] = await offersOf(inquiryId);
     assert.equal(Buffer.from((await downloadLineAttachmentForActor(people.customer, inquiryId, lineIds[0], offer.id)).content!).toString(), pdfBytes('نشرة rte').toString());
+  });
+
+  it('a customer own (Eland / VIP) inquiry takes no approved TDS: its lines are as before this step', async () => {
+    const cable = await freshCable('VIP');
+    await approveTds(cable, 'vip-a');
+    const number = `INQ-${stamp}-VIP`;
+    const inquiry = await getPrisma()!.commercialInquiry.create({
+      data: {
+        inquiryNumber: number, inquiryGroupKey: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, currency: 'USD', createdBy: 'Customer',
+        commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' },
+        lines: { create: [{ lineNumber: 1, materialNumber: cable, cableDescription: 'VIP line' }] },
+      },
+      include: { lines: true },
+    });
+    await attachMissingLineTds(inquiry.id, people.customer);
+    assert.deepEqual((await offersOf(inquiry.id)).filter((o) => o.source === 'APPROVED_CABLE_TDS'), []);
   });
 
   it('a line that moves to another version or another cable loses the approved TDS', async () => {
