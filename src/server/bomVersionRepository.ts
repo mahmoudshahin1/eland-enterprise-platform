@@ -17,19 +17,40 @@ export async function listBomVersions(materialNumber?: string) {
   });
 }
 
+/** The BOM versions that are in force on a date: approved or published, and within their dates. The one rule of the resolver below. */
+const inForceOn = (date: Date) => ({
+  status: { in: ['APPROVED', 'PUBLISHED'] },
+  OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: date } }],
+  AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: date } }] }],
+});
+
+/**
+ * The same rule for many cables at once, for the screens and suggestions that list BOM lines: each cable's version in force, or 1 (the legacy
+ * BOM) when none is written. Without `materialNumbers`, every cable.
+ */
+export async function bomVersionsInForce(materialNumbers?: string[], date: Date = new Date()): Promise<(materialNumber: string) => number> {
+  const rows = await prismaOrThrow().bomVersion.findMany({
+    where: { ...(materialNumbers ? { cableMaterialNumber: { in: materialNumbers } } : {}), ...inForceOn(date) },
+    orderBy: { versionNo: 'desc' },
+    select: { cableMaterialNumber: true, versionNo: true },
+  });
+  const highest = new Map<string, number>();
+  for (const row of rows) if (!highest.has(row.cableMaterialNumber)) highest.set(row.cableMaterialNumber, row.versionNo);
+  return (materialNumber) => highest.get(materialNumber) ?? 1;
+}
+
+/** Of these BOM lines, the ones of each cable's version in force. Older versions stay stored; they are only left out of the answer. */
+export async function bomLinesInForce<T extends { cableMaterialNumber: string; bomVersion: number }>(lines: T[], materialNumbers?: string[]): Promise<T[]> {
+  if (lines.length === 0) return lines;
+  const versionOf = await bomVersionsInForce(materialNumbers);
+  return lines.filter((line) => line.bomVersion === versionOf(line.cableMaterialNumber));
+}
+
 export async function resolveEffectiveBomVersion(materialNumber: string, costingDate: Date, requestedVersion?: number | null) {
   const prisma = prismaOrThrow();
   const version = requestedVersion != null
     ? await prisma.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: requestedVersion, status: { in: ['APPROVED', 'PUBLISHED'] } } })
-    : await prisma.bomVersion.findFirst({
-        where: {
-          cableMaterialNumber: materialNumber,
-          status: { in: ['APPROVED', 'PUBLISHED'] },
-          OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: costingDate } }],
-          AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: costingDate } }] }],
-        },
-        orderBy: { versionNo: 'desc' },
-      });
+    : await prisma.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, ...inForceOn(costingDate) }, orderBy: { versionNo: 'desc' } });
   if (requestedVersion != null && !version) {
     // A line pinned to a cable version reads the BOM version that cable version was made with, by its number, whatever its status is now
     // (Costing computes with an alarm; it does not refuse). Only a BOM version that does not exist at all stops the costing.

@@ -300,7 +300,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
                   ) : null
                 }
               >
-                <BomTable bom={detail.bom} />
+                <BomTable bom={detail.bom} version={detail.bomVersion} />
               </TaskSection>
             </>
           )}

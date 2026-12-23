@@ -82,10 +82,16 @@ export const CableSpecs: React.FC<{ cable: CustomCableDetailDto['cable'] }> = ({
   );
 };
 
-export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom'] }> = ({ bom }) =>
+/** Which BOM version the table shows: the line's own, or the one in force. */
+const bomVersionText = (v: NonNullable<CustomCableDetailDto['bomVersion']>) =>
+  `BOM version ${v.versionNo}: ${v.basis === 'LINE' ? 'the one this quotation line is made with' : 'the one in force'}.`;
+
+export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: CustomCableDetailDto['bomVersion'] }> = ({ bom, version }) =>
   bom.length === 0 ? (
     <p className="text-xs text-slate-500">No BOM lines yet.</p>
   ) : (
+    <>
+    {version && <p className="mb-1 text-[11px] text-slate-500" data-testid="bom-version-shown">{bomVersionText(version)}</p>}
     <table className="w-full text-left text-[11px]">
       <thead className="text-[10px] uppercase text-slate-500">
         <tr>
@@ -108,6 +114,7 @@ export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom'] }> = ({ bom }
         ))}
       </tbody>
     </table>
+    </>
   );
 
 export const CommentsList: React.FC<{ comments: CustomCableDetailDto['comments'] }> = ({ comments }) =>

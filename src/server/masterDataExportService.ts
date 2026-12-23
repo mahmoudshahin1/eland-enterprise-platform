@@ -1,3 +1,4 @@
+import { bomLinesInForce } from './bomVersionRepository';
 import { writeAudit } from './identityService';
 import type { RequestActor } from './auth';
 import { requirePrisma } from './identityService';
@@ -294,10 +295,13 @@ export async function exportMasterDataExcel(
     );
     rowCounts = { cables: cables.length };
   } else if (entity === 'cable-boms') {
+    // One BOM version per cable (the one in force), named in the "BOM Version" column.
     const boms = (
-      await prisma.cableBomLine.findMany({
-        orderBy: [{ cableMaterialNumber: 'asc' }, { rawMaterialCode: 'asc' }],
-      })
+      await bomLinesInForce(
+        await prisma.cableBomLine.findMany({
+          orderBy: [{ cableMaterialNumber: 'asc' }, { rawMaterialCode: 'asc' }],
+        })
+      )
     ).filter((row) => matches(`${row.cableMaterialNumber} ${row.rawMaterialCode} ${row.itemCode || ''}`));
     appendFrozenSheet(
       wb,

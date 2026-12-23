@@ -33,6 +33,7 @@ import {
   getCable,
   listBomDuplicateObservations,
   listBoms,
+  listBomsInForce,
   listCables,
   listDrums,
   listImportHistory,
@@ -422,7 +423,7 @@ masterDataRouter.get('/boms', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res);
   if (!actor) return;
   try {
-    res.json({ boms: await listBoms() });
+    res.json({ boms: await listBomsInForce() });
   } catch (err) {
     pgError(res, err);
   }

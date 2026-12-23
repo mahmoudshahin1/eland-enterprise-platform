@@ -567,7 +567,7 @@ function CableGrid({
   );
 }
 
-function BomGrid({
+export function BomGrid({
   boms,
   q,
   setQ,
@@ -596,11 +596,13 @@ function BomGrid({
           </button>
         </div>
       </div>
+      <p className="text-[11px] text-slate-500" data-testid="bom-grid-version-note">Each cable shows one version of its BOM: the one in force.</p>
       <div className="overflow-x-auto max-h-[560px]">
         <table className="w-full text-[11px]">
           <thead className="bg-slate-50 sticky top-0">
             <tr>
               <th className="p-2 text-left">Cable</th>
+              <th className="p-2 text-right">BOM version</th>
               <th className="p-2 text-left">Item</th>
               <th className="p-2 text-left">Spec</th>
               <th className="p-2 text-left">RM</th>
@@ -613,6 +615,7 @@ function BomGrid({
             {rows.slice(0, 800).map((b, i) => (
               <tr key={b.id || i} className="border-t border-slate-100">
                 <td className="p-2 font-mono">{b.cableMaterialNumber}</td>
+                <td className="p-2 text-right font-mono">{b.bomVersion ?? '—'}</td>
                 <td className="p-2 font-mono">{b.itemCode}</td>
                 <td className="p-2">{b.customerCode}</td>
                 <td className="p-2 font-mono">{b.rawMaterial}</td>

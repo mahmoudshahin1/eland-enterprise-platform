@@ -3,6 +3,8 @@
  * history and elapsed-time summary. Visibility is delegated to getCustomCableRequest (404 outside scope).
  */
 
+import { bomVersionsInForce } from './bomVersionRepository';
+import { cableVersionIdOfLine, loadPinnedCableVersion } from './cableVersions/cableVersionService';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { getCustomCableRequest, type CustomCableRequestView } from './customCableRequestRepository';
@@ -41,6 +43,8 @@ export interface CustomCableDetail {
     parameters: Record<string, string>;
   } | null;
   bom: CustomCableDetailBomLine[];
+  /** The one BOM version `bom` shows: the line's own (its cable version's), or else the one in force. Null without a cable. */
+  bomVersion: { versionNo: number; basis: 'LINE' | 'IN_FORCE' } | null;
   comments: RequestCommentView[];
   engineer: { userId: string | null; name: string | null };
   engineerHistory: CustomCableEngineerHistoryEntry[];
@@ -66,12 +70,20 @@ async function loadCostingInputs(inquiryId: string | null): Promise<CostingInput
 const HISTORY_ACTIONS = ['assign', 'take', 'release', 'return_to_engineer', 'mark_cable_created'];
 const iso = (value: Date | string | null | undefined) => (value == null ? null : new Date(value).toISOString());
 
+/** A quotation line reads the BOM of its own cable version; without one, the BOM version in force (bomVersionRepository). */
+async function bomVersionShown(materialNumber: string | null, lineId: string | null): Promise<CustomCableDetail['bomVersion']> {
+  if (!materialNumber) return null;
+  const own = await loadPinnedCableVersion(materialNumber, await cableVersionIdOfLine(lineId, materialNumber));
+  if (own?.bomVersionNo != null) return { versionNo: own.bomVersionNo, basis: 'LINE' };
+  return { versionNo: (await bomVersionsInForce([materialNumber]))(materialNumber), basis: 'IN_FORCE' };
+}
+
 export async function getCustomCableDetail(requestId: string, actor: RequestActor): Promise<CustomCableDetail> {
   const prisma = getPrisma();
   if (!prisma) throw Object.assign(new Error('Database is not configured.'), { code: 'DB_UNAVAILABLE' });
   const request = await getCustomCableRequest(requestId, actor);
 
-  const [events, comments, cable, bomRows, mapping] = await Promise.all([
+  const [events, comments, cable, allBomRows, mapping] = await Promise.all([
     prisma.technicalOfficeRequestEvent.findMany({
       where: { requestId: request.id },
       orderBy: { createdAt: 'asc' },
@@ -95,6 +107,9 @@ export async function getCustomCableDetail(requestId: string, actor: RequestActo
       ? prisma.cableEngineeringMapping.findFirst({ where: { materialNumber: request.createdMaterialNumber, isCurrent: true } })
       : Promise.resolve(null),
   ]);
+
+  const bomVersion = await bomVersionShown(request.createdMaterialNumber, request.lineId);
+  const bomRows = allBomRows.filter((b) => b.bomVersion === bomVersion?.versionNo);
 
   // Holder names for the reassignment history (older events without metadata simply have no entries).
   const history = events.flatMap((e) => {
@@ -145,6 +160,7 @@ export async function getCustomCableDetail(requestId: string, actor: RequestActo
       unit: b.uom,
       processStage: b.processStage,
     })),
+    bomVersion,
     comments,
     engineer: { userId: request.holderUserId, name: request.holderName },
     engineerHistory: history.map((h) => ({

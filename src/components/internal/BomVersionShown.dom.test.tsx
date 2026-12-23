@@ -1,0 +1,54 @@
+/** R13-17, in a real DOM (jsdom): the BOM grid and the request drawer's BOM table say which BOM version they show. */
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+import React from 'react';
+import { installDom, mount, skip, type TestUser } from '../dashboard/domTestHarness';
+import { BomTable } from '../custom-cable/CustomCableDrawerSections';
+import { BomGrid } from './MasterDataHub';
+
+const user: TestUser = { id: 't1', fullName: 'Tamer TO', roles: ['TECHNICAL_OFFICE_MANAGER'], permissions: { technicalOffice: true } };
+const line = { rawMaterialCode: 'CR01', rawMaterialName: 'Copper', quantity: 12, unit: 'kg', processStage: 'CONDUCTOR' };
+const row = { id: 'b1', customerCode: 'N2XH', cableMaterialNumber: '10009487', rawMaterial: 'CR01', weight: 12, unitKm: 'kg' };
+
+describe('R13-17 the BOM version on screen', { skip }, () => {
+  let dom: ReturnType<typeof installDom> | null = null;
+  let ui: Awaited<ReturnType<typeof mount>> | null = null;
+  afterEach(async () => {
+    await ui?.unmount();
+    dom?.restore();
+    ui = dom = null;
+  });
+  const show = async (node: React.ReactElement) => {
+    dom = installDom(user, () => undefined);
+    ui = await mount(node, '/internal/master-data');
+    return ui;
+  };
+
+  it('the Master Data grid has a BOM version column and says one version per cable is shown', async () => {
+    const screen = await show(<BomGrid boms={[{ ...row, bomVersion: 2 }]} q="" setQ={() => undefined} />);
+    assert.match(screen.byTestId('bom-grid-version-note').textContent ?? '', /one version.*in force/);
+    const heads = [...screen.host.querySelectorAll('th')].map((th) => th.textContent);
+    const cells = [...screen.host.querySelectorAll('tbody td')].map((td) => td.textContent);
+    assert.equal(cells[heads.indexOf('BOM version')], '2');
+  });
+
+  it('a row that names no version shows a dash, not a made-up number', async () => {
+    const screen = await show(<BomGrid boms={[row]} q="" setQ={() => undefined} />);
+    assert.equal(screen.host.querySelectorAll('tbody td')[1].textContent, '—');
+  });
+
+  it('the drawer table says whether it shows the line\'s own version or the one in force', async () => {
+    const own = await show(<BomTable bom={[line]} version={{ versionNo: 1, basis: 'LINE' }} />);
+    assert.equal(own.byTestId('bom-version-shown').textContent, 'BOM version 1: the one this quotation line is made with.');
+    await own.unmount();
+    dom!.restore();
+    const inForce = await show(<BomTable bom={[line]} version={{ versionNo: 3, basis: 'IN_FORCE' }} />);
+    assert.equal(inForce.byTestId('bom-version-shown').textContent, 'BOM version 3: the one in force.');
+  });
+
+  it('a table with no lines or no version names no version', async () => {
+    const screen = await show(<BomTable bom={[]} version={{ versionNo: 1, basis: 'IN_FORCE' }} />);
+    assert.equal(screen.host.querySelector('[data-testid="bom-version-shown"]'), null);
+    assert.match(screen.host.textContent ?? '', /No BOM lines yet/);
+  });
+});
