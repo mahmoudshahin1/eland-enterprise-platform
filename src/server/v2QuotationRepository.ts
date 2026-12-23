@@ -14,6 +14,7 @@ import {
   type OfferToleranceLine,
 } from '../domain/commercialOfferDocument';
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { approvedTdsVersionNotes, attachApprovedLineTds } from './approvedLineTds';
 import { issueMissingUploadedTds } from './urgentRelease';
 import { visibleLineAttachments } from './lineAttachmentVisibility';
 import { Prisma } from '@prisma/client';
@@ -1459,10 +1460,12 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   const urgentTdsMissing = await issueMissingUploadedTds(inquiryId);
   if (urgentTdsMissing.length > 0) {
     throwCode(
-      `Upload the technical offer (TDS) for line ${urgentTdsMissing.join(', ')} before issue. Urgent deferred it to Costing; Issue always needs it.`,
+      `Upload the technical offer (TDS) for line ${urgentTdsMissing.join(', ')} before issue. Urgent deferred it to Costing; Issue always needs it.${await approvedTdsVersionNotes(inquiry.id, urgentTdsMissing)}`,
       'QUOTATION_NOT_READY'
     );
   }
+  // R13-14.3: a line covered by an approved TDS is issued with that file; if it cannot be put there, nothing is issued.
+  await attachApprovedLineTds(inquiry.id, actor);
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
   const { lines: readinessLines } = await loadLineReadinessInputs(inquiryId, actor);
   const decision5Signed = (await loadDecision5SignOff()).signed;

@@ -1,10 +1,12 @@
 import type { RequestActor } from './auth';
 import { inquiryWriteLockedReason } from '../domain/inquiryVersioning';
+import { approvedTdsOfLines, attachApprovedLineTds } from './approvedLineTds';
 
 /**
  * rc7: the Cable Master TDS of a released cable IS the technical offer of its inquiry line.
  * Every line with a Cable Master material number and no TECHNICAL_OFFER attachment gets the generated TDS PDF
  * attached (source SYSTEM_TDS). Never replaces a manual upload; a cable whose TDS cannot be built is skipped.
+ * R13-14.3: a line whose cable version has an approved TDS gets that file instead (approvedLineTds.ts), never the generated one.
  * Called before quotation readiness checks (approve / issue / revise) and after a line gets a material number, so
  * the Cable Lines column never shows "Missing Offer" for a cable whose TDS exists.
  */
@@ -22,20 +24,22 @@ export async function attachMissingLineTds(
     select: { id: true, versionNo: true, isCurrent: true, status: true, commercialMetadata: true },
   });
   if (version && inquiryWriteLockedReason(version)) return [];
+  const attached: string[] = await attachApprovedLineTds(inquiryId, actor, opts);
   const lines = await prisma.commercialInquiryLine.findMany({
     where: {
       inquiryId,
       materialNumber: { not: null },
       ...(opts.onlyCustomLines ? { technicalOfficeRequestId: { not: null } } : {}),
     },
-    select: { id: true, materialNumber: true, attachments: { where: { kind: 'TECHNICAL_OFFER' }, select: { id: true } } },
+    select: { id: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: 'TECHNICAL_OFFER' }, select: { id: true } } },
   });
-  const todo = lines.filter((l) => l.materialNumber && String(l.materialNumber).trim() && l.attachments.length === 0);
-  if (!todo.length) return [];
+  const bare = lines.filter((l) => l.materialNumber && String(l.materialNumber).trim() && l.attachments.length === 0);
+  const approved = await approvedTdsOfLines(prisma, bare);
+  const todo = bare.filter((l) => !approved.get(l.id)?.tds);
+  if (!todo.length) return attached;
   const { loadTdsSheetForActor } = await import('./tds/tdsService');
   const { prismaTdsServiceDeps } = await import('./tds/tdsServiceDeps');
   const { renderTdsPdfFile, tdsPdfFileName } = await import('./tds/tdsPdfDocument');
-  const attached: string[] = [];
   for (const line of todo) {
     try {
       const sheet = await loadTdsSheetForActor({ ...actor, userType: 'internal' } as RequestActor, line.materialNumber as string, prismaTdsServiceDeps);

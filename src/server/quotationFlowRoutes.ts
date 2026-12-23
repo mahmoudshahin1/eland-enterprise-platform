@@ -35,6 +35,7 @@ import {
   getTechnicalOfficeQuotation,
   listQuotationFiles,
   listTechnicalActivity,
+  readApprovedTds,
   readQuotationFile,
   reorderTechnicalOfficeLines,
   readTechnicalLineFile,
@@ -50,6 +51,7 @@ import {
   uploadTechnicalOffer,
   uploadTechnicalSheet,
 } from './quotationFlowTechnicalRepository';
+import { attachmentDisposition } from './attachmentDisposition';
 import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
 import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsService';
@@ -141,7 +143,7 @@ function route(handler: (req: Request, actor: RequestActor, res: Response) => Pr
 
 function sendFile(res: Response, row: { mimeType: string; fileName: string; content: Uint8Array | Buffer | null }) {
   res.setHeader('Content-Type', row.mimeType || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/["\r\n]/g, '')}"`);
+  res.setHeader('Content-Disposition', attachmentDisposition(row.fileName));
   res.send(row.content ? Buffer.from(row.content) : Buffer.alloc(0));
 }
 
@@ -264,6 +266,12 @@ quotationFlowRouter.get(
   route(async (req, actor, res) => {
     const row = await readTechnicalOffer(req.params.id, req.params.lineId, req.params.attachmentId, actor);
     sendFile(res, row as { mimeType: string; fileName: string; content: Uint8Array | null });
+  })
+);
+quotationFlowRouter.get(
+  '/quotations/:id/technical/lines/:lineId/approved-tds',
+  route(async (req, actor, res) => {
+    sendFile(res, await readApprovedTds(req.params.id, req.params.lineId, actor));
   })
 );
 quotationFlowRouter.post(

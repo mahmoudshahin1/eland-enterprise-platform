@@ -55,7 +55,8 @@ import {
   type FlowToStatus,
   lateState,
 } from '../domain/quotationFlow';
-import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, lineHasEngineerTechnicalOffer } from '../domain/inquiryLineAttachments';
+import { ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, lineHasEngineerTechnicalOffer } from '../domain/inquiryLineAttachments';
+import { approvedTdsOfLines, approvedTdsVersionNotes, attachApprovedTdsAtRelease } from './approvedLineTds';
 import { checkUrgentReleaseWithoutTds } from './urgentRelease';
 import { NOT_URGENT } from '../domain/urgentRequest';
 import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
@@ -367,15 +368,18 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
   });
 }
 
-/** Lines still missing the technical offer file the engineer uploads (a TDS per cable). */
-export async function linesMissingEngineerTechnicalOffer(inquiryId: string): Promise<number[]> {
-  const prisma = prismaOrThrow();
-  const lines = await prisma.commercialInquiryLine.findMany({
+/** Lines still missing a technical offer: neither an engineer's upload nor an approved TDS of the line's cable version. */
+export async function linesMissingEngineerTechnicalOffer(inquiryId: string, db?: Prisma.TransactionClient): Promise<number[]> {
+  const client = db ?? prismaOrThrow();
+  const lines = await client.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: 'asc' },
-    select: { lineNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { source: true } } },
+    select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { source: true } } },
   });
-  return lines.filter((l) => !lineHasEngineerTechnicalOffer(l.attachments.map((a) => ({ kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: a.source })))).map((l) => l.lineNumber);
+  const approved = await approvedTdsOfLines(client, lines);
+  return lines
+    .filter((l) => !lineHasEngineerTechnicalOffer(l.attachments.map((a) => ({ kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: a.source })), Boolean(approved.get(l.id)?.tds)))
+    .map((l) => l.lineNumber);
 }
 
 /**
@@ -401,19 +405,21 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
   if (!previous) return;
   const lines = await tx.commercialInquiryLine.findMany({
     where: { inquiryId: version.id },
-    select: { id: true, lineNumber: true, materialNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true } } },
+    select: { id: true, lineNumber: true, materialNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true } } },
   });
   // Only the same Cable Master cable keeps its file: same line first, then (after a reorder) the first
   // unused earlier line with that material. A free-text cable has no material number to prove it is the
   // same cable, so the engineer uploads its file again.
   const pairs = pairLinesWithPreviousVersion(previous.lines, lines);
   for (const line of lines) {
-    if (line.attachments.length > 0) continue;
+    // R13-14.3: an approved TDS already on the line gives way to the engineer's file of the version before.
+    if (line.attachments.some((a) => a.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS)) continue;
     const match = pairs.get(line.id);
     const fileId = match?.attachments[0]?.id;
     if (!fileId) continue;
     const file = await tx.commercialInquiryLineAttachment.findUnique({ where: { id: fileId } });
     if (!file) continue;
+    if (line.attachments.length > 0) await tx.commercialInquiryLineAttachment.deleteMany({ where: { id: { in: line.attachments.map((a) => a.id) } } });
     await tx.commercialInquiryLineAttachment.create({
       data: {
         inquiryLineId: line.id,
@@ -564,7 +570,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       const urgent = await checkUrgentReleaseWithoutTds(version, missing, actor);
       if (urgent === NOT_URGENT) {
         throw new QuotationFlowError(
-          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing.join(', ')}.`,
+          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing.join(', ')}.${await approvedTdsVersionNotes(version.id, missing)}`,
           'VALIDATION_FAILED',
           { missingLines: missing }
         );
@@ -599,6 +605,11 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       // Under the lock a new-cable save or approval of this quotation also takes: what is released is what was checked.
       const waitingNow = await linesWithNewCableAwaitingApproval(version.id, tx);
       if (waitingNow.length > 0) throw unapprovedCablesError(waitingNow);
+      const missingNow = await linesMissingEngineerTechnicalOffer(version.id, tx);
+      const changed = missingNow.filter((n) => !releasedWithoutTds.includes(n));
+      if (changed.length > 0) {
+        throw new QuotationFlowError(`The technical offer (TDS) of line ${changed.join(', ')} changed while you were releasing. Refresh and try again.`, 'CONFLICT');
+      }
     }
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
@@ -651,6 +662,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         'CONFLICT'
       );
     }
+    // R13-14.3: the released quotation keeps the approved TDS files of this moment.
+    if (action === 'release') await attachApprovedTdsAtRelease(tx, version.id);
     // Under the lock, after the step is won: the plans and costings are written in the same transaction as the step.
     if (costingDone) costingDoneSaved = await writeCostingDone(tx, costingDone, actor);
     await tx.quotationFlowEvent.create({

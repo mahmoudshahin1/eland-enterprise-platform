@@ -32,6 +32,9 @@ import {
   getInquiryLineAttachmentContent,
   upsertInquiryLineAttachment,
 } from './attachmentRepository';
+import { shownApprovedTds, type ApprovedTdsFile } from './approvedLineTds';
+import { readStoredFile } from './fileStorage';
+import { approvedTdsOtherVersionNote, type LineTdsChoice } from '../domain/approvedCableTds';
 import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere, listDrums } from './masterDataRepository';
 import { formatCableColourCoding, withCableConstructionFill } from '../domain/cableConstructionFill';
@@ -220,6 +223,11 @@ function withoutKind<T extends { kind: string }>(file: T): Omit<T, 'kind'> {
   return rest;
 }
 
+function approvedTdsView(choice: LineTdsChoice<ApprovedTdsFile> | undefined) {
+  const tds = choice?.tds;
+  return tds ? { fileName: tds.fileName, versionNo: tds.versionNo, approvedByName: tds.approvedByName, approvedAt: tds.approvedAt.toISOString() } : null;
+}
+
 /** The technical view: no price, cost, currency, payment or delivery terms. */
 export async function getTechnicalOfficeQuotation(inquiryId: string, actor: RequestActor) {
   await requireContentViewer(actor, inquiryId);
@@ -252,6 +260,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
   // R13-10A: each line shows and plans with the cable version it was made with (its design and weight as they were), not the cable's latest.
   const cableVersions = await lineCableVersionInfo(inquiry.lines);
+  // R13-14.3: the approved TDS of each line's cable version.
+  const approvedTds = await shownApprovedTds(prisma, inquiry.id, inquiry.lines);
   const cableOf = (l: { id: string; materialNumber: string | null }) => (l.materialNumber ? cableAsOfVersion(byMaterial.get(l.materialNumber), cableVersions.get(l.id)) : undefined);
   // R13-7A: the packing of each cable whose Packing button is on (lines with it off cost no query).
   const packings = await resolveLinePackings(
@@ -389,6 +399,9 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
         newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables),
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
+        approvedTds: approvedTdsView(approvedTds.get(l.id)),
+        /** Why the approved TDS of the cable does not cover this line (another version), or null. */
+        approvedTdsNote: approvedTdsOtherVersionNote(approvedTds.get(l.id)!),
         technicalSheet: canSeeTechSheet && techSheetFile ? withoutKind(techSheetFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
         // The − side of the line tolerance (the + side is cableTolerancePercent); null when not set.
@@ -994,6 +1007,16 @@ export async function readTechnicalOffer(inquiryId: string, lineId: string, atta
   await assertLineOfInquiry(inquiryId, lineId);
   // The technical offer, or any other file of the line (a design file), but never the Costing-only Technical Sheet.
   return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
+}
+
+/** R13-14.3: the approved TDS the line shows, before and after Release. Only that PDF, never a BOM. */
+export async function readApprovedTds(inquiryId: string, lineId: string, actor: RequestActor) {
+  await requireContentViewer(actor, inquiryId);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  const tds = (await shownApprovedTds(prismaOrThrow(), line.inquiryId, [line])).get(line.id)?.tds;
+  if (!tds) throw new QuotationFlowError('This line has no approved TDS.', 'NOT_FOUND');
+  const { content } = await readStoredFile({ userType: 'internal', name: 'approved-tds-reader' } as RequestActor, tds.storedFileId);
+  return { fileName: tds.fileName, mimeType: 'application/pdf', content };
 }
 
 /** Costing-only Technical Sheet / BOM uploaded by the Technical Office (hidden from Sales). */

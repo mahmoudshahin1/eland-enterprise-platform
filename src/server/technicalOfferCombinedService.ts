@@ -14,7 +14,7 @@ import { assertWritable, getTechnicalOfficeQuotation, recordTechnicalActivity, r
 import { precheckTechnicalOfferRole, requireTechnicalOfferWriter } from './technicalOfferAccess';
 import { decodeAttachmentContent } from './attachmentRepository';
 import { writeStoredFile } from './fileStorage';
-import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, ATTACHMENT_SOURCE_MANUAL } from '../domain/inquiryLineAttachments';
+import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, ATTACHMENT_SOURCE_MANUAL } from '../domain/inquiryLineAttachments';
 import { COMBINED_OFFER_MAX_BYTES, defaultPageRanges, isPdf, pdfPageCount, rangeViolation, type PageRange } from '../domain/urgentRequest';
 
 export interface CombinedOfferLineChoice {
@@ -131,7 +131,10 @@ export async function uploadCombinedTechnicalOffer(inquiryId: string, body: Reco
         uploadedBy: by,
         pageFrom: r.from,
         pageTo: r.to,
+        cableTdsId: null,
       };
+      // The upload wins over an approved TDS already on the line.
+      await tx.commercialInquiryLineAttachment.deleteMany({ where: { inquiryLineId: r.lineId, kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: ATTACHMENT_SOURCE_APPROVED_CABLE_TDS } });
       const existing = await tx.commercialInquiryLineAttachment.findFirst({ where: { inquiryLineId: r.lineId, kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } });
       if (existing) await tx.commercialInquiryLineAttachment.update({ where: { id: existing.id }, data });
       else await tx.commercialInquiryLineAttachment.create({ data: { inquiryLineId: r.lineId, kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, ...data } });
@@ -163,7 +166,8 @@ export interface CombinedOfferInfo {
  */
 export async function findCombinedTechnicalOffer(inquiryId: string): Promise<CombinedOfferInfo | null> {
   const rows = await prismaOrThrow().commercialInquiryLineAttachment.findMany({
-    where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, storedFileId: { not: null }, inquiryLine: { inquiryId } },
+    // Uploads only: lines of one cable share its approved TDS file, which is not a combined offer.
+    where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: ATTACHMENT_SOURCE_MANUAL, storedFileId: { not: null }, inquiryLine: { inquiryId } },
     orderBy: { inquiryLine: { lineNumber: 'asc' } },
     include: { inquiryLine: { select: { lineNumber: true } } },
   });

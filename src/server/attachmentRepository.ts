@@ -5,6 +5,7 @@ import { assertCanProcessTechnicalOffice } from './rbac';
 import { assertInquiryVersionWritable } from './inquiryVersionGuard';
 import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
+  ATTACHMENT_SOURCE_APPROVED_CABLE_TDS,
   ATTACHMENT_SOURCE_CABLE_MASTER,
   ATTACHMENT_SOURCE_MANUAL,
   LINE_ATTACHMENT_KIND_TECHNICAL_OFFER,
@@ -198,9 +199,13 @@ export async function copyLineAttachmentsToLine(
   const prisma = requirePrisma();
   const sourceRows = await prisma.commercialInquiryLineAttachment.findMany({
     where: { inquiryLineId: sourceLineId },
+    include: { cableTds: { select: { cableVersionId: true, cableMaterialNumber: true } } },
   });
+  const target = await prisma.commercialInquiryLine.findUnique({ where: { id: targetLineId }, select: { materialNumber: true, cableVersionId: true } });
   const created = [];
   for (const src of sourceRows) {
+    // R13-14.3: an approved TDS goes with the copy only when the copy uses the same cable version.
+    if (src.cableTds && (src.cableTds.cableVersionId !== target?.cableVersionId || src.cableTds.cableMaterialNumber !== target?.materialNumber)) continue;
     const row = await prisma.commercialInquiryLineAttachment.create({
       data: {
         inquiryLineId: targetLineId,
@@ -212,6 +217,7 @@ export async function copyLineAttachmentsToLine(
         storedFileId: src.storedFileId,
         source: src.source,
         cableMasterAttachmentId: src.cableMasterAttachmentId,
+        cableTdsId: src.cableTdsId,
         uploadedBy: actor.name || actor.email || actor.id,
       },
     });
@@ -270,6 +276,7 @@ export async function upsertInquiryLineAttachment(
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
+  assertSourceMayBeGiven(input.source);
   const content = decodeAttachmentContent(input.contentBase64);
   const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || 'application/octet-stream', content });
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({
@@ -286,6 +293,7 @@ export async function upsertInquiryLineAttachment(
           storedFileId: stored.id,
           source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
           uploadedBy: actor.name || actor.email || actor.id,
+          cableTdsId: null,
         },
       })
     : await prisma.commercialInquiryLineAttachment.create({
@@ -301,7 +309,23 @@ export async function upsertInquiryLineAttachment(
           uploadedBy: actor.name || actor.email || actor.id,
         },
       });
+  await dropApprovedTdsBeside(row);
   return attachmentSummary(row);
+}
+
+function assertSourceMayBeGiven(source: string | undefined) {
+  if (source?.trim() !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS) return;
+  const err = new Error('That source is kept for the approved TDS of a cable.');
+  (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
+  throw err;
+}
+
+/** R13-14.3: an engineer's upload wins, so no approved TDS stays beside it on the line. */
+async function dropApprovedTdsBeside(row: { id: string; inquiryLineId: string; kind: string; source: string }) {
+  if (row.kind !== LINE_ATTACHMENT_KIND_TECHNICAL_OFFER || row.source !== ATTACHMENT_SOURCE_MANUAL) return;
+  await requirePrisma().commercialInquiryLineAttachment.deleteMany({
+    where: { inquiryLineId: row.inquiryLineId, kind: row.kind, source: ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, id: { not: row.id } },
+  });
 }
 
 /**
@@ -334,6 +358,7 @@ export async function attachStoredFileToInquiryLine(
   options: AttachmentWriteOptions = {}
 ) {
   if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
+  assertSourceMayBeGiven(input.source);
   await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const data = {
@@ -344,11 +369,13 @@ export async function attachStoredFileToInquiryLine(
     storedFileId: input.storedFileId,
     source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
     uploadedBy: actor.name || actor.email || actor.id,
+    cableTdsId: null,
   };
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({ where: { inquiryLineId, kind: input.kind } });
   const row = existing
     ? await prisma.commercialInquiryLineAttachment.update({ where: { id: existing.id }, data })
     : await prisma.commercialInquiryLineAttachment.create({ data: { inquiryLineId, kind: input.kind, ...data } });
+  await dropApprovedTdsBeside(row);
   return attachmentSummary(row);
 }
 
