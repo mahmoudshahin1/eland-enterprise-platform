@@ -1896,6 +1896,10 @@ model CommercialInquiryLineAttachment {
   source                  String                 @default("MANUAL_UPLOAD")
   cableMasterAttachmentId String?
   cableMasterAttachment   CableMasterAttachment? @relation(fields: [cableMasterAttachmentId], references: [id], onDelete: SetNull)
+  /// R13-14.3: the approved TDS this file is (source APPROVED_CABLE_TDS); null for every other source. The database removes such a row
+  /// when the line moves to another cable or cable version.
+  cableTdsId              String?
+  cableTds                CableTds?              @relation(fields: [cableTdsId], references: [id], onDelete: Restrict)
   uploadedBy              String?
   /// R13-5: the cable's pages when one combined PDF is linked to several cables (1-based, inclusive); null otherwise.
   pageFrom                Int?
@@ -1905,6 +1909,7 @@ model CommercialInquiryLineAttachment {
 
   @@index([inquiryLineId])
   @@index([inquiryLineId, kind])
+  @@index([cableTdsId])
 }
 
 model CommercialInquiryLine {
@@ -6228,6 +6233,7 @@ model CableTds {
   /// CURRENT or SUPERSEDED.
   status              String       @default("CURRENT")
   supersededAt        DateTime?
+  lineAttachments     CommercialInquiryLineAttachment[]
 
   @@index([cableVersionId])
   @@index([cableMaterialNumber])
