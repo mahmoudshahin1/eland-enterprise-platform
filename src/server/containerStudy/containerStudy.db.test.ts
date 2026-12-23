@@ -13,7 +13,8 @@ import { setTechnicalLagging } from '../lagging/laggingService';
 import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
 import { getQuotationTechnicalSummary, technicalSummaryLine } from '../quotationFlowReleaseSummary';
 import { loadFingerprintLines, technicalDrumFingerprint } from '../technicalContainerStamp';
-import { getTechnicalContainerStudy, PLAN_AUDIT_ACTION, saveTechnicalContainerPlan } from './containerStudyService';
+import { getTechnicalContainerStudy, MAX_UNITS_PER_CONTAINER, PLAN_AUDIT_ACTION, saveTechnicalContainerPlan } from './containerStudyService';
+import { clearStudyPlanCache, studyPlanCacheStats } from './studyPlanCache';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -171,6 +172,31 @@ describe('R13-8A the container study (database)', { skip: !hasDb && 'DATABASE_UR
     assert.match((await refusal(save(withUnit(arr.containers[0].units[0])))).message, /more than one place/);
     assert.match((await refusal(save({ ...arr, containers: [{ typeCode: '45HC', units: [] }] }))).message, /45HC is not a container type/);
     assert.match((await refusal(save({ containers: [] }))).message, /no containers/);
+  });
+
+  it('an arrangement is limited in size: more than the technical limit of drums and pallets in one container is refused', async () => {
+    const s = await study();
+    const arr = JSON.parse(JSON.stringify(s.options.find((o) => o.recommended)!.plan.arrangement)) as typeof s.options[0]['plan']['arrangement'];
+    const many = Array.from({ length: MAX_UNITS_PER_CONTAINER + 1 }, (_, i) => ({ unitId: `filler-${i}`, layer: 1 }));
+    const err = await refusal(saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: { ...arr, containers: [{ ...arr.containers[0], units: many }] } }));
+    assert.match(err.message, /too many drums and pallets/);
+    assert.equal(err.code, 'VALIDATION_FAILED');
+  });
+
+  it('the study read keeps its plans for a short time per quotation fingerprint; another stuffing mode is its own entry; saving works them out afresh', async () => {
+    clearStudyPlanCache();
+    const first = await study(people.engineer, 'Rolling');
+    assert.deepEqual([studyPlanCacheStats.hits, studyPlanCacheStats.misses], [0, 1]);
+    const again = await study(people.engineer, 'Rolling');
+    assert.deepEqual([studyPlanCacheStats.hits, studyPlanCacheStats.misses], [1, 1], 'the second read of the same quotation is served from the kept plans');
+    assert.deepEqual(again.options.map((o) => o.key), first.options.map((o) => o.key));
+    await study(people.engineer, 'Forklifting');
+    assert.equal(studyPlanCacheStats.misses, 2, 'the other stuffing mode is worked out on its own');
+    await study(people.sales, 'Rolling').catch(() => null);
+    const before = studyPlanCacheStats.misses;
+    const arr = first.options.find((o) => o.recommended)!.plan.arrangement;
+    await saveTechnicalContainerPlan(inquiryId, people.engineer, { arrangement: arr });
+    assert.equal(studyPlanCacheStats.misses, before, 'saving does not read or fill the kept plans');
   });
 
   it('a hard limit cannot be saved over: a payload or a length the container does not have is refused, with every reason', async () => {

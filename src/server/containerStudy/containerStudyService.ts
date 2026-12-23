@@ -18,6 +18,7 @@ import { prismaOrThrow, QuotationFlowError } from '../quotationFlowService';
 import { englishText, loadWritableInquiry, recordTechnicalActivity, requireContentViewer, requireEngineer } from '../quotationFlowTechnicalRepository';
 import { CONTAINER_STUDY_STAMP_KEY, readContainerStudyStamp, stampIsStale, type ContainerStudyStamp } from '../technicalContainerStamp';
 import { loadContainerStudyInputs, type ContainerStudyInputs } from './containerStudyLoader';
+import { cachedStudyPlans } from './studyPlanCache';
 
 /**
  * R13-8A: the Technical Office container study, on the server.
@@ -101,9 +102,11 @@ async function planHistory(inquiryId: string): Promise<PlanHistoryItem[]> {
   });
 }
 
-function study(inputs: ContainerStudyInputs, stuffing: StuffingMode, canEdit: boolean, history: PlanHistoryItem[]): { view: ContainerStudyView; plans: ReturnType<typeof buildStudyPlans> } {
+function study(inputs: ContainerStudyInputs, stuffing: StuffingMode, canEdit: boolean, history: PlanHistoryItem[], options: { cache?: boolean } = {}): { view: ContainerStudyView; plans: ReturnType<typeof buildStudyPlans> } {
   const { built, specs } = inputs;
-  const plans = buildStudyPlans(built.units, specs, stuffing, new Date());
+  const build = () => buildStudyPlans(built.units, specs, stuffing, new Date());
+  // Only the read keeps its plans for a short time; saving always works them out afresh.
+  const plans = options.cache ? cachedStudyPlans(`${inputs.inquiry.id}|${inputs.fingerprint}|${inputs.inputsHash}|${stuffing}`, build) : build();
   const stamp = readContainerStudyStamp(inputs.inquiry.commercialMetadata, inputs.inquiry.id);
   return {
     plans,
@@ -132,7 +135,7 @@ export async function getTechnicalContainerStudy(inquiryId: string, actor: Reque
   const prisma = prismaOrThrow();
   const inputs = await loadContainerStudyInputs(prisma, inquiryId);
   const canEdit = await canSave(inputs, actor);
-  return study(inputs, stuffingOf(query.stuffing), canEdit, await planHistory(inputs.inquiry.id)).view;
+  return study(inputs, stuffingOf(query.stuffing), canEdit, await planHistory(inputs.inquiry.id), { cache: true }).view;
 }
 
 async function canSave(inputs: ContainerStudyInputs, actor: RequestActor): Promise<boolean> {
@@ -145,16 +148,21 @@ async function canSave(inputs: ContainerStudyInputs, actor: RequestActor): Promi
   }
 }
 
+/** Technical limits on the size of an arrangement (not business figures): a real container holds far fewer. */
+export const MAX_ARRANGED_CONTAINERS = 200;
+export const MAX_UNITS_PER_CONTAINER = 200;
+
 /** The arrangement the browser sent, checked for shape only (what it means is the evaluation's job). */
 export function parseArrangement(raw: unknown): Arrangement {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   if (!Array.isArray(r.containers) || r.containers.length === 0) return fail('The arrangement has no containers.');
-  if (r.containers.length > 200) return fail('The arrangement has too many containers.');
+  if (r.containers.length > MAX_ARRANGED_CONTAINERS) return fail('The arrangement has too many containers.');
   const containers: ArrangedContainer[] = r.containers.map((c, i) => {
     const cc = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
     const typeCode = CONTAINER_TYPE_CODES.find((t) => t === cc.typeCode);
     if (!typeCode) return fail(`Container ${i + 1}: ${String(cc.typeCode)} is not a container type.`);
     if (!Array.isArray(cc.units)) return fail(`Container ${i + 1}: it has no list of drums and pallets.`);
+    if (cc.units.length > MAX_UNITS_PER_CONTAINER) return fail(`Container ${i + 1}: it has too many drums and pallets (at most ${MAX_UNITS_PER_CONTAINER} in one container).`);
     const units: ArrangedUnit[] = cc.units.map((u, j) => {
       const uu = (u && typeof u === 'object' ? u : {}) as Record<string, unknown>;
       if (typeof uu.unitId !== 'string' || !uu.unitId) return fail(`Container ${i + 1}, item ${j + 1}: it has no drum or pallet id.`);
