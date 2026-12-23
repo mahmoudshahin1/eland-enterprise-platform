@@ -218,7 +218,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
               canEdit
                 ? (c) =>
                     void run(async () => {
-                      const next = await cableLibraryApi.useMatch(token, inquiryId, line.id, { source: c.source, id: c.id, matchPercent: c.matchPercent });
+                      const next = await cableLibraryApi.useMatch(token, inquiryId, line.id, { source: c.source, id: c.id });
                       setMatch(null);
                       onChanged(next, `Line ${line.lineNumber} now uses ${c.reference || c.materialNumber || 'the chosen cable'}.`);
                     }, 'The match was not used.')

@@ -46,7 +46,7 @@ describe('T14 & T17 — DesignBom CableSpec builder, similarity ranking, prefill
     assert.equal(spec.diameterMm, 22.4);
   });
 
-  it('rankDesignBomCandidates scores via nearestCable.similarity, requires matchedFields breakdown, and excludes REJECTED rows', () => {
+  it('rankDesignBomCandidates scores with the cable library parameters (R13-9), requires matchedFields breakdown, and excludes REJECTED rows', () => {
     const target = buildCableSpecFromInquiryLine({
       cableDescription: 'Cu / XLPE / SWA / LSHF 0.6/1 kV 4X16 mm2 IEC 60502-1',
       configurationPayload: { sheathColour: 'Black' },

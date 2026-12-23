@@ -97,8 +97,10 @@ describe('New Quotation: catalog lines (pure)', () => {
     const choices = { ...first.choices, [CATALOG_LINE_START]: { ...first.choices[CATALOG_LINE_START], quantity: '2.5' } };
     const [line] = commitLines(chosenProposals([first.lines[0]], choices), choices);
     assert.deepEqual(
-      { lineNo: line.lineNo, quantity: line.quantity, uom: line.uom, outcome: line.outcome, materialNumber: line.materialNumber, requestDesign: line.requestDesign, source: line.source },
-      { lineNo: 1001, quantity: 2.5, uom: 'KM', outcome: 'EXISTS', materialNumber: 'CBL-001', requestDesign: false, source: CATALOG_LINE_SOURCE }
+      { lineNo: line.lineNo, quantity: line.quantity, uom: line.uom, materialNumber: line.materialNumber, requestDesign: line.requestDesign, source: line.source },
+      { lineNo: 1001, quantity: 2.5, uom: 'KM', materialNumber: 'CBL-001', requestDesign: false, source: CATALOG_LINE_SOURCE }
+    );
+    assert.equal('outcome' in line || 'parsed' in line, false, 'the browser sends no outcome and no parsed text: the server works them out again'
     );
   });
 });
@@ -108,22 +110,24 @@ describe('New Quotation: catalog lines against the agent’s lines (pure)', () =
     ...catalogProposal(lineNo, { cableCode: materialNumber ?? 'x', itemDescription: 'agent line' }),
     source: 'boq.xlsx',
     outcome,
-    best: materialNumber ? { materialNumber, description: 'agent line', coreMatch: true, matched: [], differs: [], score: 90 } : null,
+    candidates: materialNumber ? [{ ...catalogProposal(lineNo, { cableCode: materialNumber, itemDescription: 'agent line' }).candidates[0], parameterScore: 90, matchPercent: 90, exactMaterialNumber: false }] : [],
   });
 
-  it('a cable the agent already matched (EXISTS) is not added again; a close or new-design line does not count', () => {
+  it('a cable Sales chose for a line (by Use this) is not added again, whatever the line\'s outcome; a new-design line has none', () => {
     const agent = [agentLine(1, 'EXISTS', 'CBL-001'), agentLine(2, 'CLOSE', 'CBL-002'), agentLine(3, 'NEW_DESIGN', null)];
     const choices = {
       1: { use: true, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-001', requestDesign: false },
       2: { use: true, quantity: '1', uom: 'KM' as const, materialNumber: 'CBL-002', requestDesign: false },
     };
-    assert.deepEqual([...materialsOnList(agent, choices)], ['CBL-001']);
-    const result = addCatalogPicks([], [{ cableCode: 'CBL-001', itemDescription: 'x' }, { cableCode: 'CBL-002', itemDescription: 'y' }], materialsOnList(agent, choices));
-    assert.deepEqual(result.skipped, ['CBL-001']);
-    assert.deepEqual(result.lines.map((l) => l.best?.materialNumber), ['CBL-002']);
-    // The number Sales kept on an EXISTS line counts, not the agent's first match.
+    assert.deepEqual([...materialsOnList(agent, choices)], ['CBL-001', 'CBL-002']);
+    const result = addCatalogPicks([], [{ cableCode: 'CBL-001', itemDescription: 'x' }, { cableCode: 'CBL-002', itemDescription: 'y' }, { cableCode: 'CBL-003', itemDescription: 'z' }], materialsOnList(agent, choices));
+    assert.deepEqual(result.skipped, ['CBL-001', 'CBL-002']);
+    assert.deepEqual(result.lines.map((l) => l.candidates[0]?.materialNumber), ['CBL-003']);
+    // The number Sales chose counts, not a proposal Sales did not choose.
     const changed = { ...choices, 1: { ...choices[1], materialNumber: 'CBL-009' } };
-    assert.deepEqual([...materialsOnList(agent, changed)], ['CBL-009']);
+    assert.deepEqual([...materialsOnList(agent, changed)], ['CBL-009', 'CBL-002']);
+    const nothingChosen = { 1: { ...choices[1], materialNumber: null }, 2: { ...choices[2], materialNumber: null } };
+    assert.deepEqual([...materialsOnList(agent, nothingChosen)], [], 'a proposal that is not chosen is not on the list');
   });
 
   it('only lines in use block the same cable: an unticked agent line lets it be added, an unticked catalog line is ticked again', () => {
@@ -132,7 +136,7 @@ describe('New Quotation: catalog lines against the agent’s lines (pure)', () =
     assert.deepEqual([...materialsOnList(agent, off)], [], 'an unticked agent line does not count');
     const added = addCatalogPicks([], [{ cableCode: 'CBL-001', itemDescription: 'x' }], materialsOnList(agent, off), off);
     assert.deepEqual(added.skipped, []);
-    assert.deepEqual(added.lines.map((l) => l.best?.materialNumber), ['CBL-001']);
+    assert.deepEqual(added.lines.map((l) => l.candidates[0]?.materialNumber), ['CBL-001']);
 
     const first = addCatalogPicks([], [{ cableCode: 'CBL-005', itemDescription: 'Cable five' }]);
     const lineNo = first.lines[0].lineNo;
@@ -244,10 +248,10 @@ describe('New Quotation: Add from catalog (jsdom)', { skip }, () => {
     await ui.click(saveDraft);
     await ui.waitFor(() => created.length === 1, 'the quotation created');
     const commit = dom.calls.find((c) => pathOf(c.url) === '/api/rfq-intake/inquiries/new1/commit');
-    const lines = (commit?.body as { lines: Array<Record<string, unknown>> }).lines.map((l) => ({ lineNo: l.lineNo, quantity: l.quantity, uom: l.uom, outcome: l.outcome, materialNumber: l.materialNumber }));
+    const lines = (commit?.body as { lines: Array<Record<string, unknown>> }).lines.map((l) => ({ lineNo: l.lineNo, quantity: l.quantity, uom: l.uom, materialNumber: l.materialNumber }));
     assert.deepEqual(lines, [
-      { lineNo: 1001, quantity: 2, uom: 'KM', outcome: 'EXISTS', materialNumber: 'CBL-001' },
-      { lineNo: 1002, quantity: 500, uom: 'M', outcome: 'EXISTS', materialNumber: 'CBL-002' },
+      { lineNo: 1001, quantity: 2, uom: 'KM', materialNumber: 'CBL-001' },
+      { lineNo: 1002, quantity: 500, uom: 'M', materialNumber: 'CBL-002' },
     ]);
     await ui.unmount();
   });

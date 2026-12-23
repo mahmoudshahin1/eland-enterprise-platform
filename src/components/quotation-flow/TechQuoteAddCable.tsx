@@ -182,7 +182,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
                 setNotice(`${c.materialNumber} chosen from the rematch. Add it with the length above.`);
                 return;
               }
-              void addNew({ ...params, ...c.params }, { source: c.source, id: c.id, materialNumber: null, reference: c.reference ?? null, matchPercent: c.matchPercent });
+              void addNew({ ...params, ...c.params }, { source: c.source, id: c.id, materialNumber: null });
             }}
           />
         </div>

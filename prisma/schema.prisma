@@ -1732,6 +1732,7 @@ model CommercialInquiry {
   lines                         CommercialInquiryLine[]
   quotations                    CommercialQuotation[]
   attachments                   CommercialInquiryAttachment[]
+  cableProposals                CableItemProposal[]
   containerShipmentGroups       ContainerShipmentGroup[]
   containerStudies              ContainerStudy[]
   shipmentCostSnapshots         ShipmentCostSnapshot[]
@@ -1850,6 +1851,7 @@ model CommercialInquiryAttachment {
   storedFile   StoredFile?       @relation(fields: [storedFileId], references: [id], onDelete: SetNull)
   uploadedBy   String?
   createdAt    DateTime          @default(now())
+  cableProposals CableItemProposal[]
 
   @@index([inquiryId])
 }
@@ -2824,6 +2826,9 @@ model UserAccount {
   /// D8: Admin-only flag, audited (src/server/identityAdminRepository.ts). Head-of-Sales scope = Admin or this flag;
   /// no managedRegions-count heuristic, no name/email comparison. Additive migration leaves it false for everyone.
   isHeadOfSales                   Boolean @default(false)
+  /// R13-9 (D6): Technical Office Section Head. A label Admin sets (audited); it carries no permission: import approval comes from the
+  /// TECHNICAL_OFFICE_MANAGER role. No name or email comparison anywhere.
+  isTechnicalOfficeSectionHead    Boolean @default(false)
   /// R13-2 (D9): this user's own override of the UI_PILOT_R13 pilot switch for the three pilot screens. Null = no
   /// override, follow the admin-wide 'ui.pilotR13Enabled' setting (on by default); true/false = the user's own choice.
   uiPilotR13Enabled               Boolean?
@@ -6061,4 +6066,95 @@ model PackingPalletSetting {
   validTo           DateTime?
   createdBy         String?
   createdAt         DateTime              @default(now())
+}
+
+/// R13-9: the proposals for each item of an item list Sales attached (Excel, CSV, text PDF): up to three candidates with separate scores.
+/// Derived data, one row per attachment item; nothing is bound until an engineer presses Use this.
+model CableItemProposal {
+  id             String                      @id @default(cuid())
+  inquiryId      String
+  inquiry        CommercialInquiry           @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  attachmentId   String
+  attachment     CommercialInquiryAttachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  itemNo         Int
+  sourceRef      String?
+  itemText       String
+  materialNumber String?
+  quantity       Float?
+  uom            String?
+  params         Json
+  candidates     Json
+  /// OPEN or BOUND.
+  status         String                      @default("OPEN")
+  boundLineId    String?
+  boundByUserId  String?
+  boundAt        DateTime?
+  /// Set when a later rematch (for example after an approved import) changed the proposals of this item.
+  changedAt      DateTime?
+  changeNote     String?
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @default(now()) @updatedAt
+
+  @@unique([attachmentId, itemNo])
+  @@index([inquiryId])
+}
+
+enum CableImportBatchStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum CableImportRowStatus {
+  PENDING_APPROVAL
+  APPROVED_APPLIED
+  APPROVED_NOT_APPLIED
+  REJECTED
+}
+
+/// R13-9 (D6): an uploaded cable import workbook. Its rows are staged: not usable in a quotation or in costing until a Technical Office
+/// manager (never the uploader, never Admin by role alone) approves them.
+model CableImportBatch {
+  id               String                 @id @default(cuid())
+  fileName         String
+  fileHash         String
+  uploadedByUserId String
+  uploadedByName   String?
+  status           CableImportBatchStatus @default(PENDING_APPROVAL)
+  rowCount         Int
+  decidedByUserId  String?
+  decidedByName    String?
+  decidedAt        DateTime?
+  decisionReason   String?
+  createdAt        DateTime               @default(now())
+  rows             CableImportRow[]
+
+  @@index([status])
+  @@index([uploadedByUserId])
+}
+
+model CableImportRow {
+  id                    String               @id @default(cuid())
+  batchId               String
+  batch                 CableImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetRow              Int
+  c2No                  String?
+  materialNumber        String
+  designation           String
+  params                Json
+  bom                   Json?
+  /// True when the material number is already in the Cable Master at upload time.
+  existingMaterial      Boolean              @default(false)
+  /// For an existing material: each field that differs, as { field: { from, to } }. Never applied in place.
+  proposedChange        Json?
+  status                CableImportRowStatus @default(PENDING_APPROVAL)
+  appliedMaterialNumber String?
+  decisionReason        String?
+  decidedByUserId       String?
+  decidedByName         String?
+  decidedAt             DateTime?
+
+  @@unique([batchId, sheetRow])
+  @@index([materialNumber])
+  @@index([status])
 }

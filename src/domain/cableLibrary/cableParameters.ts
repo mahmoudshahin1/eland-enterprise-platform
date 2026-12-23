@@ -13,7 +13,7 @@ import {
   normaliseVoltage,
   parseCableRequest,
   type ParsedCableRequest,
-} from '../rfqIntakeAgent';
+} from './cableRequestParser';
 
 export interface CableParams extends ParsedCableRequest {
   /** Overall (outer) diameter in mm. Stored on a line under the VIP key `outerDiameterMm`. */

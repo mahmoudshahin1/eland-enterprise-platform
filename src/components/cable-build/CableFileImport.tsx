@@ -96,7 +96,7 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
         params: match && match.source !== 'CABLE_MASTER' ? { ...e.params, ...match.params } : e.params,
         // A Cable Master cable needs no file; a custom one keeps the file it was read from (none if not found).
         fileIndex: match?.source === 'CABLE_MASTER' ? undefined : indexOf(e.fileName),
-        use: match ? { source: match.source, id: match.id, materialNumber: match.materialNumber, reference: match.reference ?? null, matchPercent: match.matchPercent } : null,
+        use: match ? { source: match.source, id: match.id, materialNumber: match.materialNumber } : null,
       });
     }
     await onAdd(cables, files);

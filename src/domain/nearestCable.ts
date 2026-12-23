@@ -1,7 +1,10 @@
 /**
- * Nearest released cable to a new design (pure). Used by Technical Office "Approval & release" to show
- * the approver what differs from the closest cable already in the Cable Master.
+ * Evidence for comparing a new design with a released cable (pure). Used by Technical Office "Approval & release" and by the DesignBom
+ * suggestions to show what differs, row by row. R13-9: the SCORE is not worked out here any more; it is the cable library's parameter
+ * score (`compareCableParams`), the same number Rematch and the intake give for the same pair.
  */
+import { cableVoltageLabel, type CableParams } from './cableLibrary/cableParameters';
+import { compareCableParams } from './cableLibrary/cableRematch';
 
 export const COMPARED_ATTRIBUTES = [
   ['voltage', 'Voltage'],
@@ -21,7 +24,10 @@ export type ComparedAttribute = (typeof COMPARED_ATTRIBUTES)[number][0];
 export interface CableSpec {
   materialNumber: string;
   description: string;
+  /** What the evidence rows show. Built from `params` (one parser), never read from the description a second time. */
   attributes: Partial<Record<ComparedAttribute, string | null>>;
+  /** The cable's parameters as the cable library compares them: the score is worked out from these. */
+  params: CableParams;
   diameterMm: number | null;
   weightKgKm: number | null;
   /** Raw material codes of the BOM (any stage). */
@@ -35,78 +41,70 @@ export interface CompareRow {
   same: boolean;
 }
 
-/**
- * Construction words read from a Cable Master description such as
- * "Cu / XLPE / SWA / LSHF 0.6/1 kV 4X16 mm2 RMC IEC 60502-1". Imported master rows often leave the
- * attribute columns empty; the description is then the only source.
- */
-export function attributesFromDescription(description: string): Partial<Record<ComparedAttribute, string>> {
-  const d = description.toUpperCase();
+/** The evidence rows' words for a cable's parameters (the parameters come from the library's one parser and the cable's own columns). */
+export function attributesOfParams(p: CableParams): Partial<Record<ComparedAttribute, string>> {
   const out: Partial<Record<ComparedAttribute, string>> = {};
-  const size = d.match(/(\d+)\s*[X×]\s*(\d+(?:[.,]\d+)?)(?:\s*\+\s*\d+(?:[.,]\d+)?)?/);
-  if (size) {
-    out.cores = size[1];
-    out.conductorSize = size[0].replace(/\s+/g, '').replace('×', 'X').replace(/^\d+X/, '');
-  }
-  const volt = d.match(/\d+(?:[.,]\d+)?\s*\/\s*\d+(?:[.,]\d+)?\s*KV/);
-  if (volt) out.voltage = volt[0].replace(/\s+/g, '').replace('KV', ' kV');
-  const std = d.match(/\b(IEC|BS|EN|VDE|SASO|ES)\s*[\d-]+(?:[-–]\d+)?/);
-  if (std) out.standard = std[0];
-  const head = d.split(/\d+(?:[.,]\d+)?\s*\/\s*\d+(?:[.,]\d+)?\s*KV/)[0];
-  const parts = head.split('/').map((x) => x.trim()).filter(Boolean);
-  if (parts.length) {
-    if (/^(CU|AL|COPPER|ALUMINIUM)/.test(parts[0])) out.conductor = parts[0].startsWith('A') ? 'Al' : 'Cu';
-    const ins = parts.find((x) => /^(XLPE|PVC|EPR|HEPR|LSHF)$/.test(x));
-    if (ins) out.insulation = ins;
-    const arm = parts.find((x) => /^(SWA|STA|AWA|DSTA|SWB|ATA)$/.test(x));
-    out.armour = arm || 'None';
-    const scr = parts.find((x) => /^(CTS|CWS|CUS|CU TAPE|CU WIRE)/.test(x));
-    if (scr) out.screen = scr;
-    if (parts.length > 2) out.sheath = parts[parts.length - 1];
-  }
+  if (p.conductor) out.conductor = p.conductor === 'CU' ? 'Cu' : 'Al';
+  if (p.cores) out.cores = String(p.cores);
+  if (p.sizeMm2) out.conductorSize = String(p.sizeMm2);
+  if (p.voltage) out.voltage = cableVoltageLabel(p.voltage);
+  if (p.standard) out.standard = p.standard;
+  if (p.insulation) out.insulation = p.insulation;
+  if (p.screen) out.screen = p.screen;
+  if (p.armour) out.armour = p.armour === 'NONE' ? 'None' : p.armour;
+  if (p.sheath) out.sheath = p.sheath;
+  if (p.colour) out.sheathColour = p.colour;
   return out;
 }
 
-/** Column values first; empty columns are filled from the description. */
-export function mergedAttributes(columns: Partial<Record<ComparedAttribute, string | null>>, description: string): Partial<Record<ComparedAttribute, string | null>> {
-  const parsed = attributesFromDescription(description);
-  const out: Partial<Record<ComparedAttribute, string | null>> = { ...parsed };
-  for (const [k, v] of Object.entries(columns)) if (v && String(v).trim()) out[k as ComparedAttribute] = v;
-  return out;
+const positive = (v: number | null | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+
+/** A cable spec from its parameters: the diameter and weight count in the score (library weights) and show in the evidence rows. */
+export function cableSpecOf(input: { materialNumber: string; description: string; params: CableParams; diameterMm?: number | null; weightKgKm?: number | null; bomCodes?: readonly string[] }): CableSpec {
+  const diameterMm = positive(input.diameterMm) ?? positive(input.params.outerDiameterMm);
+  const weightKgKm = positive(input.weightKgKm) ?? positive(input.params.approxWeightKgKm);
+  const params: CableParams = { ...input.params, ...(diameterMm ? { outerDiameterMm: diameterMm } : {}), ...(weightKgKm ? { approxWeightKgKm: weightKgKm } : {}) };
+  return {
+    materialNumber: input.materialNumber,
+    description: input.description,
+    attributes: attributesOfParams(params),
+    params,
+    diameterMm,
+    weightKgKm,
+    bomCodes: [...new Set((input.bomCodes ?? []).map((c) => String(c).trim()).filter(Boolean))],
+  };
 }
 
 const norm = (v: string | null | undefined) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
 
-/** Weighted similarity 0..1: attributes count 70 %, shared BOM raw materials 30 %. */
-export function similarity(design: CableSpec, candidate: CableSpec): number {
-  let present = 0;
-  let equal = 0;
-  for (const [key] of COMPARED_ATTRIBUTES) {
-    const a = norm(design.attributes[key]);
-    const b = norm(candidate.attributes[key]);
-    if (!a && !b) continue;
-    present += 1;
-    if (a === b) equal += 1;
-  }
-  const attrScore = present ? equal / present : 0;
+/**
+ * How many of the BOM's raw materials the two cables share, 0 to 100, or null when either BOM is unknown. R13-9: an extra signal that is
+ * shown apart from the match score (the score is the cable library's parameter score) and is never blended into it.
+ */
+export function bomOverlapPercent(design: CableSpec, candidate: CableSpec): number | null {
   const da = new Set(design.bomCodes.map(norm));
   const db = new Set(candidate.bomCodes.map(norm));
+  if (da.size === 0 || db.size === 0) return null;
   const union = new Set([...da, ...db]);
   let shared = 0;
   da.forEach((c) => db.has(c) && (shared += 1));
-  const bomScore = union.size ? shared / union.size : 0;
-  return Math.round((attrScore * 0.7 + bomScore * 0.3) * 1000) / 1000;
+  return Math.round((100 * shared) / union.size);
 }
 
-/** Best candidate (highest similarity; ties by material number), or null when there is none. */
-export function pickNearest(design: CableSpec, candidates: readonly CableSpec[]): { cable: CableSpec; score: number } | null {
-  let best: { cable: CableSpec; score: number } | null = null;
-  for (const c of candidates) {
-    if (c.materialNumber === design.materialNumber) continue;
-    const score = similarity(design, c);
-    if (!best || score > best.score || (score === best.score && c.materialNumber < best.cable.materialNumber)) best = { cable: c, score };
-  }
-  return best;
+/**
+ * The closest of the candidates to a design, by the cable library's parameter score (the same number Rematch gives): a matching core first,
+ * then the higher score; equal scores go to the one sharing more BOM materials, then to the lower material number. The design itself is
+ * never its own nearest. Null when there is no other cable.
+ */
+export function closestCable(design: CableSpec, candidates: readonly CableSpec[]): { cable: CableSpec; score: number; coreMatch: boolean; bomOverlapPercent: number | null } | null {
+  const scored = candidates
+    .filter((c) => c.materialNumber !== design.materialNumber)
+    .map((cable) => {
+      const cmp = compareCableParams(design.params, cable.params);
+      return { cable, score: cmp.matchPercent / 100, coreMatch: cmp.coreMatch, bomOverlapPercent: bomOverlapPercent(design, cable) };
+    })
+    .sort((x, y) => Number(y.coreMatch) - Number(x.coreMatch) || y.score - x.score || (y.bomOverlapPercent ?? -1) - (x.bomOverlapPercent ?? -1) || x.cable.materialNumber.localeCompare(y.cable.materialNumber));
+  return scored[0] ?? null;
 }
 
 const fmt = (n: number | null, unit: string) => (n == null || !Number.isFinite(n) ? '—' : `${Math.round(n * 100) / 100} ${unit}`);

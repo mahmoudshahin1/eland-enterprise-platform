@@ -1,37 +1,20 @@
 /** Read-only: the released cable closest to a custom cable request's new design (Technical Office approval). */
+import type { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { getCustomCableDetail } from './customCableDetailRepository';
-import { compareRows, mergedAttributes, pickNearest, type CableSpec, type CompareRow } from '../domain/nearestCable';
+import { cableSpecOf, closestCable, compareRows, type CableSpec, type CompareRow } from '../domain/nearestCable';
+import { compareCableParams } from '../domain/cableLibrary/cableRematch';
+import { cableMasterParams, CABLE_MASTER_SELECT, loadCableLibrary } from './cableLibrary/cableLibraryRepository';
 
 export interface NearestCableView {
   design: { materialNumber: string; description: string } | null;
-  nearest: { materialNumber: string; description: string; approvalStatus: string; score: number } | null;
+  /** `score` is the library's parameter score / 100 (the number Rematch gives for the same pair); the BOM overlap is a separate figure. */
+  nearest: { materialNumber: string; description: string; approvalStatus: string; score: number; bomOverlapPercent: number | null } | null;
   rows: CompareRow[];
 }
 
-type CableRow = {
-  materialNumber: string;
-  description: string;
-  approvalStatus: string;
-  voltage: string | null;
-  standard: string | null;
-  cores: string | null;
-  conductor: string | null;
-  conductorSize: string | null;
-  insulation: string | null;
-  screen: string | null;
-  armour: string | null;
-  sheath: string | null;
-  sheathColour: string | null;
-  diameter: unknown;
-  weight: unknown;
-};
-
-const SELECT = {
-  materialNumber: true, description: true, approvalStatus: true, voltage: true, standard: true, cores: true, conductor: true,
-  conductorSize: true, insulation: true, screen: true, armour: true, sheath: true, sheathColour: true, diameter: true, weight: true,
-} as const;
+type CableRow = Prisma.CableMasterGetPayload<{ select: typeof CABLE_MASTER_SELECT }>;
 
 const numOrNull = (v: unknown) => {
   const n = Number(v);
@@ -39,15 +22,14 @@ const numOrNull = (v: unknown) => {
 };
 
 function toSpec(c: CableRow, bomCodes: string[]): CableSpec {
-  const { voltage, standard, cores, conductor, conductorSize, insulation, screen, armour, sheath, sheathColour } = c;
-  return {
+  return cableSpecOf({
     materialNumber: c.materialNumber,
     description: c.description,
-    attributes: mergedAttributes({ voltage, standard, cores, conductor, conductorSize, insulation, screen, armour, sheath, sheathColour }, c.description),
+    params: cableMasterParams(c),
     diameterMm: numOrNull(c.diameter),
     weightKgKm: numOrNull(c.weight),
     bomCodes,
-  };
+  });
 }
 
 export async function getNearestCable(requestId: string, actor: RequestActor): Promise<NearestCableView> {
@@ -56,32 +38,34 @@ export async function getNearestCable(requestId: string, actor: RequestActor): P
   const materialNumber = detail.request.createdMaterialNumber || detail.cable?.materialNumber;
   if (!materialNumber) return { design: null, nearest: null, rows: [] };
   const db = getPrisma();
-  const own = (await db.cableMaster.findUnique({ where: { materialNumber }, select: SELECT })) as CableRow | null;
+  const own = (await db.cableMaster.findUnique({ where: { materialNumber }, select: CABLE_MASTER_SELECT })) as CableRow | null;
   if (!own) return { design: null, nearest: null, rows: [] };
   const design = toSpec(own, detail.bom.map((b) => b.rawMaterialCode));
 
-  // The master holds a few thousand cables at most: score the active ones of the same voltage in memory.
-  const candidates = (await db.cableMaster.findMany({
-    where: { materialNumber: { not: materialNumber }, status: 'ACTIVE', approvalStatus: { notIn: ['PENDING_TO_APPROVAL', 'REJECTED'] } },
-    select: SELECT,
-    take: 5000,
-  })) as CableRow[];
-  if (!candidates.length) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
-
-  const sameVoltage = candidates.filter((c) => toSpec(c, []).attributes.voltage === design.attributes.voltage);
-  const pool = sameVoltage.length ? sameVoltage : candidates;
+  // The released cables come from the cable library (one matcher, one source); the closest by the library's parameter score are then looked at
+  // for their BOM, which only decides between equal scores.
+  const library = (await loadCableLibrary({ approvedCableMasterOnly: true }, ['CABLE_MASTER'])).filter((c) => c.materialNumber !== materialNumber);
+  if (!library.length) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
+  const ranked = library
+    .map((c) => ({ c, cmp: compareCableParams(design.params, c.params) }))
+    .sort((x, y) => Number(y.cmp.coreMatch) - Number(x.cmp.coreMatch) || y.cmp.matchPercent - x.cmp.matchPercent || String(x.c.materialNumber).localeCompare(String(y.c.materialNumber)));
+  // Every cable tied with the best score keeps its place for the BOM tie-break (a cut at five could drop the better BOM match); at least five are looked at.
+  const topOne = ranked[0];
+  const tied = ranked.filter((x) => x.cmp.coreMatch === topOne.cmp.coreMatch && x.cmp.matchPercent === topOne.cmp.matchPercent);
+  const shortlist = (tied.length >= 5 ? tied : ranked.slice(0, 5)).slice(0, 200);
   const bom = await db.cableBomLine.findMany({
-    where: { cableMaterialNumber: { in: pool.map((c) => c.materialNumber) }, status: 'ACTIVE' },
+    where: { cableMaterialNumber: { in: shortlist.map((x) => String(x.c.materialNumber)) }, status: 'ACTIVE' },
     select: { cableMaterialNumber: true, rawMaterialCode: true },
   });
   const codes = new Map<string, string[]>();
   for (const b of bom) codes.set(b.cableMaterialNumber, [...(codes.get(b.cableMaterialNumber) || []), b.rawMaterialCode]);
-  const best = pickNearest(design, pool.map((c) => toSpec(c, [...new Set(codes.get(c.materialNumber) || [])])));
+  const specs = shortlist.map(({ c }) => cableSpecOf({ materialNumber: String(c.materialNumber), description: c.description, params: c.params, bomCodes: [...new Set(codes.get(String(c.materialNumber)) || [])] }));
+  const best = closestCable(design, specs);
   if (!best) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
-  const row = pool.find((c) => c.materialNumber === best.cable.materialNumber)!;
+  const status = shortlist.find((x) => x.c.materialNumber === best.cable.materialNumber)?.c.status ?? '';
   return {
     design: { materialNumber, description: own.description },
-    nearest: { materialNumber: row.materialNumber, description: row.description, approvalStatus: row.approvalStatus, score: best.score },
+    nearest: { materialNumber: best.cable.materialNumber, description: best.cable.description, approvalStatus: status, score: best.score, bomOverlapPercent: best.bomOverlapPercent },
     rows: compareRows({ ...design, bomCodes: [...new Set(design.bomCodes)] }, best.cable),
   };
 }

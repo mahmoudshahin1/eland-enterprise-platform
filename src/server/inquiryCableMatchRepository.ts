@@ -1,7 +1,7 @@
 /**
  * Option 1 & Uploaded Cables backend repository (T14, T16, T17):
  * - Builds CableSpec candidates from promoted DesignBom + DesignBomItem (+ MasterSourceAttribute enrichment)
- * - Suggests & persists top-N InquiryLineCableMatch rows with real similarity() scores & compareRows() evidence
+ * - Suggests & persists top-N InquiryLineCableMatch rows scored by the cable library (R13-9: one matcher) with compareRows() evidence
  * - Links / rejects matches with TechnicalOfficeRequestEvent + AuditEvent trails
  * - Provides read-only Uploaded Cables query with reverse inquiry lookup for BOM:VIEW users
  */
@@ -15,9 +15,12 @@ import { assertCanProcessTechnicalOffice } from './rbac';
 import { appendServerAudit } from './serverAudit';
 import { resolveActorVisibility } from './orgStructureRepository';
 import { assertRequestInScope } from './technicalOfficeVisibilityWhere';
-import { attributesFromDescription, type ComparedAttribute } from '../domain/nearestCable';
+import { attributesOfParams, type ComparedAttribute } from '../domain/nearestCable';
+import { readCableParameters } from '../domain/cableLibrary/cableParameters';
+import { loadCableLibrary } from './cableLibrary/cableLibraryRepository';
 import {
   buildCableSpecFromInquiryLine,
+  readMatchedFields,
   designBomToCustomCablePrefill,
   rankDesignBomCandidates,
   type CustomCableMatchPrefill,
@@ -244,7 +247,7 @@ export async function listUploadedDesignBoms(
       sourceInquiryLineId: bom.sourceInquiryLineId,
       createdAt: bom.createdAt.toISOString(),
       itemCount: bom._count.items,
-      attributes: attributesFromDescription(bom.designation || ''),
+      attributes: attributesOfParams(readCableParameters(bom.designation || '')),
       statusChip,
       linkedInquiries: bom.cableMatches.map((m) => ({
         matchId: m.id,
@@ -316,7 +319,8 @@ function presentMatchRow(
   },
   enrichment?: ReturnType<typeof extractMasterAttributes>
 ): RequestCableMatchDto {
-  const mf = (m.matchedFields && typeof m.matchedFields === 'object' ? m.matchedFields : null) as MatchedFieldsBreakdown | null;
+  // Rows saved before R13-9 hold the older score: read them in today's shape (their stored score is shown as it was).
+  const mf = readMatchedFields(m.matchedFields);
   const prefill = m.designBom
     ? designBomToCustomCablePrefill({
         id: m.designBom.id,
@@ -391,7 +395,8 @@ export async function suggestMatchesForRequest(
     orderBy: { createdAt: 'desc' },
     include: { items: true },
   });
-  const enrich = await loadEnrichmentByMaterial(candidates.map((c) => c.materialNumber));
+  // R13-9: the designs' parameters are the cable library's (its C2 source), compared by the one matcher.
+  const library = new Map((await loadCableLibrary({}, ['C2_LIBRARY'])).map((c) => [c.id, c]));
   const targetSpec = buildCableSpecFromInquiryLine({
     cableDescription: req.inquiryLine.cableDescription,
     configurationPayload: req.inquiryLine.configurationPayload,
@@ -400,21 +405,16 @@ export async function suggestMatchesForRequest(
 
   const specInputs: DesignBomSpecInput[] = candidates
     .filter((c) => !rejectedBomIds.has(c.id))
-    .map((c) => {
-      const e = enrich.get(c.materialNumber);
-      return {
-        id: c.id,
-        materialNumber: c.materialNumber,
-        designation: c.designation,
-        variant: c.variant,
-        status: c.status,
-        sourceInquiryLineId: c.sourceInquiryLineId,
-        items: c.items,
-        attributeOverrides: e?.overrides,
-        diameterMm: e?.diameterMm,
-        weightKgKm: e?.weightKgKm,
-      };
-    });
+    .map((c) => ({
+      id: c.id,
+      materialNumber: c.materialNumber,
+      designation: c.designation,
+      variant: c.variant,
+      status: c.status,
+      sourceInquiryLineId: c.sourceInquiryLineId,
+      items: c.items,
+      params: library.get(c.id)?.params,
+    }));
 
   const ranked = rankDesignBomCandidates(targetSpec, specInputs, { limit: opts.limit ?? 10 });
   await prisma.$transaction(async (tx) => {
@@ -422,16 +422,8 @@ export async function suggestMatchesForRequest(
       where: { inquiryLineId: req.inquiryLineId!, status: 'SUGGESTED' },
     });
     for (const r of ranked) {
-      if (linkedBomIds.has(r.designBomId)) {
-        await tx.inquiryLineCableMatch.updateMany({
-          where: { inquiryLineId: req.inquiryLineId!, designBomId: r.designBomId, status: 'LINKED' },
-          data: {
-            matchScore: r.matchScore,
-            matchedFields: r.matchedFields as unknown as Prisma.InputJsonValue,
-          },
-        });
-        continue;
-      }
+      // A match the engineer already linked keeps the score it was linked with: a later search never re-scores it.
+      if (linkedBomIds.has(r.designBomId)) continue;
       await tx.inquiryLineCableMatch.create({
         data: {
           inquiryLineId: req.inquiryLineId!,

@@ -152,7 +152,8 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
         )
       ),
     ];
-    const roleCodes = user.roles.map((ur) => ur.role.code);
+    // The role codes come from active roles, like the permissions above.
+    const roleCodes = user.roles.filter((ur) => ur.role.isActive).map((ur) => ur.role.code);
     const links = user.customerUsers;
     const isCustomer = user.userType === 'customer';
     let customerScopeStatus: CustomerScopeStatus = 'internal';

@@ -228,7 +228,7 @@ describe('A6 source guards: every access path and every create path uses the rul
     for (const [file, name] of paths) {
       assert.ok(functionBody(source(file), name).includes('assertCustomerActiveForQuoting('), `${file} ${name}`);
     }
-    assert.ok(source('rfqIntakeRoutes.ts').includes('assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId)'), 'RFQ intake commit');
+    assert.ok(source('rfqIntakeService.ts').includes('assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId)'), 'RFQ intake commit (the service the route calls)');
   });
 });
 

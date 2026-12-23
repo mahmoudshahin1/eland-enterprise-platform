@@ -1,6 +1,7 @@
 import React from 'react';
 import type { IntakeOutcome } from '../../../domain/rfqIntakeAgent';
 import type { IntakeProposalDto } from '../../../services/rfqIntakeApiService';
+import { ProposedCableCard } from '../../cable-matching/ProposedCableCard';
 import { hasConfirmedQuantity, isCatalogLine, type LineChoice } from './newQuotationModel';
 
 const OUTCOME_STYLE: Record<IntakeOutcome, { label: string; className: string }> = {
@@ -12,7 +13,6 @@ const OUTCOME_STYLE: Record<IntakeOutcome, { label: string; className: string }>
 
 const Row: React.FC<{ p: IntakeProposalDto; c: LineChoice | undefined; onChange: (patch: Partial<LineChoice>) => void }> = ({ p, c, onChange }) => {
   const style = OUTCOME_STYLE[p.outcome];
-  const pickList = [p.best, ...p.alternatives].filter(Boolean) as NonNullable<IntakeProposalDto['best']>[];
   const qtyMissing = !!c?.use && !hasConfirmedQuantity(c);
   return (
     <tr className={`border-t border-[#ccdcec] align-top ${c?.use ? '' : 'text-slate-500'}`}>
@@ -21,6 +21,7 @@ const Row: React.FC<{ p: IntakeProposalDto; c: LineChoice | undefined; onChange:
       </td>
       <td className="p-2.5">
         <div className="font-semibold">{isCatalogLine(p) ? p.text : `${p.lineNo}. ${p.text}`}</div>
+        {p.materialNumber && <div className="mt-0.5 text-xs text-slate-600">Material No. in the file: {p.materialNumber}</div>}
         {p.source && <div className="mt-0.5 text-xs text-[#3373b5]">{p.source}</div>}
       </td>
       <td className={`p-2.5 ${qtyMissing ? 'bg-[#fcddd7]' : ''}`}>
@@ -40,33 +41,31 @@ const Row: React.FC<{ p: IntakeProposalDto; c: LineChoice | undefined; onChange:
         </div>
         {qtyMissing && <div className="mt-1 text-xs text-[#b3361f]">Confirm the quantity</div>}
       </td>
-      <td className="p-2.5">
+      <td className="p-2.5" style={{ minWidth: 300 }}>
         <span className={`px-2 py-0.5 text-xs ${style.className}`}>{style.label}</span>
-        {(p.outcome === 'EXISTS' || p.outcome === 'CLOSE') && pickList.length > 0 ? (
-          <select
-            aria-label={`Cable for line ${p.lineNo}`}
-            className="mt-1.5 block max-w-full border border-[#99b9da] px-2 py-1"
-            value={c?.materialNumber ?? ''}
-            onChange={(e) => onChange({ materialNumber: e.target.value || null })}
-          >
-            {pickList.map((m) => (
-              <option key={m.materialNumber} value={m.materialNumber}>{m.materialNumber} · {m.description}</option>
+        <div className="mt-1 text-xs text-[#3373b5]">{p.reason}</div>
+        {isCatalogLine(p) ? null : p.candidates.length > 0 ? (
+          <div className="mt-2 space-y-1.5" role="group" aria-label={`Proposed cables for line ${p.lineNo}`}>
+            {p.candidates.map((cand) => (
+              <ProposedCableCard
+                key={`${cand.source}-${cand.id}`}
+                forLabel={`line ${p.lineNo}`}
+                c={cand}
+                chosen={!!cand.materialNumber && c?.materialNumber === cand.materialNumber}
+                onUse={() => onChange({ materialNumber: cand.materialNumber, use: true, requestDesign: false })}
+                onClear={() => onChange({ materialNumber: null })}
+              />
             ))}
-          </select>
-        ) : null}
-        {p.outcome === 'NEW_DESIGN' && (
+          </div>
+        ) : (
+          <div className="mt-2 text-xs text-slate-600">No cable of the library is proposed for this line.</div>
+        )}
+        {p.outcome === 'NEW_DESIGN' && !c?.materialNumber && (
           <label className="mt-1.5 flex items-center gap-2">
-            <input type="checkbox" checked={!!c?.requestDesign} onChange={(e) => onChange({ requestDesign: e.target.checked })} />
+            <input type="checkbox" checked={!!c?.requestDesign} onChange={(e) => onChange({ requestDesign: e.target.checked, use: e.target.checked ? true : c?.use })} />
             Request design from Technical Office
           </label>
         )}
-        <div className="mt-1 text-xs text-[#3373b5]">{p.reason}</div>
-      </td>
-      <td className="p-2.5" style={{ minWidth: 110 }}>
-        <div className="h-1.5 bg-[#ccdcec]">
-          <div className="h-1.5 bg-[#0050a2]" style={{ width: `${p.confidence}%` }} />
-        </div>
-        <div className="mt-1 text-xs tabular-nums">{p.confidence}%</div>
       </td>
     </tr>
   );
@@ -85,8 +84,7 @@ export const IntakeProposalsTable: React.FC<{
           <th className="p-2.5">Use</th>
           <th className="p-2.5">What the customer asked for</th>
           <th className="p-2.5">Quantity</th>
-          <th className="p-2.5">Agent's match</th>
-          <th className="p-2.5">Confidence</th>
+          <th className="p-2.5">Proposed cables (up to three; choose one)</th>
         </tr>
       </thead>
       <tbody>

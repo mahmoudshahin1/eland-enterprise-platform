@@ -1,8 +1,8 @@
 /**
  * RFQ intake agent — pure domain logic (no I/O).
  *
- * Reads a customer's cable request text (a BOQ row, a spec line, a typed description),
- * turns it into structured cable parameters, and compares it with released Cable Master rows.
+ * Reads a customer's cable request text (a BOQ row, a spec line, a typed description) with the library's one parser and compares
+ * it with the cable library through the one matcher (R13-9: `proposeCableCandidates`, up to three candidates with separate scores).
  * Every line ends in one of four outcomes:
  *   EXISTS      a released cable matches every parameter the customer stated
  *   CLOSE       the core (conductor, cores, size, voltage) matches but a secondary parameter differs
@@ -15,24 +15,11 @@
  *   - It does not touch costing or pricing.
  */
 
-export type IntakeConductor = 'CU' | 'AL';
-export type IntakeOutcome = 'EXISTS' | 'CLOSE' | 'NEW_DESIGN' | 'NEEDS_INFO';
+import { acceptableAsExactMaterialNumber, proposeCableCandidates, type CableCandidateView } from './cableLibrary/cableCandidates';
+import type { LibraryCable } from './cableLibrary/cableRematch';
+import { readCableParameters, type CableParams } from './cableLibrary/cableParameters';
 
-export interface ParsedCableRequest {
-  conductor?: IntakeConductor;
-  cores?: number;
-  sizeMm2?: number;
-  /** Concentric screen / earth conductor CSA, e.g. 1X70/16 → 16. */
-  screenMm2?: number;
-  insulation?: string;
-  screen?: string;
-  armour?: string;
-  sheath?: string;
-  /** Normalised "Uo/U kV", e.g. "0.6/1", "6.35/11", "127/220". */
-  voltage?: string;
-  standard?: string;
-  colour?: string;
-}
+export type IntakeOutcome = 'EXISTS' | 'CLOSE' | 'NEW_DESIGN' | 'NEEDS_INFO';
 
 export const CORE_PARAMS = ['conductor', 'cores', 'sizeMm2', 'voltage'] as const;
 export const SECONDARY_PARAMS = ['insulation', 'screen', 'armour', 'sheath', 'screenMm2', 'standard', 'colour'] as const;
@@ -52,187 +39,11 @@ export const PARAM_LABEL: Record<ParamKey, string> = {
   colour: 'colour',
 };
 
-export const INSULATIONS: Array<[RegExp, string]> = [
-  [/\bXLPE\b|\b2X\b/i, 'XLPE'],
-  [/\bEPR\b/i, 'EPR'],
-  [/\bPVC\b/i, 'PVC'],
-];
-export const ARMOURS: Array<[RegExp, string]> = [
-  [/\bSWA\b/i, 'SWA'],
-  [/\bAWA\b/i, 'AWA'],
-  [/\bSTA\b/i, 'STA'],
-  [/\bDSTA\b/i, 'DSTA'],
-  [/\bUNARMOU?RED\b/i, 'NONE'],
-];
-export const SCREENS: Array<[RegExp, string]> = [
-  [/\bCTS\b|COPPER TAPE/i, 'CTS'],
-  [/\bCWS\b|COPPER WIRE SCREEN/i, 'CWS'],
-];
-export const SHEATHS: Array<[RegExp, string]> = [
-  [/\bLSHF\b|\bLSZH\b|\bLS0H\b/i, 'LSHF'],
-  [/\bHDPE\b/i, 'HDPE'],
-  [/\bMDPE\b/i, 'MDPE'],
-  [/\bPVC\b/i, 'PVC'],
-];
-const COLOURS = ['BLACK', 'RED', 'BLUE', 'GREY', 'GRAY', 'ORANGE', 'YELLOW', 'GREEN', 'WHITE', 'BROWN'];
-
-function num(s: string): number {
-  return Number(s.replace(',', '.'));
-}
-
-export function firstMatch(text: string, table: Array<[RegExp, string]>): string | undefined {
-  for (const [re, value] of table) if (re.test(text)) return value;
-  return undefined;
-}
-
-/** Normalise "0,6/1kV", "0.6/1 KV", "6.35/11", "127/220kV" into "Uo/U". A volt pair such as "450/750V" stays as written, the way the Cable Master writes it. */
-export function normaliseVoltage(text: string): string | undefined {
-  const m = text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i)
-    || text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
-  if (m) {
-    const uo = num(m[1]);
-    const u = num(m[2]);
-    if (uo > 0 && u > uo && u <= 800) return `${trimNum(uo)}/${trimNum(u)}`;
-  }
-  const single = text.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
-  if (single) {
-    const u = num(single[1]);
-    // Common single-value statements map to the standard Uo/U pair.
-    const pairs: Record<string, string> = { '1': '0.6/1', '11': '6.35/11', '10': '6/10', '20': '12/20', '33': '19/33', '30': '18/30', '132': '76/132', '220': '127/220' };
-    return pairs[trimNum(u)] || undefined;
-  }
-  return undefined;
-}
-
-function trimNum(n: number): string {
-  return String(Number(n.toFixed(3)));
-}
-
-/** Parse one free-text cable description into structured parameters. */
-export function parseCableRequest(raw: string): ParsedCableRequest {
-  const text = ` ${String(raw || '').replace(/×/g, 'x').replace(/\s+/g, ' ').trim()} `;
-  const out: ParsedCableRequest = {};
-
-  if (/\b(CU|COPPER)\b/i.test(text) || /^\s*N(?!A)\d?/.test(text)) out.conductor = 'CU';
-  if (/\b(AL|ALU|ALUMINIUM|ALUMINUM)\b/i.test(text) || /\bNA2X/i.test(text)) out.conductor = 'AL';
-
-  // "4x240", "4 x 240mm2", "1X70/16 mm2", "3C 70", "4 core 95"
-  const csa = text.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i)
-    || text.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
-  if (csa) {
-    out.cores = Number(csa[1]);
-    out.sizeMm2 = num(csa[2]);
-    if (csa[3]) out.screenMm2 = num(csa[3]);
-  }
-
-  out.insulation = firstMatch(text, INSULATIONS);
-  out.armour = firstMatch(text, ARMOURS);
-  out.screen = firstMatch(text, SCREENS);
-
-  // Sheath: the outer material is the last sheath keyword in the text (PVC may also be insulation).
-  const sheathHits = SHEATHS.flatMap(([re, value]) => {
-    const g = new RegExp(re.source, 'gi');
-    const hits: Array<{ at: number; value: string }> = [];
-    let m: RegExpExecArray | null;
-    while ((m = g.exec(text))) hits.push({ at: m.index, value });
-    return hits;
-  }).sort((a, b) => a.at - b.at);
-  const lastSheath = sheathHits[sheathHits.length - 1];
-  if (lastSheath && !(lastSheath.value === 'PVC' && out.insulation === 'PVC' && sheathHits.length === 1)) {
-    out.sheath = lastSheath.value;
-  }
-
-  out.voltage = normaliseVoltage(text);
-
-  const std = text.match(/\b(IEC|BS|SASO|VDE|NFC|IEEE)\s*-?\s*(\d{3,5}(?:-\d+)?)/i);
-  if (std) out.standard = `${std[1].toUpperCase()} ${std[2]}`;
-
-  const colour = COLOURS.find((c) => new RegExp(`\\b${c}\\b`, 'i').test(text));
-  if (colour) out.colour = colour === 'GRAY' ? 'GREY' : colour;
-
-  for (const k of Object.keys(out) as Array<keyof ParsedCableRequest>) {
-    if (out[k] === undefined) delete out[k];
-  }
-  return out;
-}
-
-export interface CableMasterCandidate {
-  materialNumber: string;
-  description: string;
-  conductor?: string | null;
-  cores?: string | null;
-  conductorSize?: string | null;
-  voltage?: string | null;
-  insulation?: string | null;
-  screen?: string | null;
-  armour?: string | null;
-  sheath?: string | null;
-  sheathColour?: string | null;
-  standard?: string | null;
-}
-
-/** Structured columns win over the parsed description when both exist. */
-export function candidateParams(c: CableMasterCandidate): ParsedCableRequest {
-  const fromText = parseCableRequest(c.description);
-  const fromCols = parseCableRequest(
-    [c.conductor, c.cores && c.conductorSize ? `${c.cores}x${c.conductorSize}` : '', c.insulation, c.screen, c.armour, c.sheath, c.voltage ? `${c.voltage} kV` : '', c.standard, c.sheathColour]
-      .filter(Boolean)
-      .join(' ')
-  );
-  return { ...fromText, ...fromCols };
-}
-
-function sameValue(key: ParamKey, a: unknown, b: unknown): boolean {
-  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-6;
-  if (key === 'standard') return String(a).replace(/\s/g, '').toUpperCase() === String(b).replace(/\s/g, '').toUpperCase();
-  return String(a).toUpperCase() === String(b).toUpperCase();
-}
-
-export interface CandidateComparison {
-  materialNumber: string;
-  description: string;
-  coreMatch: boolean;
-  matched: string[];
-  differs: Array<{ param: string; requested: string; offered: string }>;
-  /** Share of the parameters the customer stated that this cable meets (0–1). */
-  score: number;
-}
-
-export function compareWithCandidate(req: ParsedCableRequest, c: CableMasterCandidate): CandidateComparison {
-  const cand = candidateParams(c);
-  const matched: string[] = [];
-  const differs: CandidateComparison['differs'] = [];
-  let stated = 0;
-  let coreMatch = true;
-  for (const key of [...CORE_PARAMS, ...SECONDARY_PARAMS] as ParamKey[]) {
-    const r = req[key];
-    if (r === undefined) continue;
-    stated += 1;
-    const o = cand[key];
-    if (o === undefined) {
-      // Unknown on the catalogue side: cannot confirm a core parameter.
-      if ((CORE_PARAMS as readonly string[]).includes(key)) coreMatch = false;
-      continue;
-    }
-    if (sameValue(key, r, o)) matched.push(PARAM_LABEL[key]);
-    else {
-      differs.push({ param: PARAM_LABEL[key], requested: String(r), offered: String(o) });
-      if ((CORE_PARAMS as readonly string[]).includes(key)) coreMatch = false;
-    }
-  }
-  return {
-    materialNumber: c.materialNumber,
-    description: c.description,
-    coreMatch,
-    matched,
-    differs,
-    score: stated === 0 ? 0 : matched.length / stated,
-  };
-}
-
 export interface IntakeLineInput {
   lineNo: number;
   text: string;
+  /** A Material No. column of the file, when it has one. */
+  materialNumber?: string | null;
   quantity?: number | null;
   uom?: string | null;
   source?: string;
@@ -242,15 +53,17 @@ export interface IntakeProposal {
   lineNo: number;
   text: string;
   source?: string;
-  parsed: ParsedCableRequest;
+  parsed: CableParams;
   quantity: number | null;
   uom: string | null;
   outcome: IntakeOutcome;
   /** 0–100, how sure the agent is of its outcome. */
   confidence: number;
   reason: string;
-  best?: CandidateComparison;
-  alternatives: CandidateComparison[];
+  /** The material number the file names for this line (its Material No. column), if any. */
+  materialNumber: string | null;
+  /** Up to three candidates, best first, each with its own scores. None is chosen: the person chooses. */
+  candidates: CableCandidateView[];
   questions: string[];
 }
 
@@ -261,7 +74,6 @@ export function normaliseUom(raw: string | null | undefined): string | null {
   return UOM_ALIASES[String(raw).trim().toUpperCase().replace(/\./g, '')] || null;
 }
 
-/** Classify one requested line against the released catalogue. */
 /** Where a line picked in the cable catalog on New Quotation (not read by the agent) came from (its `source`). */
 export const CATALOG_LINE_SOURCE = 'Picked from the catalog';
 
@@ -272,53 +84,62 @@ export function intakeLineSourceNote(source: string | null | undefined): string 
   return s === CATALOG_LINE_SOURCE ? 'From the cable catalog' : `From ${s}`;
 }
 
-/** The metres a confirmed intake line asks for: kilometres times 1000, metres as they are. */
+/**
+ * The metres a quantity asks for, when its unit is one we know: kilometres times 1000, metres as they are. A quantity with no unit
+ * (or one we do not know) is null: the length is never guessed, the person types it.
+ */
+export function lengthMetersOf(quantity: number, uom: string | null | undefined): number | null {
+  const unit = normaliseUom(uom);
+  if (!unit || !(quantity > 0)) return null;
+  return unit === 'M' ? quantity : quantity * 1000;
+}
+
+/** The metres a confirmed intake line asks for (its unit is confirmed on that screen): kilometres times 1000, metres as they are. */
 export function intakeLineLengthMeters(quantity: number, uom: string | null | undefined): number {
   return String(uom || 'KM').toUpperCase() === 'M' ? quantity : quantity * 1000;
 }
 
-export function proposeLine(input: IntakeLineInput, catalogue: CableMasterCandidate[]): IntakeProposal {
-  const parsed = parseCableRequest(input.text);
+export function proposeLine(input: IntakeLineInput, library: readonly LibraryCable[]): IntakeProposal {
+  const parsed = readCableParameters(input.text);
   const quantity = typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity > 0 ? input.quantity : null;
   const uom = normaliseUom(input.uom);
   const questions: string[] = [];
   if (quantity === null) questions.push(`Line ${input.lineNo}: the quantity is missing. Please confirm the length required.`);
   else if (!uom) questions.push(`Line ${input.lineNo}: please confirm the unit (km or m) for quantity ${quantity}.`);
 
-  const base = { lineNo: input.lineNo, text: input.text, source: input.source, parsed, quantity, uom };
+  const proposal = proposeCableCandidates({ text: input.text, materialNumber: input.materialNumber }, library);
+  const candidates = proposal.candidates;
+  const base = { lineNo: input.lineNo, text: input.text, source: input.source, parsed, quantity, uom, materialNumber: input.materialNumber?.trim() || null, candidates, questions };
+  const top = candidates[0];
+
+  // The file names a cable of the library and nothing it states about the core differs: that cable (shown as 100%).
+  if (top && acceptableAsExactMaterialNumber(top)) {
+    return { ...base, outcome: 'EXISTS', confidence: 100, reason: `The file names material number ${top.materialNumber}.` };
+  }
   const missingCore = CORE_PARAMS.filter((k) => parsed[k] === undefined);
   if (missingCore.includes('cores') || missingCore.includes('sizeMm2') || missingCore.includes('conductor')) {
     const names = missingCore.map((k) => PARAM_LABEL[k]).join(', ');
     questions.push(`Line ${input.lineNo}: please confirm the ${names}.`);
-    return { ...base, outcome: 'NEEDS_INFO', confidence: 0, reason: `Not enough detail to match: ${names} missing.`, alternatives: [], questions };
+    return { ...base, outcome: 'NEEDS_INFO', confidence: 0, reason: `Not enough detail to match: ${names} missing.` };
   }
+  if (!parsed.voltage) questions.push(`Line ${input.lineNo}: please confirm the rated voltage (Uo/U).`);
 
-  const ranked = catalogue
-    .map((c) => compareWithCandidate(parsed, c))
-    .sort((a, b) => Number(b.coreMatch) - Number(a.coreMatch) || b.score - a.score || a.differs.length - b.differs.length);
-  const best = ranked[0];
-  const alternatives = ranked.slice(1, 4).filter((c) => c.score > 0);
-
-  if (!parsed.voltage) {
-    questions.push(`Line ${input.lineNo}: please confirm the rated voltage (Uo/U).`);
+  if (top && top.coreMatch && parsed.voltage && top.differences.length === 0) {
+    return { ...base, outcome: 'EXISTS', confidence: Math.max(80, top.parameterScore), reason: `Matches all ${top.matched.length} stated parameters.` };
   }
-
-  if (best && best.coreMatch && parsed.voltage && best.differs.length === 0) {
-    return { ...base, outcome: 'EXISTS', confidence: Math.round(100 * Math.max(0.8, best.score)), reason: `Matches all ${best.matched.length} stated parameters.`, best, alternatives, questions };
-  }
-  if (best && best.coreMatch && parsed.voltage) {
-    const diff = best.differs.map((d) => `${d.param} ${d.requested} vs ${d.offered}`).join('; ');
-    return { ...base, outcome: 'CLOSE', confidence: Math.round(100 * best.score), reason: `Core matches; differs in ${diff}.`, best, alternatives, questions };
+  if (top && top.coreMatch && parsed.voltage) {
+    const diff = top.differences.map((d) => `${d.label} ${d.requested} vs ${d.candidate}`).join('; ');
+    return { ...base, outcome: 'CLOSE', confidence: top.parameterScore, reason: `Core matches; differs in ${diff}.` };
   }
   if (!parsed.voltage) {
-    return { ...base, outcome: 'NEEDS_INFO', confidence: best ? Math.round(100 * best.score) : 0, reason: 'Voltage not stated, so the cable cannot be confirmed.', best, alternatives, questions };
+    return { ...base, outcome: 'NEEDS_INFO', confidence: top ? top.parameterScore : 0, reason: 'Voltage not stated, so the cable cannot be confirmed.' };
   }
-  const nearest = best && best.score > 0 ? ` Nearest released cable: ${best.materialNumber} (${best.description}).` : '';
-  return { ...base, outcome: 'NEW_DESIGN', confidence: best ? Math.round(100 * (1 - best.score / 2)) : 90, reason: `No released cable matches conductor, cores, size and voltage.${nearest}`, best, alternatives, questions };
+  const nearest = top && top.parameterScore > 0 ? ` Nearest released cable: ${top.materialNumber ?? top.reference ?? top.id} (${top.description}).` : '';
+  return { ...base, outcome: 'NEW_DESIGN', confidence: top ? Math.round(100 - top.parameterScore / 2) : 90, reason: `No released cable matches conductor, cores, size and voltage.${nearest}` };
 }
 
-export function proposeLines(lines: IntakeLineInput[], catalogue: CableMasterCandidate[]) {
-  const proposals = lines.map((l) => proposeLine(l, catalogue));
+export function proposeLines(lines: IntakeLineInput[], library: readonly LibraryCable[]) {
+  const proposals = lines.map((l) => proposeLine(l, library));
   const count = (o: IntakeOutcome) => proposals.filter((p) => p.outcome === o).length;
   return {
     proposals,
@@ -329,6 +150,8 @@ export function proposeLines(lines: IntakeLineInput[], catalogue: CableMasterCan
       newDesign: count('NEW_DESIGN'),
       needsInfo: count('NEEDS_INFO'),
       missingQuantity: proposals.filter((p) => p.quantity === null).length,
+      /** Lines whose file names a material number of the library: the one button "Accept all exact material-number matches" takes these. */
+      exactMaterialNumber: proposals.filter((p) => p.candidates[0] && acceptableAsExactMaterialNumber(p.candidates[0])).length,
     },
     questions: proposals.flatMap((p) => p.questions),
   };
@@ -338,8 +161,11 @@ export function proposeLines(lines: IntakeLineInput[], catalogue: CableMasterCan
 /* Reading rows out of a BOQ table (already parsed into a 2-D array).   */
 /* ------------------------------------------------------------------ */
 
-const DESC_HEADERS = /^(description|cable|cable description|item description|specification|size\s*&?\s*type|material|item)$/i;
+/** Headers that name the description column; "item" and "material" are only the fallback (an Item column is a row number, usually beside Description). */
+const DESC_HEADERS = /^(description|cable|cable description|item description|specification|size\s*&?\s*type)$/i;
+const WEAK_DESC_HEADERS = /^(material|item)$/i;
 const QTY_HEADERS = /^(qty|quantity|qnty|length|total length|req\.?\s*qty|required quantity)$/i;
+const MATERIAL_NO_HEADERS = /^(material\s*(no\.?|number|code)|mat\.?\s*(no\.?|number)|item\s*code|code)$/i;
 const UOM_HEADERS = /^(unit|uom|u\.?o\.?m\.?|units)$/i;
 
 export interface BoqExtraction {
@@ -356,14 +182,17 @@ export function extractBoqLines(rows: unknown[][], sourceName: string): BoqExtra
   let descCol = -1;
   let qtyCol = -1;
   let uomCol = -1;
+  let materialCol = -1;
   for (let r = 0; r < Math.min(rows.length, 30); r += 1) {
     const cells = (rows[r] || []).map(cell);
-    const d = cells.findIndex((c) => DESC_HEADERS.test(c));
+    const strong = cells.findIndex((c) => DESC_HEADERS.test(c));
+    const d = strong >= 0 ? strong : cells.findIndex((c) => WEAK_DESC_HEADERS.test(c));
     if (d >= 0) {
       headerRow = r;
       descCol = d;
       qtyCol = cells.findIndex((c) => QTY_HEADERS.test(c));
       uomCol = cells.findIndex((c) => UOM_HEADERS.test(c));
+      materialCol = cells.findIndex((c) => MATERIAL_NO_HEADERS.test(c));
       break;
     }
   }
@@ -374,8 +203,11 @@ export function extractBoqLines(rows: unknown[][], sourceName: string): BoqExtra
   const start = headerRow === null ? 0 : headerRow + 1;
   for (let r = start; r < rows.length; r += 1) {
     const cells = (rows[r] || []).map(cell);
-    const text = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || '';
-    if (!text || !/\d/.test(text)) continue; // skip section titles and blank rows
+    const described = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || '';
+    const materialNumber = materialCol >= 0 ? cells[materialCol] || null : null;
+    // A row with only a material number is an item too (its description is the number); section titles and blank rows are skipped.
+    if ((!described || !/\d/.test(described)) && !materialNumber) continue;
+    const text = described || String(materialNumber);
     const qtyRaw = qtyCol >= 0 ? cells[qtyCol] : '';
     const qty = qtyRaw ? Number(qtyRaw.replace(/,/g, '')) : NaN;
     let uom = uomCol >= 0 ? cells[uomCol] : '';
@@ -386,6 +218,7 @@ export function extractBoqLines(rows: unknown[][], sourceName: string): BoqExtra
     lines.push({
       lineNo: lines.length + 1,
       text,
+      materialNumber,
       quantity: Number.isFinite(qty) && qty > 0 ? qty : null,
       uom: uom || null,
       source: `${sourceName} · row ${r + 1}`,
@@ -396,6 +229,8 @@ export function extractBoqLines(rows: unknown[][], sourceName: string): BoqExtra
 }
 
 /** Plain pasted text: one cable per line, optional trailing "qty unit". */
+const num = (s: string): number => Number(s.replace(',', '.'));
+
 export function extractTextLines(text: string, sourceName = 'Pasted text'): BoqExtraction {
   const lines: IntakeLineInput[] = [];
   for (const [i, rawLine] of String(text || '').split(/\r?\n/).entries()) {

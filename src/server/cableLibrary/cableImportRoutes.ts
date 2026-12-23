@@ -1,0 +1,58 @@
+/**
+ * The cable import routes (R13-9), mounted under /api/cable-library. Thin: each route reads the request and calls one service, which checks
+ * the role and the rules.
+ *
+ *   GET  /import-template.xlsx      the empty Excel template
+ *   GET  /imports                   the queue (what waits, what was decided, and whether the viewer may decide each batch)
+ *   POST /imports                   upload the filled template: { fileName, contentBase64 }. Rows are staged, nothing is usable yet.
+ *   POST /imports/:id/decision      { decision: 'APPROVE' | 'REJECT', reason?, rowIds? }
+ */
+import { Router, type Request, type Response } from 'express';
+import { resolveRequestActor, type RequestActor } from '../auth';
+import { sendHttpError } from '../httpErrorMapper';
+import { assertCanDownloadTemplate, decideCableImport, importTemplateWorkbook, listCableImports, uploadCableImport } from './cableImportService';
+
+export const cableImportRouter = Router();
+
+async function actorOf(req: Request): Promise<RequestActor> {
+  return resolveRequestActor(req.headers.authorization);
+}
+
+function fail(res: Response, err: unknown) {
+  return sendHttpError(res, err, { fallbackMessage: 'The cable import request failed.', authenticated: true });
+}
+
+cableImportRouter.get('/import-template.xlsx', async (req, res) => {
+  try {
+    assertCanDownloadTemplate(await actorOf(req));
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="cable-import-template.xlsx"');
+    res.send(importTemplateWorkbook());
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.get('/imports', async (req, res) => {
+  try {
+    res.json(await listCableImports(await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.post('/imports', async (req, res) => {
+  try {
+    res.status(201).json(await uploadCableImport(req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.post('/imports/:id/decision', async (req, res) => {
+  try {
+    res.json(await decideCableImport(req.params.id, req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});

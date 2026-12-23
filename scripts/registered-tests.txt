@@ -429,8 +429,11 @@ src/app/roleLandingAndMenu.test.tsx
 src/server/quotationFlowSendOwner.db.test.ts
 src/server/quotationSalesOwnerChange.db.test.ts
 src/domain/cableLibrary/cableLibrary.test.ts
+src/domain/cableLibrary/cableCandidates.test.ts
+src/domain/cableLibrary/cableImport.test.ts
 src/server/cableLibrary/cableDocumentReader.test.ts
 src/server/cableLibrary/cableLibrary.db.test.ts
+src/server/cableLibrary/cableMatching.db.test.ts
 src/components/quotation-flow/TechQuoteAddCable.dom.test.tsx
 src/components/quotation-flow/TechQuoteLineCablePanel.dom.test.tsx
 src/components/technical-office/vip-cables/VipCableBuildPage.dom.test.tsx
@@ -675,3 +678,6 @@ src/components/quotation-flow/TechQuoteContainerStudy.dom.test.tsx
 src/components/quotation-flow/TechQuoteContainerArrange.dom.test.tsx
 src/domain/containerStudy/recommendedChoice.test.ts
 src/components/quotation-flow/ContainerPlanSummaryViews.dom.test.tsx
+src/components/quotation-flow/TechQuoteItemProposals.dom.test.tsx
+src/components/quotation-flow/TechQuoteCableSearch.dom.test.tsx
+src/components/technical-office/cable-import/TechnicalOfficeCableImport.dom.test.tsx

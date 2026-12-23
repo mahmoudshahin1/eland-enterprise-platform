@@ -3,7 +3,7 @@ import { Library, Paperclip, Sparkles, X } from 'lucide-react';
 import type { IntakePreviewDto, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
 import { CableSearchSelectModal } from '../../common/CableSearchSelectModal';
 import { IntakeProposalsTable } from './IntakeProposalsTable';
-import type { CatalogPick, LineChoice } from './newQuotationModel';
+import { exactMaterialNumberLines, type CatalogPick, type LineChoice } from './newQuotationModel';
 
 const MAX_FILES = 5;
 
@@ -21,6 +21,8 @@ interface Props {
   onAddFromCatalog?: (picks: CatalogPick[]) => void;
   choices: Record<number, LineChoice>;
   onChoice: (lineNo: number, patch: Partial<LineChoice>) => void;
+  /** Chooses every line whose file names a material number of the library; without it the button is not shown. */
+  onAcceptExact?: () => void;
   reading: boolean;
   disabled: boolean;
   onRead: () => void;
@@ -28,7 +30,7 @@ interface Props {
 
 function summaryText(preview: IntakePreviewDto): string {
   const s = preview.summary;
-  return `Read ${s.total} line${s.total === 1 ? '' : 's'}: ${s.exists} exist, ${s.close} close, ${s.newDesign} new design, ${s.needsInfo} need information.`;
+  return `Read ${s.total} line${s.total === 1 ? '' : 's'}: ${s.exists} exist, ${s.close} close, ${s.newDesign} new design, ${s.needsInfo} need information. Nothing is chosen yet: press Use this on a proposed cable.`;
 }
 
 /**
@@ -46,11 +48,13 @@ export const NewQuotationLinesSection: React.FC<Props> = ({
   onAddFromCatalog,
   choices,
   onChoice,
+  onAcceptExact,
   reading,
   disabled,
   onRead,
 }) => {
   const nothingToRead = files.length === 0 && !pasted.trim();
+  const exactCount = exactMaterialNumberLines(lines).length;
   const [catalogOpen, setCatalogOpen] = useState(false);
   const pick = (items: Array<{ cableCode?: string; itemDescription: string }>) =>
     onAddFromCatalog?.(items.map((i) => ({ cableCode: i.cableCode ?? '', itemDescription: i.itemDescription })));
@@ -122,6 +126,15 @@ export const NewQuotationLinesSection: React.FC<Props> = ({
         <p className="m-0 text-sm text-[#003d7c]" role="status">
           {catalogNotice}
         </p>
+      )}
+
+      {onAcceptExact && exactCount > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className="eq-btn3" data-testid="intake-accept-exact" onClick={onAcceptExact}>
+            Accept all exact material-number matches ({exactCount})
+          </button>
+          <span className="text-[12px] text-slate-600">Takes only the lines whose file names a material number of the library. Every other proposal stays for you to choose.</span>
+        </div>
       )}
 
       {lines.length > 0 ? (

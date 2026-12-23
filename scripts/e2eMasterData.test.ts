@@ -4,7 +4,9 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isBomKgUnit } from '../src/domain/costing/costSheetBomScrap';
-import { extractTextLines, proposeLines, type CableMasterCandidate } from '../src/domain/rfqIntakeAgent';
+import { extractTextLines, proposeLines } from '../src/domain/rfqIntakeAgent';
+import { cableParamsFromAttributes } from '../src/domain/cableLibrary/cableParameters';
+import type { LibraryCable } from '../src/domain/cableLibrary/cableRematch';
 import {
   E2E_APPROVED_CABLE,
   E2E_BOM,
@@ -36,7 +38,8 @@ function salesLines(): Record<string, string[]> {
 }
 
 /** The released catalogue the New Quotation agent reads on the e2e database: the e2e cables and 91000070. */
-const catalogue: CableMasterCandidate[] = [
+type CatalogueRow = { materialNumber: string; description: string; [column: string]: unknown };
+const catalogueRows: CatalogueRow[] = [
   ...E2E_CABLES.map((c) => ({
     materialNumber: c.materialNumber,
     description: c.description,
@@ -50,6 +53,16 @@ const catalogue: CableMasterCandidate[] = [
     materialNumber, description, conductor, cores, conductorSize, voltage, insulation, sheath, sheathColour, standard,
   }))(E2E_APPROVED_CABLE),
 ];
+
+/** The same rows as the cable library holds them (parameters from the columns, then the description, as Cable Master rows are read). */
+const catalogue: LibraryCable[] = catalogueRows.map((c) => ({
+  source: 'CABLE_MASTER' as const,
+  id: c.materialNumber,
+  materialNumber: c.materialNumber,
+  description: c.description,
+  params: cableParamsFromAttributes(c as Record<string, unknown>, c.description),
+  reference: c.materialNumber,
+}));
 
 /** What "Read with agent" proposes for pasted lines (the same domain functions as POST /api/rfq-intake/preview). */
 const propose = (lines: string[]) => proposeLines(extractTextLines(lines.join('\n')).lines, catalogue).proposals;
@@ -71,13 +84,13 @@ describe('e2e master data (seedMasters.mts): every e2e cable can be costed', () 
   it("quotation qa's lines are matched to E2E-NYY-4X50 and E2E-N2XSY-1X240, each with a BOM", () => {
     const proposals = propose(salesLines().qa);
     assert.deepEqual(
-      proposals.map((p) => [p.outcome, p.best?.materialNumber]),
+      proposals.map((p) => [p.outcome, p.candidates[0]?.materialNumber]),
       [
         ['EXISTS', 'E2E-NYY-4X50'],
         ['EXISTS', 'E2E-N2XSY-1X240'],
       ]
     );
-    for (const p of proposals) assert.ok((E2E_BOM[p.best!.materialNumber] ?? []).length > 0, `${p.best!.materialNumber} has a BOM`);
+    for (const p of proposals) assert.ok((E2E_BOM[p.candidates[0]!.materialNumber] ?? []).length > 0, `${p.candidates[0]!.materialNumber} has a BOM`);
   });
 
   it('every line of every e2e quotation that reaches Costing (qa, qd, qe) is matched to a cable that has a BOM', () => {
@@ -89,7 +102,7 @@ describe('e2e master data (seedMasters.mts): every e2e cable can be costed', () 
       assert.equal(proposals.length, lines.length, key);
       for (const p of proposals) {
         assert.equal(p.outcome, 'EXISTS', `${key} line ${p.lineNo} "${p.text}": ${p.reason}`);
-        assert.ok((E2E_BOM[p.best!.materialNumber] ?? []).length > 0, `${key} line ${p.lineNo}: ${p.best!.materialNumber} has a BOM`);
+        assert.ok((E2E_BOM[p.candidates[0]!.materialNumber] ?? []).length > 0, `${key} line ${p.lineNo}: ${p.candidates[0]!.materialNumber} has a BOM`);
       }
     }
   });

@@ -137,6 +137,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
             onAddFromCatalog={nq.addFromCatalog}
             choices={nq.choices}
             onChoice={nq.setChoice}
+            onAcceptExact={nq.acceptExact}
             reading={busy === 'reading'}
             disabled={busy !== 'none'}
             onRead={() => void nq.readWithAgent()}

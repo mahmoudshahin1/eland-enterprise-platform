@@ -16,7 +16,7 @@ import { issue } from '../../platform/errors/domainError';
 import { cableParamsFromAttributes, cleanCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { readLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES } from '../../domain/cableLibrary/lineNewCable';
-import type { CableLibrarySourceKind, LibraryCable } from '../../domain/cableLibrary/cableRematch';
+import { compareCableParams, type CableLibrarySourceKind, type LibraryCable } from '../../domain/cableLibrary/cableRematch';
 
 export interface CableLibraryContext {
   /** Owner ids of customer-only Cable Master cables that may be offered (the quotation's or request's customer). */
@@ -289,6 +289,29 @@ export async function loadCableLibrary(ctx: CableLibraryContext, kinds?: readonl
   return parts.flat();
 }
 
+/**
+ * The library kept for a short time, for the jobs that read many item lists in a row (an upload's proposals, the rematch after an
+ * approved import). Choosing a cable never uses it: the server works that match out from a fresh read. Cleared when an import adds cables.
+ */
+const LIBRARY_CACHE_MS = 30_000;
+const libraryCache = new Map<string, { at: number; library: Promise<LibraryCable[]> }>();
+
+export function clearCableLibraryCache(): void {
+  libraryCache.clear();
+}
+
+export function loadCableLibraryCached(ctx: CableLibraryContext, kinds?: readonly CableLibrarySourceKind[], nowMs: number = Date.now()): Promise<LibraryCable[]> {
+  const key = JSON.stringify([ctx, kinds ?? null]);
+  const hit = libraryCache.get(key);
+  if (hit && nowMs - hit.at < LIBRARY_CACHE_MS) return hit.library;
+  const library = loadCableLibrary(ctx, kinds);
+  libraryCache.set(key, { at: nowMs, library });
+  // A failed read is not kept.
+  library.catch(() => libraryCache.delete(key));
+  if (libraryCache.size > 50) libraryCache.delete(libraryCache.keys().next().value as string);
+  return library;
+}
+
 /** Every Cable Master cable, a page at a time, for Add cable's "choose from all cables". */
 export async function browseCableMaster(
   q: string,
@@ -314,4 +337,65 @@ export async function browseCableMaster(
     db.cableMaster.findMany({ where, orderBy: { materialNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize, select: { ...CABLE_MASTER_SELECT, itemCode: true } }),
   ]);
   return { total, page, pageSize, cables: rows.map((r) => ({ materialNumber: r.materialNumber, itemCode: r.itemCode, description: r.description, params: cableMasterParams(r) })) };
+}
+
+export interface CableSearchCriteria {
+  /** Material number, item code, customer code or a word of the description. */
+  q?: string;
+  /** Parameter filters; every one given must be met. */
+  params?: CableParams;
+}
+
+export interface CableSearchHit {
+  materialNumber: string;
+  itemCode: string;
+  customerCode: string;
+  description: string;
+  params: CableParams;
+}
+
+/**
+ * Manual search (R13-9, rule 3): Cable Master cables by material number, item code, customer code or parameters, ACTIVE and in the
+ * quotation's scope (shared cables plus the customer's own; approved ones only when `approvedOnly`). The text part is filtered in the
+ * database; the parameter filters are applied to the parameters the one parser and the cable's columns give, so "4x240 Cu" finds a cable
+ * however its columns are written. Results are paged and come in material number order. Nothing here binds anything.
+ */
+export async function searchCableMaster(
+  criteria: CableSearchCriteria,
+  page: number,
+  pageSize: number,
+  customerMasterIds: string[],
+  approvedOnly: boolean
+): Promise<{ total: number; page: number; pageSize: number; hits: CableSearchHit[] }> {
+  const text = (criteria.q ?? '').trim();
+  const where: Prisma.CableMasterWhereInput = {
+    status: 'ACTIVE',
+    ...(approvedOnly ? { approvalStatus: { in: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } } : {}),
+    AND: [
+      { OR: [{ visibilityScope: 'GLOBAL' }, ...(customerMasterIds.length ? [{ ownerCustomerId: { in: customerMasterIds } }] : [])] },
+      ...(text
+        ? [{ OR: [{ materialNumber: { contains: text, mode: 'insensitive' as const } }, { itemCode: { contains: text, mode: 'insensitive' as const } }, { customerCode: { contains: text, mode: 'insensitive' as const } }, { description: { contains: text, mode: 'insensitive' as const } }] }]
+        : []),
+    ],
+  };
+  const filters = cleanCableParams(criteria.params);
+  const db = prisma();
+  if (Object.keys(filters).length === 0) {
+    const [total, rows] = await Promise.all([
+      db.cableMaster.count({ where }),
+      db.cableMaster.findMany({ where, orderBy: { materialNumber: 'asc' }, skip: (page - 1) * pageSize, take: pageSize, select: { ...CABLE_MASTER_SELECT, itemCode: true, customerCode: true } }),
+    ]);
+    return { total, page, pageSize, hits: rows.map((r) => ({ materialNumber: r.materialNumber, itemCode: r.itemCode, customerCode: r.customerCode, description: r.description, params: cableMasterParams(r) })) };
+  }
+  // With parameter filters the candidates (at most 5000 after the text filter) are read and filtered here, then paged.
+  const rows = await db.cableMaster.findMany({ where, orderBy: { materialNumber: 'asc' }, take: 5000, select: { ...CABLE_MASTER_SELECT, itemCode: true, customerCode: true } });
+  const hits = rows
+    .map((r) => ({ r, params: cableMasterParams(r) }))
+    .filter(({ params }) => {
+      const c = compareCableParams(filters, params);
+      // Every stated filter must be met: nothing differs and nothing is unknown.
+      return c.differences.length === 0 && c.unknown.length === 0;
+    })
+    .map(({ r, params }) => ({ materialNumber: r.materialNumber, itemCode: r.itemCode, customerCode: r.customerCode, description: r.description, params }));
+  return { total: hits.length, page, pageSize, hits: hits.slice((page - 1) * pageSize, page * pageSize) };
 }

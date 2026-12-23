@@ -9,7 +9,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CommercialInquiryDto } from '../../../services/commercialInquiryApiService';
 import type { FlowActionInput } from '../../../services/quotationFlowApiService';
-import type { IntakeCommitLine, IntakeCustomerOption, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
+import type { IntakeCandidateDto, IntakeCommitLine, IntakeCustomerOption, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
 import { NewQuotationDetailsForm } from './NewQuotationDetailsForm';
 import { NewQuotationLinesSection } from './NewQuotationLinesSection';
 import { ReadinessPanel } from './NewQuotationSidePanel';
@@ -44,6 +44,11 @@ const customer = (over: Partial<IntakeCustomerOption> = {}): IntakeCustomerOptio
   ...over,
 });
 
+const candidate = (materialNumber: string, over: Partial<IntakeCandidateDto> = {}): IntakeCandidateDto => ({
+  source: 'CABLE_MASTER', id: materialNumber, materialNumber, description: 'Cable', reference: materialNumber, exactMaterialNumber: false, matchPercent: 92, parameterScore: 92,
+  textSimilarity: 60, exact: false, coreMatch: true, matched: [], differences: [], unknown: [], materialNumberConflict: false, ...over,
+});
+
 const proposal = (lineNo: number, over: Partial<IntakeProposalDto> = {}): IntakeProposalDto => ({
   lineNo,
   text: `4x240 Cu XLPE SWA PVC 0.6/1kV line ${lineNo}`,
@@ -53,8 +58,8 @@ const proposal = (lineNo: number, over: Partial<IntakeProposalDto> = {}): Intake
   outcome: 'EXISTS',
   confidence: 92,
   reason: 'Every parameter matches.',
-  best: { materialNumber: `MAT-${lineNo}`, description: 'Cable', coreMatch: true, matched: [], differs: [], score: 92 },
-  alternatives: [],
+  materialNumber: null,
+  candidates: [candidate(`MAT-${lineNo}`)],
   questions: [],
   ...over,
 });
@@ -141,8 +146,10 @@ describe('New Quotation: lines, readiness and empty states', () => {
   it('readiness lists what is missing, then nothing once every rule is met', () => {
     const proposals = [proposal(1), proposal(2, { quantity: null }), proposal(3, { outcome: 'NEEDS_INFO' })];
     const choices = initialChoices(proposals);
-    assert.equal(choices[3].use, false, 'a line that needs information starts unchosen');
+    assert.deepEqual(Object.values(choices).map((c) => [c.use, c.materialNumber, c.requestDesign]), [[false, null, false], [false, null, false], [false, null, false]], 'nothing is chosen until a person chooses');
     assert.equal(choices[2].quantity, '', 'a missing quantity is never guessed');
+    // Sales presses Use this on lines 1 and 2.
+    for (const n of [1, 2]) choices[n] = { ...choices[n], use: true, materialNumber: `MAT-${n}` };
     let details = run([{ type: 'pickCustomer', customer: customer() }]);
     let checks = readinessChecks(details, chosenProposals(proposals, choices), choices);
     assert.deepEqual(checks.map((c) => c.ok), [true, false, true, false]);
@@ -217,8 +224,11 @@ describe('New Quotation: creating the quotation after picking the customer', () 
       { type: 'setText', field: 'project', value: 'Hamburg substation' },
       { type: 'setPriority', priority: 'URGENT' },
     ]);
-    const proposals = [proposal(1), proposal(2, { outcome: 'NEW_DESIGN', best: undefined })];
+    const proposals = [proposal(1), proposal(2, { outcome: 'NEW_DESIGN', candidates: [] })];
     const choices = initialChoices(proposals);
+    // Sales presses Use this on line 1 and ticks the design request on line 2.
+    choices[1] = { ...choices[1], use: true, materialNumber: 'MAT-1' };
+    choices[2] = { ...choices[2], use: true, requestDesign: true };
     return { details, chosen: chosenProposals(proposals, choices), choices, files: [], question: '' };
   };
 

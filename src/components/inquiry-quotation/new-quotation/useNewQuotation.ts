@@ -19,6 +19,7 @@ import {
   chosenProposals,
   createNewQuotation,
   detailsReducer,
+  acceptExactMaterialNumbers,
   initialChoices,
   intakeSendBlocker,
   isReadyToSave,
@@ -95,7 +96,7 @@ export function useNewQuotation(onCreated: CreatedHandler) {
     setBusy('reading');
     try {
       const payload = await Promise.all(files.map(async (f) => ({ name: f.name, contentBase64: await fileToBase64(f) })));
-      const result = await previewIntake(jwtToken, { files: payload, text: pasted });
+      const result = await previewIntake(jwtToken, { files: payload, text: pasted, ...(details.customer ? { customerMasterId: details.customer.id } : {}) });
       setPreview(result);
       // The agent's lines are read afresh; the catalog lines and their quantities stay.
       setChoices((c) => {
@@ -108,7 +109,7 @@ export function useNewQuotation(onCreated: CreatedHandler) {
     } finally {
       setBusy('none');
     }
-  }, [files, pasted, jwtToken, catalogLines]);
+  }, [files, pasted, jwtToken, catalogLines, details.customer]);
 
   /** Adds the cables picked in the catalog as lines of the draft (each cable once); Sales enters each quantity. */
   const addFromCatalog = useCallback(
@@ -121,6 +122,9 @@ export function useNewQuotation(onCreated: CreatedHandler) {
     },
     [catalogLines, preview, choices]
   );
+
+  /** The one button that takes every line whose file names a material number of the library (nothing else is chosen). */
+  const acceptExact = useCallback(() => setChoices((c) => acceptExactMaterialNumbers(preview?.proposals || [], c)), [preview]);
 
   const setChoice = useCallback(
     (lineNo: number, patch: Partial<LineChoice>) => setChoices((c) => ({ ...c, [lineNo]: { ...c[lineNo], ...patch } })),
@@ -184,6 +188,7 @@ export function useNewQuotation(onCreated: CreatedHandler) {
     addFromCatalog,
     choices,
     setChoice,
+    acceptExact,
     chosen,
     checks,
     ready,

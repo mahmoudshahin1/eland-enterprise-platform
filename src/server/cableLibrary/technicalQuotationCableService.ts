@@ -21,11 +21,10 @@ import {
 import { storeInquiryLineFile } from '../attachmentRepository';
 import { cleanCableParams, describeCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { readLineCableSpec, writeLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
-import { isQuotableCableApproval } from '../../domain/cableLibrary/lineNewCable';
-import { cableVisibilityWhere } from '../../domain/cableVisibility';
 import { CABLE_SOURCE_LABEL, type CableLibrarySourceKind } from '../../domain/cableLibrary/cableRematch';
-import { CABLE_MASTER_SELECT, cableMasterParams, findLibraryCable, loadCableLibrary, type CableLibraryContext } from './cableLibraryRepository';
+import { CABLE_MASTER_SELECT, cableMasterParams, loadCableLibrary, type CableLibraryContext } from './cableLibraryRepository';
 import { matchAgainst, type CableMatchResult } from './cableRematchService';
+import { recomputeCableMatch } from './matchRecompute';
 import { assertCanUseCableLibrary } from './cableLibraryAccess';
 import { CABLE_DOCUMENT_MAX_FILES } from './cableDocumentReader';
 import { CABLE_UPLOAD_MAX_CABLES, tooManyCablesMessage } from '../../domain/cableLibrary/cableDocumentSplit';
@@ -180,24 +179,9 @@ export async function useCableMatchOnLine(inquiryId: string, lineId: string, bod
   const id = String(body.id || '');
   if (!CABLE_SOURCE_LABEL[source] || !id) throw issue('VALIDATION_FAILED', 'Choose a cable from the rematch result.');
   const ctx = await quotationLibraryContext(inquiryId, { approvedCableMasterOnly: true });
-  const picked = await findLibraryCable(source, id, ctx);
-  if (!picked) {
-    // A Cable Master cable waiting for approval (or rejected) is not in the quotation's library: say why.
-    // Read with the library's visibility: another customer's cable answers like a number that does not exist.
-    const visibility = cableVisibilityWhere(ctx.customerMasterIds ?? []);
-    const known =
-      source === 'CABLE_MASTER'
-        ? await db().cableMaster.findFirst({
-            where: { AND: [{ materialNumber: id }, ...(visibility ? [visibility as Prisma.CableMasterWhereInput] : [])] },
-            select: { approvalStatus: true },
-          })
-        : null;
-    const unapproved = known && !isQuotableCableApproval(known.approvalStatus) ? known : null;
-    if (unapproved) {
-      throw issue('VALIDATION_FAILED', `Cable ${id} is ${unapproved.approvalStatus === 'REJECTED' ? 'rejected' : 'not approved yet'} in the Cable Master, so it cannot be used on a quotation.`);
-    }
-    throw issue('NOT_FOUND', 'That cable is no longer in the library. Rematch again.');
-  }
+  // The cable is looked up with the quotation's rules and the match is worked out here again: the browser's numbers are not used.
+  const requested = { ...readCableParameters(line.cableDescription), ...(readLineCableSpec(line.configurationPayload)?.params ?? {}) };
+  const { cable: picked, view } = await recomputeCableMatch({ source, id }, { text: line.cableDescription, materialNumber: line.materialNumber }, ctx, requested);
   const materialNumber = source === 'CABLE_MASTER' ? picked.materialNumber : null;
   if (materialNumber) {
     await updateInquiryLine(line.inquiryId, lineId, { materialNumber, cableDescription: picked.description }, actor);
@@ -207,7 +191,7 @@ export async function useCableMatchOnLine(inquiryId: string, lineId: string, bod
     const payload = writeLineCableSpec(line.configurationPayload, {
       params: picked.params,
       origin: 'MATCH',
-      matchedFrom: { source, id, reference: picked.reference ?? null, matchPercent: typeof body.matchPercent === 'number' ? body.matchPercent : null },
+      matchedFrom: { source, id, reference: picked.reference ?? null, matchPercent: view.matchPercent },
       updatedBy: actor.name || actor.email || null,
     });
     await updateInquiryLine(line.inquiryId, lineId, { configurationPayload: payload as never }, actor);
@@ -245,6 +229,7 @@ export async function addQuotationCablesInBulk(inquiryId: string, body: Record<s
   if (cables.length === 0) throw issue('VALIDATION_FAILED', 'Choose at least one cable to add.');
   // The reader's own limit: more cables than that are refused whole, never cut without a word.
   if (cables.length > CABLE_UPLOAD_MAX_CABLES) throw issue('VALIDATION_FAILED', tooManyCablesMessage(cables.length));
+  const ctx = await quotationLibraryContext(inquiry.id, { approvedCableMasterOnly: true });
   const result: BulkAddResult = { added: 0, failed: [] };
   const stored = new Map<number, Promise<StoredDesignFileRef>>();
   const storedFile = (index: number) => {
@@ -265,6 +250,8 @@ export async function addQuotationCablesInBulk(inquiryId: string, body: Record<s
     const fileIndex = typeof cable.fileIndex === 'number' && Number.isInteger(cable.fileIndex) ? cable.fileIndex : null;
     try {
       if (fileIndex !== null && !files[fileIndex]) throw issue('VALIDATION_FAILED', 'Its file was not sent with the cables. Upload the file again.');
+      // A chosen cable is looked up and its match worked out here: the browser's percent and reference are not used.
+      const chosen = use ? await recomputeCableMatch({ source: use.source, id: useMaterial ?? use.id }, { text: description }, ctx, params) : null;
       if (useMaterial) {
         await addTechnicalOfficeLineTo(inquiry, { materialNumber: useMaterial, requestedLengthMeters: length, tolerancePercent: cable.tolerancePercent }, actor);
       } else {
@@ -276,11 +263,11 @@ export async function addQuotationCablesInBulk(inquiryId: string, body: Record<s
             description,
             requestedLengthMeters: length,
             source: designFileRef ? 'DESIGN_FILE' : 'PARAMETERS',
-            notes: use ? `Specs from ${String(use.reference ?? '')}`.trim() : '',
+            notes: chosen ? `Specs from ${String(chosen.cable.reference ?? '')}`.trim() : '',
             designFileRef,
             spec: params,
             specOrigin: use ? 'MATCH' : undefined,
-            matchedFrom: use ? { source: String(use.source), id: String(use.id ?? ''), reference: use.reference ? String(use.reference) : null, matchPercent: Number(use.matchPercent) || null } : undefined,
+            matchedFrom: chosen ? { source: chosen.cable.source, id: chosen.cable.id, reference: chosen.cable.reference ?? null, matchPercent: chosen.view.matchPercent } : undefined,
             tolerancePercent: cable.tolerancePercent,
           },
           actor

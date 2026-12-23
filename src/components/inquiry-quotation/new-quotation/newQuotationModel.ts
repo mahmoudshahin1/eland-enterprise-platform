@@ -9,6 +9,7 @@ import {
   type MarketRegion,
   type QuotationPriority,
 } from '../../../services/quotationFlowApiService';
+import { acceptableAsExactMaterialNumber } from '../../../domain/cableLibrary/cableCandidates';
 import type { IntakeCommitLine, IntakeCustomerOption, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
 import { CATALOG_LINE_SOURCE } from '../../../domain/rfqIntakeAgent';
 import { regionAfterCustomerPick, regionChosenBySales, type QuotationRegionState } from '../../../domain/customerRegion';
@@ -108,18 +109,34 @@ export function neededByWarning(neededBy: string, today: string = todayIso()): s
 
 /* ------------------------------------------------------------------ lines and readiness */
 
-/** The starting choice for each line the agent proposes: missing information is left out, quantities are never guessed. */
+/**
+ * The starting choice for each line the agent proposes: nothing is chosen. A line is used, a cable is bound and a design is requested only
+ * when Sales presses a button (R13-9: "Use this", or the one button that accepts every exact material-number match). Quantities the file
+ * states are filled in, never guessed.
+ */
 export function initialChoices(proposals: IntakeProposalDto[]): Record<number, LineChoice> {
   const next: Record<number, LineChoice> = {};
   for (const p of proposals) {
     next[p.lineNo] = {
-      use: p.outcome !== 'NEEDS_INFO',
+      use: false,
       quantity: p.quantity != null ? String(p.quantity) : '',
       uom: p.uom === 'M' ? 'M' : 'KM',
-      materialNumber: p.outcome === 'EXISTS' || p.outcome === 'CLOSE' ? p.best?.materialNumber ?? null : null,
-      requestDesign: p.outcome === 'NEW_DESIGN',
+      materialNumber: null,
+      requestDesign: false,
     };
   }
+  return next;
+}
+
+/** The lines whose file names a material number of the library and states nothing against it: what the one "Accept all exact material-number matches" button takes. */
+export function exactMaterialNumberLines(proposals: readonly IntakeProposalDto[]): IntakeProposalDto[] {
+  return proposals.filter((p) => !isCatalogLine(p) && p.candidates[0] && acceptableAsExactMaterialNumber(p.candidates[0]));
+}
+
+/** The choices after that button: each such line is used with its named cable. Other lines, and every non-exact candidate, are left as they were. */
+export function acceptExactMaterialNumbers(proposals: readonly IntakeProposalDto[], choices: Record<number, LineChoice>): Record<number, LineChoice> {
+  const next = { ...choices };
+  for (const p of exactMaterialNumberLines(proposals)) next[p.lineNo] = { ...next[p.lineNo], use: true, materialNumber: p.candidates[0].materialNumber, requestDesign: false };
   return next;
 }
 
@@ -140,10 +157,11 @@ export interface ReadinessCheck {
 
 /**
  * The Cable Master number a chosen line is saved with, or null when it is saved as free text or a design request.
- * The commit route uses the same rule: an EXISTS or CLOSE line with a material number becomes a catalog line.
+ * The commit route uses the same rule: a line with a chosen material number becomes a catalog line (after the server checks the cable).
  */
-export function committedCableCode(p: Pick<IntakeProposalDto, 'outcome'>, choice: LineChoice | undefined): string | null {
-  if (p.outcome !== 'EXISTS' && p.outcome !== 'CLOSE') return null;
+export function committedCableCode(_p: Pick<IntakeProposalDto, 'outcome'>, choice: LineChoice | undefined): string | null {
+  // A line that asks for a design carries no cable.
+  if (choice?.requestDesign) return null;
   const code = choice?.materialNumber?.trim();
   return code || null;
 }
@@ -230,8 +248,13 @@ export function catalogProposal(lineNo: number, pick: CatalogPick): IntakePropos
     outcome: 'EXISTS',
     confidence: 100,
     reason: `Cable Master ${pick.cableCode}, chosen by Sales.`,
-    best: { materialNumber: pick.cableCode, description, coreMatch: true, matched: [], differs: [], score: 100 },
-    alternatives: [],
+    materialNumber: pick.cableCode,
+    candidates: [
+      {
+        source: 'CABLE_MASTER', id: pick.cableCode, materialNumber: pick.cableCode, description, reference: pick.cableCode, exactMaterialNumber: true,
+        matchPercent: 100, parameterScore: 100, textSimilarity: 100, exact: true, coreMatch: true, matched: [], differences: [], unknown: [], materialNumberConflict: false,
+      },
+    ],
     questions: [],
   };
 }
@@ -245,7 +268,7 @@ export function materialsOnList(lines: IntakeProposalDto[], choices: Record<numb
   const have = new Set<string>();
   for (const l of lines) {
     if (choices[l.lineNo]?.use === false) continue;
-    const code = isCatalogLine(l) ? l.best?.materialNumber : l.outcome === 'EXISTS' ? choices[l.lineNo]?.materialNumber ?? l.best?.materialNumber : null;
+    const code = isCatalogLine(l) ? l.candidates[0]?.materialNumber : choices[l.lineNo]?.materialNumber;
     if (code && code.trim()) have.add(code.trim());
   }
   return have;
@@ -266,7 +289,7 @@ export function addCatalogPicks(
   const have = new Set<string>(onList);
   const unticked = new Map<string, number>();
   for (const l of lines) {
-    const code = l.best?.materialNumber?.trim();
+    const code = (isCatalogLine(l) ? l.candidates[0]?.materialNumber : current[l.lineNo]?.materialNumber)?.trim();
     if (!code) continue;
     if (current[l.lineNo]?.use === false) {
       if (!unticked.has(code)) unticked.set(code, l.lineNo);
@@ -369,10 +392,8 @@ export function commitLines(chosen: IntakeProposalDto[], choices: Record<number,
       text: p.text,
       quantity: Number(c.quantity),
       uom: c.uom,
-      outcome: p.outcome,
-      materialNumber: c.materialNumber,
-      requestDesign: p.outcome === 'NEW_DESIGN' && c.requestDesign,
-      parsed: p.parsed,
+      materialNumber: c.requestDesign ? null : c.materialNumber,
+      requestDesign: c.requestDesign,
       source: p.source,
     };
   });
