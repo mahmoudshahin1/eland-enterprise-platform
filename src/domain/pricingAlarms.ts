@@ -13,6 +13,8 @@ export const ALARM_PRICE_NOT_APPROVED = 'PRICE_NOT_APPROVED';
 export const ALARM_DRUM_PRICE_MISSING = 'DRUM_PRICE_MISSING';
 export const ALARM_BOM_UNIT_NOT_KG = 'BOM_UNIT_NOT_KG';
 export const ALARM_FX_NOT_CONFIGURED = 'FX_NOT_CONFIGURED';
+/** Owner decision 24 Dec: the quotation currency has no exchange rate, so the estimate converted its amounts at 1. */
+export const ALARM_QUOTE_FX_NOT_CONFIGURED = 'QUOTE_FX_NOT_CONFIGURED';
 export const ALARM_LME_NOT_PUBLISHED = 'LME_NOT_PUBLISHED';
 /** R13-7A: the line is packed in spools or coils, which have no price yet. Recorded for the line; it neither blocks nor needs approval. */
 export const ALARM_PACKING_NOT_PRICED = 'PACKING_NOT_PRICED';
@@ -34,6 +36,7 @@ export const PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
   ALARM_DRUM_PRICE_MISSING,
   ALARM_BOM_UNIT_NOT_KG,
   ALARM_FX_NOT_CONFIGURED,
+  ALARM_QUOTE_FX_NOT_CONFIGURED,
   ALARM_LME_NOT_PUBLISHED,
 ] as const;
 
@@ -70,6 +73,12 @@ export function approvalRequiredAlarms(codes: readonly string[] | null | undefin
   return result;
 }
 
+/** The one wording of a quotation currency without a rate, naming the currency where it is known. */
+export function quoteRateMissingText(currency: string | null | undefined): string {
+  const code = String(currency ?? '').trim().toUpperCase();
+  return `No exchange rate for ${code || 'the quotation currency'}: amounts were converted at 1.`;
+}
+
 /** Plain-language label for an alarm code (the approval screen, rule 6, and audit records). Unknown codes pass through. */
 const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_ZERO_MATERIAL_COST]: 'Material cost is zero.',
@@ -80,6 +89,7 @@ const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_DRUM_PRICE_MISSING]: 'The chosen drum has no price.',
   [ALARM_BOM_UNIT_NOT_KG]: 'A BOM line is not in kilograms.',
   [ALARM_FX_NOT_CONFIGURED]: 'The exchange rate is not configured.',
+  [ALARM_QUOTE_FX_NOT_CONFIGURED]: quoteRateMissingText(null),
   [ALARM_LME_NOT_PUBLISHED]: 'The LME metal price has not been published.',
   [ALARM_PACKING_NOT_PRICED]: 'The chosen packing (spool or coil) has no price.',
   [ALARM_LAGGING_NOT_PRICED]: 'Lagging is not priced.',
@@ -90,6 +100,11 @@ const ALARM_LABELS: Readonly<Record<string, string>> = {
 
 export function pricingAlarmLabel(code: string): string {
   return ALARM_LABELS[code] || code;
+}
+
+/** An alarm in words on one quotation: an alarm about its currency names it. */
+export function pricingAlarmText(code: string, currency: string | null | undefined): string {
+  return code === ALARM_QUOTE_FX_NOT_CONFIGURED ? quoteRateMissingText(currency) : pricingAlarmLabel(code);
 }
 
 /** Merges alarm-code lists (e.g. cost-side gate codes with price-side engine codes), de-duplicated, stable order. */
@@ -119,6 +134,7 @@ const COST_GATE_CODE_TO_ALARM: Readonly<Record<string, PricingAlarmApprovalRequi
   MISSING_LME: ALARM_LME_NOT_PUBLISHED,
   FIXED_METAL_BASE_MISSING: ALARM_LME_NOT_PUBLISHED,
   FX_NOT_CONFIGURED: ALARM_FX_NOT_CONFIGURED,
+  QUOTE_FX_NOT_CONFIGURED: ALARM_QUOTE_FX_NOT_CONFIGURED,
   DRUM_PRICE_MISSING: ALARM_DRUM_PRICE_MISSING,
   BOM_UNIT_NOT_KG: ALARM_BOM_UNIT_NOT_KG,
 };

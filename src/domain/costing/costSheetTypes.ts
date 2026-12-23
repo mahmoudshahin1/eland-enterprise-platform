@@ -19,6 +19,8 @@ export type CostSheetScrapKind = 'percent' | 'fixed_length_m' | 'per_cut_m' | 'f
 export type CostSheetGateCode =
   | 'INVALID_ORDER'
   | 'FX_NOT_CONFIGURED'
+  /** The quotation currency has no exchange rate: the figures were converted at 1. */
+  | 'QUOTE_FX_NOT_CONFIGURED'
   | 'NO_DRUMS'
   | 'MATERIAL_NOT_FOUND'
   | 'MISSING_PRICE'
@@ -192,7 +194,8 @@ export interface CostSheetEstimateResult {
   /**
    * A material line costed at 0 because its own price could not be resolved (missing LME, missing raw-material
    * price, a missing fixed metal base or FX rate): never blocks the estimate, costed at 0 and continued, but kept
-   * here so the caller can raise it as an alarm (R13-0 item 6) instead of silently losing it.
+   * here so the caller can raise it as an alarm (R13-0 item 6) instead of silently losing it. A quotation currency
+   * without a rate is raised here too (QUOTE_FX_NOT_CONFIGURED): its figures were converted at 1.
    */
   priceAlarms: CostSheetGateError[];
 }

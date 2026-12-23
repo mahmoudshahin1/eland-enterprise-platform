@@ -6,6 +6,7 @@
 import { csCurTier, csMatKg, csRate, csTierAdj, isBaseCurrency, type CostSheetMaterialContext } from './costSheetMaterial';
 import { csScrap } from './costSheetScrap';
 import { csShipping } from './costSheetShipping';
+import { quoteRateMissingText } from '../pricingAlarms';
 import type {
   CostSheetEstimateInput,
   CostSheetEstimateOutcome,
@@ -25,7 +26,8 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
   }
   const rateCtx = { basis: input.basis, fx: input.fx };
   const qRaw = csRate(rateCtx, input.quoteCurrency);
-  const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
+  const quoteRateFound = Number.isFinite(qRaw) && qRaw > 0;
+  const q = quoteRateFound ? qRaw : 1;
 
   const drums = input.drums;
   const priceBase = (d: (typeof drums)[number]): number => {
@@ -51,6 +53,8 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
 
   const lines: CostSheetLineBreakdown[] = [];
   const priceAlarms: CostSheetGateError[] = [];
+  // The figures stay as they are worked out (converted at 1); the alarm says so.
+  if (!quoteRateFound) priceAlarms.push({ code: 'QUOTE_FX_NOT_CONFIGURED', message: quoteRateMissingText(input.quoteCurrency) });
   let tot = 0;
   for (const b of input.bom) {
     const m = input.materials.find((x) => x.code === b.materialCode);

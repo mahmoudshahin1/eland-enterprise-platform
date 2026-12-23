@@ -92,7 +92,7 @@ export function buildCostSheetGates(input: CostSheetGateInput): {
     legacyGate('bom', 'Gate 2', 'BOM is approved and conflict-free.', input.legacyBlockingReasons),
     legacyGate('rawMaterials', 'Gate 3', 'All BOM raw materials exist in master data.', input.legacyBlockingReasons),
     engineGate('prices', errors, (e) => PRICE_CODES.has(e.code), 'All prices, LME and cost parameters are available.'),
-    engineGate('fx', errors, (e) => e.code === 'FX_NOT_CONFIGURED', 'Exchange rates are configured.'),
+    engineGate('fx', errors, (e) => e.code === 'FX_NOT_CONFIGURED' || e.code === 'QUOTE_FX_NOT_CONFIGURED', 'Exchange rates are configured.'),
     drums,
   ];
   // A BOM line in a unit other than kg emits an ALARM warning instead of blocking pricing.
