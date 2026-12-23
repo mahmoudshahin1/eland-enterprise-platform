@@ -13,5 +13,6 @@ export const CableImportChangeList: React.FC<{ row: CableImportRowView }> = ({ r
       ))}
     </ul>
   ) : (
-    <span className="text-slate-500">{row.existingMaterial ? 'The file changes nothing on it.' : '—'}</span>
+    // A row that cannot be approved has no change to promise.
+    <span className="text-slate-500">{row.existingMaterial && !row.cannotApprove?.length ? 'The file changes nothing on it.' : '—'}</span>
   );

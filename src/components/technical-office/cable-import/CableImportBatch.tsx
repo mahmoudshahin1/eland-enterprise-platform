@@ -7,8 +7,9 @@ import { CableImportChangeList } from './CableImportChangeList';
 import { CableImportRowReview } from './CableImportRowReview';
 import { STATUS_LABEL } from './cableImportLabels';
 
-/** A batch to decide with this many waiting rows or fewer opens with every row's fields and BOM visible. */
+/** A batch to decide with this many waiting rows or fewer opens with every waiting row's fields and BOM visible. */
 const OPEN_ALL_UP_TO = 5;
+const ROWS_PER_PAGE = 50;
 
 export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView; busy: boolean; onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[]) => Promise<void> }> = ({ token, b, busy, onDecide }) => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -17,13 +18,21 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
   const pendingRows = b.rows.filter((r) => r.status === 'PENDING_APPROVAL');
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const rowIds = picked.size ? [...picked] : [];
-  // A small batch the viewer decides opens with everything visible; a larger one (or a batch only being read) opens row by row.
-  const allOpen = b.canDecide && pendingRows.length <= OPEN_ALL_UP_TO;
-  const [open, setOpen] = useState<Set<string>>(() => new Set(allOpen ? b.rows.map((r) => r.id) : []));
+  // A small batch the viewer decides opens with its waiting rows visible; a larger one (or a batch only being read) opens row by row.
+  const startOpen = () => new Set(b.canDecide && pendingRows.length <= OPEN_ALL_UP_TO ? pendingRows.map((r) => r.id) : []);
+  const [open, setOpen] = useState<Set<string>>(startOpen);
+  const [seen, setSeen] = useState<Set<string>>(startOpen);
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(b.rows.length / ROWS_PER_PAGE));
+  const pageNo = Math.min(page, pages - 1);
+  const pageRows = b.rows.slice(pageNo * ROWS_PER_PAGE, (pageNo + 1) * ROWS_PER_PAGE);
+  const allPageOpen = pageRows.every((r) => open.has(r.id));
   const [review, setReview] = useState<Map<string, ImportRowReview> | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
-  const [reviewAsked, setReviewAsked] = useState(allOpen);
+  // Who may decide gets the review at once, whatever the size: Approve waits for it.
+  const [reviewAsked, setReviewAsked] = useState(b.canDecide);
   const loadReview = useCallback(async () => {
+    setReview(null);
     setReviewError(null);
     try {
       const r = await cableImportApi.review(token, b.id);
@@ -32,15 +41,20 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
       setReviewError(flowErrorMessage(e, 'The fields and the BOM could not be loaded.'));
     }
   }, [token, b.id]);
-  // Loaded once when first shown, and again only when a decision changed which rows wait.
+  // Loaded once, and again only when a decision changed which rows wait.
   useEffect(() => {
     if (reviewAsked) void loadReview();
   }, [reviewAsked, loadReview, pendingRows.length]);
   const show = (ids: Set<string>) => {
     setOpen(ids);
+    setSeen((s) => new Set([...s, ...ids]));
     if (ids.size) setReviewAsked(true);
   };
   const toggleOpen = (id: string) => show(new Set(open.has(id) ? [...open].filter((x) => x !== id) : [...open, id]));
+  const togglePage = () => {
+    const onPage = new Set(pageRows.map((r) => r.id));
+    show(new Set(allPageOpen ? [...open].filter((id) => !onPage.has(id)) : [...open, ...onPage]));
+  };
   const columns = b.canDecide ? 7 : 6;
   return (
     <section className="border border-[#ccdcec] bg-white p-3 space-y-2" data-testid="cable-import-batch" data-batch={b.id} data-status={b.status}>
@@ -65,9 +79,16 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
         </ul>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="eq-btn3" data-testid="cable-import-show-all" onClick={() => show(new Set(open.size === b.rows.length ? [] : b.rows.map((r) => r.id)))}>
-          {open.size === b.rows.length ? 'Hide all' : 'Show all'}
+        <button type="button" className="eq-btn3" data-testid="cable-import-show-all" onClick={togglePage}>
+          {allPageOpen ? 'Hide all' : 'Show all'}
         </button>
+        {pages > 1 && (
+          <span className="flex items-center gap-2 text-[12px]" data-testid="cable-import-pages">
+            <button type="button" className="eq-btn3" data-testid="cable-import-previous" disabled={pageNo === 0} onClick={() => setPage(pageNo - 1)}>Previous</button>
+            Rows {pageNo * ROWS_PER_PAGE + 1}-{pageNo * ROWS_PER_PAGE + pageRows.length} of {b.rows.length}
+            <button type="button" className="eq-btn3" data-testid="cable-import-next" disabled={pageNo >= pages - 1} onClick={() => setPage(pageNo + 1)}>Next</button>
+          </span>
+        )}
         {reviewAsked && !review && !reviewError && <span className="text-[12px] text-slate-600">Loading the fields and the BOM…</span>}
         {reviewError && (
           <span className="flex items-center gap-2 text-[12px] text-red-700" role="alert" data-testid="cable-import-review-error">
@@ -90,7 +111,7 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
             </tr>
           </thead>
           <tbody>
-            {b.rows.map((r) => (
+            {pageRows.map((r) => (
               <React.Fragment key={r.id}>
               <tr className="border-t border-[#ccdcec] align-top" data-testid="cable-import-row" data-material={r.materialNumber}>
                 {b.canDecide && (
@@ -109,7 +130,7 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
                 </td>
                 <td className="p-2">{r.existingMaterial ? 'Already a cable' : 'New cable'}</td>
                 <td className="p-2"><CableImportChangeList row={r} /></td>
-                <td className="p-2">{STATUS_LABEL[r.status] ?? r.status}{r.decisionReason && r.status === 'REJECTED' ? <div className="text-slate-500">{r.decisionReason}</div> : null}</td>
+                <td className="p-2">{r.cannotApprove?.length ? <div className="font-semibold text-red-700" data-testid="cable-import-row-blocked">Cannot be approved (open the row to see why)</div> : null}{STATUS_LABEL[r.status] ?? r.status}{r.decisionReason && r.status === 'REJECTED' ? <div className="text-slate-500">{r.decisionReason}</div> : null}</td>
               </tr>
               {open.has(r.id) && review?.get(r.id) && (
                 <tr>
@@ -126,7 +147,7 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
       {b.canDecide ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="eq-btn2" disabled={busy} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds)}>
+            <button type="button" className="eq-btn2" disabled={busy || !review} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds)}>
               {rowIds.length ? `Approve the ${rowIds.length} picked` : `Approve all ${pendingRows.length}`}
             </button>
             {!rejecting && (
@@ -134,7 +155,18 @@ export const CableImportBatch: React.FC<{ token: string; b: CableImportBatchView
                 {rowIds.length ? `Reject the ${rowIds.length} picked` : `Reject all ${pendingRows.length}`}
               </button>
             )}
+            {!review && (
+              <span className="text-[12px] text-slate-600" data-testid="cable-import-approve-why">
+                {reviewError ? 'Approve is off: the fields and the BOM could not be loaded. Press Retry.' : 'Approve is off until the fields and the BOM are loaded.'}
+              </span>
+            )}
+            {pendingRows.length > OPEN_ALL_UP_TO && (
+              <span className="text-[12px] text-slate-600" data-testid="cable-import-opened">
+                {pendingRows.filter((r) => seen.has(r.id)).length} of {pendingRows.length} rows opened
+              </span>
+            )}
           </div>
+          {pages > 1 && !rowIds.length && <p className="text-[12px] text-slate-600">"Approve all {pendingRows.length}" means every waiting row, on every page.</p>}
           {rejecting && (
             <div className="space-y-1" data-testid="cable-import-reject-form">
               <label className="block text-[12px] font-semibold">

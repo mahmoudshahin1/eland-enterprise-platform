@@ -196,12 +196,71 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.equal(reviewCalls(), 1);
   });
 
-  it('R13-14.1: a batch of more than five waiting rows starts closed and loads nothing until Show is pressed', async () => {
-    await open(manager, { batches: [batch({ rows: [1, 2, 3, 4, 5, 6].map((n) => row(n)), pendingRows: 6 })] });
+  const many = (n: number, waitingRows = n) => batch({ rows: Array.from({ length: n }, (_, i) => row(i + 1, i < waitingRows ? {} : { status: 'APPROVED_APPLIED' })), pendingRows: waitingRows });
+  const reviewsFor = (n: number) => () => ({ batchId: 'b1', rows: Array.from({ length: n }, (_, i) => review(`r${i + 1}`, false)) });
+  const approve = () => ui!.byTestId('cable-import-approve') as HTMLButtonElement;
+
+  it('R13-14.1: a batch of more than five waiting rows loads the review by itself, starts closed, and counts the rows opened', async () => {
+    await open(manager, { batches: [many(6)] }, { review: reviewsFor(6) });
+    await ui!.waitFor(() => !approve().disabled, 'Approve on');
     assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 0);
-    assert.equal(reviewCalls(), 0);
+    assert.equal(reviewCalls(), 1);
+    assert.match(ui!.byTestId('cable-import-opened').textContent ?? '', /^0 of 6 rows opened$/);
     await ui!.click(button(/^Show all fields and BOM$/));
     await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 1, 'the pressed row only');
+    assert.match(ui!.byTestId('cable-import-opened').textContent ?? '', /^1 of 6 rows opened$/);
+  });
+
+  it('R13-14.1: only the waiting rows open by themselves', async () => {
+    await open(manager, { batches: [many(40, 2)] }, { review: reviewsFor(40) });
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review"]').length === 2, 'the two waiting rows');
+    assert.equal(ui!.all('[data-testid="cable-import-opened"]').length, 0);
+  });
+
+  it('R13-14.1: rows are shown 50 at a time, Show all opens the page, picks stay across pages and Approve all still means every waiting row', async () => {
+    await open(manager, { batches: [many(120)] }, { review: reviewsFor(120) });
+    const shown = () => ui!.all('[data-testid="cable-import-row"]').length;
+    await ui!.waitFor(() => !approve().disabled, 'Approve on');
+    assert.equal(shown(), 50);
+    assert.match(approve().textContent ?? '', /^Approve all 120$/);
+    assert.match(ui!.text(), /"Approve all 120" means every waiting row, on every page\./);
+    await ui!.click(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-1"]')!);
+    await ui!.click(ui!.byTestId('cable-import-next'));
+    await ui!.click(ui!.byTestId('cable-import-next'));
+    assert.equal(shown(), 20);
+    assert.equal((ui!.byTestId('cable-import-next') as HTMLButtonElement).disabled, true);
+    await ui!.click(ui!.byTestId('cable-import-show-all'));
+    assert.equal(ui!.all('[data-testid="cable-import-review"]').length, 20);
+    assert.match(ui!.byTestId('cable-import-opened').textContent ?? '', /^20 of 120 rows opened$/);
+    await ui!.click(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-101"]')!);
+    await ui!.click(ui!.byTestId('cable-import-previous'));
+    await ui!.click(ui!.byTestId('cable-import-previous'));
+    assert.equal(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick NEW-1"]')!.checked, true);
+    await ui!.click(approve());
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/decision'))!.body, { decision: 'APPROVE', rowIds: ['r1', 'r101'] });
+  });
+
+  it('R13-14.1: Approve is off with the reason until the review is loaded; Reject stays on; Retry brings Approve back', async () => {
+    let ok = false;
+    await open(manager, { batches: [many(8)] }, { review: () => (ok ? reviewsFor(8)() : null) });
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-review-error"]').length === 1, 'the error');
+    assert.equal(approve().disabled, true);
+    assert.match(ui!.byTestId('cable-import-approve-why').textContent ?? '', /could not be loaded\. Press Retry/);
+    assert.equal((ui!.byTestId('cable-import-reject') as HTMLButtonElement).disabled, false);
+    ok = true;
+    await ui!.click(ui!.byTestId('cable-import-review-retry'));
+    await ui!.waitFor(() => !approve().disabled, 'Approve back');
+    assert.equal(ui!.all('[data-testid="cable-import-approve-why"]').length, 0);
+  });
+
+  it('R13-14.1: a row approval would refuse says so in the list and in its fields, and promises no change', async () => {
+    const why = 'Cannot be approved: column Weight kg/km: "1,235" can be read two ways. Reject it and upload the file again.';
+    const blocked = row(1, { existingMaterial: true, cannotApprove: [why] });
+    await open(manager, { batches: [batch({ rows: [blocked], pendingRows: 1 })] }, { review: () => ({ batchId: 'b1', rows: [{ ...review('r1', true), blockers: [why] }] }) });
+    await ui!.waitFor(() => ui!.all('[data-testid="cable-import-blockers"]').length === 1, 'the reason');
+    assert.equal(ui!.byTestId('cable-import-blockers').textContent, why);
+    assert.equal(ui!.all('[data-testid="cable-import-row-blocked"]').length, 1);
+    assert.doesNotMatch(ui!.text(), /changes nothing/);
   });
 
   it('R13-14.1: what was not read is shown above the rows; a batch without notes shows none', async () => {

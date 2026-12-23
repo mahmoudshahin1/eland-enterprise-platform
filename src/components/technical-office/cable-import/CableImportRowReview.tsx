@@ -16,6 +16,11 @@ function fieldState(f: ImportReviewField, existing: boolean): string {
 
 export const CableImportRowReview: React.FC<{ review: ImportRowReview; material: string; existing: boolean }> = ({ review, material, existing }) => (
   <div className="space-y-2" data-testid="cable-import-review" data-material={material}>
+    {review.blockers?.length ? (
+      <ul className="m-0 list-none pl-0 text-[12px] font-semibold text-red-700" role="alert" data-testid="cable-import-blockers">
+        {review.blockers.map((b) => <li key={b}>{b}</li>)}
+      </ul>
+    ) : null}
     {!review.live && <p className="text-[12px] text-slate-600">This row is decided: it is shown as it was when the file was uploaded.</p>}
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[12px]" data-testid="cable-import-fields" aria-label={`All fields of ${material}`}>
