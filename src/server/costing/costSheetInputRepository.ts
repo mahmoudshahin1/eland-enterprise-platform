@@ -32,6 +32,7 @@ import {
 } from './costSheetReferenceLoaders';
 import { pinnedBomVersionAlarm, resolveEffectiveBomVersion } from '../bomVersionRepository';
 import { loadPinnedCableVersion } from '../cableVersions/cableVersionService';
+import { cableFamilyForCosting } from '../cableVersions/cableFamilyForCosting';
 
 export interface CostSheetLoadArgs {
   request: StructuredCostingRequest;
@@ -246,7 +247,8 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   const shipping = await loadShipping({ csPin: args.csPin, inquiryId: args.inquiryId, fx });
   warnings.push(...shipping.warnings);
   const term = shipping.incoterm || String(meta.incoterms || meta.incoterm || '');
-  const family = mapping?.family || cable?.family || null;
+  // A line pinned to a cable version is costed with that version's family (its margin rule), not today's mapping or cable.
+  const family = cableFamilyForCosting(pinnedCable, mapping, cable);
   const margin = await loadMargin({
     inquiryId: args.inquiryId, materialNumber: matNo, cableFamily: family, quoteCurrency: request.currency, costingDate,
     setting: { marginMode: settingRow.marginMode, defaultMarginPct: settingRow.defaultMarginPct != null ? Number(settingRow.defaultMarginPct) : null },
