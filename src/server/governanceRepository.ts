@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { bomVersionForEdit } from './cableVersions/nextBomVersionForEdit';
 import { Prisma, MappingWorkflowStatus } from '@prisma/client';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
@@ -808,13 +809,26 @@ export async function upsertGovernedBomFromSource(materialNumber: string, actorN
   const bomLines = await prisma.cableBomLine.findMany({
     where: { cableMaterialNumber: materialNumber, status: 'ACTIVE' },
   });
+  // O50: lines that already exist, are used by a quotation or an earlier cable version and would change are written as the NEXT BOM version.
+  await prisma.$transaction(async (tx) => {
+  const atVersion = new Map<number, number>();
   for (const line of bomLines) {
-    await prisma.governedBomLine.upsert({
+    let at = atVersion.get(line.bomVersion);
+    if (at == null) {
+      const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: line.bomVersion } });
+      const changes = bomLines.filter((l) => l.bomVersion === line.bomVersion).some((l) => {
+        const g = existingGoverned.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
+        return g != null && (Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== 'APPROVED');
+      });
+      at = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName, reason: `BOM published as governed lines (${decisionReference})`, source: 'BOM_GOVERNANCE' })).bomVersionNo : line.bomVersion;
+      atVersion.set(line.bomVersion, at);
+    }
+    await tx.governedBomLine.upsert({
       where: {
         cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
           cableMaterialNumber: line.cableMaterialNumber,
           rawMaterialCode: line.rawMaterialCode,
-          bomVersion: line.bomVersion,
+          bomVersion: at,
           processStage: line.processStage,
         },
       },
@@ -823,7 +837,7 @@ export async function upsertGovernedBomFromSource(materialNumber: string, actorN
         rawMaterialCode: line.rawMaterialCode,
         consumption: line.consumption,
         uom: line.uom,
-        bomVersion: line.bomVersion,
+        bomVersion: at,
         processStage: line.processStage,
         status: 'APPROVED',
         approvedBy: actorName,
@@ -836,6 +850,7 @@ export async function upsertGovernedBomFromSource(materialNumber: string, actorN
       },
     });
   }
+  }, { timeout: 30000 });
   return bomLines.length;
 }
 
@@ -1205,12 +1220,16 @@ export async function processBomGovernanceWorkflowAction(
     const finalVersion = input.bomVersion || current.bomVersion || 1;
 
     // Create / Update the GovernedBomLine (without touching original source CableBomLine rows)
-    await prisma.governedBomLine.upsert({
+    // O50 (23 Dec): approving a resolution for a BOM that a quotation or an earlier cable version used writes the NEXT BOM version
+    // (the lines are copied), never an edit of the used lines.
+    await prisma.$transaction(async (tx) => {
+    const atVersion = (await bomVersionForEdit(tx, current.cableMaterialNumber, finalVersion, { by: actor.name || actor.email || null, reason: `BOM governance ${conflictId} approved`, source: 'BOM_GOVERNANCE', approverId: actor.id ?? null })).bomVersionNo;
+    await tx.governedBomLine.upsert({
       where: {
         cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
           cableMaterialNumber: current.cableMaterialNumber,
           rawMaterialCode: current.rawMaterialCode,
-          bomVersion: finalVersion,
+          bomVersion: atVersion,
           processStage: finalStage,
         },
       },
@@ -1219,7 +1238,7 @@ export async function processBomGovernanceWorkflowAction(
         rawMaterialCode: current.rawMaterialCode,
         consumption: finalWeight,
         uom: finalUom,
-        bomVersion: finalVersion,
+        bomVersion: atVersion,
         processStage: finalStage,
         plant: input.plant || current.plant || null,
         manufacturingRoute: input.manufacturingRoute || current.manufacturingRoute || null,
@@ -1245,6 +1264,7 @@ export async function processBomGovernanceWorkflowAction(
         approvedAt: new Date(),
       },
     });
+    }, { timeout: 30000 });
   } else if (action === 'REJECT') {
     targetStatus = 'REJECTED';
     updates.rejectedBy = actor.name || actor.email;
@@ -1257,10 +1277,17 @@ export async function processBomGovernanceWorkflowAction(
     updates.rejectedAt = null;
     // Mark any corresponding GovernedBomLine as REOPENED / not authoritative
     if (current.conflictId) {
-      await prisma.governedBomLine.updateMany({
-        where: { conflictId: current.conflictId },
-        data: { status: 'UNDER_REVIEW' },
-      });
+      // O50: lines of a BOM that was used are reopened on the NEXT BOM version, never changed in place.
+      await prisma.$transaction(async (tx) => {
+        const lines = await tx.governedBomLine.findMany({ where: { conflictId: current.conflictId! }, select: { cableMaterialNumber: true, bomVersion: true, rawMaterialCode: true, processStage: true } });
+        for (const line of lines) {
+          const at = (await bomVersionForEdit(tx, line.cableMaterialNumber, line.bomVersion, { by: actor.name || actor.email || null, reason: `BOM governance ${conflictId} reopened`, source: 'BOM_GOVERNANCE', approverId: actor.id ?? null })).bomVersionNo;
+          await tx.governedBomLine.updateMany({
+            where: { cableMaterialNumber: line.cableMaterialNumber, rawMaterialCode: line.rawMaterialCode, bomVersion: at, processStage: line.processStage },
+            data: { status: 'UNDER_REVIEW' },
+          });
+        }
+      }, { timeout: 30000 });
     }
   }
 

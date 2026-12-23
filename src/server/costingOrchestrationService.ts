@@ -15,6 +15,7 @@ import { selectFormulasForCable } from '../domain/costingFormulaAssignment';
 import { StructuredCostingRequest } from '../services/costingRequestService';
 import { pinnedBomVersionAlarm, resolveEffectiveBomVersion } from './bomVersionRepository';
 import { cableVersionIdOfLine, loadPinnedCableVersion } from './cableVersions/cableVersionService';
+import { cableFamilyForCosting } from './cableVersions/cableFamilyForCosting';
 import {
   buildFxContextFromCommercialMetadata,
   FxSnapshotEntry,
@@ -495,7 +496,8 @@ export async function executeCostingPreview(
     }
   }
 
-  const cableFamily = mapping?.family || cable.family || null;
+  // A line pinned to a cable version is costed with that version's family (its margin rule), not today's mapping or cable.
+  const cableFamily = cableFamilyForCosting(pinnedCable, mapping, cable);
   const governedWithScrap = governedBoms.map((g) => ({
     ...g,
     scrapPercentage: g.scrapPercentage != null ? Number(g.scrapPercentage) : null,
