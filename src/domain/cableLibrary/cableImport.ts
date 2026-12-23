@@ -11,6 +11,9 @@
  * The label "Section Head" (UserAccount.isTechnicalOfficeSectionHead) is not read anywhere here: it carries no permission.
  */
 
+import { normalizeBomStage } from '../customCableBom';
+import { cellFault, cellNumber, cellText, isBlankCell } from './importCells';
+
 export const IMPORT_CABLES_SHEET = 'Cables';
 export const IMPORT_BOM_SHEET = 'BOM';
 
@@ -25,6 +28,12 @@ export const IMPORT_BOM_COLUMNS = ['Material No.', 'Raw Material Code', 'Consump
 export type ImportBomColumn = (typeof IMPORT_BOM_COLUMNS)[number];
 
 export const IMPORT_MAX_ROWS = 2000;
+export const IMPORT_BOM_MAX_LINES = 20000;
+/** How far down a sheet is read (the header row and the longest BOM); a sheet that goes further is refused. */
+export const IMPORT_MAX_SHEET_ROWS = IMPORT_BOM_MAX_LINES + 1;
+
+/** The template's number columns that may be left empty; anything else in them must be a clear number above zero. */
+const IMPORT_NUMBER_COLUMNS: readonly ImportCableColumn[] = ['Outer Diameter mm', 'Weight kg/km'];
 
 export interface ImportCableRow {
   /** The row number in the file (the header is row 1). */
@@ -44,7 +53,7 @@ export interface ImportBomLine {
   processStage: string;
 }
 
-const cell = (v: unknown): string => (v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim());
+const cell = cellText;
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The template columns the header lacks, by their names (the match ignores case, spaces and punctuation). */
@@ -58,27 +67,77 @@ function columnIndex(header: readonly unknown[]): (label: string) => number {
   return (label) => index.get(keyOf(label)) ?? -1;
 }
 
+/** The header is the first row that holds anything; `at` is its index, so a row's number is always its Excel row number. */
+function headerOf(table: ReadonlyArray<readonly unknown[]>): { header: readonly unknown[]; at: number } {
+  const at = Math.max(0, table.findIndex((r) => (r ?? []).some((c) => !isBlankCell(c))));
+  return { header: table[at] ?? [], at };
+}
+
+/** A template column written twice: which of the two is meant cannot be known. */
+function duplicateColumnProblems(header: readonly unknown[], expected: readonly string[], sheet: string): string[] {
+  const keys = header.map((h) => keyOf(cell(h)));
+  return expected.filter((c) => keys.filter((k) => k === keyOf(c)).length > 1).map((c) => `The "${sheet}" sheet has the column ${c} more than once.`);
+}
+
+const columnLetter = (index: number): string => (index >= 26 ? columnLetter(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + (index % 26));
+
+/** A column the template does not know that has a value under it: said, never dropped silently. */
+function unreadColumnNotes(table: ReadonlyArray<readonly unknown[]>, headerAt: number, expected: readonly string[], prefix: string): string[] {
+  const known = new Set(expected.map(keyOf));
+  const header = table[headerAt] ?? [];
+  const used = new Set<number>();
+  for (let r = headerAt + 1; r < table.length; r += 1) (table[r] ?? []).forEach((c, i) => { if (!isBlankCell(c)) used.add(i); });
+  return [...used]
+    .sort((a, b) => a - b)
+    .filter((i) => !known.has(keyOf(cell(header[i]))) || !keyOf(cell(header[i])))
+    .map((i) => `${prefix}olumn ${cell(header[i]) || `${columnLetter(i)} (no heading)`} is not in the template and was not read.`);
+}
+
+/** The cells of one row that cannot be read at all (an Excel error, a formula with no result), named by sheet, row and column. */
+function faultsOfRow(raw: readonly unknown[], columns: readonly string[], at: (label: string) => number, sheet: string, sheetRow: number): string[] {
+  return columns.flatMap((column) => {
+    const fault = cellFault(raw[at(column)]);
+    return fault ? [`Sheet "${sheet}", row ${sheetRow}, column ${column}: ${fault}`] : [];
+  });
+}
+
 export interface ReadCablesResult {
   missingColumns: string[];
   rows: ImportCableRow[];
   /** A row that cannot be staged, said in words with its row number (the whole upload is refused when any exists). */
   problems: string[];
+  /** What was not read, for the uploader and the approver. */
+  notes: string[];
 }
 
-/** The cable sheet as rows: the first row is the header. Blank rows are skipped. */
+/** The cable sheet as rows: the header is the first row that holds anything. Blank rows are skipped. */
 export function readImportCableRows(table: ReadonlyArray<readonly unknown[]>): ReadCablesResult {
-  const header = table[0] ?? [];
+  const { header, at: headerAt } = headerOf(table);
   const missing = missingColumns(header, IMPORT_CABLE_COLUMNS);
-  if (missing.length) return { missingColumns: missing, rows: [], problems: [] };
+  if (missing.length) return { missingColumns: missing, rows: [], problems: [], notes: [] };
+  const twice = duplicateColumnProblems(header, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET);
+  if (twice.length) return { missingColumns: [], rows: [], problems: twice, notes: [] };
   const at = columnIndex(header);
   const rows: ImportCableRow[] = [];
   const problems: string[] = [];
   const seen = new Map<string, number>();
-  for (let r = 1; r < table.length; r += 1) {
+  for (let r = headerAt + 1; r < table.length; r += 1) {
     const raw = table[r] ?? [];
-    if (raw.every((c) => !cell(c))) continue;
-    const values = Object.fromEntries(IMPORT_CABLE_COLUMNS.map((c) => [c, cell(raw[at(c)])])) as Record<ImportCableColumn, string>;
+    if (raw.every(isBlankCell)) continue;
     const sheetRow = r + 1;
+    const faults = faultsOfRow(raw, IMPORT_CABLE_COLUMNS, at, IMPORT_CABLES_SHEET, sheetRow);
+    if (faults.length) {
+      problems.push(...faults);
+      continue;
+    }
+    const values = Object.fromEntries(IMPORT_CABLE_COLUMNS.map((c) => [c, cell(raw[at(c)])])) as Record<ImportCableColumn, string>;
+    for (const column of IMPORT_NUMBER_COLUMNS) {
+      const n = cellNumber(raw[at(column)]);
+      if (n.ok === false) problems.push(`Row ${sheetRow}, column ${column}: ${n.reason}`);
+      else if (n.value !== null && !(n.value > 0)) problems.push(`Row ${sheetRow}, column ${column}: the value must be a number above zero.`);
+      // Stored as a plain number, so "1,234.5" is read the same way at approval.
+      else values[column] = n.value === null ? '' : String(n.value);
+    }
     if (!values['Material No.']) {
       problems.push(`Row ${sheetRow}: the Material No. is empty.`);
       continue;
@@ -100,33 +159,46 @@ export function readImportCableRows(table: ReadonlyArray<readonly unknown[]>): R
     rows.push({ sheetRow, materialNumber: values['Material No.'], c2No: values['C2 No.'] || null, designation: values.Designation, values });
   }
   if (rows.length > IMPORT_MAX_ROWS) problems.push(`The sheet has ${rows.length} cables; at most ${IMPORT_MAX_ROWS} are imported at once.`);
-  return { missingColumns: [], rows, problems };
+  return { missingColumns: [], rows, problems, notes: unreadColumnNotes(table, headerAt, IMPORT_CABLE_COLUMNS, 'C') };
 }
 
 export interface ReadBomResult {
   missingColumns: string[];
   lines: ImportBomLine[];
   problems: string[];
+  notes: string[];
 }
 
 /** The BOM sheet (optional): one line per raw material of a cable of the cable sheet. */
 export function readImportBomLines(table: ReadonlyArray<readonly unknown[]>): ReadBomResult {
-  const header = table[0] ?? [];
+  const { header, at: headerAt } = headerOf(table);
   const missing = missingColumns(header, IMPORT_BOM_COLUMNS);
-  if (missing.length) return { missingColumns: missing, lines: [], problems: [] };
+  if (missing.length) return { missingColumns: missing, lines: [], problems: [], notes: [] };
+  const twice = duplicateColumnProblems(header, IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET);
+  if (twice.length) return { missingColumns: [], lines: [], problems: twice, notes: [] };
   const at = columnIndex(header);
   const lines: ImportBomLine[] = [];
   const problems: string[] = [];
-  for (let r = 1; r < table.length; r += 1) {
+  for (let r = headerAt + 1; r < table.length; r += 1) {
     const raw = table[r] ?? [];
-    if (raw.every((c) => !cell(c))) continue;
+    if (raw.every(isBlankCell)) continue;
     const sheetRow = r + 1;
+    const faults = faultsOfRow(raw, IMPORT_BOM_COLUMNS, at, IMPORT_BOM_SHEET, sheetRow);
+    if (faults.length) {
+      problems.push(...faults);
+      continue;
+    }
     const materialNumber = cell(raw[at('Material No.')]);
     const rawMaterialCode = cell(raw[at('Raw Material Code')]);
-    const consumption = Number(cell(raw[at('Consumption')]).replace(',', '.'));
+    const read = cellNumber(raw[at('Consumption')]);
+    const consumption = read.ok ? read.value ?? 0 : 0;
     const uom = cell(raw[at('UoM')]);
     if (!materialNumber || !rawMaterialCode) {
       problems.push(`BOM row ${sheetRow}: the Material No. and the Raw Material Code are both needed.`);
+      continue;
+    }
+    if (read.ok === false && read.ambiguous) {
+      problems.push(`BOM row ${sheetRow}, column Consumption: ${read.reason}`);
       continue;
     }
     if (!(consumption > 0)) {
@@ -139,7 +211,25 @@ export function readImportBomLines(table: ReadonlyArray<readonly unknown[]>): Re
     }
     lines.push({ sheetRow, materialNumber, rawMaterialCode, consumption, uom, processStage: cell(raw[at('Process Stage')]) });
   }
-  return { missingColumns: [], lines, problems };
+  if (lines.length > IMPORT_BOM_MAX_LINES) problems.push(`The "${IMPORT_BOM_SHEET}" sheet has ${lines.length} lines; at most ${IMPORT_BOM_MAX_LINES} are imported at once.`);
+  return { missingColumns: [], lines, problems, notes: unreadColumnNotes(table, headerAt, IMPORT_BOM_COLUMNS, 'BOM sheet: c') };
+}
+
+/** The stage a BOM line is stored with: an empty one is OTHER. Lines are compared on this, never on the stage as typed. */
+export const importBomStage = (stage: string | null | undefined): string => normalizeBomStage(String(stage ?? '').trim());
+
+/** The same raw material twice in one stage of one cable: approval would fail on the unique line, so the upload refuses it. */
+export function repeatedBomLineProblems(lines: readonly ImportBomLine[]): string[] {
+  const seen = new Map<string, number>();
+  const problems: string[] = [];
+  for (const line of lines) {
+    const stage = importBomStage(line.processStage);
+    const key = `${line.materialNumber.toUpperCase()}|${line.rawMaterialCode.toUpperCase()}|${stage}`;
+    const first = seen.get(key);
+    if (first !== undefined) problems.push(`BOM row ${line.sheetRow}: ${line.rawMaterialCode} is repeated for ${line.materialNumber} in the ${stage.toLowerCase()} stage (first on row ${first}). Give each raw material once per stage; an empty stage is the other stage.`);
+    else seen.set(key, line.sheetRow);
+  }
+  return problems;
 }
 
 /** The fields of an existing Cable Master cable that the template can change, with the template column that carries each. */
@@ -190,8 +280,8 @@ export interface CurrentBomLine {
   uom: string;
 }
 
-const bomKey = (code: string, stage: string) => `${String(code).trim().toUpperCase()}|${String(stage ?? '').trim().toUpperCase()}`;
-const bomLabel = (code: string, stage: string) => `BOM ${String(code).trim()}${stage ? ` (${String(stage).trim().toLowerCase()})` : ''}`;
+export const bomKey = (code: string, stage: string) => `${String(code).trim().toUpperCase()}|${importBomStage(stage)}`;
+export const bomLabel = (code: string, stage: string) => `BOM ${String(code).trim()}${stage ? ` (${String(stage).trim().toLowerCase()})` : ''}`;
 const bomFigure = (consumption: number, uom: string) => `${Number(consumption.toFixed(6))} ${uom}`.trim();
 
 /**
@@ -276,6 +366,8 @@ export interface CableImportBatchView {
   /** Why not, in words, when the viewer is a manager who cannot. */
   cannotDecideBecause: string | null;
   pendingRows: number;
+  /** What the upload did not read (columns the template does not know). */
+  readNotes?: string[];
   rows: CableImportRowView[];
 }
 
@@ -313,7 +405,7 @@ export function sameImportBom(
   b: ReadonlyArray<{ rawMaterialCode: string; consumption: number; uom: string; processStage: string }>
 ): boolean {
   const key = (l: { rawMaterialCode: string; consumption: number; uom: string; processStage: string }) =>
-    `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${String(l.processStage ?? '').trim().toUpperCase()}`;
+    `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${importBomStage(l.processStage)}`;
   const x = a.map(key).sort();
   const y = b.map(key).sort();
   return x.length === y.length && x.every((k, i) => k === y[i]);

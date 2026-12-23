@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS, cableImportDecisionGate, canUploadCableImport, missingColumns, proposedChangeOf, readImportBomLines, readImportCableRows,
+  IMPORT_BOM_COLUMNS, IMPORT_CABLE_COLUMNS, cableImportDecisionGate, canUploadCableImport, missingColumns, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows,
+  repeatedBomLineProblems, sameImportBom,
 } from './cableImport';
 
 const header = [...IMPORT_CABLE_COLUMNS];
@@ -52,5 +53,43 @@ describe('R13-9 the import workbook (pure rules)', () => {
     for (const roles of [['SYSTEM_ADMINISTRATOR'], ['TECHNICAL_OFFICE_ENGINEER'], ['SALES_REPRESENTATIVE'], ['CUSTOMER_USER'], []]) assert.equal(gate(roles, 'other').allowed, false, roles.join());
     assert.equal(gate(['SYSTEM_ADMINISTRATOR', 'TECHNICAL_OFFICE_MANAGER'], 'other').allowed, true, 'a person who really holds the manager role may, whatever else they hold');
     assert.equal(gate(['TECHNICAL_OFFICE_MANAGER'], undefined as unknown as string).allowed, true);
+  });
+
+  it('R13-14.1: weight and outer diameter are empty or a clear number above zero, named by row and column', () => {
+    const ok = readImportCableRows([header, cableRow({ 'Weight kg/km': '1,234.5', 'Outer Diameter mm': '' })]);
+    assert.deepEqual([ok.problems, ok.rows[0].values['Weight kg/km'], ok.rows[0].values['Outer Diameter mm']], [[], '1234.5', '']);
+    const bad = readImportCableRows([header, cableRow({ 'Weight kg/km': 'heavy', 'Outer Diameter mm': '0' }), cableRow({ 'Material No.': 'M-2', 'Weight kg/km': '1,234' })]);
+    assert.match(bad.problems.join(' | '), /Row 2, column Outer Diameter mm: the value must be a number above zero\./);
+    assert.match(bad.problems.join(' | '), /Row 2, column Weight kg\/km: "heavy" is not a number\./);
+    assert.match(bad.problems.join(' | '), /Row 3, column Weight kg\/km: "1,234" can be read two ways/);
+  });
+
+  it('R13-14.1: a formula with no result and an Excel error are named by sheet, row and column; row numbers follow the sheet', () => {
+    const broken: unknown[] = cableRow();
+    broken[header.indexOf('Sheath')] = { value: null, text: '#REF!', error: true };
+    const out = readImportCableRows([[], [], header, [], broken, cableRow({ 'Material No.': 'M-2' })]);
+    assert.deepEqual(out.problems, ['Sheet "Cables", row 5, column Sheath: the cell holds the Excel error #REF!.']);
+    assert.deepEqual(out.rows.map((r) => r.sheetRow), [6]);
+    const bom = readImportBomLines([[...IMPORT_BOM_COLUMNS], ['M-1', 'RM', { value: null, text: '', formulaWithoutValue: true }, 'kg', '']]);
+    assert.match(bom.problems[0], /^Sheet "BOM", row 2, column Consumption: the formula has no saved result/);
+    assert.deepEqual(readImportBomLines([[...IMPORT_BOM_COLUMNS], ['M-1', 'RM', '1,234', 'kg', '']]).problems.map((p) => /two ways/.test(p)), [true]);
+  });
+
+  it('R13-14.1: a template column twice is refused by name; an unknown column with a value is noted, an empty one is not', () => {
+    assert.deepEqual(readImportCableRows([[...header, 'Sheath'], cableRow()]).problems, ['The "Cables" sheet has the column Sheath more than once.']);
+    assert.deepEqual(readImportBomLines([[...IMPORT_BOM_COLUMNS, 'UoM']]).problems, ['The "BOM" sheet has the column UoM more than once.']);
+    const noted = readImportCableRows([[...header, 'Colour', 'Empty'], [...cableRow(), 'red', '']]);
+    assert.deepEqual(noted.notes, ['Column Colour is not in the template and was not read.']);
+    assert.deepEqual(readImportCableRows([header, cableRow()]).notes, []);
+    assert.deepEqual(readImportBomLines([[...IMPORT_BOM_COLUMNS], ['M-1', 'RM', '1', 'kg', '', 'x']]).notes, ['BOM sheet: column F (no heading) is not in the template and was not read.']);
+  });
+
+  it('R13-14.1: an empty BOM stage and OTHER are the same line, in the repeat check and in the comparisons', () => {
+    const line = (processStage: string, sheetRow: number) => ({ sheetRow, materialNumber: 'M-1', rawMaterialCode: 'RM', consumption: 1, uom: 'kg', processStage });
+    assert.match(repeatedBomLineProblems([line('', 2), line('other', 3)])[0], /BOM row 3: RM is repeated for M-1 in the other stage \(first on row 2\)/);
+    assert.deepEqual(repeatedBomLineProblems([line('', 2), line('sheath', 3)]), []);
+    assert.deepEqual(proposedBomChangeOf([line('', 2)], [{ rawMaterialCode: 'RM', processStage: 'OTHER', consumption: 1, uom: 'kg' }]), {});
+    assert.equal(sameImportBom([line('', 2)], [line('OTHER', 2)]), true);
+    assert.equal(sameImportBom([line('', 2)], [line('SHEATH', 2)]), false);
   });
 });
