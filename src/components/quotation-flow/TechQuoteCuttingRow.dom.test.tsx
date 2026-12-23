@@ -352,6 +352,90 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     assert.ok(optimizeCalls() > 0);
     await page.unmount();
   });
+
+  it('R13-14.6: a new line tolerance or a changed approved drum checks the untouched suggestion again', async () => {
+    const approved = (usableM: number) => ({ drumCode: 'EWD800', lengthM: 500, capacity: { usableM, reasons: [] } });
+    const Host: React.FC = () => {
+      const [l, setL] = useState(nothingEntered({ requestedLengthMeters: 440, approvedDrum: approved(450) }));
+      return (
+        <div>
+          <button type="button" data-testid="tolerance-5" onClick={() => setL({ ...l, cableTolerancePercent: 5 })}>5</button>
+          <button type="button" data-testid="tolerance-1" onClick={() => setL({ ...l, cableTolerancePercent: 1 })}>1</button>
+          <button type="button" data-testid="drum-holds-less" onClick={() => setL({ ...l, approvedDrum: approved(400) })}>less</button>
+          <TechQuoteCuttingRow {...props({ line: l })} />
+        </div>
+      );
+    };
+    lines = [nothingEntered()];
+    const page = await mount(<Host />);
+    const suggested = () => page.all(approvedNote).length === 1 && cutInputs(page.host).map((i) => i.value).join() === '440';
+    assert.ok(suggested(), '440 m with 1 % is 444.4 m');
+    calls.length = 0;
+    await page.click(page.byTestId('tolerance-5'));
+    assert.match(page.host.querySelector(misfitAlert)!.textContent ?? '', /cannot hold 440 m: .*required maximum length is 462 m\./);
+    assert.equal(page.all(approvedNote).length, 0);
+    assert.ok(cutInputs(page.host).every((i) => i.value !== '440'), 'the lines that no longer fit are gone');
+    assert.ok(optimizeCalls() > 0);
+    await page.click(page.byTestId('tolerance-1'));
+    assert.ok(suggested(), 'it fits again');
+    assert.equal(page.all(misfitAlert).length, 0);
+    assert.equal(page.all('[data-testid="techquote-cutting-unsaved"]').length, 0, 'a proposal is still not an edit');
+    await page.click(page.byTestId('drum-holds-less'));
+    assert.match(page.host.querySelector(misfitAlert)!.textContent ?? '', /Maximum usable length is 400 m/);
+    assert.equal(page.all(approvedNote).length, 0);
+    await page.unmount();
+  });
+
+  it('R13-14.6: a length typed on a line with no drum yet is never refilled over', async () => {
+    lines = [nothingEntered()];
+    // A new line on the suggested ones: a length, no drum yet.
+    const offered = await mount(<TechQuoteCuttingRow {...props({ line: nothingEntered() })} />);
+    await offered.click(offered.button(/Add Drum Line/));
+    await offered.type(cutInputs(offered.host)[2], '100');
+    const box = offered.byTestId('techquote-cutting-required');
+    await offered.type(box, '800');
+    await commit(box);
+    assert.deepEqual(cutInputs(offered.host).map((i) => i.value), ['400', '200', '100']);
+    await offered.unmount();
+    // The one blank line left when the approved drum was passed over (the automatic choice fails in this test).
+    const passedOver = await mount(<TechQuoteCuttingRow {...props({ line: tooShort() })} />);
+    await passedOver.type(cutInputs(passedOver.host)[0], '150');
+    const required = passedOver.byTestId('techquote-cutting-required');
+    await passedOver.type(required, '250');
+    await commit(required);
+    assert.deepEqual(cutInputs(passedOver.host).map((i) => i.value), ['150']);
+    assert.equal(passedOver.all(misfitAlert).length, 0, 'the drum holds 250 m: the old message goes');
+    await passedOver.unmount();
+  });
+
+  it('R13-14.6: after the panel works out the best fit again, a later length the approved drum holds is offered it again', async () => {
+    let asked = 0;
+    const planned = (drums: number, lengthM: number) => ({
+      drumId: 'EWD630', drumCode: 'EWD630', numberOfDrums: drums, cuttingLengthM: lengthM, nominalCuttingLengthM: lengthM, cableTolerancePercent: 0, drumTolerancePercent: 0,
+      minimumAllowedLengthM: lengthM, maximumAllowedLengthM: lengthM, maximumUsableLengthM: 1000, lengthUtilizationPercent: 50, loadUtilizationPercent: 50,
+      cableWeightKg: 100, emptyDrumNetWeightKg: 60, grossLoadedDrumWeightKg: 160, validationStatus: 'VALID', validationReasons: [],
+    });
+    answer = (call) => {
+      if (!/\/drums\/optimize$/.test(call.url)) return undefined;
+      asked += 1;
+      const lineOfPlan = asked === 1 ? planned(2, 500) : planned(4, 250);
+      return { body: { plan: { method: 'AUTOMATIC', selectionMethod: 'AUTOMATIC', cableTolerancePercent: 0, totalLengthM: 1000, lines: [lineOfPlan], isValid: true, blockingReasons: [], rankingNotes: [] } } };
+    };
+    lines = [tooShort()];
+    const page = await mount(<TechQuoteCuttingRow {...props({ line: tooShort() })} />);
+    assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['500']);
+    await page.click(page.byTestId('techquote-cutting-choices'));
+    await page.click(page.button(/Automatic Optimization/));
+    assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['250'], 'the panel worked it out again');
+    const required = page.byTestId('techquote-cutting-required');
+    await page.type(required, '260');
+    await commit(required);
+    assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['260']);
+    assert.equal(page.all(misfitAlert).length, 0);
+    assert.ok(page.host.querySelector(approvedNote));
+    answer = () => undefined;
+    await page.unmount();
+  });
 });
 
 describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () => {
