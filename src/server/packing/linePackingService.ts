@@ -3,7 +3,7 @@ import { cableAsOfVersion, lineCableVersionInfo } from '../cableVersions/cableVe
 import { isCoilType, isPackingKind, type CoilType, type PackingKind } from '../../domain/packing/packingTypes';
 import type { ManualPackingRowInput } from '../../domain/packing/packingDistribution';
 import type { RequestActor } from '../auth';
-import { requireContentViewer, requireEngineer, loadWritableInquiry, recordTechnicalActivity } from '../quotationFlowTechnicalRepository';
+import { requireEngineer, loadWritableInquiry, recordTechnicalActivity } from '../quotationFlowTechnicalRepository';
 import { QuotationFlowError } from '../quotationFlowService';
 import { requirePrisma } from './packingAuth';
 import { loadPackingCatalog } from './packingCatalogRepository';
@@ -110,7 +110,7 @@ export async function setTechnicalLinePacking(inquiryId: string, lineId: string,
 
 /** The list the engineer chooses from by hand: the drums and the packings, grouped. No price. */
 export async function listLinePackingChoices(inquiryId: string, lineId: string, actor: RequestActor) {
-  await requireContentViewer(actor, inquiryId);
+  requireEngineer(actor);
   await loadLine(inquiryId, lineId);
   const prisma = requirePrisma();
   const [drums, items] = await Promise.all([

@@ -40,6 +40,9 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.engineer2 = await testPerson(stamp, 'eng2', 'TECHNICAL_OFFICE_ENGINEER');
     people.manager = await testPerson(stamp, 'mgr', 'TECHNICAL_OFFICE_MANAGER');
+    people.procurement = await testPerson(stamp, 'proc', 'PROCUREMENT_USER');
+    people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+    people.planning = await testPerson(stamp, 'plan', 'PLANNING_USER');
     const prisma = getPrisma()!;
     masters = await seedCostableMasters(stamp);
     // The fixture cable becomes a plain single core 1x2.5 (copper, PVC, no sheath): table 1 of the sheet.
@@ -112,6 +115,15 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
     assert.deepEqual([row.packingEnabled, row.packingType, row.coilType, row.reelCode, row.packingPlan], [false, null, null, null, null]);
     assert.equal(JSON.stringify((await line()).drumSchedule), scheduleBefore);
     assert.deepEqual(await suggestTechnicalOfficeDrums(inquiryId, lineId, { totalLengthM: 5000 }, people.engineer), before);
+  });
+
+  it('the packing choices follow the engineer rule: Sales, Procurement, Costing and Planning cannot read them, the Technical Office can', async () => {
+    for (const who of ['sales', 'procurement', 'costing', 'planning'] as const) {
+      const err = await refusal(listLinePackingChoices(inquiryId, lineId, people[who]));
+      assert.equal(err.code, 'FORBIDDEN', `${who} is refused`);
+    }
+    assert.ok((await listLinePackingChoices(inquiryId, lineId, people.engineer)).drums.length > 0, 'the engineer reads the list');
+    assert.ok((await listLinePackingChoices(inquiryId, lineId, people.manager)).drums.length > 0, 'the manager reads the list');
   });
 
   it('by hand: drums and packings in one list; spools and a drum can be mixed on one cable', async () => {
