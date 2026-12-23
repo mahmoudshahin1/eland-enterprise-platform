@@ -79,35 +79,6 @@ export const LinesTable: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => (
   </div>
 );
 
-export const BomSummary: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => {
-  const withBom = lines.filter((l) => l.bom.total > 0);
-  if (withBom.length === 0) return <p className="text-xs text-slate-500">No bill of materials is recorded for these cables.</p>;
-  return (
-    <div className="space-y-2">
-      {withBom.map((l) => (
-        <div key={l.id}>
-          <p className="text-[11px] font-semibold text-slate-700">
-            Line {l.lineNumber} — {l.materialNumber} ({l.bom.total} components)
-          </p>
-          <ul className="mt-1 grid gap-x-4 sm:grid-cols-2">
-            {l.bom.rows.map((b, i) => (
-              <li key={`${b.rawMaterialCode}-${b.processStage}-${i}`} className="flex justify-between gap-2 border-b border-slate-100 py-0.5 text-[11px]">
-                <span className="truncate">
-                  <span className="font-mono">{b.rawMaterialCode}</span> {b.rawMaterialName ?? ''}
-                </span>
-                <span className="tabular-nums text-slate-600">
-                  {b.quantity} {b.unit}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {l.bom.total > l.bom.rows.length && <p className="text-[10px] text-slate-500">Showing {l.bom.rows.length} of {l.bom.total} components.</p>}
-        </div>
-      ))}
-    </div>
-  );
-};
-
 export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => {
   const costed = lines.filter((l) => l.costing);
   if (costed.length === 0) return <p className="text-xs text-slate-500">No costing snapshot is stored for this inquiry yet.</p>;

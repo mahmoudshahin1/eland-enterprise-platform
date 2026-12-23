@@ -1,3 +1,4 @@
+import { BOM_REFUSED_MESSAGE, canReadBom } from './bomAccess';
 import { Router } from 'express';
 import { CostingRunStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
@@ -59,6 +60,10 @@ async function requireInternalCostingReadAuth(
 export const costingRouter = Router();
 
 costingRouter.get('/readiness/:materialNumber', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  if (!actor.id && !actor.email && !actor.name) return res.status(401).json({ error: 'Sign in is required to view costing readiness.', code: 'UNAUTHORIZED' });
+  // Its messages name the materials of the cable.
+  if (!canReadBom(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   try {
     const list = await evaluateCableCostingReadiness(req.params.materialNumber);
     if (!list.length) return res.status(404).json({ error: 'Cable not found.' });

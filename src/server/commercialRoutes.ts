@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
+import { canReadBomOfQuotation, messagesWithoutMaterials } from './bomAccess';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
 import { listApprovedShipmentMasters, resolveShipmentCustomerMasterId } from './shippingCostRepository';
@@ -72,6 +73,7 @@ import { getPrisma } from './db';
 import {
   projectInquiryForActor,
   projectInquiryListForActor,
+  projectLineCalculationForActor,
   projectLineCostingForActor,
   projectQuotationListForActor,
 } from './commercialProjection';
@@ -688,11 +690,13 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
     // (inside this try, so its 403 and a database failure map to responses).
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { inquiry, lines } = await calculateInquiryCost(req.params.id, actor);
+    const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
       lines: lines.map((row) => ({
         ...row,
-        result: row.result ? projectLineCostingForActor(row.result, actor) : undefined,
+        blockingReasons: bomReadable ? row.blockingReasons : messagesWithoutMaterials(row.blockingReasons, row.result),
+        result: row.result ? projectLineCostingForActor(row.result, actor, bomReadable) : undefined,
       })),
       message: 'Inquiry costing completed.',
     });
@@ -722,14 +726,16 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
   const parsed = parseCostingOverrides(req.body);
   if (parsed.ok === false) return res.status(400).json({ error: parsed.error, code: 'VALIDATION_FAILED' });
 
+  let bomReadable = false;
   try {
     // Inside this try, so its 403 and a database failure map to responses.
     await assertMayViewLineCostBreakdown(actor, req.params.id);
+    bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     const { result, line } = await calculateInquiryLineCost(req.params.id, req.params.lineId, actor, { overrides: parsed.overrides });
     // The inquiry itself is only returned to users who may manage inquiries (costing users get the costing result only).
     const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id, inquiryFileViewerOf(actor)) : null;
     res.json({
-      result: projectLineCostingForActor(result, actor),
+      result: projectLineCostingForActor(result, actor, bomReadable),
       line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
       message: 'Cost calculated successfully.',
@@ -740,10 +746,10 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
     if (err.code === 'COSTING_LOCKED') return res.status(409).json({ error: err.message, code: err.code });
     if (COSTING_UNPROCESSABLE.has(err.code)) {
       return res.status(422).json({
-        error: err.message,
+        error: bomReadable ? err.message : messagesWithoutMaterials([err.message], err.result)[0],
         code: err.code,
-        blockingReasons: err.blockingReasons || [],
-        result: err.result ? projectLineCostingForActor(err.result, actor) : undefined,
+        blockingReasons: bomReadable ? err.blockingReasons || [] : messagesWithoutMaterials(err.blockingReasons, err.result),
+        result: err.result ? projectLineCostingForActor(err.result, actor, bomReadable) : undefined,
       });
     }
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -759,15 +765,12 @@ inquiriesRouter.get('/:id/lines/:lineId/costing', async (req, res) => {
     // The Costing workbench's breakdown: not for a Sales representative on a Sales quotation (the tab list's rule).
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const costing = await getInquiryLineCosting(req.params.id, req.params.lineId, actor);
+    const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
       ...costing,
-      breakdown: projectLineCostingForActor(costing.breakdown, actor),
-      calculation: costing.calculation
-        ? {
-            ...costing.calculation,
-            outputSnapshot: projectLineCostingForActor(costing.calculation.outputSnapshot, actor),
-          }
-        : null,
+      breakdown: projectLineCostingForActor(costing.breakdown, actor, bomReadable),
+      line: projectInquiryForActor({ lines: [costing.line] }, actor).lines?.[0] ?? costing.line,
+      calculation: costing.calculation ? projectLineCalculationForActor(costing.calculation, actor, bomReadable) : null,
     });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });

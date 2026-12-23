@@ -60,6 +60,7 @@ import {
   listCableMasterAttachments,
   upsertCableMasterAttachment,
 } from './attachmentRepository';
+import { mayOpenCableFile } from './bomAccess';
 import {
   commitKind,
   memoryImportStores,
@@ -365,7 +366,7 @@ masterDataRouter.get('/cables/:materialNumber/attachments', async (req, res) => 
     });
     if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     const attachments = await listCableMasterAttachments(req.params.materialNumber);
-    res.json({ attachments });
+    res.json({ attachments: attachments.filter((a) => mayOpenCableFile(actor, a.kind)) });
   } catch (err) {
     pgError(res, err);
   }
@@ -394,6 +395,7 @@ masterDataRouter.get('/cables/:materialNumber/attachments/:attachmentId', async 
     });
     if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     const row = await getCableMasterAttachmentContent(req.params.materialNumber, req.params.attachmentId);
+    if (!mayOpenCableFile(actor, row.kind)) return res.status(404).json({ error: 'Attachment not found.' });
     res.setHeader('Content-Type', row.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
     res.send(Buffer.from(row.content));
