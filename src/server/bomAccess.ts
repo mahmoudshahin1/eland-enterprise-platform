@@ -56,25 +56,42 @@ function materialWords(result: Json): string[] {
   const sheet = objectOf(result.costSheet);
   const input = objectOf(sheet?.input);
   const estimate = objectOf(sheet?.result);
-  const rows = [...rowsOf(result.materialBreakdown), ...rowsOf(result.unpricedMaterials), ...rowsOf(input?.materials), ...rowsOf(input?.bom), ...rowsOf(estimate?.lines)];
+  const rows = [...rowsOf(result.materialBreakdown), ...rowsOf(result.unpricedMaterials), ...rowsOf(input?.materials), ...rowsOf(input?.bom), ...rowsOf(estimate?.lines), ...rowsOf(estimate?.priceAlarms), ...rowsOf(sheet?.errors)];
   const words = rows.flatMap((r) => [r.rawMaterialCode, r.rawMaterialDesc, r.materialCode, r.code, r.description]);
   return [...new Set(words.filter((w): w is string => typeof w === 'string' && w.trim().length > 1).map((w) => w.toLowerCase()))];
 }
 
-const ABOUT_A_MATERIAL = /raw materials?\b|\bRM\b|\bBOM\b|bill of materials|Gate [234] Failed|Unpriced|^\s*[A-Z0-9][A-Z0-9._/-]{2,}\s*:\s/;
+const ABOUT_A_MATERIAL = /raw materials?\b|\bRM\b|\bBOM\b|bill of materials|Gate [234] Failed|Unpriced|Missing price:|\bscrap\b/i;
+/** What a message may start with: "ALARM: ", then an error code of the estimate ("FX_NOT_CONFIGURED: "). Neither names a material. */
+const ALARM_OR_ERROR_CODE = /^\s*(?:ALARM:\s+)?(?:[A-Z]+(?:_[A-Z]+)+:\s+)?/;
+/** A code before the reason, as the material engine writes it: "RM-12: No exchange rate for EUR (FX_RATE_MISSING)." */
+const LEADING_CODE = /^[A-Z0-9][A-Z0-9._/-]{2,}\s*:\s+/;
 
-/** The messages of a costing with every one that speaks of a material replaced by one neutral line. Other messages stay word for word. */
+/** One message for a reader without the BOM: word for word, or without the code it starts with, or (when it is about a material) the neutral line. */
+function messageWithoutMaterial(message: string, words: string[]): string {
+  const start = ALARM_OR_ERROR_CODE.exec(message)?.[0] ?? '';
+  const reason = message.slice(start.length).replace(LEADING_CODE, '');
+  const text = reason.toLowerCase();
+  if (ABOUT_A_MATERIAL.test(reason) || words.some((w) => text.includes(w))) return MATERIAL_DATA_NOT_READY;
+  return start + reason;
+}
+
+/**
+ * The messages of a costing for a reader without the BOM. One that speaks of a material becomes one neutral line; any other keeps its real
+ * reason (a missing exchange rate, a drum without a price), without a material's code in front of it.
+ */
 export function messagesWithoutMaterials(messages: unknown, result?: unknown): string[] {
   const words = materialWords(objectOf(result) ?? {});
-  const out: string[] = [];
-  for (const message of Array.isArray(messages) ? messages : []) {
-    if (typeof message !== 'string') continue;
-    const text = message.toLowerCase();
-    const kept = ABOUT_A_MATERIAL.test(message) || words.some((w) => text.includes(w)) ? MATERIAL_DATA_NOT_READY : message;
-    if (!out.includes(kept)) out.push(kept);
-  }
-  return out;
+  const texts = (Array.isArray(messages) ? messages : []).filter((m): m is string => typeof m === 'string');
+  return [...new Set(texts.map((m) => messageWithoutMaterial(m, words)))];
 }
+
+/** What Sales reads of an estimate: the totals per km and per line, the margin, and the exchange rates. No scrap rule and no price bracket. */
+const ESTIMATE_TOTALS = [
+  'drumCostPerKm', 'materialPerKmQuote', 'materialPerKmBase', 'overheadFraction', 'costPerKm', 'pricePerKm', 'km', 'totalPrice', 'totalCost', 'shipping', 'insuranceCharged',
+  'grandPrice', 'grandCost', 'markup', 'quoteRate', 'usdRate', 'basis', 'quoteCurrency', 'marginMode', 'margin', 'ratesUsed',
+] as const;
+const only = (source: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((k) => k in source).map((k) => [k, source[k]]));
 
 /** Gate errors and price alarms of an estimate, without the material code they carry. */
 function alarmsWithoutMaterials(alarms: unknown, result: Json): Json[] {
@@ -95,14 +112,17 @@ export function costingTotalsOnly<T>(result: T): T {
     const { layerTotals: _layers, ...kept } = totals;
     copy.totals = kept;
   }
+  // The metal rates of the copper and aluminium layers are the estimate's own input; the freight and packing layers stay.
+  const extension = objectOf(copy.extensionLayers);
+  if (extension) copy.extensionLayers = only(extension, ['logistics', 'packing']);
   const sheet = objectOf(copy.costSheet);
   if (sheet) {
     const input = objectOf(sheet.input);
     const estimate = objectOf(sheet.result);
     copy.costSheet = {
       ...sheet,
-      ...(input ? { input: { ...input, materials: [], bom: [] } } : {}),
-      ...(estimate ? { result: { ...estimate, lines: [], priceAlarms: alarmsWithoutMaterials(estimate.priceAlarms, source), materialLinesHidden: true } } : {}),
+      ...(input ? { input: { drums: rowsOf(input.drums).map((d) => only(d, ['count', 'size', 'len'])) } } : {}),
+      ...(estimate ? { result: { ...only(estimate, ESTIMATE_TOTALS), materialLinesHidden: true } } : {}),
       ...(Array.isArray(sheet.warnings) ? { warnings: messagesWithoutMaterials(sheet.warnings, source) } : {}),
       ...(Array.isArray(sheet.errors) ? { errors: alarmsWithoutMaterials(sheet.errors, source) } : {}),
     };

@@ -12,7 +12,7 @@ const RESULT = {
   persisted: false,
   calculationId: 'calc-1',
   blockingReasons: ['Gate 4 Failed: RM-77 has no price.', 'No drum price for DR18; packing was treated as 0.'],
-  calculationWarnings: ['Copper tape is not priced.', 'No margin is configured; the indicative selling price equals cost.', 'XL-9: No approved price (PRICE_NOT_CONFIGURED).'],
+  calculationWarnings: ['Copper tape is not priced.', 'No margin is configured; the indicative selling price equals cost.', 'XL-9: No raw material price is approved (PRICE_NOT_CONFIGURED).'],
   materialBreakdown: [{ rawMaterialCode: 'RM-77', rawMaterialDesc: 'Copper tape', totalConsumption: 777.7, lineCost: 12 }],
   layers: [{ code: 'CONDUCTOR' }],
   gates: [{ message: 'RM-77' }],
@@ -21,8 +21,8 @@ const RESULT = {
     assumedDrumPlan: true,
     warnings: ['RM-77 has two prices.', 'Freight is included.'],
     errors: [{ code: 'E1', message: 'RM-77 has no price', materialCode: 'RM-77' }],
-    input: { drums: [{ count: 1 }], materials: [{ code: 'RM-77', description: 'Copper tape' }], bom: [{ materialCode: 'RM-77', kgPerKm: 777.7 }] },
-    result: { totalCost: 990, margin: 0.2, drumCostPerKm: 5, priceAlarms: [{ code: 'MISSING_PRICE', message: 'Missing price: RM-77.', materialCode: 'RM-77' }], lines: [{ materialCode: 'RM-77', kgPerKm: 777.7 }] },
+    input: { drums: [{ count: 1, size: 'DR18', len: 1000, price: 260 }], rules: { screen_wire: { v: 0.03 } }, tiers: [{ min: 1000, adj: 0.02 }], lme: { CU: 9000 }, materials: [{ code: 'RM-77', description: 'Copper tape' }], bom: [{ materialCode: 'RM-77', kgPerKm: 777.7 }] },
+    result: { tier: { min: 1000, adj: 0.02 }, tierAdj: 0.02, totalCost: 990, margin: 0.2, drumCostPerKm: 5, priceAlarms: [{ code: 'MISSING_PRICE', message: 'Missing price: RM-77.', materialCode: 'RM-77' }], lines: [{ materialCode: 'RM-77', kgPerKm: 777.7 }] },
   },
 };
 const MATERIAL = /RM-77|Copper tape|777\.7|CONDUCTOR|XL-9/;
@@ -48,7 +48,8 @@ describe('a costing result without its materials', () => {
     assert.doesNotMatch(JSON.stringify(out), MATERIAL);
     assert.deepEqual(out.totals, { materialCost: '900', manufacturingTotal: '990', lineTotal: '1100' });
     assert.equal(out.costSheet.result.totalCost, 990);
-    assert.deepEqual(out.costSheet.input.drums, [{ count: 1 }]);
+    assert.deepEqual(out.costSheet.input, { drums: [{ count: 1, size: 'DR18', len: 1000 }] }, 'no scrap rule, price bracket or metal price');
+    assert.equal('tier' in out.costSheet.result || 'tierAdj' in out.costSheet.result, false);
     assert.deepEqual(out.blockingReasons, [MATERIAL_DATA_NOT_READY, 'No drum price for DR18; packing was treated as 0.']);
     assert.deepEqual(out.calculationWarnings, [MATERIAL_DATA_NOT_READY, 'No margin is configured; the indicative selling price equals cost.']);
     assert.deepEqual(out.costSheet.warnings, [MATERIAL_DATA_NOT_READY, 'Freight is included.']);
@@ -59,6 +60,17 @@ describe('a costing result without its materials', () => {
     const out = costingForCustomer(RESULT);
     assert.deepEqual(Object.keys(out).sort(), ['blockingReasons', 'errorCode', 'persisted', 'status']);
     assert.deepEqual(out.blockingReasons, [MATERIAL_DATA_NOT_READY, 'No drum price for DR18; packing was treated as 0.']);
+  });
+
+  it('messages: the real reason stays when it names no material; a material code in front of it goes', () => {
+    assert.deepEqual(
+      messagesWithoutMaterials(
+        ['FX_NOT_CONFIGURED: Missing exchange rate for EUR.', 'ALARM: FX_NOT_CONFIGURED: Missing exchange rate for EUR.', 'RM-55: No exchange rate for GBP (FX_RATE_MISSING).', 'MISSING_LME: Missing LME CU cash price (USD per tonne).', 'SETTINGS_MISSING: No ACTIVE Costing Estimate Setting.', 'DRUM_CONFIGURATION_REQUIRED'],
+        RESULT
+      ),
+      ['FX_NOT_CONFIGURED: Missing exchange rate for EUR.', 'ALARM: FX_NOT_CONFIGURED: Missing exchange rate for EUR.', 'No exchange rate for GBP (FX_RATE_MISSING).', 'MISSING_LME: Missing LME CU cash price (USD per tonne).', 'SETTINGS_MISSING: No ACTIVE Costing Estimate Setting.', 'DRUM_CONFIGURATION_REQUIRED']
+    );
+    assert.deepEqual(messagesWithoutMaterials(['MISSING_PRICE: Missing price: RM-9', 'RM-9: RM-77 is not kg (PRICE_UOM_INCOMPATIBLE).', 'Rule screen_wire: unknown scrap kind.'], RESULT), [MATERIAL_DATA_NOT_READY]);
   });
 
   it('messages: not an array, or empty, gives an empty list', () => {

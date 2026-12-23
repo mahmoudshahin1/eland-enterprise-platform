@@ -166,7 +166,7 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult & { ma
           <SummaryRow label="Grand total cost" value={num(result.grandCost)} strong />
           <SummaryRow label="Grand total price" value={num(result.grandPrice)} strong />
           <SummaryRow label="Equivalent markup on cost" value={pct(result.markup)} />
-          <SummaryRow label="Volume tier adjustment" value={result.tier ? `${pct(result.tierAdj)} (from ${num(result.tier.min, 0)} m)` : 'None'} />
+          {!result.materialLinesHidden && <SummaryRow label="Volume tier adjustment" value={result.tier ? `${pct(result.tierAdj)} (from ${num(result.tier.min, 0)} m)` : 'None'} />}
         </dl>
       </Section>
 

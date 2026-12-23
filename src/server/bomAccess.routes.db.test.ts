@@ -23,7 +23,7 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 describe('A cable\'s materials reach only their readers', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
   const stamp = `BA${Date.now().toString(36)}`;
   const up = stamp.toUpperCase();
-  const MATERIAL = new RegExp(`RM-[A-Z]+-${up}|(Conductor core|PVC insulation|PVC sheath) ${stamp}|materialBreakdown|layerTotals|consumptionPerKm|kgPerKm`, 'i');
+  const MATERIAL = new RegExp(`RM-[A-Z]+-${up}|(Conductor core|PVC insulation|PVC sheath) ${stamp}|materialBreakdown|layerTotals|consumptionPerKm|kgPerKm|"rules"|"tiers?"|"tierAdj"`, 'i');
   let masters: CostableMasters;
   let customerMasterId = '';
   let request = { id: '', lineId: '' };
@@ -145,6 +145,7 @@ describe('A cable\'s materials reach only their readers', { skip: !hasDb && 'DAT
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.match(res.text, new RegExp(`RM-INS-${up}`));
     assert.equal(res.json.result.materialBreakdown.length, 3);
+    assert.ok(res.json.result.costSheet.input.rules && Array.isArray(res.json.result.costSheet.input.tiers), 'Costing keeps the scrap rules and the price brackets');
   });
 
   it('on a Sales quotation Costing gets the materials only once the Technical Office released it', async () => {
