@@ -46,7 +46,7 @@ export const TechQuoteArrangeSave: React.FC<{ control: ContainerArrangeControl; 
         </div>
       ) : (
         <p className="text-[12px] text-slate-600" data-testid="techquote-arrange-readonly">
-          Only the engineer who holds the quotation, or a Technical Office manager, saves an arrangement. You can still try moves to see what the checks say.
+          Only the engineer who holds the quotation, or a Technical Office manager, arranges and saves. You see the plan as it stands; moves are not checked or made from here.
         </p>
       )}
       {control.saveNotice && (
