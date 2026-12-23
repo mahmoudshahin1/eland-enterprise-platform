@@ -5,7 +5,7 @@
 import { Prisma } from '@prisma/client';
 import { issue } from '../../platform/errors/domainError';
 import {
-  IMPORT_CABLE_DRUMS_SHEET, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_DRUMS_SHEET, IMPORT_DRUM_COLUMNS, classifyImportDrums, drumRowProblem,
+  IMPORT_CABLE_DRUMS_SHEET, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_DRUMS_SHEET, IMPORT_DRUM_COLUMNS, drumRowProblem,
   readImportCableDrumRows, readImportDrumRows, type ImportCableDrumRow,
 } from '../../domain/cableLibrary/importDrumSheets';
 import { compareImportDrum } from '../../domain/cableLibrary/importDrumReview';
@@ -50,17 +50,18 @@ export async function stagedDrumRows(db: Prisma.TransactionClient, read: ReadDru
   const problems: string[] = [];
   if (read.drumRows.length === 0 && read.listRows.length === 0) return { drums: [], lists: [], problems };
   const master = await drumMasterOf(db);
-  const classified = classifyImportDrums(read.drumRows, master.records);
-  problems.push(...classified.filter((c) => c.status === 'ERROR').map(drumRowProblem));
-  const drums = read.drumRows.map((row, i) => {
+  const drums = read.drumRows.map((row) => {
     const current = master.get(row.drumCode);
+    // The Drum Master's own classification, against the drum this code means.
+    const { classified, fields } = compareImportDrum(row.values, current);
+    if (classified.status === 'ERROR') problems.push(drumRowProblem({ ...classified, rowNumber: row.sheetRow }));
     return {
       sheetRow: row.sheetRow,
       drumCode: current?.drumCode ?? row.drumCode,
       params: row.values as unknown as Prisma.InputJsonValue,
       existingDrum: current !== null,
-      reviewAtUpload: (classified[i].status === 'ERROR' ? [] : compareImportDrum(row.values, current).fields) as unknown as Prisma.InputJsonValue,
-    } satisfies Prisma.CableImportDrumRowCreateWithoutBatchInput;
+      reviewAtUpload: fields as unknown as Prisma.InputJsonValue,
+    } satisfies Prisma.CableImportDrumRowCreateManyBatchInput;
   });
 
   const inMaster = await masterNumbersOf(db, [...new Set(read.listRows.map((r) => r.materialNumber))]);
@@ -85,7 +86,7 @@ export async function stagedDrumRows(db: Prisma.TransactionClient, read: ReadDru
         lengthM: new Prisma.Decimal(row.lengthM),
         isDefault: row.isDefault,
         listAtUpload: (before.get(row.materialNumber.toUpperCase()) ?? []) as unknown as Prisma.InputJsonValue,
-      }) satisfies Prisma.CableImportCableDrumRowCreateWithoutBatchInput
+      }) satisfies Prisma.CableImportCableDrumRowCreateManyBatchInput
   );
   return { drums, lists, problems };
 }

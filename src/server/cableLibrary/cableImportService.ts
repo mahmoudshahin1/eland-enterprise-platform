@@ -186,8 +186,9 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
         uploadedByName: actor.name || actor.email || null,
         rowCount: cables.rows.length,
         readNotes,
-        drumRows: { create: stagedDrums.drums },
-        cableDrumRows: { create: stagedDrums.lists },
+        // In bulk: a full file of drums and lists must stay inside the transaction's time.
+        drumRows: { createMany: { data: stagedDrums.drums } },
+        cableDrumRows: { createMany: { data: stagedDrums.lists } },
         rows: {
           create: cables.rows.map((r) => {
             const found = existingByNumber.get(r.materialNumber.toUpperCase());

@@ -56,9 +56,10 @@ export async function approveDrumRows(tx: Tx, rows: readonly CableImportDrumRow[
   if (rows.length === 0) return out;
   const before = await tx.drumMaster.findMany();
   const master = await drumMasterOf(tx);
-  const ordered = [...rows].sort((a, b) => a.sheetRow - b.sheetRow);
-  const classified = classifyImportDrums(ordered.map((r) => ({ sheetRow: r.sheetRow, values: stagedValuesOf(r.params) })), master.records, `${IMPORT_BATCH_PREFIX}${batch.id}`);
-  for (const row of classified) {
+  for (const staged of [...rows].sort((a, b) => a.sheetRow - b.sheetRow)) {
+    // Against the drum this code means, as the review compared it.
+    const current = master.get(staged.drumCode);
+    const [row] = classifyImportDrums([{ sheetRow: staged.sheetRow, values: stagedValuesOf(staged.params) }], current ? [current] : [], `${IMPORT_BATCH_PREFIX}${batch.id}`);
     if (row.status === 'ERROR') throw issue('CONFLICT', `Nothing was approved. Drum row ${row.rowNumber} (${row.drumCode}) cannot be approved: ${row.errors.map((e) => e.message).join(' ')}`);
     if (row.status === 'UNCHANGED') continue;
     const written = await writeDrumExcelRowTx(tx, row, before.find((d) => d.drumCode === row.uploaded!.drumCode), approver, `from the cable import ${batch.fileName}, approved by ${approver.name ?? 'a Technical Office manager'}`);
