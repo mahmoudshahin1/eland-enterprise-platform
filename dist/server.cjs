@@ -1554,10 +1554,10 @@ function readStore() {
     return [];
   }
 }
-function writeStore(entries) {
-  memoryStore = entries;
+function writeStore(entries2) {
+  memoryStore = entries2;
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries2));
 }
 function appendAudit(entry) {
   const full = {
@@ -7525,10 +7525,10 @@ async function backfillCableConstructionFromDescriptions(options = {}) {
   for (const field2 of BACKFILL_FIELDS) filled[field2] = 0;
   for (const patch of patches.values()) for (const [key2, value] of Object.entries(patch)) if (value !== null) filled[key2] += 1;
   if (!options.dryRun) {
-    const entries = [...patches.entries()];
-    for (let i = 0; i < entries.length; i += 200) {
+    const entries2 = [...patches.entries()];
+    for (let i = 0; i < entries2.length; i += 200) {
       await prisma5.$transaction(
-        entries.slice(i, i + 200).map(([materialNumber, data]) => prisma5.cableMaster.update({ where: { materialNumber }, data }))
+        entries2.slice(i, i + 200).map(([materialNumber, data]) => prisma5.cableMaster.update({ where: { materialNumber }, data }))
       );
     }
     const recordWrites = [...records.entries()].map(([materialNumber, record6]) => cableDerivedRecordWrite(prisma5, materialNumber, record6, previousRecords.get(materialNumber) ?? null)).filter((w) => w !== null);
@@ -40038,10 +40038,10 @@ function sameQuotation(a, b) {
   const key2 = a.inquiryGroupKey || a.inquiryNumber;
   return a.customerId === b.customerId && (b.inquiryGroupKey === key2 || b.inquiryNumber === key2);
 }
-async function quotationBoundLines(db7, quotation, entries) {
+async function quotationBoundLines(db7, quotation, entries2) {
   const bound = /* @__PURE__ */ new Set();
   if (!quotation.customerMasterId) return bound;
-  const candidates = entries.filter((e) => e.cable.ownerCustomerId === quotation.customerMasterId).map((e) => ({ ...e, batch: parseQuotationCableBatch(e.cable.sourceBatch) })).filter((e) => e.batch !== null);
+  const candidates = entries2.filter((e) => e.cable.ownerCustomerId === quotation.customerMasterId).map((e) => ({ ...e, batch: parseQuotationCableBatch(e.cable.sourceBatch) })).filter((e) => e.batch !== null);
   if (candidates.length === 0) return bound;
   const lines = await db7.commercialInquiryLine.findMany({
     where: { id: { in: [...new Set(candidates.map((c) => c.batch.lineId))] } },
@@ -47455,12 +47455,12 @@ async function loadPendingNewCables(quotation, records) {
   const prisma5 = prismaOrThrow5();
   const candidates = await prisma5.cableMaster.findMany({ where: { materialNumber: { in: pending.map((r) => r.record.materialNumber) }, approvalStatus: "PENDING_TO_APPROVAL" } });
   const cableOf = new Map(candidates.map((c) => [c.materialNumber, c]));
-  const entries = pending.flatMap((r) => {
+  const entries2 = pending.flatMap((r) => {
     const cable = cableOf.get(r.record.materialNumber);
     return cable ? [{ lineId: r.lineId, cable }] : [];
   });
-  const bound = await quotationBoundLines(prisma5, quotation, entries);
-  const rows = entries.filter((e) => bound.has(e.lineId));
+  const bound = await quotationBoundLines(prisma5, quotation, entries2);
+  const rows = entries2.filter((e) => bound.has(e.lineId));
   if (rows.length === 0) return /* @__PURE__ */ new Map();
   const bom = await prisma5.cableBomLine.findMany({ where: { cableMaterialNumber: { in: rows.map((r) => r.cable.materialNumber) }, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
   const attributeKeys = ["family", "voltage", "standard", "conductor", "conductorSize", "cores", "insulation", "screen", "armour", "sheath", "sheathColour", "coreColour"];
@@ -59655,10 +59655,10 @@ function scanZipWithLimits(bytes, limits) {
     }
   }
   if (eocd < 0) throw new ImportFileSecurityError("INVALID_ZIP", "The Excel file has no valid ZIP end record.");
-  const entries = readU16(bytes, eocd + 10);
+  const entries2 = readU16(bytes, eocd + 10);
   const centralSize = readU32(bytes, eocd + 12);
   const centralOffset = readU32(bytes, eocd + 16);
-  if (entries > limits.maxZipEntries) {
+  if (entries2 > limits.maxZipEntries) {
     throw new ImportFileSecurityError("ZIP_ENTRY_LIMIT", "The workbook contains too many ZIP entries.");
   }
   if (centralOffset + centralSize > bytes.length) {
@@ -59666,7 +59666,7 @@ function scanZipWithLimits(bytes, limits) {
   }
   let cursor = centralOffset;
   let totalUncompressed = 0;
-  for (let index = 0; index < entries; index += 1) {
+  for (let index = 0; index < entries2; index += 1) {
     if (readU32(bytes, cursor) !== ZIP_CENTRAL_MAGIC) {
       throw new ImportFileSecurityError("INVALID_ZIP", "The workbook ZIP directory is invalid.");
     }
@@ -59686,7 +59686,7 @@ function scanZipWithLimits(bytes, limits) {
     }
     cursor += recordSize;
   }
-  return { entries, uncompressedBytes: totalUncompressed };
+  return { entries: entries2, uncompressedBytes: totalUncompressed };
 }
 function validateImportFile(bytes, sourceFile) {
   if (!bytes.length || bytes.length > IMPORT_FILE_LIMITS.maxBytes) {
@@ -77620,6 +77620,29 @@ async function loadContainerStudyInputs(prisma5, inquiryId, now = /* @__PURE__ *
   return { inquiry, built, specs: { versions }, fingerprint, inputsHash: await currentContainerInputsHash(prisma5, inquiry.id) };
 }
 
+// src/server/containerStudy/studyPlanCache.ts
+var TTL_MS = 6e4;
+var MAX_ENTRIES = 100;
+var entries = /* @__PURE__ */ new Map();
+var studyPlanCacheStats = { hits: 0, misses: 0 };
+function cachedStudyPlans(key2, build3, nowMs = Date.now()) {
+  const found = entries.get(key2);
+  if (found && nowMs - found.at < TTL_MS) {
+    studyPlanCacheStats.hits += 1;
+    return found.value;
+  }
+  studyPlanCacheStats.misses += 1;
+  const value = build3();
+  entries.delete(key2);
+  entries.set(key2, { at: nowMs, value });
+  while (entries.size > MAX_ENTRIES) {
+    const oldest = entries.keys().next().value;
+    if (oldest === void 0) break;
+    entries.delete(oldest);
+  }
+  return value;
+}
+
 // src/server/containerStudy/containerStudyService.ts
 var PLAN_AUDIT_ENTITY = "QuotationContainerPlan";
 var PLAN_AUDIT_ACTION = "CONTAINER_PLAN_SAVED";
@@ -77687,9 +77710,10 @@ async function planHistory(inquiryId) {
     };
   });
 }
-function study(inputs, stuffing, canEdit, history) {
+function study(inputs, stuffing, canEdit, history, options = {}) {
   const { built, specs } = inputs;
-  const plans = buildStudyPlans(built.units, specs, stuffing, /* @__PURE__ */ new Date());
+  const build3 = () => buildStudyPlans(built.units, specs, stuffing, /* @__PURE__ */ new Date());
+  const plans = options.cache ? cachedStudyPlans(`${inputs.inquiry.id}|${inputs.fingerprint}|${inputs.inputsHash}|${stuffing}`, build3) : build3();
   const stamp2 = readContainerStudyStamp(inputs.inquiry.commercialMetadata, inputs.inquiry.id);
   return {
     plans,
@@ -77717,7 +77741,7 @@ async function getTechnicalContainerStudy(inquiryId, actor, query = {}) {
   const prisma5 = prismaOrThrow();
   const inputs = await loadContainerStudyInputs(prisma5, inquiryId);
   const canEdit = await canSave(inputs, actor);
-  return study(inputs, stuffingOf(query.stuffing), canEdit, await planHistory(inputs.inquiry.id)).view;
+  return study(inputs, stuffingOf(query.stuffing), canEdit, await planHistory(inputs.inquiry.id), { cache: true }).view;
 }
 async function canSave(inputs, actor) {
   try {
@@ -77728,15 +77752,18 @@ async function canSave(inputs, actor) {
     return false;
   }
 }
+var MAX_ARRANGED_CONTAINERS = 200;
+var MAX_UNITS_PER_CONTAINER = 200;
 function parseArrangement(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   if (!Array.isArray(r.containers) || r.containers.length === 0) return fail16("The arrangement has no containers.");
-  if (r.containers.length > 200) return fail16("The arrangement has too many containers.");
+  if (r.containers.length > MAX_ARRANGED_CONTAINERS) return fail16("The arrangement has too many containers.");
   const containers = r.containers.map((c, i) => {
     const cc = c && typeof c === "object" ? c : {};
     const typeCode = CONTAINER_TYPE_CODES.find((t) => t === cc.typeCode);
     if (!typeCode) return fail16(`Container ${i + 1}: ${String(cc.typeCode)} is not a container type.`);
     if (!Array.isArray(cc.units)) return fail16(`Container ${i + 1}: it has no list of drums and pallets.`);
+    if (cc.units.length > MAX_UNITS_PER_CONTAINER) return fail16(`Container ${i + 1}: it has too many drums and pallets (at most ${MAX_UNITS_PER_CONTAINER} in one container).`);
     const units = cc.units.map((u, j) => {
       const uu = u && typeof u === "object" ? u : {};
       if (typeof uu.unitId !== "string" || !uu.unitId) return fail16(`Container ${i + 1}, item ${j + 1}: it has no drum or pallet id.`);
@@ -78566,21 +78593,21 @@ function splitCableTable(rows, fileName, sheetLabel) {
   const warnings = [];
   const where = sheetLabel ? `${fileName} \u203A ${sheetLabel}` : fileName;
   const header = findHeader(rows);
-  const entries = [];
+  const entries2 = [];
   if (header) {
     for (let r = header.row + 1; r < rows.length; r += 1) {
       const cells = (rows[r] || []).map(cellText);
       if (cells.every((c) => !c)) continue;
       const draft = blankDraft(`${where} \xB7 row ${r + 1}`);
       for (const col of header.columns) applyNamed(draft, col.field, cells[col.index] ?? "", col.unit);
-      const entry = finish(draft, fileName, entries.length + 1);
-      if (isCable(entry)) entries.push(entry);
+      const entry = finish(draft, fileName, entries2.length + 1);
+      if (isCable(entry)) entries2.push(entry);
     }
   } else {
     const sheet = readDataSheet(rows, where);
     if (sheet) {
       const entry = finish(sheet, fileName, 1);
-      if (isCable(entry)) entries.push(entry);
+      if (isCable(entry)) entries2.push(entry);
     } else {
       const boq = extractBoqLines(rows, where);
       for (const line of boq.lines) {
@@ -78589,13 +78616,13 @@ function splitCableTable(rows, fileName, sheetLabel) {
         draft.quantity = line.quantity ?? null;
         draft.uom = normaliseUom(line.uom);
         draft.lengthMeters = lengthFrom(draft.quantity, draft.uom);
-        const entry = finish(draft, fileName, entries.length + 1);
-        if (isCable(entry)) entries.push(entry);
+        const entry = finish(draft, fileName, entries2.length + 1);
+        if (isCable(entry)) entries2.push(entry);
       }
     }
   }
-  if (entries.length === 0) warnings.push(`${where}: no cables were found.`);
-  return { entries, warnings };
+  if (entries2.length === 0) warnings.push(`${where}: no cables were found.`);
+  return { entries: entries2, warnings };
 }
 var HEADING = /^\s*(cable|item|line|pos(?:ition)?|no\.?)\s*(?:no\.?\s*)?[#:]?\s*\d+\b[:.)\s-]*(.*)$/i;
 var LABEL_VALUE = /^\s*([A-Za-z][A-Za-z ./()²0-9-]{1,40}?)\s*[:=]\s*(.+)$/;
@@ -78660,12 +78687,12 @@ function splitCableText(lines, fileName) {
       if (figures2.tolerancePercent && cur.draft.tolerancePercent == null) cur.draft.tolerancePercent = figures2.tolerancePercent;
     }
   }
-  const entries = [];
+  const entries2 = [];
   for (const { draft } of drafts) {
-    const entry = finish(draft, fileName, entries.length + 1);
-    if (isCable(entry)) entries.push(entry);
+    const entry = finish(draft, fileName, entries2.length + 1);
+    if (isCable(entry)) entries2.push(entry);
   }
-  return { entries, warnings: entries.length ? [] : [`${fileName}: no cables were found.`] };
+  return { entries: entries2, warnings: entries2.length ? [] : [`${fileName}: no cables were found.`] };
 }
 function numberEntries(groups) {
   return groups.flat().map((e, i) => ({ ...e, index: i + 1 }));
@@ -78720,20 +78747,20 @@ function readIntakeFileLines(file, warnings) {
 }
 function readTableFile(name, bytes, warnings, room) {
   const wb = XLSX11.read(bytes, XLSX_READ_OPTIONS);
-  const entries = [];
+  const entries2 = [];
   for (const sheetName of wb.SheetNames) {
-    if (entries.length >= room) {
+    if (entries2.length >= room) {
       if (!warnings.includes(CABLES_CUT_WARNING)) warnings.push(CABLES_CUT_WARNING);
       break;
     }
     const rows = XLSX11.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
     if (rows.length === 0) continue;
     const out = splitCableTable(rows, name, wb.SheetNames.length > 1 ? sheetName : "");
-    entries.push(...out.entries);
+    entries2.push(...out.entries);
     if (out.entries.length === 0 && wb.SheetNames.length === 1) warnings.push(...out.warnings);
   }
-  if (entries.length === 0 && wb.SheetNames.length > 1) warnings.push(`${name}: no cables were found.`);
-  return entries;
+  if (entries2.length === 0 && wb.SheetNames.length > 1) warnings.push(`${name}: no cables were found.`);
+  return entries2;
 }
 async function readPdfLines(bytes) {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -78798,12 +78825,12 @@ async function readCableDocuments(files) {
     found = groups.reduce((n2, g) => n2 + g.length, 0);
   }
   if (files.length > CABLE_DOCUMENT_MAX_FILES) warnings.push(`Only the first ${CABLE_DOCUMENT_MAX_FILES} files were read.`);
-  let entries = numberEntries(groups);
-  if (entries.length > CABLE_DOCUMENT_MAX_ENTRIES || stopped) {
+  let entries2 = numberEntries(groups);
+  if (entries2.length > CABLE_DOCUMENT_MAX_ENTRIES || stopped) {
     if (!warnings.includes(CABLES_CUT_WARNING)) warnings.push(CABLES_CUT_WARNING);
-    entries = entries.slice(0, CABLE_DOCUMENT_MAX_ENTRIES);
+    entries2 = entries2.slice(0, CABLE_DOCUMENT_MAX_ENTRIES);
   }
-  return { entries, warnings };
+  return { entries: entries2, warnings };
 }
 
 // src/server/cableLibrary/cableRematchService.ts
@@ -78823,9 +78850,9 @@ function matchAgainst(target, library, limit = 6) {
 async function readAndMatchCableFiles(files, actor, ctx) {
   assertCanUseCableLibrary(actor);
   if (!Array.isArray(files) || files.length === 0) throw issue("VALIDATION_FAILED", "Choose at least one file.");
-  const { entries, warnings } = await readCableDocuments(files);
-  const results = await matchCables(entries.map((e) => ({ params: e.params })), ctx);
-  return { entries: entries.map((e, i) => ({ ...e, ...results[i] })), warnings };
+  const { entries: entries2, warnings } = await readCableDocuments(files);
+  const results = await matchCables(entries2.map((e) => ({ params: e.params })), ctx);
+  return { entries: entries2.map((e, i) => ({ ...e, ...results[i] })), warnings };
 }
 async function rematchSpecs(cables, actor, ctx) {
   assertCanUseCableLibrary(actor);
