@@ -1,25 +1,32 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { RequestActor } from './auth';
+import jwt from 'jsonwebtoken';
+import { JWT_AUDIENCE, JWT_ISSUER, JWT_SECRET, actorFromAuthorizationHeader, isVipCompanyUser, type RequestActor } from '../server/auth';
+import * as vipView from '../server/vipCustomerProjection';
 import {
   projectActivityEventForActor,
+  isVipCustomer,
   projectAgreementReleaseForActor,
   projectApprovedCustomCableForActor,
+  projectChangedInquiryForActor,
+  projectChangedLineForActor,
   projectCommitmentForActor,
   projectInquiryForActor,
   projectLineCalculationForActor,
   projectQuotationForActor,
+  projectQuotationListForActor,
   projectSalesAgreementForActor,
   projectSalesOrderForActor,
   withoutInternalJsonKeys,
-} from './commercialProjection';
-import { projectCalculateResultForActor, type VipCalculateResult } from './vipCalculateService';
-import { inquiryOwnershipRefusal } from './rbac';
+} from '../server/commercialProjection';
+import { projectCalculateResultForActor, type VipCalculateResult } from '../server/vipCalculateService';
+import { inquiryOwnershipRefusal } from '../server/rbac';
 import { DomainError, issue } from '../platform/errors/domainError';
 
 /** R13-18: what a customer is sent is an allow list; internal readers get the very same record as before. */
 const customer: RequestActor = { id: 'c', userType: 'customer', customerId: 'C-1' };
 const internal: RequestActor = { id: 'u', userType: 'internal', roles: ['SALES_MANAGER'] };
+const vip: RequestActor = { ...customer, vipCustomer: true };
 const untyped: RequestActor = { id: 'x', name: 'Someone' };
 
 const SECRET = 'must-not-leave';
@@ -88,6 +95,77 @@ describe('R13-18 the customer view of a commercial record', () => {
     assert.equal(shown.blockingReasons[0], 'The copper price is required.');
     assert.equal(shown.lines[0].costingStatus, 'READY');
     assert.equal(projectCalculateResultForActor(result, internal), result);
+  });
+});
+
+describe('R13-18 a VIP customer is exempt (owner decision): every answer is as it was', () => {
+  it('the records that were sent whole are sent whole, the same object', () => {
+    assert.equal(projectQuotationForActor(quotation, vip), quotation);
+    assert.equal(projectCommitmentForActor(commitment, vip), commitment);
+    assert.equal(projectSalesAgreementForActor(agreement, vip), agreement);
+    assert.equal(projectAgreementReleaseForActor(release, vip), release);
+    assert.equal(projectChangedLineForActor(line, vip), line);
+    assert.equal(projectChangedInquiryForActor(inquiry, vip), inquiry);
+    for (const [name, record, project] of records.slice(6)) assert.equal(project(record as never, vip), record, name);
+  });
+
+  it('the records that had customer rules keep those rules, not the new ones and not the internal view', () => {
+    // The old rules are given a plain customer: what every customer received before.
+    const shownInquiry = projectInquiryForActor(inquiry, vip);
+    assert.deepEqual(shownInquiry, vipView.projectInquiryForActor(inquiry, customer));
+    assert.notDeepEqual(shownInquiry, projectInquiryForActor(inquiry, customer));
+    assert.notDeepEqual(shownInquiry, projectInquiryForActor(inquiry, internal));
+    assert.deepEqual(projectSalesOrderForActor(order, vip), vipView.projectSalesOrderForActor(order, customer));
+    assert.deepEqual(projectQuotationListForActor([quotation], vip), vipView.projectQuotationListForActor([quotation], customer));
+    assert.ok(JSON.stringify(projectQuotationListForActor([quotation], vip)).includes('materialCostTotal'), 'their own cost figures are still there');
+    const calculation = { id: 'calc', status: 'COMPLETED', inputSnapshot: {}, outputSnapshot: { status: 'READY' } };
+    assert.deepEqual(projectLineCalculationForActor(calculation, vip, false), vipView.projectLineCalculationForActor(calculation, customer, false));
+  });
+
+  it('a quotation Sales created for their company is no exception: the company decides, not the record', () => {
+    const bySales = { ...quotation, inquiry: { ...inquiry, commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW', inquiryProcessSource: 'CREATED_BY_SALES' } } };
+    assert.equal(projectQuotationForActor(bySales, vip), bySales);
+    // and the other way round: an inquiry recorded as VIP opens nothing for an ordinary customer
+    const vipRecord = { ...quotation, inquiry: { ...inquiry, commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' } } };
+    assert.equal(JSON.stringify(projectQuotationForActor(vipRecord, customer)).includes(SECRET), false);
+  });
+
+  it('the Calculate answer keeps its ids and its reasons word for word', () => {
+    const result = { status: 'BLOCKED', gates: [], blockingReasons: ['Raw material X has no price.'], optionalWarnings: [], lines: [{ lineId: 'l', calculationId: 'calc', costingRunId: 'run', blockingReasons: [] }] } as unknown as VipCalculateResult;
+    assert.deepEqual(projectCalculateResultForActor(result, vip), result);
+  });
+
+  it('a VIP customer still reads their own company only', () => {
+    assert.equal(inquiryOwnershipRefusal(vip, 'C-1'), null);
+    assert.ok(inquiryOwnershipRefusal(vip, 'C-2') instanceof DomainError);
+    assert.throws(() => inquiryOwnershipRefusal(vip, 'C-1', null, () => { throw new TypeError('the check broke'); }), TypeError);
+  });
+});
+
+describe('R13-18 who is VIP', () => {
+  const VIP = 'VIP_FAST_TRACK' as const;
+  const STANDARD = 'STANDARD_WORKFLOW' as const;
+  it('the company\'s own process, else its classification, segment or group', () => {
+    assert.equal(isVipCompanyUser('customer', 'resolved', { defaultInquiryProcessCode: VIP }), true);
+    for (const by of ['classification', 'segment', 'customerGroup']) assert.equal(isVipCompanyUser('customer', 'resolved', { [by]: { defaultInquiryProcessCode: VIP } }), true, by);
+    assert.equal(isVipCompanyUser('customer', 'resolved', { defaultInquiryProcessCode: STANDARD, customerGroup: { defaultInquiryProcessCode: VIP } }), false, 'the company\'s own setting wins');
+  });
+  it('ordinary when nothing is recorded, when the company is not established, and for a staff account', () => {
+    for (const company of [null, undefined, {}, { name: 'Eland Cables' } as never]) assert.equal(isVipCompanyUser('customer', 'resolved', company), false);
+    assert.equal(isVipCompanyUser('customer', 'ambiguous', { defaultInquiryProcessCode: VIP }), false);
+    assert.equal(isVipCompanyUser('customer', 'none', { defaultInquiryProcessCode: VIP }), false);
+    assert.equal(isVipCompanyUser('internal', 'resolved', { defaultInquiryProcessCode: VIP }), false);
+  });
+  it('a claim in the token never makes a customer VIP', () => {
+    const claims = { sub: 'c', userType: 'customer', customerId: 'C-1', vipCustomer: true, defaultInquiryProcessCode: VIP, inquiryProcessCode: VIP, companyName: 'Eland Cables', email: 'buyer@eland.test' };
+    const actor = actorFromAuthorizationHeader(`Bearer ${jwt.sign(claims, JWT_SECRET, { issuer: JWT_ISSUER, audience: JWT_AUDIENCE })}`);
+    assert.equal(actor.id, 'c', 'the token itself is accepted');
+    assert.equal(isVipCustomer(actor), false);
+    assert.equal(JSON.stringify(projectQuotationForActor(quotation, actor)).includes(SECRET), false);
+  });
+  it('only a customer account is VIP, whatever else the actor carries', () => {
+    assert.equal(isVipCustomer({ id: 'x', vipCustomer: true }), false);
+    assert.equal(isVipCustomer({ ...customer, vipCustomer: 'true' as never }), false);
   });
 });
 

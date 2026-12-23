@@ -74,6 +74,8 @@ import {
   isInternalActor,
   projectActivityEventForActor,
   projectCalculateLineForActor,
+  projectChangedInquiryForActor,
+  projectChangedLineForActor,
   projectInquiryForActor,
   projectInquiryListForActor,
   projectLineCalculationForActor,
@@ -528,7 +530,7 @@ inquiriesRouter.patch('/:id/lines/:lineId', async (req, res) => {
       await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
     }
     res.json({
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
+      line: projectChangedLineForActor(line, actor),
       revisedInquiryId: line.inquiryId !== req.params.id ? line.inquiryId : undefined,
       message: 'Inquiry line updated successfully.',
     });
@@ -545,7 +547,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/confirm', async (req, res
   try {
     const result = await confirmInquiryDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: projectInquiryForActor({ lines: [result.line] }, actor).lines?.[0],
+      line: projectChangedLineForActor(result.line, actor),
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || 'CONFIRMED',
       message: 'Drum plan confirmed.',
@@ -566,7 +568,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/auto-optimize', async (re
     assertCanUseDrumOptimization(actor);
     const result = await autoOptimizeInquiryLineDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: projectInquiryForActor({ lines: [result.line] }, actor).lines?.[0],
+      line: projectChangedLineForActor(result.line, actor),
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || 'CONFIRMED',
       summary: result.summary,
@@ -999,7 +1001,7 @@ inquiriesRouter.post('/:id/send-to-sales', async (req, res) => {
   try {
     const result = await sendInquiryToSales(req.params.id, req.body || {}, actor);
     res.json({
-      inquiry: result.inquiry ? projectInquiryForActor(result.inquiry, actor) : result.inquiry,
+      inquiry: projectChangedInquiryForActor(result.inquiry, actor),
       alreadySent: result.alreadySent,
       message: result.alreadySent ? 'Inquiry was already sent to Sales.' : 'Inquiry sent to Sales.',
     });

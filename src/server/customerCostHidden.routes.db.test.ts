@@ -8,7 +8,8 @@ import { createCostFixture, type CompanyRecords, type CostFixture } from '../tes
 import { getPrisma, disconnectPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { getQuotationById } from './commercialRepository';
-import { getCommitmentById, getSalesAgreementById, getSalesOrderById } from './commercialCommitmentRepository';
+import { getAgreementReleaseById, getCommitmentById, getSalesAgreementById, getSalesOrderById } from './commercialCommitmentRepository';
+import * as vipView from './vipCustomerProjection';
 
 dotenv.config();
 
@@ -173,6 +174,51 @@ describe('R13-18 a customer never receives a cost, a margin or how a price was m
     for (const path of [`/api/quotations/${fixture.b.ids.legacyQuotation}`, `/api/quotations/${fixture.b.legacyQuotationNumber}`, `/api/inquiries/${fixture.b.ids.legacyInquiry}`, `/api/commercial-commitments/${fixture.b.ids.commitment}`, `/api/sales-agreements/${fixture.b.ids.agreement}`]) {
       assert.equal((await call('GET', path, fixture.a.token)).status, 403, path);
     }
+  });
+
+  it('VIP customer (exempt by the owner): each door answers exactly what it answered before, Sales-created records included', async () => {
+    const { ids, token } = fixture.vip;
+    // What every customer was given before R13-18: the stored record, or the old customer rules where a door had them.
+    const before = { id: fixture.vip.userId, userType: 'customer', customerId: fixture.vip.customerId, customerCode: fixture.vip.code, customerMasterIds: [fixture.vip.customerId] };
+    const asJson = (value: unknown) => JSON.parse(JSON.stringify(value));
+    const read = async (path: string, key: string) => {
+      const answer = await call('GET', path, token);
+      assert.equal(answer.status, 200, `${path}: ${answer.text.slice(0, 200)}`);
+      return JSON.parse(answer.text)[key];
+    };
+    const quotation = await getQuotationById(ids.legacyQuotation);
+    assert.deepEqual(await read(`/api/quotations/${ids.legacyQuotation}`, 'quotation'), asJson(quotation));
+    assert.equal(asJson(quotation).lines[0].pricingSnapshot.materialCost, fixture.forbidden.get('materialCost'), 'their own cost is in it');
+    assert.deepEqual(await read(`/api/commercial-commitments/${ids.commitment}`, 'commitment'), asJson(await getCommitmentById(ids.commitment, before)));
+    assert.deepEqual(await read(`/api/sales-agreements/${ids.agreement}`, 'agreement'), asJson(await getSalesAgreementById(ids.agreement, before)));
+    assert.deepEqual(await read(`/api/agreement-releases/${ids.release}`, 'release'), asJson(await getAgreementReleaseById(ids.release, before)));
+    assert.deepEqual(await read(`/api/sales-orders/${ids.salesOrder}`, 'salesOrder'), asJson(vipView.projectSalesOrderForActor(await getSalesOrderById(ids.salesOrder, before), before)));
+    const listed = ((await read('/api/quotations', 'quotations')) as Array<{ id: string; materialCostTotal: string }>).find((q) => q.id === ids.legacyQuotation);
+    assert.equal(listed?.materialCostTotal, fixture.forbidden.get('materialCostTotal'));
+    const events = (await read(`/api/inquiries/${ids.legacyInquiry}/activity`, 'events')) as Array<{ newValue?: unknown }>;
+    assert.ok(events.some((event) => event.newValue), 'the stored values are still there');
+  });
+
+  it('VIP customer: another company\'s records stay closed', async () => {
+    for (const path of [`/api/quotations/${fixture.a.ids.legacyQuotation}`, `/api/inquiries/${fixture.a.ids.legacyInquiry}`, `/api/commercial-commitments/${fixture.a.ids.commitment}`, `/api/sales-agreements/${fixture.a.ids.agreement}`, `/api/sales-orders/${fixture.a.ids.salesOrder}`]) {
+      const answer = await call('GET', path, fixture.vip.token);
+      assert.equal(answer.status, 403, path);
+      assert.equal(mentions(answer.text, fixture.a) || leaksIn(answer.text).length > 0, false, path);
+    }
+  });
+
+  it('an ordinary customer does not become VIP by what they send', async () => {
+    const { ids, token } = fixture.a;
+    const claims = 'vip=true&vipCustomer=true&processCode=VIP_FAST_TRACK&process=VIP_FAST_TRACK&inquiryProcessCode=VIP_FAST_TRACK&defaultInquiryProcessCode=VIP_FAST_TRACK';
+    for (const path of [`/api/quotations/${ids.legacyQuotation}`, '/api/quotations', `/api/commercial-commitments/${ids.commitment}`, `/api/inquiries/${ids.legacyInquiry}`]) {
+      const answer = await call('GET', `${path}?${claims}`, token);
+      assert.equal(answer.status, 200, path);
+      assert.deepEqual(leaksIn(answer.text), [], path);
+    }
+    const change = { customerReference: 'REF-V', vipCustomer: true, defaultInquiryProcessCode: 'VIP_FAST_TRACK', commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', inquiryProcessSource: 'CUSTOMER_OVERRIDE' } };
+    assert.deepEqual(leaksIn((await call('PATCH', `/api/inquiries/${ids.legacyInquiry}`, token, change)).text), []);
+    assert.deepEqual(leaksIn((await call('GET', `/api/quotations/${ids.legacyQuotation}`, token)).text), []);
+    assert.equal((await getPrisma()!.customer.findUniqueOrThrow({ where: { id: fixture.a.customerId } })).defaultInquiryProcessCode, 'STANDARD_WORKFLOW');
   });
 
   it('what the customer is offered stays: the prices, the currency and the description', async () => {

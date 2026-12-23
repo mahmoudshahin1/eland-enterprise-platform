@@ -4,7 +4,7 @@ import { signTestToken, type RequestActor } from '../server/auth';
 import { ensureDefaultCustomerPortalPermissions } from '../server/customerPortalPermissions';
 
 /**
- * Test support (R13-18): two companies, each with one priced quotation of every offer path (the first path and the V2 path) and what follows it
+ * Test support (R13-18): three companies (two ordinary, one VIP), each with one priced quotation of every offer path (the first path and the V2 path) and what follows it
  * (commitment, sales order, agreement, release). Every internal cost field holds its own recognisable value, so a test can search an
  * answer for it. Needs a test database.
  */
@@ -24,6 +24,8 @@ export interface CostFixture {
   stamp: string;
   a: CompanyRecords;
   b: CompanyRecords;
+  /** A company whose own process is VIP; its records are the same as the others', and recorded as Standard, as Sales makes them. */
+  vip: CompanyRecords;
   /** Internal readers, by role code. */
   staff: Record<string, string>;
   /** Field name -> the value put in it. No customer may ever receive one of these values. */
@@ -132,11 +134,11 @@ export async function createCostFixture(prisma: PrismaClient): Promise<CostFixtu
     technicalSummarySnapshot: internalJson('technicalSummarySnapshot'),
   });
 
-  async function company(key: 'a' | 'b'): Promise<CompanyRecords> {
+  async function company(key: 'a' | 'b' | 'vip'): Promise<CompanyRecords> {
     const code = `C-${stamp}-${key}`.toUpperCase();
     const name = `Company ${key} ${stamp}`;
     const marker = `ONLY-${key}-${stamp}`.toUpperCase();
-    const customer = await prisma.customer.create({ data: { code, name, status: 'ACTIVE' } });
+    const customer = await prisma.customer.create({ data: { code, name, status: 'ACTIVE', defaultInquiryProcessCode: key === 'vip' ? 'VIP_FAST_TRACK' : 'STANDARD_WORKFLOW' } });
     const user = await prisma.userAccount.create({
       data: { username: `buyer-${key}-${stamp}`.toLowerCase(), email: `buyer-${key}-${stamp}@test.local`.toLowerCase(), fullName: `Buyer ${key}`, passwordHash: randomUUID(), userType: 'customer', customerUsers: { create: [{ customerId: customer.id, status: 'ACTIVE' }] } },
       include: { customerUsers: true },
@@ -259,5 +261,6 @@ export async function createCostFixture(prisma: PrismaClient): Promise<CostFixtu
 
   const a = await company('a');
   const b = await company('b');
-  return { stamp, a, b, staff, forbidden: s.values, offered };
+  const vip = await company('vip');
+  return { stamp, a, b, vip, staff, forbidden: s.values, offered };
 }

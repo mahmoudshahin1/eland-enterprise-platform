@@ -5,6 +5,7 @@ import type { RequestActor } from './auth';
 import { costingForCustomer, costingTotalsOnly } from './bomAccess';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
+import * as vipView from './vipCustomerProjection';
 
 type InquiryRecord = {
   lines?: Array<Record<string, unknown>>;
@@ -23,6 +24,14 @@ type Row = Record<string, unknown>;
 /** Only an account known to be internal reads the internal view; a customer, or an actor whose type is not known, gets the customer view. */
 export function isInternalActor(actor: RequestActor | null | undefined): boolean {
   return actor?.userType === 'internal';
+}
+
+/**
+ * A VIP customer (owner's decision): they price for themselves and see their own costing figures, so every answer to them stays as it was
+ * before R13-18 (vipCustomerProjection.ts). Ownership is checked for them as for everyone. Not known to be VIP means ordinary.
+ */
+export function isVipCustomer(actor: RequestActor | null | undefined): boolean {
+  return actor?.userType === 'customer' && actor.vipCustomer === true;
 }
 
 const INTERNAL_JSON_KEY = /cost|margin|mark_?-?up|raw_?-?material|^bom(?!Governance)|pricing_?-?rule|lineage|^internal/i;
@@ -267,9 +276,9 @@ function customerRelease(release: Row): Row {
   return out;
 }
 
-/** The record as it is for an internal reader, its customer view for everyone else. */
+/** The record as it is for an internal reader and for a VIP customer (who always received it whole here), the customer view for everyone else. */
 function forActor<T>(record: T, actor: RequestActor, project: (row: Row) => Row): T {
-  if (isInternalActor(actor) || !isRow(record)) return record;
+  if (isInternalActor(actor) || isVipCustomer(actor) || !isRow(record)) return record;
   return project(record) as T;
 }
 
@@ -280,7 +289,17 @@ export function projectQuotationForActor<T>(quotation: T, actor: RequestActor): 
 
 /** Sales Order for the actor: internal users get everything; customers lose costing lineage and ERP bookkeeping. */
 export function projectSalesOrderForActor<T extends { lines?: unknown }>(order: T, actor: RequestActor): T {
+  if (isVipCustomer(actor)) return vipView.projectSalesOrderForActor(order, actor);
   return forActor(order, actor, customerSalesOrder);
+}
+
+/** The line or the inquiry a change answers with; only the ordinary customer gets less than the server stored. */
+export function projectChangedLineForActor<T>(line: T, actor: RequestActor): T {
+  return forActor(line, actor, customerInquiryLine);
+}
+
+export function projectChangedInquiryForActor<T>(inquiry: T, actor: RequestActor): T {
+  return forActor(inquiry, actor, customerInquiry);
 }
 
 export function projectCommitmentForActor<T>(commitment: T, actor: RequestActor): T {
@@ -330,7 +349,7 @@ export function projectLineCostingForActor<T>(payload: T, actor: RequestActor, b
 
 /** The stored calculation of a line: for whoever does not read the BOM, without the engine's own copies of its input (materials and prices). */
 export function projectLineCalculationForActor<T extends { outputSnapshot: unknown; inputSnapshot?: unknown; referenceSnapshot?: unknown; snapshots?: unknown }>(calculation: T, actor: RequestActor, bomReadable: boolean) {
-  if (!isInternalActor(actor)) {
+  if (!isInternalActor(actor) && !isVipCustomer(actor)) {
     const { status, costingDate } = calculation as Row;
     return { status, costingDate, outputSnapshot: projectLineCostingForActor(calculation.outputSnapshot, actor, false) };
   }
@@ -350,6 +369,7 @@ export function projectInquiryForActor<T extends InquiryRecord>(
     return withVisibleLineAttachments(actor, inquiry);
   }
 
+  if (isVipCustomer(actor)) return vipView.projectInquiryForActor(inquiry, actor);
   return customerInquiry(inquiry) as T;
 }
 
@@ -429,5 +449,6 @@ export function projectQuotationListForActor<T extends { inquiry?: InquiryRecord
   quotations: T[],
   actor: RequestActor
 ): T[] {
+  if (isVipCustomer(actor)) return vipView.projectQuotationListForActor(quotations, actor);
   return quotations.map((quotation) => projectQuotationForActor(quotation, actor));
 }
