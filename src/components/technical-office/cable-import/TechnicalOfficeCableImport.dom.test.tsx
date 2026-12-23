@@ -509,4 +509,74 @@ describe('the cable import screen in the browser', { skip }, () => {
     await ui!.waitFor(() => reviewCallsOf('b2') === 2, 'the other batch read again');
     assert.equal(reviewCallsOf('b1'), 2);
   });
+
+  /* R13-14.6: drums in the same import. */
+
+  const drumBatch = (over: Partial<CableImportBatchView> = {}) =>
+    batch({
+      drums: [
+        { id: 'd1', sheetRow: 2, drumCode: 'DR-NEW', isNew: true, status: 'PENDING_APPROVAL', decisionReason: null, proposedChange: null },
+        { id: 'd2', sheetRow: 3, drumCode: 'DR-OLD', isNew: false, status: 'PENDING_APPROVAL', decisionReason: null, proposedChange: { Flange: { from: '1400', to: '1500' } } },
+      ],
+      cableDrums: [{ id: 'l1', materialNumber: 'NEW-1', sheetRows: [2, 3], drums: [{ drumCode: 'DR-NEW', lengthM: 500, isDefault: true }, { drumCode: 'DR-OLD', lengthM: 1000, isDefault: false }], status: 'PENDING_APPROVAL', decisionReason: null }],
+      ...over,
+    });
+  const drumReviewAnswer = () => ({
+    batchId: 'b1', fingerprint: 'fp', rows: [review('r1', false), review('r2', true)],
+    drums: [
+      { rowId: 'd1', sheetRow: 2, drumCode: 'DR-NEW', live: true, isNew: true, blockers: [], notes: [], fields: [
+        { label: 'Flange', file: '1400', current: null, filled: null, state: 'NEW' },
+        { label: 'Clearance Mm', file: '', current: null, filled: '50', state: 'FILLED' },
+        { label: 'Empty Drum Net Weight Kg', file: '', current: null, filled: null, state: 'NOT_GIVEN' },
+      ] },
+      { rowId: 'd2', sheetRow: 3, drumCode: 'DR-OLD', live: true, isNew: false, blockers: [], notes: [], fields: [
+        { label: 'Flange', file: '1500', current: '1400', filled: null, state: 'CHANGED' },
+        { label: 'Empty Drum Net Weight Kg', file: '', current: '180', filled: null, state: 'NOT_GIVEN' },
+      ] },
+    ],
+    cableDrums: [{ id: 'l1', materialNumber: 'NEW-1', live: true, blockers: [], notes: ['Cable NEW-1 is not in the Cable Master yet.'], lines: [
+      { drumCode: 'DR-NEW', lengthM: 500, isDefault: true, currentDefault: null, state: 'ADDED', warnings: ['Maximum usable length is 400 m, while the required maximum length is 500 m.'] },
+      { drumCode: 'DR-OLD', lengthM: 250, isDefault: null, currentDefault: true, state: 'REMOVED', warnings: [] },
+    ] }],
+  });
+
+  it('R13-14.6: drums and drum lists are shown under the cables, field by field, and Approve says what it takes', async () => {
+    await open(manager, { batches: [drumBatch()] }, { review: drumReviewAnswer, decision: { drumRows: 2, drumsCreated: ['DR-NEW'], drumsUpdated: ['DR-OLD'], cableDrumLists: ['NEW-1'] } });
+    await ui!.waitFor(() => !(ui!.byTestId('cable-import-approve') as HTMLButtonElement).disabled, 'Approve on');
+    assert.equal(ui!.byTestId('cable-import-counts').textContent, 'In this file: 2 cables, 2 drums, 1 cable drum list');
+    assert.match(ui!.byTestId('cable-import-approve').textContent ?? '', /^Approve all: 2 cables, 2 drums, 1 cable drum list$/);
+    assert.match(ui!.byTestId('cable-import-drums').textContent ?? '', /Flange: 1400 → 1500/);
+    assert.equal(ui!.all('[data-testid="cable-import-drum-review"]').length, 2, 'five items wait: they open by themselves');
+    await ui!.click(ui!.byTestId('cable-import-drums-show-all'));
+    assert.equal(ui!.all('[data-testid="cable-import-drum-review"]').length, 0, 'Hide all');
+    await ui!.click(ui!.byTestId('cable-import-drums-show-all'));
+    const [fresh, old] = ui!.all('[data-testid="cable-import-drum-review"]').map((d) => d.textContent ?? '');
+    assert.match(fresh, /Clearance Mm——Filled in by the system: 50/);
+    assert.match(fresh, /Empty Drum Net Weight Kg——Not given/);
+    assert.match(old, /Flange15001400Changed/);
+    assert.match(old, /Empty Drum Net Weight Kg—180Not given: the current value stays/);
+    const list = ui!.byTestId('cable-import-cable-drum-review').textContent ?? '';
+    assert.match(list, /Warning: Maximum usable length is 400 m/);
+    assert.match(list, /DR-OLD250—DefaultRemoved/);
+    await ui!.click(ui!.byTestId('cable-import-approve'));
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/imports/b1/decision'))!.body, { decision: 'APPROVE' });
+    assert.match(ui!.byTestId('cable-import-notice').textContent ?? '', /Drum Master: 1 drum added, 1 changed\. Drum list approved for 1 cable\./);
+  });
+
+  it('R13-14.6: picked drums are decided apart from the cables', async () => {
+    await open(manager, { batches: [drumBatch()] }, { review: drumReviewAnswer });
+    await ui!.waitFor(() => !(ui!.byTestId('cable-import-approve') as HTMLButtonElement).disabled, 'Approve on');
+    await ui!.click(ui!.host.querySelector<HTMLInputElement>('input[aria-label="Pick DR-OLD"]')!);
+    assert.match(ui!.byTestId('cable-import-approve').textContent ?? '', /^Approve the picked: 1 drum$/);
+    await ui!.click(ui!.byTestId('cable-import-approve'));
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/imports/b1/decision'))!.body, { decision: 'APPROVE', rowIds: ['d2'] });
+  });
+
+  it('R13-14.6: a file of drums alone has no cable table, and an engineer is offered no decision', async () => {
+    await open(engineer, { batches: [drumBatch({ rows: [], pendingRows: 0, canDecide: false, cannotDecideBecause: null, cableDrums: undefined })] });
+    assert.equal(ui!.all('[data-testid="cable-import-row"]').length + ui!.all('[data-testid="cable-import-show-all"]').length, 0);
+    assert.equal(ui!.all('[data-testid="cable-import-drums-row"]').length, 2);
+    assert.equal(ui!.all('[data-testid="cable-import-approve"]').length, 0);
+    assert.match(ui!.byTestId('cable-import-cannot-decide').textContent ?? '', /Waiting for a Technical Office manager/);
+  });
 });

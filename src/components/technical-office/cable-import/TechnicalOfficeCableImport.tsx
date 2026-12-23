@@ -7,6 +7,7 @@ import { CableImportBatch } from './CableImportBatch';
 import { CableImportChangeList } from './CableImportChangeList';
 import type { TdsActions } from './CableImportRowTds';
 import { CableImportUpload } from './CableImportUpload';
+import { decidedSentence, stagedSentence } from './cableImportLabels';
 import { useTdsUploads } from './useTdsUploads';
 
 /**
@@ -75,12 +76,7 @@ export const TechnicalOfficeCableImport: React.FC = () => {
         if (e instanceof HttpError && e.status === 409) await load();
         throw e;
       });
-      const tds = r.tdsFiles ? ` ${r.tdsFiles} TDS file${r.tdsFiles === 1 ? '' : 's'} ${decision === 'APPROVE' ? 'approved' : 'rejected'} with them.` : '';
-      setNotice(
-        (decision === 'APPROVE'
-          ? `Approved: ${r.createdCables.length} new cable${r.createdCables.length === 1 ? '' : 's'} created${(r.versioned ?? []).length ? `, ${(r.versioned ?? []).length} existing cable${(r.versioned ?? []).length === 1 ? '' : 's'} got a new version` : ''}.`
-          : `Rejected ${r.rejected} row${r.rejected === 1 ? '' : 's'}.`) + tds
-      );
+      setNotice(decidedSentence(decision, r));
       await load();
     }, 'The decision was not saved.');
 
@@ -96,7 +92,7 @@ export const TechnicalOfficeCableImport: React.FC = () => {
           run(async () => {
             const r = await send();
             then(r);
-            setNotice(`${r.fileName}: ${r.rows} cable${r.rows === 1 ? '' : 's'} staged${r.existingMaterials ? ` (${r.existingMaterials} already in the Cable Master)` : ''}. ${r.managersNotified} Technical Office manager${r.managersNotified === 1 ? ' was' : 's were'} told.${r.readNotes?.length ? ` ${r.readNotes.join(' ')}` : ''}`);
+            setNotice(`${stagedSentence(r)} ${r.managersNotified} Technical Office manager${r.managersNotified === 1 ? ' was' : 's were'} told.${r.readNotes?.length ? ` ${r.readNotes.join(' ')}` : ''}`);
             await load();
           }, 'The file was not uploaded.')
         }

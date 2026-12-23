@@ -1,14 +1,16 @@
 /** One uploaded file in the approval queue: its rows, what each would do, and (for who may) Approve and Reject. R13-9, R13-14.1. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { cableImportApi, type CableImportBatchView, type ImportRowReview } from '../../../services/cableImportApiService';
+import { cableImportApi, type CableImportBatchView, type ImportCableDrumReview, type ImportDrumReview, type ImportRowReview } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { cairoDateTime } from '../../../domain/cairoDateTime';
 import { CableImportApproveTds } from './CableImportApproveTds';
 import { CableImportChangeList } from './CableImportChangeList';
+import { CableImportDecide, type ImportAmount } from './CableImportDecide';
+import { CableImportDrums } from './CableImportDrums';
 import { CableImportBatchTds } from './CableImportBatchTds';
 import { CableImportRowTds, type TdsActions } from './CableImportRowTds';
 import { CableImportRowReview } from './CableImportRowReview';
-import { STATUS_LABEL } from './cableImportLabels';
+import { STATUS_LABEL, importCounts } from './cableImportLabels';
 import type { TdsUploads } from './useTdsUploads';
 
 /** A batch to decide with this many waiting rows or fewer opens with every waiting row's fields and BOM visible. */
@@ -28,15 +30,22 @@ interface Props {
 
 export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, tdsActions, uploads, onDecide }) => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState('');
   const pendingRows = b.rows.filter((r) => r.status === 'PENDING_APPROVAL');
+  const drums = b.drums ?? [];
+  const lists = b.cableDrums ?? [];
+  const pendingDrums = drums.filter((d) => d.status === 'PENDING_APPROVAL');
+  const pendingLists = lists.filter((c) => c.status === 'PENDING_APPROVAL');
+  // Everything that waits: cable rows, drum rows and cable drum lists, each picked by its own id.
+  const pendingItems = [...pendingRows, ...pendingDrums, ...pendingLists];
+  const amountOf = (keep: (id: string) => boolean): ImportAmount => ({
+    cables: pendingRows.filter((r) => keep(r.id)).length, drums: pendingDrums.filter((d) => keep(d.id)).length, lists: pendingLists.filter((c) => keep(c.id)).length,
+  });
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Picks are kept across reloads; a picked row that somebody else decided meanwhile is left out.
-  const stillWaiting = pendingRows.filter((r) => picked.has(r.id)).map((r) => r.id);
+  const stillWaiting = pendingItems.filter((r) => picked.has(r.id)).map((r) => r.id);
   const rowIds = stillWaiting.length ? stillWaiting : [...picked];
   // A small batch the viewer decides opens with its waiting rows visible; a larger one (or a batch only being read) opens row by row.
-  const startOpen = () => new Set(b.canDecide && pendingRows.length <= OPEN_ALL_UP_TO ? pendingRows.map((r) => r.id) : []);
+  const startOpen = () => new Set(b.canDecide && pendingItems.length <= OPEN_ALL_UP_TO ? pendingItems.map((r) => r.id) : []);
   const [open, setOpen] = useState<Set<string>>(startOpen);
   const [seen, setSeen] = useState<Set<string>>(startOpen);
   const [page, setPage] = useState(0);
@@ -44,7 +53,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
   const pageNo = Math.min(page, pages - 1);
   const pageRows = b.rows.slice(pageNo * ROWS_PER_PAGE, (pageNo + 1) * ROWS_PER_PAGE);
   const allPageOpen = pageRows.every((r) => open.has(r.id));
-  const [review, setReview] = useState<{ rows: Map<string, ImportRowReview>; fingerprint: string } | null>(null);
+  const [review, setReview] = useState<{ rows: Map<string, ImportRowReview>; drums: Map<string, ImportDrumReview>; lists: Map<string, ImportCableDrumReview>; fingerprint: string } | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   // Who may decide gets the review at once, whatever the size: Approve waits for it.
   const [reviewAsked, setReviewAsked] = useState(b.canDecide);
@@ -56,7 +65,14 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
     try {
       const r = await cableImportApi.review(token, b.id);
       // Only the newest answer counts.
-      if (mine === asked.current) setReview({ rows: new Map(r.rows.map((row) => [row.rowId, row])), fingerprint: r.fingerprint });
+      if (mine === asked.current) {
+        setReview({
+          rows: new Map(r.rows.map((row) => [row.rowId, row])),
+          drums: new Map((r.drums ?? []).map((d) => [d.rowId, d])),
+          lists: new Map((r.cableDrums ?? []).map((c) => [c.id, c])),
+          fingerprint: r.fingerprint,
+        });
+      }
     } catch (e) {
       if (mine === asked.current) setReviewError(flowErrorMessage(e, 'The fields and the BOM could not be loaded.'));
     }
@@ -75,6 +91,10 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
     const onPage = new Set(pageRows.map((r) => r.id));
     show(new Set(allPageOpen ? [...open].filter((id) => !onPage.has(id)) : [...open, ...onPage]));
   };
+  const showDrums = (opened: string[], closed: string[]) => show(new Set([...[...open].filter((x) => !closed.includes(x)), ...opened]));
+  const hasDrums = drums.length > 0 || lists.length > 0;
+  const decide = (decision: 'APPROVE' | 'REJECT', reason: string) =>
+    onDecide(b, decision, reason, rowIds, decision === 'APPROVE' ? review?.fingerprint : undefined);
   const columns = b.canDecide ? 7 : 6;
   // A waiting row shows the files read with the review (what Approve takes), not those of the older queue list.
   const tdsOf = (r: CableImportBatchView['rows'][number]) => {
@@ -93,6 +113,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
         </div>
         <span className="border border-[#ccdcec] px-2 py-0.5 text-[12px] font-semibold" data-testid="cable-import-status">{STATUS_LABEL[b.status] ?? b.status}</span>
       </div>
+      {hasDrums && <p className="text-[12px] text-slate-600" data-testid="cable-import-counts">In this file: {importCounts(b.rows.length, drums.length, lists.length)}</p>}
       {b.decidedAt && (
         <p className="text-[12px] text-slate-600">
           {b.status === 'REJECTED' ? 'Rejected' : 'Decided'} by {b.decidedByName} · {cairoDateTime(b.decidedAt)}
@@ -105,9 +126,11 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
         </ul>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="text-[12px] text-[#0050a2] hover:underline" data-testid="cable-import-show-all" onClick={togglePage}>
-          {allPageOpen ? 'Hide all' : 'Show all'}
-        </button>
+        {b.rows.length > 0 && (
+          <button type="button" className="text-[12px] text-[#0050a2] hover:underline" data-testid="cable-import-show-all" onClick={togglePage}>
+            {allPageOpen ? 'Hide all' : 'Show all'}
+          </button>
+        )}
         {pages > 1 && (
           <span className="flex items-center gap-2 text-[12px]" data-testid="cable-import-pages">
             <button type="button" className="eq-btn3" data-testid="cable-import-previous" disabled={pageNo === 0} onClick={() => setPage(pageNo - 1)}>Previous</button>
@@ -124,7 +147,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
         )}
       </div>
       <CableImportBatchTds b={b} busy={busy} actions={tdsActions} uploads={uploads} />
-      <div className="overflow-x-auto">
+      {b.rows.length > 0 && <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[12px]">
           <thead>
             <tr className="bg-[#eef4fa] text-left uppercase tracking-wide text-[#003d7c]">
@@ -171,50 +194,27 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
+      <CableImportDrums b={b} picked={picked} onPick={toggle} open={open} onShow={showDrums} drumReviews={review?.drums ?? null} listReviews={review?.lists ?? null} />
       {b.canDecide ? (
-        <div className="space-y-2">
+        <CableImportDecide
+          busy={busy}
+          reviewed={Boolean(review)}
+          reviewFailed={Boolean(reviewError)}
+          waiting={amountOf(() => true)}
+          picked={amountOf((id) => rowIds.includes(id))}
+          anyPicked={rowIds.length > 0}
+          opened={pendingItems.filter((r) => seen.has(r.id)).length}
+          openAllUpTo={OPEN_ALL_UP_TO}
+          paged={pages > 1 || drums.length > ROWS_PER_PAGE || lists.length > ROWS_PER_PAGE}
+          hasDrums={hasDrums}
+          onApprove={() => void decide('APPROVE', '').then((done) => { if (done) setPicked(new Set()); })}
+          onReject={(reason) => decide('REJECT', reason).then(() => setPicked(new Set()))}
+        >
           {review && <CableImportApproveTds rows={rowIds.length ? pendingRows.filter((r) => rowIds.includes(r.id)) : pendingRows} review={review.rows} />}
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="eq-btn2" disabled={busy || !review} data-testid="cable-import-approve" onClick={() => void onDecide(b, 'APPROVE', '', rowIds, review?.fingerprint).then((done) => { if (done) setPicked(new Set()); })}>
-              {rowIds.length ? `Approve the ${rowIds.length} picked` : `Approve all ${pendingRows.length}`}
-            </button>
-            {!rejecting && (
-              <button type="button" className="eq-btn3" disabled={busy} data-testid="cable-import-reject" onClick={() => setRejecting(true)}>
-                {rowIds.length ? `Reject the ${rowIds.length} picked` : `Reject all ${pendingRows.length}`}
-              </button>
-            )}
-            {!review && (
-              <span className="text-[12px] text-slate-600" data-testid="cable-import-approve-why">
-                {reviewError ? 'Approve is off: the fields and the BOM could not be loaded. Press Retry.' : 'Approve is off until the fields and the BOM are loaded.'}
-              </span>
-            )}
-            {pendingRows.length > OPEN_ALL_UP_TO && (
-              <span className="text-[12px] text-slate-600" data-testid="cable-import-opened">
-                {pendingRows.filter((r) => seen.has(r.id)).length} of {pendingRows.length} rows opened
-              </span>
-            )}
-          </div>
-          {pages > 1 && !rowIds.length && <p className="text-[12px] text-slate-600">"Approve all {pendingRows.length}" means every waiting row, on every page.</p>}
-          {rejecting && (
-            <div className="space-y-1" data-testid="cable-import-reject-form">
-              <label className="block text-[12px] font-semibold">
-                Why do you reject it? (needed, in English)
-                <textarea className="eq-input mt-1" rows={2} aria-label="Reason for rejecting" value={reason} onChange={(e) => setReason(e.target.value)} />
-              </label>
-              <div className="flex gap-2">
-                <button type="button" className="eq-btn2" disabled={busy || !reason.trim()} data-testid="cable-import-reject-confirm" onClick={() => void onDecide(b, 'REJECT', reason.trim(), rowIds).then(() => { setRejecting(false); setReason(''); setPicked(new Set()); })}>
-                  Reject
-                </button>
-                <button type="button" className="eq-btn3" onClick={() => { setRejecting(false); setReason(''); }}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        </CableImportDecide>
       ) : (
-        pendingRows.length > 0 && (
+        pendingItems.length > 0 && (
           <p className="text-[12px] text-slate-600" data-testid="cable-import-cannot-decide">
             {b.uploadedByYou ? 'You uploaded this file, so another Technical Office manager approves or rejects it.' : b.cannotDecideBecause ?? 'Waiting for a Technical Office manager.'}
           </p>

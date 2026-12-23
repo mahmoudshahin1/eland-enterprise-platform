@@ -2,8 +2,12 @@
 import { httpClient } from '../api/httpClient';
 import type { CableImportBatchView, CableImportRowView, CableImportTdsView, CableImportUnmatchedTds } from '../domain/cableLibrary/cableImport';
 import type { ImportReviewBomLine, ImportReviewField, ImportRowReview } from '../domain/cableLibrary/cableImportReview';
+import type {
+  CableImportCableDrumView, CableImportDrumView, ImportCableDrumLine, ImportCableDrumReview, ImportDrumReview, ImportDrumReviewField,
+} from '../domain/cableLibrary/importDrumReview';
 
 export type { CableImportBatchView, CableImportRowView, CableImportTdsView, CableImportUnmatchedTds, ImportReviewBomLine, ImportReviewField, ImportRowReview };
+export type { CableImportCableDrumView, CableImportDrumView, ImportCableDrumLine, ImportCableDrumReview, ImportDrumReview, ImportDrumReviewField };
 
 const BASE = '/api/cable-library';
 
@@ -15,6 +19,9 @@ export interface UploadedCableImport {
   managersNotified: number;
   /** What the file held that was not read. */
   readNotes?: string[];
+  /** R13-14.6: the drums staged, and the cables with a drum list staged. */
+  drums?: number;
+  cableDrumLists?: number;
 }
 
 export interface CableImportDecisionResult {
@@ -28,6 +35,13 @@ export interface CableImportDecisionResult {
   versioned?: Array<{ materialNumber: string; versionNo: number | null; changedFields: string[] }>;
   /** R13-14.2: the TDS files approved (or rejected) with the rows. */
   tdsFiles?: number;
+  /** R13-14.6: the drums written, the cables whose drum list was approved, and what was rejected. */
+  drumsCreated?: string[];
+  drumsUpdated?: string[];
+  drumRows?: number;
+  cableDrumLists?: string[];
+  rejectedDrumRows?: number;
+  rejectedCableDrumLists?: number;
 }
 
 const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURIComponent(batchId)}/tds${tdsId ? `/${encodeURIComponent(tdsId)}` : ''}`;
@@ -35,7 +49,7 @@ const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURI
 export const cableImportApi = {
   list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] }>(`${BASE}/imports`, { token }),
   upload: (token: string, file: { fileName: string; contentBase64: string }) => httpClient.post<UploadedCableImport>(`${BASE}/imports`, file, { token }),
-  review: (token: string, batchId: string) => httpClient.get<{ batchId: string; fingerprint: string; rows: ImportRowReview[] }>(`${BASE}/imports/${encodeURIComponent(batchId)}/review`, { token }),
+  review: (token: string, batchId: string) => httpClient.get<{ batchId: string; fingerprint: string; rows: ImportRowReview[]; drums?: ImportDrumReview[]; cableDrums?: ImportCableDrumReview[] }>(`${BASE}/imports/${encodeURIComponent(batchId)}/review`, { token }),
   /** `fingerprint`: that of the review on the screen; the server approves only what it showed. */
   decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[] }, fingerprint?: string) =>
     httpClient.post<CableImportDecisionResult>(`${BASE}/imports/${encodeURIComponent(batchId)}/decision`, input, { token, ...(fingerprint ? { headers: { 'If-Match': fingerprint } } : {}) }),
