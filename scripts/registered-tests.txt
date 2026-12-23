@@ -694,3 +694,9 @@ src/domain/salesOrderDocument.test.ts
 src/domain/dashboardStates.test.ts
 src/server/dashboardStates/dashboardStates.db.test.ts
 src/components/dashboard/look/dashboardsLook.dom.test.tsx
+src/components/quotation-flow/CostPreviewOpens.dom.test.tsx
+src/components/quotation-flow/CostPreviewPriceEntry.dom.test.tsx
+src/domain/costing/quotationPrice.test.ts
+src/server/costing/quotationCostingRates.db.test.ts
+src/server/costing/quotationMissingPriceService.db.test.ts
+src/server/costing/quotationTypedPriceCounts.db.test.ts
