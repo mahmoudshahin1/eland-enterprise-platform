@@ -3,7 +3,9 @@
 // and an Excel ITEM LIST attached by Sales (so the proposals job runs), sent to the Technical Office and taken by to.local.1; and two
 // import workbooks as base64 (a good one: one new cable and a change to an existing cable, with a BOM for that cable that has a same, a
 // changed, a removed and an added line against the BOM it has now; and one missing the Armour column).
-// Prints a JSON line: { id, number, materials, goodFile, badFile }. App: E2E_APP_ROOT.
+// R13-14.6: a third workbook with drums only ("Drums": one new drum and one changed; "Cable drums": the list of a cable of its own), and a
+// second Sales quotation with that cable and nothing entered about drums, taken by to.local.1.
+// Prints a JSON line: { id, number, materials, goodFile, badFile, drumsFile, drumQuotationId, drums }. App: E2E_APP_ROOT.
 import * as XLSX from 'xlsx';
 import { appImport, assertE2eDatabase } from './e2eEnv.mjs';
 await assertE2eDatabase();
@@ -12,6 +14,7 @@ const { runQuotationFlowAction } = await appImport('src/server/quotationFlowServ
 const { addInquiryAttachment } = await appImport('src/server/commercialRepository.ts');
 const { pendingProposalJobs, proposeForAttachment } = await appImport('src/server/cableLibrary/cableProposalService.ts');
 const { IMPORT_CABLE_COLUMNS, IMPORT_BOM_COLUMNS } = await appImport('src/domain/cableLibrary/cableImport.ts');
+const { IMPORT_DRUM_COLUMNS, IMPORT_CABLE_DRUM_COLUMNS } = await appImport('src/domain/cableLibrary/importDrumSheets.ts');
 const prisma = getPrisma();
 if (!prisma) throw new Error('DATABASE_URL is required');
 
@@ -85,5 +88,30 @@ const book = (cableRows: string[][], drop: string[] = [], bom: Array<Array<strin
 const goodFile = book([row(M.imp), row(M.c, { Designation: `Changed designation ${stamp}`, Sheath: 'HDPE' })], [], [[M.c, RM[0], 2000, 'kg', 'CONDUCTOR'], [M.c, RM[1], 320, 'kg', 'INSULATION'], [M.c, RM[3], 45, 'kg', 'SHEATH']]);
 const ownFile = book([row(`E2E9-OWN-${stamp}`)]);
 const badFile = book([row(`E2E9-BAD-${stamp}`)], ['Armour']);
-console.log(JSON.stringify({ id: inquiry.id, number, materials: M, goodFile, ownFile, badFile, stamp }));
+
+// R13-14.6: the drums workbook, and the quotation that shows the suggestion.
+const drums = { kept: 'E2E9-DR-KEPT', added: `E2E9-DR-${stamp}`, material: `E2E9-DRM-${stamp}` };
+const keptDrum = { description: 'E2E9 drum', flange: 2000, barrel: 1000, innerWidth: 1200, outerWidth: 1400, capacity: 5000, maxWeight: 5000, clearanceMm: 50, emptyDrumNetWeightKg: 400, status: 'ACTIVE', sourceBatch: 'E2E' } as const;
+await prisma.drumMaster.upsert({ where: { drumCode: drums.kept }, update: keptDrum, create: { drumCode: drums.kept, ...keptDrum } });
+await prisma.cableMaster.create({ data: { ...base, materialNumber: drums.material, description: `Cu / XLPE / SWA / PVC 0.6/1 kV 4X120 mm2 ${drums.material}`, cores: '4', conductorSize: '120', sheath: 'PVC', approvalStatus: 'APPROVED', itemCode: `IC-${drums.material}`, customerCode: `CC-${drums.material}` } });
+const drumRow = (values: Record<string, string | number>) => IMPORT_DRUM_COLUMNS.map((c: string) => values[c] ?? null);
+const drumBook = XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(drumBook, XLSX.utils.aoa_to_sheet([[...IMPORT_CABLE_COLUMNS]]), 'Cables');
+XLSX.utils.book_append_sheet(drumBook, XLSX.utils.aoa_to_sheet([[...IMPORT_DRUM_COLUMNS],
+  drumRow({ 'Drum Code': drums.added, Flange: 1800, Barrel: 900, 'Inner Width': 1100, 'Outer Width': 1280, Capacity: 4000 }),
+  drumRow({ 'Drum Code': drums.kept, Flange: 2100 }),
+]), 'Drums');
+XLSX.utils.book_append_sheet(drumBook, XLSX.utils.aoa_to_sheet([[...IMPORT_CABLE_DRUM_COLUMNS], [drums.material, drums.kept, 200, 'Yes'], [drums.material, drums.added, 100, null]]), 'Cable drums');
+const drumsFile = (XLSX.write(drumBook, { type: 'buffer', bookType: 'xlsx' }) as Buffer).toString('base64');
+const drumNumber = `E2E-DRUMS-${stamp}`;
+const drumQuotation = await prisma.commercialInquiry.create({
+  data: {
+    inquiryNumber: drumNumber, inquiryGroupKey: drumNumber, customerId: customer.id, customerName: customer.name, customerMasterId: customer.id, projectName: `E2E drums ${stamp}`, status: 'DRAFT', marketRegion: 'LOCAL',
+    salesAssigneeUserId: rep.id, createdBy: rep.name, currency: 'USD', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES', workflowChannel: 'V2_CONFIGURATION' },
+    lines: { create: [{ lineNumber: 1, materialNumber: drums.material, cableDescription: 'E2E drum suggestion line', requestedLengthMeters: 500, requestedQuantity: 1, cableTolerancePercent: 1, status: 'CABLE_VALIDATED' }] },
+  },
+});
+await runQuotationFlowAction(drumQuotation.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, rep);
+await runQuotationFlowAction(drumQuotation.id, { action: 'take' }, engineer);
+console.log(JSON.stringify({ id: inquiry.id, number, materials: M, goodFile, ownFile, badFile, stamp, drums, drumsFile, drumQuotationId: drumQuotation.id }));
 await disconnectPrisma();

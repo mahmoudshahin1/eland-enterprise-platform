@@ -22,6 +22,12 @@
 //                         Admin has no queue and no Approve (Admin has no import approval).
 //   r13ImportAfter        The engineer again: the approved cable is in the search and can be bound; the open items were rematched and the
 //                         changed ones are marked.
+//   r13DrumsEngineer      R13-14.6: the engineer uploads a workbook of drums alone (a new drum, a changed one, and the drum list of a
+//                         cable): it is staged, with no decision for the uploader.
+//   r13DrumsManager       Manager Aya: the drums field by field (Filled in by the system, Changed) and the drum list; Approve says what
+//                         it takes and writes it.
+//   r13DrumsQuotation     The engineer: on a quotation with that cable and nothing entered, Cutting & Drums starts from the approved
+//                         drum, says so, and can be changed.
 // They run after r13Containers* (fresh.sh). Each step reads ctx.state.matching made by r13MatchingEngineer.
 import { loginAs } from '../harness.mjs';
 import { spawnSync } from 'node:child_process';
@@ -318,4 +324,60 @@ export async function r13ImportAfter(ctx, report) {
     await s.click(click, { settle: 2000 });
     report.check('R13-9 engineer after the import: Rematch item lists reports the result', Boolean(q(s, 'proposals-notice')), q(s, 'proposals-notice') ? s.text(q(s, 'proposals-notice')) : '');
   }
+}
+
+/* R13-14.6: drums in the same Excel, and the approved drum on a quotation. */
+const drumsBatch = (s) => qa(s, 'cable-import-batch').find((b) => /drums-import\.xlsx/.test(s.text(b)));
+
+export async function r13DrumsEngineer(ctx, report) {
+  const made = ctx.state.matching;
+  if (!made?.drumsFile) return;
+  const s = await loginAs('to.local.1');
+  ctx.sessions.push(s);
+  await openImport(s);
+  await uploadFile(s, 'drums-import.xlsx', made.drumsFile);
+  await s.waitFor(() => /staged/.test(q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : ''), { what: 'the staged notice', timeout: 20000 }).catch(() => {});
+  const notice = q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : '';
+  report.check('R13-14.6 engineer: a workbook of drums alone is staged, and the notice counts them', /drums-import\.xlsx: 2 drums, 1 cable drum list staged\./.test(notice), notice || (q(s, 'cable-import-error') ? s.text(q(s, 'cable-import-error')) : ''));
+  const batch = drumsBatch(s);
+  report.check('R13-14.6 engineer: the drums and the drum list are in the queue, with no Approve for the uploader', Boolean(batch) && s.all('[data-testid="cable-import-drums-row"]', batch).length === 2 && s.all('[data-testid="cable-import-cable-drums-row"]', batch).length === 1 && !s.all('[data-testid="cable-import-approve"]', batch).length, batch ? s.text(batch).slice(0, 200) : 'no batch');
+}
+
+export async function r13DrumsManager(ctx, report) {
+  const made = ctx.state.matching;
+  if (!made?.drumsFile) return;
+  const s = await loginAs('to.aya');
+  ctx.sessions.push(s);
+  await openImport(s);
+  const batch = drumsBatch(s);
+  if (!batch) return report.check('R13-14.6 manager (Aya): sees the drums import', false, 'no batch');
+  await s.waitFor(() => s.all('[data-testid="cable-import-drum-review"]', batch).length === 2, { what: 'the drums field by field', timeout: 20000 }).catch(() => {});
+  const reviews = s.all('[data-testid="cable-import-drum-review"]', batch).map((r) => s.text(r)).join(' | ');
+  report.check('R13-14.6 manager (Aya): each drum shows its 13 fields, what the system fills in and what changes', s.all('[data-testid="cable-import-drum-review"] tbody tr', batch).length === 26 && /Filled in by the system/.test(reviews) && /Changed/.test(reviews) && /Not given: the current value stays/.test(reviews), reviews.slice(0, 300));
+  const list = s.all('[data-testid="cable-import-cable-drum-review"]', batch)[0];
+  report.check('R13-14.6 manager (Aya): the cable\'s drum list shows both drums as Added, the default marked', Boolean(list) && s.all('tbody tr', list).length === 2 && /Default/.test(s.text(list)) && /Added/.test(s.text(list)), list ? s.text(list) : '');
+  const approve = s.all('[data-testid="cable-import-approve"]', batch)[0];
+  report.check('R13-14.6 manager (Aya): Approve says what it takes', Boolean(approve) && /Approve all: 2 drums, 1 cable drum list/.test(s.text(approve)), approve ? s.text(approve) : '');
+  if (!approve) return;
+  await s.click(approve, { settle: 2500 });
+  await s.waitFor(() => /Drum Master/.test(q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : ''), { what: 'the approval notice', timeout: 20000 }).catch(() => {});
+  const notice = q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : '';
+  report.check('R13-14.6 manager (Aya): the drums are written and the list approved', /1 drum added, 1 changed/.test(notice) && /Drum list approved for 1 cable/.test(notice), notice);
+}
+
+export async function r13DrumsQuotation(ctx, report) {
+  const made = ctx.state.matching;
+  if (!made?.drumQuotationId) return;
+  const s = await loginAs('to.local.1');
+  ctx.sessions.push(s);
+  await s.go(`/internal/technical-office/quotations/${made.drumQuotationId}`);
+  await s.waitFor(() => qa(s, 'techquote-cutting-approved-drum').length === 1, { what: 'the suggested drum', timeout: 25000 }).catch(() => {});
+  const note = q(s, 'techquote-cutting-approved-drum');
+  report.check('R13-14.6 engineer: Cutting & Drums starts from the cable\'s approved drum and says where it came from', Boolean(note) && /from the cable's approved drums/.test(s.text(note)) && s.text(note).includes(made.drums.kept), note ? s.text(note) : 'no suggestion');
+  const row = q(s, 'techquote-cutting-row');
+  const lengths = row ? s.all('input[placeholder="e.g. 1000"]', row).map((i) => i.value).join(',') : '';
+  report.check('R13-14.6 engineer: 500 m is two drums of 200 m and one of 100 m, not yet saved', lengths === '200,100' && !q(s, 'techquote-cutting-unsaved'), lengths);
+  const save = q(s, 'techquote-save-cutting');
+  if (save) await s.click(save, { settle: 2500 });
+  report.check('R13-14.6 engineer: Save keeps the suggested drums', Boolean(q(s, 'techquote-cutting-saved')), q(s, 'techquote-cutting-error') ? s.text(q(s, 'techquote-cutting-error')) : '');
 }
