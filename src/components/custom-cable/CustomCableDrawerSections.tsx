@@ -82,11 +82,13 @@ export const CableSpecs: React.FC<{ cable: CustomCableDetailDto['cable'] }> = ({
   );
 };
 
-/** Which BOM the table shows: the line's own version, the one in force, or (none in force) every line with its version. */
+/** Which BOM the table shows: the line's own version, the one in force, the only one, or (none in force) every line with its version. */
 const bomVersionText = (v: NonNullable<CustomCableDetailDto['bomVersion']>) =>
   v.basis === 'NONE_IN_FORCE'
-    ? 'No BOM version in force: all lines of this cable are shown, as Costing reads them.'
-    : `BOM version ${v.versionNo}: ${v.basis === 'LINE' ? 'the one this quotation line is made with' : 'the one in force'}.`;
+    ? 'No BOM version in force: all lines of this cable are shown.'
+    : v.basis === 'ONLY'
+      ? `BOM version ${v.versionNo}.`
+      : `BOM version ${v.versionNo}: ${v.basis === 'LINE' ? 'the one this quotation line is made with' : 'the one in force'}.`;
 
 export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: CustomCableDetailDto['bomVersion'] }> = ({ bom, version }) =>
   bom.length === 0 ? (

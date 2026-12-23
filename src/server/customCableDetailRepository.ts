@@ -3,7 +3,7 @@
  * history and elapsed-time summary. Visibility is delegated to getCustomCableRequest (404 outside scope).
  */
 
-import { bomLinesCostingReads, bomVersionsInForce } from './bomVersionRepository';
+import { bomLinesCostingReads } from './bomVersionRepository';
 import { cableVersionIdOfLine, loadPinnedCableVersion } from './cableVersions/cableVersionService';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
@@ -45,10 +45,10 @@ export interface CustomCableDetail {
   } | null;
   bom: CustomCableDetailBomLine[];
   /**
-   * What `bom` shows: the line's own BOM version (its cable version's), or else the one in force; NONE_IN_FORCE: the cable has none, so these are
-   * all its lines, as Costing reads them. Null without a cable.
+   * What `bom` shows: the line's own BOM version (its cable version's), the one in force, or the cable's only version when none is written
+   * (ONLY); NONE_IN_FORCE: several or unapproved versions and none in force, so these are all its lines. Null without a cable or lines.
    */
-  bomVersion: { versionNo: number; basis: 'LINE' | 'IN_FORCE' } | { versionNo: null; basis: 'NONE_IN_FORCE' } | null;
+  bomVersion: { versionNo: number; basis: 'LINE' | 'IN_FORCE' | 'ONLY' } | { versionNo: null; basis: 'NONE_IN_FORCE' } | null;
   comments: RequestCommentView[];
   engineer: { userId: string | null; name: string | null };
   engineerHistory: CustomCableEngineerHistoryEntry[];
@@ -74,14 +74,20 @@ async function loadCostingInputs(inquiryId: string | null): Promise<CostingInput
 const HISTORY_ACTIONS = ['assign', 'take', 'release', 'return_to_engineer', 'mark_cable_created'];
 const iso = (value: Date | string | null | undefined) => (value == null ? null : new Date(value).toISOString());
 
-/** A quotation line reads the BOM of its own cable version; without one, the BOM version in force (bomVersionRepository). */
-async function bomVersionShown(materialNumber: string | null, lineId: string | null): Promise<CustomCableDetail['bomVersion']> {
-  if (!materialNumber) return null;
+/** A quotation line reads the BOM of its own cable version; without one, what Costing reads (bomVersionRepository decides and says which). */
+async function bomShown<T extends { cableMaterialNumber: string; bomVersion: number }>(
+  lines: T[],
+  materialNumber: string | null,
+  lineId: string | null
+): Promise<{ rows: T[]; bomVersion: CustomCableDetail['bomVersion'] }> {
+  if (!materialNumber) return { rows: [], bomVersion: null };
   const own = await loadPinnedCableVersion(materialNumber, await cableVersionIdOfLine(lineId, materialNumber));
-  if (own?.bomVersionNo != null) return { versionNo: own.bomVersionNo, basis: 'LINE' };
-  const versionNo = (await bomVersionsInForce([materialNumber]))(materialNumber);
-  if (versionNo == null) return { versionNo: null, basis: 'NONE_IN_FORCE' };
-  return { versionNo, basis: 'IN_FORCE' };
+  if (own?.bomVersionNo != null) return { rows: lines.filter((l) => l.bomVersion === own.bomVersionNo), bomVersion: { versionNo: own.bomVersionNo, basis: 'LINE' } };
+  const rows = await bomLinesCostingReads(lines, [materialNumber]);
+  const first = rows[0];
+  if (!first) return { rows, bomVersion: null };
+  if (first.noVersionInForce) return { rows, bomVersion: { versionNo: null, basis: 'NONE_IN_FORCE' } };
+  return { rows, bomVersion: { versionNo: first.bomVersion, basis: first.versionInForce == null ? 'ONLY' : 'IN_FORCE' } };
 }
 
 export async function getCustomCableDetail(requestId: string, actor: RequestActor): Promise<CustomCableDetail> {
@@ -114,11 +120,7 @@ export async function getCustomCableDetail(requestId: string, actor: RequestActo
       : Promise.resolve(null),
   ]);
 
-  const bomVersion = await bomVersionShown(request.createdMaterialNumber, request.lineId);
-  const bomRows =
-    bomVersion?.basis === 'LINE'
-      ? allBomRows.filter((b) => b.bomVersion === bomVersion.versionNo)
-      : await bomLinesCostingReads(allBomRows, request.createdMaterialNumber ? [request.createdMaterialNumber] : []);
+  const { rows: bomRows, bomVersion } = await bomShown(allBomRows, request.createdMaterialNumber, request.lineId);
 
   // Holder names for the reassignment history (older events without metadata simply have no entries).
   const history = events.flatMap((e) => {

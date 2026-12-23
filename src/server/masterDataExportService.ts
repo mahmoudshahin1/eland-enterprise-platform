@@ -316,7 +316,7 @@ export async function exportMasterDataExcel(
         excelNumber(row.scrap),
         excelNumber(row.bomVersion),
         row.status,
-        row.versionInForce === null ? 'No BOM version in force' : '',
+        row.noVersionInForce ? 'No BOM version in force' : '',
       ])
     );
     rowCounts = { boms: boms.length };

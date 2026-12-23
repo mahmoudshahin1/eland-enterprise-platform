@@ -255,7 +255,6 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
 
     const none: Array<[string, string[]]> = [
       [mixed, [`1:${RM.a}=1`, `2:${RM.b}=2`]],
-      [onlySecond, [`2:${RM.b}=3`]],
       [draft, [`2:${RM.c}=4`]],
     ];
 
@@ -279,6 +278,11 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
       assert.ok(grid.filter((r) => r.cableMaterialNumber === two).every((r) => !r.noBomVersionInForce), 'a cable with a version in force is not marked');
     });
 
+    it('lines of version 2 only and no row: that is its version, shown without a warning', async () => {
+      const rows = (await listBomsInForce()).filter((r) => r.cableMaterialNumber === onlySecond);
+      assert.deepEqual(rows.map((r) => [r.bomVersion, r.weight, r.noBomVersionInForce]), [[2, 3, false]]);
+    });
+
     it('suggestions compare what Costing reads: all lines when none is in force', async () => {
       const twin = `TWN-${stamp}`;
       await cable(twin);
@@ -293,6 +297,23 @@ describe('R13-17 readers of the BOM versions', { skip: !hasDb && 'DATABASE_URL n
       assert.deepEqual(versions(lastDay), [2]);
       assert.equal(await resolveEffectiveBomVersion(ended, today()), 1);
       assert.deepEqual(versions(ended), [1]);
+    });
+  });
+
+  describe('review: the ordinary new cable (one version number, no BomVersion row) is shown plainly', () => {
+    it('grid, export and request drawer: version 1, no warning and no note', async () => {
+      const plain = `PLN-${stamp}`;
+      await cable(plain);
+      await lines(plain, 1, [[RM.a, 7]]);
+      const rows = (await listBomsInForce()).filter((r) => r.cableMaterialNumber === plain);
+      assert.deepEqual(rows.map((r) => [r.bomVersion, r.noBomVersionInForce]), [[1, false]]);
+      const book = XLSX.read((await exportMasterDataExcel(people.admin, 'cable-boms', { q: plain })).buffer, { type: 'buffer' });
+      const sheet = XLSX.utils.sheet_to_json<Record<string, unknown>>(book.Sheets.Cable_BOM, { defval: '' });
+      assert.deepEqual(sheet.map((r) => [Number(r['BOM Version']), r.Note]), [[1, '']]);
+      const request = await getPrisma()!.technicalOfficeRequest.create({ data: { requestNumber: `CCR-${plain}`, canonicalStatus: 'OPEN', displayStatus: 'Open', configuration: {}, reason: stamp, customCableState: 'SALES_READY', createdMaterialNumber: plain } });
+      const detail = await getCustomCableDetail(request.id, people.sales);
+      assert.deepEqual(detail.bomVersion, { versionNo: 1, basis: 'ONLY' });
+      assert.deepEqual(detail.bom.map((b) => [b.rawMaterialCode, b.quantity, b.bomVersion]), [[RM.a, 7, 1]]);
     });
   });
 

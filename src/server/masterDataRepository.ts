@@ -906,7 +906,7 @@ export async function listBoms() {
  * `listBoms` (every version) stays for the import checks.
  */
 export async function listBomsInForce() {
-  return (await bomLinesCostingReads(await listBoms())).map(({ versionInForce, ...line }) => ({ ...line, noBomVersionInForce: versionInForce === null }));
+  return (await bomLinesCostingReads(await listBoms())).map(({ versionInForce: _inForce, noVersionInForce, ...line }) => ({ ...line, noBomVersionInForce: noVersionInForce }));
 }
 
 export async function persistCableBomExcelCommit(args: {

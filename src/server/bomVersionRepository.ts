@@ -43,14 +43,23 @@ export async function bomVersionsInForce(materialNumbers?: string[], date: Date 
 }
 
 /**
- * Of these BOM lines, the ones Costing reads for each cable without a line of its own: the version in force, or every line when the cable has no
- * version in force. `versionInForce` says which of the two it was. Nothing is removed from the database.
+ * Of these BOM lines (all the lines of each cable), the ones Costing reads for a cable without a line of its own: the version in force, or every
+ * line when the cable has no version in force. Nothing is removed from the database.
+ *
+ * `noVersionInForce` is what the screens warn about: no version is in force although BOM versions are written, or the lines carry several version
+ * numbers. Lines of one number with none written is the ordinary new cable (see bomVersionEnsure): that number is its version, no warning.
  */
-export async function bomLinesCostingReads<T extends { cableMaterialNumber: string; bomVersion: number }>(lines: T[], materialNumbers?: string[]): Promise<Array<T & { versionInForce: number | null }>> {
+export async function bomLinesCostingReads<T extends { cableMaterialNumber: string; bomVersion: number }>(lines: T[], materialNumbers?: string[]): Promise<Array<T & { versionInForce: number | null; noVersionInForce: boolean }>> {
   if (lines.length === 0) return [];
   const versionOf = await bomVersionsInForce(materialNumbers);
+  const numbers = new Map<string, Set<number>>();
+  for (const line of lines) if (versionOf(line.cableMaterialNumber) === null) numbers.set(line.cableMaterialNumber, (numbers.get(line.cableMaterialNumber) ?? new Set()).add(line.bomVersion));
+  const written = numbers.size
+    ? await prismaOrThrow().bomVersion.findMany({ where: { cableMaterialNumber: { in: [...numbers.keys()] } }, distinct: ['cableMaterialNumber'], select: { cableMaterialNumber: true } })
+    : [];
+  const marked = new Set([...written.map((row) => row.cableMaterialNumber), ...[...numbers].filter(([, versions]) => versions.size > 1).map(([material]) => material)]);
   return lines
-    .map((line) => ({ ...line, versionInForce: versionOf(line.cableMaterialNumber) }))
+    .map((line) => ({ ...line, versionInForce: versionOf(line.cableMaterialNumber), noVersionInForce: marked.has(line.cableMaterialNumber) }))
     .filter((line) => line.versionInForce === null || line.bomVersion === line.versionInForce);
 }
 

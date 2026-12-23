@@ -95,8 +95,8 @@ export interface CustomCableDetailDto {
     parameters: Record<string, string>;
   } | null;
   bom: Array<{ rawMaterialCode: string; rawMaterialName: string | null; quantity: number; unit: string; processStage: string; bomVersion?: number }>;
-  /** Which BOM `bom` shows; NONE_IN_FORCE: all the cable's lines. Older servers leave it out. */
-  bomVersion?: { versionNo: number; basis: 'LINE' | 'IN_FORCE' } | { versionNo: null; basis: 'NONE_IN_FORCE' } | null;
+  /** Which BOM `bom` shows; ONLY: its one version, none written; NONE_IN_FORCE: all the cable's lines. Older servers leave it out. */
+  bomVersion?: { versionNo: number; basis: 'LINE' | 'IN_FORCE' | 'ONLY' } | { versionNo: null; basis: 'NONE_IN_FORCE' } | null;
   comments: Array<{ id: string; authorName: string; authorRole: string; content: string; createdAt: string }>;
   engineer: { userId: string | null; name: string | null };
   engineerHistory: Array<{ at: string; action: string; byName: string | null; holderUserId: string | null; holderName: string | null }>;

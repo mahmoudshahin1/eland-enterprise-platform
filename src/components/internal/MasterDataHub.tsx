@@ -596,7 +596,7 @@ export function BomGrid({
           </button>
         </div>
       </div>
-      <p className="text-[11px] text-slate-500" data-testid="bom-grid-version-note">Each cable shows one version of its BOM: the one in force. A cable marked &quot;none in force&quot; shows all its lines, as Costing reads them.</p>
+      <p className="text-[11px] text-slate-500" data-testid="bom-grid-version-note">Each cable shows one version of its BOM: the one in force. A cable marked &quot;none in force&quot; shows all its lines.</p>
       <div className="overflow-x-auto max-h-[560px]">
         <table className="w-full text-[11px]">
           <thead className="bg-slate-50 sticky top-0">

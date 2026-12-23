@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import React from 'react';
+import { buildCableWorkbook, parseCableWorkbook } from '../../domain/cableWorkbook';
 import { installDom, mount, skip, type TestUser } from '../dashboard/domTestHarness';
 import { BomTable } from '../custom-cable/CustomCableDrawerSections';
 import { BomGrid } from './MasterDataHub';
@@ -55,6 +56,22 @@ describe('R13-17 the BOM version on screen', { skip }, () => {
     assert.match(drawer.byTestId('bom-version-shown').textContent ?? '', /^No BOM version in force: all lines/);
     assert.ok(!/the one in force/.test(drawer.host.textContent ?? ''));
     assert.deepEqual([...drawer.host.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[5].textContent), ['1', '2']);
+  });
+
+  it('a cable\'s only BOM version is named plainly: no warning, no Version column; the drawer export adds the column only for several versions', async () => {
+    const screen = await show(<BomTable bom={[{ ...line, bomVersion: 1 }]} version={{ versionNo: 1, basis: 'ONLY' }} />);
+    assert.equal(screen.byTestId('bom-version-shown').textContent, 'BOM version 1.');
+    assert.ok(![...screen.host.querySelectorAll('th')].some((th) => th.textContent === 'Version'));
+    const book = (versions: number[]) =>
+      buildCableWorkbook({
+        materialNumber: 'M1', description: 'Cable', itemCode: 'I1', specificationCode: '', outerDiameterMm: 10, weightKgKm: 100, attributes: {}, parameters: {},
+        bomLines: versions.map((bomVersion, i) => ({ rawMaterialCode: `CR0${i}`, consumption: 1, uom: 'kg', stage: 'CONDUCTOR', bomVersion })),
+      });
+    const bomSheet = (versions: number[]) => book(versions).find((s) => s.name === 'Cable Materials')!.rows;
+    assert.ok(!bomSheet([2, 2])[0].includes('BOM Version'));
+    assert.deepEqual(bomSheet([1, 2]).map((r) => r[5]), ['BOM Version', 1, 2]);
+    const read = parseCableWorkbook(book([1, 2]));
+    assert.deepEqual([read.errors, read.cables[0].bomLines.map((l) => l.rawMaterialCode)], [[], ['CR00', 'CR01']], 'the file still reads back');
   });
 
   it('a table with no lines or no version names no version', async () => {

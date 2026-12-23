@@ -52,6 +52,8 @@ export interface CableWorkbookBomLine {
   consumption: number;
   uom: string;
   stage: string;
+  /** Written by the export only when the lines come from several BOM versions; the importer does not read it. */
+  bomVersion?: number;
 }
 
 export interface CableWorkbookCable {
@@ -227,6 +229,7 @@ export function parseCableWorkbook(sheets: readonly WorkbookSheet[]): CableWorkb
 /** Builds the same sheets the importer reads, so an exported file imports back unchanged. */
 export function buildCableWorkbook(cable: Omit<CableWorkbookCable, 'warnings'>): WorkbookSheet[] {
   const parameterLabels = Object.keys(cable.parameters);
+  const severalVersions = new Set(cable.bomLines.map((l) => l.bomVersion).filter((v) => v !== undefined)).size > 1;
   return [
     {
       name: 'Cable List',
@@ -238,8 +241,8 @@ export function buildCableWorkbook(cable: Omit<CableWorkbookCable, 'warnings'>):
     {
       name: 'Cable Materials',
       rows: [
-        ['Cable Material Number', 'Raw Material', 'Weight', 'Unit/Km', 'Process Stage'],
-        ...cable.bomLines.map((l) => [cable.materialNumber, l.rawMaterialCode, l.consumption, l.uom, l.stage]),
+        ['Cable Material Number', 'Raw Material', 'Weight', 'Unit/Km', 'Process Stage', ...(severalVersions ? ['BOM Version'] : [])],
+        ...cable.bomLines.map((l) => [cable.materialNumber, l.rawMaterialCode, l.consumption, l.uom, l.stage, ...(severalVersions ? [l.bomVersion ?? ''] : [])]),
       ],
     },
     {
