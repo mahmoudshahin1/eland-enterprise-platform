@@ -6,6 +6,7 @@
  */
 import * as XLSX from 'xlsx';
 import { extractBoqLines, extractTextLines, type IntakeLineInput } from '../../domain/rfqIntakeAgent';
+import { readCableParameters } from '../../domain/cableLibrary/cableParameters';
 import { CABLE_UPLOAD_MAX_CABLES, numberEntries, splitCableTable, splitCableText, type CableDocumentEntry } from '../../domain/cableLibrary/cableDocumentSplit';
 
 export const CABLE_DOCUMENT_MAX_FILES = 10;
@@ -71,6 +72,13 @@ export function readIntakeFileLines(file: CableDocumentFile, warnings: string[])
   return [];
 }
 
+/** A line of a PDF is an item when it states cores and a size, or has a word that can be a material number (6 or more letters and digits with a digit). */
+export function looksLikeCableItem(line: { text: string }): boolean {
+  const p = readCableParameters(line.text);
+  if (p.cores && p.sizeMm2) return true;
+  return /\b(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{5,}\b/i.test(line.text) && !/^\s*(page|tel|fax|date)\b/i.test(line.text);
+}
+
 /**
  * The items of an item list a person attached (R13-9): Excel, CSV and text by the intake reader, a text PDF by its lines. A scanned PDF has
  * no text to read: that is said in plain words and no item is made up.
@@ -89,9 +97,13 @@ export async function readItemListLines(file: { name: string; bytes: Buffer }, w
   }
   try {
     const text = (await readPdfLines(file.bytes)).map((l) => l.text).join('\n');
-    const out = extractTextLines(text, name);
-    if (out.lines.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; attach the list as Excel or enter the cables by hand.`);
-    return out.lines;
+    const all = extractTextLines(text, name).lines;
+    // A PDF has every kind of line (page numbers, dates, addresses): only the lines that read as a cable (cores and size) or carry something
+    // that can be a material number are items. The rest are counted and said, never made into items.
+    const lines = all.filter(looksLikeCableItem).map((l, i) => ({ ...l, lineNo: i + 1 }));
+    if (all.length > lines.length && lines.length > 0) warnings.push(`${name}: ${all.length - lines.length} line${all.length - lines.length === 1 ? '' : 's'} that do not read as a cable (page numbers, dates, addresses) were left out.`);
+    if (lines.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; attach the list as Excel or enter the cables by hand.`);
+    return lines;
   } catch (err) {
     warnings.push(`${name}: the file could not be read (${err instanceof Error ? err.message : 'unknown error'}).`);
     return [];

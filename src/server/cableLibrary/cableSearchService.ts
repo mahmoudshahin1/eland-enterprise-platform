@@ -31,6 +31,11 @@ export interface CableSearchResultRow extends CableSearchHit {
   textSimilarity: number | null;
 }
 
+/** Whether a library read offers approved Cable Master cables only: decided here from the read's context (a quotation, or a quotation line). */
+export function libraryReadApprovedOnly(query: Record<string, unknown>): boolean {
+  return (typeof query.inquiryId === 'string' && query.inquiryId.trim() !== '') || String(query.forQuotationLine) === 'true';
+}
+
 export async function searchCables(
   query: Record<string, unknown>,
   actor: RequestActor,

@@ -46,10 +46,13 @@ export async function getNearestCable(requestId: string, actor: RequestActor): P
   // for their BOM, which only decides between equal scores.
   const library = (await loadCableLibrary({ approvedCableMasterOnly: true }, ['CABLE_MASTER'])).filter((c) => c.materialNumber !== materialNumber);
   if (!library.length) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
-  const shortlist = library
+  const ranked = library
     .map((c) => ({ c, cmp: compareCableParams(design.params, c.params) }))
-    .sort((x, y) => Number(y.cmp.coreMatch) - Number(x.cmp.coreMatch) || y.cmp.matchPercent - x.cmp.matchPercent || String(x.c.materialNumber).localeCompare(String(y.c.materialNumber)))
-    .slice(0, 5);
+    .sort((x, y) => Number(y.cmp.coreMatch) - Number(x.cmp.coreMatch) || y.cmp.matchPercent - x.cmp.matchPercent || String(x.c.materialNumber).localeCompare(String(y.c.materialNumber)));
+  // Every cable tied with the best score keeps its place for the BOM tie-break (a cut at five could drop the better BOM match); at least five are looked at.
+  const topOne = ranked[0];
+  const tied = ranked.filter((x) => x.cmp.coreMatch === topOne.cmp.coreMatch && x.cmp.matchPercent === topOne.cmp.matchPercent);
+  const shortlist = (tied.length >= 5 ? tied : ranked.slice(0, 5)).slice(0, 200);
   const bom = await db.cableBomLine.findMany({
     where: { cableMaterialNumber: { in: shortlist.map((x) => String(x.c.materialNumber)) }, status: 'ACTIVE' },
     select: { cableMaterialNumber: true, rawMaterialCode: true },
