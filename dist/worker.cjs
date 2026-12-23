@@ -613,6 +613,24 @@ var init_v2AdvancedCableSearch = __esm({
   }
 });
 
+// src/domain/customCableBom.ts
+function normalizeBomStage(stage) {
+  const value = String(stage || "OTHER").trim().toUpperCase();
+  return value;
+}
+function normalizeGovernedProcessStage(raw) {
+  const value = String(raw ?? "").trim().toUpperCase();
+  if (value === "") return { ok: true, stage: "" };
+  if (CUSTOM_CABLE_BOM_STAGES.includes(value)) return { ok: true, stage: value };
+  return { ok: false, message: `Unknown process stage ${value}.` };
+}
+var CUSTOM_CABLE_BOM_STAGES;
+var init_customCableBom = __esm({
+  "src/domain/customCableBom.ts"() {
+    CUSTOM_CABLE_BOM_STAGES = ["CONDUCTOR", "INSULATION", "ASSEMBLY", "BEDDING", "ARMOUR", "SHEATH", "SCREEN", "OTHER"];
+  }
+});
+
 // src/domain/importedCableCalculationAuthority.ts
 function isOfficialEnergyaCableMasterSource(sourceFile) {
   const n = String(sourceFile || "").toLowerCase();
@@ -920,20 +938,6 @@ var KG_PER_MT;
 var init_priceUom = __esm({
   "src/domain/priceUom.ts"() {
     KG_PER_MT = 1e3;
-  }
-});
-
-// src/domain/customCableBom.ts
-function normalizeGovernedProcessStage(raw) {
-  const value = String(raw ?? "").trim().toUpperCase();
-  if (value === "") return { ok: true, stage: "" };
-  if (CUSTOM_CABLE_BOM_STAGES.includes(value)) return { ok: true, stage: value };
-  return { ok: false, message: `Unknown process stage ${value}.` };
-}
-var CUSTOM_CABLE_BOM_STAGES;
-var init_customCableBom = __esm({
-  "src/domain/customCableBom.ts"() {
-    CUSTOM_CABLE_BOM_STAGES = ["CONDUCTOR", "INSULATION", "ASSEMBLY", "BEDDING", "ARMOUR", "SHEATH", "SCREEN", "OTHER"];
   }
 });
 
@@ -6061,6 +6065,197 @@ async function setCableVersionContext(tx, ctx) {
   }
 }
 
+// src/server/cableLibrary/cableImportApply.ts
+var import_client3 = require("@prisma/client");
+init_customCableBom();
+
+// src/domain/cableLibrary/cableImport.ts
+var cell = (v) => v === null || v === void 0 ? "" : String(v).replace(/\s+/g, " ").trim();
+var IMPORT_COMPARED_FIELDS = [
+  { column: "Designation", field: "description" },
+  { column: "Family", field: "family" },
+  { column: "Voltage", field: "voltage" },
+  { column: "Conductor", field: "conductor" },
+  { column: "Size mm2", field: "conductorSize" },
+  { column: "Cores", field: "cores" },
+  { column: "Insulation", field: "insulation" },
+  { column: "Screen", field: "screen" },
+  { column: "Armour", field: "armour" },
+  { column: "Sheath", field: "sheath" },
+  { column: "Standard", field: "standard" },
+  { column: "Outer Diameter mm", field: "diameter" },
+  { column: "Weight kg/km", field: "weight" }
+];
+var same = (a, b) => {
+  const x = cell(a).toUpperCase();
+  const y = cell(b).toUpperCase();
+  if (!x || !y) return x === y;
+  const nx = Number(x.replace(",", "."));
+  const ny = Number(y.replace(",", "."));
+  return Number.isFinite(nx) && Number.isFinite(ny) && /^[\d.,\s-]+$/.test(x) && /^[\d.,\s-]+$/.test(y) ? Math.abs(nx - ny) < 1e-6 : x === y;
+};
+function proposedChangeOf(row, existing) {
+  const out = {};
+  for (const { column, field: field2 } of IMPORT_COMPARED_FIELDS) {
+    const to = row.values[column];
+    if (!to) continue;
+    if (!same(existing[field2], to)) out[field2] = { from: cell(existing[field2]), to };
+  }
+  return out;
+}
+function importChangeForExistingCable(values, existing) {
+  const row = { sheetRow: 0, materialNumber: "", c2No: null, designation: values.Designation ?? "", values };
+  const diff = proposedChangeOf(row, existing);
+  const data = {};
+  for (const [field2, { to }] of Object.entries(diff)) {
+    if (field2 === "diameter" || field2 === "weight") {
+      const n = Number(String(to).replace(",", "."));
+      if (Number.isFinite(n) && n > 0) data[field2] = n;
+    } else {
+      data[field2] = to;
+    }
+  }
+  return { data, changedFields: Object.keys(data) };
+}
+function sameImportBom(a, b) {
+  const key = (l) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${String(l.processStage ?? "").trim().toUpperCase()}`;
+  const x = a.map(key).sort();
+  const y = b.map(key).sort();
+  return x.length === y.length && x.every((k, i) => k === y[i]);
+}
+
+// src/server/cableVersions/bomVersionEnsure.ts
+async function ensureFirstBomVersion(tx, materialNumber) {
+  const existing = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber }, orderBy: { versionNo: "asc" }, select: { id: true, versionNo: true } });
+  if (existing) {
+    const inForce = await tx.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { id: true, versionNo: true } }) ?? existing;
+    await tx.cableVersion.updateMany({ where: { cableMaterialNumber: materialNumber, bomVersionId: null }, data: { bomVersionId: inForce.id } });
+    return inForce;
+  }
+  const [source, governed] = await Promise.all([
+    tx.cableBomLine.groupBy({ by: ["bomVersion"], where: { cableMaterialNumber: materialNumber } }),
+    tx.governedBomLine.groupBy({ by: ["bomVersion"], where: { cableMaterialNumber: materialNumber } })
+  ]);
+  const numbers = new Set([...source, ...governed].map((r) => r.bomVersion));
+  if (numbers.size !== 1) return null;
+  const versionNo = [...numbers][0];
+  const created = await tx.bomVersion.create({
+    data: { cableMaterialNumber: materialNumber, versionNo, label: `Version ${versionNo} (written down when the next BOM was added)`, status: "APPROVED", source: "R13_10A_BACKFILL", approvedAt: /* @__PURE__ */ new Date() },
+    select: { id: true, versionNo: true }
+  });
+  await tx.cableVersion.updateMany({ where: { cableMaterialNumber: materialNumber, bomVersionId: null }, data: { bomVersionId: created.id } });
+  return created;
+}
+async function nextBomVersionNo(tx, materialNumber) {
+  const [v, s, g] = await Promise.all([
+    tx.bomVersion.aggregate({ where: { cableMaterialNumber: materialNumber }, _max: { versionNo: true } }),
+    tx.cableBomLine.aggregate({ where: { cableMaterialNumber: materialNumber }, _max: { bomVersion: true } }),
+    tx.governedBomLine.aggregate({ where: { cableMaterialNumber: materialNumber }, _max: { bomVersion: true } })
+  ]);
+  return Math.max(v._max.versionNo ?? 0, s._max.bomVersion ?? 0, g._max.bomVersion ?? 0) + 1;
+}
+
+// src/server/cableLibrary/cableImportApply.ts
+var IMPORT_BATCH_PREFIX = "CABLE_IMPORT:";
+async function applyImportRowToExistingCable(tx, row, approver, note) {
+  const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR UPDATE`;
+  if (locked.length === 0) throw issue("CONFLICT", `Cable ${row.materialNumber} is no longer in the Cable Master.`);
+  const existing = await tx.cableMaster.findUniqueOrThrow({ where: { materialNumber: row.materialNumber } });
+  const values = row.params ?? {};
+  const change = importChangeForExistingCable(values, existing);
+  const fileLines = Array.isArray(row.bom) ? row.bom : [];
+  let newBomVersion = null;
+  if (fileLines.length > 0) {
+    const first = await ensureFirstBomVersion(tx, row.materialNumber);
+    const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: row.materialNumber, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+    const currentLines = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: row.materialNumber, ...currentNo != null ? { bomVersion: currentNo } : {} } });
+    const differs = !sameImportBom(
+      currentLines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom, processStage: String(l.processStage ?? "") })),
+      fileLines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: l.consumption, uom: l.uom, processStage: normalizeBomStage(l.processStage) }))
+    );
+    if (differs) {
+      const versionNo = await nextBomVersionNo(tx, row.materialNumber);
+      const today = /* @__PURE__ */ new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const created = await tx.bomVersion.create({
+        data: {
+          cableMaterialNumber: row.materialNumber,
+          versionNo,
+          label: `Import ${note.fileName}`,
+          status: "APPROVED",
+          // From today: a costing dated before today keeps the earlier BOM, one dated today or later reads this one.
+          effectiveFrom: today,
+          source: "CABLE_IMPORT",
+          sourceJobId: row.batchId,
+          approvedById: approver.id,
+          approvedAt: /* @__PURE__ */ new Date()
+        },
+        select: { id: true, versionNo: true }
+      });
+      await tx.cableBomLine.createMany({
+        data: fileLines.map((l) => ({
+          cableMaterialNumber: row.materialNumber,
+          rawMaterialCode: l.rawMaterialCode,
+          consumption: new import_client3.Prisma.Decimal(l.consumption),
+          uom: String(l.uom).toLowerCase(),
+          bomVersion: versionNo,
+          processStage: normalizeBomStage(l.processStage),
+          sourceBatch: `${IMPORT_BATCH_PREFIX}${row.batchId}`
+        }))
+      });
+      newBomVersion = created;
+    }
+  }
+  if (change.changedFields.length === 0 && !newBomVersion) {
+    return { materialNumber: row.materialNumber, versionNo: null, changedFields: [], bomVersionNo: null };
+  }
+  const what = [...change.changedFields, ...newBomVersion ? ["BOM"] : []].join(", ");
+  await setCableVersionContext(tx, {
+    by: approver.name,
+    reason: `Cable import ${note.fileName} approved: ${what}`.slice(0, 500),
+    batch: `${IMPORT_BATCH_PREFIX}${row.batchId}`,
+    bomVersionId: newBomVersion?.id ?? null
+  });
+  if (change.changedFields.length > 0) {
+    const data = { updatedBy: approver.name };
+    for (const [field2, value] of Object.entries(change.data)) data[field2] = field2 === "diameter" || field2 === "weight" ? new import_client3.Prisma.Decimal(value) : value;
+    await tx.cableMaster.update({ where: { materialNumber: row.materialNumber }, data });
+  } else {
+    await tx.$queryRaw`SELECT r13_open_next_cable_version(c) FROM "CableMaster" c WHERE c."materialNumber" = ${row.materialNumber}`;
+  }
+  const now = await tx.cableVersion.findFirstOrThrow({ where: { cableMaterialNumber: row.materialNumber, validTo: null }, select: { versionNo: true } });
+  return { materialNumber: row.materialNumber, versionNo: now.versionNo, changedFields: change.changedFields, bomVersionNo: newBomVersion?.versionNo ?? null };
+}
+async function applyLegacyBomToExistingCable(tx, material, fileLines, batch, approver) {
+  const first = await ensureFirstBomVersion(tx, material);
+  const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: material, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+  const current = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: material, status: "ACTIVE", ...currentNo != null ? { bomVersion: currentNo } : {} } });
+  const total = (lines) => {
+    const sums = /* @__PURE__ */ new Map();
+    for (const l of lines) {
+      const key = `${String(l.rawMaterialCode).trim().toUpperCase()}|${String(l.uom).trim().toLowerCase()}`;
+      sums.set(key, (sums.get(key) ?? 0) + Number(l.consumption));
+    }
+    return sums;
+  };
+  const a = total(current.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom })));
+  const b = total(fileLines);
+  const same2 = a.size === b.size && [...b].every(([k, v]) => Math.abs((a.get(k) ?? NaN) - v) < 1e-6);
+  if (same2) return { outcome: "UNCHANGED", bomVersionNo: null };
+  const applied = await applyImportRowToExistingCable(
+    tx,
+    {
+      materialNumber: material,
+      batchId: batch.id,
+      params: {},
+      bom: fileLines.map((l, i) => ({ sheetRow: i + 1, materialNumber: material, rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: String(l.uom).toLowerCase(), processStage: "" }))
+    },
+    approver,
+    { fileName: batch.fileName }
+  );
+  return { outcome: "NEW_VERSION", bomVersionNo: applied.bomVersionNo };
+}
+
 // src/server/masterDataRepository.ts
 init_importedCableCalculationAuthority();
 
@@ -6353,8 +6548,20 @@ async function persistImportTransaction(args) {
       }
     }
     if (args.kind === "boms" && args.boms) {
+      const withBom = new Set((await tx.cableBomLine.findMany({ where: { cableMaterialNumber: { in: [...new Set(args.boms.map((b) => b.cableMaterialNumber))] } }, select: { cableMaterialNumber: true }, distinct: ["cableMaterialNumber"] })).map((l) => l.cableMaterialNumber));
+      const existingByCable = /* @__PURE__ */ new Map();
+      for (const line of args.boms) if (withBom.has(line.cableMaterialNumber)) existingByCable.set(line.cableMaterialNumber, [...existingByCable.get(line.cableMaterialNumber) ?? [], line]);
+      for (const [material, lines] of existingByCable) {
+        await applyLegacyBomToExistingCable(
+          tx,
+          material,
+          lines.filter((l) => l.status !== "INACTIVE").map((l) => ({ rawMaterialCode: l.rawMaterial, consumption: l.weight, uom: l.unitKm })),
+          { id: committedBatch.id, fileName: args.batch.sourceFile || args.batch.batchNumber },
+          { name: args.actor.name ?? null, id: args.actor.id ?? null }
+        );
+      }
       await writeImportedBomLines({
-        boms: args.boms,
+        boms: args.boms.filter((b) => !withBom.has(b.cableMaterialNumber)),
         batchNumber: args.batch.batchNumber,
         createChunk: (data) => tx.cableBomLine.createMany({ data, skipDuplicates: true }),
         readBatchLines: (sourceBatch) => tx.cableBomLine.findMany({ where: { sourceBatch } }),
@@ -7072,7 +7279,7 @@ async function runLme(deps, actor) {
 init_db();
 
 // src/server/costingExchangeRateRepository.ts
-var import_client3 = require("@prisma/client");
+var import_client4 = require("@prisma/client");
 init_db();
 
 // src/server/costingDocumentSequence.ts
@@ -7219,7 +7426,7 @@ function buyRateOrThrow(value) {
 }
 function buyRateData(value) {
   if (value === void 0) return {};
-  return { buyRate: value === null ? null : new import_client3.Prisma.Decimal(String(value)) };
+  return { buyRate: value === null ? null : new import_client4.Prisma.Decimal(String(value)) };
 }
 function requirePrisma9() {
   const prisma2 = getPrisma();
@@ -7278,7 +7485,7 @@ async function createCostingExchangeRate(data, actor) {
           description: data.description,
           fromCurrency,
           toCurrency,
-          rate: new import_client3.Prisma.Decimal(String(rateNum)),
+          rate: new import_client4.Prisma.Decimal(String(rateNum)),
           ...buyRateData(buyRate),
           effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
           effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
@@ -8178,7 +8385,7 @@ function isRawSourceType(value) {
 }
 
 // src/server/importCenter/jobs.ts
-var import_client5 = require("@prisma/client");
+var import_client6 = require("@prisma/client");
 init_db();
 
 // src/server/importCenter/lifecycle.ts
@@ -8971,7 +9178,7 @@ init_db();
 
 // src/server/importCenter/promotion.ts
 var import_node_crypto4 = __toESM(require("node:crypto"), 1);
-var import_client4 = require("@prisma/client");
+var import_client5 = require("@prisma/client");
 init_db();
 init_jobQueue();
 var PROMOTION_CHUNK_SIZE = 1e3;
@@ -9247,7 +9454,7 @@ async function loadGroupFlags(sheetIds, mField, vField) {
   const out = /* @__PURE__ */ new Map();
   if (sheetIds.length === 0) return out;
   const prisma2 = getPrisma();
-  const rows = await prisma2.$queryRaw(import_client4.Prisma.sql`
+  const rows = await prisma2.$queryRaw(import_client5.Prisma.sql`
     SELECT r."normalizedJson"->>${mField} AS m,
            COALESCE(NULLIF(r."normalizedJson"->>${vField}, ''), '0') AS v,
            bool_or(r.status IN ('ERROR', 'SKIPPED')) AS has_error,
@@ -9256,7 +9463,7 @@ async function loadGroupFlags(sheetIds, mField, vField) {
              SELECT 1 FROM "ValidationIssue" vi WHERE vi."rowId" = r.id AND vi.code = 'NEGATIVE_VALUE'
            )) AS has_neg
     FROM "ImportSourceRow" r
-    WHERE r."sheetId" IN (${import_client4.Prisma.join(sheetIds)}) AND NULLIF(r."normalizedJson"->>${mField}, '') IS NOT NULL
+    WHERE r."sheetId" IN (${import_client5.Prisma.join(sheetIds)}) AND NULLIF(r."normalizedJson"->>${mField}, '') IS NOT NULL
     GROUP BY 1, 2`);
   for (const r of rows) out.set(`${r.m}|${r.v}`, r);
   return out;
@@ -9800,16 +10007,16 @@ async function processChunk(env, stage, rows, result, cp) {
 async function listSourceMaterials(batchId, mode) {
   const prisma2 = getPrisma();
   const outcomes = mode === "dry" ? [OUTCOME.dry.insert, OUTCOME.dry.unchanged] : [OUTCOME.execute.insert, OUTCOME.execute.unchanged];
-  const rows = await prisma2.$queryRaw(import_client4.Prisma.sql`
+  const rows = await prisma2.$queryRaw(import_client5.Prisma.sql`
     SELECT m FROM (
       SELECT r."normalizedJson"->>'materialNumber' AS m
       FROM "ImportSourceRow" r JOIN "ImportSourceSheet" s ON s.id = r."sheetId"
-      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client4.Prisma.join(outcomes)})
+      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client5.Prisma.join(outcomes)})
         AND s."selectedDataType" IN ('c2_cable','c2_drum_usage','c2_dbom','c2_dbom_item','c2_routing','c2_mbom')
       UNION
       SELECT r."normalizedJson"->>'componentNo' AS m
       FROM "ImportSourceRow" r JOIN "ImportSourceSheet" s ON s.id = r."sheetId"
-      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client4.Prisma.join(outcomes)})
+      WHERE r."batchId" = ${batchId} AND r."promotionOutcome" IN (${import_client5.Prisma.join(outcomes)})
         AND s."selectedDataType" IN ('c2_dbom_item','c2_mbom')
         AND NOT EXISTS (SELECT 1 FROM "RawMaterial" rm WHERE rm.code = r."normalizedJson"->>'componentNo')
     ) q WHERE m IS NOT NULL AND m <> '' ORDER BY m`);
@@ -10457,7 +10664,7 @@ async function runExecuteBatchJob(payload, ctx = {}) {
     assertTransition(status, "PROCESSING");
     await auditTransition(
       batch0.id,
-      { lifecycleStatus: "PROCESSING", startedAt: /* @__PURE__ */ new Date(), stageLabel: "PROMOTING", progressPercent: 0, failureJson: import_client5.Prisma.DbNull },
+      { lifecycleStatus: "PROCESSING", startedAt: /* @__PURE__ */ new Date(), stageLabel: "PROMOTING", progressPercent: 0, failureJson: import_client6.Prisma.DbNull },
       "IMPORT_PROCESSING",
       { jobId: ctx.jobId ?? null },
       actor
