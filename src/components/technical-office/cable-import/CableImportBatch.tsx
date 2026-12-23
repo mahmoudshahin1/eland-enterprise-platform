@@ -93,7 +93,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, o
         </ul>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="eq-btn3" data-testid="cable-import-show-all" onClick={togglePage}>
+        <button type="button" className="text-[12px] text-[#0050a2] hover:underline" data-testid="cable-import-show-all" onClick={togglePage}>
           {allPageOpen ? 'Hide all' : 'Show all'}
         </button>
         {pages > 1 && (
@@ -138,7 +138,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, o
                 <td className="p-2">
                   {r.designation}
                   {r.bomLines ? <div className="text-slate-500">{r.bomLines} BOM line{r.bomLines === 1 ? '' : 's'}</div> : null}
-                  <button type="button" className="eq-btn3 mt-1" data-testid="cable-import-show" aria-expanded={open.has(r.id)} onClick={() => toggleOpen(r.id)}>
+                  <button type="button" className="mt-1 block text-[#0050a2] hover:underline" data-testid="cable-import-show" aria-expanded={open.has(r.id)} onClick={() => toggleOpen(r.id)}>
                     {open.has(r.id) ? 'Hide fields and BOM' : 'Show all fields and BOM'}
                   </button>
                 </td>
