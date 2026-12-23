@@ -12,7 +12,7 @@ import type { SalesDetailDto, SalesLineDto } from '../../services/salesWorkbench
 const UNPRICED = 'No drum price for EWD800-9, EWD1000-2; packing was treated as 0.';
 
 function line(n: number, costing: SalesLineDto['costing']): SalesLineDto {
-  return { id: `l${n}`, lineNumber: n, materialNumber: `M-${n}`, description: 'NYY 4x16', quantity: 1, uom: 'KM', lengthMeters: 1000, tcr: null, costing, bom: { total: 0, rows: [] } };
+  return { id: `l${n}`, lineNumber: n, materialNumber: `M-${n}`, description: 'NYY 4x16', quantity: 1, uom: 'KM', lengthMeters: 1000, tcr: null, costing };
 }
 
 function detail(lines: SalesLineDto[]): SalesDetailDto {
