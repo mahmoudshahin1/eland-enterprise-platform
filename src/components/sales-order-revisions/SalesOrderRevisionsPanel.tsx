@@ -98,6 +98,11 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
       {pending && view.orderRefusal && (
         <p className="border border-[#ccdcec] bg-slate-50 p-3 text-slate-700" data-testid="so-amendment-blocked">{view.orderRefusal}</p>
       )}
+      {pending && view.sentToErp && (
+        <p className="text-slate-600" data-testid="so-amendment-origin">
+          Amendment from {pending.toQuotationNumber ?? 'the revised quotation'}{pending.toQuotationVersionNo ? ` V${pending.toQuotationVersionNo}` : ''}, prepared by {pending.preparedBy}.
+        </p>
+      )}
 
       {pending && !view.orderRefusal && (
         <div className="border border-[#f05335] bg-[#fff6f3] p-3 space-y-2" data-testid="so-amendment-pending">

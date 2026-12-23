@@ -25,6 +25,7 @@ import {
   AMENDMENT_REASON_MAX,
   amendmentApprovalRefusal,
   amendmentPrepareRefusal,
+  amendmentQuotationRefusal,
   normalisedValue,
   revisionLabel,
   type AmendmentPath,
@@ -178,16 +179,11 @@ async function approveInTx(
     where: { id: amendment.toQuotationId },
     include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
   });
-  const accepted = Boolean(
-    quotation &&
-      !quotation.supersededByQuotationId &&
-      (quotation.status === 'ACCEPTED' || (quotation.commercialApprovalStatus === 'APPROVED' && quotation.fulfillmentType === 'DIRECT_ORDER'))
-  );
   const refusal = amendmentApprovalRefusal({
     amendmentStatus: amendment.status,
     orderStatus: order.status,
     integrationStatus: order.integrationStatus,
-    quotationStillAccepted: accepted,
+    quotationStillAccepted: amendmentQuotationRefusal(quotation) === null,
     reason: reasonRaw,
   });
   if (refusal) {

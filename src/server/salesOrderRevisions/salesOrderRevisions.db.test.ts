@@ -369,6 +369,29 @@ describe('R13-10B Sales Order revisions and amendment approval', { skip: !hasDb 
       assert.equal((await compareSalesOrderRevisions(f.order.id, 1, 1, people.planning)).differences.length, 0);
     });
 
+    // R13-17: the same for the prepared quotation version, and after the ERP the screen is told so.
+    it('no approval is offered when the revised version is no longer the accepted or released one; the reason is the approval\'s own', async () => {
+      const prisma = getPrisma()!;
+      const f = await family();
+      const q2 = await f.revised(2);
+      const prepared = await prepare(f.order.id, q2.id);
+      const open = await loadSalesOrderRevisionsView(f.order.id, people.owner);
+      assert.deepEqual([open.canApprove, open.orderRefusal, open.sentToErp], [true, null, false]);
+      await prisma.commercialQuotation.update({ where: { id: q2.id }, data: { status: 'SUPERSEDED', supersededByQuotationId: f.q1.id } });
+      const view = await loadSalesOrderRevisionsView(f.order.id, people.owner);
+      const refused = await refusal(approveSalesOrderAmendment(prepared!.amendmentId, { reason: 'Try.' }, people.owner));
+      assert.deepEqual([view.canApprove, view.approveBlockedReason, view.orderRefusal, view.sentToErp], [false, refused.message, refused.message, false]);
+      assert.match(refused.message, /no longer the accepted or released version/);
+      assert.equal((await loadSalesOrderRevisionsView(f.order.id, people.manager)).orderRefusal, refused.message);
+
+      const sent = await family();
+      const qs = await sent.revised(2);
+      await prepare(sent.order.id, qs.id);
+      await prisma.epcSalesOrder.update({ where: { id: sent.order.id }, data: { integrationStatus: 'SYNCED' } });
+      const erp = await loadSalesOrderRevisionsView(sent.order.id, people.planning);
+      assert.deepEqual([erp.sentToErp, erp.pending?.toQuotationVersionNo, erp.pending?.preparedBy], [true, 2, people.customer.name]);
+    });
+
     // R13-16: the screen offers the button only where this answer says so.
     it('the view offers no approval on an order that can no longer be amended, and says why in the words the approval refuses with', async () => {
       const prisma = getPrisma()!;

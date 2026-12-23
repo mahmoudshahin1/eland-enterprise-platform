@@ -96,6 +96,21 @@ describe('R13-10B Sales Order revisions in the browser', { skip }, () => {
     assert.ok(!/waiting|until the quotation|would become/i.test(ui!.byTestId('so-revisions').textContent ?? ''), 'nothing says it still waits');
   });
 
+  it('when the revised version is no longer the accepted one there is no Approve button and the server\'s reason is shown, without an origin line', async () => {
+    const why = 'The revised quotation version is no longer the accepted or released version that prepared this amendment.';
+    await open([view({ canApprove: false, approveBlockedReason: why, orderRefusal: why, sentToErp: false })]);
+    assert.equal(ui!.host.querySelector('[data-testid="so-amendment-approve"]'), null);
+    assert.equal(ui!.byTestId('so-amendment-blocked').textContent, why);
+    assert.equal(ui!.host.querySelector('[data-testid="so-amendment-origin"]'), null);
+  });
+
+  it('on an order sent to the ERP one neutral line keeps which version the amendment came from and who prepared it', async () => {
+    const why = 'Order already sent to the ERP: the amendment stays pending and nothing is sent.';
+    await open([view({ integrationStatus: 'SYNCED', canApprove: false, approveBlockedReason: why, orderRefusal: why, sentToErp: true })]);
+    assert.equal(ui!.byTestId('so-amendment-origin').textContent, 'Amendment from QUO-1 V2, prepared by Eland Customer.');
+    assert.equal(ui!.host.querySelector('[data-testid="so-amendment-approve"]'), null);
+  });
+
   it('Compare asks the server for the chosen revisions or the prepared version and lists the differences', async () => {
     await open([view()], (call) =>
       call.method === 'GET' && call.url.includes('/revisions/compare')

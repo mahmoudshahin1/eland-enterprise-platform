@@ -49,6 +49,7 @@ export interface SalesOrderRevisionsDto {
   approveBlockedReason: string | null;
   /** Why the order itself can no longer be amended (server's words), or null. */
   orderRefusal?: string | null;
+  sentToErp?: boolean;
 }
 
 export interface RevisionComparisonDto {
