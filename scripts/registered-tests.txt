@@ -60,6 +60,7 @@ src/components/dashboard/dashboardModels.test.ts
 src/components/dashboard/dashboards.dom.test.tsx
 src/components/dashboard/look/dashboardsLook.dom.test.tsx
 src/components/home/HomePage.dom.test.tsx
+src/components/inquiry-quotation/ContainerStudyFreightHidden.dom.test.tsx
 src/components/inquiry-quotation/GenerateQuotationHeaderButton.dom.test.tsx
 src/components/inquiry-quotation/SalesQuotationDetail.dom.test.tsx
 src/components/inquiry-quotation/VipCommercialOfferDocumentViewer.freight.dom.test.tsx

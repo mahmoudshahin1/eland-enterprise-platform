@@ -118,7 +118,7 @@ import {
 } from './workflowRuntimeRepository';
 import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
-import { realQuotationNumber } from '../domain/quotationDraftNumber';
+import { issuedOfferNumber, realQuotationNumber } from '../domain/quotationDraftNumber';
 import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
@@ -1333,6 +1333,8 @@ export async function updateInquiry(
     const meta = nextCommercialMetadata as Record<string, any>;
     const prevMeta = commercialMetadataRecord(inquiry.commercialMetadata);
     const quoteNo = realQuotationNumber(updated.quotations?.[0]) || inquiry.inquiryNumber;
+    // What the customer reads: the offer's number once it is issued, the inquiry's before.
+    const customerNo = issuedOfferNumber(updated.quotations?.[0]) || inquiry.inquiryNumber;
 
     // 1. Customer submitted contract to Sales
     if (meta.submittedToSales === true && (!prevMeta.submittedToSales || meta.submittedToSalesAt !== prevMeta.submittedToSalesAt)) {
@@ -1356,7 +1358,7 @@ export async function updateInquiry(
           const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
-            title: `Order Transmitted to Sales: ${quoteNo}`,
+            title: `Order Transmitted to Sales: ${customerNo}`,
             message: `Your contract request (${fType}) has been transmitted to Sales. You will receive an instant notification as soon as it is released to the Production Floor.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
@@ -1380,7 +1382,7 @@ export async function updateInquiry(
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_APPROVED',
             title: 'Contract Approved & Released to Production Floor',
-            message: `Sales approved quotation ${quoteNo}! Your order has officially been released to the Production Floor for cable manufacturing.`,
+            message: `Sales approved quotation ${customerNo}! Your order has officially been released to the Production Floor for cable manufacturing.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
             customerMasterId: inquiry.customerMasterId,

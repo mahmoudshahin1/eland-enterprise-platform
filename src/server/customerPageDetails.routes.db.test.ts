@@ -57,6 +57,22 @@ describe('The activity list of a customer (3F question 10)', () => {
     assert.equal(shown[0], own);
     assert.deepEqual(shown.slice(1, 3).map((e) => e.actorId), [null, null]);
   });
+
+  it('a submission is told without our status, and a decision or an approval without its stored values', () => {
+    const shown = activityWithoutStaff(
+      [
+        { action: 'V2_SUBMIT', actorId: 'buyer', actorName: 'Buyer', message: 'Submitted V2 inquiry INQ-1 → UNDER_REVIEW', oldValue: { status: 'DRAFT' }, newValue: { status: 'UNDER_REVIEW' } },
+        { action: 'CANCEL_REQUEST_DECLINED', actorId: 'rep', actorName: 'Sales Person', message: 'Sales declined it', newValue: { cancelRequest: { decidedBy: 'Sales Person' } } },
+        { action: 'INQUIRY_APPROVED', actorId: 'buyer', actorName: 'Buyer', message: 'Approved V1', newValue: { quotationNumber: 'QUO-RESERVED' } },
+      ],
+      new Set(['buyer'])
+    );
+    assert.deepEqual(shown, [
+      { action: 'V2_SUBMIT', actorId: 'buyer', actorName: 'Buyer', message: 'Submitted V2 inquiry INQ-1' },
+      { action: 'CANCEL_REQUEST_DECLINED', actorId: null, actorName: OUR_TEAM, message: 'Sales declined it' },
+      { action: 'INQUIRY_APPROVED', actorId: 'buyer', actorName: 'Buyer', message: 'Approved V1' },
+    ]);
+  });
 });
 
 /** The routes are read from the running application, so one added later is tried here too. The database is left as it is: run it on a throw-away copy. */
@@ -65,6 +81,8 @@ describe('What the customer pages receive before an offer is issued (3F question
   let server: Server;
   let base = '';
   let doors: Door[] = [];
+  /** The support case about each inquiry. */
+  const cases: Record<string, string> = {};
   const STAFF = 'Staffname Hiddenperson';
   const previousVercel = process.env.VERCEL;
   const numberOf = (company: CompanyRecords) => `RESERVED-${company.ids.v2Quotation}`.toUpperCase();
@@ -74,9 +92,15 @@ describe('What the customer pages receive before an offer is issued (3F question
     await ensureIdentitySeed();
     const prisma = getPrisma()!;
     fixture = await createCostFixture(prisma);
+    const category = await prisma.complaintCategory.create({ data: { code: `CAT-${fixture.stamp}`, name: 'Offer' } });
     for (const company of [fixture.a, fixture.vip]) {
       const buyer = company.userId;
       await prisma.commercialQuotation.update({ where: { id: company.ids.v2Quotation }, data: { issuedAt: null, status: 'DRAFT', quotationNumber: numberOf(company) } });
+      const stored = (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: company.ids.v2Inquiry } })).commercialMetadata as object;
+      await prisma.commercialInquiry.update({ where: { id: company.ids.v2Inquiry }, data: { commercialMetadata: { ...stored, sourceQuotationNumber: numberOf(company), costSheetBomScrap: { [company.ids.v2Line]: { [`RM-${numberOf(company)}`]: { rule: null, drum: true } } } } } });
+      cases[company.ids.v2Inquiry] = (await prisma.customerServiceCase.create({
+        data: { caseNumber: `CASE-${company.ids.v2Inquiry}`, customerId: company.customerId, subject: 'Question', description: 'About the offer', categoryId: category.id, inquiryId: company.ids.v2Inquiry, quotationId: company.ids.v2Quotation },
+      })).id;
       const row = { entity: 'CommercialInquiry', entityId: company.ids.v2Inquiry };
       await prisma.auditEvent.createMany({
         data: [
@@ -113,11 +137,16 @@ describe('What the customer pages receive before an offer is issued (3F question
       const company = fixture[key];
       const reserved = new RegExp(numberOf(company), 'i');
       const leaks: string[] = [];
+      const opened = new Set<string>();
       for (const door of doors) {
-        const path = door.path.replace(/:(\w+)/g, (_all, name: string) => encodeURIComponent(name === 'lineId' ? company.ids.v2Line : /\/quotations\/:/.test(door.path) ? company.ids.v2Quotation : company.ids.v2Inquiry));
-        if (reserved.test((await get(path, company.token)).text)) leaks.push(door.path);
+        const path = door.path.replace(/:(\w+)/g, (_all, name: string) => encodeURIComponent(name === 'lineId' ? company.ids.v2Line : /\/quotations\/:/.test(door.path) ? company.ids.v2Quotation : /customer-service\/cases/.test(door.path) ? cases[company.ids.v2Inquiry] : company.ids.v2Inquiry));
+        // A route that reads its record from the query finds it there; the others ignore it.
+        const answer = await get(`${path}?inquiryId=${company.ids.v2Inquiry}`, company.token);
+        if (answer.status < 400) opened.add(door.path);
+        if (reserved.test(answer.text)) leaks.push(door.path);
       }
       assert.deepEqual(leaks, []);
+      for (const path of ['/api/customer-service/references/resolve', '/api/customer-service/cases/:id', '/api/quotations', '/api/quotations/:id', '/api/inquiries/:id']) assert.ok(opened.has(path), `${path} opens`);
       const listed = JSON.parse((await get('/api/quotations', company.token)).text).quotations as Array<{ id: string; quotationNumber: string }>;
       assert.equal(listed.find((q) => q.id === company.ids.v2Quotation)?.quotationNumber, 'Draft');
       assert.equal(listed.find((q) => q.id === company.ids.legacyQuotation)?.quotationNumber, company.legacyQuotationNumber, 'an issued offer keeps its number');

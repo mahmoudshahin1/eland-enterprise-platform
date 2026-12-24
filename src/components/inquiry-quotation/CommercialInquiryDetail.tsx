@@ -1107,6 +1107,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     ? cuttingDrumsWorkspace.v2BridgeTabs[0] ?? null
     : null;
 
+  /** 3F question 8: an ordinary customer reads no freight figure on the container study page, the footer under it included. */
+  const freightHiddenHere = shows('container_study') && inquiry?.freightHidden === true;
+
   /** Any VIP Fast Track inquiry, with or without V2 metadata. */
   const isVipInquiry = Boolean(inquiry && canCalculateInquiry(inquiry));
   // Item 6: a Sales quotation reads "Quotation" on this page; a customer's (Eland / VIP) inquiry keeps "Inquiry".
@@ -4302,7 +4305,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   productsTotal={submittedProductsTotal}
                   currency={inquiry.currency}
                   freightCoverage={inquiry.commercialFreightCoverage ?? null}
-                  hideFreight={inquiry.freightHidden === true}
+                  hideFreight={freightHiddenHere}
                   onSelectContainerType={(t, count) => {
                     setPreferredContainerType(t);
                     setPreferredContainerCount(count);
@@ -4367,9 +4370,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   ? null
                   : `${Number(inquiry.commercialProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency}`
           }
-          freightCostLabel={commercialFiguresPending ? '—' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
+          freightCostLabel={freightHiddenHere ? null : commercialFiguresPending ? '—' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
           grandTotalLabel={
-            commercialFiguresPending
+            freightHiddenHere
+              ? null
+              : commercialFiguresPending
               ? '—'
               : commercialTotals.grandTotal == null
                 ? null

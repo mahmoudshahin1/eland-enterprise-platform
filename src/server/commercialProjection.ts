@@ -192,7 +192,6 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'contactPhone',
   'destinationCountryCode',
   'sourceQuotationId',
-  'sourceQuotationNumber',
   'sourceQuotationVersion',
   'cancelReason',
   'canceledAt',

@@ -9,7 +9,7 @@ import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttach
 /**
  * R13-18: what a VIP customer is sent. By the owner's decision a VIP customer sees their own costing figures and prices, so their answers stay
  * exactly as they were: the rules below are the customer rules as they stood before R13-18, word for word. Do not add the ordinary customer's
- * allow list here. Used only through commercialProjection.ts, for an actor isVipCustomer() accepts.
+ * allow list here. (One key less since 3F question 9: the source offer's number, reserved before issue.) Used only through commercialProjection.ts, for an actor isVipCustomer() accepts.
  */
 type InquiryRecord = {
   lines?: Array<Record<string, unknown>>;
@@ -81,7 +81,6 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'contactPhone',
   'destinationCountryCode',
   'sourceQuotationId',
-  'sourceQuotationNumber',
   'sourceQuotationVersion',
   'cancelReason',
   'canceledAt',
