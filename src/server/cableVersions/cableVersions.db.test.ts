@@ -291,7 +291,7 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       const m = masters.material;
       const v1 = await currentCableVersion(m);
       assert.ok(v1, 'the costable cable has a version 1');
-      const request = { materialNumber: m, costingDate: '2026-12-23', quantity: 1, lengthMeters: 1000, currency: 'USD', previewOnly: true as const };
+      const request = { materialNumber: m, costingDate: new Date().toISOString().slice(0, 10), quantity: 1, lengthMeters: 1000, currency: 'USD', previewOnly: true as const };
       // The engineering mapping is what Costing's own approval step would leave true (nothing is written by a preview).
       const mapped = { engineeringMapping: { status: 'APPROVED', revision: 1 } };
       const before = await executeCostingPreview({ ...request, cableVersionId: v1!.id }, mapped);
