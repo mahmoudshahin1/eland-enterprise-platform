@@ -253,12 +253,18 @@ export function projectInquiryForActor<T extends InquiryRecord>(
 
 const SALES_TERMS_KEYS: ReadonlySet<string> = new Set(['salesMarginPercent', 'salesDiscountPercent', KEPT_SALES_PRICE_TERMS_KEY]);
 
-/** The margin and discount Sales entered are internal: off a record and everything inside it, for every customer reader. */
+/** The margin and discount Sales entered are internal: off a record and everything inside it, for every customer reader.
+ * A record without them comes back as it is, the same object. */
 export function withoutSalesTerms<T>(value: T): T {
-  if (Array.isArray(value)) return value.map((v) => withoutSalesTerms(v)) as T;
+  if (Array.isArray(value)) {
+    const items = value.map((v) => withoutSalesTerms(v));
+    return items.some((v, i) => v !== value[i]) ? (items as T) : value;
+  }
   // Only plain objects: a date or a Prisma decimal stays what it is.
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !SALES_TERMS_KEYS.has(key)).map(([key, v]) => [key, withoutSalesTerms(v)])) as T;
+  const kept = Object.entries(value).map(([key, v]) => [key, withoutSalesTerms(v), v] as const).filter(([key]) => !SALES_TERMS_KEYS.has(key));
+  const same = kept.length === Object.keys(value).length && kept.every(([, now, before]) => now === before);
+  return same ? value : (Object.fromEntries(kept.map(([key, now]) => [key, now])) as T);
 }
 
 export function projectInquiryListForActor<T extends InquiryRecord>(
