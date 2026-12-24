@@ -14,7 +14,7 @@ import type { RequestActor } from './auth';
 
 const ACTORS: Record<string, RequestActor> = {
   customer: { id: 'u-cust', name: 'Eland buyer', userType: 'customer', role: 'CUSTOMER', roles: ['CUSTOMER'] },
-  sales: { id: 'u-sales', name: 'Sam Sales', role: 'SALES_REPRESENTATIVE', roles: ['SALES_REPRESENTATIVE'] },
+  sales: { id: 'u-sales', name: 'Sam Sales', userType: 'internal', role: 'SALES_REPRESENTATIVE', roles: ['SALES_REPRESENTATIVE'] },
 };
 
 const quotation = {
