@@ -5,6 +5,7 @@ import { permissionCode } from '../domain/permissionCatalog';
 import { randomBytes } from 'node:crypto';
 import { DEV_JWT_SECRET_MARKER } from './seedPasswordPolicy';
 import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
+import { resolveInquiryProcessFromCustomer, type CustomerProcessRecord } from '../domain/inquiryProcessResolver';
 
 export const MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
 
@@ -66,6 +67,11 @@ export interface RequestActor {
   department?: string;
   username?: string;
   accountStatus?: string;
+  /**
+   * R13-18: the customer's one active company runs the VIP process (its own setting, else its classification, segment or group). Set only by
+   * hydrateActorFromDatabase, never from a token or a request; anything else leaves it unset, which means an ordinary customer.
+   */
+  vipCustomer?: boolean;
 }
 
 export function actorFromAuthorizationHeader(authorization?: string): RequestActor {
@@ -110,6 +116,11 @@ async function sessionIsActive(sessionId: string | undefined, userId: string | u
   return true;
 }
 
+/** R13-18: a customer account whose one active company runs the VIP process. No company, several, or no process recorded: an ordinary customer. */
+export function isVipCompanyUser(userType: string, scope: CustomerScopeStatus, company: CustomerProcessRecord | null | undefined): boolean {
+  return userType === 'customer' && scope === 'resolved' && resolveInquiryProcessFromCustomer(company).processCode === 'VIP_FAST_TRACK';
+}
+
 export async function hydrateActorFromDatabase(actor: RequestActor): Promise<RequestActor> {
   if (!actor.id) return actor;
   const prisma = getPrisma();
@@ -126,7 +137,16 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
           },
         },
         // A6: a link counts only when the link and its company are ACTIVE (company status controls access).
-        customerUsers: { where: ACTIVE_COMPANY_LINK, include: { customer: true } },
+        customerUsers: { where: ACTIVE_COMPANY_LINK, include: {
+            customer: {
+              include: {
+                customerGroup: { select: { defaultInquiryProcessCode: true } },
+                classification: { select: { defaultInquiryProcessCode: true } },
+                segment: { select: { defaultInquiryProcessCode: true } },
+              },
+            },
+          },
+        },
       },
     });
     if (!user) {
@@ -201,6 +221,7 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
       customerScopeStatus,
       department: user.department || undefined,
       accountStatus: user.status,
+      ...(isVipCompanyUser(user.userType, customerScopeStatus, primary) ? { vipCustomer: true } : {}),
       permissionCodes: codes,
       permissions: deriveLegacyPermissions(codes) as unknown as Record<string, boolean>,
     };

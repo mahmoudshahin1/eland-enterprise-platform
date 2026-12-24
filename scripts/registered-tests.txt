@@ -715,6 +715,8 @@ src/domain/costing/quotationPrice.test.ts
 src/server/costing/quotationCostingRates.db.test.ts
 src/server/costing/quotationMissingPriceService.db.test.ts
 src/server/costing/quotationTypedPriceCounts.db.test.ts
+src/domain/customerCommercialView.test.ts
+src/server/customerCostHidden.routes.db.test.ts
 src/server/bomVersionReaders.db.test.ts
 src/components/internal/BomVersionShown.dom.test.tsx
 scripts/e2eNpxTsx.test.ts

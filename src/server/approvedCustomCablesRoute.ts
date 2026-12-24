@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import type { RequestActor } from './auth';
+import { projectApprovedCustomCableForActor } from './commercialProjection';
 import type { DomainError } from '../platform/errors/domainError';
 import type { TechnicalOfficeVisibility } from '../domain/orgStructure';
 import { customCableActorFrom } from '../domain/customCableWorkflow';
@@ -85,7 +86,7 @@ export function createApprovedCustomCablesHandler(deps: ApprovedCustomCablesRout
         orderBy: { createdAt: 'desc' },
         take: 100,
       });
-      res.json({ cables });
+      res.json({ cables: cables.map((cable) => projectApprovedCustomCableForActor(cable, actor)) });
     } catch (err) {
       deps.sendError(res, err);
     }

@@ -11,8 +11,9 @@ import { v2QuotationReadHandler } from './v2InquiryConfigurationRoutes';
 import type { RequestActor } from './auth';
 
 const ACTORS: Record<string, RequestActor> = {
-  customer: { id: 'u-cust', name: 'Eland buyer', userType: 'customer', role: 'CUSTOMER', roles: ['CUSTOMER'] },
-  sales: { id: 'u-sales', name: 'Sam Sales', role: 'SALES_REPRESENTATIVE', roles: ['SALES_REPRESENTATIVE'] },
+  customer: { id: 'u-cust', name: 'Eland buyer', userType: 'customer', vipCustomer: true, role: 'CUSTOMER', roles: ['CUSTOMER'] },
+  ordinary: { id: 'u-ord', name: 'Ordinary buyer', userType: 'customer', role: 'CUSTOMER', roles: ['CUSTOMER'] },
+  sales: { id: 'u-sales', name: 'Sam Sales', userType: 'internal', role: 'SALES_REPRESENTATIVE', roles: ['SALES_REPRESENTATIVE'] },
 };
 
 const vip = { commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' } };
@@ -99,6 +100,12 @@ describe('GET /:id/quotation: the missing-data warning of a VIP quotation', () =
       const { body } = await get(who, quotation(ordinary, MISSING));
       assert.equal('priceWarnings' in (body.quotation ?? {}), false, who);
     }
+  });
+
+  it('an ordinary customer on a VIP-recorded inquiry gets no warning field', async () => {
+    const { body } = await get('ordinary', quotation(vip, MISSING));
+    assert.equal('priceWarnings' in (body.quotation ?? {}), false);
+    assert.doesNotMatch(JSON.stringify(body), /no margin|converted at 1/);
   });
 
   it('no quotation yet: the answer is as before', async () => {
