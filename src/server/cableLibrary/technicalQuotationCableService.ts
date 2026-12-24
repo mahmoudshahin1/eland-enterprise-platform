@@ -197,8 +197,9 @@ export async function useCableMatchOnLine(inquiryId: string, lineId: string, bod
       updatedBy: actor.name || actor.email || null,
     });
     await updateInquiryLine(line.inquiryId, lineId, { configurationPayload: payload as never }, actor);
-    // A line without a Cable Master number is the cable its specs describe: other specs are another cable.
-    const sameSpecs = isDeepStrictEqual(readLineCableSpec(payload)?.params, readLineCableSpec(line.configurationPayload)?.params);
+    // A line without a Cable Master number is the cable its text and specs describe: other specs are another cable (the colour coding is not).
+    const cableOf = (params: CableParams | undefined) => ({ ...params, colour: undefined });
+    const sameSpecs = [requested, readLineCableSpec(line.configurationPayload)?.params].some((now) => isDeepStrictEqual(cableOf(now), cableOf(picked.params)));
     const removedTds = line.materialNumber || sameSpecs ? [] : await db().$transaction((tx) => removeTdsOfPreviousCable(tx, lineId));
     const words = `Line ${line.lineNumber}: specs taken from ${CABLE_SOURCE_LABEL[source].toLowerCase()} ${picked.reference ?? ''}.`.replace(' .', '.');
     await recordTechnicalActivity(line.inquiryId, actor, 'CABLE_MATCHED', `${words}${removedTdsWords(removedTds)}`);

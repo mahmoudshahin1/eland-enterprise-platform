@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import type { RequestActor } from './auth';
-import { useCableMatchOnLine } from './cableLibrary/technicalQuotationCableService';
+import { saveQuotationLineColour, useCableMatchOnLine } from './cableLibrary/technicalQuotationCableService';
 import { useLatestCableVersionOnLine } from './cableVersions/cableVersionLineService';
 import { followPublishedDraft } from './cableVersions/cableVersionService';
 import { updateInquiryLine } from './commercialRepository';
@@ -99,7 +99,7 @@ describe('The TDS of a line whose cable changes', { skip: !process.env.DATABASE_
     const earlier = await withTds('SOURCE');
     const { inquiryId, lineIds } = await withTds('CUSTOM');
     const prisma = getPrisma()!;
-    await prisma.commercialInquiryLine.update({ where: { id: earlier.lineIds[0] }, data: { cableDescription: '4x240 mm2 Al/XLPE/PVC 0.6/1 kV' } });
+    await prisma.commercialInquiryLine.update({ where: { id: earlier.lineIds[0] }, data: { materialNumber: null, cableDescription: '4x240 mm2 Al/XLPE/PVC 0.6/1 kV' } });
     await prisma.commercialInquiryLine.update({ where: { id: lineIds[0] }, data: { materialNumber: null } });
     const useThis = () => useCableMatchOnLine(inquiryId, lineIds[0], { source: 'QUOTATION', id: earlier.lineIds[0] }, engineer);
     await useThis();
@@ -108,6 +108,11 @@ describe('The TDS of a line whose cable changes', { skip: !process.env.DATABASE_
     await upload(inquiryId, lineIds[0], 'of-the-new-specs');
     await useThis();
     assert.deepEqual(await filesOf(lineIds[0]), ['of-the-new-specs.pdf']);
+    // Nor when the line already said the same cable in its own text, with a colour coding of its own.
+    await prisma.commercialInquiryLine.update({ where: { id: lineIds[1] }, data: { materialNumber: null, cableDescription: '4x240 mm2 Al/XLPE/PVC 0.6/1 kV', configurationPayload: {} } });
+    await saveQuotationLineColour(inquiryId, lineIds[1], { colour: 'red' }, engineer);
+    await useCableMatchOnLine(inquiryId, lineIds[1], { source: 'QUOTATION', id: earlier.lineIds[0] }, engineer);
+    assert.deepEqual(await filesOf(lineIds[1]), ['line-2.pdf']);
   });
 
   it('a custom cable approved over another cable: that cable\'s file goes; approved on its own line: the file stays', async () => {
