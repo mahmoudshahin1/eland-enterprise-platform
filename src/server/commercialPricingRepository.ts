@@ -24,7 +24,7 @@ import {
   sameSellingPrice,
   withSalesPricedBy,
 } from './salesPricingApproval';
-import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPriceNeedsManager, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
+import { approvalClearedOnReprice, pricingStartsWaitingForApproval, readSalesPricedBy, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { assertVersionPriceable } from './inquiryVersionGuard';
 import { NO_TERMS, storedTerms, termsForLine } from '../domain/salesPriceTerms';
@@ -896,7 +896,7 @@ export async function priceQuotation(
   });
 
   // As the V2 Price: the region's Sales managers hear once, when a Sales quotation starts waiting for approval.
-  if (pricedBySnapshot && (pricingStartsWaitingForApproval(quotation.commercialPricingStatus, finalQuoStatus) || !salesPriceNeedsManager(quotation))) {
+  if (pricedBySnapshot && (pricingStartsWaitingForApproval(quotation.commercialPricingStatus, finalQuoStatus) || readSalesPricedBy(quotation.commercialOfferSnapshot)?.withinLimits)) {
     await notifySalesPricingWaiting({
       inquiryId: quotation.inquiryId,
       label: `${quotation.inquiry.inquiryNumber} V${quotation.inquiry.versionNo ?? 1}`,

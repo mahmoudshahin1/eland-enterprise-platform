@@ -105,6 +105,7 @@ import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import {
   approvalClearedOnReprice,
   alarmNeedsManager,
+  readSalesPricedBy,
   salesPriceNeedsManager,
   pricingStartsWaitingForApproval,
   salesPriceRefusal,
@@ -1033,7 +1034,7 @@ export async function persistV2QuotationPricing(
 
   // The region's Sales managers hear once, when the offer starts waiting for them, not on every re-price.
   const startsWaiting =
-    pricingStartsWaitingForApproval(quotation.commercialPricingStatus, updated.commercialPricingStatus) || !salesPriceNeedsManager(quotation);
+    pricingStartsWaitingForApproval(quotation.commercialPricingStatus, updated.commercialPricingStatus) || Boolean(readSalesPricedBy(quotation.commercialOfferSnapshot)?.withinLimits);
   if (pricedBySnapshot && startsWaiting) {
     await notifySalesPricingWaiting({
       inquiryId: inquiry.id,

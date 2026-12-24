@@ -274,6 +274,14 @@ describe('Commercial Pricing Engine Domain Service Tests', () => {
     assert.equal(res.code, 'PRICING_CURRENCY_MISMATCH');
   });
 
+  it("a price under the rule's own minimum margin carries its alarm, and one above it does not", () => {
+    const price = (requestedDiscountPercentage: number) =>
+      calculateCommercialSellingPrice({ materialCost: 1000, currency: 'USD', customerId: 'someone', pricingDate: new Date('2026-08-20'), requestedDiscountPercentage }, { approvedPricingRules: sampleApprovedRules });
+    // The global rule: 20% margin, at least 15% left, discount up to 10%. 8% off leaves 13%.
+    assert.deepEqual([price(8).alarms, price(8).approvalRequired], [['MARGIN_BELOW_MINIMUM'], true]);
+    assert.deepEqual([price(2).alarms, price(2).approvalRequired], [[], false]);
+  });
+
   it('triggers PRICING_APPROVAL_REQUIRED when discount exceeds max allowed threshold', () => {
     // ELAND Rule has maxDiscountAllowed = 12.0%. Requesting 15% discount
     const res = calculateCommercialSellingPrice(

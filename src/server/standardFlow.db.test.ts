@@ -315,12 +315,14 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     // Returned by the manager: the old price cannot simply be confirmed again.
     await price(30, 5);
     await returnV2Quotation(inquiryId, people.salesManager, 'Ask for a better price');
-    await assert.rejects(approveV2Quotation(inquiryId, people.sales), /You own this quotation/);
+    await assert.rejects(approveV2Quotation(inquiryId, people.sales), /was returned.*Price again/);
     await assert.rejects(approveV2Quotation(inquiryId, people.otherSales), /Sales manager/);
 
+    await price(30, 20);
+    assert.equal(await bells(), 2, 'above the limits again, from a price that was confirmed and returned');
     await price(30, 5);
     const issued = await issueV2Quotation(inquiryId, people.sales);
     assert.ok(issued.issuedAt);
-    assert.equal(await bells(), 1, 'one bell, for the one time it went above the limits from a confirmed price');
+    assert.equal(await bells(), 2);
   });
 });

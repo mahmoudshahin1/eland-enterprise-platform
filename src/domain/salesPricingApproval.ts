@@ -39,6 +39,8 @@ export interface SalesPricingApprovalFacts {
   priced?: boolean;
   /** salesPriceNeedsManager. Left out: a manager approves. False: whoever may price the offer confirms the price. */
   managerNeeded?: boolean;
+  /** A manager returned the offer: Sales prices it again. */
+  returned?: boolean;
 }
 
 /**
@@ -126,6 +128,9 @@ export function decideSalesPricingApproval(facts: SalesPricingApprovalFacts): Sa
   // First, so whoever sees it (the owner too) can price it again; then a Sales manager approves as usual.
   if (facts.priced && !facts.pricedByUserId) {
     return refuse('NEEDS_PRICE', `${UNKNOWN_PRICER_TEXT} Price it again before approval.`);
+  }
+  if (facts.returned && facts.ownerUserIds.includes(id)) {
+    return refuse('OWNER', 'This offer was returned. Change the price if needed, then press Price again (in More).');
   }
   if (facts.ownerUserIds.includes(id)) {
     return refuse('OWNER', `You own this quotation, so you cannot approve its pricing. ${who} approves it.`);

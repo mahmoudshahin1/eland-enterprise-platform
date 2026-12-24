@@ -127,8 +127,9 @@ export async function salesPricingApprovalFor(
     pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma),
     priced: quotationIsPriced(quotation),
     managerNeeded,
+    returned: quotation?.commercialOfferStatus === 'RETURNED',
   });
-  if (!managerNeeded) return { applies: true, managerNeeded, ...decision };
+  if (!managerNeeded) return { applies: true, managerNeeded: false, ...decision };
   if (!decision.canApprove) return { applies: true, ...decision };
   // B4: then the quotation's region (read through `db` too, so the re-check inside an approval sees the same rows).
   const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma);
@@ -310,7 +311,7 @@ export async function notifySalesPricingWaiting(input: {
     const link = notificationPaths.salesQuotation(inquiry.id);
     const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : '';
     const title = `Pricing waits for your approval: ${input.label}`;
-    const message = `${input.actor.name || input.actor.email || 'Sales'} priced ${input.label} for ${input.customerName}${region}. The discount or the price is outside the limits, or a price has an alarm: a Sales manager approves it before the offer is issued.`;
+    const message = `${input.actor.name || input.actor.email || 'Sales'} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves this price before the offer is issued.`;
     await sendPricingNotice(managers, { title, message, link, eventCode: 'SALES_PRICING_APPROVAL_WAITING', inquiryId: inquiry.id });
   } catch (err) {
     console.warn('[sales-pricing] notification failed (pricing kept)', err);
