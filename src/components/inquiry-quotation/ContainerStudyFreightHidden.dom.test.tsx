@@ -18,6 +18,11 @@ const inquiry = (over: Record<string, unknown>) => ({
   ...over,
 });
 
+const shipment = {
+  inquiryId: 'inq-1', processCode: 'STANDARD_WORKFLOW', containerStudyOptional: false, shipmentCalculationRequired: true,
+  groups: [{ shipmentGroupId: 'g', destination: 'ROTTERDAM', incoterm: 'CIF', containers: [{ containerType: '40HQ', quantity: 1, rate: null, total: null }], shipmentTotal: '3321', currency: 'USD', hasPersistedShipmentSnapshot: true, governedStatus: 'CONFIRMED', presentationLabel: 'CALCULATED', information: null, missingChargeCount: 0 }],
+};
+
 describe('Container study page of a customer: freight figures (jsdom)', { skip }, () => {
   let restore: (() => void) | null = null;
   afterEach(() => {
@@ -26,9 +31,14 @@ describe('Container study page of a customer: freight figures (jsdom)', { skip }
   });
 
   const open = async (over: Record<string, unknown>, tab: 'container_study' | 'lines') => {
-    restore = installDom(buyer, (call: FetchCall) => (call.url.split('?')[0] === '/api/inquiries/inq-1' && call.method === 'GET' ? { body: { inquiry: inquiry(over) } } : undefined)).restore;
+    restore = installDom(buyer, (call: FetchCall) => {
+      const path = call.url.split('?')[0];
+      if (path === '/api/inquiries/inq-1' && call.method === 'GET') return { body: { inquiry: inquiry(over) } };
+      return path.endsWith('/customer-container-study') ? { body: shipment } : undefined;
+    }).restore;
     const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab={tab} onBack={() => undefined} portalMode="customer" />, '/');
     await ui.waitFor(() => /Total Drums/.test(ui.text()), 'the totals under the page');
+    if (tab === 'container_study') await ui.waitFor(() => /ROTTERDAM · CIF/.test(ui.text()), 'the shipment status');
     const shown = ui.text();
     await ui.unmount();
     return shown;
@@ -38,12 +48,12 @@ describe('Container study page of a customer: freight figures (jsdom)', { skip }
     const shown = await open({ freightHidden: true }, 'container_study');
     assert.match(shown, /Containers Needed:/);
     assert.match(shown, /Estimated Value/);
-    assert.doesNotMatch(shown, /freight \/ unit|sea freight|products \+ freight/i);
+    assert.doesNotMatch(shown, /freight \/ unit|sea freight|products (\+|and) freight|total contract value|grand total|shipment total|3,?321/i);
   });
 
   it('a VIP customer: the freight per container, and under the page the freight and the grand total', async () => {
     const shown = await open({}, 'container_study');
-    for (const words of [/Freight \/ Unit:/, /Estimated Sea Freight:/, /Sea Freight \(\w+\)/, /All Inclusive: Products \+ Freight/]) assert.match(shown, words);
+    for (const words of [/Freight \/ Unit:/, /Estimated Sea Freight:/, /Sea Freight \(\w+\)/, /All Inclusive: Products \+ Freight/, /Total contract value/, /Shipment total 3321 USD/]) assert.match(shown, words);
   });
 
   it('the other tabs of an ordinary customer are not part of the decision', async () => {

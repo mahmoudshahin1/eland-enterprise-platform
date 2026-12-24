@@ -1107,9 +1107,6 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     ? cuttingDrumsWorkspace.v2BridgeTabs[0] ?? null
     : null;
 
-  /** 3F question 8: an ordinary customer reads no freight figure on the container study page, the footer under it included. */
-  const freightHiddenHere = shows('container_study') && inquiry?.freightHidden === true;
-
   /** Any VIP Fast Track inquiry, with or without V2 metadata. */
   const isVipInquiry = Boolean(inquiry && canCalculateInquiry(inquiry));
   // Item 6: a Sales quotation reads "Quotation" on this page; a customer's (Eland / VIP) inquiry keeps "Inquiry".
@@ -1146,6 +1143,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   );
 
   const allowedTabIds = useMemo(() => tabsList.map((t) => t.id), [tabsList]);
+  /** 3F question 8: an ordinary customer reads no freight figure on the container study page, in the header and the totals around it either. */
+  const freightHiddenHere = inquiry?.freightHidden === true && shows('container_study');
 
   useEffect(() => {
     setTab((current) => normalizeInquiryTab(current, allowedTabIds));
@@ -2593,6 +2592,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             totalContractValue={
               (portalLifecycle === 'NOT_SUBMITTED' || portalLifecycle === 'ACCEPTED') &&
               !commercialFiguresPending &&
+              !freightHiddenHere &&
               commercialTotals.grandTotal != null
                 ? {
                     amount: formatCommercialMoney(commercialTotals.grandTotal),
@@ -4330,7 +4330,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 />
 
                 {isCustomer ? (
-                  <CustomerContainerStudyStatus inquiryId={inquiry.id} refreshToken={refreshGeneration} />
+                  <CustomerContainerStudyStatus inquiryId={inquiry.id} refreshToken={refreshGeneration} hideFreight={freightHiddenHere} />
                 ) : (
                   <InquiryContainerStudyPanel
                     key={containerStudyRefreshKey}
