@@ -141,12 +141,10 @@ export async function salesSendCosting(ctx, report) {
 
 const SECTIONS = [
   ['details', 'Details'],
-  ['lines', 'Lines'],
-  ['technical', 'Technical Office & Costing'],
+  ['lines', 'Files & cables'],
+  ['technical', 'Replies & progress'],
   ['offer', 'Offer'],
-  ['drums', 'Drums & cutting'],
   ['versions', 'Versions'],
-  ['workflow', 'Workflow'],
 ];
 
 /**

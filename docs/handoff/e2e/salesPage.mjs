@@ -69,21 +69,21 @@ export async function openFromList(s, number, version) {
 }
 
 const sectionTabs = (s) => s.all('[role="tablist"][aria-label="Quotation sections"] [role="tab"]');
-/** Presses a section tab (Details, Lines, Technical Office & Costing, Offer, Drums & cutting, Versions, Workflow). */
+/** Presses a section tab (Details, Files & cables, Replies & progress, Offer, Versions). */
 export async function openSection(s, label) {
   const tab = await s.waitFor(() => sectionTabs(s).find((t) => s.text(t) === label), { what: `section ${label}`, timeout: 15000 });
   if (tab.getAttribute('aria-selected') !== 'true') await s.click(tab, { settle: 800 });
   await s.waitFor(() => tab.getAttribute('aria-selected') === 'true', { what: `section ${label} selected`, timeout: 10000 });
 }
 
-/** Technical Office & Costing, with its progress tracker loaded. */
+/** Replies & progress, with its progress tracker loaded. */
 export async function openTechnical(s) {
-  await openSection(s, 'Technical Office & Costing');
-  await s.waitFor(() => s.document.querySelector('[data-testid="sales-technical-section"] [data-testid="flow-tracker"]'), { what: 'Technical Office & Costing section', timeout: 15000 });
+  await openSection(s, 'Replies & progress');
+  await s.waitFor(() => s.document.querySelector('[data-testid="sales-technical-section"] [data-testid="flow-tracker"]'), { what: 'Replies & progress section', timeout: 15000 });
   return s.document.querySelector('[data-testid="sales-technical-section"]');
 }
 
-/** The result line (Technical Office or Costing) of the Technical Office & Costing section: its state and text. */
+/** The result line (Technical Office or Costing) of the Replies & progress section: its state and text. */
 export function result(s, which) {
   const el = s.document.querySelector(`[data-testid="sales-result-${which}"]`);
   return { state: el ? el.getAttribute('data-state') : null, text: el ? s.text(el) : '' };
