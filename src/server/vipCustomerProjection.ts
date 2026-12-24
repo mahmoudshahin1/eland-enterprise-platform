@@ -253,7 +253,7 @@ export function projectInquiryForActor<T extends InquiryRecord>(
 
 const SALES_TERMS_KEYS: ReadonlySet<string> = new Set(['salesMarginPercent', 'salesDiscountPercent', KEPT_SALES_PRICE_TERMS_KEY]);
 /** The same figures, and the words that repeat them, in the price snapshot and the approval, when Sales entered them on that quotation (Eland's own quotations never carry them). */
-const ENTERED_SNAPSHOT_KEYS: ReadonlySet<string> = new Set(['percentageValue', 'discountPercentage', 'discountAmount', 'baseSellingPrice', 'resolutionReason', 'approvalReason', 'pricingAlarmApprovalReason']);
+const ENTERED_SNAPSHOT_KEYS: ReadonlySet<string> = new Set(['percentageValue', 'discountPercentage', 'discountAmount', 'baseSellingPrice', 'resolutionReason', 'approvalReason']);
 
 const carriesTerms = (row: Record<string, unknown> | null): boolean => row?.salesMarginPercent != null || row?.salesDiscountPercent != null;
 
@@ -267,9 +267,10 @@ export function withoutSalesTerms<T>(value: T, entered = false): T {
   // Only plain objects: a date or a Prisma decimal stays what it is.
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
   const row = value as Record<string, unknown>;
-  const here = entered || carriesTerms(row) || (Array.isArray(row.lines) && row.lines.some(carriesTerms));
+  const here = entered || carriesTerms(row);
   const kept = Object.entries(value)
-    .filter(([key]) => !SALES_TERMS_KEYS.has(key) && !(here && ENTERED_SNAPSHOT_KEYS.has(key)))
+    // The manager's reason goes whenever there is one: a header sent without its lines cannot show that only a line carries terms.
+    .filter(([key, v]) => !SALES_TERMS_KEYS.has(key) && !(here && ENTERED_SNAPSHOT_KEYS.has(key)) && !(key === 'pricingAlarmApprovalReason' && v != null))
     .map(([key, v]) => [key, withoutSalesTerms(v, here), v] as const);
   const same = kept.length === Object.keys(value).length && kept.every(([, now, before]) => now === before);
   return same ? value : (Object.fromEntries(kept.map(([key, now]) => [key, now])) as T);
