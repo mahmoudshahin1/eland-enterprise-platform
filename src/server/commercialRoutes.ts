@@ -8,7 +8,8 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
-import { canReadBomOfQuotation, messagesWithoutMaterials } from './bomAccess';
+import { activityFor, offerWithCustomerNumber, type ActivityEvent } from './customerPageDetails';
+import { canReadBomOfQuotation, commercialRecordFor, messagesWithoutMaterials, quotationCostingFor } from './bomAccess';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
 import { listApprovedShipmentMasters, resolveShipmentCustomerMasterId } from './shippingCostRepository';
@@ -845,8 +846,8 @@ inquiriesRouter.get('/:id/activity', async (req, res) => {
   if (!actor) return;
 
   try {
-    const events = await listInquiryActivity(req.params.id, actor);
-    res.json({ events: (events as unknown[]).map((event) => projectActivityEventForActor(event, actor)) });
+    const events = await activityFor(actor, (await listInquiryActivity(req.params.id, actor)) as ActivityEvent[]);
+    res.json({ events: events.map((event) => projectActivityEventForActor(event, actor)) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -1078,7 +1079,7 @@ inquiriesRouter.post('/:id/quotation', async (req, res) => {
   if (!actor) return;
   try {
     const quotation = await createQuotationFromInquiry({ ...offerInputFromBody(req.body), inquiryId: req.params.id }, actor);
-    res.status(201).json({ quotation, message: 'Quotation generated from inquiry successfully.' });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation), message: 'Quotation generated from inquiry successfully.' });
   } catch (err: any) {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
@@ -1154,7 +1155,7 @@ quotationsRouter.get('/', async (req, res) => {
     }
     const loaded = await loadScopedQuotations(actor, req);
     const quotations = bucket ? filterQuotationsByBucket(loaded, bucket, new Date()) : loaded;
-    res.json({ quotations: projectQuotationListForActor(quotations, actor) });
+    res.json({ quotations: projectQuotationListForActor(quotations, actor).map((quotation) => offerWithCustomerNumber(actor, quotation)) });
   } catch (err: any) {
     if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -1208,7 +1209,7 @@ quotationsRouter.get('/:id', async (req, res) => {
       if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
     }
 
-    res.json({ quotation: projectQuotationForActor(quotation, actor) });
+    res.json({ quotation: offerWithCustomerNumber(actor, projectQuotationForActor(quotation, actor)) });
   } catch (err: any) {
     if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -1228,7 +1229,7 @@ quotationsRouter.post('/', async (req, res) => {
 
   try {
     const quotation = await createQuotationFromInquiry(body as CreateQuotationInput, actor);
-    res.status(201).json({ quotation, message: 'Commercial quotation Version 1 created successfully.' });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation), message: 'Commercial quotation Version 1 created successfully.' });
   } catch (err: any) {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
@@ -1246,7 +1247,7 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
 
   try {
     const revised = await createQuotationRevision(req.params.id, req.body || {}, actor);
-    res.status(201).json({ quotation: revised, message: `Quotation Version ${revised.versionNo} created (previous version preserved as immutable).` });
+    res.status(201).json({ quotation: commercialRecordFor(actor, revised), message: `Quotation Version ${revised.versionNo} created (previous version preserved as immutable).` });
   } catch (err: any) {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -1263,7 +1264,7 @@ quotationsRouter.get('/:id/costing', async (req, res) => {
 
   try {
     const costing = await getQuotationCosting(req.params.id, actor);
-    res.json({ costing });
+    res.json({ costing: quotationCostingFor(actor, costing) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });

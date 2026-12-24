@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { buildCableWorkbook, CABLE_ATTRIBUTE_KEYS } from '../../domain/cableWorkbook';
+import { buildCableWorkbook, CABLE_ATTRIBUTE_KEYS, CABLE_WORKBOOK_BOM_SHEET } from '../../domain/cableWorkbook';
 import { getCustomCableDetailApi, type CustomCableDetailDto } from '../../services/customCableRequestApiService';
 import type { CustomCableAction } from '../../domain/customCableWorkflow';
 import { ProcessBadge } from '../technical-office/ProcessBadge';
@@ -52,7 +52,8 @@ function exportCable(detail: CustomCableDetailDto) {
     bomLines: detail.bom.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: l.quantity, uom: l.unit, stage: l.processStage || 'OTHER', bomVersion: l.bomVersion })),
   });
   const book = XLSX.utils.book_new();
-  for (const sheet of sheets) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(sheet.rows), sheet.name);
+  // A reader without the BOM gets the cable's own sheets, not an empty BOM sheet that would read as "this cable has no materials".
+  for (const sheet of detail.bomHidden ? sheets.filter((x) => x.name !== CABLE_WORKBOOK_BOM_SHEET) : sheets) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(sheet.rows), sheet.name);
   XLSX.writeFile(book, `cable-${cable.materialNumber}.xlsx`);
 }
 
@@ -240,6 +241,12 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
           },
         ];
 
+  const exportButton = detail?.cable ? (
+    <button type="button" className={BTN_SECONDARY} onClick={() => exportCable(detail)}>
+      Export cable to Excel
+    </button>
+  ) : null;
+
   const loadingOrError = (
     <>
       {error && !detail && (
@@ -272,7 +279,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
           testId="custom-cable-action-bar"
         />
       }
-      sections={detail ? ['Request', 'Customer cable configuration', 'Cable specifications', 'Bill of materials', 'Engineer and timeline', 'Comments'] : undefined}
+      sections={detail ? ['Request', 'Customer cable configuration', 'Cable specifications', ...(detail.bomHidden ? [] : ['Bill of materials']), 'Engineer and timeline', 'Comments'] : undefined}
       main={
         <>
           {loadingOrError}
@@ -286,22 +293,15 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
                 <TaskSection title="Customer cable configuration">
                   <CustomerCableConfig configuration={detail.request.configuration} />
                 </TaskSection>
-                <TaskSection title="Cable specifications">
+                <TaskSection title="Cable specifications" aside={detail.bomHidden ? exportButton : null}>
                   <CableSpecs cable={detail.cable} />
                 </TaskSection>
               </div>
-              <TaskSection
-                title="Bill of materials"
-                aside={
-                  detail.cable ? (
-                    <button type="button" className={BTN_SECONDARY} onClick={() => exportCable(detail)}>
-                      Export cable to Excel
-                    </button>
-                  ) : null
-                }
-              >
-                <BomTable bom={detail.bom} version={detail.bomVersion} />
-              </TaskSection>
+              {!detail.bomHidden && (
+                <TaskSection title="Bill of materials" aside={exportButton}>
+                  <BomTable bom={detail.bom} version={detail.bomVersion} />
+                </TaskSection>
+              )}
             </>
           )}
         </>

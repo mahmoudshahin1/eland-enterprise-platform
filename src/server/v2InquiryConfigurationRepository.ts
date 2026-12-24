@@ -4,6 +4,7 @@ import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCa
 import { InquiryStatus, Prisma } from '@prisma/client';
 import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
+import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
 import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
@@ -771,6 +772,7 @@ export async function persistV2ConfigurationSnapshot(
 
   let createdToRequestNumber: string | null = null;
   let createdToRequestId: string | null = null;
+  let removedTds: string[] = [];
 
   const result = await prisma.$transaction(async (tx) => {
     // Same lock order as line edits, Release and the new-cable build/approve: the quotation row first.
@@ -864,6 +866,7 @@ export async function persistV2ConfigurationSnapshot(
               : 'CONFIGURATION_REQUIRED',
       },
     });
+    if ((snapshot.cableMaterialNumber ?? null) !== (storedMaterialNumber ?? null)) removedTds = await removeTdsOfPreviousCable(tx, line.id);
 
     const meta = commercialMetadataRecord(inquiry.commercialMetadata);
     const snapshotCount =
@@ -887,6 +890,8 @@ export async function persistV2ConfigurationSnapshot(
 
     return row;
   });
+
+  await recordRemovedTds(line.id, removedTds, actor);
 
   // The line left a new cable built on it (it now has another cable): taken out once no line names it.
   const leftNewCable = readLineNewCable(line.configurationPayload);

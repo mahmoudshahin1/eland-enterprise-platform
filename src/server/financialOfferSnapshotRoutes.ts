@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
+import { shipmentStatusFor } from './customerPageDetails';
 import {
   assertCanCreateFinancialOfferSnapshot,
   assertCanViewCustomerContainerStudy,
@@ -117,7 +118,7 @@ financialOfferSnapshotRouter.get('/inquiries/:inquiryId/customer-container-study
   const actor = await requireActor(req, res, assertCanViewCustomerContainerStudy);
   if (!actor) return;
   try {
-    res.json(await getCustomerContainerStudyVisibility(req.params.inquiryId, actor));
+    res.json(shipmentStatusFor(actor, await getCustomerContainerStudyVisibility(req.params.inquiryId, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }

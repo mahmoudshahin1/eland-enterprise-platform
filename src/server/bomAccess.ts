@@ -7,6 +7,8 @@
  *  - Nobody else: Sales keeps the cost totals, a customer keeps the status of the calculation.
  */
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
+import { BOM_SCRAP_META_KEY } from '../domain/costing/costSheetBomScrap';
+import { BOM_ROW_LABEL } from '../domain/nearestCable';
 import { flowActorRoles } from '../domain/quotationFlow';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import type { RequestActor } from './auth';
@@ -27,6 +29,25 @@ export function canReadBom(actor: RequestActor): boolean {
   if (actor.userType === 'customer') return false;
   const roles = flowActorRoles(actor);
   return roles.technicalOffice || roles.costing || hasForNowRole(actor);
+}
+
+/**
+ * Owner decision, 24 Dec 2026: the BOM list and everything that names a cable's materials is closed to Sales. Planning, Finance and the other
+ * roles that never needed it are not part of that decision; to close it to them too, answer `!canReadBom(actor)` here.
+ */
+export function bomClosedToSales(actor: RequestActor): boolean {
+  return flowActorRoles(actor).sales && !canReadBom(actor);
+}
+
+/** The detail of a custom cable request for this reader: Sales keeps the cable and its values, without the materials. The cable's own record is not touched. */
+export function customCableDetailFor<T extends { bom: unknown[]; bomVersion: unknown }>(actor: RequestActor, detail: T): T & { bomHidden?: true } {
+  return bomClosedToSales(actor) ? { ...detail, bom: [], bomVersion: null, bomHidden: true } : detail;
+}
+
+/** The comparison with the nearest released cable for this reader: Sales keeps every row but the one that names materials. */
+export function nearestCableFor<T extends { nearest: { bomOverlapPercent: number | null } | null; rows: Array<{ label: string }> }>(actor: RequestActor, view: T): T {
+  if (!bomClosedToSales(actor)) return view;
+  return { ...view, nearest: view.nearest && { ...view.nearest, bomOverlapPercent: null }, rows: view.rows.filter((row) => row.label !== BOM_ROW_LABEL) };
 }
 
 /** The reader may read the BOM inside this quotation: Costing only after the Technical Office released it (now or in an earlier round). */
@@ -128,6 +149,87 @@ export function costingTotalsOnly<T>(result: T): T {
     };
   }
   return copy as T;
+}
+
+/** A stored costing run (or a list row of one): Sales keeps the run and its cost, without the material lines behind it. */
+export function costingRunFor<T extends { costingLines?: unknown[] }>(actor: RequestActor, run: T): T {
+  return bomClosedToSales(actor) ? { ...run, costingLines: [] } : run;
+}
+
+/** A V2 costing run and where its cost came from: Sales keeps the cost and the plans; the BOM lines and the material prices it used go. */
+export function v2CostingRunFor<T extends { blockingReasons?: unknown; lineage?: unknown }>(actor: RequestActor, run: T): T {
+  if (!bomClosedToSales(actor)) return run;
+  const { governedBomLineIds: _lines, rawMaterialPriceIds: _prices, ...lineage } = objectOf(run.lineage) ?? {};
+  return { ...run, lineage, ...('blockingReasons' in run ? { blockingReasons: messagesWithoutMaterials(run.blockingReasons) } : {}) };
+}
+
+/** The costing behind an offer's lines: Sales keeps the totals of each calculation. */
+export function quotationCostingFor<T extends { lines: Array<{ calculation: { outputSnapshot: unknown; referenceSnapshot: unknown } | null }> }>(actor: RequestActor, costing: T): T {
+  if (!bomClosedToSales(actor)) return costing;
+  return {
+    ...costing,
+    lines: costing.lines.map((line) => ({
+      ...line,
+      calculation: line.calculation && { ...line.calculation, outputSnapshot: costingTotalsOnly(line.calculation.outputSnapshot), referenceSnapshot: null },
+    })),
+  };
+}
+
+/** The new cable the Technical Office is building on a quotation line: Sales reads the cable, not what it is made of. */
+export function pendingCableFor<T extends { bomLines: unknown[] }>(actor: RequestActor, cable: T): T {
+  return bomClosedToSales(actor) ? { ...cable, bomLines: [] } : cable;
+}
+
+function withoutScrapChoices(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutScrapChoices);
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== BOM_SCRAP_META_KEY).map(([key, item]) => [key, withoutScrapChoices(item)]));
+}
+
+/** A commercial record for this reader. Costing's scrap choice is stored in the quotation's own metadata, by material code: Sales does not receive it, at any depth. */
+export function commercialRecordFor<T>(actor: RequestActor, record: T): T {
+  return bomClosedToSales(actor) ? (withoutScrapChoices(record) as T) : record;
+}
+
+/** The header's own metal prices are for whoever fills the header to complete: those messages stay word for word (the page looks for them). */
+const HEADER_METAL = /copper price|alumini?um price|published cash ask/i;
+
+/** The reasons of a "calculate the whole inquiry" answer for a reader without the BOM. */
+export function calculationReasonsWithoutMaterials(messages: string[], result: unknown): string[] {
+  return (messages || []).flatMap((m) => (HEADER_METAL.test(m) ? [m] : messagesWithoutMaterials([m], result)));
+}
+
+interface CalculateAnswer { gates: Array<{ message: string }>; blockingReasons: string[]; optionalWarnings: string[]; lines: Array<{ blockingReasons: string[] }>; unpricedMaterials?: unknown }
+
+/** The answer of "calculate the whole inquiry": Sales keeps the result and its price warnings; the materials without a price go. */
+export function calculateAnswerFor<T extends CalculateAnswer>(actor: RequestActor, result: T): T {
+  if (!bomClosedToSales(actor)) return result;
+  const reasons = (messages: string[]) => calculationReasonsWithoutMaterials(messages, result);
+  const { unpricedMaterials: _unpriced, ...kept } = result;
+  return {
+    ...kept,
+    gates: result.gates.map((gate) => ({ ...gate, message: reasons([gate.message])[0] ?? '' })),
+    blockingReasons: reasons(result.blockingReasons),
+    optionalWarnings: reasons(result.optionalWarnings),
+    lines: result.lines.map((line) => ({ ...line, blockingReasons: reasons(line.blockingReasons) })),
+  } as T;
+}
+
+/** An event of an inquiry's activity: Sales reads the reasons a calculation stopped, without the material a reason names. */
+export function activityEventFor<T>(actor: RequestActor, event: T): T {
+  if (!bomClosedToSales(actor)) return event;
+  const row = objectOf(commercialRecordFor(actor, event));
+  const stored = objectOf(row?.newValue);
+  if (!row || !stored) return row ? (row as T) : event;
+  const newValue: Json = { ...stored };
+  for (const key of ['blockingReasons', 'warnings']) if (Array.isArray(newValue[key])) newValue[key] = messagesWithoutMaterials(newValue[key]);
+  if (Array.isArray(newValue.gates)) newValue.gates = rowsOf(newValue.gates).map((gate) => ({ ...gate, message: messagesWithoutMaterials([gate.message])[0] ?? '' }));
+  return { ...row, newValue } as T;
+}
+
+/** One row of the import history: Sales reads that the import was made and its counts, not its notes, which may name a cable's materials. */
+export function importBatchFor<T extends { rows: unknown[]; errorsJson: unknown; warningsJson: unknown }>(actor: RequestActor, batch: T): T {
+  return bomClosedToSales(actor) ? { ...batch, rows: [], errorsJson: [], warningsJson: [] } : batch;
 }
 
 const CUSTOMER_COSTING_FIELDS = ['status', 'costingStatus', 'errorCode', 'materialNumber', 'costingDate', 'currency', 'quantity', 'lengthMeters', 'persisted', 'incotermChargeStatus'] as const;

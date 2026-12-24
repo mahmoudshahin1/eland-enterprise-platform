@@ -226,6 +226,9 @@ export function parseCableWorkbook(sheets: readonly WorkbookSheet[]): CableWorkb
   return { cables, errors };
 }
 
+/** The sheet that holds the bill of materials. */
+export const CABLE_WORKBOOK_BOM_SHEET = 'Cable Materials';
+
 /** Builds the same sheets the importer reads, so an exported file imports back unchanged. */
 export function buildCableWorkbook(cable: Omit<CableWorkbookCable, 'warnings'>): WorkbookSheet[] {
   const parameterLabels = Object.keys(cable.parameters);
@@ -239,7 +242,7 @@ export function buildCableWorkbook(cable: Omit<CableWorkbookCable, 'warnings'>):
       ],
     },
     {
-      name: 'Cable Materials',
+      name: CABLE_WORKBOOK_BOM_SHEET,
       rows: [
         ['Cable Material Number', 'Raw Material', 'Weight', 'Unit/Km', 'Process Stage', ...(severalVersions ? ['BOM Version'] : [])],
         ...cable.bomLines.map((l) => [cable.materialNumber, l.rawMaterialCode, l.consumption, l.uom, l.stage, ...(severalVersions ? [l.bomVersion ?? ''] : [])]),

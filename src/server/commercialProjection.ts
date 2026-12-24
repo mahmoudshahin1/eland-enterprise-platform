@@ -2,7 +2,7 @@ import { withoutLaggingState } from '../domain/lagging/laggingStorage';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
-import { costingForCustomer, costingTotalsOnly } from './bomAccess';
+import { activityEventFor, commercialRecordFor, costingForCustomer, costingTotalsOnly } from './bomAccess';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
 import * as vipView from './vipCustomerProjection';
@@ -192,7 +192,6 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'contactPhone',
   'destinationCountryCode',
   'sourceQuotationId',
-  'sourceQuotationNumber',
   'sourceQuotationVersion',
   'cancelReason',
   'canceledAt',
@@ -276,9 +275,10 @@ function customerRelease(release: Row): Row {
   return out;
 }
 
-/** The record as it is for an internal reader and for a VIP customer (who always received it whole here), the customer view for everyone else. */
+/** The record as it is for an internal reader (Sales: without Costing's scrap choices, which name materials) and for a VIP customer (who always received it whole here), the customer view for everyone else. */
 function forActor<T>(record: T, actor: RequestActor, project: (row: Row) => Row): T {
-  if (isInternalActor(actor) || !isRow(record)) return record;
+  if (isInternalActor(actor)) return commercialRecordFor(actor, record);
+  if (!isRow(record)) return record;
   // Whole as before for the VIP customer, except the margin and discount Sales enters: those are never a customer's.
   if (isVipCustomer(actor)) return vipView.withoutSalesTerms(record);
   return project(record) as T;
@@ -318,7 +318,7 @@ export function projectAgreementReleaseForActor<T>(release: T, actor: RequestAct
 
 /** An event of an inquiry's activity: a customer reads what happened, not the stored values before and after it. */
 export function projectActivityEventForActor<T>(event: T, actor: RequestActor): T {
-  return forActor(event, actor, (row) => pick(row, CUSTOMER_ACTIVITY_FIELDS));
+  return forActor(activityEventFor(actor, event), actor, (row) => pick(row, CUSTOMER_ACTIVITY_FIELDS));
 }
 
 /** An approved custom cable: a customer reads their cable and its design, never its bill of materials. */
@@ -340,11 +340,12 @@ export function projectSalesOrderListForActor<T extends { lines?: unknown }>(ord
 }
 
 /**
- * A line's costing result as this reader may see it (bomAccess.ts): a customer the status only, a reader of the BOM everything, and every
+ * A line's costing result as this reader may see it (bomAccess.ts): a customer the status only (a VIP customer their cost figures), a reader of the BOM everything, and every
  * other internal user (Sales) the totals without a material line. `bomReadable` is canReadBomOfQuotation for the record it belongs to.
  */
 export function projectLineCostingForActor<T>(payload: T, actor: RequestActor, bomReadable: boolean): T {
   if (!payload || typeof payload !== 'object') return payload;
+  if (isVipCustomer(actor)) return vipView.projectLineCostingForActor(payload, actor, bomReadable);
   if (!isInternalActor(actor)) return costingForCustomer(payload) as T;
   return bomReadable ? payload : costingTotalsOnly(payload);
 }
@@ -368,7 +369,7 @@ export function projectInquiryForActor<T extends InquiryRecord>(
   actor: RequestActor
 ): T {
   if (canViewInternalInquiryCosts(actor)) {
-    return withVisibleLineAttachments(actor, inquiry);
+    return withVisibleLineAttachments(actor, commercialRecordFor(actor, inquiry));
   }
 
   if (isVipCustomer(actor)) return vipView.projectInquiryForActor(inquiry, actor);
@@ -398,6 +399,8 @@ const CUSTOMER_READER: RequestActor = { userType: 'customer' };
 
 function customerInquiry(inquiry: Row): Row {
   const out = pick(inquiry, CUSTOMER_INQUIRY_FIELDS);
+  // The container study page shows no freight figure to this reader (3F question 8).
+  out.freightHidden = true;
   if ('commercialMetadata' in inquiry) out.commercialMetadata = customerCommercialMetadata(inquiry.commercialMetadata);
   projectNested(out, inquiry, 'attachments', (file) => pick(file, CUSTOMER_INQUIRY_FILE_FIELDS));
   projectNested(out, inquiry, 'lines', customerInquiryLine);

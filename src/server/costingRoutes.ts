@@ -1,4 +1,4 @@
-import { BOM_REFUSED_MESSAGE, canReadBom } from './bomAccess';
+import { BOM_REFUSED_MESSAGE, canReadBom, costingRunFor } from './bomAccess';
 import { Router } from 'express';
 import { CostingRunStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
@@ -86,7 +86,7 @@ costingRouter.get('/', async (req, res) => {
 
     // A Sales representative gets only the runs of lines of records Sales did not make (the line costing rule).
     const runs = await costingRunsVisibleTo(actor, await listCostingRuns({ materialNumber, status, isCurrent }));
-    res.json({ costingRuns: runs });
+    res.json({ costingRuns: runs.map((run) => costingRunFor(actor, run)) });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -100,7 +100,7 @@ costingRouter.get('/:id', async (req, res) => {
     if (!run) return res.status(404).json({ error: 'Costing run not found.' });
     // Its raw materials, consumptions and prices: the line costing rule (a Sales representative is refused).
     await assertMayViewCostingRun(actor, run);
-    res.json({ costingRun: run });
+    res.json({ costingRun: costingRunFor(actor, run) });
   } catch (err: any) {
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message });

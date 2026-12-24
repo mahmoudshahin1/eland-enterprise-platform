@@ -1144,6 +1144,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   );
 
   const allowedTabIds = useMemo(() => tabsList.map((t) => t.id), [tabsList]);
+  /** 3F question 8: an ordinary customer reads no freight figure on the container study page, in the header and the totals around it either. */
+  const freightHiddenHere = inquiry?.freightHidden === true && shows('container_study');
 
   useEffect(() => {
     setTab((current) => normalizeInquiryTab(current, allowedTabIds));
@@ -2592,6 +2594,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             totalContractValue={
               (portalLifecycle === 'NOT_SUBMITTED' || portalLifecycle === 'ACCEPTED') &&
               !commercialFiguresPending &&
+              !freightHiddenHere &&
               commercialTotals.grandTotal != null
                 ? {
                     amount: formatCommercialMoney(commercialTotals.grandTotal),
@@ -2656,7 +2659,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         <CustomerOfferDecisionBar
           quotation={v2Quotation}
           grandTotalLabel={
-            !commercialFiguresPending && commercialTotals.grandTotal != null
+            freightHiddenHere
+              ? null
+              : !commercialFiguresPending && commercialTotals.grandTotal != null
               ? formatCommercialMoney(commercialTotals.grandTotal)
               : v2Quotation.sellingPrice != null
                 ? `${Number(v2Quotation.sellingPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`
@@ -4304,6 +4309,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   productsTotal={submittedProductsTotal}
                   currency={inquiry.currency}
                   freightCoverage={inquiry.commercialFreightCoverage ?? null}
+                  hideFreight={freightHiddenHere}
                   onSelectContainerType={(t, count) => {
                     setPreferredContainerType(t);
                     setPreferredContainerCount(count);
@@ -4328,7 +4334,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 />
 
                 {isCustomer ? (
-                  <CustomerContainerStudyStatus inquiryId={inquiry.id} refreshToken={refreshGeneration} />
+                  <CustomerContainerStudyStatus inquiryId={inquiry.id} refreshToken={refreshGeneration} hideFreight={freightHiddenHere} />
                 ) : (
                   <InquiryContainerStudyPanel
                     key={containerStudyRefreshKey}
@@ -4368,9 +4374,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   ? null
                   : `${Number(inquiry.commercialProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency}`
           }
-          freightCostLabel={commercialFiguresPending ? '—' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
+          freightCostLabel={freightHiddenHere ? null : commercialFiguresPending ? '—' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
           grandTotalLabel={
-            commercialFiguresPending
+            freightHiddenHere
+              ? null
+              : commercialFiguresPending
               ? '—'
               : commercialTotals.grandTotal == null
                 ? null

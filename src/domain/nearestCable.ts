@@ -110,6 +110,9 @@ export function closestCable(design: CableSpec, candidates: readonly CableSpec[]
 const fmt = (n: number | null, unit: string) => (n == null || !Number.isFinite(n) ? '—' : `${Math.round(n * 100) / 100} ${unit}`);
 const within = (a: number | null, b: number | null, tol: number) => a != null && b != null && Math.abs(a - b) <= Math.max(Math.abs(b) * tol, 0.01);
 
+/** The one row of the comparison that names raw materials (left out for a reader without the BOM: bomAccess.ts). */
+export const BOM_ROW_LABEL = 'BOM materials';
+
 /** Row-by-row comparison shown to the approver. Diameter and weight count as the same within 2 %. */
 export function compareRows(design: CableSpec, nearest: CableSpec): CompareRow[] {
   const rows: CompareRow[] = COMPARED_ATTRIBUTES.filter(([key]) => norm(design.attributes[key]) || norm(nearest.attributes[key])).map(([key, label]) => ({
@@ -123,7 +126,7 @@ export function compareRows(design: CableSpec, nearest: CableSpec): CompareRow[]
   const onlyDesign = design.bomCodes.filter((c) => !nearest.bomCodes.map(norm).includes(norm(c)));
   const onlyNearest = nearest.bomCodes.filter((c) => !design.bomCodes.map(norm).includes(norm(c)));
   rows.push({
-    label: 'BOM materials',
+    label: BOM_ROW_LABEL,
     design: onlyDesign.length ? `${design.bomCodes.length} (new: ${onlyDesign.join(', ')})` : String(design.bomCodes.length),
     nearest: onlyNearest.length ? `${nearest.bomCodes.length} (not used: ${onlyNearest.join(', ')})` : String(nearest.bomCodes.length),
     same: onlyDesign.length === 0 && onlyNearest.length === 0,

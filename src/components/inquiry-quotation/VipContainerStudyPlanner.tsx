@@ -43,6 +43,8 @@ interface VipContainerStudyPlannerProps {
    * Total chips add no estimate for it. The per-type estimates that pick the cheapest container stay as they are.
    */
   freightCoverage?: OfferFreightCoverage | null;
+  /** An ordinary customer picks the container by its size and fit: no freight figure, and no total that gives it away. */
+  hideFreight?: boolean;
 }
 
 const CONTAINER_KEYS: ContainerType[] = ['20STD', '40STD', '40HQ', '40OT'];
@@ -62,6 +64,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   productsTotal = null,
   currency,
   freightCoverage = null,
+  hideFreight = false,
 }) => {
   const [stuffingMethod, setStuffingMethod] = useState<StuffingMethod>('Rolling');
 
@@ -438,10 +441,12 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
                     <span className="text-slate-400 block">Door Height:</span>
                     <span className="font-semibold text-slate-700 font-mono">{type === '40HQ' ? '2.58 m' : '2.28 m'}</span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block">Freight / Unit:</span>
-                    <span className="font-bold text-brand-700 font-mono">${unitFreight.toLocaleString()}</span>
-                  </div>
+                  {!hideFreight && (
+                    <div>
+                      <span className="text-slate-400 block">Freight / Unit:</span>
+                      <span className="font-bold text-brand-700 font-mono">${unitFreight.toLocaleString()}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-none bg-slate-50 p-2 text-[11px] text-slate-600 flex justify-between items-center">
@@ -476,35 +481,41 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
           <span>
             Length Load (CLLE): <strong className="text-brand-700 font-mono">{currentDetails.cllePercent}%</strong>
           </span>
-          <span>•</span>
-          <span>
-            Estimated Sea Freight:{' '}
-            <strong className="text-brand-800 font-mono font-bold">${currentDetails.totalFreight.toLocaleString()} USD</strong>
-            {freightInCablePrices && (
-              <span className="ml-1 text-[11px] text-slate-500" data-testid="planner-freight-in-prices">
-                (in cable prices)
+          {!hideFreight && (
+            <>
+              <span>•</span>
+              <span>
+                Estimated Sea Freight:{' '}
+                <strong className="text-brand-800 font-mono font-bold">${currentDetails.totalFreight.toLocaleString()} USD</strong>
+                {freightInCablePrices && (
+                  <span className="ml-1 text-[11px] text-slate-500" data-testid="planner-freight-in-prices">
+                    (in cable prices)
+                  </span>
+                )}
               </span>
-            )}
-          </span>
+            </>
+          )}
         </div>
 
-        <div className="pt-2 mt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
-          <span className="px-2 py-0.5 rounded-none bg-slate-100 text-slate-700 font-mono text-[11px]">
-            Products Total: <strong>{productsKnown ? `$${money(productsTotal as number)}` : '—'}</strong>
-          </span>
-          <span className="text-slate-400 font-bold">+</span>
-          <span className="px-2 py-0.5 rounded-none bg-blue-50 text-blue-700 font-mono text-[11px] border border-blue-200">
-            Sea Freight ({activeType}): <strong>{inquiryFreightLabel(chipFreight, (n) => `$${money(n)}`)}</strong>
-          </span>
-          <span className="text-slate-400 font-bold">=</span>
-          <span className="px-2.5 py-0.5 rounded-none bg-emerald-50 text-emerald-800 font-mono font-bold text-[11px] border border-emerald-200">
-            Grand Total ({incoterm || 'DAP'} {destination || '—'}):{' '}
-            <strong>
-              {productsKnown ? `$${money((productsTotal as number) + chipFreight.freightTotal)} ${currency || 'USD'}` : '—'}
-            </strong>
-          </span>
-          {!productsKnown && <span className="text-[11px] font-semibold text-amber-700">Recalculate to update totals</span>}
-        </div>
+        {!hideFreight && (
+          <div className="pt-2 mt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-2 py-0.5 rounded-none bg-slate-100 text-slate-700 font-mono text-[11px]">
+              Products Total: <strong>{productsKnown ? `$${money(productsTotal as number)}` : '—'}</strong>
+            </span>
+            <span className="text-slate-400 font-bold">+</span>
+            <span className="px-2 py-0.5 rounded-none bg-blue-50 text-blue-700 font-mono text-[11px] border border-blue-200">
+              Sea Freight ({activeType}): <strong>{inquiryFreightLabel(chipFreight, (n) => `$${money(n)}`)}</strong>
+            </span>
+            <span className="text-slate-400 font-bold">=</span>
+            <span className="px-2.5 py-0.5 rounded-none bg-emerald-50 text-emerald-800 font-mono font-bold text-[11px] border border-emerald-200">
+              Grand Total ({incoterm || 'DAP'} {destination || '—'}):{' '}
+              <strong>
+                {productsKnown ? `$${money((productsTotal as number) + chipFreight.freightTotal)} ${currency || 'USD'}` : '—'}
+              </strong>
+            </span>
+            {!productsKnown && <span className="text-[11px] font-semibold text-amber-700">Recalculate to update totals</span>}
+          </div>
+        )}
       </div>
     </div>
   );

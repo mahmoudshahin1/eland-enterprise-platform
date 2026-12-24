@@ -118,7 +118,8 @@ import {
 } from './workflowRuntimeRepository';
 import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
-import { realQuotationNumber } from '../domain/quotationDraftNumber';
+import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
+import { issuedOfferNumber, realQuotationNumber } from '../domain/quotationDraftNumber';
 import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
@@ -1333,6 +1334,8 @@ export async function updateInquiry(
     const meta = nextCommercialMetadata as Record<string, any>;
     const prevMeta = commercialMetadataRecord(inquiry.commercialMetadata);
     const quoteNo = realQuotationNumber(updated.quotations?.[0]) || inquiry.inquiryNumber;
+    // What the customer reads: the offer's number once it is issued, the inquiry's before.
+    const customerNo = issuedOfferNumber(updated.quotations?.[0]) || inquiry.inquiryNumber;
 
     // 1. Customer submitted contract to Sales
     if (meta.submittedToSales === true && (!prevMeta.submittedToSales || meta.submittedToSalesAt !== prevMeta.submittedToSalesAt)) {
@@ -1356,7 +1359,7 @@ export async function updateInquiry(
           const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
-            title: `Order Transmitted to Sales: ${quoteNo}`,
+            title: `Order Transmitted to Sales: ${customerNo}`,
             message: `Your contract request (${fType}) has been transmitted to Sales. You will receive an instant notification as soon as it is released to the Production Floor.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
@@ -1380,7 +1383,7 @@ export async function updateInquiry(
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_APPROVED',
             title: 'Contract Approved & Released to Production Floor',
-            message: `Sales approved quotation ${quoteNo}! Your order has officially been released to the Production Floor for cable manufacturing.`,
+            message: `Sales approved quotation ${customerNo}! Your order has officially been released to the Production Floor for cable manufacturing.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
             customerMasterId: inquiry.customerMasterId,
@@ -1677,7 +1680,7 @@ export async function updateInquiryLine(
   // The quotation row is locked (the same lock Release, the new-cable build and its approval take) and the line
   // read again under it: the material number and the new-cable record written back come from the line as it is
   // now, so an edit that raced an approval or a build does not put back what was read before.
-  const { line, updated } = await prisma.$transaction(async (tx) => {
+  const { line, updated, removedTds } = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
     const line = await tx.commercialInquiryLine.findFirst({ where: { id: target.id, inquiryId: inquiry.id } });
     if (!line) throw lineNotFound();
@@ -1793,11 +1796,12 @@ export async function updateInquiryLine(
       },
     });
 
+    const removedTds = cableIdentityChanged ? await removeTdsOfPreviousCable(tx, line.id) : [];
     await tx.commercialInquiry.update({
       where: { id: inquiry.id },
       data: { modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
     });
-    return { line, updated };
+    return { line, updated, removedTds };
   });
 
   // The line left its new cable (it now uses another cable): a cable built on this quotation that no line names
@@ -1815,6 +1819,7 @@ export async function updateInquiryLine(
     action: 'UPDATE',
     message: `Updated line #${updated.lineNumber} on inquiry ${inquiry.inquiryNumber}`,
   });
+  await recordRemovedTds(updated.id, removedTds, actor);
 
   return updated;
 }

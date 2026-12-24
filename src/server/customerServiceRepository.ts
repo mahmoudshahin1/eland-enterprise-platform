@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
+import { offerWithCustomerNumber } from './customerPageDetails';
 import { issue } from '../platform/errors/domainError';
 import { appendServerAudit } from './serverAudit';
 import { allocateNextNumber, upsertNumberSequence } from './numberSequenceService';
@@ -366,7 +367,7 @@ export async function resolveCaseReferences(
     refs.quotationId
       ? prisma.commercialQuotation.findUnique({
           where: { id: refs.quotationId },
-          select: { id: true, quotationNumber: true, versionNo: true, status: true },
+          select: { id: true, quotationNumber: true, versionNo: true, status: true, issuedAt: true },
         })
       : null,
     refs.salesOrderId
@@ -398,7 +399,7 @@ export async function resolveCaseReferences(
     inquiry: refs.inquiry,
     line,
     cable,
-    quotation,
+    quotation: quotation && offerWithCustomerNumber(actor, quotation),
     salesOrder: order,
     shipment,
     drum,
@@ -415,7 +416,7 @@ const caseInclude = {
     select: { id: true, lineNumber: true, materialNumber: true, cableDescription: true, drumType: true },
   },
   cable: { select: { materialNumber: true, description: true, itemCode: true } },
-  quotation: { select: { id: true, quotationNumber: true, versionNo: true, status: true } },
+  quotation: { select: { id: true, quotationNumber: true, versionNo: true, status: true, issuedAt: true } },
   salesOrder: { select: { id: true, salesOrderNumber: true, status: true } },
   shipmentGroup: { select: { id: true, groupCode: true, status: true, destinationPortCode: true } },
   drumMaster: { select: { id: true, drumCode: true, drumType: true } },
@@ -480,7 +481,7 @@ function projectCase(row: any, actor: RequestActor) {
     inquiry: row.inquiry,
     inquiryLine: row.inquiryLine,
     cable: row.cable || (row.cableMaterialNumber ? { materialNumber: row.cableMaterialNumber } : null),
-    quotation: row.quotation,
+    quotation: row.quotation && offerWithCustomerNumber(actor, row.quotation),
     salesOrder: row.salesOrder,
     shipment: row.shipmentGroup,
     drum: row.drumMaster,

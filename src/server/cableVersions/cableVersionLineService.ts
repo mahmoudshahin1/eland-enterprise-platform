@@ -10,6 +10,7 @@ import { assertLineOfInquiry, assertWritable, getTechnicalOfficeQuotation, recor
 import { assertCanUseCableLibrary } from '../cableLibrary/cableLibraryAccess';
 import { diffCableSnapshots, describeDifference, type CableVersionDifference } from '../../domain/cableVersions/cableVersionDiff';
 import { cableVersionById, currentCableVersion, type CableVersionView } from './cableVersionService';
+import { removedTdsWords, removeTdsOfPreviousCable } from '../lineTdsOnCableChange';
 
 function db() {
   const prisma = getPrisma();
@@ -73,16 +74,17 @@ export async function useLatestCableVersionOnLine(inquiryId: string, lineId: str
       // What the line was costed with is out of date now: the Costing department works it out again with the new version.
       data: { cableVersionId: latest.id, costingReadinessStatus: 'STALE', materialCost: null, costingCalculationId: null, costingRunId: null },
     });
+    const removedTds = await removeTdsOfPreviousCable(tx, lineId);
     // The quotation line made from this inquiry line moves with it (a revision of the quotation copies the line, so it must not copy the old version).
     await tx.commercialQuotationLine.updateMany({ where: { inquiryLineId: lineId, materialNumber: fresh.materialNumber }, data: { cableVersionId: latest.id } });
-    return { fromNo: from?.versionNo ?? null, toNo: latest.versionNo, differences: diffCableSnapshots(from?.snapshot ?? {}, latest.snapshot) };
+    return { fromNo: from?.versionNo ?? null, toNo: latest.versionNo, removedTds, differences: diffCableSnapshots(from?.snapshot ?? {}, latest.snapshot) };
   });
   const changes = outcome.differences.map(describeDifference).join('; ');
   await recordTechnicalActivity(
     line.inquiryId,
     actor,
     'CABLE_VERSION_UPDATED',
-    `Line ${line.lineNumber}: cable ${line.materialNumber} now uses version ${outcome.toNo}${outcome.fromNo ? ` (was version ${outcome.fromNo})` : ''}.${changes ? ` ${changes}.` : ''}`.slice(0, 900)
+    `Line ${line.lineNumber}: cable ${line.materialNumber} now uses version ${outcome.toNo}${outcome.fromNo ? ` (was version ${outcome.fromNo})` : ''}.${removedTdsWords(outcome.removedTds)}${changes ? ` ${changes}.` : ''}`.slice(0, 900)
   );
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }

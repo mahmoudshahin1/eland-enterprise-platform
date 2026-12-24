@@ -3,14 +3,14 @@ import { presentCustomerCostingFromLine } from '../domain/calculationCompletenes
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import { KEPT_SALES_PRICE_TERMS_KEY } from '../domain/salesPriceTerms';
 import type { RequestActor } from './auth';
-import { costingForCustomer, costingTotalsOnly } from './bomAccess';
+import { costingTotalsOnly } from './bomAccess';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
 
 /**
  * R13-18: what a VIP customer is sent. By the owner's decision a VIP customer sees their own costing figures and prices, so their answers stay
  * exactly as they were: the rules below are the customer rules as they stood before R13-18, word for word. Do not add the ordinary customer's
- * allow list here. Used only through commercialProjection.ts, for an actor isVipCustomer() accepts.
+ * allow list here. (One key less since 3F question 9: the source offer's number, reserved before issue.) Used only through commercialProjection.ts, for an actor isVipCustomer() accepts.
  */
 type InquiryRecord = {
   lines?: Array<Record<string, unknown>>;
@@ -82,7 +82,6 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'contactPhone',
   'destinationCountryCode',
   'sourceQuotationId',
-  'sourceQuotationNumber',
   'sourceQuotationVersion',
   'cancelReason',
   'canceledAt',
@@ -178,13 +177,12 @@ export function projectSalesOrderListForActor<T extends { lines?: unknown }>(ord
 }
 
 /**
- * A line's costing result as this reader may see it (bomAccess.ts): a customer the status only, a reader of the BOM everything, and every
- * other internal user (Sales) the totals without a material line. `bomReadable` is canReadBomOfQuotation for the record it belongs to.
+ * A line's costing result (bomAccess.ts). Owner decision, 24 Dec 2026 (3F question 3): a VIP customer reads their own cost figures again: every
+ * total, the margin and the price, without a material line. `bomReadable` is canReadBomOfQuotation for the record it belongs to.
  */
 export function projectLineCostingForActor<T>(payload: T, actor: RequestActor, bomReadable: boolean): T {
   if (!payload || typeof payload !== 'object') return payload;
-  if (actor.userType === 'customer') return costingForCustomer(payload) as T;
-  return bomReadable ? payload : costingTotalsOnly(payload);
+  return bomReadable && actor.userType !== 'customer' ? payload : costingTotalsOnly(payload);
 }
 
 /** The stored calculation of a line: for whoever does not read the BOM, without the engine's own copies of its input (materials and prices). */

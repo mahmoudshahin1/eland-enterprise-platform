@@ -42,7 +42,7 @@ import { loadImportedCableCalculationEvidence } from './importedCableCalculation
 import { executeCostingForInquiryLine } from './costingOrchestrationService';
 import { buildCostingRequestFromInquiryLine } from '../services/costingRequestService';
 import { approvedCatalogCableCanCalculate } from '../domain/importedCableCalculationAuthority';
-import { messagesWithoutMaterials } from './bomAccess';
+import { calculationReasonsWithoutMaterials } from './bomAccess';
 import { isInternalActor, isVipCustomer, projectCalculateLineForActor } from './commercialProjection';
 import { projectCalculateResultForActor as projectPortalCalculateResult } from '../domain/calculateResultProjection';
 import { missingDataPriceWarnings } from '../domain/vipPriceWarnings';
@@ -118,9 +118,7 @@ export function projectCalculateResultForActor(
   // Whoever is not internal: no material named in a reason, no costing run or calculation id.
   const customer = projectPortalCalculateResult(result, { userType: 'customer' });
   if (isVipCustomer(actor)) return customer;
-  // The header's own metal prices are the customer's to complete: those messages stay word for word (the page looks for them).
-  const headerMetal = /copper price|alumini?um price|published cash ask/i;
-  const reasons = (messages: string[]) => (messages || []).flatMap((m) => (headerMetal.test(m) ? [m] : messagesWithoutMaterials([m], result)));
+  const reasons = (messages: string[]) => calculationReasonsWithoutMaterials(messages, result);
   const { priceWarnings: _priceWarnings, ...ordinary } = customer;
   return {
     ...ordinary,

@@ -339,7 +339,10 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       // The line path adds the drum to the material cost, so the two lines are compared with each other: they differ by exactly the BOM change.
       const bomChange = Number(latest.totals.materialCost) - Number(before.totals.materialCost);
       assert.ok(bomChange > 20, `the BOM change is worth ${bomChange}`);
-      assert.equal(Number((Number(viaNewLine.totals.materialCost) - Number(viaOldLine.totals.materialCost)).toFixed(2)), Number(bomChange.toFixed(2)), 'the old line (names no version in the request) costs with version 1, the new line with version 2');
+      // A line's material cost holds its scrap, which the preview does not: it is taken out on both lines (it is zero on a database with no scrap rates). Every figure is rounded to a cent.
+      const withoutScrap = (r: typeof viaOldLine) => Number(r.totals.materialCost) - Number(r.totals.scrapAdjustmentCost);
+      const lineChange = withoutScrap(viaNewLine) - withoutScrap(viaOldLine);
+      assert.ok(Math.abs(lineChange - bomChange) < 0.02, `the old line (names no version in the request) costs with version 1, the new line with version 2: ${lineChange} against ${bomChange}`);
       const compared = await compareCableVersions(m, 1, 2);
       assert.deepEqual(compared.differences.map((d) => d.key).sort(), ['description', 'weight']);
       assert.equal(compared.bomChanged, true);

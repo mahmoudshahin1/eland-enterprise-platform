@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
+import { commercialRecordFor } from './bomAccess';
+import { containerWorkspaceFor } from './customerPageDetails';
 import { resolveRequestActor } from './auth';
 import {
   assertCanCalculateContainerStudy,
@@ -180,7 +182,7 @@ containerStudyRouter.patch('/shipment-groups/:id', async (req, res) => {
   const actor = await requireActor(req, res, assertCanCreateContainerStudy);
   if (!actor) return;
   try {
-    res.json(await updateShipmentGroup(req.params.id, req.body || {}, actor));
+    res.json(commercialRecordFor(actor, await updateShipmentGroup(req.params.id, req.body || {}, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -190,7 +192,7 @@ containerStudyRouter.post('/shipment-groups/:id/supersede', async (req, res) => 
   const actor = await requireActor(req, res, assertCanCreateContainerStudy);
   if (!actor) return;
   try {
-    res.status(201).json(await supersedeShipmentGroup(req.params.id, req.body || {}, actor));
+    res.status(201).json(commercialRecordFor(actor, await supersedeShipmentGroup(req.params.id, req.body || {}, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -200,7 +202,7 @@ containerStudyRouter.get('/shipment-groups/:id', async (req, res) => {
   const actor = await requireActor(req, res, assertCanViewContainerStudy);
   if (!actor) return;
   try {
-    res.json(await getShipmentGroup(req.params.id, actor));
+    res.json(commercialRecordFor(actor, await getShipmentGroup(req.params.id, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -215,7 +217,7 @@ containerStudyRouter.post('/shipment-groups', async (req, res) => {
     return;
   }
   try {
-    res.status(201).json(await createShipmentGroup(inquiryId, req.body || {}, actor));
+    res.status(201).json(commercialRecordFor(actor, await createShipmentGroup(inquiryId, req.body || {}, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -225,7 +227,7 @@ containerStudyRouter.post('/inquiries/:inquiryId/shipment-groups', async (req, r
   const actor = await requireActor(req, res, assertCanCreateContainerStudy);
   if (!actor) return;
   try {
-    res.status(201).json(await createShipmentGroup(req.params.inquiryId, req.body || {}, actor));
+    res.status(201).json(commercialRecordFor(actor, await createShipmentGroup(req.params.inquiryId, req.body || {}, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -235,7 +237,7 @@ containerStudyRouter.post('/shipment-groups/:id/validate', async (req, res) => {
   const actor = await requireActor(req, res, assertCanValidateContainerStudy);
   if (!actor) return;
   try {
-    res.json(await validateShipmentGroup(req.params.id, actor));
+    res.json(commercialRecordFor(actor, await validateShipmentGroup(req.params.id, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -245,7 +247,7 @@ containerStudyRouter.post('/shipment-groups/:id/confirm', async (req, res) => {
   const actor = await requireActor(req, res, assertCanConfirmContainerStudy);
   if (!actor) return;
   try {
-    res.json(await confirmShipmentGroup(req.params.id, actor));
+    res.json(commercialRecordFor(actor, await confirmShipmentGroup(req.params.id, actor)));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -269,7 +271,7 @@ containerStudyRouter.get('/inquiries/:inquiryId/container-study-workspace', asyn
   if (!actor) return;
   try {
     const region = req.query.region === 'Europe' || req.query.region === 'Africa' ? req.query.region : undefined;
-    res.json(withoutCommercialForTechnicalOffice(actor, await getInquiryContainerStudyWorkspace(req.params.inquiryId, actor, { region })));
+    res.json(withoutCommercialForTechnicalOffice(actor, containerWorkspaceFor(actor, await getInquiryContainerStudyWorkspace(req.params.inquiryId, actor, { region }))));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -280,7 +282,7 @@ containerStudyRouter.post('/inquiries/:inquiryId/container-study-workspace/calcu
   if (!actor) return;
   try {
     const region = (req.body as { region?: 'Europe' | 'Africa' })?.region;
-    res.json(withoutCommercialForTechnicalOffice(actor, await calculateInquiryContainerOptions(req.params.inquiryId, actor, { region })));
+    res.json(withoutCommercialForTechnicalOffice(actor, containerWorkspaceFor(actor, await calculateInquiryContainerOptions(req.params.inquiryId, actor, { region }))));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -296,7 +298,7 @@ containerStudyRouter.post('/inquiries/:inquiryId/container-study-workspace/selec
   }
   try {
     const region = (req.body as { region?: 'Europe' | 'Africa' })?.region;
-    res.json(withoutCommercialForTechnicalOffice(actor, await selectInquiryContainerOption(req.params.inquiryId, actor, { typeCode, region })));
+    res.json(withoutCommercialForTechnicalOffice(actor, containerWorkspaceFor(actor, await selectInquiryContainerOption(req.params.inquiryId, actor, { typeCode, region }))));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }

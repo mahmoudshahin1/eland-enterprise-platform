@@ -11,6 +11,7 @@ import { setCableVersionContext } from './cableVersions/cableVersionContext';
 import { repinLinesOfPendingCable } from './cableVersions/cableVersionService';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { offerWithCustomerNumber } from './customerPageDetails';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { assertCanAccessInquiryOwnership } from './rbac';
@@ -52,6 +53,7 @@ import { stampSalesReceived } from './salesReceivedStamp';
 import type { WorkflowNotificationContext } from '../domain/workflowNotificationPlan';
 import { customerOwnerKeys, customerOwnsRequest } from '../domain/customerCableRequestView';
 import { INQUIRY_VERSION_REF_SELECT, inquiryVersionRef, type InquiryVersionRef } from './inquiryVersionRef';
+import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
 
 type CodedError = Error & { code: string; details?: unknown };
 
@@ -801,6 +803,7 @@ export async function transitionCustomCableRequest(
   const status = tcrStatusForCustomCableState(next.state);
   const reason = (input.reason || '').trim() || null;
   const actorName = actor.name || actor.email || null;
+  let removedTds: string[] = [];
 
   await prisma.$transaction(async (tx) => {
     await acquireDepartmentHierarchyLock(tx, ['Technical Office'], 'SHARED');
@@ -823,6 +826,9 @@ export async function transitionCustomCableRequest(
         data: { approvalStatus: 'APPROVED', updatedBy: actorName },
       });
       if (row.inquiryLineId) {
+        // The line may have been given another cable while this one waited: the TDS on it is that cable's.
+        const { materialNumber: replaced } = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: row.inquiryLineId }, select: { materialNumber: true } });
+        if (replaced && replaced !== row.createdMaterialNumber) removedTds = await removeTdsOfPreviousCable(tx, row.inquiryLineId);
         await tx.commercialInquiryLine.update({
           where: { id: row.inquiryLineId },
           data: {
@@ -898,6 +904,7 @@ export async function transitionCustomCableRequest(
     newValue: { state: next.state },
     message: `Custom cable ${row.requestNumber}: ${current.state} → ${next.state}`,
   });
+  if (row.inquiryLineId) await recordRemovedTds(row.inquiryLineId, removedTds, actor);
 
   // The Tech Lead's return reason is kept in the internal comments so the engineer sees it in the thread.
   if (action === 'return_to_engineer' && reason) {
@@ -1026,7 +1033,7 @@ export async function getQuotationRevisionDiff(inquiryId: string, actor: Request
       })
     : null;
   return {
-    current: { quotationNumber: current.quotationNumber, versionNo: current.versionNo },
+    current: { quotationNumber: offerWithCustomerNumber(actor, current).quotationNumber, versionNo: current.versionNo },
     previous: previous ? { versionNo: previous.versionNo } : null,
     diff: previous ? diffQuotationRevisions(toRevisionLines(previous.lines), toRevisionLines(current.lines)) : null,
   };
