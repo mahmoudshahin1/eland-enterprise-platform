@@ -19,6 +19,7 @@ import {
   chosenProposals,
   createNewQuotation,
   detailsReducer,
+  filesToKeep,
   acceptExactMaterialNumbers,
   initialChoices,
   intakeSendBlocker,
@@ -133,7 +134,8 @@ export function useNewQuotation(onCreated: CreatedHandler) {
 
   const lines = useMemo(() => [...(preview?.proposals || []), ...catalogLines], [preview, catalogLines]);
   const chosen = useMemo(() => chosenProposals(lines, choices), [lines, choices]);
-  const checks = readinessChecks(details, chosen, choices);
+  const requestFiles = filesToKeep(files, pasted);
+  const checks = readinessChecks(details, chosen, choices, requestFiles.length);
   const ready = isReadyToSave(checks);
   const stillNeeded = stillNeededText(checks);
   const marketRegion = details.region.region;
@@ -158,7 +160,7 @@ export function useNewQuotation(onCreated: CreatedHandler) {
           runAction: (inquiryId, input) => quotationFlowApi.runAction(token, inquiryId, input),
         },
         mode,
-        { details, chosen, choices, files, question }
+        { details, chosen, choices, files: requestFiles, question }
       );
       onCreated(result.inquiry, { mode, sent: result.sent, notice: result.notice });
     } catch (e) {

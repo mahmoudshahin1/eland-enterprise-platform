@@ -80,8 +80,6 @@ export interface TechQuotationPage {
   setConfirm: (c: ConfirmState | null) => void;
   confirmBusy: boolean;
   runConfirm: () => Promise<void>;
-  urgentApproved: boolean;
-  onUrgentState: (s: { request: { status: string } | null }) => void;
   load: (initial: boolean) => Promise<void>;
   setTechnical: (t: TechnicalQuotation) => void;
   setNotice: (n: string | null) => void;
@@ -117,8 +115,6 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
   const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
   const [technical, setTechnical] = useState<TechnicalQuotation | null>(null);
   const [files, setFiles] = useState<QuotationFile[] | null>(null);
-  const [urgentApproved, setUrgentApproved] = useState(false);
-  const onUrgentState = useCallback((s: { request: { status: string } | null }) => setUrgentApproved(s.request?.status === 'APPROVED'), []);
   const [filesError, setFilesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -386,8 +382,6 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       setConfirm,
       confirmBusy,
       runConfirm,
-      urgentApproved,
-      onUrgentState,
       load,
       setTechnical,
       setNotice,

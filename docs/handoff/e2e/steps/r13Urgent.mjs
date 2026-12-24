@@ -130,15 +130,13 @@ export async function r13UrgentTO(ctx, report) {
   const s = await loginAs('to.local.1');
   ctx.sessions.push(s);
 
-  // B: Urgent was rejected. Release without the TDS is refused, naming the cables.
+  // B: Urgent was rejected. A missing TDS does not hold Release on any quotation (owner decision, 24 Dec); the page says so.
   await openTo(s, b.id);
   report.check('R13-5 engineer: the page shows Urgent Rejected on B', /Rejected/.test(s.text(q(s, 'urgent-status') || main(s))), q(s, 'urgent-panel') ? s.text(q(s, 'urgent-panel')).slice(0, 140) : 'no panel');
   report.check('R13-5 engineer: no Approve, Reject or Request Urgent buttons for the Technical Office', !q(s, 'urgent-approve') && !q(s, 'urgent-reject') && !q(s, 'urgent-request-open'));
-  // The screen keeps Release off until every cable has its TDS, and says why (the server refuses the same way: server tests).
   const release = decisionButton(s, 'Release');
-  report.check('R13-5 engineer: Release is offered on B but off while a TDS is missing (Urgent rejected)', Boolean(release) && release.disabled, release ? `disabled=${release.disabled}` : 'no button');
-  report.check('R13-5 engineer: B says why Release waits (the TDS of every cable first)', /Upload the technical offer \(TDS\) for every cable first: 0 of 2 done\./.test(s.text(q(s, 'techquote-decisions'))), s.text(q(s, 'techquote-decisions') || main(s)).slice(0, 240));
-  report.check('R13-5 engineer: no Urgent release note on B', !q(s, 'techquote-urgent-release-note'));
+  report.check('R13-5 engineer: Release is on for B while a TDS is missing (Urgent rejected)', Boolean(release) && !release.disabled, release ? `disabled=${release.disabled}` : 'no button');
+  report.check('R13-5 engineer: B says how many cables have no TDS', /No technical offer \(TDS\) on 2 of 2 cables/.test(s.text(q(s, 'techquote-decisions'))), s.text(q(s, 'techquote-decisions') || main(s)).slice(0, 240));
 
   // B: files with visibility (Attachments tab).
   await s.click(tab(s, 'Attachments'), { settle: 800 });
@@ -201,12 +199,12 @@ export async function r13UrgentTO(ctx, report) {
   report.check('R13-5 engineer: the page shows Urgent Approved on A, by the manager', /Approved/.test(s.text(q(s, 'urgent-status') || main(s))) && /Approved by/.test(s.text(q(s, 'urgent-note') || main(s))), q(s, 'urgent-panel') ? s.text(q(s, 'urgent-panel')).slice(0, 160) : 'no panel');
   const where = (x) => { const f = q(x, 'techquote-fact-where'); return f ? x.text(f) : ''; };
   const releaseA = decisionButton(s, 'Release');
-  report.check('R13-5 engineer: on A Release is pressable without the TDS, and the page says Urgent is approved', Boolean(releaseA) && !releaseA.disabled && Boolean(q(s, 'techquote-urgent-release-note')), releaseA ? `disabled=${releaseA.disabled}` : 'no button');
+  report.check('R13-5 engineer: on A Release is pressable without the TDS, and the page says so', Boolean(releaseA) && !releaseA.disabled && Boolean(q(s, 'techquote-missing-tds-note')), releaseA ? `disabled=${releaseA.disabled}` : 'no button');
   if (releaseA) {
     await s.click(releaseA, { settle: 400 });
     const dlg = await s.waitFor(() => lastDialog(s), { what: 'Release dialog', timeout: 5000 }).catch(() => null);
     if (dlg) {
-      report.check('R13-5 engineer: the Release dialog says the technical offer may follow from Costing', /Urgent is approved, so the technical offer \(TDS\) may follow from Costing/.test(s.text(dlg)), s.text(dlg).slice(0, 200));
+      report.check('R13-5 engineer: the Release dialog says a missing technical offer does not stop it', /Some cables have no technical offer \(TDS\) file; that does not stop the release/.test(s.text(dlg)), s.text(dlg).slice(0, 200));
       const comment = dlg.querySelector('textarea');
       if (comment) await s.type(comment, 'Urgent approved: the technical offer follows from Costing');
       await s.click(dlg.querySelector('[data-testid="flow-action-confirm"]'), { settle: 2500 });

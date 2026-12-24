@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COMBINED_OFFER_MAX_BYTES,
-  NOT_URGENT,
   NO_REGION_MANAGER_MESSAGE,
   decisionOf,
   defaultPageRanges,
@@ -10,7 +9,6 @@ import {
   pdfPageCount,
   pendingNote,
   rangeViolation,
-  releaseWithoutTdsViolation,
   requestViolation,
   type UrgentDecisionFacts,
   type UrgentRequestFacts,
@@ -110,30 +108,6 @@ test('a waiting request says "No Sales Manager for this region" when nobody can 
   assert.equal(pendingNote(true, false), NO_REGION_MANAGER_MESSAGE);
   assert.equal(pendingNote(true, true), null);
   assert.match(pendingNote(false, false) ?? '', /no region/i);
-});
-
-test('release without the TDS needs an APPROVED request: pending, rejected and none keep the normal rule', () => {
-  for (const status of ['PENDING', 'REJECTED', null] as const) {
-    assert.equal(releaseWithoutTdsViolation(status, []), NOT_URGENT);
-  }
-});
-
-test('release without the TDS passes when Urgent is approved and every cable passes the Costing check', () => {
-  assert.equal(releaseWithoutTdsViolation('APPROVED', []), null);
-});
-
-test('release without the TDS names every cable that fails the Costing check, with the existing text', () => {
-  const text = releaseWithoutTdsViolation('APPROVED', [
-    { lineNumber: 2, reason: 'No Bill of Materials' },
-    { lineNumber: 4, reason: 'No saved drums' },
-  ]);
-  assert.match(text ?? '', /Line 2: No Bill of Materials\./);
-  assert.match(text ?? '', /Line 4: No saved drums\./);
-});
-
-test('a quotation with no cables is named without "Line 0"', () => {
-  const text = releaseWithoutTdsViolation('APPROVED', [{ lineNumber: 0, reason: 'Nothing to cost' }]);
-  assert.equal(text, 'Nothing to cost.');
 });
 
 test('default pages: two per cable in line order, the last takes the rest', () => {

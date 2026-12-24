@@ -206,6 +206,7 @@ import {
   inquiryCommercialFiguresPending,
   resolveInquiryCommercialTotals,
   inquiryFreightLabel,
+  withoutEstimatedFreight,
   resolveSubmittedProductsTotal,
 } from '../../domain/inquiryGrandTotal';
 import { Badge, StatusBadge } from '../ui/Badge';
@@ -2336,7 +2337,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         commercialProductsTotal: inquiry.commercialProductsTotal,
         lines: inquiry.lines,
       });
-  const commercialTotals = resolveInquiryCommercialTotals({
+  const estimatedTotals = resolveInquiryCommercialTotals({
     productsTotal: submittedProductsTotal,
     containerType: preferredContainerType,
     destination: commercialDestination,
@@ -2345,6 +2346,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     // Freight already inside the cable prices (costed with the container study) is not estimated again.
     freightCoverage: inquiry.commercialFreightCoverage ?? null,
   });
+  const commercialTotals = salesPage ? withoutEstimatedFreight(estimatedTotals) : estimatedTotals;
   const releasedSalesOrderId =
     typeof inquiry.commercialMetadata?.releasedSalesOrderId === 'string'
       ? inquiry.commercialMetadata.releasedSalesOrderId
@@ -4383,8 +4385,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       </div>
       )}
 
-      {/* Summary KPI Bar */}
-      {!isCustomer && summary && (
+      {/* Summary KPI Bar (the Sales quotation page shows the offer total in its own header) */}
+      {!isCustomer && !salesPage && summary && (
         <InquirySummaryBar
           summary={summary}
           commercialValue={commercialFiguresPending ? null : (inquiry.commercialProductsTotal ?? null)}

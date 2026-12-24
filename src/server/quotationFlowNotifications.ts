@@ -39,6 +39,8 @@ export interface QuotationFlowNotice {
   previousStage?: string | null;
   /** release only: drums and containers handed over. */
   technicalSummary?: QuotationTechnicalSummary | null;
+  /** costing_complete only: the cables costed with something missing (no BOM, a price of 0), in words. */
+  missingData?: string | null;
 }
 
 export const TECHNICAL_OFFICE_ROLES: string[] = [...TECHNICAL_OFFICE_ROLE_CODES];
@@ -211,7 +213,7 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
       ];
     }
     case 'costing_complete':
-      return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.`), email: true }];
+      return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.${n.missingData ? ` Still missing: ${n.missingData}` : ''}`), email: true }];
     case 'return_to_box':
       return [
         // A manager's Release to box tells the engineer who held it; the holder's own Return to box tells nobody extra.

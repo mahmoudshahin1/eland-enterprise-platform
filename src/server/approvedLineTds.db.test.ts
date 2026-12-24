@@ -169,10 +169,10 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     await rm(storageRoot, { recursive: true, force: true });
   });
 
-  it('Release is refused without a TDS and passes with the approved one; the line keeps that very file, not a copy', async () => {
+  it('Release puts the approved TDS on the line: that very file, not a copy', async () => {
     const cable = await freshCable('REL');
     const { inquiryId } = await atTechnicalOffice('REL', [cable, cable]);
-    await assert.rejects(release(inquiryId), (err: Error) => err.message === 'Upload the technical offer (TDS) for every cable before release. Missing: line 1, 2.');
+    assert.deepEqual(await linesMissingEngineerTechnicalOffer(inquiryId), [1, 2]);
   
     const tds = await approveTds(cable, 'rel-a');
     const [line] = await viewLines(inquiryId);
@@ -209,7 +209,7 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     assert.equal(line.approvedTds, null);
     assert.equal(line.approvedTdsNote, 'Approved TDS is for version 1; this line uses version 2');
     await assert.rejects(readApprovedTds(onTwo.inquiryId, line.id, people.engineer), /no approved TDS/);
-    await assert.rejects(release(onTwo.inquiryId), /Missing: line 1\. Line 1: Approved TDS is for version 1; this line uses version 2\.$/);
+    await release(onTwo.inquiryId);
     assert.deepEqual(await offersOf(onTwo.inquiryId), []);
 
     assert.deepEqual(await linesMissingEngineerTechnicalOffer(onOne.inquiryId), []);
@@ -264,7 +264,7 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
       await addImportTds(batchId, { fileName: `${cable}.pdf`, contentBase64: pdfBytes(name).toString('base64') }, people.engineer);
       return batchId;
     };
-    const refused = () => assert.rejects(release(inquiryId), /Missing: line 1\.$/);
+    const refused = async () => assert.deepEqual(await linesMissingEngineerTechnicalOffer(inquiryId), [1], 'no TDS covers the line');
     const first = await importWithTds('imp-rejected');
     await refused();
     await decideCableImport(first, { decision: 'REJECT', reason: 'Wrong datasheet.' }, people.manager, { rematchInquiryIds: [] });

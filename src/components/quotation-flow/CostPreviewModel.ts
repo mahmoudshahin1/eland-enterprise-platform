@@ -112,7 +112,7 @@ export function hasMissingPrice(preview: CostPreview): boolean {
 
 /**
  * The words beside Costing done, as the server decides it: a missing price, drum price or rate is an alarm and does not
- * stop it; a line with no BOM, no drums or no diameter does, and the note names it. The button itself is never off: the
+ * stop it, nor does a cable with no BOM; a line with no drums or no diameter does, and the note names it. The button itself is never off: the
  * server checks again when it is pressed.
  */
 export function costingDoneState(preview: CostPreview | null): { disabled: boolean; note: string; refused?: boolean } {
@@ -120,6 +120,10 @@ export function costingDoneState(preview: CostPreview | null): { disabled: boole
     const items = blockerItems(preview).map((b) => `${b.where}: ${b.text}`);
     const more = items.length > 3 ? ` And ${items.length - 3} more above.` : '';
     return { disabled: false, refused: true, note: `Costing done will be refused until this is fixed. ${items.slice(0, 3).map((t) => t.replace(/\.?$/, '.')).join(' ')}${more}` };
+  }
+  const notCosted = preview?.lines.filter((l) => l.notCosted) ?? [];
+  if (notCosted.length) {
+    return { disabled: false, note: `${notCosted.map(lineName).join(', ')} has no BOM and no cost. It does not stop Costing done; the offer waits for the BOM.` };
   }
   if (preview && hasMissingPrice(preview)) {
     return { disabled: false, note: 'A missing price or rate counts as 0, with an alarm. It does not stop Costing done.' };

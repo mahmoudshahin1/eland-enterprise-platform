@@ -16,6 +16,7 @@ import {
   currentVersionOf,
   groupDecisions,
   lengthDifference,
+  missingTdsNote,
   releaseBlockedReason,
   scheduleTotalM,
   tdsProgress,
@@ -125,11 +126,12 @@ describe('TechQuote helpers: drums against the required length', () => {
 });
 
 describe('TechQuote helpers: release and decisions', () => {
-  it('counts TDS files and blocks release until every cable has one', () => {
+  it('counts TDS files; a missing one is said and never holds the release, a quotation without cables does', () => {
     const p = tdsProgress([line(), line({ id: 'l2', technicalOffer: { id: 'a', fileName: 'tds.pdf' } })]);
     assert.deepEqual(p, { done: 1, total: 2, complete: false });
-    assert.match(String(releaseBlockedReason(p)), /1 of 2/);
-    assert.equal(releaseBlockedReason(tdsProgress([line({ technicalOffer: { id: 'a', fileName: 'tds.pdf' } })])), null);
+    assert.equal(releaseBlockedReason(p), null);
+    assert.equal(missingTdsNote(p), 'No technical offer (TDS) on 1 of 2 cables. You can release without it.');
+    assert.equal(missingTdsNote(tdsProgress([line({ technicalOffer: { id: 'a', fileName: 'tds.pdf' } })])), null);
     assert.match(String(releaseBlockedReason(tdsProgress([]))), /at least one cable/);
   });
 
@@ -224,32 +226,24 @@ describe('TechQuote components', () => {
     assert.match(html, /aria-label="Tolerance plus percent for line 2"[^>]*value="1"|value="1"[^>]*aria-label="Tolerance plus percent for line 2"/, 'a line nobody set shows 1 %');
   });
 
-  it('disables Release until every cable has its TDS and keeps Reject apart', () => {
+  it('Release stays on with a TDS missing, says so, and keeps Reject apart', () => {
     const html = renderToStaticMarkup(
       <TechQuoteDecisions token="t" detail={detail({ availableActions: ['release', 'hold', 'reject'] })} tds={{ done: 1, total: 2, complete: false }} onChanged={noop} />
     );
-    assert.match(html, /<button[^>]*disabled=""[^>]*data-testid="techquote-action-release"/);
+    assert.doesNotMatch(html, /<button[^>]*disabled=""[^>]*data-testid="techquote-action-release"/);
     assert.ok(html.includes('TDS 1 of 2'));
+    assert.match(html, /techquote-missing-tds-note[^>]*>\s*No technical offer \(TDS\) on 1 of 2 cables/);
     assert.ok(html.includes('techquote-action-reject'));
     assert.ok(!html.includes('techquote-action-take'));
   });
 
-  it('R13-5: an approved Urgent request opens Release without the TDS, says so, and still needs a cable; without it nothing changes', () => {
-    const missing = { done: 0, total: 2, complete: false };
-    assert.match(releaseBlockedReason(missing) ?? '', /Upload the technical offer \(TDS\) for every cable first/);
-    assert.match(releaseBlockedReason(missing, false) ?? '', /Upload the technical offer/);
-    assert.equal(releaseBlockedReason(missing, true), null, 'approved Urgent: the TDS may follow from Costing');
-    assert.match(releaseBlockedReason({ done: 0, total: 0, complete: false }, true) ?? '', /Add at least one cable/, 'a cable is still needed');
-    const open = renderToStaticMarkup(
-      <TechQuoteDecisions token="t" detail={detail({ availableActions: ['release', 'hold', 'reject'] })} tds={missing} urgentApproved onChanged={noop} />
+  it('Release waits only for a cable to be there', () => {
+    assert.match(releaseBlockedReason({ done: 0, total: 0, complete: false }) ?? '', /Add at least one cable/);
+    const html = renderToStaticMarkup(
+      <TechQuoteDecisions token="t" detail={detail({ availableActions: ['release', 'hold', 'reject'] })} tds={{ done: 0, total: 0, complete: false }} onChanged={noop} />
     );
-    assert.doesNotMatch(open, /<button[^>]*disabled=""[^>]*data-testid="techquote-action-release"/, 'Release is pressable');
-    assert.ok(open.includes('techquote-urgent-release-note'), 'the page says why');
-    const closed = renderToStaticMarkup(
-      <TechQuoteDecisions token="t" detail={detail({ availableActions: ['release', 'hold', 'reject'] })} tds={missing} onChanged={noop} />
-    );
-    assert.match(closed, /<button[^>]*disabled=""[^>]*data-testid="techquote-action-release"/);
-    assert.ok(!closed.includes('techquote-urgent-release-note'));
+    assert.match(html, /<button[^>]*disabled=""[^>]*data-testid="techquote-action-release"/);
+    assert.ok(!html.includes('techquote-missing-tds-note'));
   });
 
   it('shows the container study only when the button is pressed, with no freight', () => {

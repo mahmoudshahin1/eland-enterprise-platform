@@ -97,21 +97,23 @@ export interface TdsProgress {
   complete: boolean;
 }
 
-/** Release needs a technical offer (TDS) on every cable, uploaded or approved for its cable version, and at least one cable. */
+/** How many cables have a technical offer (TDS), uploaded or approved for their cable version. Shown only: a TDS is optional. */
 export function tdsProgress(lines: Array<Pick<TechnicalLine, 'technicalOffer' | 'approvedTds'>>): TdsProgress {
   const total = lines.length;
   const done = lines.filter((l) => Boolean(l.technicalOffer || l.approvedTds)).length;
   return { done, total, complete: total > 0 && done === total };
 }
 
-/**
- * Why Release waits, or null. With an approved Urgent request (R13-5) the technical offer may follow from Costing, so a missing
- * TDS no longer blocks the button; the server still refuses, naming the cable, when a cable would fail the Costing check.
- */
-export function releaseBlockedReason(progress: TdsProgress, urgentApproved = false): string | null {
-  if (progress.total === 0) return 'Add at least one cable before you release.';
-  if (!progress.complete && !urgentApproved) return `Upload the technical offer (TDS) for every cable first: ${progress.done} of ${progress.total} done.`;
-  return null;
+/** Why Release waits, or null. A missing technical offer (TDS) never holds it (owner decision, 24 Dec): see missingTdsNote. */
+export function releaseBlockedReason(progress: TdsProgress): string | null {
+  return progress.total === 0 ? 'Add at least one cable before you release.' : null;
+}
+
+/** What the release says about cables without a technical offer (TDS), or null when every cable has one. */
+export function missingTdsNote(progress: TdsProgress): string | null {
+  const missing = progress.total - progress.done;
+  if (missing <= 0) return null;
+  return `No technical offer (TDS) on ${missing} of ${progress.total} cables. You can release without it.`;
 }
 
 /** Release waits while a new cable built on a line is not approved by the Technical Office manager. */

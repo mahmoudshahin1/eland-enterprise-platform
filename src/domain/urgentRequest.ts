@@ -80,19 +80,6 @@ export function pendingNote(hasRegion: boolean, regionHasManager: boolean): stri
   return null;
 }
 
-/**
- * Release without the technical offer (TDS): only with an APPROVED Urgent request, and only when every line passes
- * the existing Costing readiness check (no new criterion). Pure part: which lines would be named.
- */
-export function releaseWithoutTdsViolation(urgent: UrgentStatus | null, linesFailingCostingChecks: Array<{ lineNumber: number; reason: string }>): string | null {
-  if (urgent !== 'APPROVED') return 'not_urgent';
-  if (linesFailingCostingChecks.length === 0) return null;
-  return linesFailingCostingChecks.map((l) => (l.lineNumber > 0 ? `Line ${l.lineNumber}: ${l.reason}.` : `${l.reason}.`)).join(' ');
-}
-
-/** The sentinel `releaseWithoutTdsViolation` returns when Urgent is not approved (the caller keeps today's TDS message). */
-export const NOT_URGENT = 'not_urgent';
-
 /** Default pages per cable in the combined Technical Offer PDF (editable before saving). */
 export const DEFAULT_PAGES_PER_CABLE = 2;
 export const COMBINED_OFFER_MAX_BYTES = 25 * 1024 * 1024;

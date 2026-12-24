@@ -176,18 +176,23 @@ export function duplicateCableCodes(chosen: IntakeProposalDto[], choices: Record
   return [...seen].filter(([, n]) => n > 1).map(([code]) => code);
 }
 
+/**
+ * What Sales must fill in: the customer, the date, and the request itself: at least one file (or pasted text), or a cable line.
+ * Sales need not choose a cable; the Technical Office reads the file and adds the cables.
+ */
 export function readinessChecks(
   details: Pick<NewQuotationDetails, 'customer' | 'neededBy'>,
   chosen: IntakeProposalDto[],
-  choices: Record<number, LineChoice>
+  choices: Record<number, LineChoice>,
+  attachmentCount = 0
 ): ReadinessCheck[] {
   const missingQty = chosen.filter((p) => !hasConfirmedQuantity(choices[p.lineNo]));
   const checks: ReadinessCheck[] = [
     { ok: !!details.customer, text: 'Customer chosen from Customer Master' },
     { ok: !!details.neededBy, text: 'Needed-by date set' },
-    { ok: chosen.length > 0, text: `At least one line chosen (${chosen.length})` },
-    { ok: chosen.length > 0 && missingQty.length === 0, text: 'Every chosen line has a confirmed quantity' },
+    { ok: attachmentCount > 0 || chosen.length > 0, text: "The customer's request attached (a file or pasted lines)" },
   ];
+  if (chosen.length > 0) checks.push({ ok: missingQty.length === 0, text: 'Every chosen line has a confirmed quantity' });
   // The server accepts the same cable on two lines (for example two lengths), so this only warns.
   const duplicates = duplicateCableCodes(chosen, choices);
   if (duplicates.length) {
@@ -350,14 +355,22 @@ export async function sendCreatedQuotation(
  * After the inquiry exists: save the region/priority for the Technical Office path and keep every attached
  * file on the quotation so the Technical Office can read it. Returns a plain sentence for what did not save.
  */
-export async function saveIntakeExtras(
-  deps: {
-    setRouting: (inquiryId: string, input: { marketRegion?: MarketRegion; priority?: QuotationPriority }) => Promise<unknown>;
-    upload: (inquiryId: string, file: File) => Promise<unknown>;
-  },
-  inquiryId: string,
-  input: { marketRegion: MarketRegion | ''; priority: QuotationPriority; files: File[] }
-): Promise<string | undefined> {
+export async function saveIntakeExtras(deps: IntakeExtrasDeps, inquiryId: string, input: IntakeExtrasInput): Promise<string | undefined> {
+  return (await saveExtras(deps, inquiryId, input)).notice;
+}
+
+interface IntakeExtrasDeps {
+  setRouting: (inquiryId: string, input: { marketRegion?: MarketRegion; priority?: QuotationPriority }) => Promise<unknown>;
+  upload: (inquiryId: string, file: File) => Promise<unknown>;
+}
+interface IntakeExtrasInput {
+  marketRegion: MarketRegion | '';
+  priority: QuotationPriority;
+  files: File[];
+}
+
+/** The same, with how many files did not save (a request sent as files only waits for all of them). */
+async function saveExtras(deps: IntakeExtrasDeps, inquiryId: string, input: IntakeExtrasInput): Promise<{ notice?: string; failedFiles: number }> {
   const problems: string[] = [];
   if (input.marketRegion || input.priority === 'URGENT') {
     try {
@@ -380,7 +393,15 @@ export async function saveIntakeExtras(
   if (failed.length) {
     problems.push(`${failed.length === 1 ? 'This file was' : 'These files were'} not saved on the quotation: ${failed.join('; ')}. Attach ${failed.length === 1 ? 'it' : 'them'} again in Quotations & Inquiries.`);
   }
-  return problems.length ? `The quotation was created, but: ${problems.join(' ')}` : undefined;
+  return { notice: problems.length ? `The quotation was created, but: ${problems.join(' ')}` : undefined, failedFiles: failed.length };
+}
+
+/** The name the pasted lines are kept under on the quotation, so the Technical Office opens and reads them like any file. */
+export const PASTED_REQUEST_FILE = 'Pasted request.txt';
+
+/** Every file the quotation keeps: the attached ones, and the pasted lines as a text file. */
+export function filesToKeep(files: File[], pasted: string): File[] {
+  return pasted.trim() ? [...files, new File([pasted.trim()], PASTED_REQUEST_FILE, { type: 'text/plain' })] : files;
 }
 
 /** The lines Sales confirmed, as the commit call takes them. */
@@ -423,7 +444,7 @@ export interface CreateQuotationInput {
 }
 
 /**
- * Creates the Sales quotation (the server marks it CREATED_BY_SALES), adds the confirmed lines, saves
+ * Creates the Sales quotation (the server marks it CREATED_BY_SALES), adds the confirmed lines if there are any, saves
  * the region, priority and files, then sends it on when Sales asked for that.
  */
 export async function createNewQuotation(
@@ -442,9 +463,13 @@ export async function createNewQuotation(
     projectName: details.project || undefined,
     notes: details.notes || undefined,
   });
-  await deps.commit(inquiry.id, commitLines(input.chosen, input.choices));
-  const extrasNotice = await saveIntakeExtras(deps, inquiry.id, { marketRegion, priority: details.priority, files: input.files });
+  if (input.chosen.length > 0) await deps.commit(inquiry.id, commitLines(input.chosen, input.choices));
+  const extras = await saveExtras(deps, inquiry.id, { marketRegion, priority: details.priority, files: input.files });
+  // Without cable lines the files are the whole request: it is not sent while one of them is missing.
+  if (mode !== 'draft' && input.chosen.length === 0 && extras.failedFiles > 0) {
+    return { inquiry, sent: false, notice: `${extras.notice} It was saved as a draft and not sent.` };
+  }
   const sent = await sendCreatedQuotation(deps, inquiry.id, mode, { marketRegion, priority: details.priority, question: input.question });
-  const notice = [extrasNotice, sent.notice].filter(Boolean).join(' ') || undefined;
+  const notice = [extras.notice, sent.notice].filter(Boolean).join(' ') || undefined;
   return { inquiry, sent: sent.sent, notice };
 }

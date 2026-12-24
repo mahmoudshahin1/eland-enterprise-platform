@@ -237,43 +237,19 @@ describe('R13-5 Urgent request and technical offer rules', { skip: !hasDb && 'DA
   });
 
   describe('release and Issue', () => {
-    it('regression: with no Urgent request, a release without the TDS is refused with today\u2019s message', async () => {
-      const { inquiryId } = await atTechnicalOffice('REL0', ['ok']);
-      const err = await refusal(runQuotationFlowAction(inquiryId, { action: 'release' }, people.engineer));
-      assert.ok(err instanceof QuotationFlowError);
-      assert.match(err.message, /Upload the technical offer \(TDS\) for every cable before release\. Missing: line 1\./);
-    });
-
-    it('negative: a PENDING or REJECTED Urgent request does not let the release skip the TDS', async () => {
+    it('a release without the TDS goes ahead whatever the Urgent request says, and is audited with its lines', async () => {
+      const none = await atTechnicalOffice('REL0', ['ok', 'none']);
       const pending = await atTechnicalOffice('RELP', ['ok']);
       await requestUrgent(pending.inquiryId, 'rush', people.sales);
-      assert.match((await refusal(runQuotationFlowAction(pending.inquiryId, { action: 'release' }, people.engineer))).message, /Upload the technical offer/);
-      const rejected = await atTechnicalOffice('RELR', ['ok']);
-      const request = (await requestUrgent(rejected.inquiryId, 'rush', people.sales)).request!;
-      await decideUrgent(rejected.inquiryId, request.id, { approve: false, reason: 'No capacity' }, people.mgrLocal);
-      assert.match((await refusal(runQuotationFlowAction(rejected.inquiryId, { action: 'release' }, people.engineer))).message, /Upload the technical offer/);
-    });
-
-    it('negative: with Urgent approved, a cable that fails the Costing check is named and nothing is released', async () => {
-      const { inquiryId } = await atTechnicalOffice('RELF', ['ok', 'none']);
-      await approveUrgent(inquiryId);
-      const err = await refusal(runQuotationFlowAction(inquiryId, { action: 'release' }, people.engineer));
-      assert.ok(err instanceof QuotationFlowError);
-      assert.match(err.message, /every cable must be ready for Costing/i);
-      assert.match(err.message, /Line 2:/);
-      assert.doesNotMatch(err.message, /Line 1:/, 'the cable that passes is not named');
-      const flow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId } });
-      assert.equal(flow.stage, 'TECHNICAL_OFFICE', 'nothing was released');
-    });
-
-    it('positive: with Urgent approved and every cable passing the Costing check, the release goes ahead without the TDS and is audited', async () => {
-      const { inquiryId } = await atTechnicalOffice('RELOK', ['ok', 'ok']);
-      await approveUrgent(inquiryId);
-      await runQuotationFlowAction(inquiryId, { action: 'release' }, people.engineer);
-      const flow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId } });
-      assert.equal(flow.stage, 'COSTING');
-      const audit = await getPrisma()!.auditEvent.findFirst({ where: { entityId: inquiryId, action: 'RELEASED_WITHOUT_TDS_URGENT' } });
-      assert.match(audit?.message ?? '', /line 1, 2/);
+      const approved = await atTechnicalOffice('RELOK', ['ok', 'ok']);
+      await approveUrgent(approved.inquiryId);
+      for (const [q, lines] of [[none, /line 1, 2\./], [pending, /line 1\./], [approved, /line 1, 2\./]] as const) {
+        await runQuotationFlowAction(q.inquiryId, { action: 'release' }, people.engineer);
+        const flow = await getPrisma()!.quotationFlow.findUniqueOrThrow({ where: { inquiryId: q.inquiryId } });
+        assert.equal(flow.stage, 'COSTING');
+        const audit = await getPrisma()!.auditEvent.findFirst({ where: { entityId: q.inquiryId, action: 'RELEASED_WITHOUT_TDS' } });
+        assert.match(audit?.message ?? '', lines);
+      }
     });
 
     it('Costing uploads the TDS of a cable, and a combined PDF, once an approved Urgent request deferred it; Sales and the Technical Office cannot', async () => {

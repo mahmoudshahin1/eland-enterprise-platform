@@ -8,7 +8,16 @@ import {
   resolveInquiryFreight,
   resolveSubmittedProductsTotal,
   unitSeaFreightUsd,
+  withoutEstimatedFreight,
 } from './inquiryGrandTotal';
+
+describe('withoutEstimatedFreight', () => {
+  it('a Sales quotation total is its products total: the container estimate is not added', () => {
+    const totals = withoutEstimatedFreight(resolveInquiryCommercialTotals({ productsTotal: 1000, containerType: '40HQ', destination: 'Cairo' }));
+    assert.deepEqual([totals.freightTotal, totals.grandTotal], [0, 1000]);
+    assert.equal(withoutEstimatedFreight(resolveInquiryCommercialTotals({ productsTotal: null, containerType: '40HQ', destination: null })).grandTotal, null);
+  });
+});
 
 describe('resolveInquiryCommercialTotals', () => {
   it('adds Doncaster 40HQ sea freight to the products subtotal', () => {

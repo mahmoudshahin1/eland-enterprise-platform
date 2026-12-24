@@ -56,11 +56,10 @@ import {
   lateState,
 } from '../domain/quotationFlow';
 import { ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, lineHasEngineerTechnicalOffer } from '../domain/inquiryLineAttachments';
-import { approvedTdsOfLines, approvedTdsVersionNotes, attachApprovedTdsAtRelease } from './approvedLineTds';
-import { checkUrgentReleaseWithoutTds } from './urgentRelease';
-import { NOT_URGENT } from '../domain/urgentRequest';
+import { approvedTdsOfLines, attachApprovedTdsAtRelease } from './approvedLineTds';
 import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
 import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
+import { asAlarmCodeArray, pricingAlarmLabel } from '../domain/pricingAlarms';
 import { resolveRejectReason } from './rejectReasonService';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
@@ -369,6 +368,16 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
   });
 }
 
+/** "Line 2: The cable has no BOM." for every line Costing done saved with an alarm; null when none has one. */
+async function missingCostDataText(inquiryId: string): Promise<string | null> {
+  const lines = await prismaOrThrow().commercialInquiryLine.findMany({ where: { inquiryId }, orderBy: { lineNumber: 'asc' }, select: { lineNumber: true, alarmCodes: true } });
+  const named = lines.flatMap((l) => {
+    const codes = asAlarmCodeArray(l.alarmCodes);
+    return codes.length ? [`Line ${l.lineNumber}: ${codes.map(pricingAlarmLabel).join(' ')}`] : [];
+  });
+  return named.length ? named.join(' ') : null;
+}
+
 /** Lines still missing a technical offer: neither an engineer's upload nor an approved TDS of the line's cable version. */
 export async function linesMissingEngineerTechnicalOffer(inquiryId: string, db?: Prisma.TransactionClient): Promise<number[]> {
   const client = db ?? prismaOrThrow();
@@ -530,7 +539,10 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     if (!region) throw new QuotationFlowError('Choose the market region before sending to the Technical Office.', 'VALIDATION_FAILED');
     // Counted on its own: a relation _count in loadVersion makes Postgres count the lines of every version.
     const lineCount = await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } });
-    if (lineCount === 0) throw new QuotationFlowError('Add at least one cable before sending to the Technical Office.', 'VALIDATION_FAILED');
+    // Sales may send the customer's request as files only; the Technical Office adds the cables from them.
+    if (lineCount === 0 && (await prisma.commercialInquiryAttachment.count({ where: { inquiryId: version.id } })) === 0) {
+      throw new QuotationFlowError("Attach the customer's request, or add a cable, before sending to the Technical Office.", 'VALIDATION_FAILED');
+    }
   }
   if ((action === 'assign' || action === 'delegate') && targetUserId && !(await isActiveTechnicalOfficeUser(targetUserId))) {
     throw new QuotationFlowError('That person is not an active Technical Office engineer.', 'VALIDATION_FAILED');
@@ -561,26 +573,17 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     throw err;
   }
 
+  // A technical offer (TDS) is optional (owner decision, 24 Dec): a cable without one is released and named in the audit.
   let releasedWithoutTds: number[] = [];
   if (action === 'release') {
+    // Sales may send files only, so the cables may not be there yet.
+    if ((await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } })) === 0) {
+      throw new QuotationFlowError('Add at least one cable before you release.', 'VALIDATION_FAILED');
+    }
     // A new cable built on the quotation is released only once the Technical Office manager approved it (checked
     // here for the first message, and again under the lock below).
     const waiting = await linesWithNewCableAwaitingApproval(version.id);
     if (waiting.length > 0) throw unapprovedCablesError(waiting);
-    const missing = await linesMissingEngineerTechnicalOffer(version.id);
-    if (missing.length > 0) {
-      // R13-5 (D7): an APPROVED Urgent request lets the TDS follow at Costing, but only when every cable passes the
-      // existing Costing check; otherwise (no, pending or rejected Urgent) today's rule and message stand.
-      const urgent = await checkUrgentReleaseWithoutTds(version, missing, actor);
-      if (urgent === NOT_URGENT) {
-        throw new QuotationFlowError(
-          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing.join(', ')}.${await approvedTdsVersionNotes(version.id, missing)}`,
-          'VALIDATION_FAILED',
-          { missingLines: missing }
-        );
-      }
-      releasedWithoutTds = missing;
-    }
   }
 
   // Costing done builds the V2 cutting and drum plans of every cable from the Technical Office's Cutting & Drums,
@@ -609,11 +612,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       // Under the lock a new-cable save or approval of this quotation also takes: what is released is what was checked.
       const waitingNow = await linesWithNewCableAwaitingApproval(version.id, tx);
       if (waitingNow.length > 0) throw unapprovedCablesError(waitingNow);
-      const missingNow = await linesMissingEngineerTechnicalOffer(version.id, tx);
-      const changed = missingNow.filter((n) => !releasedWithoutTds.includes(n));
-      if (changed.length > 0) {
-        throw new QuotationFlowError(`The technical offer (TDS) of line ${changed.join(', ')} changed while you were releasing. Refresh and try again.`, 'CONFLICT');
-      }
+      releasedWithoutTds = await linesMissingEngineerTechnicalOffer(version.id, tx);
     }
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
@@ -730,8 +729,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
           actorName: actor.name || actor.email || null,
           entity: 'QuotationTechnical',
           entityId: version.id,
-          action: 'RELEASED_WITHOUT_TDS_URGENT',
-          message: `Released without the technical offer (TDS) on line ${releasedWithoutTds.join(', ')}: Urgent is approved.`,
+          action: 'RELEASED_WITHOUT_TDS',
+          message: `Released without the technical offer (TDS) on line ${releasedWithoutTds.join(', ')}.`,
         },
       })
       .catch(() => undefined);
@@ -740,6 +739,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   // The release notice says how many drums and containers the Technical Office handed over.
   // A failure to count never stops the release, which is already saved.
   const technicalSummary = action === 'release' ? await getQuotationTechnicalSummary(version.id).catch(() => null) : null;
+  // The Costing done notice names the cables costed with something missing (no BOM, no price).
+  const missingData = costingDone ? await missingCostDataText(version.id).catch(() => null) : null;
 
   await notifyQuotationFlow({
     action,
@@ -760,6 +761,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     targetUserId,
     rejectReasonLabel: rejectReason?.label ?? null,
     technicalSummary,
+    missingData,
   });
 
   return getQuotationFlow(version.id, actor);

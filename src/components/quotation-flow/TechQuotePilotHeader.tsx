@@ -65,7 +65,6 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
             detail={detail}
             tds={tds}
             cablesAwaitingApproval={page.cablesAwaitingApproval}
-            urgentApproved={page.urgentApproved}
             onChanged={page.onDecision}
             confirmDiscard={page.confirmDiscard}
           />

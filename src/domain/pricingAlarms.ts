@@ -6,6 +6,10 @@
 
 export const ALARM_ZERO_MATERIAL_COST = 'ZERO_MATERIAL_COST';
 export const ALARM_ZERO_SELLING_PRICE = 'ZERO_SELLING_PRICE';
+/** Owner decision 24 Dec: a cable with no BOM does not stop Costing done; its cost is 0 and the offer cannot be issued with it. */
+export const ALARM_BOM_MISSING = 'BOM_MISSING';
+/** The BOM import found two weights for a material and nobody has chosen yet: the current BOM was costed. */
+export const ALARM_BOM_CONFLICT = 'BOM_CONFLICT';
 export const ALARM_FALLBACK_0PCT_MARGIN = 'FALLBACK_0PCT_MARGIN';
 export const ALARM_UNPRICED_RAW_MATERIAL = 'UNPRICED_RAW_MATERIAL';
 /** R13-14.5: a raw material price typed by Costing in the quotation counts there and a Costing manager has not approved it yet. */
@@ -26,11 +30,12 @@ export const ALARM_LAGGING_SIZE_MISSING = 'LAGGING_SIZE_MISSING';
 export const ALARM_PACKING_DRUM_NOT_PRICED = 'PACKING_DRUM_NOT_PRICED';
 
 /** Issue is refused for these, on every line, with no override by any role. */
-export const PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE] as const;
+export const PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_BOM_MISSING, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE] as const;
 
 /** Issue is refused unless a Sales Manager (of the quotation's region) or an Admin approves these, with a reason. */
 export const PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
   ALARM_FALLBACK_0PCT_MARGIN,
+  ALARM_BOM_CONFLICT,
   ALARM_UNPRICED_RAW_MATERIAL,
   ALARM_PRICE_NOT_APPROVED,
   ALARM_DRUM_PRICE_MISSING,
@@ -81,6 +86,8 @@ export function quoteRateMissingText(currency: string | null | undefined): strin
 
 /** Plain-language label for an alarm code (the approval screen, rule 6, and audit records). Unknown codes pass through. */
 const ALARM_LABELS: Readonly<Record<string, string>> = {
+  [ALARM_BOM_MISSING]: 'The cable has no BOM.',
+  [ALARM_BOM_CONFLICT]: 'The BOM of this cable has two weights for the same material; the current one was used.',
   [ALARM_ZERO_MATERIAL_COST]: 'Material cost is zero.',
   [ALARM_ZERO_SELLING_PRICE]: 'Selling price is zero.',
   [ALARM_FALLBACK_0PCT_MARGIN]: 'No approved pricing rule matched; a 0% margin fallback was used.',

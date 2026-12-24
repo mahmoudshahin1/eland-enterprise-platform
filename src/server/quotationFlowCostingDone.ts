@@ -57,6 +57,7 @@ import {
   type ComputedInquiryLineCosting,
 } from './costingOrchestrationService';
 import { readDrumStandardLengths, standardLengthOf } from '../domain/costing/costSheetDrumStandardLength';
+import { ALARM_BOM_CONFLICT, ALARM_BOM_MISSING, pricingAlarmLabel } from '../domain/pricingAlarms';
 import { costSheetScrapInputsKey } from '../domain/costing/costSheetBomScrap';
 import {
   NO_CABLES_TO_COST,
@@ -165,6 +166,8 @@ export interface PreparedCostingDoneLine {
   fingerprint: LineFingerprint;
   /** The V2 costing of the line on these plans, computed and not yet saved. */
   costing: ComputedInquiryLineCosting | null;
+  /** What is wrong with the cable's BOM, as alarm codes saved on the line (BOM_MISSING, BOM_CONFLICT); it does not stop the step. */
+  bomAlarms: string[];
 }
 
 type MetalInputs = NonNullable<Awaited<ReturnType<typeof inquiryMetalPriceSnapshotInputs>>>;
@@ -323,11 +326,13 @@ async function prepareLine(
     return { refusal: `cable ${materialNumber} is not approved (${cable.approvalStatus})` };
   }
   const evidence = await loadImportedCableCalculationEvidence(materialNumber);
-  if (evidence.bomLineCount === 0) return { refusal: `cable ${materialNumber} has no BOM` };
-  const bom = assessBomGovernanceBoundary(evidence.unresolvedBomConflictCount);
-  if (bom.blocked) {
-    return { refusal: `cable ${materialNumber} has ${evidence.unresolvedBomConflictCount} unresolved BOM conflicts` };
-  }
+  // Owner decision (24 Dec): a cable with no BOM, or with BOM conflicts nobody decided, is marked and Costing done goes on.
+  const bomAlarms =
+    evidence.bomLineCount === 0
+      ? [ALARM_BOM_MISSING]
+      : assessBomGovernanceBoundary(evidence.unresolvedBomConflictCount).blocked
+        ? [ALARM_BOM_CONFLICT]
+        : [];
 
   const tolerance = effectiveLineTolerance(line);
   const drumRows = technicalDrumRows(line.drumSchedule, tolerance);
@@ -632,6 +637,7 @@ async function prepareLine(
       handoff,
       fingerprint,
       costing: null,
+      bomAlarms,
     },
   };
 }
@@ -701,8 +707,24 @@ async function costPreparedLine(
       computed: null,
     };
   }
-  const { computed } = outcome;
+  const computed = markBomAlarms(outcome.computed, line.bomAlarms);
   return { reason: costingLockRefusal(computed), computed };
+}
+
+/**
+ * Says the BOM alarms in words among the costing's warnings (instead of the engine's gate text). A cable with no BOM has
+ * no cost at all: a drum or freight charge on its own is never taken for the cable's cost.
+ */
+function markBomAlarms(computed: ComputedInquiryLineCosting, bomAlarms: readonly string[]): ComputedInquiryLineCosting {
+  if (bomAlarms.length === 0) return computed;
+  const { preview } = computed;
+  preview.calculationWarnings = [
+    ...bomAlarms.map(pricingAlarmLabel),
+    ...(preview.calculationWarnings ?? []).filter((w) => !/^ALARM: Gate 2 Failed/.test(w)),
+  ];
+  if (!bomAlarms.includes(ALARM_BOM_MISSING) || computed.materialCost > 0) return computed;
+  preview.totals.lineTotal = '0';
+  return { ...computed, lineTotalFinal: 0, manufacturingTotal: 0 };
 }
 
 /** Why a priced line's costing is not locked (a missing price costed at 0, a zero cost); null when it can be. */
@@ -710,21 +732,6 @@ function costingLockRefusal(_computed: ComputedInquiryLineCosting): string | nul
   // Non-blocking policy: missing raw material prices, zero material cost, or missing drum prices
   // remain visible as ALARM warnings on the preview and never block Costing done.
   return null;
-}
-
-/**
- * R13-5: the existing per-line Costing check (prepareLine), run on its own and writing nothing, for the Urgent release
- * rule. No criterion is added: a line is named here exactly when Costing done would refuse it with the same text.
- */
-export async function costingReadinessRefusals(version: { id: string; inquiryNumber: string }, actor: RequestActor): Promise<CostingDoneRefusal[]> {
-  const lines = await loadCostingLines(prismaOrThrow(), version.id);
-  if (lines.length === 0) return [{ lineNumber: 0, reason: NO_CABLES_TO_COST }];
-  const refusals: CostingDoneRefusal[] = [];
-  for (const line of lines) {
-    const outcome = await prepareLine(version.inquiryNumber, line, actor);
-    if ('refusal' in outcome) refusals.push({ lineNumber: line.lineNumber, reason: outcome.refusal });
-  }
-  return refusals;
 }
 
 /** One line as the Costing done checks saw it. */
@@ -827,9 +834,9 @@ export async function prepareCostingDone(
 ): Promise<{ refusals: CostingDoneRefusal[] } | { prepared: PreparedCostingDone }> {
   const checks = await checkCostingDone(version, actor, { dryRun: false, wholeQuotation: true });
   if (checks.quotationRefusal) return { refusals: [{ lineNumber: 0, reason: checks.quotationRefusal }] };
-  // A line that failed its prepareLine check (no chosen/approved cable, unresolved BOM, no saved Cutting & Drums,
+  // A line that failed its prepareLine check (no chosen/approved cable, no saved Cutting & Drums,
   // an invalid cutting/drum plan, ...) still refuses the whole Costing done step, named with its existing message.
-  // A missing price, a zero cost or a missing drum price does not: costingLockRefusal no longer sets `reason` for
+  // A missing BOM, a missing price, a zero cost or a missing drum price does not: costingLockRefusal no longer sets `reason` for
   // those, so they stay ALARM warnings on the preview and never reach this filter.
   const refusals = checks.lines.filter((l) => l.reason).map((l) => ({ lineNumber: l.lineNumber, reason: l.reason! }));
   if (refusals.length > 0) return { refusals };
@@ -1029,7 +1036,7 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
     if (plan.costing) {
       saved.set(
         plan.lineId,
-        await persistInquiryLineCostingTx(tx, plan.costing, actor, { numbers: numbers.get(plan.lineId), retireAllRunsOfLine: true })
+        await persistInquiryLineCostingTx(tx, plan.costing, actor, { numbers: numbers.get(plan.lineId), retireAllRunsOfLine: true, alarmCodes: plan.bomAlarms })
       );
     }
   }

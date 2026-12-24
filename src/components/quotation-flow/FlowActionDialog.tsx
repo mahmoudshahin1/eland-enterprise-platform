@@ -34,8 +34,8 @@ const HINT: Partial<Record<FlowAction, string>> = {
   send_to_technical_office: 'Pick the region and the priority. The Technical Office sees the request in its box.',
 };
 
-const RELEASE_URGENT_HINT =
-  'Urgent is approved, so the technical offer (TDS) may follow from Costing. Every cable must still pass the Costing check. Costing, Planning and Sales are told, with the number of drums and containers.';
+const RELEASE_WITHOUT_TDS_HINT =
+  'Some cables have no technical offer (TDS) file; that does not stop the release. Costing, Planning and Sales are told, with the number of drums and containers.';
 
 export interface EngineerGroup {
   label: string;
@@ -171,7 +171,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
     >
       {HINT[action] && (
         <p className="text-[13px] text-slate-600" data-testid="flow-action-hint">
-          {action === 'release' && releaseWithoutTds ? RELEASE_URGENT_HINT : HINT[action]}
+          {action === 'release' && releaseWithoutTds ? RELEASE_WITHOUT_TDS_HINT : HINT[action]}
         </p>
       )}
       {isSend && routingFixed && (

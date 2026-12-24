@@ -637,6 +637,64 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.deepEqual(line.alarmCodes, ['ZERO_MATERIAL_COST']);
   });
 
+  it('a cable with no BOM is marked BOM_MISSING at cost 0 (never its drum price) and the others are costed; the offer cannot be approved with it', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'NOBOM',
+      [
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+        { materialNumber: m.noBomMaterial, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+      ],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const done = await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    assert.equal(done.stage, 'SALES');
+    const prisma = getPrisma()!;
+    const [one, two] = await prisma.commercialInquiryLine.findMany({ where: { id: { in: lineIds } }, orderBy: { lineNumber: 'asc' } });
+    assert.deepEqual(one.alarmCodes, []);
+    assert.ok(Number(one.materialCost) > 0);
+    assert.deepEqual(two.alarmCodes, ['BOM_MISSING', 'ZERO_MATERIAL_COST']);
+    assert.equal(Number(two.materialCost), 0, 'the priced drum is not taken for the cable cost');
+    assert.ok(two.v2CurrentDrumPlanId && two.costingCalculationId, 'its plans and a locked costing are saved like the others');
+    const notice = await prisma.userNotification.findFirstOrThrow({ where: { userAccountId: people.sales.id!, title: { startsWith: 'Costing finished' }, link: { contains: inquiryId } } });
+    assert.match(notice.message, /Still missing: Line 2: The cable has no BOM\./, 'Sales is told which cable');
+
+    await createV2QuotationDraft(inquiryId, people.sales);
+    const priced = await persistV2QuotationPricing(inquiryId, people.sales);
+    const pricedTwo = priced.lines.find((l) => l.lineNumber === 2)!;
+    assert.equal(Number(pricedTwo.sellingPrice ?? 0), 0);
+    assert.ok((pricedTwo.alarmCodes as string[]).includes('BOM_MISSING'));
+    await assert.rejects(approveV2Quotation(inquiryId, people.salesManager, { alarmApprovalReason: 'Approved for the test only' }), /Line 2: material cost must be greater than zero/);
+  });
+
+  it('a BOM with a conflict nobody decided is costed on the current BOM and marked BOM_CONFLICT, which a Sales manager approves with a reason', async () => {
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'BOMCONF',
+      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    const prisma = getPrisma()!;
+    const conflict = await prisma.bomDuplicateObservation.create({
+      data: { cableMaterialNumber: m.material, rawMaterialCode: m.rawMaterials[1], weightA: 0.42, weightB: 0.9, occurrenceCount: 2, investigationStatus: 'BUSINESS_DECISION_REQUIRED', classification: 'BUSINESS_DECISION_REQUIRED', sourceBatch: stamp },
+    });
+    try {
+      await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+      const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
+      assert.deepEqual(line.alarmCodes, ['BOM_CONFLICT']);
+      assert.ok(Number(line.materialCost) > 0, 'costed on the current BOM');
+      await createV2QuotationDraft(inquiryId, people.sales);
+      await persistV2QuotationPricing(inquiryId, people.sales);
+      await assert.rejects(approveV2Quotation(inquiryId, people.salesManager), /reason of at least 10 characters/);
+      const approved = await approveV2Quotation(inquiryId, people.salesManager, { alarmApprovalReason: 'BOM weight checked with Costing' });
+      assert.ok(approved.quotationApprovedAt);
+    } finally {
+      await prisma.bomDuplicateObservation.delete({ where: { id: conflict.id } });
+    }
+  });
+
   it('costs a copper cable when no copper rate is on the header or published for its metal price date, instead of refusing', async () => {
     const m = masters!;
     const { inquiryId, lineIds } = await quotationWithCosting(
@@ -746,9 +804,9 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     await getPrisma()!.cableMaster.update({ where: { materialNumber: m.unapprovedMaterial }, data: { approvalStatus: 'DRAFT' } });
     const err = await refusal(inquiryId);
     const lines = (err.details as { lines: Array<{ lineNumber: number; reason: string }> }).lines;
-    assert.deepEqual(lines.map((l) => l.lineNumber), [2, 3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(lines.map((l) => l.lineNumber), [3, 4, 5, 6, 7, 8]);
     assert.match(err.message, /^Costing done was not saved/);
-    assert.match(err.message, /Line 2: cable .* has no BOM/);
+    assert.doesNotMatch(err.message, /Line 2:/, 'a cable with no BOM is marked, not refused');
     assert.match(err.message, /Line 3: cable .* is not approved \(DRAFT\)/);
     assert.match(err.message, /Line 4: the Technical Office saved no drums/);
     assert.match(err.message, /Line 5: the drums do not hold the cable: Drum code NO-SUCH-DRUM is not in Drum Master/);

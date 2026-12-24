@@ -34,8 +34,8 @@ function summaryText(preview: IntakePreviewDto): string {
 }
 
 /**
- * Section 2 of New Quotation: attach or paste the cable lines and let the agent read them, or add cables straight
- * from the catalog (B2); then confirm each line and its quantity.
+ * Section 2 of New Quotation: attach or paste the customer's request. That is all Sales must do; the cable lines are
+ * optional and closed: let the agent read them, or add cables straight from the catalog (B2), then confirm each quantity.
  */
 export const NewQuotationLinesSection: React.FC<Props> = ({
   files,
@@ -60,20 +60,7 @@ export const NewQuotationLinesSection: React.FC<Props> = ({
     onAddFromCatalog?.(items.map((i) => ({ cableCode: i.cableCode ?? '', itemDescription: i.itemDescription })));
   return (
     <section className="eq-card p-4 space-y-4" aria-labelledby="intake-lines-title" data-testid="intake-lines">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="intake-lines-title" className="eq-h2 text-[#0050a2]">2 · Cable lines</h2>
-        <span className="flex-1" />
-        {onAddFromCatalog && (
-          <button type="button" className="eq-btn2" disabled={disabled} onClick={() => setCatalogOpen(true)} data-testid="intake-add-from-catalog">
-            <Library className="h-4 w-4" aria-hidden />
-            Add from catalog
-          </button>
-        )}
-        <button type="button" className="eq-btn" disabled={disabled || nothingToRead} onClick={onRead} title={nothingToRead ? 'Attach a BOQ or paste cable lines first.' : undefined}>
-          <Sparkles className="h-4 w-4" aria-hidden />
-          {reading ? 'Reading…' : preview ? 'Read again' : 'Read with agent'}
-        </button>
-      </div>
+      <h2 id="intake-lines-title" className="eq-h2 text-[#0050a2]">2 · Customer request</h2>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {files.map((f, i) => (
@@ -101,50 +88,69 @@ export const NewQuotationLinesSection: React.FC<Props> = ({
             />
           </label>
         )}
-        <span className="text-[12px] text-slate-500">Up to {MAX_FILES} files; all are kept on the quotation. The agent reads Excel, CSV and text files.</span>
+        <span className="text-[12px] text-slate-500">Up to {MAX_FILES} files. The Technical Office opens them and adds the cables.</span>
       </div>
 
       <label className="eq-label">
-        <span className="font-semibold">Or paste cable lines</span>
+        <span className="font-semibold">Or paste the request</span>
         <textarea rows={3} className="eq-input" value={pasted} onChange={(e) => onPasted(e.target.value)} placeholder={'One per line, e.g. 4x240 Cu XLPE SWA PVC 0.6/1kV - 2 km'} />
       </label>
 
-      {preview && (
-        <p className="m-0 border-l-4 border-[#0050a2] bg-[#f4f8fc] px-3 py-2 text-sm text-[#002f60]" role="status">
-          {summaryText(preview)}
-        </p>
-      )}
-      {preview?.warnings.length ? (
-        <ul className="m-0 pl-5 text-sm text-[#b3361f]">
-          {preview.warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
-      ) : null}
+      <details className="border border-[#ccdcec]" data-testid="intake-optional-lines">
+        <summary className="cursor-pointer bg-[#f4f8fc] px-3 py-2 text-sm font-semibold text-[#0050a2]">Add the cable lines yourself (optional)</summary>
+        <div className="space-y-4 p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="eq-btn" disabled={disabled || nothingToRead} onClick={onRead} title={nothingToRead ? 'Attach a BOQ or paste cable lines first.' : undefined}>
+              <Sparkles className="h-4 w-4" aria-hidden />
+              {reading ? 'Reading…' : preview ? 'Read again' : 'Read with agent'}
+            </button>
+            {onAddFromCatalog && (
+              <button type="button" className="eq-btn2" disabled={disabled} onClick={() => setCatalogOpen(true)} data-testid="intake-add-from-catalog">
+                <Library className="h-4 w-4" aria-hidden />
+                Add from catalog
+              </button>
+            )}
+            <span className="text-[12px] text-slate-500">The agent reads Excel, CSV and text files.</span>
+          </div>
 
-      {catalogNotice && (
-        <p className="m-0 text-sm text-[#003d7c]" role="status">
-          {catalogNotice}
-        </p>
-      )}
+          {preview && (
+            <p className="m-0 border-l-4 border-[#0050a2] bg-[#f4f8fc] px-3 py-2 text-sm text-[#002f60]" role="status">
+              {summaryText(preview)}
+            </p>
+          )}
+          {preview?.warnings.length ? (
+            <ul className="m-0 pl-5 text-sm text-[#b3361f]">
+              {preview.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          ) : null}
 
-      {onAcceptExact && exactCount > 0 && (
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="eq-btn3" data-testid="intake-accept-exact" onClick={onAcceptExact}>
-            Accept all exact material-number matches ({exactCount})
-          </button>
-          <span className="text-[12px] text-slate-600">Takes only the lines whose file names a material number of the library. Every other proposal stays for you to choose.</span>
+          {catalogNotice && (
+            <p className="m-0 text-sm text-[#003d7c]" role="status">
+              {catalogNotice}
+            </p>
+          )}
+
+          {onAcceptExact && exactCount > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className="eq-btn3" data-testid="intake-accept-exact" onClick={onAcceptExact}>
+                Accept all exact material-number matches ({exactCount})
+              </button>
+              <span className="text-[12px] text-slate-600">Takes only the lines whose file names a material number of the library. Every other proposal stays for you to choose.</span>
+            </div>
+          )}
+
+          {lines.length > 0 ? (
+            <IntakeProposalsTable proposals={lines} choices={choices} onChange={onChoice} />
+          ) : (
+            <div className="border border-dashed border-[#ccdcec] px-4 py-8 text-center text-sm text-slate-600" data-testid="intake-lines-empty">
+              {preview ? 'The agent found no cable lines. Check the file or paste the lines.' : 'No lines yet. Attach the BOQ or paste the lines, then read them with the agent.'}
+              {onAddFromCatalog ? ' Or add cables from the catalog.' : ''}
+            </div>
+          )}
         </div>
-      )}
-
-      {lines.length > 0 ? (
-        <IntakeProposalsTable proposals={lines} choices={choices} onChange={onChoice} />
-      ) : (
-        <div className="border border-dashed border-[#ccdcec] px-4 py-8 text-center text-sm text-slate-600" data-testid="intake-lines-empty">
-          {preview ? 'The agent found no cable lines. Check the file or paste the lines.' : 'No lines yet. Attach the BOQ or paste the lines, then read them with the agent.'}
-          {onAddFromCatalog ? ' Or add cables from the catalog.' : ''}
-        </div>
-      )}
+      </details>
 
       {onAddFromCatalog && (
         <CableSearchSelectModal

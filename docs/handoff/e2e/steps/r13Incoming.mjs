@@ -138,7 +138,7 @@ export async function r13ToPilotEngineer(ctx, report) {
   report.check('R13-11 engineer: one action bar with one primary button (Release, the next step)', Boolean(bar) && primary.length === 1 && /^Release/.test(s.text(primary[0])), barButtons.map((b) => s.text(b)).join(' | '));
   report.check('R13-11 engineer: the other allowed steps are secondary (Return to box, Hold) and there is no Decisions side panel', barButtons.some((b) => /Return to box/.test(s.text(b))) && barButtons.some((b) => /^Hold/.test(s.text(b))) && s.all('aside', main(s)).length === 0, barButtons.map((b) => s.text(b)).join(' | '));
   const pilotActions = actionIds(s);
-  report.check('R13-11 engineer: Release is offered but off while a technical offer (TDS) is missing, and the bar says why', Boolean(q(s, 'techquote-action-release')?.disabled) && /Upload the technical offer \(TDS\) for every cable first/.test(s.text(q(s, 'techquote-decisions'))), s.text(q(s, 'techquote-decisions')).slice(0, 200));
+  report.check('R13-11 engineer: Release is on while a technical offer (TDS) is missing, and the bar says so', q(s, 'techquote-action-release')?.disabled === false && /No technical offer \(TDS\) on/.test(s.text(q(s, 'techquote-decisions'))), s.text(q(s, 'techquote-decisions')).slice(0, 200));
   report.check('R13-11 engineer: the old header buttons are there (back to the box, attachment count, Workflow)', Boolean(q(s, 'techquote-pilot-back')) && Boolean(q(s, 'techquote-attachment-count')) && Boolean(s.findClickable(/Workflow/)), '');
 
   // Cables tab: the cutting row of the first cable is open, and a cut length is edited and saved through it.

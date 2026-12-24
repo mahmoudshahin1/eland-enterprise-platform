@@ -80,15 +80,15 @@ describe('Delegate dialog on screen', { skip }, () => {
     await ui.unmount();
   });
 
-  it('R13-5: the Release dialog says the technical offer may follow from Costing only when Urgent is approved', async () => {
+  it('the Release dialog says when some cables have no technical offer (TDS), and that it does not stop the release', async () => {
     const hint = (el: ReturnType<typeof mount> extends Promise<infer T> ? T : never) => el.byTestId('flow-action-hint').textContent ?? '';
     const normal = await mount(<FlowActionDialog token="tok" inquiryId="inq-1" action="release" onClose={() => undefined} onDone={() => undefined} />);
     assert.match(hint(normal), /Every cable has its technical offer file/);
-    assert.doesNotMatch(hint(normal), /Urgent/);
+    assert.doesNotMatch(hint(normal), /Some cables have no/);
     await normal.unmount();
-    const urgent = await mount(<FlowActionDialog token="tok" inquiryId="inq-1" action="release" releaseWithoutTds onClose={() => undefined} onDone={() => undefined} />);
-    assert.match(hint(urgent), /Urgent is approved, so the technical offer \(TDS\) may follow from Costing/);
-    assert.doesNotMatch(hint(urgent), /Every cable has its technical offer file/);
-    await urgent.unmount();
+    const without = await mount(<FlowActionDialog token="tok" inquiryId="inq-1" action="release" releaseWithoutTds onClose={() => undefined} onDone={() => undefined} />);
+    assert.match(hint(without), /Some cables have no technical offer \(TDS\) file; that does not stop the release/);
+    assert.doesNotMatch(hint(without), /Every cable has its technical offer file/);
+    await without.unmount();
   });
 });

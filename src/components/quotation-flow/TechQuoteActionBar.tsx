@@ -12,7 +12,7 @@ import { useTechQuoteDecisions, type TechQuoteDecisionsInput } from './useTechQu
  */
 export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>> = (input) => {
   const { tds } = input;
-  const { groups, run, running, error, releaseBlocked, urgentDeferral, dialogProps } = useTechQuoteDecisions({ ...input, group: pilotActionGroups });
+  const { groups, run, running, error, releaseBlocked, tdsNote, dialogProps } = useTechQuoteDecisions({ ...input, group: pilotActionGroups });
 
   const button = (action: FlowAction, kind: 'primary' | 'secondary' | 'danger') => {
     const blocked = action === 'release' ? releaseBlocked : null;
@@ -65,9 +65,9 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
           {releaseBlocked}
         </p>
       )}
-      {urgentDeferral && releaseOpen && (
-        <p className="text-[12px] text-right max-w-[420px]" style={{ color: 'var(--pilot-fg-subtle)' }} data-testid="techquote-urgent-release-note">
-          Urgent is approved: you may release without the technical offer. Every cable must still pass the Costing check, and Costing uploads the technical offer afterwards.
+      {tdsNote && releaseOpen && (
+        <p className="text-[12px] text-right max-w-[420px]" style={{ color: 'var(--pilot-fg-subtle)' }} data-testid="techquote-missing-tds-note">
+          {tdsNote}
         </p>
       )}
       {error && (

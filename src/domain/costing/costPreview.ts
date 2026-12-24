@@ -75,6 +75,8 @@ export interface CostPreviewLine {
   parts: CostPreviewParts | null;
   /** What stops Costing done on this line; null when Costing done would lock it. */
   blocker: string | null;
+  /** Why the line has no cost although it does not stop Costing done (a cable with no BOM); absent on every other line. */
+  notCosted?: string;
   /** What the engine warned about on this line; they do not stop Costing done. */
   warnings: string[];
   /** The BOM lines the engine costed, with their scrap choice (empty when the engine did not run). */
@@ -209,6 +211,7 @@ export function costPreviewLine(input: {
   drums: number;
   engine: CostPreviewEngineLine | null;
   blocker: string | null;
+  notCosted?: string | null;
   warnings?: readonly string[];
   bom?: readonly CostPreviewBomLine[];
   drumRows?: readonly CostPreviewDrumRow[];
@@ -226,7 +229,8 @@ export function costPreviewLine(input: {
     costPerKm: priced && km > 0 ? roundMoney(priced.lineTotal / km) : null,
     lineTotal: priced ? roundMoney(priced.lineTotal) : null,
     parts: priced ? costPreviewParts(priced) : null,
-    blocker: priced || input.blocker ? input.blocker : 'the costing engine did not price this cable',
+    blocker: priced || input.blocker || input.notCosted ? input.blocker : 'the costing engine did not price this cable',
+    ...(input.notCosted && !priced && !input.blocker ? { notCosted: input.notCosted } : {}),
     warnings: Array.from(new Set(input.warnings ?? [])),
     bom: [...(input.bom ?? [])],
     drumRows: [...(input.drumRows ?? [])],

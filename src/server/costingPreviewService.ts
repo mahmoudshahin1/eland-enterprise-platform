@@ -38,6 +38,7 @@ import { rateStripWithEngine, type CostPreviewRateStrip } from '../domain/costin
 import type { CostPreviewPriceEntry } from '../domain/costing/costPreviewPrices';
 import { quotationPriceKeyOf } from './costing/quotationPriceKeyRepository';
 import { quotationPriceEntry } from './costing/quotationPriceEntry';
+import { ALARM_BOM_MISSING } from '../domain/pricingAlarms';
 import { normalizeCostingDate } from '../services/costingRequestService';
 import { loadBomMaterialPrices, loadCableBom, loadQuotationRates } from './costing/quotationCostingRates';
 import { dryRunCostingDone, type CheckedCostingDoneLine } from './quotationFlowCostingDone';
@@ -119,6 +120,7 @@ function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
     drums: plan ? plan.drumCount : line.drumRows.reduce((n, r) => n + r.numberOfDrums, 0),
     engine: engineLine(line.computed),
     blocker: line.reason,
+    notCosted: line.prepared?.bomAlarms.includes(ALARM_BOM_MISSING) ? `cable ${line.materialNumber} has no BOM. The offer cannot be issued with it until its BOM is imported.` : null,
     warnings: line.computed ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates) : [],
     bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)).map((b) => ({ ...b, costPerKg: costPerKg.get(b.materialCode) ?? null })) : [],
     drumRows: line.drumRows.map((r) => ({

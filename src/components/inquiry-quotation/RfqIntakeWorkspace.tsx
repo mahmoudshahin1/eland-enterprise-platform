@@ -34,9 +34,11 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
 
   const actions = (
     <>
-      <span className="text-xs tabular-nums text-[#3373b5]" aria-live="polite">
-        {chosen.length} line{chosen.length === 1 ? '' : 's'} chosen
-      </span>
+      {nq.lines.length > 0 && (
+        <span className="text-xs tabular-nums text-[#3373b5]" aria-live="polite">
+          {chosen.length} line{chosen.length === 1 ? '' : 's'} chosen
+        </span>
+      )}
       <button
         type="button"
         className="eq-btn2"
@@ -81,7 +83,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         className="mb-0"
         breadcrumbs={[{ label: 'Sales quotations', onClick: onCancel }, { label: 'New quotation' }]}
         title={<>NEW QUOTATION</>}
-        description="Choose the customer, let the agent read the cable lines or add cables from the catalog, and confirm them. Save a draft, or send it to the Technical Office or to Costing."
+        description="Choose the customer, attach the request and send it to the Technical Office. They add the cables from your files."
         actions={actions}
       />
 
@@ -146,7 +148,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         <aside className="space-y-4" style={{ flex: '1 1 280px' }}>
           <ReadinessPanel checks={nq.checks} />
           <CustomerQuestionsPanel questions={nq.preview?.questions || []} />
-          <AgentKeyPanel />
+          {nq.preview && <AgentKeyPanel />}
         </aside>
       </div>
     </div>

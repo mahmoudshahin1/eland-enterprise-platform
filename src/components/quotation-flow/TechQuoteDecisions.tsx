@@ -10,8 +10,6 @@ export interface TechQuoteDecisionsProps {
   tds: TdsProgress;
   /** Why Release waits for the Technical Office manager (a new cable not approved yet), or null. */
   cablesAwaitingApproval?: string | null;
-  /** R13-5: an approved Urgent request lets Release go ahead without the technical offer (TDS). */
-  urgentApproved?: boolean;
   /** Called after a step went through (or failed in a way that may have changed the state). */
   onChanged: (doneAction: FlowAction | null) => void;
   /** R13-6: asked before a step runs while a cutting row holds unsaved changes. */
@@ -20,10 +18,10 @@ export interface TechQuoteDecisionsProps {
 
 /**
  * The decisions panel, built only from the server's availableActions. Take, Resume and Return to box run
- * with one click; the others open the shared action dialog. Release waits until every cable has its TDS.
+ * with one click; the others open the shared action dialog. A cable without a TDS is named, it does not hold Release.
  */
-export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged, confirmDiscard }) => {
-  const { groups, run, running, error, releaseBlocked, urgentDeferral, dialogProps } = useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval, urgentApproved, onChanged, confirmDiscard });
+export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, onChanged, confirmDiscard }) => {
+  const { groups, run, running, error, releaseBlocked, tdsNote, dialogProps } = useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval, onChanged, confirmDiscard });
 
   const button = (action: FlowAction, primary: boolean) => {
     const blocked = action === 'release' ? releaseBlocked : null;
@@ -68,9 +66,9 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
           {(groups.primary === 'release' || groups.secondary.includes('release')) && releaseBlocked && (
             <p className="text-[12px] text-[#f05335]">{releaseBlocked}</p>
           )}
-          {urgentDeferral && (groups.primary === 'release' || groups.secondary.includes('release')) && (
-            <p className="text-[12px] text-slate-700" data-testid="techquote-urgent-release-note">
-              Urgent is approved: you may release without the technical offer. Every cable must still pass the Costing check, and Costing uploads the technical offer afterwards.
+          {tdsNote && (groups.primary === 'release' || groups.secondary.includes('release')) && (
+            <p className="text-[12px] text-slate-700" data-testid="techquote-missing-tds-note">
+              {tdsNote}
             </p>
           )}
           {groups.reject && (

@@ -232,13 +232,13 @@ describe('R13-11 pilot Technical Office quotation screen, pressed in a real DOM'
     assert.match(second.text(), /Another engineer took it first\./, 'the server\'s message is shown');
   });
 
-  it('Release is blocked until every cable has its technical offer; the reason shows and the button is disabled', async () => {
+  it('Release is on while technical offers are missing, and the page says how many', async () => {
     availableActions = ['release', 'hold'];
     const page = await start(engineer, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
     await ready(page);
     const release = page.byTestId('techquote-action-release') as HTMLButtonElement;
-    assert.equal(release.disabled, true);
-    assert.match(page.text(), /Upload the technical offer \(TDS\) for every cable first: 0 of 2 done\./);
+    assert.equal(release.disabled, false);
+    assert.match(page.text(), /No technical offer \(TDS\) on 2 of 2 cables\. You can release without it\./);
     assert.match(release.textContent ?? '', /TDS 0 of 2/);
   });
 

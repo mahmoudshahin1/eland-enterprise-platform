@@ -53,14 +53,23 @@ export interface V2QuotationOffer {
   message: string | null;
   signedIn: boolean;
   reload: () => Promise<void>;
-  /** The next step (Create draft, Price, Approve pricing, Issue); resolves true when it went through. `alarmApprovalReason`
-   * is required by the server (10+ characters) only when the quotation currently carries an approval-required alarm. */
-  runStep: (step: Exclude<QuotationNextStep, 'DONE'>, options?: { alarmApprovalReason?: string }) => Promise<boolean>;
+  /** The quotation has alarms that need a Sales manager's approval, not covered by one yet: approving needs a reason. */
+  alarmReasonNeeded: boolean;
+  /** The reason as typed in the panel (kept here, so a button outside the panel sends it too). */
+  alarmReason: string;
+  setAlarmReason: (reason: string) => void;
+  /** Approving now would be refused for want of a reason of at least ALARM_REASON_MIN characters. */
+  alarmReasonMissing: boolean;
+  /** The next step (Create draft, Price, Approve pricing, Issue); resolves true when it went through. */
+  runStep: (step: Exclude<QuotationNextStep, 'DONE'>) => Promise<boolean>;
   priceAgain: () => Promise<boolean>;
   returnQuotation: (reason: string) => Promise<boolean>;
   revise: () => Promise<boolean>;
   download: (draft: boolean) => Promise<void>;
 }
+
+/** The shortest reason the server accepts for approving pricing with alarms. */
+const ALARM_REASON_MIN = 10;
 
 const STEP_DONE: Record<Exclude<QuotationNextStep, 'DONE'>, string> = {
   CREATE_DRAFT: 'Draft created.',
@@ -91,6 +100,7 @@ export function useV2QuotationOffer(options: {
   const [pricingApproval, setPricingApproval] = useState<V2PricingApprovalDto | null>(null);
   const [pricingAlarm, setPricingAlarm] = useState<V2PricingAlarmDto | null>(null);
   const [offerOwner, setOfferOwner] = useState<V2OfferOwnerDto | null>(null);
+  const [alarmReason, setAlarmReason] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +112,7 @@ export function useV2QuotationOffer(options: {
     setPricingApproval(null);
     setPricingAlarm(null);
     setOfferOwner(null);
+    setAlarmReason('');
     setLoaded(false);
     setReadiness(null);
     setError(null);
@@ -159,11 +170,11 @@ export function useV2QuotationOffer(options: {
     }
   };
 
-  const runStep = (step: Exclude<QuotationNextStep, 'DONE'>, options?: { alarmApprovalReason?: string }) =>
+  const runStep = (step: Exclude<QuotationNextStep, 'DONE'>) =>
     run(STEP_DONE[step], (token) => {
       if (step === 'CREATE_DRAFT') return createV2QuotationDraft(token, inquiryId);
       if (step === 'PRICE') return priceV2Quotation(token, inquiryId);
-      if (step === 'APPROVE') return approveV2Quotation(token, inquiryId, { alarmApprovalReason: options?.alarmApprovalReason });
+      if (step === 'APPROVE') return approveV2Quotation(token, inquiryId, { alarmApprovalReason: alarmReason.trim() || undefined });
       return issueV2Quotation(token, inquiryId);
     });
 
@@ -189,8 +200,14 @@ export function useV2QuotationOffer(options: {
     }
   };
 
+  const alarmReasonNeeded = Boolean(pricingAlarm?.approvalRequiredLines.length) && pricingAlarm?.approved === false;
+
   return {
     inquiryId,
+    alarmReasonNeeded,
+    alarmReason,
+    setAlarmReason,
+    alarmReasonMissing: alarmReasonNeeded && alarmReason.trim().length < ALARM_REASON_MIN,
     waitingForCosting,
     notSentYet,
     quotation,

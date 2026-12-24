@@ -38,9 +38,9 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
         <div className="flex items-center gap-3">
           <h2 className="font-bold text-[#002f60]">Cables</h2>
           <span
-            className={`border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${tds.complete ? 'border-green-600 text-green-700' : 'border-[#f05335] text-[#f05335]'}`}
+            className={`border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${tds.complete ? 'border-green-600 text-green-700' : 'border-slate-400 text-slate-600'}`}
             data-testid="techquote-tds-counter"
-            title="Every cable needs its technical offer (TDS) file before release"
+            title="Cables with a technical offer (TDS) file. It is optional: a cable without one can still be released"
           >
             TDS {tds.done} of {tds.total}
           </span>

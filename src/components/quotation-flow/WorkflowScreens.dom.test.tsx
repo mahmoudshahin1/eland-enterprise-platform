@@ -209,11 +209,11 @@ describe('R13-3 Technical Office page: Decisions buttons', { skip }, () => {
     await ui.unmount();
   });
 
-  it('Release: waits until every cable has its TDS, then sends the step', async () => {
+  it('Release: a missing TDS is said and does not hold the step', async () => {
     const waiting = await decisions(['release'], { done: 1, total: 2, complete: false });
     const release = q<HTMLButtonElement>('techquote-action-release')!;
-    assert.equal(release.disabled, true);
-    assert.match(waiting.ui.text(), /Upload the technical offer \(TDS\) for every cable first: 1 of 2 done/);
+    assert.equal(release.disabled, false);
+    assert.match(waiting.ui.text(), /No technical offer \(TDS\) on 1 of 2 cables/);
     await waiting.ui.unmount();
     restore?.();
     const ready = await decisions(['release']);

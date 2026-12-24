@@ -1110,6 +1110,8 @@ export interface PersistInquiryLineCostingOptions {
    * changed since the earlier run. Without it only the runs of the same cable on the line are retired.
    */
   retireAllRunsOfLine?: boolean;
+  /** Alarms of the line the caller found itself (Costing done: the cable has no BOM, or a BOM with conflicts). */
+  alarmCodes?: readonly string[];
 }
 
 /** The calculation and run numbers of one line costing, allocated in the caller's transaction. */
@@ -1242,6 +1244,7 @@ export async function persistInquiryLineCostingTx(
         status: 'COSTING_READY',
         // D12: the line's cost-side pricing-alarm codes (src/domain/pricingAlarms.ts), written as Prisma.JsonValue.
         alarmCodes: mergeAlarmCodes(
+          persistOptions.alarmCodes,
           pricingAlarmsFromCostGates(preview.gates),
           materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : [],
           packed?.alarmCodes ?? [],

@@ -18,6 +18,8 @@ import {
   chosenProposals,
   createNewQuotation,
   detailsReducer,
+  filesToKeep,
+  PASTED_REQUEST_FILE,
   duplicateCableCodes,
   initialChoices,
   isReadyToSave,
@@ -164,6 +166,31 @@ describe('New Quotation: lines, readiness and empty states', () => {
     assert.equal(stillNeededText(checks), undefined);
   });
 
+  it('no cable line is needed: a file or the pasted request is enough, and nothing asks for a quantity', () => {
+    const details = run([{ type: 'pickCustomer', customer: customer() }, { type: 'setText', field: 'neededBy', value: '2027-01-20' }]);
+    assert.match(stillNeededText(readinessChecks(details, [], {}, 0)) ?? '', /The customer's request attached/);
+    const checks = readinessChecks(details, [], {}, 1);
+    assert.equal(isReadyToSave(checks), true);
+    assert.equal(checks.some((c) => /quantity/.test(c.text)), false);
+  });
+
+  it('the pasted request is kept as a text file beside the attached files', async () => {
+    const boq = new File(['x'], 'BOQ.xlsx');
+    assert.deepEqual(filesToKeep([boq], '  '), [boq]);
+    const kept = filesToKeep([boq], ' 4x240 Cu XLPE - 2 km ');
+    assert.deepEqual(kept.map((f) => f.name), ['BOQ.xlsx', PASTED_REQUEST_FILE]);
+    assert.equal(await kept[1].text(), '4x240 Cu XLPE - 2 km');
+  });
+
+  it('the cable lines are optional: closed, and the attach box stays outside them', () => {
+    const html = renderToStaticMarkup(
+      <NewQuotationLinesSection files={[]} onFiles={() => undefined} pasted="" onPasted={() => undefined} preview={null} choices={{}} onChoice={() => undefined} reading={false} disabled={false} onRead={() => undefined} />
+    );
+    assert.match(html, /<details class="[^"]*" data-testid="intake-optional-lines">/, 'not open');
+    assert.ok(html.indexOf('type="file"') < html.indexOf('<details'), 'files come first');
+    assert.ok(html.indexOf('Read with agent') > html.indexOf('<details'));
+  });
+
   it('two chosen lines on the same cable: a warning that does not block saving (the server accepts it)', () => {
     const proposals = [
       proposal(1, { outcome: 'EXISTS' }),
@@ -268,5 +295,27 @@ describe('New Quotation: creating the quotation after picking the customer', () 
     input.details = detailsReducer(input.details, { type: 'setRegion', region: 'LOCAL' });
     await createNewQuotation(fakeDeps(log), 'technical_office', input);
     assert.deepEqual(log.actions, [{ action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'URGENT' }]);
+  });
+
+  const filesOnly = () => ({ ...readyInput(), chosen: [], choices: {}, files: [new File(['a'], 'BOQ.xlsx'), new File(['b'], 'Spec.pdf')] });
+
+  it('customer data and files only: no line is saved, the files are kept, and it is sent', async () => {
+    const log = { create: [] as unknown[], commit: [] as IntakeCommitLine[][], routing: [] as unknown[], actions: [] as FlowActionInput[] };
+    const uploaded: string[] = [];
+    const deps = { ...fakeDeps(log), upload: async (_id: string, f: File) => void uploaded.push(f.name) };
+    const result = await createNewQuotation(deps, 'technical_office', filesOnly());
+    assert.equal(result.sent, true);
+    assert.equal(log.commit.length, 0, 'the server refuses an empty list of lines, so it is not called');
+    assert.deepEqual(uploaded, ['BOQ.xlsx', 'Spec.pdf']);
+    assert.equal(log.actions.length, 1);
+  });
+
+  it('files only and one file did not save: it stays a draft and says so', async () => {
+    const log = { create: [] as unknown[], commit: [] as IntakeCommitLine[][], routing: [] as unknown[], actions: [] as FlowActionInput[] };
+    const deps = { ...fakeDeps(log), upload: async (_id: string, f: File) => { if (f.name === 'Spec.pdf') throw new Error('Too large'); } };
+    const result = await createNewQuotation(deps, 'technical_office', filesOnly());
+    assert.equal(result.sent, false);
+    assert.equal(log.actions.length, 0);
+    assert.match(result.notice ?? '', /Spec\.pdf \(Too large\).*saved as a draft and not sent/);
   });
 });

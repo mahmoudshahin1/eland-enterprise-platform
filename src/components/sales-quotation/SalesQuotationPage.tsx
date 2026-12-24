@@ -32,6 +32,9 @@ export function salesSectionSearch(search: string, section: SalesSection, inquir
   return `?${p.toString()}`;
 }
 
+/** Approve pricing pressed while the prices have alarms and no reason is written yet. */
+export const ALARM_REASON_FIRST = 'These prices have alarms. Write why you approve them in the Offer section (at least 10 characters), then press Approve pricing again.';
+
 interface SalesQuotationPageProps {
   inquiryId: string;
   /** Back to the Sales quotations list, with this quotation marked. */
@@ -110,6 +113,10 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
     else {
       // The offer's result (and any reason it was refused) shows in the Offer section.
       if (section !== 'offer') changeSection('offer');
+      if (step.step === 'APPROVE' && offer.alarmReasonMissing) {
+        setNotice(ALARM_REASON_FIRST);
+        return;
+      }
       await offer.runStep(step.step);
     }
   };

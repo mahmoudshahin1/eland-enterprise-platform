@@ -47,7 +47,7 @@ const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?
       </>
     ) : (
       <td colSpan={COST_PART_COLUMNS.length + 2} className="px-2 py-1.5 text-[13px] text-[#9a3412]" data-testid="cost-preview-line-blocker">
-        Cannot be costed: {line.blocker}
+        {line.blocker ? `Cannot be costed: ${line.blocker}` : `Not costed: ${line.notCosted}`}
       </td>
     )}
   </tr>

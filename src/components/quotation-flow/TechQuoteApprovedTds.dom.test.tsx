@@ -109,19 +109,19 @@ describe('R13-14.3 the approved TDS on the Technical Office and Costing screens'
     ['classic page', <TechnicalOfficeQuotationPage inquiryId="q1" />],
     ['pilot page', <TechnicalOfficeQuotationPilot inquiryId="q1" />],
   ] as const) {
-    it(`${name}: Release waits for a line whose approved TDS is for another version, and says so on the line`, async () => {
+    it(`${name}: a line whose approved TDS is for another version says so, and Release still opens`, async () => {
       const page = await start(element, [line({ approvedTds: approved }), line({ id: 'l2', lineNumber: 2, approvedTds: null, approvedTdsNote: WRONG_VERSION })]);
       assert.equal(page.byTestId('techquote-approved-tds-note').textContent, WRONG_VERSION);
       assert.match(page.text(), /TDS Missing/);
       assert.match(page.byTestId('techquote-tds-counter').textContent ?? '', /TDS 1 of 2/);
       await page.click(page.byTestId('techquote-action-release'));
-      assert.match(page.text(), /Upload the technical offer \(TDS\) for every cable first: 1 of 2 done\./);
-      assert.equal(released().length, 0);
+      assert.match(page.text(), /No technical offer \(TDS\) on 1 of 2 cables/);
+      assert.ok(page.byTestId('flow-action-confirm'), 'the Release dialog');
     });
 
     it(`${name}: Release goes ahead when every cable is covered by its approved TDS`, async () => {
       const page = await start(element, [line({ approvedTds: approved }), line({ id: 'l2', lineNumber: 2, approvedTds: approved })]);
-      assert.doesNotMatch(page.text(), /for every cable first/);
+      assert.doesNotMatch(page.text(), /No technical offer \(TDS\) on/);
       await page.click(page.byTestId('techquote-action-release'));
       // A step that asks to be confirmed: press the dialog's own button.
       if (released().length === 0) await page.click(page.button(/^Release$/, document.body.querySelector<HTMLElement>('[role="dialog"]')!));

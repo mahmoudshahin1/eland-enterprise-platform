@@ -5,9 +5,10 @@
  */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
+import React, { act } from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
 import { SalesQuotations } from '../internal/SalesQuotations';
+import { ALARM_REASON_FIRST } from './SalesQuotationPage';
 
 const salesRep: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
 const salesManager: TestUser = { id: 'm1', fullName: 'Mona Manager', roles: ['SALES_MANAGER'], permissions: { salesQuotations: true } };
@@ -78,7 +79,7 @@ function flowDetail(over: Over = {}) {
 }
 
 /** A server whose V2 offer moves through Create draft, Price, Approve pricing and Issue as the buttons are pressed. */
-function server(options: { inquiry?: Over; flow?: Over; pricingApproval?: Over | null; offer?: Over | null } = {}) {
+function server(options: { inquiry?: Over; flow?: Over; pricingApproval?: Over | null; offer?: Over | null; pricingAlarm?: Over | null } = {}) {
   let quotation: Record<string, unknown> | null = options.offer === undefined ? null : options.offer;
   const base = { id: 'v1', quotationNumber: 'QUO26-00002', versionNo: 1, status: 'DRAFT', currency: 'USD', technicalOfferStatus: 'READY', sellingPrice: null, lines: [] };
   const priced = (status: string, over: Over = {}) => ({ ...base, ...quotation, commercialPricingStatus: status, sellingPrice: '12500', lines: [{ id: 'l1', lineNumber: 1, itemDescription: 'CU/XLPE 3x95', sellingPrice: '12500' }], ...over });
@@ -89,7 +90,7 @@ function server(options: { inquiry?: Over; flow?: Over; pricingApproval?: Over |
     if (p === '/api/quotation-flow/quotations/q1/files') return { body: { files: [{ id: 'f1', fileName: 'datasheet.pdf', createdAt: '2026-12-02T10:00:00Z' }] } };
     if (p === '/api/quotation-flow/quotations/q1/files/f1') return { body: {} };
     if (p === '/api/quotation-flow/quotations/q1/actions' && call.method === 'POST') return { body: { ok: true } };
-    if (p === '/api/v2/inquiries/q1/quotation' && call.method === 'GET') return { body: { quotation, pricingApproval: options.pricingApproval ?? null } };
+    if (p === '/api/v2/inquiries/q1/quotation' && call.method === 'GET') return { body: { quotation, pricingApproval: options.pricingApproval ?? null, pricingAlarm: options.pricingAlarm ?? null } };
     if (p === '/api/v2/inquiries/q1/quotation' && call.method === 'POST') {
       quotation = { ...base, commercialPricingStatus: null };
       return { body: { quotation } };
@@ -112,6 +113,12 @@ function server(options: { inquiry?: Over; flow?: Over; pricingApproval?: Over |
 }
 
 type Ui = Awaited<ReturnType<typeof mount>>;
+async function typeInto(el: HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
 const posts = (calls: FetchCall[], suffix: string) => calls.filter((c) => c.method === 'POST' && pathOf(c.url).endsWith(suffix)).length;
 const nextStep = (ui: Ui) => ui.host.querySelector<HTMLElement>('[data-testid="sales-next-step"]');
 const waitForStep = (ui: Ui, label: string) => ui.waitFor(() => nextStep(ui)?.textContent?.trim() === label && !(nextStep(ui) as HTMLButtonElement).disabled, `the ${label} step`);
@@ -239,6 +246,37 @@ describe('Sales quotation page: the steps', { skip }, () => {
     await ui.waitFor(() => posts(dom.calls, '/quotation/issue') === 1, 'the Issue');
     await ui.waitFor(() => /Quotation issued\./.test(ui.text()), 'the done message');
     await ui.waitFor(() => !nextStep(ui), 'no next step once issued');
+    await ui.unmount();
+  });
+
+  it('prices with alarms: the header Approve asks for the reason in the Offer section first, then sends it', async () => {
+    const offer = { id: 'v1', quotationNumber: 'QUO26-00002', versionNo: 1, status: 'DRAFT', currency: 'USD', technicalOfferStatus: 'READY', commercialPricingStatus: 'PRICING_CALCULATED', sellingPrice: '12500', lines: [] };
+    const pricingAlarm = { applies: true, hardBlockedLines: [], approvalRequiredLines: [{ lineNumber: 1, codes: ['FALLBACK_0PCT_MARGIN'] }], approved: false };
+    const pricingApproval = { applies: true, canApprove: true, refusedReason: null, refusedCode: null };
+    const dom = installDom(salesManager, server({ offer, pricingAlarm, pricingApproval }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
+    await waitForStep(ui, 'Approve pricing');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-alarm-reason"]')), 'the reason box in the Offer section');
+    assert.match(ui.byTestId('v2-quotation-pricing-alarms').textContent || '', /Line 1: No approved pricing rule matched/);
+    await ui.click(nextStep(ui)!);
+    await ui.waitFor(() => ui.text().includes(ALARM_REASON_FIRST), 'what to do first');
+    assert.equal(posts(dom.calls, '/quotation/approve'), 0);
+    await typeInto(ui.host.querySelector<HTMLTextAreaElement>('[data-testid="v2-quotation-alarm-reason"]')!, 'Agreed with the customer');
+    await ui.click(nextStep(ui)!);
+    await ui.waitFor(() => posts(dom.calls, '/quotation/approve') === 1, 'the approval');
+    const sent = dom.calls.find((c) => c.method === 'POST' && pathOf(c.url).endsWith('/quotation/approve'))!.body as { alarmApprovalReason?: string };
+    assert.equal(sent.alarmApprovalReason, 'Agreed with the customer');
+    await waitForStep(ui, 'Issue');
+    await ui.unmount();
+  });
+
+  it('the page adds no container freight and no drum count to the Sales quotation', async () => {
+    const dom = installDom(salesRep, server({ inquiry: { commercialProductsTotal: 12500 } }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=details');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-header"]')), 'the header');
+    assert.doesNotMatch(ui.text(), /Grand Total|Freight \(40HQ\)|Total Drums/);
     await ui.unmount();
   });
 

@@ -145,6 +145,14 @@ export function resolveInquiryCommercialTotals(input: InquiryFreightInput & { pr
 }
 
 /**
+ * The same totals for a quotation Sales made: only what the offer charges. The container freight above is an estimate for
+ * the VIP (Eland) offer; a Sales quotation charges the freight Costing put inside the prices, never this estimate.
+ */
+export function withoutEstimatedFreight(totals: InquiryCommercialTotals): InquiryCommercialTotals {
+  return totals.freightIncludedInPrices ? totals : { ...totals, freightTotal: totals.productsTotal == null ? null : 0, grandTotal: totals.productsTotal };
+}
+
+/**
  * The freight as the screens show it: "Included in cable prices" when every group's freight is inside the cable
  * prices (as the customer offer panel), otherwise the formatted amount; null when there is no freight figure.
  */
