@@ -252,8 +252,10 @@ export function projectInquiryForActor<T extends InquiryRecord>(
 }
 
 const SALES_TERMS_KEYS: ReadonlySet<string> = new Set(['salesMarginPercent', 'salesDiscountPercent', KEPT_SALES_PRICE_TERMS_KEY]);
-/** The same figures in a line's price snapshot, when Sales entered them on that quotation (Eland's own quotations never carry them). */
-const ENTERED_SNAPSHOT_KEYS: ReadonlySet<string> = new Set(['percentageValue', 'discountPercentage', 'discountAmount', 'baseSellingPrice', 'resolutionReason']);
+/** The same figures, and the words that repeat them, in the price snapshot and the approval, when Sales entered them on that quotation (Eland's own quotations never carry them). */
+const ENTERED_SNAPSHOT_KEYS: ReadonlySet<string> = new Set(['percentageValue', 'discountPercentage', 'discountAmount', 'baseSellingPrice', 'resolutionReason', 'approvalReason', 'pricingAlarmApprovalReason']);
+
+const carriesTerms = (row: Record<string, unknown> | null): boolean => row?.salesMarginPercent != null || row?.salesDiscountPercent != null;
 
 /** The margin and discount Sales entered are internal: off a record and everything inside it, for every customer reader.
  * A record without them comes back as it is, the same object. */
@@ -265,7 +267,7 @@ export function withoutSalesTerms<T>(value: T, entered = false): T {
   // Only plain objects: a date or a Prisma decimal stays what it is.
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
   const row = value as Record<string, unknown>;
-  const here = entered || row.salesMarginPercent != null || row.salesDiscountPercent != null;
+  const here = entered || carriesTerms(row) || (Array.isArray(row.lines) && row.lines.some(carriesTerms));
   const kept = Object.entries(value)
     .filter(([key]) => !SALES_TERMS_KEYS.has(key) && !(here && ENTERED_SNAPSHOT_KEYS.has(key)))
     .map(([key, v]) => [key, withoutSalesTerms(v, here), v] as const);

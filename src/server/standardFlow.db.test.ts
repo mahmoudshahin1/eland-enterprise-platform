@@ -250,6 +250,11 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     assert.deepEqual((await read()).price, priced.price, 'Price again keeps them');
 
     await persistV2QuotationPricing(inquiryId, people.sales, { terms: { marginPercent: 5, discountPercent: 20, lines: [{ lineId: one.id, discountPercent: 0 }] } });
+    const above = (await read()).q;
+    assert.match(JSON.stringify(above), /Requested discount/, 'the engine writes the discount in its reason');
+    const vipReads = (q: object) => JSON.stringify(withoutSalesTerms(JSON.parse(JSON.stringify(q))));
+    assert.doesNotMatch(vipReads(above), /Requested discount|gross margin/i);
+    assert.doesNotMatch(vipReads({ pricingAlarmApprovalReason: '20% is agreed', lines: [{ salesDiscountPercent: '20' }] }), /agreed/, 'terms on a line only');
     const codes = (await read()).q.lines.map((l) => (l.alarmCodes as string[]).filter((c) => /DISCOUNT|BELOW/.test(c)));
     assert.deepEqual(codes, [[], ['DISCOUNT_ABOVE_LIMIT', 'PRICE_BELOW_COST']]);
     await assert.rejects(approveV2Quotation(inquiryId, people.salesManager), /reason|alarm/i, 'above the limit: a reasoned approval');

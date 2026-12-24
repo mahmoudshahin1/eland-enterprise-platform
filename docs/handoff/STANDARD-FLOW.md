@@ -4,19 +4,19 @@ Branch `wip/standard-flow-01`, from `wip/cleanup-01` (`25ce6932`). The owner app
 The VIP customer's pages and flow stay as they are.
 
 ## Checklist
-- [ ] 1A Sales sends with the customer's data and at least one attachment; no cable line is needed
-- [ ] 1B Technical Office: the TDS is optional at Release; a cable without one is named
-- [ ] 1C Costing: a cable without a BOM is marked and does not stop Costing done
-- [ ] 1D A Sales manager can approve a price that has alarms (the reason box shows)
-- [ ] 1E The Sales page's totals: no fixed container freight, no metres counted as drums
-- [ ] 2A Discount and margin on a line and on the whole quotation (server, migration, rollback note)
-- [ ] 2B Discount and margin fields for Sales; the commercial offer uses them
-- [ ] 3A Sales sees only its own sections (no cable editing, Technical Office or container screens)
-- [ ] 3B My Quotations, My Orders
-- [ ] 3C The path line on the Sales page
-- [ ] 4 Full run with one account per department, e-mails kept in a local catcher
-- [ ] 4B Notices (bell and e-mail) on every step; Planning and the Technical Office hear about a new Sales Order
-- [ ] 5 Merge the 3F branch
+- [x] 1A Sales sends with the customer's data and at least one attachment; no cable line is needed
+- [x] 1B Technical Office: the TDS is optional at Release; a cable without one is named
+- [x] 1C Costing: a cable without a BOM is marked and does not stop Costing done
+- [x] 1D A Sales manager can approve a price that has alarms (the reason box shows)
+- [x] 1E The Sales page's totals: no fixed container freight, no metres counted as drums
+- [x] 2A Discount and margin on a line and on the whole quotation (server, migration, rollback note)
+- [x] 2B Discount and margin fields for Sales; the commercial offer uses them
+- [x] 3A Sales sees only its own sections (no cable editing, Technical Office or container screens)
+- [x] 3B My Quotations, My Orders
+- [x] 3C The path line on the Sales page
+- [x] 4 Full run with one account per department, e-mails kept in a local catcher
+- [x] 4B Notices (bell and e-mail) on every step; Planning and the Technical Office hear about a new Sales Order
+- [x] 5 Merge the 3F branch
 
 Limits (owner): discount up to 15% (or the pricing rule's own limit); above it, or a price below cost, needs the Sales manager's
 approval with a reason. Sales does not see the cost breakdown. No offer is issued with a cable whose price is zero.
@@ -49,3 +49,15 @@ Decisions taken while building:
   the customer accepted and after the Sales Order; the alarms list still asked for an approval on an issued offer; "Send to
   Costing" (a question) stood beside "Send back to Costing", so it is left out there and a question goes in the quotation chat.
   My Orders shows Sales the date, quotation, customer PO, number of cables and total, in place of the D365 and origin columns.
+- No Costing Estimate Setting active: Costing done goes on, the line gets `ESTIMATE_SETTINGS_MISSING`, and a Sales manager approves with
+  a reason. No Sales Order, agreement or release from a Sales quotation whose line has no cost or no price, on any route.
+- The margin and discount Sales enters, and the texts that repeat them, are left out of every customer's answers, the VIP's included.
+  A copy to a new version starts without them.
+- Merged `wip/3f-01-bom-sales-vip-cost` (`9548541c`). Conflicts in `commercialProjection.ts` and `v2InquiryConfigurationRoutes.ts`: both rules kept.
+
+Migrations on old data (24 December, local test database, invented customers): a database at `20261217000000` filled by the older app
+version (`technical-office`, 7c01f16c) with 205 inquiries (ordinary and VIP; drafts, at each department, priced, issued, accepted,
+rejected, cancelled) then took the 26 later migrations, `20261231100000_sales_margin_discount` included. Every row and every existing
+column value (198 tables, 7,427 rows) stayed the same; the new columns are empty, so old quotations are priced as before. Every record
+opens; every offer's price reads as stored. The migrations were applied with psql in order, not with `prisma migrate deploy`.
+Rollback of the new one: the four `DROP COLUMN` lines in its file; the entered percentages are lost, prices stay.
