@@ -92,6 +92,7 @@ import { assertVersionPriceable } from './inquiryVersionGuard';
 import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   assertCanApproveSalesPricing,
+  salesPricingApprovalFor,
   lockQuotationForApproval,
   lockQuotationForSalesIssue,
   lockQuotationForSalesPrice,
@@ -103,6 +104,8 @@ import {
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import {
   approvalClearedOnReprice,
+  alarmNeedsManager,
+  salesPriceNeedsManager,
   pricingStartsWaitingForApproval,
   salesPriceRefusal,
   salesPricingApprovalApplies,
@@ -795,6 +798,9 @@ export async function persistV2QuotationPricing(
   let totalSelling = 0;
   let totalMaterialCost = 0;
   let hasApprovalRequired = false;
+  // Owner decision 24 Dec: a Sales price within the limits, with no alarm a manager decides on, is issued by Sales itself.
+  // The automatic flows' own Price (their bypass) keeps waiting for a manager.
+  let withinLimits = salesPrice && !options?.vipOrchestratorBypassRbac;
   const pricedOnDrumPlanTotal = costingDoneOnTechnicalOfficePath(inquiry);
   // Sales quotation: a new price clears the earlier approval. Eland (VIP) keeps it, as before.
   const repriceClears = approvalClearedOnReprice(inquiry);
@@ -878,6 +884,7 @@ export async function persistV2QuotationPricing(
     // D12: this line's cost-side alarms (Costing done, src/domain/pricingAlarms.ts) merged with the engine's own
     // price-side alarms (ZERO_MATERIAL_COST, ZERO_SELLING_PRICE, FALLBACK_0PCT_MARGIN) from this Price.
     const lineAlarmCodes = mergeAlarmCodes(asAlarmCodeArray(inqLine?.alarmCodes), result.alarms);
+    if (result.approvalRequired || alarmNeedsManager(lineAlarmCodes)) withinLimits = false;
 
     await write((db) => db.commercialPricingSnapshot.upsert({
       where: { quotationLineId: line.id },
@@ -954,7 +961,7 @@ export async function persistV2QuotationPricing(
   /** The header write; `source` is the row whose commercialOfferSnapshot it extends (the locked one for Sales). */
   const writeHeader = async (db: Prisma.TransactionClient, source: { commercialOfferSnapshot: Prisma.JsonValue | null }) => {
     // A Sales quotation records who priced it: that person does not approve the pricing (owner decision 18 Dec).
-    const pricedBySnapshot = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, source.commercialOfferSnapshot, actor);
+    const pricedBySnapshot = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, source.commercialOfferSnapshot, actor, new Date(), withinLimits);
     const updated = await db.commercialQuotation.update({
       where: { id: quotation.id },
       data: {
@@ -1013,8 +1020,21 @@ export async function persistV2QuotationPricing(
     message: `Priced V2 quotation ${quotationLogRef(quotation)}`,
   });
 
+  // Within the limits: the price is confirmed now and the offer can be issued. When something else is still missing (the
+  // technical offer) the price stays and Sales confirms it on the Approve pricing step.
+  if (withinLimits) {
+    try {
+      return await approveV2Quotation(inquiryId, actor);
+    } catch (err) {
+      console.warn('[sales-pricing] price saved, not confirmed yet', (err as Error).message);
+      return updated;
+    }
+  }
+
   // The region's Sales managers hear once, when the offer starts waiting for them, not on every re-price.
-  if (pricedBySnapshot && pricingStartsWaitingForApproval(quotation.commercialPricingStatus, updated.commercialPricingStatus)) {
+  const startsWaiting =
+    pricingStartsWaitingForApproval(quotation.commercialPricingStatus, updated.commercialPricingStatus) || !salesPriceNeedsManager(quotation);
+  if (pricedBySnapshot && startsWaiting) {
     await notifySalesPricingWaiting({
       inquiryId: inquiry.id,
       label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`,
@@ -1036,20 +1056,34 @@ function assertSalesRequestNotCancelledByCustomer(inquiry: { salesOutcome?: stri
   }
 }
 
+/** Why this person's role does not approve quotations, or null when it does. */
+function approvalRoleRefusal(actor: RequestActor): unknown {
+  try {
+    assertCanApproveQuotation(actor);
+    return null;
+  } catch (err) {
+    return err;
+  }
+}
+
 export async function approveV2Quotation(
   inquiryId: string,
   actor: RequestActor,
   options?: { alarmApprovalReason?: string }
 ) {
-  assertCanApproveQuotation(actor);
+  // Within the limits (Sales quotation) whoever may price the offer confirms it, without the role that approves.
+  const roleRefusal = approvalRoleRefusal(actor);
+  if (roleRefusal && actor.userType === 'customer') throw roleRefusal;
   const scoped = await loadV2InquiryScoped(inquiryId, actor);
   assertSalesRequestNotCancelledByCustomer(scoped);
   assertVersionPriceable(scoped);
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
-  // Sales quotation: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
+  // Sales quotation above the limits: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
+  if (roleRefusal && (await salesPricingApprovalFor(scoped.id, quotation, actor)).managerNeeded !== false) throw roleRefusal;
   const pricingRule = await assertCanApproveSalesPricing(scoped.id, quotation, actor);
+  const withinLimits = pricingRule.managerNeeded === false;
   const alreadyApproved = Boolean(quotation.quotationApprovedAt);
 
   // rc7: a mapped line's Cable Master TDS is its technical offer — attach it before the readiness check.
@@ -1090,6 +1124,7 @@ export async function approveV2Quotation(
     }
     // Re-checked through the transaction on the locked row; Eland (VIP) is not covered, so nothing to re-check.
     if (pricingRule.applies) await assertCanApproveSalesPricing(scoped.id, locked, actor, tx);
+    if (withinLimits && salesPriceNeedsManager(locked)) throwCode('The pricing changed meanwhile. Reload and check the new price.', 'CONFLICT');
     // D12: recomputed on the locked row, not the pre-lock read, so a re-cost that lands between them is what is
     // actually approved and stored (never a stale, already-superseded alarm set).
     const lockedAlarmSnapshot = pricingRule.applies
@@ -1119,7 +1154,7 @@ export async function approveV2Quotation(
       where: { id: locked.id },
       data: {
         commercialPricingStatus: 'PRICING_APPROVED',
-        quotationApprovedBy: actor.name || actor.email || 'approver',
+        quotationApprovedBy: `${actor.name || actor.email || 'approver'}${withinLimits ? ' (within the limits)' : ''}`,
         quotationApprovedAt: approvedAt,
         technicalOfferStatus: 'READY',
         commercialOfferStatus: 'READY',
@@ -1138,8 +1173,10 @@ export async function approveV2Quotation(
     entity: 'CommercialQuotation',
     entityId: quotationAuditId(quotation),
     action: 'APPROVE_QUOTATION',
-    newValue: { quotationApprovedAt: approvedAt.toISOString() },
-    message: `Approved V2 quotation ${quotationLogRef(quotation)} for issue`,
+    newValue: { quotationApprovedAt: approvedAt.toISOString(), ...(withinLimits ? { withinLimits } : {}) },
+    message: withinLimits
+      ? `Price of V2 quotation ${quotationLogRef(quotation)} is within the limits: no Sales manager approval needed`
+      : `Approved V2 quotation ${quotationLogRef(quotation)} for issue`,
   });
 
   try {
@@ -1150,7 +1187,7 @@ export async function approveV2Quotation(
   }
 
   // A Sales quotation: its owner hears that the offer can be issued (Eland (VIP) keeps its notices as they were).
-  if (pricingRule.applies && !alreadyApproved) {
+  if (pricingRule.applies && !withinLimits && !alreadyApproved) {
     await notifySalesPricingApproved({ inquiryId: inquiry.id, label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`, customerName: inquiry.customerName, actor });
   }
 

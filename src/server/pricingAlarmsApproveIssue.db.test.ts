@@ -68,6 +68,8 @@ describe('D12 pricing alarms: Approve and Issue gates on a real database', { ski
       { sales: people.rep, engineer: people.engineer }
     );
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    // Within the limits Sales issues alone (24 Dec); an alarm on the cost keeps the Sales manager's approval under test.
+    await getPrisma()!.commercialInquiryLine.updateMany({ where: { inquiryId }, data: { alarmCodes: ['FX_NOT_CONFIGURED'] } });
     await createV2QuotationDraft(inquiryId, people.rep, {});
     await persistV2QuotationPricing(inquiryId, people.rep, {});
     return inquiryId;

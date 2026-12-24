@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
-import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
+import { approveV2Quotation as approveWithReason, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
 import { lockQuotationForSalesIssue, lockQuotationForSalesPrice } from './salesPricingApproval';
 import type { RequestActor } from './auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters, deleteSalesTeams, joinSalesTeam } from './costingDoneTestFixture';
@@ -13,6 +13,7 @@ import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seed
 dotenv.config();
 
 const hasDb = Boolean(process.env.DATABASE_URL);
+const approveV2Quotation = (inquiryId: string, actor: RequestActor) => approveWithReason(inquiryId, actor, { alarmApprovalReason: 'The rate was checked by hand.' });
 
 /**
  * r1 review follow-ups (D2): the write phases of a Sales quotation's Price and Issue run on the locked row and write
@@ -55,6 +56,8 @@ describe('Sales quotation write locks (Price and Issue)', { skip: !hasDb && 'DAT
       { sales: people.rep, engineer: people.engineer }
     );
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    // Within the limits Sales issues alone (24 Dec); an alarm on the cost keeps the Sales manager's approval under test.
+    await getPrisma()!.commercialInquiryLine.updateMany({ where: { inquiryId }, data: { alarmCodes: ['FX_NOT_CONFIGURED'] } });
     await createV2QuotationDraft(inquiryId, people.rep, {});
     await persistV2QuotationPricing(inquiryId, people.rep, {});
     return inquiryId;

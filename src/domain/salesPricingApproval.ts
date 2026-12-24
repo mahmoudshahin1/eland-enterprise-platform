@@ -2,12 +2,16 @@
  * Owner decision (18 Dec): on a Sales quotation nobody approves the pricing of an offer they own (the Sales owner)
  * or priced themselves. A Sales manager approves; a Sales manager who owns the quotation (or priced it) asks another
  * Sales manager or an administrator. Eland (VIP) inquiries keep their own approval and are not covered here.
+ * Owner decision (24 Dec): that approval is asked only above the limits (salesPriceNeedsManager: the discount above the
+ * rule's own limit or 15%, a price below cost, or an alarm that needs a reason). Within them Sales issues the offer itself.
  * Pure rules: the server loads the facts and asks here, and the screen shows what the server answered.
  */
 
 import { normalizeRoleCodes } from './internalNavPolicy';
 import { REGION_LABEL, isMarketRegion, isSentOnTechnicalOfficePath } from './quotationFlow';
 import { isSalesQuotationRecord } from './salesQuotationNumber';
+import { asAlarmCodeArray, isPricingAlarmApprovalRequired, isPricingAlarmHardBlock } from './pricingAlarms';
+import { SALES_OFFER_OWNER_ONLY, salesOfferOwnerRefusal } from './salesOfferOwnerRule';
 
 /** commercialOfferSnapshot key: who pressed Price on the current draft. Replaced by the frozen offer at Issue. */
 export const SALES_PRICED_BY_KEY = 'salesPricedBy';
@@ -20,6 +24,8 @@ export interface SalesPricedBy {
   userId: string;
   name: string | null;
   at: string;
+  /** This price was within the limits when it was made. Never true for a price made before the rule (it waits for a manager). */
+  withinLimits?: boolean;
 }
 
 export interface SalesPricingApprovalFacts {
@@ -31,6 +37,8 @@ export interface SalesPricingApprovalFacts {
    * Price entry in the audit log) is refused until someone prices it again, so the rule never fails open.
    */
   priced?: boolean;
+  /** salesPriceNeedsManager. Left out: a manager approves. False: whoever may price the offer confirms the price. */
+  managerNeeded?: boolean;
 }
 
 /**
@@ -43,6 +51,7 @@ export type SalesPricingRefusal =
   | 'OWNER'
   | 'PRICER'
   | 'NOT_SALES_MANAGER'
+  | 'NOT_OFFER_OWNER'
   | 'NEEDS_PRICE'
   | 'OTHER_REGION'
   | 'REGION_UNKNOWN'
@@ -70,7 +79,31 @@ export function salesPricingApprovalApplies(inquiry: { id?: string | null; comme
 export function readSalesPricedBy(commercialOfferSnapshot: unknown): SalesPricedBy | null {
   const v = record(record(commercialOfferSnapshot)[SALES_PRICED_BY_KEY]);
   if (typeof v.userId !== 'string' || !v.userId) return null;
-  return { userId: v.userId, name: typeof v.name === 'string' ? v.name : null, at: typeof v.at === 'string' ? v.at : '' };
+  return { userId: v.userId, name: typeof v.name === 'string' ? v.name : null, at: typeof v.at === 'string' ? v.at : '', ...(v.withinLimits === true ? { withinLimits: true } : {}) };
+}
+
+/** The quotation fields salesPriceNeedsManager reads. */
+export interface SalesPriceLimitFacts {
+  commercialPricingStatus?: string | null;
+  commercialOfferStatus?: string | null;
+  commercialOfferSnapshot?: unknown;
+  lines?: ReadonlyArray<{ alarmCodes?: unknown }> | null;
+}
+
+/** An alarm on one line that stops Sales from issuing alone: one a manager approves with a reason, or a line with no price. */
+export function alarmNeedsManager(codes: readonly string[]): boolean {
+  return codes.some((c) => isPricingAlarmApprovalRequired(c) || isPricingAlarmHardBlock(c));
+}
+
+/**
+ * Whether a Sales manager approves this price before Issue. False only for a price recorded as within the limits when it
+ * was made, with no such alarm on its lines now, not sent for approval and not returned by a manager. Anything unknown
+ * (a price from before the rule, a quotation read without its lines) needs the manager, so the rule never fails open.
+ */
+export function salesPriceNeedsManager(quotation: SalesPriceLimitFacts | null | undefined): boolean {
+  if (!quotation || !readSalesPricedBy(quotation.commercialOfferSnapshot)?.withinLimits) return true;
+  if (quotation.commercialPricingStatus === 'PRICING_APPROVAL_REQUIRED' || quotation.commercialOfferStatus === 'RETURNED') return true;
+  return !quotation.lines?.length || quotation.lines.some((l) => alarmNeedsManager(asAlarmCodeArray(l.alarmCodes)));
 }
 
 export function decideSalesPricingApproval(facts: SalesPricingApprovalFacts): SalesPricingApprovalDecision {
@@ -85,6 +118,11 @@ export function decideSalesPricingApproval(facts: SalesPricingApprovalFacts): Sa
   });
   const who = salesManager || admin ? 'Another Sales manager or an administrator' : 'A Sales manager';
   if (!id) return refuse('UNKNOWN_ACTOR', 'We could not tell who you are. Sign in again to approve the pricing.');
+  if (facts.managerNeeded === false) {
+    return salesOfferOwnerRefusal({ step: 'PRICE', actor: facts.actor, ownerUserIds: facts.ownerUserIds })
+      ? refuse('NOT_OFFER_OWNER', SALES_OFFER_OWNER_ONLY)
+      : { canApprove: true, refusedReason: null };
+  }
   // First, so whoever sees it (the owner too) can price it again; then a Sales manager approves as usual.
   if (facts.priced && !facts.pricedByUserId) {
     return refuse('NEEDS_PRICE', `${UNKNOWN_PRICER_TEXT} Price it again before approval.`);
@@ -152,8 +190,8 @@ export function quotationIsPriced(quotation: { sellingPrice?: unknown; commercia
 }
 
 /**
- * Sales managers hear about a priced offer only when it starts waiting for approval: the first price, or a price
- * after an approval. Re-pricing a draft that already waits does not tell them again.
+ * A priced offer starts waiting for approval: the first price, or a price after an approval. Re-pricing a draft that
+ * already waits does not tell the Sales managers again.
  */
 export function pricingStartsWaitingForApproval(previousStatus: string | null | undefined, nextStatus: string | null | undefined): boolean {
   return WAITING_PRICING_STATUSES.has(String(nextStatus || '')) && !WAITING_PRICING_STATUSES.has(String(previousStatus || ''));

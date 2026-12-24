@@ -58,6 +58,11 @@ Decisions taken while building:
 - E-mail sending: one job per minute. A mail queued after that minute's job had run waited until another mail was queued (the Sales
   Order mails did, right after the customer's reply). It now gets the next minute's job, and after a full batch of 20 a mail that is
   due goes before one waiting for its retry.
+- Approve pricing (owner, 24 December, after the first merge): a Sales manager is asked only when the discount is above the limit (the
+  rule's own, else 15%), the price is below cost or under the rule's minimum margin (`MARGIN_BELOW_MINIMUM`), or the line has an alarm
+  that needs a reason. Else the Price step confirms the price itself (`salesPriceNeedsManager`, mark `salesPricedBy.withinLimits`) and
+  Sales issues it; no bell, no mail, no queue. A price made before this rule has no mark, so it waits for a manager until it is priced
+  again. A returned offer needs a new Price. The legacy price route, the zero-price block, the region rule and VIP are unchanged.
 
 Migrations on old data (24 December, local test database, invented customers): a database at `20261217000000` filled by the older app
 version (`technical-office`, 7c01f16c) with 205 inquiries (ordinary and VIP; drafts, at each department, priced, issued, accepted,

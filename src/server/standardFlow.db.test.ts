@@ -5,7 +5,10 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { QuotationFlowError, getQuotationFlow, runQuotationFlowAction } from './quotationFlowService';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, recordCustomerQuotationDecision, reviseV2Quotation } from './v2QuotationRepository';
+import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, recordCustomerQuotationDecision, returnV2Quotation, reviseV2Quotation } from './v2QuotationRepository';
+import { approvalWaitingInquiryIds } from './salesApprovalQueue';
+import { salesPricingApprovalFor } from './salesPricingApproval';
+import { asAlarmCodeArray } from '../domain/pricingAlarms';
 import { priceQuotation } from './commercialPricingRepository';
 import { approveAndReleaseQuotation, approveCommercialQuotation } from './commercialCommitmentRepository';
 import { getCostingPreview } from './costingPreviewService';
@@ -37,6 +40,7 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
 
   after(async () => {
     const prisma = getPrisma()!;
+    await prisma.epcSalesOrder.deleteMany({ where: { quotation: { inquiry: { inquiryNumber: { startsWith: `INQ-${stamp}` } } } } });
     await deleteTestInquiries(`INQ-${stamp}`);
     await deleteSalesTeams(stamp);
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
@@ -263,5 +267,60 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     await assert.rejects(persistV2QuotationPricing(inquiryId, people.sales, { terms: { lines: [{ lineId: 'x' }] } }), /not on this quotation/);
     await assert.rejects(persistV2QuotationPricing(inquiryId, people.costing, { terms: { marginPercent: 1 } }));
     assert.equal(Number((await read()).q.salesMarginPercent), 5, 'a refused Price saves nothing');
+  });
+
+  it('within the limits Sales issues alone; above them, below cost or with an alarm a Sales manager approves', async () => {
+    const prisma = getPrisma()!;
+    const m = masters!;
+    const { inquiryId } = await quotationWithCosting(stamp, 'LIMITS', [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }], { sales: people.sales, engineer: people.engineer });
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    await createV2QuotationDraft(inquiryId, people.sales, {});
+    const read = () => prisma.commercialQuotation.findFirstOrThrow({ where: { inquiryId, isCurrent: true }, include: { lines: true } });
+    const price = (marginPercent: number, discountPercent: number, by = people.sales) => persistV2QuotationPricing(inquiryId, by, { terms: { marginPercent, discountPercent } });
+    const bells = () => prisma.userNotification.count({ where: { eventCode: 'SALES_PRICING_APPROVAL_WAITING', entityId: inquiryId, userAccountId: people.salesManager.id } });
+    const queued = async () => (await approvalWaitingInquiryIds(people.salesManager)).includes(inquiryId);
+
+    // At the limit: no manager, no bell, no queue.
+    await price(30, 15);
+    let q = await read();
+    assert.equal(q.commercialPricingStatus, 'PRICING_APPROVED');
+    assert.match(String(q.quotationApprovedBy), /within the limits/);
+    assert.deepEqual([await bells(), await queued()], [0, false]);
+    assert.equal((await salesPricingApprovalFor(inquiryId, q, people.sales)).managerNeeded, false);
+
+    // Above it: the earlier confirmation goes, the manager hears and sees it, and Sales can neither approve nor issue.
+    await price(30, 15.5);
+    q = await read();
+    assert.deepEqual([q.commercialPricingStatus, q.quotationApprovedAt, q.quotationApprovedBy], ['PRICING_APPROVAL_REQUIRED', null, null]);
+    assert.deepEqual([await bells(), await queued()], [1, true]);
+    await assert.rejects(approveV2Quotation(inquiryId, people.sales, { alarmApprovalReason: 'I agree with myself' }), /You own this quotation/);
+    await assert.rejects(issueV2Quotation(inquiryId, people.sales), /must be approved before issue/);
+
+    // Below cost with a discount inside the limit: the manager again.
+    await price(5, 10);
+    assert.ok(asAlarmCodeArray((await read()).lines[0].alarmCodes).includes('PRICE_BELOW_COST'));
+    await assert.rejects(issueV2Quotation(inquiryId, people.sales), /must be approved before issue/);
+
+    // A cost alarm (here a rate nobody set) keeps the manager, whatever the discount.
+    await prisma.commercialInquiryLine.updateMany({ where: { inquiryId }, data: { alarmCodes: ['FX_NOT_CONFIGURED'] } });
+    await price(30, 0);
+    assert.equal((await read()).quotationApprovedAt, null);
+    await prisma.commercialInquiryLine.updateMany({ where: { inquiryId }, data: { alarmCodes: [] } });
+
+    // A price from before the rule carries no mark: it waits for a manager until Sales prices it again.
+    q = await read();
+    await prisma.commercialQuotationLine.updateMany({ where: { quotationId: q.id }, data: { alarmCodes: [] } });
+    await assert.rejects(approveV2Quotation(inquiryId, people.sales), /You own this quotation/);
+
+    // Returned by the manager: the old price cannot simply be confirmed again.
+    await price(30, 5);
+    await returnV2Quotation(inquiryId, people.salesManager, 'Ask for a better price');
+    await assert.rejects(approveV2Quotation(inquiryId, people.sales), /You own this quotation/);
+    await assert.rejects(approveV2Quotation(inquiryId, people.otherSales), /Sales manager/);
+
+    await price(30, 5);
+    const issued = await issueV2Quotation(inquiryId, people.sales);
+    assert.ok(issued.issuedAt);
+    assert.equal(await bells(), 1, 'one bell, for the one time it went above the limits from a confirmed price');
   });
 });

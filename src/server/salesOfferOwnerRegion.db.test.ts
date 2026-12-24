@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
-import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, reviseV2Quotation } from './v2QuotationRepository';
+import { approveV2Quotation as approveWithReason, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, reviseV2Quotation } from './v2QuotationRepository';
 import { approveQuotationPricing, priceQuotation } from './commercialPricingRepository';
 import { approveCommercialQuotation, createSalesOrderFromApprovedQuotation } from './commercialCommitmentRepository';
 import { createSalesOrderForInquiry } from './salesOrderCreationService';
@@ -34,6 +34,7 @@ import {
 dotenv.config();
 
 const hasDb = Boolean(process.env.DATABASE_URL);
+const approveV2Quotation = (inquiryId: string, actor: RequestActor) => approveWithReason(inquiryId, actor, { alarmApprovalReason: 'The rate was checked by hand.' });
 
 /**
  * B3 and B4 (Ehab, 19 Dec) against a real database. B3: on a Sales quotation, Create draft, Price (V2 and legacy),
@@ -84,6 +85,8 @@ describe('B3 Sales owner steps and B4 approval region', { skip: !hasDb && 'DATAB
       { sales: people.owner, engineer: people.engineer }
     );
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    // Within the limits Sales issues alone (24 Dec); an alarm on the cost keeps the Sales manager's approval under test.
+    await getPrisma()!.commercialInquiryLine.updateMany({ where: { inquiryId }, data: { alarmCodes: ['FX_NOT_CONFIGURED'] } });
     return inquiryId;
   }
 
@@ -257,6 +260,8 @@ describe('B3 Sales owner steps and B4 approval region', { skip: !hasDb && 'DATAB
     await assert.rejects(approveV2Quotation(inquiryId, people.managerEurope), otherRegion);
     await assert.rejects(approveV2Quotation(inquiryId, people.managerNoTeam), otherRegion);
     await assert.rejects(approveQuotationPricing(q.id, {}, people.managerEurope), otherRegion);
+    // approve-commercial takes no reason: the offer's alarm is off its lines, the price still waits for a Sales manager.
+    await getPrisma()!.commercialQuotationLine.updateMany({ where: { quotationId: q.id }, data: { alarmCodes: [] } });
     await assert.rejects(approveCommercialQuotation(q.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerEurope), /Local region/);
     const view = await salesPricingApprovalFor(inquiryId, await currentQuotation(inquiryId), people.managerEurope);
     assert.deepEqual([view.canApprove, view.refusedCode], [false, 'OTHER_REGION']);

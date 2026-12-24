@@ -260,6 +260,14 @@ describe('V2 quotation panel: margin and discount of a Sales quotation', { skip 
     await ui.unmount();
   });
 
+  it('within the limits: Issue is offered to Sales, and the panel says no Sales manager is needed', async () => {
+    const { ui } = await start({ applies: true, canApprove: true, refusedReason: null, managerNeeded: false }, {}, { ...two, commercialPricingStatus: 'PRICING_APPROVED' });
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-issue"]')), 'Issue');
+    assert.match(ui.byTestId('v2-quotation-status').textContent || '', /Priced within the limits, no Sales manager needed/);
+    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-approve-waiting"]'), null);
+    await ui.unmount();
+  });
+
   it('a wrong number is said and not sent', async () => {
     const { dom, ui, box } = await start(waiting);
     await typeInto(box('terms-margin-1'), '150');

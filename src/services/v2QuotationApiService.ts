@@ -107,6 +107,8 @@ export interface V2PricingApprovalDto {
   refusedReason: string | null;
   /** NEEDS_PRICE: nobody knows who priced the draft; it is priced again before approval. */
   refusedCode?: import('../domain/salesPricingApproval').SalesPricingRefusal | null;
+  /** False: the price is within the limits and Sales issues it without a Sales manager (Sales quotations). */
+  managerNeeded?: boolean;
 }
 
 /** B3: whether the signed-in user may create, price and issue the offer and create its Sales Order (Sales quotations). */

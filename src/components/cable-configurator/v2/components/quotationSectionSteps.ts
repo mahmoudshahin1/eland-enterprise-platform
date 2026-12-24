@@ -15,7 +15,12 @@ export interface PricingApprovalInput {
   canApprove: boolean;
   refusedReason?: string | null;
   refusedCode?: string | null;
+  /** False: the price is within the limits, no Sales manager is needed. */
+  managerNeeded?: boolean;
 }
+
+/** On an offer whose price Sales may issue without a Sales manager. */
+export const WITHIN_LIMITS_TEXT = 'Priced within the limits, no Sales manager needed';
 
 export interface QuotationStepInput {
   issuedAt?: string | null;
@@ -110,9 +115,10 @@ function formatDate(value: string): string {
 }
 
 /** One line on where the offer stands: "Not priced yet", "Priced, waiting for approval", ... */
-export function quotationStatusLabel(quotation: QuotationStepInput): string {
+export function quotationStatusLabel(quotation: QuotationStepInput, approval?: PricingApprovalInput | null): string {
   if (quotation.issuedAt) return `Issued on ${formatDate(quotation.issuedAt)}`;
   const step = quotationNextStep(quotation);
+  if ((step === 'ISSUE' || step === 'APPROVE') && approval?.applies && approval.managerNeeded === false) return WITHIN_LIMITS_TEXT;
   if (step === 'ISSUE') return 'Pricing approved';
   if (step === 'APPROVE') return 'Priced, waiting for approval';
   return 'Not priced yet';

@@ -14,11 +14,13 @@ import {
   quotationIsPriced,
   readSalesPricedBy,
   salesIssueWriteRefusal,
+  salesPriceNeedsManager,
   salesPriceWriteRefusal,
   salesPricingApprovalApplies,
   salesPricingRegionApplies,
   salesPricingRegionRefusal,
   type SalesIssueRow,
+  type SalesPriceLimitFacts,
   type SalesPriceRow,
   type SalesPricedBy,
   type SalesPricingRefusal,
@@ -45,6 +47,8 @@ export interface SalesPricingApprovalView {
   canApprove: boolean;
   refusedReason: string | null;
   refusedCode?: SalesPricingRefusal | null;
+  /** Sent only when no Sales manager is needed: a Sales quotation whose price is within the limits. */
+  managerNeeded?: false;
 }
 
 const NOT_COVERED: SalesPricingApprovalView = { applies: false, canApprove: true, refusedReason: null, refusedCode: null };
@@ -61,7 +65,7 @@ async function loadInquiry(inquiryId: string, db: RuleReader | null) {
 }
 
 /** The quotation fields the rule reads: who priced it, and whether it carries a price. */
-export interface SalesPricingQuotationFacts {
+export interface SalesPricingQuotationFacts extends SalesPriceLimitFacts {
   id?: string;
   quotationNumber?: string | null;
   versionNo?: number | null;
@@ -116,12 +120,15 @@ export async function salesPricingApprovalFor(
     select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true },
   });
   const owners = await loadQuotationSalesOwners(prisma, family);
+  const managerNeeded = salesPriceNeedsManager(quotation);
   const decision = decideSalesPricingApproval({
     actor,
     ownerUserIds: owners.ownerUserIds,
     pricedByUserId: await resolveSalesPricedByUserId(quotation, prisma),
     priced: quotationIsPriced(quotation),
+    managerNeeded,
   });
+  if (!managerNeeded) return { applies: true, managerNeeded, ...decision };
   if (!decision.canApprove) return { applies: true, ...decision };
   // B4: then the quotation's region (read through `db` too, so the re-check inside an approval sees the same rows).
   const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma);
@@ -162,12 +169,14 @@ export async function assertCanApproveSalesPricing(
 /**
  * The commercialOfferSnapshot with who priced the draft, for a Sales quotation; null (leave it unchanged) for an
  * Eland (VIP) inquiry. An actor without an id clears the previous pricer, so the approval waits for a known pricer.
+ * `withinLimits`: this price needs no Sales manager (left out: it does).
  */
 export function withSalesPricedBy(
   inquiry: { id?: string | null; commercialMetadata?: unknown },
   snapshot: unknown,
   actor: RequestActor,
-  at = new Date()
+  at = new Date(),
+  withinLimits = false
 ): Record<string, unknown> | null {
   if (!salesPricingApprovalApplies(inquiry)) return null;
   const base = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? { ...(snapshot as Record<string, unknown>) } : {};
@@ -175,7 +184,7 @@ export function withSalesPricedBy(
     delete base[SALES_PRICED_BY_KEY];
     return base;
   }
-  const pricedBy: SalesPricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at.toISOString() };
+  const pricedBy: SalesPricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at.toISOString(), ...(withinLimits ? { withinLimits } : {}) };
   return { ...base, [SALES_PRICED_BY_KEY]: pricedBy };
 }
 
@@ -301,7 +310,7 @@ export async function notifySalesPricingWaiting(input: {
     const link = notificationPaths.salesQuotation(inquiry.id);
     const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : '';
     const title = `Pricing waits for your approval: ${input.label}`;
-    const message = `${input.actor.name || input.actor.email || 'Sales'} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves the pricing before the offer is issued.`;
+    const message = `${input.actor.name || input.actor.email || 'Sales'} priced ${input.label} for ${input.customerName}${region}. The discount or the price is outside the limits, or a price has an alarm: a Sales manager approves it before the offer is issued.`;
     await sendPricingNotice(managers, { title, message, link, eventCode: 'SALES_PRICING_APPROVAL_WAITING', inquiryId: inquiry.id });
   } catch (err) {
     console.warn('[sales-pricing] notification failed (pricing kept)', err);

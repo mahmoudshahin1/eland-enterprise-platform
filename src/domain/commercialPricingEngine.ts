@@ -6,7 +6,7 @@ import {
   PriceWorkflowStatus,
 } from '@prisma/client';
 import { dateCovers, formatDateOnlyUtc, parseDateOnly } from './shippingCostCanonical';
-import { ALARM_DISCOUNT_ABOVE_LIMIT, ALARM_FALLBACK_0PCT_MARGIN, ALARM_PRICE_BELOW_COST, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE } from './pricingAlarms';
+import { ALARM_DISCOUNT_ABOVE_LIMIT, ALARM_FALLBACK_0PCT_MARGIN, ALARM_MARGIN_BELOW_MINIMUM, ALARM_PRICE_BELOW_COST, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE } from './pricingAlarms';
 import { DEFAULT_MAX_DISCOUNT_PERCENT } from './salesPriceTerms';
 
 export const PRICING_MONEY_DECIMAL_PLACES = 2;
@@ -646,6 +646,7 @@ export function calculateCommercialSellingPrice(
 
   let approvalRequired = false;
   let approvalReason: string | undefined;
+  let belowMinimumMargin = false;
 
   const maxAllowedDisc = selectedRule.maxDiscountAllowed != null ? Number(selectedRule.maxDiscountAllowed) : DEFAULT_MAX_DISCOUNT_PERCENT;
   if (discountPercentage > maxAllowedDisc) {
@@ -657,6 +658,7 @@ export function calculateCommercialSellingPrice(
     const actualGrossMargin = finalSellingPrice.minus(cost).div(finalSellingPrice).times(100);
     const minMargin = Number(selectedRule.minMarginThreshold);
     if (Number(actualGrossMargin) < minMargin) {
+      belowMinimumMargin = true;
       approvalRequired = true;
       approvalReason =
         (approvalReason ? `${approvalReason} ` : '') +
@@ -677,6 +679,7 @@ export function calculateCommercialSellingPrice(
   if (usingFallbackRule) alarms.push(ALARM_FALLBACK_0PCT_MARGIN);
   if (discountPercentage > maxAllowedDisc) alarms.push(ALARM_DISCOUNT_ABOVE_LIMIT);
   if (finalSellingPrice.lessThan(moneyDecimal(cost))) alarms.push(ALARM_PRICE_BELOW_COST);
+  if (belowMinimumMargin) alarms.push(ALARM_MARGIN_BELOW_MINIMUM);
 
   return {
     success: true,

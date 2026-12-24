@@ -83,7 +83,7 @@ export const SalesPriceTermsPanel: React.FC<{ offer: V2QuotationOffer; blockedRe
           <span className="text-xs text-slate-600" role="status">
             {offer.priceTermsChanged
               ? 'Changed. The prices do not use these numbers until you press Apply and price.'
-              : 'A cable left empty follows “All cables”. A discount above the limit, or a price below cost, needs a Sales manager\'s reason at approval.'}
+              : 'A cable left empty follows “All cables”. Within the limits you issue the offer yourself. A discount above the limit, or a price below cost, waits for a Sales manager.'}
           </span>
         </div>
       )}

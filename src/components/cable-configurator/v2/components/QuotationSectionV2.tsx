@@ -154,7 +154,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
             <div className="mb-4 rounded-none border border-slate-100 bg-slate-50 p-3 text-sm">
               <div className="font-medium text-slate-900">{internalOfferReference(quotation)}</div>
               <div className="mt-1 text-xs text-slate-600" data-testid="v2-quotation-status">
-                {quotationStatusLabel(quotation)}
+                {quotationStatusLabel(quotation, pricingApproval)}
                 {technical ? ` · ${technical}` : ''}
                 {quotation.commercialOfferStatus === 'RETURNED' ? ' · Returned' : ''}
               </div>

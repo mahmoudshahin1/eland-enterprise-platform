@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction } from './quotationFlowService';
-import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
+import { approveV2Quotation as approveWithReason, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
 import { SalesPricingApprovalError, salesPricingApprovalFor } from './salesPricingApproval';
 import { approveCommercialQuotation } from './commercialCommitmentRepository';
 import { approveQuotationPricing, priceQuotation } from './commercialPricingRepository';
@@ -16,6 +16,7 @@ import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seed
 dotenv.config();
 
 const hasDb = Boolean(process.env.DATABASE_URL);
+const approveV2Quotation = (inquiryId: string, actor: RequestActor) => approveWithReason(inquiryId, actor, { alarmApprovalReason: 'The rate was checked by hand.' });
 
 /**
  * Owner decision (18 Dec): nobody approves the pricing of a Sales quotation they own or priced themselves; a Sales
@@ -70,8 +71,16 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
       { sales, engineer: people.engineer }
     );
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    // Within the limits Sales issues alone (24 Dec); an alarm on the cost keeps the Sales manager's approval under test.
+    await getPrisma()!.commercialInquiryLine.updateMany({ where: { inquiryId }, data: { alarmCodes: ['FX_NOT_CONFIGURED'] } });
     await createV2QuotationDraft(inquiryId, sales, {});
     await persistV2QuotationPricing(inquiryId, pricer, {});
+    return inquiryId;
+  }
+
+  /** The offer's alarm off its lines: approve-commercial takes no reason, and the price still waits for a Sales manager. */
+  async function withoutAlarm(inquiryId: string) {
+    await getPrisma()!.commercialQuotationLine.updateMany({ where: { quotation: { inquiryId } }, data: { alarmCodes: [] } });
     return inquiryId;
   }
 
@@ -122,7 +131,7 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
   });
 
   it('approve-commercial cannot accept a calculated price the approver owns; another Sales manager can', async () => {
-    const inquiryId = await pricedQuotation('COMMERCIAL', people.managerOwner, people.managerOwner);
+    const inquiryId = await withoutAlarm(await pricedQuotation('COMMERCIAL', people.managerOwner, people.managerOwner));
     const q = await currentQuotation(inquiryId);
     await assert.rejects(approveCommercialQuotation(q.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerOwner), (err: Error & { code?: string }) => {
       assert.equal(err.code, 'FORBIDDEN');
@@ -227,7 +236,7 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
   });
 
   it('a Sales manager cannot change the price after approving it commercially (V2 and legacy Price)', async () => {
-    const inquiryId = await pricedQuotation('APPROVEDTHENPRICE', people.rep, people.rep);
+    const inquiryId = await withoutAlarm(await pricedQuotation('APPROVEDTHENPRICE', people.rep, people.rep));
     const q0 = await currentQuotation(inquiryId);
     await approveCommercialQuotation(q0.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal);
     const approved = await currentQuotation(inquiryId);
@@ -248,6 +257,7 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
   it('a re-price first, then the approver is refused (V2 approve and approve-commercial)', async () => {
     const inquiryId = await pricedQuotation('PRICETHENAPPROVE', people.rep, people.rep);
     await persistV2QuotationPricing(inquiryId, people.managerLocal, {});
+    await withoutAlarm(inquiryId);
     const q = await currentQuotation(inquiryId);
     await assert.rejects(approveV2Quotation(inquiryId, people.managerLocal), /You priced this quotation/);
     await assert.rejects(approveCommercialQuotation(q.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal), /You priced this quotation/);
@@ -280,7 +290,7 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     } else if (approval.status === 'rejected' && price.status === 'fulfilled') {
       assert.equal(pricedBy, people.managerLocal.id, `${name}: the approver's price is written`);
       assert.ok(!approved(q), `${name}: and not approved`);
-      assert.match(String(approval.reason?.message), /You priced this quotation|pricing changed while you were approving/);
+      assert.match(String(approval.reason?.message), /You priced this quotation|pricing changed while you were approving|pricing has alarms/);
     } else {
       assert.ok(priceMayFollowApproval && approval.status === 'fulfilled' && price.status === 'fulfilled', `${name}: one of the two commits`);
       assert.equal(pricedBy, people.managerLocal.id, `${name}: the Price came after the approval`);
@@ -298,7 +308,7 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
 
   it('approve-commercial racing a re-price by the approver: never an acceptance of the approver\'s price', async () => {
     for (const name of ['CRACE1', 'CRACE2']) {
-      const inquiryId = await pricedQuotation(name, people.rep, people.rep);
+      const inquiryId = await withoutAlarm(await pricedQuotation(name, people.rep, people.rep));
       const q0 = await currentQuotation(inquiryId);
       const settled = await Promise.allSettled([
         approveCommercialQuotation(q0.id, { fulfillmentType: 'DIRECT_ORDER' }, people.managerLocal),
