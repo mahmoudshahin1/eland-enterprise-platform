@@ -639,6 +639,228 @@ var init_orgStructureRepository = __esm({
   }
 });
 
+// src/platform/audit/auditLogService.ts
+function readStore() {
+  if (typeof window === "undefined") return memoryStore;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed3 = JSON.parse(raw);
+    return Array.isArray(parsed3) ? parsed3 : [];
+  } catch {
+    return [];
+  }
+}
+function writeStore(entries2) {
+  memoryStore = entries2;
+  if (typeof window === "undefined") return;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries2));
+}
+function appendAudit(entry) {
+  const full = {
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    at: entry.at || (/* @__PURE__ */ new Date()).toISOString(),
+    actorId: entry.actorId,
+    actorName: entry.actorName,
+    entity: entry.entity,
+    entityId: entry.entityId,
+    action: entry.action,
+    oldValue: entry.oldValue,
+    newValue: entry.newValue,
+    message: entry.message
+  };
+  const next = [full, ...readStore()].slice(0, 2e3);
+  writeStore(next);
+  return full;
+}
+var AUDIT_STORAGE_KEY, AUDIT_LS_CLASS, AUDIT_LOCAL_IS_AUTHORITATIVE, STORAGE_KEY, memoryStore;
+var init_auditLogService = __esm({
+  "src/platform/audit/auditLogService.ts"() {
+    AUDIT_STORAGE_KEY = "energya_platform_audit_v1";
+    AUDIT_LS_CLASS = "LEGACY_TELEMETRY";
+    AUDIT_LOCAL_IS_AUTHORITATIVE = false;
+    STORAGE_KEY = AUDIT_STORAGE_KEY;
+    memoryStore = [];
+  }
+});
+
+// src/server/serverAudit.ts
+var serverAudit_exports = {};
+__export(serverAudit_exports, {
+  AUDIT_LOCAL_IS_AUTHORITATIVE: () => AUDIT_LOCAL_IS_AUTHORITATIVE,
+  AUDIT_LS_CLASS: () => AUDIT_LS_CLASS,
+  AUDIT_MIGRATION_NOTE: () => AUDIT_MIGRATION_NOTE,
+  AUDIT_STORAGE_KEY: () => AUDIT_STORAGE_KEY,
+  appendServerAudit: () => appendServerAudit,
+  appendServerAuditTx: () => appendServerAuditTx,
+  auditEventData: () => auditEventData,
+  listServerAuditEvents: () => listServerAuditEvents,
+  preferPostgresAudit: () => preferPostgresAudit
+});
+function auditEventData(input) {
+  return {
+    actorId: input.actorId ?? null,
+    actorName: input.actorName ?? null,
+    entity: input.entity,
+    entityId: input.entityId,
+    action: input.action,
+    oldValue: input.oldValue === void 0 ? void 0 : input.oldValue,
+    newValue: input.newValue === void 0 ? void 0 : input.newValue,
+    message: input.message ?? null
+  };
+}
+async function appendServerAuditTx(tx, input) {
+  if (!tx?.auditEvent?.create) {
+    throw new Error("appendServerAuditTx requires a Prisma client or transaction.");
+  }
+  await tx.auditEvent.create({ data: auditEventData(input) });
+}
+async function appendServerAudit(input) {
+  const prisma5 = getPrisma();
+  if (!prisma5) return;
+  try {
+    await appendServerAuditTx(prisma5, input);
+  } catch (err) {
+    console.error("[serverAudit] failed to append", err);
+  }
+}
+async function listServerAuditEvents(filter) {
+  const prisma5 = getPrisma();
+  if (!prisma5) return [];
+  return prisma5.auditEvent.findMany({
+    where: {
+      ...filter?.entity ? { entity: filter.entity } : {},
+      ...filter?.entityId ? { entityId: filter.entityId } : {},
+      ...filter?.actorId ? { actorId: filter.actorId } : {}
+    },
+    orderBy: { at: "desc" },
+    take: Math.min(filter?.limit ?? 100, 500)
+  });
+}
+function preferPostgresAudit(pg, legacyTelemetry) {
+  if (pg.ok) {
+    return {
+      data: pg.data,
+      source: "POSTGRESQL",
+      staleLegacyIgnored: true,
+      authoritative: true
+    };
+  }
+  return {
+    data: legacyTelemetry,
+    source: "LEGACY_TELEMETRY_FALLBACK",
+    staleLegacyIgnored: false,
+    authoritative: false
+  };
+}
+var AUDIT_MIGRATION_NOTE;
+var init_serverAudit = __esm({
+  "src/server/serverAudit.ts"() {
+    init_db();
+    init_auditLogService();
+    AUDIT_MIGRATION_NOTE = {
+      authoritative: "AuditEvent (PostgreSQL) \u2014 AUTHORITATIVE_SERVER_AUDIT",
+      compatibility: `${AUDIT_STORAGE_KEY} (${AUDIT_LS_CLASS})`,
+      localIsAuthoritative: AUDIT_LOCAL_IS_AUTHORITATIVE,
+      migratePath: [
+        "1. All server mutations call appendServerAudit / appendServerAuditTx (same AuditEvent construction)",
+        "2. Admin/UI reads use /api/v2/audit/events or domain audit APIs \u2014 never LS as authority",
+        "3. Empty PostgreSQL audit history does not resurrect legacy telemetry",
+        "4. Retire client appendAudit for domain events only after explicit cleanup decision"
+      ]
+    };
+  }
+});
+
+// src/server/bomVersionRepository.ts
+function prismaOrThrow() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return prisma5;
+}
+async function listBomVersions(materialNumber) {
+  const prisma5 = prismaOrThrow();
+  return prisma5.bomVersion.findMany({
+    where: materialNumber ? { cableMaterialNumber: materialNumber.trim() } : void 0,
+    orderBy: [{ cableMaterialNumber: "asc" }, { versionNo: "desc" }]
+  });
+}
+async function bomVersionsInForce(materialNumbers, date2 = startOfToday(), db14 = prismaOrThrow()) {
+  const rows = await db14.bomVersion.findMany({
+    where: { ...materialNumbers ? { cableMaterialNumber: { in: materialNumbers } } : {}, ...inForceOn(date2) },
+    orderBy: { versionNo: "desc" },
+    select: { cableMaterialNumber: true, versionNo: true }
+  });
+  const highest = /* @__PURE__ */ new Map();
+  for (const row2 of rows) if (!highest.has(row2.cableMaterialNumber)) highest.set(row2.cableMaterialNumber, row2.versionNo);
+  return (materialNumber) => highest.get(materialNumber) ?? null;
+}
+async function bomLinesCostingReads(lines, materialNumbers, db14) {
+  if (lines.length === 0) return [];
+  const versionOf = await bomVersionsInForce(materialNumbers, void 0, db14);
+  const numbers = /* @__PURE__ */ new Map();
+  for (const line of lines) if (versionOf(line.cableMaterialNumber) === null) numbers.set(line.cableMaterialNumber, (numbers.get(line.cableMaterialNumber) ?? /* @__PURE__ */ new Set()).add(line.bomVersion));
+  const written = numbers.size ? await (db14 ?? prismaOrThrow()).bomVersion.findMany({ where: { cableMaterialNumber: { in: [...numbers.keys()] } }, distinct: ["cableMaterialNumber"], select: { cableMaterialNumber: true } }) : [];
+  const marked = /* @__PURE__ */ new Set([...written.map((row2) => row2.cableMaterialNumber), ...[...numbers].filter(([, versions]) => versions.size > 1).map(([material]) => material)]);
+  return lines.map((line) => ({ ...line, versionInForce: versionOf(line.cableMaterialNumber), noVersionInForce: marked.has(line.cableMaterialNumber) })).filter((line) => line.versionInForce === null || line.bomVersion === line.versionInForce);
+}
+async function resolveEffectiveBomVersion(materialNumber, costingDate, requestedVersion) {
+  const prisma5 = prismaOrThrow();
+  const version = requestedVersion != null ? await prisma5.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: requestedVersion, status: { in: ["APPROVED", "PUBLISHED"] } } }) : await prisma5.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, ...inForceOn(costingDate) }, orderBy: { versionNo: "desc" } });
+  if (requestedVersion != null && !version) {
+    const byNumber = await prisma5.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: requestedVersion }, select: { versionNo: true } });
+    if (!byNumber) throw issue("DATA_REQUIRED", `BOM version ${requestedVersion} does not exist for ${materialNumber}.`);
+    return byNumber.versionNo;
+  }
+  return version?.versionNo ?? null;
+}
+async function pinnedBomVersionAlarm(materialNumber, versionNo2) {
+  if (versionNo2 == null) return null;
+  const row2 = await prismaOrThrow().bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: versionNo2 }, select: { status: true } });
+  if (!row2 || ["APPROVED", "PUBLISHED"].includes(row2.status)) return null;
+  return `ALARM: BOM version ${versionNo2} of ${materialNumber} is ${row2.status.toLowerCase()} now. The line was made with it, so it is read as it was; please check it.`;
+}
+async function updateBomVersion(actor, input) {
+  const prisma5 = prismaOrThrow();
+  const existing = await prisma5.bomVersion.findUnique({ where: { id: input.id } });
+  if (!existing) throw issue("NOT_FOUND", "BOM version not found.");
+  const status = input.status?.toUpperCase();
+  const changesStanding = status && status !== existing.status || input.effectiveFrom !== void 0 || input.effectiveTo !== void 0;
+  if (changesStanding && await prisma5.cableVersion.count({ where: { bomVersionId: existing.id } }) > 0) {
+    throw issue("INVALID_STATE", `BOM version ${existing.versionNo} of ${existing.cableMaterialNumber} is read by cable versions (and the quotations made with them), so its status and dates are not changed. Add the next BOM version instead.`);
+  }
+  if (status && !["DRAFT", "APPROVED", "SUPERSEDED", "RETIRED"].includes(status)) throw issue("VALIDATION_FAILED", "Invalid BOM version status.");
+  if (status === "APPROVED") {
+    const overlap = await prisma5.bomVersion.findFirst({ where: { cableMaterialNumber: existing.cableMaterialNumber, status: "APPROVED", id: { not: existing.id }, OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: input.effectiveTo ? new Date(input.effectiveTo) : /* @__PURE__ */ new Date("2999-12-31") } }] } });
+    if (overlap && !input.effectiveFrom && !input.effectiveTo) throw issue("INVALID_STATE", `BOM version ${overlap.versionNo} is already approved for this cable; retire or bound it before approving another.`);
+  }
+  const updated = await prisma5.bomVersion.update({
+    where: { id: input.id },
+    data: {
+      ...status ? { status, approvedById: status === "APPROVED" ? actor.id || actor.email || null : existing.approvedById, approvedAt: status === "APPROVED" ? /* @__PURE__ */ new Date() : existing.approvedAt } : {},
+      ...input.label !== void 0 ? { label: input.label?.trim() || null } : {},
+      ...input.effectiveFrom !== void 0 ? { effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : null } : {},
+      ...input.effectiveTo !== void 0 ? { effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : null } : {}
+    }
+  });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: "BomVersion", entityId: updated.id, action: "UPDATE", oldValue: existing, newValue: updated });
+  return updated;
+}
+var inForceOn, startOfToday;
+var init_bomVersionRepository = __esm({
+  "src/server/bomVersionRepository.ts"() {
+    init_db();
+    init_serverAudit();
+    init_domainError();
+    inForceOn = (date2) => ({
+      status: { in: ["APPROVED", "PUBLISHED"] },
+      OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: date2 } }],
+      AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: date2 } }] }]
+    });
+    startOfToday = () => new Date((/* @__PURE__ */ new Date()).toISOString().slice(0, 10));
+  }
+});
+
 // src/domain/permissionCatalog.ts
 function permissionCode(p) {
   return `${p.module}:${p.resource}:${p.action}`;
@@ -1086,9 +1308,9 @@ function isCustomerInactiveForQuotingError(err) {
 function assertCompanyStatusAllowsQuoting(customerMasterId, status) {
   if (customerMasterId && status === "INACTIVE") throw customerInactiveForQuotingError(customerMasterId);
 }
-async function assertCustomerActiveForQuoting(db13, customerMasterId) {
+async function assertCustomerActiveForQuoting(db14, customerMasterId) {
   if (!customerMasterId) return;
-  const company2 = await db13.customer.findUnique({ where: { id: customerMasterId }, select: { status: true } });
+  const company2 = await db14.customer.findUnique({ where: { id: customerMasterId }, select: { status: true } });
   assertCompanyStatusAllowsQuoting(customerMasterId, company2?.status);
 }
 function respondIfCustomerInactiveForQuoting(err, res) {
@@ -1116,6 +1338,170 @@ var init_customerCompanyStatus = __esm({
     COMPANY_INACTIVE_SIGN_IN_MESSAGE = "Your company account is inactive. Contact your account manager.";
     CUSTOMER_INACTIVE_FOR_QUOTING_MESSAGE = "Activate customer before quoting";
     CUSTOMER_INACTIVE_REASON = "CUSTOMER_INACTIVE";
+  }
+});
+
+// src/domain/salesQuotationNumber.ts
+function sequenceCounterCode(code) {
+  const key2 = String(code || "").trim().toUpperCase();
+  return SHARED_COUNTERS[key2] ?? key2;
+}
+function isQuotationNumberSpace(code) {
+  return sequenceCounterCode(code) === SALES_QUOTATION_COUNTER_CODE;
+}
+function metadataRecord(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function isSalesQuotationRecord(commercialMetadata) {
+  return metadataRecord(commercialMetadata).inquiryProcessSource === "CREATED_BY_SALES";
+}
+function inquiryNumberSequenceFor(commercialMetadata) {
+  return isSalesQuotationRecord(commercialMetadata) ? SALES_QUOTATION_SEQUENCE_CODE : INQUIRY_SEQUENCE_CODE;
+}
+function recordNoun(commercialMetadata) {
+  return isSalesQuotationRecord(commercialMetadata) ? "Quotation" : "Inquiry";
+}
+function legacyInquiryNumbers(commercialMetadata) {
+  const raw = metadataRecord(commercialMetadata)[LEGACY_INQUIRY_NUMBERS_META_KEY];
+  return Array.isArray(raw) ? raw.filter((v) => typeof v === "string" && v.trim() !== "") : [];
+}
+function versionStoredNumber(firstNumber, versionNo2) {
+  const n2 = versionNo2 && versionNo2 > 1 ? versionNo2 : 1;
+  return n2 === 1 ? firstNumber : `${firstNumber}-V${n2}`;
+}
+function parseStandardNumber(value) {
+  const match = STANDARD_NUMBER.exec(String(value || "").trim());
+  if (!match) return null;
+  return { prefix: match[1].toUpperCase(), yy: match[2], digits: match[3], serial: Number(match[3]) };
+}
+function splitVersionedNumber(value) {
+  const match = VERSIONED_NUMBER.exec(String(value || "").trim());
+  if (!match) return { first: String(value || "").trim(), versionNo: null };
+  return { first: match[1], versionNo: Number(match[2]) };
+}
+function looksLikeRecordNumber(value) {
+  const text19 = String(value || "").trim();
+  return STANDARD_NUMBER.test(text19) || VERSIONED_NUMBER.test(text19);
+}
+var SALES_QUOTATION_SEQUENCE_CODE, SALES_QUOTATION_COUNTER_CODE, INQUIRY_SEQUENCE_CODE, SALES_QUOTATION_PREFIX, SALES_QUOTATION_FORMAT, LEGACY_INQUIRY_NUMBERS_META_KEY, SALES_QUOTATION_RENUMBERED_AT_META_KEY, SALES_QUOTATION_REFERENCES_AT_META_KEY, SALES_QUOTATION_RENUMBER_META_KEYS, SHARED_COUNTERS, STANDARD_NUMBER, VERSIONED_NUMBER;
+var init_salesQuotationNumber = __esm({
+  "src/domain/salesQuotationNumber.ts"() {
+    SALES_QUOTATION_SEQUENCE_CODE = "QUO_SALES";
+    SALES_QUOTATION_COUNTER_CODE = "QUO_COMMERCIAL";
+    INQUIRY_SEQUENCE_CODE = "INQ_COMMERCIAL";
+    SALES_QUOTATION_PREFIX = "QUO";
+    SALES_QUOTATION_FORMAT = "{PREFIX}{YY}-{#####}";
+    LEGACY_INQUIRY_NUMBERS_META_KEY = "legacyInquiryNumbers";
+    SALES_QUOTATION_RENUMBERED_AT_META_KEY = "salesQuotationRenumberedAt";
+    SALES_QUOTATION_REFERENCES_AT_META_KEY = "salesQuotationReferencesAt";
+    SALES_QUOTATION_RENUMBER_META_KEYS = [
+      LEGACY_INQUIRY_NUMBERS_META_KEY,
+      SALES_QUOTATION_RENUMBERED_AT_META_KEY,
+      SALES_QUOTATION_REFERENCES_AT_META_KEY
+    ];
+    SHARED_COUNTERS = {
+      [SALES_QUOTATION_SEQUENCE_CODE]: SALES_QUOTATION_COUNTER_CODE
+    };
+    STANDARD_NUMBER = /^([A-Z]+)(\d{2})-(\d+)$/i;
+    VERSIONED_NUMBER = /^([A-Z]+\d{2}-\d+)-V(\d+)$/i;
+  }
+});
+
+// src/domain/inquiryProcessResolver.ts
+function resolveInquiryProcessFromCustomer(customer) {
+  if (!customer) return SYSTEM_DEFAULT_INQUIRY_PROCESS;
+  if (customer.defaultInquiryProcessCode) {
+    return {
+      processCode: customer.defaultInquiryProcessCode,
+      source: "CUSTOMER_OVERRIDE"
+    };
+  }
+  const classificationCode = customer.classification?.defaultInquiryProcessCode;
+  if (classificationCode) {
+    return {
+      processCode: classificationCode,
+      source: "CUSTOMER_CLASSIFICATION"
+    };
+  }
+  const segmentCode = customer.segment?.defaultInquiryProcessCode;
+  if (segmentCode) {
+    return {
+      processCode: segmentCode,
+      source: "CUSTOMER_SEGMENT"
+    };
+  }
+  const groupCode = customer.customerGroup?.defaultInquiryProcessCode;
+  if (groupCode) {
+    return {
+      processCode: groupCode,
+      source: "CUSTOMER_GROUP"
+    };
+  }
+  return SYSTEM_DEFAULT_INQUIRY_PROCESS;
+}
+function inquiryProcessForCreator(creatorUserType, customerProcess) {
+  if (creatorUserType === "customer") return customerProcess;
+  return { processCode: "STANDARD_WORKFLOW", source: "CREATED_BY_SALES" };
+}
+function commercialMetadataRecord(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value;
+  }
+  return {};
+}
+function stripClientInquiryProcessOverrides(metadata) {
+  const next = { ...metadata };
+  for (const key2 of INQUIRY_PROCESS_METADATA_KEYS) {
+    delete next[key2];
+  }
+  for (const key2 of SALES_QUOTATION_RENUMBER_META_KEYS) {
+    delete next[key2];
+  }
+  return next;
+}
+function applyInquiryProcessToMetadata(metadata, resolved, assignedAt = /* @__PURE__ */ new Date()) {
+  return {
+    ...metadata,
+    inquiryProcessCode: resolved.processCode,
+    inquiryProcessSource: resolved.source,
+    inquiryProcessAssignedAt: assignedAt.toISOString()
+  };
+}
+function preserveImmutableInquiryProcess(existing, incoming) {
+  const stripped = stripClientInquiryProcessOverrides(incoming);
+  const merged = { ...existing, ...stripped };
+  if (existing.inquiryProcessCode) {
+    merged.inquiryProcessCode = existing.inquiryProcessCode;
+    merged.inquiryProcessSource = existing.inquiryProcessSource;
+    if (existing.inquiryProcessAssignedAt) {
+      merged.inquiryProcessAssignedAt = existing.inquiryProcessAssignedAt;
+    }
+  }
+  return merged;
+}
+function readInquiryProcessFromMetadata(metadata) {
+  const meta2 = commercialMetadataRecord(metadata);
+  const code = meta2.inquiryProcessCode;
+  const source = meta2.inquiryProcessSource;
+  if (code !== "VIP_FAST_TRACK" && code !== "STANDARD_WORKFLOW") return null;
+  if (source !== "CUSTOMER_OVERRIDE" && source !== "CUSTOMER_GROUP" && source !== "CUSTOMER_CLASSIFICATION" && source !== "CUSTOMER_SEGMENT" && source !== "SYSTEM_DEFAULT" && source !== "CREATED_BY_SALES") {
+    return { processCode: code, source: "SYSTEM_DEFAULT" };
+  }
+  return { processCode: code, source };
+}
+var INQUIRY_PROCESS_METADATA_KEYS, SYSTEM_DEFAULT_INQUIRY_PROCESS;
+var init_inquiryProcessResolver = __esm({
+  "src/domain/inquiryProcessResolver.ts"() {
+    init_salesQuotationNumber();
+    INQUIRY_PROCESS_METADATA_KEYS = [
+      "inquiryProcessCode",
+      "inquiryProcessSource",
+      "inquiryProcessAssignedAt"
+    ];
+    SYSTEM_DEFAULT_INQUIRY_PROCESS = {
+      processCode: "STANDARD_WORKFLOW",
+      source: "SYSTEM_DEFAULT"
+    };
   }
 });
 
@@ -1184,6 +1570,9 @@ async function sessionIsActive(sessionId, userId) {
   if (session.expiresAt < /* @__PURE__ */ new Date()) return false;
   return true;
 }
+function isVipCompanyUser(userType, scope, company2) {
+  return userType === "customer" && scope === "resolved" && resolveInquiryProcessFromCustomer(company2).processCode === "VIP_FAST_TRACK";
+}
 async function hydrateActorFromDatabase(actor) {
   if (!actor.id) return actor;
   const prisma5 = getPrisma();
@@ -1200,7 +1589,18 @@ async function hydrateActorFromDatabase(actor) {
           }
         },
         // A6: a link counts only when the link and its company are ACTIVE (company status controls access).
-        customerUsers: { where: ACTIVE_COMPANY_LINK, include: { customer: true } }
+        customerUsers: {
+          where: ACTIVE_COMPANY_LINK,
+          include: {
+            customer: {
+              include: {
+                customerGroup: { select: { defaultInquiryProcessCode: true } },
+                classification: { select: { defaultInquiryProcessCode: true } },
+                segment: { select: { defaultInquiryProcessCode: true } }
+              }
+            }
+          }
+        }
       }
     });
     if (!user) {
@@ -1263,6 +1663,7 @@ async function hydrateActorFromDatabase(actor) {
       customerScopeStatus,
       department: user.department || void 0,
       accountStatus: user.status,
+      ...isVipCompanyUser(user.userType, customerScopeStatus, primary) ? { vipCustomer: true } : {},
       permissionCodes: codes,
       permissions: deriveLegacyPermissions(codes)
     };
@@ -1284,6 +1685,7 @@ var init_auth = __esm({
     import_node_crypto = require("node:crypto");
     init_seedPasswordPolicy();
     init_customerCompanyStatus();
+    init_inquiryProcessResolver();
     MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
     JWT_SECRET = resolveJwtSecret();
     JWT_ISSUER = "Energya.DotNet9.JwtAuthority";
@@ -1542,51 +1944,6 @@ var init_bomImportLines = __esm({
   }
 });
 
-// src/platform/audit/auditLogService.ts
-function readStore() {
-  if (typeof window === "undefined") return memoryStore;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed3 = JSON.parse(raw);
-    return Array.isArray(parsed3) ? parsed3 : [];
-  } catch {
-    return [];
-  }
-}
-function writeStore(entries2) {
-  memoryStore = entries2;
-  if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries2));
-}
-function appendAudit(entry) {
-  const full = {
-    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    at: entry.at || (/* @__PURE__ */ new Date()).toISOString(),
-    actorId: entry.actorId,
-    actorName: entry.actorName,
-    entity: entry.entity,
-    entityId: entry.entityId,
-    action: entry.action,
-    oldValue: entry.oldValue,
-    newValue: entry.newValue,
-    message: entry.message
-  };
-  const next = [full, ...readStore()].slice(0, 2e3);
-  writeStore(next);
-  return full;
-}
-var AUDIT_STORAGE_KEY, AUDIT_LS_CLASS, AUDIT_LOCAL_IS_AUTHORITATIVE, STORAGE_KEY, memoryStore;
-var init_auditLogService = __esm({
-  "src/platform/audit/auditLogService.ts"() {
-    AUDIT_STORAGE_KEY = "energya_platform_audit_v1";
-    AUDIT_LS_CLASS = "LEGACY_TELEMETRY";
-    AUDIT_LOCAL_IS_AUTHORITATIVE = false;
-    STORAGE_KEY = AUDIT_STORAGE_KEY;
-    memoryStore = [];
-  }
-});
-
 // src/domain/v2AdvancedCableSearch.ts
 var v2AdvancedCableSearch_exports = {};
 __export(v2AdvancedCableSearch_exports, {
@@ -1646,30 +2003,30 @@ function prismaStringFilter(value, mode) {
 }
 function parseAdvancedCableSearchQuery(params, actorKind) {
   const matchMode = parseMatchMode(params.matchMode);
-  const pick3 = (key2) => {
+  const pick4 = (key2) => {
     const v = trimSearchInput(params[key2]);
     return v || void 0;
   };
   return {
-    q: pick3("q"),
+    q: pick4("q"),
     matchMode,
-    materialNumber: pick3("materialNumber"),
-    itemCode: pick3("itemCode"),
-    customerCode: pick3("customerCode"),
-    family: pick3("family"),
-    voltageClass: pick3("voltageClass"),
-    voltage: pick3("voltage"),
-    standard: pick3("standard"),
-    conductor: pick3("conductor"),
-    conductorSize: pick3("conductorSize"),
-    cores: pick3("cores"),
-    insulation: pick3("insulation"),
-    screen: pick3("screen"),
-    armour: pick3("armour"),
-    sheath: pick3("sheath"),
-    description: pick3("description"),
-    diameter: pick3("diameter"),
-    weight: pick3("weight"),
+    materialNumber: pick4("materialNumber"),
+    itemCode: pick4("itemCode"),
+    customerCode: pick4("customerCode"),
+    family: pick4("family"),
+    voltageClass: pick4("voltageClass"),
+    voltage: pick4("voltage"),
+    standard: pick4("standard"),
+    conductor: pick4("conductor"),
+    conductorSize: pick4("conductorSize"),
+    cores: pick4("cores"),
+    insulation: pick4("insulation"),
+    screen: pick4("screen"),
+    armour: pick4("armour"),
+    sheath: pick4("sheath"),
+    description: pick4("description"),
+    diameter: pick4("diameter"),
+    weight: pick4("weight"),
     page: parseSearchPage(params.page),
     pageSize: parseSearchPageSize(params.pageSize, actorKind),
     sortBy: parseSortField(params.sortBy),
@@ -1853,9 +2210,9 @@ function parseCableDescriptionConstruction(description) {
     sheath: null,
     standard: null
   };
-  const text18 = String(description || "").replace(/\s+/g, " ").trim();
-  if (!text18) return result;
-  const words = text18.split(" ");
+  const text19 = String(description || "").replace(/\s+/g, " ").trim();
+  if (!text19) return result;
+  const words = text19.split(" ");
   const firstNumeric = words.findIndex((w) => /^\(?\d/.test(w));
   const prefix = (firstNumeric < 0 ? words : words.slice(0, firstNumeric)).join(" ");
   const layers = prefix.split("/").map((layer) => layer.trim().split(" ")[0] || "").filter(Boolean);
@@ -1865,7 +2222,7 @@ function parseCableDescriptionConstruction(description) {
     result.conductor = firstConductor;
     rest = layers.slice(1);
   } else {
-    result.conductor = conductorFromLooseText(text18, layers.length === 1 ? layers[0] : "");
+    result.conductor = conductorFromLooseText(text19, layers.length === 1 ? layers[0] : "");
   }
   const layered = layers.length >= 2;
   if (layered && rest.length) {
@@ -1879,37 +2236,37 @@ function parseCableDescriptionConstruction(description) {
     if (rest.length >= 2 && SHEATH_TOKEN[last]) result.sheath = SHEATH_TOKEN[last];
     if (!result.armour && result.conductor && result.insulation && result.sheath) result.armour = "Unarmoured";
   }
-  const screen = text18.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
+  const screen = text19.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
   if (screen) result.screen = SCREEN_TOKEN[screen[1].replace(/\s+/g, "").toUpperCase()] ?? screen[1].toUpperCase();
-  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text18)) result.screen = "AF";
-  const coresAndSize = parseCoresAndSize(text18);
+  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text19)) result.screen = "AF";
+  const coresAndSize = parseCoresAndSize(text19);
   result.cores = coresAndSize.cores;
   result.conductorSize = coresAndSize.size;
-  const standard = text18.match(
+  const standard = text19.match(
     /(?:^|[\s(])((?:IEC|BS|EN|HD|VDE|DIN|NFC|NF C|ICEA|AS\/NZS|SANS|UL|SASO|GSO)\s*\d[\dA-Za-z.\-]*(?:\s*(?:Pt|Part)\.?\s*[\dA-Za-z.\-]+)?)/i
   );
   if (standard) result.standard = standard[1].replace(/\s+/g, " ").trim();
   return result;
 }
 function parseCableDescriptionVoltage(description) {
-  const text18 = String(description || "");
-  const kv = text18.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
+  const text19 = String(description || "");
+  const kv = text19.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
   if (kv) return `${kv[1]}/${kv[2]} kV`;
-  const volts = text18.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
+  const volts = text19.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
   if (volts) return `${volts[1]}/${volts[2]} V`;
   return null;
 }
-function conductorFromLooseText(text18, designation2) {
-  const metal = text18.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
+function conductorFromLooseText(text19, designation2) {
+  const metal = text19.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
   if (metal) return CONDUCTOR_TOKEN[metal[1].toLowerCase()] ?? null;
   const vde = designation2.match(/^\(?N(A)?\)?(?:2X|Y)/);
   if (vde) return vde[1] ? "Aluminium" : "Copper";
   return null;
 }
-function parseCoresAndSize(text18) {
-  const pairs = text18.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX\xD7]\\s*(\\d+)\\s*[xX\xD7]\\s*(${NUM})`));
+function parseCoresAndSize(text19) {
+  const pairs = text19.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX\xD7]\\s*(\\d+)\\s*[xX\xD7]\\s*(${NUM})`));
   if (pairs) return { cores: String(Number(pairs[1]) * Number(pairs[2])), size: pairs[3] };
-  const main = text18.match(
+  const main = text19.match(
     new RegExp(`(?<![\\w.])(${NUM})\\s*[xX\xD7]\\s*(${NUM})(?:\\s*\\/\\s*${NUM})?(?:\\s*\\+\\s*(?:(\\d+)\\s*[xX\xD7]\\s*)?(${NUM})(?:\\s*\\/\\s*${NUM})?)?`)
   );
   if (main) {
@@ -1917,9 +2274,9 @@ function parseCoresAndSize(text18) {
     if (extraSize) return { cores: String(Number(cores) + Number(extraCores || 1)), size: `${size}+${extraSize}` };
     return { cores, size };
   }
-  const coreWord = text18.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text18) ? [null, "1"] : null);
-  const coreSize = text18.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX\xD7]\\s*(${NUM})`, "i"));
-  const plainSize = text18.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm\xB2|sq\\.?\\s*mm|sqmm)`, "i"));
+  const coreWord = text19.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text19) ? [null, "1"] : null);
+  const coreSize = text19.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX\xD7]\\s*(${NUM})`, "i"));
+  const plainSize = text19.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm\xB2|sq\\.?\\s*mm|sqmm)`, "i"));
   return {
     cores: coreWord ? String(coreWord[1]) : null,
     size: coreSize ? coreSize[1] : plainSize ? plainSize[1] : null
@@ -1927,19 +2284,19 @@ function parseCoresAndSize(text18) {
 }
 function mergeCableConstructionDisplay(row2) {
   const parsed3 = parseCableDescriptionConstruction(row2.description);
-  const pick3 = (stored, fallback) => {
+  const pick4 = (stored, fallback) => {
     const v = String(stored || "").trim();
     return v || fallback;
   };
   return {
-    conductor: pick3(row2.conductor, parsed3.conductor),
-    conductorSize: pick3(row2.conductorSize, parsed3.conductorSize),
-    cores: pick3(row2.cores, parsed3.cores),
-    insulation: pick3(row2.insulation, parsed3.insulation),
-    screen: pick3(row2.screen, parsed3.screen),
-    armour: pick3(row2.armour, parsed3.armour),
-    sheath: pick3(row2.sheath, parsed3.sheath),
-    standard: pick3(row2.standard, parsed3.standard)
+    conductor: pick4(row2.conductor, parsed3.conductor),
+    conductorSize: pick4(row2.conductorSize, parsed3.conductorSize),
+    cores: pick4(row2.cores, parsed3.cores),
+    insulation: pick4(row2.insulation, parsed3.insulation),
+    screen: pick4(row2.screen, parsed3.screen),
+    armour: pick4(row2.armour, parsed3.armour),
+    sheath: pick4(row2.sheath, parsed3.sheath),
+    standard: pick4(row2.standard, parsed3.standard)
   };
 }
 function catalogProductHasCostingLeak(product) {
@@ -2075,10 +2432,10 @@ function canonicalVoltage(raw) {
   return v;
 }
 function voltageFromDescription(description) {
-  const text18 = clean(description);
-  const kv = text18.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV\b/i);
+  const text19 = clean(description);
+  const kv = text19.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*kV\b/i);
   if (kv) return canonicalVoltage(`${kv[1]}/${kv[2]} kV`);
-  const volts = text18.match(/(\d{3,})\s*\/\s*(\d{3,})\s*V\b/i);
+  const volts = text19.match(/(\d{3,})\s*\/\s*(\d{3,})\s*V\b/i);
   if (volts) return canonicalVoltage(`${volts[1]}/${volts[2]}V`);
   return null;
 }
@@ -2102,11 +2459,11 @@ function canonicalCatalogValue(key2, raw) {
   const k = v.toLowerCase();
   switch (key2) {
     case "voltageClass": {
-      const upper2 = v.toUpperCase().replace(/\./g, "");
-      if (upper2.startsWith("LV") || upper2.startsWith("LOW")) return "LV";
-      if (upper2.startsWith("MV") || upper2.startsWith("MEDIUM")) return "MV";
-      if (upper2.startsWith("HV") || upper2.startsWith("HIGH")) return "HV";
-      return upper2;
+      const upper3 = v.toUpperCase().replace(/\./g, "");
+      if (upper3.startsWith("LV") || upper3.startsWith("LOW")) return "LV";
+      if (upper3.startsWith("MV") || upper3.startsWith("MEDIUM")) return "MV";
+      if (upper3.startsWith("HV") || upper3.startsWith("HIGH")) return "HV";
+      return upper3;
     }
     case "voltage":
       return canonicalVoltage(v);
@@ -2229,15 +2586,8 @@ var init_customerCatalogFacetFilter = __esm({
 
 // src/server/cableVersions/cableVersionContext.ts
 async function setCableVersionContext(tx, ctx) {
-  const settings = [
-    ["app.cable_version_by", ctx.by?.trim() ?? ""],
-    ["app.cable_version_reason", ctx.reason?.trim().slice(0, 500) ?? ""],
-    ["app.cable_version_batch", ctx.batch?.trim() ?? ""],
-    ["app.cable_version_bom", ctx.bomVersionId?.trim() ?? ""]
-  ];
-  for (const [name, value] of settings) {
-    await tx.$queryRaw`SELECT set_config(${name}, ${value}, true)`;
-  }
+  await tx.$queryRaw`SELECT set_config('app.cable_version_by', ${ctx.by?.trim() ?? ""}, true), set_config('app.cable_version_reason', ${ctx.reason?.trim().slice(0, 500) ?? ""}, true),
+    set_config('app.cable_version_batch', ${ctx.batch?.trim() ?? ""}, true), set_config('app.cable_version_bom', ${ctx.bomVersionId?.trim() ?? ""}, true)`;
 }
 async function withCableVersionContext(prisma5, ctx, work) {
   return prisma5.$transaction(async (tx) => {
@@ -2263,6 +2613,12 @@ async function bomVersionIsUsed(tx, materialNumber, bomVersionNo) {
   }
   const named = await tx.commercialInquiryLine.count({ where: { materialNumber } }) + await tx.commercialQuotationLine.count({ where: { materialNumber } });
   return named > 0;
+}
+async function usedBomSpansVersions(tx, materialNumber, versionNos) {
+  const numbers = [...new Set(versionNos)];
+  if (numbers.length < 2) return false;
+  for (const versionNo2 of numbers) if (await bomVersionIsUsed(tx, materialNumber, versionNo2)) return true;
+  return false;
 }
 async function assertUsedBomUnchanged(tx, materialNumber, bomVersionNo, incoming) {
   if (!await bomVersionIsUsed(tx, materialNumber, bomVersionNo)) return;
@@ -2324,6 +2680,84 @@ var init_customCableBom = __esm({
   }
 });
 
+// src/domain/cableLibrary/importCells.ts
+function asImportCell(v) {
+  if (v === null || v === void 0) return { value: null, text: "" };
+  if (typeof v === "object" && "value" in v && "text" in v) return v;
+  const value = typeof v === "number" || typeof v === "boolean" ? v : String(v);
+  return { value, text: String(v) };
+}
+function cellText(raw) {
+  const cell4 = asImportCell(raw);
+  if (cell4.error || cell4.formulaWithoutValue || cell4.format === "date" || cell4.value === null) return "";
+  if (typeof cell4.value === "number") {
+    const shown3 = cell4.text.trim();
+    if (/^0\d+$/.test(shown3) && Number(shown3) === cell4.value) return shown3;
+    return String(realNumber(cell4.value));
+  }
+  if (typeof cell4.value === "boolean") return collapse(cell4.text);
+  return collapse(cell4.value);
+}
+function isBlankCell(raw) {
+  const cell4 = asImportCell(raw);
+  return !cell4.error && !cell4.formulaWithoutValue && cell4.format !== "date" && cellText(cell4) === "";
+}
+function cellFault(raw) {
+  const cell4 = asImportCell(raw);
+  if (cell4.error) return `the cell holds the Excel error ${cell4.text || "#VALUE!"}.`;
+  if (cell4.formulaWithoutValue) return "the formula has no saved result. Open the file in Excel, save it and upload it again.";
+  if (cell4.format === "date") return `the cell holds a date or a time${cell4.text ? ` (shown as ${cell4.text})` : ""}. Format the cell as Text and type the value again.`;
+  return null;
+}
+function identifierFault(raw) {
+  const cell4 = asImportCell(raw);
+  if (typeof cell4.value !== "number") return null;
+  if (cell4.value >= 1e15) return `the code is a number of more than 15 digits, so Excel has already lost some of them. Format the cell as Text and type the code again.`;
+  if (cell4.general && Number.isInteger(cell4.value) && cell4.value >= 1e11) return null;
+  const shown3 = cell4.text.trim();
+  if (/^\d+$/.test(shown3) && Number(shown3) === cell4.value) return null;
+  return `the code is a number shown as "${shown3}". Format the cell as Text and type the code as text.`;
+}
+function parseNumberText(s2) {
+  const sign = s2.startsWith("-") ? -1 : 1;
+  const body2 = s2.replace(/^[+-]/, "");
+  const comma = body2.lastIndexOf(",");
+  const dot = body2.lastIndexOf(".");
+  let plain = null;
+  if (comma >= 0 && dot >= 0) {
+    if (comma < dot) plain = /^\d{1,3}(,\d{3})+\.\d+$/.test(body2) ? body2.replace(/,/g, "") : null;
+    else plain = /^\d{1,3}(\.\d{3})+,\d+$/.test(body2) ? body2.replace(/\./g, "").replace(",", ".") : null;
+  } else if (comma >= 0) {
+    if (body2.indexOf(",") !== comma) plain = /^\d{1,3}(,\d{3})+$/.test(body2) ? body2.replace(/,/g, "") : null;
+    else plain = /^\d*,\d+$/.test(body2) ? body2.replace(",", ".") : null;
+  } else {
+    plain = /^(\d+|\d*\.\d+)$/.test(body2) ? body2 : null;
+  }
+  return plain === null ? null : sign * Number(plain);
+}
+function cellNumber(raw) {
+  const cell4 = asImportCell(raw);
+  const fault = cellFault(cell4);
+  if (fault) return { ok: false, reason: fault };
+  if (cell4.format === "percent") return { ok: false, ambiguous: true, reason: `the cell is formatted as a percentage (shown as ${cell4.text}). Format it as a number and type the value again.` };
+  if (typeof cell4.value === "number") return Number.isFinite(cell4.value) ? { ok: true, value: realNumber(cell4.value) } : { ok: false, reason: `"${cell4.text}" is not a number.` };
+  const s2 = cellText(cell4);
+  if (!s2) return { ok: true, value: null };
+  const two = /^[+-]?(\d{1,3}),(\d{3})$/.exec(s2);
+  if (two && Number(two[1]) !== 0) {
+    return { ok: false, ambiguous: true, reason: `"${s2}" can be read two ways (${two[1]}${two[2]} or ${two[1]}.${two[2]}). Type it as a number in Excel.` };
+  }
+  const n2 = parseNumberText(s2);
+  return n2 === null || !Number.isFinite(n2) ? { ok: false, reason: `"${s2}" is not a number.` } : { ok: true, value: n2 };
+}
+var collapse, realNumber;
+var init_importCells = __esm({
+  "src/domain/cableLibrary/importCells.ts"() {
+    collapse = (s2) => s2.replace(/\s+/g, " ").trim();
+    realNumber = (n2) => Number(n2.toPrecision(15));
+  }
+});
+
 // src/domain/cableLibrary/cableImport.ts
 function missingColumns(header, expected) {
   const have = new Set(header.map((h) => keyOf(cell(h))));
@@ -2333,19 +2767,82 @@ function columnIndex(header) {
   const index = new Map(header.map((h, i) => [keyOf(cell(h)), i]));
   return (label2) => index.get(keyOf(label2)) ?? -1;
 }
+function headerOf(table2) {
+  const at2 = Math.max(0, table2.findIndex((r) => (r ?? []).some((c) => !isBlankCell(c))));
+  return { header: table2[at2] ?? [], at: at2 };
+}
+function duplicateColumnProblems(header, expected, sheet) {
+  const keys = header.map((h) => keyOf(cell(h)));
+  return expected.filter((c) => keys.filter((k) => k === keyOf(c)).length > 1).map((c) => `The "${sheet}" sheet has the column ${c} more than once.`);
+}
+function unreadColumnNotes(table2, headerAt, expected, prefix) {
+  const known5 = new Set(expected.map(keyOf));
+  const header = table2[headerAt] ?? [];
+  const used = /* @__PURE__ */ new Set();
+  for (let r = headerAt + 1; r < table2.length; r += 1) (table2[r] ?? []).forEach((c, i) => {
+    if (!isBlankCell(c)) used.add(i);
+  });
+  return [...used].sort((a, b) => a - b).filter((i) => !known5.has(keyOf(cell(header[i]))) || !keyOf(cell(header[i]))).map((i) => `${prefix}olumn ${cell(header[i]) || `${columnLetter(i)} (no heading)`} is not in the template and was not read.`);
+}
+function faultsOfRow(raw, columns, at2, sheet, sheetRow) {
+  return columns.flatMap((column2) => {
+    const fault = cellFault(raw[at2(column2)]) ?? (IDENTIFIER_COLUMNS.has(column2) ? identifierFault(raw[at2(column2)]) : null);
+    return fault ? [`Sheet "${sheet}", row ${sheetRow}, column ${column2}: ${fault}`] : [];
+  });
+}
+function storedImportNumber(stored) {
+  const t = cellText(stored);
+  if (!t) return { ok: true, value: null };
+  const plain = Number(t);
+  const read6 = Number.isFinite(plain) && String(plain) === t ? { ok: true, value: plain } : cellNumber(t);
+  if (read6.ok && read6.value !== null && !(read6.value > 0)) return { ok: false, reason: `"${t}" is not a number above zero.` };
+  return read6;
+}
+function importApprovalBlockers(row2, masterNumber, rawMaterials) {
+  const out = [];
+  if (!row2.existingMaterial && masterNumber !== null) out.push(enteredLaterMessage(masterNumber));
+  if (row2.existingMaterial && masterNumber === null) out.push(cableGoneMessage(row2.materialNumber));
+  if (rawMaterials) {
+    for (const line of row2.bom) if (!rawMaterials.has(line.rawMaterialCode)) out.push(unknownRawMaterialMessage(line.sheetRow, line.rawMaterialCode));
+  }
+  const unreadable = [];
+  for (const column2 of IMPORT_NUMBER_COLUMNS) {
+    const n2 = storedImportNumber(row2.values[column2]);
+    if (n2.ok === false) unreadable.push(`column ${column2}: ${n2.reason}`);
+  }
+  for (const line of row2.bom) {
+    const n2 = storedImportNumber(line.consumption);
+    if (n2.ok === false || n2.value === null) unreadable.push(`BOM row ${line.sheetRow}, column Consumption: ${n2.ok === false ? n2.reason : "it is empty."}`);
+  }
+  if (unreadable.length) out.push(`${unreadable.join(" ")} Reject it and upload the file again.`);
+  return out;
+}
 function readImportCableRows(table2) {
-  const header = table2[0] ?? [];
+  const { header, at: headerAt } = headerOf(table2);
   const missing2 = missingColumns(header, IMPORT_CABLE_COLUMNS);
-  if (missing2.length) return { missingColumns: missing2, rows: [], problems: [] };
+  if (missing2.length) return { missingColumns: missing2, rows: [], problems: [], notes: [] };
+  const twice = duplicateColumnProblems(header, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET);
+  if (twice.length) return { missingColumns: [], rows: [], problems: twice, notes: [] };
   const at2 = columnIndex(header);
   const rows = [];
   const problems = [];
   const seen = /* @__PURE__ */ new Map();
-  for (let r = 1; r < table2.length; r += 1) {
+  for (let r = headerAt + 1; r < table2.length; r += 1) {
     const raw = table2[r] ?? [];
-    if (raw.every((c) => !cell(c))) continue;
-    const values = Object.fromEntries(IMPORT_CABLE_COLUMNS.map((c) => [c, cell(raw[at2(c)])]));
+    if (raw.every(isBlankCell)) continue;
     const sheetRow = r + 1;
+    const faults = faultsOfRow(raw, IMPORT_CABLE_COLUMNS, at2, IMPORT_CABLES_SHEET, sheetRow);
+    if (faults.length) {
+      problems.push(...faults);
+      continue;
+    }
+    const values = Object.fromEntries(IMPORT_CABLE_COLUMNS.map((c) => [c, cell(raw[at2(c)])]));
+    for (const column2 of IMPORT_NUMBER_COLUMNS) {
+      const n2 = cellNumber(raw[at2(column2)]);
+      if (n2.ok === false) problems.push(`Row ${sheetRow}, column ${column2}: ${n2.reason}`);
+      else if (n2.value !== null && !(n2.value > 0)) problems.push(`Row ${sheetRow}, column ${column2}: the value must be a number above zero.`);
+      else values[column2] = n2.value === null ? "" : String(n2.value);
+    }
     if (!values["Material No."]) {
       problems.push(`Row ${sheetRow}: the Material No. is empty.`);
       continue;
@@ -2367,25 +2864,37 @@ function readImportCableRows(table2) {
     rows.push({ sheetRow, materialNumber: values["Material No."], c2No: values["C2 No."] || null, designation: values.Designation, values });
   }
   if (rows.length > IMPORT_MAX_ROWS) problems.push(`The sheet has ${rows.length} cables; at most ${IMPORT_MAX_ROWS} are imported at once.`);
-  return { missingColumns: [], rows, problems };
+  return { missingColumns: [], rows, problems, notes: unreadColumnNotes(table2, headerAt, IMPORT_CABLE_COLUMNS, "C") };
 }
 function readImportBomLines(table2) {
-  const header = table2[0] ?? [];
+  const { header, at: headerAt } = headerOf(table2);
   const missing2 = missingColumns(header, IMPORT_BOM_COLUMNS);
-  if (missing2.length) return { missingColumns: missing2, lines: [], problems: [] };
+  if (missing2.length) return { missingColumns: missing2, lines: [], problems: [], notes: [] };
+  const twice = duplicateColumnProblems(header, IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET);
+  if (twice.length) return { missingColumns: [], lines: [], problems: twice, notes: [] };
   const at2 = columnIndex(header);
   const lines = [];
   const problems = [];
-  for (let r = 1; r < table2.length; r += 1) {
+  for (let r = headerAt + 1; r < table2.length; r += 1) {
     const raw = table2[r] ?? [];
-    if (raw.every((c) => !cell(c))) continue;
+    if (raw.every(isBlankCell)) continue;
     const sheetRow = r + 1;
+    const faults = faultsOfRow(raw, IMPORT_BOM_COLUMNS, at2, IMPORT_BOM_SHEET, sheetRow);
+    if (faults.length) {
+      problems.push(...faults);
+      continue;
+    }
     const materialNumber = cell(raw[at2("Material No.")]);
     const rawMaterialCode = cell(raw[at2("Raw Material Code")]);
-    const consumption = Number(cell(raw[at2("Consumption")]).replace(",", "."));
+    const read6 = cellNumber(raw[at2("Consumption")]);
+    const consumption = read6.ok ? read6.value ?? 0 : 0;
     const uom = cell(raw[at2("UoM")]);
     if (!materialNumber || !rawMaterialCode) {
       problems.push(`BOM row ${sheetRow}: the Material No. and the Raw Material Code are both needed.`);
+      continue;
+    }
+    if (read6.ok === false && read6.ambiguous) {
+      problems.push(`BOM row ${sheetRow}, column Consumption: ${read6.reason}`);
       continue;
     }
     if (!(consumption > 0)) {
@@ -2398,30 +2907,64 @@ function readImportBomLines(table2) {
     }
     lines.push({ sheetRow, materialNumber, rawMaterialCode, consumption, uom, processStage: cell(raw[at2("Process Stage")]) });
   }
-  return { missingColumns: [], lines, problems };
+  if (lines.length > IMPORT_BOM_MAX_LINES) problems.push(`The "${IMPORT_BOM_SHEET}" sheet has ${lines.length} lines; at most ${IMPORT_BOM_MAX_LINES} are imported at once.`);
+  return { missingColumns: [], lines, problems, notes: unreadColumnNotes(table2, headerAt, IMPORT_BOM_COLUMNS, "BOM sheet: c") };
+}
+function repeatedBomLineProblems(lines) {
+  const seen = /* @__PURE__ */ new Map();
+  const problems = [];
+  for (const line of lines) {
+    const stage = importBomStage(line.processStage);
+    const key2 = `${line.materialNumber.toUpperCase()}|${line.rawMaterialCode.toUpperCase()}|${stage}`;
+    const first = seen.get(key2);
+    if (first !== void 0) problems.push(`BOM row ${line.sheetRow}: ${line.rawMaterialCode} is repeated for ${line.materialNumber} in the ${stage.toLowerCase()} stage (first on row ${first}). Give each raw material once per stage; an empty stage is the other stage.`);
+    else seen.set(key2, line.sheetRow);
+  }
+  return problems;
 }
 function proposedChangeOf(row2, existing) {
   const out = {};
-  for (const { column, field: field2 } of IMPORT_COMPARED_FIELDS) {
-    const to = row2.values[column];
+  for (const { column: column2, field: field2 } of IMPORT_COMPARED_FIELDS) {
+    let to = row2.values[column2];
     if (!to) continue;
+    if (IMPORT_NUMBER_COLUMNS.includes(column2)) {
+      const n2 = storedImportNumber(to);
+      if (n2.ok && n2.value !== null) to = String(n2.value);
+      else {
+        out[field2] = { from: cell(existing[field2]), to };
+        continue;
+      }
+    }
     if (!same(existing[field2], to)) out[field2] = { from: cell(existing[field2]), to };
   }
   return out;
 }
+function sameBomQuantity(a, aUom, b, bUom) {
+  const six = (n2) => Math.round(Number(n2) * 1e6);
+  return six(a) === six(b) && String(aUom).trim().toLowerCase() === String(bUom).trim().toLowerCase();
+}
+function pairImportBom(fileLines, current) {
+  const waiting = /* @__PURE__ */ new Map();
+  for (const l of current) {
+    const key2 = bomKey(l.rawMaterialCode, l.processStage);
+    waiting.set(key2, [...waiting.get(key2) ?? [], l]);
+  }
+  const pairs = fileLines.map((line) => {
+    const held = waiting.get(bomKey(line.rawMaterialCode, line.processStage)) ?? [];
+    const equal = held.findIndex((h) => sameBomQuantity(h.consumption, h.uom, line.consumption, line.uom));
+    const now = held.splice(Math.max(equal, 0), 1)[0] ?? null;
+    return { line, now, state: !now ? "ADDED" : equal >= 0 ? "SAME" : "CHANGED" };
+  });
+  return [...pairs, ...[...waiting.values()].flat().map((now) => ({ line: null, now, state: "REMOVED" }))];
+}
 function proposedBomChangeOf(fileLines, current) {
   const out = {};
   if (fileLines.length === 0) return out;
-  const now = new Map(current.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
-  const file = new Map(fileLines.map((l) => [bomKey(l.rawMaterialCode, l.processStage), l]));
-  for (const [key2, l] of file) {
-    const has = now.get(key2);
-    if (!has) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: "\u2014", to: bomFigure(l.consumption, l.uom) };
-    else if (Math.abs(has.consumption - l.consumption) > 1e-9 || String(has.uom).toUpperCase() !== String(l.uom).toUpperCase()) {
-      out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(has.consumption, has.uom), to: bomFigure(l.consumption, l.uom) };
-    }
+  for (const { line, now, state } of pairImportBom(fileLines, current)) {
+    if (state === "SAME") continue;
+    const of = line ?? now;
+    out[bomLabel(of.rawMaterialCode, of.processStage)] = { from: now ? bomFigure(now.consumption, now.uom) : "\u2014", to: line ? bomFigure(line.consumption, line.uom) : "removed" };
   }
-  for (const [key2, l] of now) if (!file.has(key2)) out[bomLabel(l.rawMaterialCode, l.processStage)] = { from: bomFigure(l.consumption, l.uom), to: "removed" };
   return out;
 }
 function canUploadCableImport(roleCodes) {
@@ -2438,8 +2981,8 @@ function importChangeForExistingCable(values, existing) {
   const data = {};
   for (const [field2, { to }] of Object.entries(diff)) {
     if (field2 === "diameter" || field2 === "weight") {
-      const n2 = Number(String(to).replace(",", "."));
-      if (Number.isFinite(n2) && n2 > 0) data[field2] = n2;
+      const n2 = storedImportNumber(to);
+      if (n2.ok && n2.value !== null) data[field2] = n2.value;
     } else {
       data[field2] = to;
     }
@@ -2447,14 +2990,16 @@ function importChangeForExistingCable(values, existing) {
   return { data, changedFields: Object.keys(data) };
 }
 function sameImportBom(a, b) {
-  const key2 = (l) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${String(l.processStage ?? "").trim().toUpperCase()}`;
+  const key2 = (l) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${importBomStage(l.processStage)}`;
   const x = a.map(key2).sort();
   const y = b.map(key2).sort();
   return x.length === y.length && x.every((k, i) => k === y[i]);
 }
-var IMPORT_CABLES_SHEET, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_BOM_COLUMNS, IMPORT_MAX_ROWS, cell, keyOf, IMPORT_COMPARED_FIELDS, same, bomKey, bomLabel, bomFigure, TO_MANAGER_ROLE, TO_ENGINEER_ROLE, hasRole, canSeeCableImports;
+var IMPORT_CABLES_SHEET, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_BOM_COLUMNS, IMPORT_MAX_ROWS, IMPORT_BOM_MAX_LINES, IMPORT_MAX_SHEET_ROWS, IMPORT_NUMBER_COLUMNS, cell, keyOf, columnLetter, IDENTIFIER_COLUMNS, enteredLaterMessage, cableGoneMessage, unknownRawMaterialMessage, importBomStage, IMPORT_COMPARED_FIELDS, same, bomKey, bomLabel, bomFigure, TO_MANAGER_ROLE, TO_ENGINEER_ROLE, hasRole, canSeeCableImports;
 var init_cableImport = __esm({
   "src/domain/cableLibrary/cableImport.ts"() {
+    init_customCableBom();
+    init_importCells();
     IMPORT_CABLES_SHEET = "Cables";
     IMPORT_BOM_SHEET = "BOM";
     IMPORT_CABLE_COLUMNS = [
@@ -2476,8 +3021,17 @@ var init_cableImport = __esm({
     ];
     IMPORT_BOM_COLUMNS = ["Material No.", "Raw Material Code", "Consumption", "UoM", "Process Stage"];
     IMPORT_MAX_ROWS = 2e3;
-    cell = (v) => v === null || v === void 0 ? "" : String(v).replace(/\s+/g, " ").trim();
+    IMPORT_BOM_MAX_LINES = 2e4;
+    IMPORT_MAX_SHEET_ROWS = IMPORT_BOM_MAX_LINES + 1;
+    IMPORT_NUMBER_COLUMNS = ["Outer Diameter mm", "Weight kg/km"];
+    cell = cellText;
     keyOf = (label2) => label2.toLowerCase().replace(/[^a-z0-9]/g, "");
+    columnLetter = (index) => (index >= 26 ? columnLetter(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + index % 26);
+    IDENTIFIER_COLUMNS = /* @__PURE__ */ new Set(["Material No.", "C2 No.", "Raw Material Code", "Drum Code"]);
+    enteredLaterMessage = (materialNumber) => `Material number ${materialNumber} entered the Cable Master after the file was uploaded. Upload the file again.`;
+    cableGoneMessage = (materialNumber) => `Cable ${materialNumber} is no longer in the Cable Master.`;
+    unknownRawMaterialMessage = (sheetRow, rawMaterialCode) => `BOM row ${sheetRow}: raw material ${rawMaterialCode} is not in the raw material master.`;
+    importBomStage = (stage) => normalizeBomStage(String(stage ?? "").trim());
     IMPORT_COMPARED_FIELDS = [
       { column: "Designation", field: "description" },
       { column: "Family", field: "family" },
@@ -2501,7 +3055,7 @@ var init_cableImport = __esm({
       const ny = Number(y.replace(",", "."));
       return Number.isFinite(nx) && Number.isFinite(ny) && /^[\d.,\s-]+$/.test(x) && /^[\d.,\s-]+$/.test(y) ? Math.abs(nx - ny) < 1e-6 : x === y;
     };
-    bomKey = (code, stage) => `${String(code).trim().toUpperCase()}|${String(stage ?? "").trim().toUpperCase()}`;
+    bomKey = (code, stage) => `${String(code).trim().toUpperCase()}|${importBomStage(stage)}`;
     bomLabel = (code, stage) => `BOM ${String(code).trim()}${stage ? ` (${String(stage).trim().toLowerCase()})` : ""}`;
     bomFigure = (consumption, uom) => `${Number(consumption.toFixed(6))} ${uom}`.trim();
     TO_MANAGER_ROLE = "TECHNICAL_OFFICE_MANAGER";
@@ -2548,7 +3102,7 @@ var init_bomVersionEnsure = __esm({
 
 // src/server/cableLibrary/cableImportApply.ts
 async function applyImportRowToExistingCable(tx, row2, approver, note) {
-  const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row2.materialNumber} FOR UPDATE`;
+  const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row2.materialNumber} FOR NO KEY UPDATE`;
   if (locked.length === 0) throw issue("CONFLICT", `Cable ${row2.materialNumber} is no longer in the Cable Master.`);
   const existing = await tx.cableMaster.findUniqueOrThrow({ where: { materialNumber: row2.materialNumber } });
   const values = row2.params ?? {};
@@ -2557,7 +3111,7 @@ async function applyImportRowToExistingCable(tx, row2, approver, note) {
   let newBomVersion = null;
   if (fileLines.length > 0) {
     const first = await ensureFirstBomVersion(tx, row2.materialNumber);
-    const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: row2.materialNumber, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+    const currentNo = first?.versionNo ?? null;
     const currentLines = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: row2.materialNumber, ...currentNo != null ? { bomVersion: currentNo } : {} } });
     const differs = !sameImportBom(
       currentLines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom, processStage: String(l.processStage ?? "") })),
@@ -2630,8 +3184,8 @@ async function applyLegacyBomToExistingCable(tx, material, fileLines, batch, app
   };
   const a = total(current.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom })));
   const b = total(fileLines);
-  const same2 = a.size === b.size && [...b].every(([k, v]) => Math.abs((a.get(k) ?? NaN) - v) < 1e-6);
-  if (same2) return { outcome: "UNCHANGED", bomVersionNo: null };
+  const same3 = a.size === b.size && [...b].every(([k, v]) => Math.abs((a.get(k) ?? NaN) - v) < 1e-6);
+  if (same3) return { outcome: "UNCHANGED", bomVersionNo: null };
   const applied = await applyImportRowToExistingCable(
     tx,
     {
@@ -2644,10 +3198,6 @@ async function applyLegacyBomToExistingCable(tx, material, fileLines, batch, app
     { fileName: batch.fileName }
   );
   return { outcome: "NEW_VERSION", bomVersionNo: applied.bomVersionNo };
-}
-async function recordFirstBomVersionOfNewCable(tx, materialNumber) {
-  const first = await ensureFirstBomVersion(tx, materialNumber);
-  if (first) await tx.cableVersion.updateMany({ where: { cableMaterialNumber: materialNumber, bomVersionId: null }, data: { bomVersionId: first.id } });
 }
 var import_client3, IMPORT_BATCH_PREFIX;
 var init_cableImportApply = __esm({
@@ -2893,8 +3443,8 @@ var init_importedCableCalculationAuthority = __esm({
 // src/domain/catalogTestCableExclusion.ts
 function isTestCableMaterialNumber(materialNumber) {
   if (!materialNumber) return false;
-  const upper2 = materialNumber.trim().toUpperCase();
-  return TEST_CABLE_MATERIAL_NUMBER_PREFIXES.some((p) => upper2.startsWith(p));
+  const upper3 = materialNumber.trim().toUpperCase();
+  return TEST_CABLE_MATERIAL_NUMBER_PREFIXES.some((p) => upper3.startsWith(p));
 }
 function excludeTestCablesWhere() {
   return {
@@ -3124,8 +3674,8 @@ var init_cableConstructionFill = __esm({
 });
 
 // src/server/cableDerivedFields.ts
-async function readCableDerivedRecords(db13, materialNumbers) {
-  const rows = await db13.masterSourceAttribute.findMany({
+async function readCableDerivedRecords(db14, materialNumbers) {
+  const rows = await db14.masterSourceAttribute.findMany({
     where: { entityType: CABLE_DERIVED_ENTITY_TYPE, importBatchId: CABLE_DERIVED_BATCH_KEY, ...materialNumbers ? { entityKey: { in: materialNumbers } } : {} },
     select: { entityKey: true, attributesJson: true }
   });
@@ -3136,21 +3686,21 @@ async function readCableDerivedRecords(db13, materialNumbers) {
   }
   return out;
 }
-async function readCableDerivedRecord2(db13, materialNumber) {
-  return (await readCableDerivedRecords(db13, [materialNumber])).get(materialNumber) ?? null;
+async function readCableDerivedRecord2(db14, materialNumber) {
+  return (await readCableDerivedRecords(db14, [materialNumber])).get(materialNumber) ?? null;
 }
-function cableDerivedRecordWrite(db13, materialNumber, record7, previous) {
+function cableDerivedRecordWrite(db14, materialNumber, record7, previous) {
   if (sameCableDerivedRecord(record7, previous)) return null;
   if (!previous && Object.keys(record7.fields).length === 0) return null;
   const attributesJson = { description: record7.description, fields: record7.fields };
-  return db13.masterSourceAttribute.upsert({
+  return db14.masterSourceAttribute.upsert({
     where: { entityType_entityKey_importBatchId: { entityType: CABLE_DERIVED_ENTITY_TYPE, entityKey: materialNumber, importBatchId: CABLE_DERIVED_BATCH_KEY } },
     create: { entityType: CABLE_DERIVED_ENTITY_TYPE, entityKey: materialNumber, importBatchId: CABLE_DERIVED_BATCH_KEY, sourceSystem: "DESCRIPTION", attributesJson },
     update: { attributesJson }
   });
 }
-async function writeCableDerivedRecord(db13, materialNumber, record7, previous) {
-  await cableDerivedRecordWrite(db13, materialNumber, record7, previous);
+async function writeCableDerivedRecord(db14, materialNumber, record7, previous) {
+  await cableDerivedRecordWrite(db14, materialNumber, record7, previous);
 }
 var CABLE_DERIVED_ENTITY_TYPE, CABLE_DERIVED_BATCH_KEY;
 var init_cableDerivedFields = __esm({
@@ -3657,7 +4207,7 @@ async function bomVersionForEdit(tx, material, requestedVersionNo, ctx) {
   const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${material} FOR UPDATE`;
   if (locked.length === 0) return { bomVersionNo: requestedVersionNo, wroteNext: false };
   await ensureFirstBomVersion(tx, material);
-  const bomVersionNo = await newestBomVersionNo(tx, material, requestedVersionNo);
+  const bomVersionNo = ctx.exactVersion ? requestedVersionNo : await newestBomVersionNo(tx, material, requestedVersionNo);
   if (!await bomVersionIsUsed(tx, material, bomVersionNo)) return { bomVersionNo, wroteNext: false };
   const next = await nextBomVersionNo(tx, material);
   const today = /* @__PURE__ */ new Date();
@@ -3698,6 +4248,181 @@ var init_nextBomVersionForEdit = __esm({
     init_cableVersionContext();
     init_bomVersionEnsure();
     init_bomUseGuard();
+  }
+});
+
+// src/domain/cableVersions/cableVersionDiff.ts
+function normalisedSnapshotValue(value, numeric = false) {
+  if (value === null || value === void 0) return null;
+  if (numeric || typeof value === "number") {
+    const n2 = typeof value === "number" ? value : Number(String(value).trim());
+    if (Number.isFinite(n2)) return Math.round(n2 * 1e6) / 1e6;
+  }
+  const text19 = String(value).trim();
+  return text19 === "" ? null : text19;
+}
+function readCableSnapshot(raw) {
+  const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  for (const f of CABLE_VERSION_FIELDS) out[f.key] = normalisedSnapshotValue(source[f.key], f.numeric);
+  return out;
+}
+function diffCableSnapshots(fromRaw, toRaw) {
+  const from = readCableSnapshot(fromRaw);
+  const to = readCableSnapshot(toRaw);
+  return CABLE_VERSION_FIELDS.filter((f) => from[f.key] !== to[f.key]).map((f) => ({ key: f.key, label: f.label, from: from[f.key], to: to[f.key] }));
+}
+function describeDifference(d) {
+  const show = (v) => v === null ? "none" : String(v);
+  return `${d.label}: ${show(d.from)} to ${show(d.to)}`;
+}
+var CABLE_VERSION_FIELDS;
+var init_cableVersionDiff = __esm({
+  "src/domain/cableVersions/cableVersionDiff.ts"() {
+    CABLE_VERSION_FIELDS = [
+      { key: "description", label: "Description" },
+      { key: "family", label: "Family" },
+      { key: "voltage", label: "Voltage" },
+      { key: "conductor", label: "Conductor" },
+      { key: "conductorSize", label: "Conductor size" },
+      { key: "cores", label: "Cores" },
+      { key: "insulation", label: "Insulation" },
+      { key: "screen", label: "Screen" },
+      { key: "armour", label: "Armour" },
+      { key: "sheath", label: "Sheath" },
+      { key: "sheathColour", label: "Sheath colour" },
+      { key: "coreColour", label: "Core colour" },
+      { key: "standard", label: "Standard" },
+      { key: "specialAdditives", label: "Special additives" },
+      { key: "diameter", label: "Outer diameter (mm)", numeric: true },
+      { key: "weight", label: "Weight (kg/km)", numeric: true },
+      { key: "uom", label: "Unit" }
+    ];
+  }
+});
+
+// src/server/cableVersions/cableVersionService.ts
+function db() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return prisma5;
+}
+function toCableVersionView(row2) {
+  return {
+    id: row2.id,
+    materialNumber: row2.cableMaterialNumber,
+    versionNo: row2.versionNo,
+    status: row2.validTo === null ? "CURRENT" : "SUPERSEDED",
+    validFrom: row2.validFrom.toISOString(),
+    validTo: row2.validTo ? row2.validTo.toISOString() : null,
+    reason: row2.reason,
+    createdBy: row2.createdBy,
+    sourceBatch: row2.sourceBatch,
+    bomVersionNo: row2.bomVersion?.versionNo ?? null,
+    snapshot: readCableSnapshot(row2.snapshot),
+    usedByInquiryLines: row2._count.lines,
+    usedByQuotationLines: row2._count.quotationLines
+  };
+}
+async function listCableVersions(materialNumber, client3 = db()) {
+  const cable = await client3.cableMaster.findUnique({ where: { materialNumber }, select: { materialNumber: true } });
+  if (!cable) throw issue("NOT_FOUND", `Cable ${materialNumber} was not found.`);
+  const rows = await client3.cableVersion.findMany({ where: { cableMaterialNumber: materialNumber }, include: VERSION_INCLUDE, orderBy: { versionNo: "desc" } });
+  return rows.map(toCableVersionView);
+}
+async function currentCableVersion(materialNumber, client3 = db()) {
+  const row2 = await client3.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, include: VERSION_INCLUDE });
+  return row2 ? toCableVersionView(row2) : null;
+}
+async function cableVersionById(id, client3 = db()) {
+  const row2 = await client3.cableVersion.findUnique({ where: { id }, include: VERSION_INCLUDE });
+  return row2 ? toCableVersionView(row2) : null;
+}
+async function compareCableVersions(materialNumber, fromNo, toNo, client3 = db()) {
+  if (!Number.isInteger(fromNo) || !Number.isInteger(toNo) || fromNo < 1 || toNo < 1) throw issue("VALIDATION_FAILED", "Choose two versions to compare.");
+  const rows = await client3.cableVersion.findMany({ where: { cableMaterialNumber: materialNumber, versionNo: { in: [fromNo, toNo] } }, include: VERSION_INCLUDE });
+  const from = rows.find((r) => r.versionNo === fromNo);
+  const to = rows.find((r) => r.versionNo === toNo);
+  if (!from || !to) throw issue("NOT_FOUND", `Version ${!from ? fromNo : toNo} of ${materialNumber} was not found.`);
+  return {
+    materialNumber,
+    from: toCableVersionView(from),
+    to: toCableVersionView(to),
+    differences: diffCableSnapshots(from.snapshot, to.snapshot),
+    bomChanged: (from.bomVersion?.versionNo ?? null) !== (to.bomVersion?.versionNo ?? null)
+  };
+}
+async function loadPinnedCableVersion(materialNumber, cableVersionId, client3 = db()) {
+  if (!cableVersionId) return null;
+  const row2 = await client3.cableVersion.findFirst({
+    where: { id: cableVersionId, cableMaterialNumber: materialNumber },
+    select: { id: true, versionNo: true, snapshot: true, bomVersion: { select: { versionNo: true } } }
+  });
+  if (!row2) return null;
+  return { id: row2.id, versionNo: row2.versionNo, snapshot: readCableSnapshot(row2.snapshot), bomVersionNo: row2.bomVersion?.versionNo ?? null };
+}
+async function repinLinesOfPendingCable(tx, materialNumber) {
+  const cable = await tx.cableMaster.findUnique({ where: { materialNumber }, select: { approvalStatus: true } });
+  if (!cable || cable.approvalStatus !== "PENDING_TO_APPROVAL") return;
+  const current = await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } });
+  if (!current) return;
+  await tx.commercialInquiryLine.updateMany({ where: { materialNumber, NOT: { cableVersionId: current.id } }, data: { cableVersionId: current.id } });
+  await tx.commercialQuotationLine.updateMany({ where: { materialNumber, NOT: { cableVersionId: current.id } }, data: { cableVersionId: current.id } });
+}
+async function followPublishedDraft(tx, materialNumber, fromVersionId) {
+  const current = await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } });
+  if (!current || current.id === fromVersionId) return;
+  await tx.commercialInquiryLine.updateMany({ where: { materialNumber, cableVersionId: fromVersionId }, data: { cableVersionId: current.id } });
+  await tx.commercialQuotationLine.updateMany({ where: { materialNumber, cableVersionId: fromVersionId }, data: { cableVersionId: current.id } });
+}
+async function lineCableVersionInfo(lines, client3 = db()) {
+  const out = /* @__PURE__ */ new Map();
+  const pinnedIds = [...new Set(lines.map((l) => l.cableVersionId).filter((v) => Boolean(v)))];
+  if (pinnedIds.length === 0) return out;
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
+  const [pinned, current] = await Promise.all([
+    client3.cableVersion.findMany({ where: { id: { in: pinnedIds } }, select: { id: true, cableMaterialNumber: true, versionNo: true, validFrom: true, validTo: true, snapshot: true } }),
+    client3.cableVersion.findMany({ where: { cableMaterialNumber: { in: materials }, validTo: null }, select: { cableMaterialNumber: true, versionNo: true } })
+  ]);
+  const pinnedById = new Map(pinned.map((p) => [p.id, p]));
+  const latestByCable = new Map(current.map((c) => [c.cableMaterialNumber, c.versionNo]));
+  for (const line of lines) {
+    const p = line.cableVersionId ? pinnedById.get(line.cableVersionId) : void 0;
+    if (!p || p.cableMaterialNumber !== line.materialNumber) continue;
+    const latest2 = latestByCable.get(p.cableMaterialNumber) ?? p.versionNo;
+    out.set(line.id, {
+      cableVersionId: p.id,
+      versionNo: p.versionNo,
+      latestVersionNo: latest2,
+      isLatest: p.versionNo === latest2,
+      validFrom: p.validFrom.toISOString(),
+      validTo: p.validTo ? p.validTo.toISOString() : null,
+      snapshot: readCableSnapshot(p.snapshot)
+    });
+  }
+  return out;
+}
+function cableAsOfVersion(cable, info) {
+  if (!cable || !info || info.isLatest) return cable;
+  const merged = { ...cable };
+  for (const [key2, value] of Object.entries(info.snapshot)) if (key2 in merged) merged[key2] = value;
+  return merged;
+}
+async function cableVersionIdOfLine(lineId, materialNumber, client3 = db()) {
+  if (!lineId) return void 0;
+  const line = await client3.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { materialNumber: true, cableVersionId: true } });
+  return line && line.materialNumber === materialNumber && line.cableVersionId ? line.cableVersionId : void 0;
+}
+var VERSION_INCLUDE;
+var init_cableVersionService = __esm({
+  "src/server/cableVersions/cableVersionService.ts"() {
+    init_db();
+    init_domainError();
+    init_cableVersionDiff();
+    VERSION_INCLUDE = {
+      bomVersion: { select: { versionNo: true } },
+      _count: { select: { lines: true, quotationLines: true } }
+    };
   }
 });
 
@@ -5568,62 +6293,63 @@ ${autoComment}` : autoComment,
   });
   return { status: "READY", mappingId: current.id, autoApproved: true, created };
 }
-async function upsertGovernedBomFromSource(materialNumber, actorName7, decisionReference) {
+async function upsertGovernedBomFromSource(materialNumber, actorName7, decisionReference, options = {}) {
   const prisma5 = requirePrisma3();
   const unresolved = await prisma5.bomDuplicateObservation.count({
     where: { cableMaterialNumber: materialNumber, investigationStatus: { not: "APPROVED" } }
   });
   if (unresolved > 0) return 0;
-  const bomLines = await prisma5.cableBomLine.findMany({
-    where: { cableMaterialNumber: materialNumber, status: "ACTIVE" }
-  });
-  await prisma5.$transaction(async (tx) => {
-    const atVersion = /* @__PURE__ */ new Map();
-    for (const line of bomLines) {
-      let at2 = atVersion.get(line.bomVersion);
-      if (at2 == null) {
-        const target = await newestBomVersionNo(tx, materialNumber, line.bomVersion);
-        const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: target } });
-        const changes = bomLines.filter((l) => l.bomVersion === line.bomVersion).some((l) => {
-          const g = existingGoverned.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
-          return g != null && (Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== "APPROVED");
-        });
-        at2 = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName7, reason: `BOM published as governed lines (${decisionReference})`, source: "BOM_GOVERNANCE" })).bomVersionNo : target;
-        atVersion.set(line.bomVersion, at2);
-      }
-      await tx.governedBomLine.upsert({
-        where: {
-          cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+  return prisma5.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${materialNumber} FOR UPDATE`;
+    const bomLines = await bomLinesCostingReads(await tx.cableBomLine.findMany({ where: { cableMaterialNumber: materialNumber, status: "ACTIVE" } }), [materialNumber], tx);
+    const versions = [...new Set(bomLines.map((l) => l.bomVersion))];
+    if (await usedBomSpansVersions(tx, materialNumber, versions)) return 0;
+    const draft = options.publishingDraft ? await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } }) : null;
+    for (const version of versions) {
+      const governed = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: version } });
+      const pending = bomLines.filter((l) => {
+        if (l.bomVersion !== version) return false;
+        const g = governed.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
+        return !g || Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== "APPROVED";
+      });
+      if (pending.length === 0) continue;
+      const at2 = await bomVersionIsUsed(tx, materialNumber, version) ? (await bomVersionForEdit(tx, materialNumber, version, { by: actorName7, reason: `BOM published as governed lines (${decisionReference})`, source: "BOM_GOVERNANCE", exactVersion: true })).bomVersionNo : version;
+      for (const line of pending) {
+        await tx.governedBomLine.upsert({
+          where: {
+            cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+              cableMaterialNumber: line.cableMaterialNumber,
+              rawMaterialCode: line.rawMaterialCode,
+              bomVersion: at2,
+              processStage: line.processStage
+            }
+          },
+          create: {
             cableMaterialNumber: line.cableMaterialNumber,
             rawMaterialCode: line.rawMaterialCode,
+            consumption: line.consumption,
+            uom: line.uom,
             bomVersion: at2,
-            processStage: line.processStage
+            processStage: line.processStage,
+            status: "APPROVED",
+            approvedBy: actorName7,
+            decisionReference
+          },
+          update: {
+            consumption: line.consumption,
+            uom: line.uom,
+            status: "APPROVED"
           }
-        },
-        create: {
-          cableMaterialNumber: line.cableMaterialNumber,
-          rawMaterialCode: line.rawMaterialCode,
-          consumption: line.consumption,
-          uom: line.uom,
-          bomVersion: at2,
-          processStage: line.processStage,
-          status: "APPROVED",
-          approvedBy: actorName7,
-          decisionReference
-        },
-        update: {
-          consumption: line.consumption,
-          uom: line.uom,
-          status: "APPROVED"
-        }
-      });
+        });
+      }
     }
+    if (draft) await followPublishedDraft(tx, materialNumber, draft.id);
+    return bomLines.length;
   }, { timeout: 3e4 });
-  return bomLines.length;
 }
 async function approveCustomCableForCosting(materialNumber, actor, requestNumber) {
   const mapping = await ensureEngineeringMappingApprovedForCosting(materialNumber, actor);
-  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel(actor), `Custom cable request ${requestNumber}`);
+  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel(actor), `Custom cable request ${requestNumber}`, { publishingDraft: true });
   return { mappingStatus: mapping.status, governedBomLines };
 }
 function attrMap(attributes) {
@@ -6716,7 +7442,10 @@ var import_node_crypto2, PENDING_PRICE_APPROVAL_STATUSES;
 var init_governanceRepository = __esm({
   "src/server/governanceRepository.ts"() {
     import_node_crypto2 = require("node:crypto");
+    init_bomVersionRepository();
     init_nextBomVersionForEdit();
+    init_bomUseGuard();
+    init_cableVersionService();
     init_engineeringMapping();
     init_auditLogService();
     init_db();
@@ -6934,6 +7663,7 @@ __export(masterDataRepository_exports, {
   increment5Readiness: () => increment5Readiness,
   listBomDuplicateObservations: () => listBomDuplicateObservations,
   listBoms: () => listBoms,
+  listBomsInForce: () => listBomsInForce,
   listCableSearchFacets: () => listCableSearchFacets,
   listCables: () => listCables,
   listCompatibility: () => listCompatibility,
@@ -6963,7 +7693,7 @@ function requirePrisma4() {
 function cableFamilyFilterWhere(family) {
   const value = family.trim();
   const key2 = value.toUpperCase();
-  const contains = (text18) => ({ contains: text18, mode: "insensitive" });
+  const contains = (text19) => ({ contains: text19, mode: "insensitive" });
   const or = [{ family: contains(value) }, { voltage: contains(value) }];
   if (key2 === "LV") {
     or.push(
@@ -7574,11 +8304,17 @@ async function listBoms() {
   }
   return rows.map((row2) => {
     const key2 = `${row2.cableMaterialNumber}|${row2.rawMaterialCode}|${row2.bomVersion}`;
-    return bomFromRow({
-      ...row2,
-      scrapPercent: scrapByLine.get(key2) ?? null
-    });
+    return {
+      ...bomFromRow({
+        ...row2,
+        scrapPercent: scrapByLine.get(key2) ?? null
+      }),
+      bomVersion: row2.bomVersion
+    };
   });
+}
+async function listBomsInForce() {
+  return (await bomLinesCostingReads(await listBoms())).map(({ versionInForce: _inForce, noVersionInForce, ...line }) => ({ ...line, noBomVersionInForce: noVersionInForce }));
 }
 async function persistCableBomExcelCommit(args) {
   const prisma5 = requirePrisma4();
@@ -7634,8 +8370,8 @@ async function persistCableBomExcelCommit(args) {
         if (replaceSet.includes(material)) await assertUsedBomUnchanged(tx, material, 1, byCable.get(material) ?? null);
         else if (await bomVersionIsUsed(tx, material, 1)) {
           const stored = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: material, bomVersion: 1 }, select: { rawMaterialCode: true, consumption: true, uom: true } });
-          const same2 = (byCable.get(material) ?? []).every((l) => stored.some((s2) => s2.rawMaterialCode.toUpperCase() === l.rawMaterialCode.toUpperCase() && Math.abs(Number(s2.consumption) - l.consumption) < 1e-9 && s2.uom.toLowerCase() === l.uom.toLowerCase()));
-          if (!same2) await assertUsedBomUnchanged(tx, material, 1, []);
+          const same3 = (byCable.get(material) ?? []).every((l) => stored.some((s2) => s2.rawMaterialCode.toUpperCase() === l.rawMaterialCode.toUpperCase() && Math.abs(Number(s2.consumption) - l.consumption) < 1e-9 && s2.uom.toLowerCase() === l.uom.toLowerCase()));
+          if (!same3) await assertUsedBomUnchanged(tx, material, 1, []);
         }
       }
       if (replaceSet.length) {
@@ -7946,28 +8682,28 @@ function sentConstructionKeys(input) {
 }
 function cableUpdateAuthority(existing, input) {
   const sent = (key2) => Object.prototype.hasOwnProperty.call(input, key2);
-  const text18 = (value) => value == null || String(value).trim() === "" ? null : String(value).trim();
+  const text19 = (value) => value == null || String(value).trim() === "" ? null : String(value).trim();
   const authority = input.authorityFields;
-  const pick3 = (key2, inputKey) => {
-    if (authority && Object.prototype.hasOwnProperty.call(authority, key2)) return text18(authority[key2]);
-    if (inputKey && sent(inputKey)) return text18(input[inputKey]);
+  const pick4 = (key2, inputKey) => {
+    if (authority && Object.prototype.hasOwnProperty.call(authority, key2)) return text19(authority[key2]);
+    if (inputKey && sent(inputKey)) return text19(input[inputKey]);
     return existing[key2];
   };
   const size = sent("crossSectionMm2") ? input.crossSectionMm2 != null && Number(input.crossSectionMm2) > 0 ? String(input.crossSectionMm2) : null : existing.conductorSize;
   return {
-    family: pick3("family", "family"),
-    voltage: pick3("voltage", "voltageClass"),
-    conductor: pick3("conductor", "conductor"),
-    conductorSize: authority && "conductorSize" in authority ? text18(authority.conductorSize) : size,
-    cores: pick3("cores", "cores"),
-    insulation: pick3("insulation", "insulation"),
-    screen: pick3("screen", "screen"),
-    armour: pick3("armour", "armour"),
-    sheath: pick3("sheath", "sheath"),
-    sheathColour: pick3("sheathColour", "sheathColour"),
-    coreColour: pick3("coreColour", "coreColour"),
-    standard: pick3("standard", "standard"),
-    uom: text18(authority?.uom) ?? (sent("uom") ? text18(input.uom) : existing.uom)
+    family: pick4("family", "family"),
+    voltage: pick4("voltage", "voltageClass"),
+    conductor: pick4("conductor", "conductor"),
+    conductorSize: authority && "conductorSize" in authority ? text19(authority.conductorSize) : size,
+    cores: pick4("cores", "cores"),
+    insulation: pick4("insulation", "insulation"),
+    screen: pick4("screen", "screen"),
+    armour: pick4("armour", "armour"),
+    sheath: pick4("sheath", "sheath"),
+    sheathColour: pick4("sheathColour", "sheathColour"),
+    coreColour: pick4("coreColour", "coreColour"),
+    standard: pick4("standard", "standard"),
+    uom: text19(authority?.uom) ?? (sent("uom") ? text19(input.uom) : existing.uom)
   };
 }
 async function backfillCableConstructionFromDescriptions(options = {}) {
@@ -8512,15 +9248,20 @@ async function rollbackImportBatch(batchNumber, actor) {
       await tx.importRecordLink.update({ where: { id: link.id }, data: { rolledBackAt: /* @__PURE__ */ new Date() } });
       restored += 1;
     }
+    const keptBomVersions = (await tx.bomVersion.findMany({
+      where: { source: "CABLE_IMPORT", sourceJobId: batch.id },
+      orderBy: [{ cableMaterialNumber: "asc" }, { versionNo: "asc" }],
+      select: { cableMaterialNumber: true, versionNo: true }
+    })).map((v) => ({ materialNumber: v.cableMaterialNumber, bomVersionNo: v.versionNo }));
     await tx.importBatch.update({
       where: { id: batch.id },
       data: {
         status: "ROLLED_BACK",
         rolledBackAt: /* @__PURE__ */ new Date(),
-        rollbackSummary: { restored, conflicts }
+        rollbackSummary: { restored, conflicts, keptBomVersions }
       }
     });
-    return { restored, conflicts };
+    return { restored, conflicts, keptBomVersions };
   });
   await writeAudit({
     actorId: actor.id,
@@ -8820,6 +9561,7 @@ var init_masterDataRepository = __esm({
     init_bomUseGuard();
     init_cableImportApply();
     init_masterDataDto();
+    init_bomVersionRepository();
     init_importedCableCalculationAuthority();
     init_catalogTestCableExclusion();
     init_cableApprovedMapping();
@@ -8905,7 +9647,7 @@ async function loadConfiguratorCatalogSnapshots(scope, reader = requirePrisma5()
       armour: parsed3.armour,
       sheath: parsed3.sheath
     };
-    const pick3 = (key2) => approved?.[key2] ?? row2[key2] ?? parsedFor[key2] ?? null;
+    const pick4 = (key2) => approved?.[key2] ?? row2[key2] ?? parsedFor[key2] ?? null;
     return {
       snapshot: {
         id: row2.id,
@@ -8913,15 +9655,15 @@ async function loadConfiguratorCatalogSnapshots(scope, reader = requirePrisma5()
         itemCode: row2.itemCode,
         customerCode: row2.customerCode,
         description: row2.description,
-        family: pick3("family"),
-        voltage: pick3("voltage"),
-        conductor: pick3("conductor"),
-        conductorSize: pick3("conductorSize"),
-        cores: pick3("cores"),
-        insulation: pick3("insulation"),
-        screen: pick3("screen"),
-        armour: pick3("armour"),
-        sheath: pick3("sheath"),
+        family: pick4("family"),
+        voltage: pick4("voltage"),
+        conductor: pick4("conductor"),
+        conductorSize: pick4("conductorSize"),
+        cores: pick4("cores"),
+        insulation: pick4("insulation"),
+        screen: pick4("screen"),
+        armour: pick4("armour"),
+        sheath: pick4("sheath"),
         status: row2.status
       },
       match: {
@@ -8946,22 +9688,22 @@ async function findConfiguratorCatalogMatches(filter, scope, reader = requirePri
   const matches = [];
   for (const row2 of rows) {
     const approved = mapped.get(row2.materialNumber.toLowerCase());
-    const pick3 = (key2) => approved?.[key2] ?? row2[key2];
+    const pick4 = (key2) => approved?.[key2] ?? row2[key2];
     const snapshot = {
       id: row2.id,
       materialNumber: row2.materialNumber,
       itemCode: row2.itemCode,
       customerCode: row2.customerCode,
       description: row2.description,
-      family: pick3("family"),
-      voltage: pick3("voltage"),
-      conductor: pick3("conductor"),
-      conductorSize: pick3("conductorSize"),
-      cores: pick3("cores"),
-      insulation: pick3("insulation"),
-      screen: pick3("screen"),
-      armour: pick3("armour"),
-      sheath: pick3("sheath"),
+      family: pick4("family"),
+      voltage: pick4("voltage"),
+      conductor: pick4("conductor"),
+      conductorSize: pick4("conductorSize"),
+      cores: pick4("cores"),
+      insulation: pick4("insulation"),
+      screen: pick4("screen"),
+      armour: pick4("armour"),
+      sheath: pick4("sheath"),
       status: row2.status
     };
     if (!cableMatchesConfig(snapshot, filter)) continue;
@@ -10651,7 +11393,8 @@ __export(rbac_exports, {
   assertRoleWorksInTab: () => assertRoleWorksInTab,
   canEnterFinanceData: () => canEnterFinanceData,
   canSearchCableMaster: () => canSearchCableMaster,
-  canWriteCommercialRecords: () => canWriteCommercialRecords
+  canWriteCommercialRecords: () => canWriteCommercialRecords,
+  inquiryOwnershipRefusal: () => inquiryOwnershipRefusal
 });
 function denyIfMissingGranular(actor, allowed) {
   if (!actor.permissionCodes || actor.permissionCodes.length === 0) return false;
@@ -10965,7 +11708,7 @@ function assertCanViewServiceCase(actor) {
   if (denyIfMissingGranular(actor, [["COMMERCIAL", "SERVICE_CASE", "VIEW"], ["COMMERCIAL", "SERVICE_CASE", "CREATE"]])) {
     throw issue("UNAUTHORIZED", "Your role is not authorized to view customer service cases.");
   }
-  if (actor.userType === "customer") {
+  if (actor.userType !== "internal") {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -10976,7 +11719,7 @@ function assertCanCreateServiceCase(actor) {
   if (denyIfMissingGranular(actor, [["COMMERCIAL", "SERVICE_CASE", "CREATE"]])) {
     throw issue("UNAUTHORIZED", "Your role is not authorized to create customer service cases.");
   }
-  if (actor.userType === "customer") {
+  if (actor.userType !== "internal") {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -10987,7 +11730,7 @@ function assertCanUpdateServiceCase(actor) {
   if (denyIfMissingGranular(actor, [["COMMERCIAL", "SERVICE_CASE", "UPDATE"], ["COMMERCIAL", "SERVICE_CASE", "CREATE"]])) {
     throw issue("UNAUTHORIZED", "Your role is not authorized to update customer service cases.");
   }
-  if (actor.userType === "customer") {
+  if (actor.userType !== "internal") {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -11077,7 +11820,7 @@ function assertCanApproveCommercialQuotation(actor) {
   }
 }
 function assertCanAccessInquiryOwnership(actor, inquiryCustomerId, inquiryCustomerMasterId) {
-  if (actor.userType === "customer") {
+  if (actor.userType !== "internal") {
     assertCustomerBusinessScope(actor);
     const keys = new Set(
       [
@@ -11093,6 +11836,15 @@ function assertCanAccessInquiryOwnership(actor, inquiryCustomerId, inquiryCustom
     if (!owned) {
       throw issue("UNAUTHORIZED", "Access denied: You can only view your own commercial inquiries.");
     }
+  }
+}
+function inquiryOwnershipRefusal(actor, customerId, customerMasterId, check = assertCanAccessInquiryOwnership) {
+  try {
+    check(actor, customerId, customerMasterId);
+    return null;
+  } catch (err) {
+    if (err instanceof DomainError) return err;
+    throw err;
   }
 }
 function assertCanRunV2Costing(actor) {
@@ -11605,7 +12357,7 @@ function assertCanViewCustomerFinancialOffer(actor) {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue("UNAUTHORIZED", "Sign in is required to view the financial offer.");
   }
-  if (actor.userType === "customer") {
+  if (actor.userType !== "internal") {
     assertCustomerBusinessScope(actor);
     return;
   }
@@ -11648,7 +12400,7 @@ function assertCanViewCustomerContainerStudy(actor) {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue("UNAUTHORIZED", "Sign in is required to view shipment status.");
   }
-  if (actor.userType === "customer") {
+  if (actor.userType !== "internal") {
     assertCustomerBusinessScope(actor);
     return;
   }
@@ -11871,72 +12623,6 @@ function expandPhysicalDrumsFromInquirySchedule(schedule, inquiryLineId) {
 var init_inquiryDrumSchedule = __esm({
   "src/domain/inquiryDrumSchedule.ts"() {
     init_drumMasterService();
-  }
-});
-
-// src/domain/salesQuotationNumber.ts
-function sequenceCounterCode(code) {
-  const key2 = String(code || "").trim().toUpperCase();
-  return SHARED_COUNTERS[key2] ?? key2;
-}
-function isQuotationNumberSpace(code) {
-  return sequenceCounterCode(code) === SALES_QUOTATION_COUNTER_CODE;
-}
-function metadataRecord(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-function isSalesQuotationRecord(commercialMetadata) {
-  return metadataRecord(commercialMetadata).inquiryProcessSource === "CREATED_BY_SALES";
-}
-function inquiryNumberSequenceFor(commercialMetadata) {
-  return isSalesQuotationRecord(commercialMetadata) ? SALES_QUOTATION_SEQUENCE_CODE : INQUIRY_SEQUENCE_CODE;
-}
-function recordNoun(commercialMetadata) {
-  return isSalesQuotationRecord(commercialMetadata) ? "Quotation" : "Inquiry";
-}
-function legacyInquiryNumbers(commercialMetadata) {
-  const raw = metadataRecord(commercialMetadata)[LEGACY_INQUIRY_NUMBERS_META_KEY];
-  return Array.isArray(raw) ? raw.filter((v) => typeof v === "string" && v.trim() !== "") : [];
-}
-function versionStoredNumber(firstNumber, versionNo2) {
-  const n2 = versionNo2 && versionNo2 > 1 ? versionNo2 : 1;
-  return n2 === 1 ? firstNumber : `${firstNumber}-V${n2}`;
-}
-function parseStandardNumber(value) {
-  const match = STANDARD_NUMBER.exec(String(value || "").trim());
-  if (!match) return null;
-  return { prefix: match[1].toUpperCase(), yy: match[2], digits: match[3], serial: Number(match[3]) };
-}
-function splitVersionedNumber(value) {
-  const match = VERSIONED_NUMBER.exec(String(value || "").trim());
-  if (!match) return { first: String(value || "").trim(), versionNo: null };
-  return { first: match[1], versionNo: Number(match[2]) };
-}
-function looksLikeRecordNumber(value) {
-  const text18 = String(value || "").trim();
-  return STANDARD_NUMBER.test(text18) || VERSIONED_NUMBER.test(text18);
-}
-var SALES_QUOTATION_SEQUENCE_CODE, SALES_QUOTATION_COUNTER_CODE, INQUIRY_SEQUENCE_CODE, SALES_QUOTATION_PREFIX, SALES_QUOTATION_FORMAT, LEGACY_INQUIRY_NUMBERS_META_KEY, SALES_QUOTATION_RENUMBERED_AT_META_KEY, SALES_QUOTATION_REFERENCES_AT_META_KEY, SALES_QUOTATION_RENUMBER_META_KEYS, SHARED_COUNTERS, STANDARD_NUMBER, VERSIONED_NUMBER;
-var init_salesQuotationNumber = __esm({
-  "src/domain/salesQuotationNumber.ts"() {
-    SALES_QUOTATION_SEQUENCE_CODE = "QUO_SALES";
-    SALES_QUOTATION_COUNTER_CODE = "QUO_COMMERCIAL";
-    INQUIRY_SEQUENCE_CODE = "INQ_COMMERCIAL";
-    SALES_QUOTATION_PREFIX = "QUO";
-    SALES_QUOTATION_FORMAT = "{PREFIX}{YY}-{#####}";
-    LEGACY_INQUIRY_NUMBERS_META_KEY = "legacyInquiryNumbers";
-    SALES_QUOTATION_RENUMBERED_AT_META_KEY = "salesQuotationRenumberedAt";
-    SALES_QUOTATION_REFERENCES_AT_META_KEY = "salesQuotationReferencesAt";
-    SALES_QUOTATION_RENUMBER_META_KEYS = [
-      LEGACY_INQUIRY_NUMBERS_META_KEY,
-      SALES_QUOTATION_RENUMBERED_AT_META_KEY,
-      SALES_QUOTATION_REFERENCES_AT_META_KEY
-    ];
-    SHARED_COUNTERS = {
-      [SALES_QUOTATION_SEQUENCE_CODE]: SALES_QUOTATION_COUNTER_CODE
-    };
-    STANDARD_NUMBER = /^([A-Z]+)(\d{2})-(\d+)$/i;
-    VERSIONED_NUMBER = /^([A-Z]+\d{2}-\d+)-V(\d+)$/i;
   }
 });
 
@@ -12507,104 +13193,6 @@ var init_inquiryVersioning = __esm({
   }
 });
 
-// src/domain/inquiryProcessResolver.ts
-function resolveInquiryProcessFromCustomer(customer) {
-  if (!customer) return SYSTEM_DEFAULT_INQUIRY_PROCESS;
-  if (customer.defaultInquiryProcessCode) {
-    return {
-      processCode: customer.defaultInquiryProcessCode,
-      source: "CUSTOMER_OVERRIDE"
-    };
-  }
-  const classificationCode = customer.classification?.defaultInquiryProcessCode;
-  if (classificationCode) {
-    return {
-      processCode: classificationCode,
-      source: "CUSTOMER_CLASSIFICATION"
-    };
-  }
-  const segmentCode = customer.segment?.defaultInquiryProcessCode;
-  if (segmentCode) {
-    return {
-      processCode: segmentCode,
-      source: "CUSTOMER_SEGMENT"
-    };
-  }
-  const groupCode = customer.customerGroup?.defaultInquiryProcessCode;
-  if (groupCode) {
-    return {
-      processCode: groupCode,
-      source: "CUSTOMER_GROUP"
-    };
-  }
-  return SYSTEM_DEFAULT_INQUIRY_PROCESS;
-}
-function inquiryProcessForCreator(creatorUserType, customerProcess) {
-  if (creatorUserType === "customer") return customerProcess;
-  return { processCode: "STANDARD_WORKFLOW", source: "CREATED_BY_SALES" };
-}
-function commercialMetadataRecord(value) {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value;
-  }
-  return {};
-}
-function stripClientInquiryProcessOverrides(metadata) {
-  const next = { ...metadata };
-  for (const key2 of INQUIRY_PROCESS_METADATA_KEYS) {
-    delete next[key2];
-  }
-  for (const key2 of SALES_QUOTATION_RENUMBER_META_KEYS) {
-    delete next[key2];
-  }
-  return next;
-}
-function applyInquiryProcessToMetadata(metadata, resolved, assignedAt = /* @__PURE__ */ new Date()) {
-  return {
-    ...metadata,
-    inquiryProcessCode: resolved.processCode,
-    inquiryProcessSource: resolved.source,
-    inquiryProcessAssignedAt: assignedAt.toISOString()
-  };
-}
-function preserveImmutableInquiryProcess(existing, incoming) {
-  const stripped = stripClientInquiryProcessOverrides(incoming);
-  const merged = { ...existing, ...stripped };
-  if (existing.inquiryProcessCode) {
-    merged.inquiryProcessCode = existing.inquiryProcessCode;
-    merged.inquiryProcessSource = existing.inquiryProcessSource;
-    if (existing.inquiryProcessAssignedAt) {
-      merged.inquiryProcessAssignedAt = existing.inquiryProcessAssignedAt;
-    }
-  }
-  return merged;
-}
-function readInquiryProcessFromMetadata(metadata) {
-  const meta2 = commercialMetadataRecord(metadata);
-  const code = meta2.inquiryProcessCode;
-  const source = meta2.inquiryProcessSource;
-  if (code !== "VIP_FAST_TRACK" && code !== "STANDARD_WORKFLOW") return null;
-  if (source !== "CUSTOMER_OVERRIDE" && source !== "CUSTOMER_GROUP" && source !== "CUSTOMER_CLASSIFICATION" && source !== "CUSTOMER_SEGMENT" && source !== "SYSTEM_DEFAULT" && source !== "CREATED_BY_SALES") {
-    return { processCode: code, source: "SYSTEM_DEFAULT" };
-  }
-  return { processCode: code, source };
-}
-var INQUIRY_PROCESS_METADATA_KEYS, SYSTEM_DEFAULT_INQUIRY_PROCESS;
-var init_inquiryProcessResolver = __esm({
-  "src/domain/inquiryProcessResolver.ts"() {
-    init_salesQuotationNumber();
-    INQUIRY_PROCESS_METADATA_KEYS = [
-      "inquiryProcessCode",
-      "inquiryProcessSource",
-      "inquiryProcessAssignedAt"
-    ];
-    SYSTEM_DEFAULT_INQUIRY_PROCESS = {
-      processCode: "STANDARD_WORKFLOW",
-      source: "SYSTEM_DEFAULT"
-    };
-  }
-});
-
 // src/domain/inquiryProcessCommands.ts
 function getInquiryProcessCode(inquiry) {
   const resolved = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
@@ -12680,9 +13268,9 @@ function sendToTechnicalOfficeRefusedReason(roles, salesOwner) {
   return salesOwner ? null : SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY;
 }
 function requireComment(input, what) {
-  const text18 = String(input.comment ?? "").trim();
-  if (!text18) throw new FlowRuleError(`${what} needs a comment.`, "REASON_REQUIRED");
-  return text18;
+  const text19 = String(input.comment ?? "").trim();
+  if (!text19) throw new FlowRuleError(`${what} needs a comment.`, "REASON_REQUIRED");
+  return text19;
 }
 function requireStage(state, stages, what) {
   if (!stages.includes(state.stage)) {
@@ -13419,8 +14007,9 @@ var init_inquiryVersionGuard = __esm({
 function safeStoragePath(storageKey) {
   const key2 = String(storageKey || "").trim();
   if (!key2 || key2.includes("\\") || key2.includes("..") || import_node_path2.default.isAbsolute(key2)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
-  const resolved = import_node_path2.default.resolve(STORAGE_ROOT, key2);
-  if (!resolved.startsWith(`${STORAGE_ROOT}${import_node_path2.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
+  const root = storageRoot();
+  const resolved = import_node_path2.default.resolve(root, key2);
+  if (!resolved.startsWith(`${root}${import_node_path2.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
   return resolved;
 }
 function assertMagicBytes(mimeType, content) {
@@ -13487,7 +14076,9 @@ async function deleteUnusedStoredFile(id) {
         inquiryLineAttachments: none,
         caseAttachments: none,
         marketMetalImportBatches: none,
-        importSourceFiles: none
+        importSourceFiles: none,
+        cableImportTds: none,
+        cableTds: none
       }
     });
     if (count3 === 1) await import_node_fs2.promises.rm(safeStoragePath(file.storageKey), { force: true });
@@ -13495,7 +14086,7 @@ async function deleteUnusedStoredFile(id) {
     console.warn("[file-storage] could not remove an unused file", id, err);
   }
 }
-var import_node_path2, import_node_fs2, import_node_crypto7, STORAGE_ROOT;
+var import_node_path2, import_node_fs2, import_node_crypto7, storageRoot;
 var init_fileStorage = __esm({
   "src/server/fileStorage.ts"() {
     import_node_path2 = __toESM(require("node:path"), 1);
@@ -13503,7 +14094,7 @@ var init_fileStorage = __esm({
     import_node_crypto7 = __toESM(require("node:crypto"), 1);
     init_db();
     init_domainError();
-    STORAGE_ROOT = import_node_path2.default.resolve(process.env.STORAGE_ROOT || import_node_path2.default.join(process.cwd(), ".storage"));
+    storageRoot = () => import_node_path2.default.resolve(process.env.STORAGE_ROOT || import_node_path2.default.join(process.cwd(), ".storage"));
   }
 });
 
@@ -13511,16 +14102,17 @@ var init_fileStorage = __esm({
 function lineHasRequiredTechnicalOffer(attachments) {
   return (attachments || []).some((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER);
 }
-function lineHasEngineerTechnicalOffer(attachments) {
-  return (attachments || []).some((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === ATTACHMENT_SOURCE_MANUAL);
+function lineHasEngineerTechnicalOffer(attachments, versionHasApprovedTds = false) {
+  return versionHasApprovedTds || (attachments || []).some((a) => a.kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER && a.source === ATTACHMENT_SOURCE_MANUAL);
 }
-var LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET, ATTACHMENT_SOURCE_CABLE_MASTER, ATTACHMENT_SOURCE_MANUAL;
+var LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET, ATTACHMENT_SOURCE_CABLE_MASTER, ATTACHMENT_SOURCE_MANUAL, ATTACHMENT_SOURCE_APPROVED_CABLE_TDS;
 var init_inquiryLineAttachments = __esm({
   "src/domain/inquiryLineAttachments.ts"() {
     LINE_ATTACHMENT_KIND_TECHNICAL_OFFER = "TECHNICAL_OFFER";
     LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET = "COSTING_TECHNICAL_SHEET";
     ATTACHMENT_SOURCE_CABLE_MASTER = "CABLE_MASTER_DEFAULT";
     ATTACHMENT_SOURCE_MANUAL = "MANUAL_UPLOAD";
+    ATTACHMENT_SOURCE_APPROVED_CABLE_TDS = "APPROVED_CABLE_TDS";
   }
 });
 
@@ -13674,10 +14266,13 @@ async function copyCableMasterAttachmentsToLine(inquiryLineId, materialNumber, a
 async function copyLineAttachmentsToLine(sourceLineId, targetLineId, actor) {
   const prisma5 = requirePrisma7();
   const sourceRows = await prisma5.commercialInquiryLineAttachment.findMany({
-    where: { inquiryLineId: sourceLineId }
+    where: { inquiryLineId: sourceLineId },
+    include: { cableTds: { select: { cableVersionId: true, cableMaterialNumber: true } } }
   });
+  const target = await prisma5.commercialInquiryLine.findUnique({ where: { id: targetLineId }, select: { materialNumber: true, cableVersionId: true } });
   const created = [];
   for (const src of sourceRows) {
+    if (src.cableTds && (src.cableTds.cableVersionId !== target?.cableVersionId || src.cableTds.cableMaterialNumber !== target?.materialNumber)) continue;
     const row2 = await prisma5.commercialInquiryLineAttachment.create({
       data: {
         inquiryLineId: targetLineId,
@@ -13689,6 +14284,7 @@ async function copyLineAttachmentsToLine(sourceLineId, targetLineId, actor) {
         storedFileId: src.storedFileId,
         source: src.source,
         cableMasterAttachmentId: src.cableMasterAttachmentId,
+        cableTdsId: src.cableTdsId,
         uploadedBy: actor.name || actor.email || actor.id
       }
     });
@@ -13733,6 +14329,7 @@ async function upsertInquiryLineAttachment(inquiryLineId, input, actor, options 
     err.code = "INVALID_REQUEST_INPUTS";
     throw err;
   }
+  assertSourceMayBeGiven(input.source);
   const content = decodeAttachmentContent(input.contentBase64);
   const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || "application/octet-stream", content });
   const existing = await prisma5.commercialInquiryLineAttachment.findFirst({
@@ -13747,7 +14344,8 @@ async function upsertInquiryLineAttachment(inquiryLineId, input, actor, options 
       content: null,
       storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
-      uploadedBy: actor.name || actor.email || actor.id
+      uploadedBy: actor.name || actor.email || actor.id,
+      cableTdsId: null
     }
   }) : await prisma5.commercialInquiryLineAttachment.create({
     data: {
@@ -13762,7 +14360,20 @@ async function upsertInquiryLineAttachment(inquiryLineId, input, actor, options 
       uploadedBy: actor.name || actor.email || actor.id
     }
   });
+  await dropApprovedTdsBeside(row2);
   return attachmentSummary(row2);
+}
+function assertSourceMayBeGiven(source) {
+  if (source?.trim() !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS) return;
+  const err = new Error("That source is kept for the approved TDS of a cable.");
+  err.code = "INVALID_REQUEST_INPUTS";
+  throw err;
+}
+async function dropApprovedTdsBeside(row2) {
+  if (row2.kind !== LINE_ATTACHMENT_KIND_TECHNICAL_OFFER || row2.source !== ATTACHMENT_SOURCE_MANUAL) return;
+  await requirePrisma7().commercialInquiryLineAttachment.deleteMany({
+    where: { inquiryLineId: row2.inquiryLineId, kind: row2.kind, source: ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, id: { not: row2.id } }
+  });
 }
 async function storeInquiryLineFile(input, actor, options = {}) {
   if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
@@ -13779,6 +14390,7 @@ async function storeInquiryLineFile(input, actor, options = {}) {
 }
 async function attachStoredFileToInquiryLine(inquiryLineId, input, actor, options = {}) {
   if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
+  assertSourceMayBeGiven(input.source);
   await assertLineVersionWritable(inquiryLineId, actor);
   const prisma5 = requirePrisma7();
   const data = {
@@ -13788,10 +14400,12 @@ async function attachStoredFileToInquiryLine(inquiryLineId, input, actor, option
     content: null,
     storedFileId: input.storedFileId,
     source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
-    uploadedBy: actor.name || actor.email || actor.id
+    uploadedBy: actor.name || actor.email || actor.id,
+    cableTdsId: null
   };
   const existing = await prisma5.commercialInquiryLineAttachment.findFirst({ where: { inquiryLineId, kind: input.kind } });
   const row2 = existing ? await prisma5.commercialInquiryLineAttachment.update({ where: { id: existing.id }, data }) : await prisma5.commercialInquiryLineAttachment.create({ data: { inquiryLineId, kind: input.kind, ...data } });
+  await dropApprovedTdsBeside(row2);
   return attachmentSummary(row2);
 }
 async function getInquiryLineAttachmentContent(inquiryLineId, attachmentId, kindFilter) {
@@ -15717,8 +16331,8 @@ function buildPlanLine(args) {
   const usable = args.capacity.maximumUsableLengthMeters;
   const weightPerM = args.capacity.cableWeightPerMeter;
   const cableWeightKg = weightPerM != null ? cableWeightOnDrumKg(args.cuttingLengthM, weightPerM) : null;
-  const empty = args.capacity.emptyDrumNetWeightKg;
-  const gross = cableWeightKg != null ? grossLoadedDrumWeightKg(cableWeightKg, empty) : null;
+  const empty2 = args.capacity.emptyDrumNetWeightKg;
+  const gross = cableWeightKg != null ? grossLoadedDrumWeightKg(cableWeightKg, empty2) : null;
   const lengthUtil = usable != null ? lengthUtilizationPercent(args.cuttingLengthM, usable) : null;
   const loadUtil = cableWeightKg != null && args.capacity.permittedCablePayloadKg != null ? loadUtilizationPercent(cableWeightKg, args.capacity.permittedCablePayloadKg) : null;
   const reasons = [...args.capacity.reasons];
@@ -15747,7 +16361,7 @@ function buildPlanLine(args) {
     lengthUtilizationPercent: lengthUtil,
     loadUtilizationPercent: loadUtil,
     cableWeightKg,
-    emptyDrumNetWeightKg: empty,
+    emptyDrumNetWeightKg: empty2,
     grossLoadedDrumWeightKg: gross,
     validationStatus,
     validationReasons: reasons,
@@ -15770,8 +16384,8 @@ function rankScoreForSuitableDrum(candidate) {
   const loadOver = loadUtil > 100 ? (loadUtil - 100) * 1e3 : 0;
   const loadUnder = loadUtil <= 100 ? 100 - loadUtil : 0;
   const flange = candidate.drum.flange || 0;
-  const empty = candidate.drum.emptyDrumNetWeightKg != null && Number.isFinite(candidate.drum.emptyDrumNetWeightKg) ? candidate.drum.emptyDrumNetWeightKg : 1e6;
-  return lengthOver * 1e9 + loadOver * 1e7 + lengthUnder * 1e5 + loadUnder * 1e3 + flange + empty / 1e5;
+  const empty2 = candidate.drum.emptyDrumNetWeightKg != null && Number.isFinite(candidate.drum.emptyDrumNetWeightKg) ? candidate.drum.emptyDrumNetWeightKg : 1e6;
+  return lengthOver * 1e9 + loadOver * 1e7 + lengthUnder * 1e5 + loadUnder * 1e3 + flange + empty2 / 1e5;
 }
 function evaluateDrumForCutting(args) {
   const capacity = calculateDrumCapacity(toDrumGeometry(args.drum), args.cable);
@@ -16068,19 +16682,19 @@ function optimizeDrumPlanCore(args) {
     options.sort(
       (a, b) => b.cutting - a.cutting || a.rankScore - b.rankScore || a.drum.drumCode.localeCompare(b.drum.drumCode)
     );
-    const pick3 = options[0];
-    const count3 = Math.max(1, Math.floor(remaining / pick3.cutting));
+    const pick4 = options[0];
+    const count3 = Math.max(1, Math.floor(remaining / pick4.cutting));
     const line = buildPlanLine({
-      drum: pick3.drum,
-      capacity: pick3.capacity,
+      drum: pick4.drum,
+      capacity: pick4.capacity,
       numberOfDrums: count3,
-      cuttingLengthM: pick3.cutting,
+      cuttingLengthM: pick4.cutting,
       cableTolerancePercent: args.cableTolerancePercent,
       drumTolerancePercent: drumTol,
       includeEngineering
     });
     lines.push(line);
-    remaining -= count3 * pick3.cutting;
+    remaining -= count3 * pick4.cutting;
   }
   if (remaining > 0) {
     return {
@@ -16409,94 +17023,6 @@ var init_workbookReader = __esm({
     import_node_readline = __toESM(require("node:readline"), 1);
     import_exceljs = __toESM(require("exceljs"), 1);
     XLSX8 = __toESM(require("xlsx"), 1);
-  }
-});
-
-// src/server/serverAudit.ts
-var serverAudit_exports = {};
-__export(serverAudit_exports, {
-  AUDIT_LOCAL_IS_AUTHORITATIVE: () => AUDIT_LOCAL_IS_AUTHORITATIVE,
-  AUDIT_LS_CLASS: () => AUDIT_LS_CLASS,
-  AUDIT_MIGRATION_NOTE: () => AUDIT_MIGRATION_NOTE,
-  AUDIT_STORAGE_KEY: () => AUDIT_STORAGE_KEY,
-  appendServerAudit: () => appendServerAudit,
-  appendServerAuditTx: () => appendServerAuditTx,
-  auditEventData: () => auditEventData,
-  listServerAuditEvents: () => listServerAuditEvents,
-  preferPostgresAudit: () => preferPostgresAudit
-});
-function auditEventData(input) {
-  return {
-    actorId: input.actorId ?? null,
-    actorName: input.actorName ?? null,
-    entity: input.entity,
-    entityId: input.entityId,
-    action: input.action,
-    oldValue: input.oldValue === void 0 ? void 0 : input.oldValue,
-    newValue: input.newValue === void 0 ? void 0 : input.newValue,
-    message: input.message ?? null
-  };
-}
-async function appendServerAuditTx(tx, input) {
-  if (!tx?.auditEvent?.create) {
-    throw new Error("appendServerAuditTx requires a Prisma client or transaction.");
-  }
-  await tx.auditEvent.create({ data: auditEventData(input) });
-}
-async function appendServerAudit(input) {
-  const prisma5 = getPrisma();
-  if (!prisma5) return;
-  try {
-    await appendServerAuditTx(prisma5, input);
-  } catch (err) {
-    console.error("[serverAudit] failed to append", err);
-  }
-}
-async function listServerAuditEvents(filter) {
-  const prisma5 = getPrisma();
-  if (!prisma5) return [];
-  return prisma5.auditEvent.findMany({
-    where: {
-      ...filter?.entity ? { entity: filter.entity } : {},
-      ...filter?.entityId ? { entityId: filter.entityId } : {},
-      ...filter?.actorId ? { actorId: filter.actorId } : {}
-    },
-    orderBy: { at: "desc" },
-    take: Math.min(filter?.limit ?? 100, 500)
-  });
-}
-function preferPostgresAudit(pg, legacyTelemetry) {
-  if (pg.ok) {
-    return {
-      data: pg.data,
-      source: "POSTGRESQL",
-      staleLegacyIgnored: true,
-      authoritative: true
-    };
-  }
-  return {
-    data: legacyTelemetry,
-    source: "LEGACY_TELEMETRY_FALLBACK",
-    staleLegacyIgnored: false,
-    authoritative: false
-  };
-}
-var AUDIT_MIGRATION_NOTE;
-var init_serverAudit = __esm({
-  "src/server/serverAudit.ts"() {
-    init_db();
-    init_auditLogService();
-    AUDIT_MIGRATION_NOTE = {
-      authoritative: "AuditEvent (PostgreSQL) \u2014 AUTHORITATIVE_SERVER_AUDIT",
-      compatibility: `${AUDIT_STORAGE_KEY} (${AUDIT_LS_CLASS})`,
-      localIsAuthoritative: AUDIT_LOCAL_IS_AUTHORITATIVE,
-      migratePath: [
-        "1. All server mutations call appendServerAudit / appendServerAuditTx (same AuditEvent construction)",
-        "2. Admin/UI reads use /api/v2/audit/events or domain audit APIs \u2014 never LS as authority",
-        "3. Empty PostgreSQL audit history does not resurrect legacy telemetry",
-        "4. Retire client appendAudit for domain events only after explicit cleanup decision"
-      ]
-    };
   }
 });
 
@@ -18317,7 +18843,7 @@ async function updateShippingCostRate(id, input, actor) {
   });
   return serialized;
 }
-async function resolveShippingCostRateOn(db13, input) {
+async function resolveShippingCostRateOn(db14, input) {
   const destinationPortCode = canonicalizeCode(input.destinationPortCode);
   const incotermCode2 = canonicalizeCode(input.incotermCode);
   const containerTypeCode = canonicalizeCode(input.containerTypeCode);
@@ -18328,7 +18854,7 @@ async function resolveShippingCostRateOn(db13, input) {
   if (!asOfDate) {
     fail2("INVALID_AS_OF_DATE", "asOfDate is required as a calendar date (YYYY-MM-DD). The resolver does not default the date.");
   }
-  const rows = await db13.shippingCostRate.findMany({
+  const rows = await db14.shippingCostRate.findMany({
     where: { destinationPortCode, incotermCode: incotermCode2, containerTypeCode, active: true }
   });
   return resolveShippingRateFromRows(rows.map(rateRowFromPersistence), {
@@ -19348,20 +19874,20 @@ function referenceBadge(reference) {
   if (!ref2) return null;
   return REFERENCE_BADGES.find(([pattern]) => pattern.test(ref2))?.[1] ?? "Reference";
 }
-function firstReferenceIn(text18) {
-  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text18);
+function firstReferenceIn(text19) {
+  const match = /\b(TCR-[A-Z0-9-]+|SO\d{2}-\d{3,}|QUO\d{2}-\d{3,}|INQ-\d{2}-\d{2}-\d{3,}|INQ\d{2}-\d{3,})\b/i.exec(text19);
   return match ? match[1] : null;
 }
 function buildNotificationEmail(input) {
   const greeting = input.greetingName ? `Hello ${input.greetingName},` : null;
   const textParts = [greeting, input.lines.join("\n"), input.actionUrl ? `Open: ${input.actionUrl}` : null, `\u2014 ${EMAIL_SIGNATURE}`];
-  const text18 = textParts.filter((part) => Boolean(part)).join("\n\n");
+  const text19 = textParts.filter((part) => Boolean(part)).join("\n\n");
   const badge = referenceBadge(input.reference);
   const badgeHtml = badge ? `<div style="margin:0 0 12px"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${TDS_PALETTE.rowShade};border:1px solid ${TDS_PALETTE.panel};color:${TDS_PALETTE.navy};font-size:11px;font-weight:700">${esc(badge)}${input.reference ? ` \xB7 ${esc(input.reference)}` : ""}</span></div>` : "";
   const linesHtml = input.lines.map((line) => `<p style="margin:0 0 6px;font-size:13px;line-height:1.5;color:${TDS_PALETTE.text}">${esc(line)}</p>`).join("");
   const action = input.actionUrl ? `<p style="margin:16px 0 0"><a href="${esc(input.actionUrl)}" style="display:inline-block;padding:8px 16px;border-radius:6px;background:${TDS_PALETTE.navy};color:#ffffff;font-size:13px;font-weight:700;text-decoration:none">${esc(input.actionLabel || "Open in Energya Connect")}</a></p>` : "";
   const html = `<!doctype html><html lang="en"><body style="margin:0;padding:0;background:${TDS_PALETTE.rowShade};font-family:Segoe UI,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px"><table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${TDS_PALETTE.panel};border-radius:8px"><tr><td style="background:${TDS_PALETTE.navy};padding:12px 20px;border-radius:8px 8px 0 0;border-bottom:3px solid ${TDS_PALETTE.accent};color:#ffffff;font-size:14px;font-weight:700">Energya Connect</td></tr><tr><td style="padding:20px"><h1 style="margin:0 0 12px;font-size:16px;color:${TDS_PALETTE.navy}">${esc(input.subject)}</h1>${badgeHtml}${greeting ? `<p style="margin:0 0 10px;font-size:13px;color:${TDS_PALETTE.text}">${esc(greeting)}</p>` : ""}${linesHtml}${action}</td></tr><tr><td style="padding:10px 20px;border-top:1px solid ${TDS_PALETTE.rule};color:${TDS_PALETTE.muted};font-size:11px">${esc(EMAIL_SIGNATURE)}</td></tr></table></td></tr></table></body></html>`;
-  return { subject: input.subject, text: text18, html };
+  return { subject: input.subject, text: text19, html };
 }
 function plainTextToEmailHtml(subject, bodyText) {
   const lines = bodyText.split(/\r?\n/).filter((line, index, all) => line.trim() !== "" || index > 0 && all[index - 1].trim() !== "");
@@ -19724,8 +20250,8 @@ var init_emailOutboxService = __esm({
 
 // src/server/email/notificationRecipients.ts
 function normalizeEmailAddress(value) {
-  const address = String(value ?? "").trim().toLowerCase();
-  return ADDRESS_PATTERN.test(address) ? address : null;
+  const address2 = String(value ?? "").trim().toLowerCase();
+  return ADDRESS_PATTERN.test(address2) ? address2 : null;
 }
 function notificationCopyAddresses(env) {
   const raw = String(env.NOTIFICATION_EMAIL_CC ?? env.NOTIFICATION_EMAIL_RECIPIENTS ?? "");
@@ -19735,10 +20261,10 @@ function resolveNotificationEmailRecipients(env, audience = []) {
   const seen = /* @__PURE__ */ new Set();
   const result = [];
   for (const candidate of [...audience, ...notificationCopyAddresses(env)]) {
-    const address = normalizeEmailAddress(candidate);
-    if (address && !seen.has(address)) {
-      seen.add(address);
-      result.push(address);
+    const address2 = normalizeEmailAddress(candidate);
+    if (address2 && !seen.has(address2)) {
+      seen.add(address2);
+      result.push(address2);
     }
   }
   return result;
@@ -19821,10 +20347,10 @@ function creatorSalesUserIds(row2, byId, users) {
   const lower = name.toLowerCase();
   return users.filter((u) => isSalesUser(u) && (u.id === name || u.email === name || u.email === lower || u.fullName === name)).map((u) => u.id);
 }
-async function loadQuotationSalesOwners(db13, family) {
-  return (await loadSalesOwnersOfFamilies(db13, [family]))[0];
+async function loadQuotationSalesOwners(db14, family) {
+  return (await loadSalesOwnersOfFamilies(db14, [family]))[0];
 }
-async function loadSalesOwnersOfFamilies(db13, families) {
+async function loadSalesOwnersOfFamilies(db14, families) {
   const results = families.map((family) => {
     const ownerChange = latestSalesOwnerChange(family);
     return ownerChange ? decideSalesOwners({ versions: [], ownerChange, senderUserIds: [] }) : null;
@@ -19834,7 +20360,7 @@ async function loadSalesOwnersOfFamilies(db13, families) {
   const rows = open.flatMap((f) => f.family);
   const familyOf = /* @__PURE__ */ new Map();
   for (const f of open) for (const row2 of f.family) familyOf.set(row2.id, f.i);
-  const sends = await db13.quotationFlowEvent.findMany({
+  const sends = await db14.quotationFlowEvent.findMany({
     where: { inquiryId: { in: rows.map((row2) => row2.id) }, action: "send_to_technical_office", actorUserId: { not: null } },
     select: { inquiryId: true, actorUserId: true }
   });
@@ -19853,7 +20379,7 @@ async function loadSalesOwnersOfFamilies(db13, families) {
       rows.filter((row2) => !readCreatedByUserId(row2.commercialMetadata)).map((row2) => row2.createdBy?.trim()).filter((n2) => Boolean(n2))
     )
   ];
-  const users = await db13.userAccount.findMany({
+  const users = await db14.userAccount.findMany({
     where: {
       OR: [
         { id: { in: [...senderIds, ...storedIds, ...names] } },
@@ -19880,31 +20406,31 @@ async function loadSalesOwnersOfFamilies(db13, families) {
   }
   return results;
 }
-async function salesTeamRegions(db13, userId) {
-  const rows = await db13.orgTeamMember.findMany({
+async function salesTeamRegions(db14, userId) {
+  const rows = await db14.orgTeamMember.findMany({
     where: { userId, isActive: true, team: { isActive: true, marketRegion: { not: null }, department: { code: "SALES" } } },
     select: { team: { select: { marketRegion: true } } }
   });
   return [...new Set(rows.map((r) => r.team.marketRegion).filter((r) => Boolean(r)))];
 }
-async function isUserHeadOfSales(db13, userId) {
-  const row2 = await db13.userAccount.findUnique({ where: { id: userId }, select: { isHeadOfSales: true } });
+async function isUserHeadOfSales(db14, userId) {
+  const row2 = await db14.userAccount.findUnique({ where: { id: userId }, select: { isHeadOfSales: true } });
   return Boolean(row2?.isHeadOfSales);
 }
-async function syncFamilyFlowSalesUser(db13, familyIds, userId) {
+async function syncFamilyFlowSalesUser(db14, familyIds, userId) {
   if (!familyIds.length) return;
-  await db13.quotationFlow.updateMany({ where: { inquiryId: { in: familyIds } }, data: { salesUserId: userId } });
+  await db14.quotationFlow.updateMany({ where: { inquiryId: { in: familyIds } }, data: { salesUserId: userId } });
 }
-async function lockSalesOwnerFamily(db13, inquiryId) {
-  const row2 = await db13.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
+async function lockSalesOwnerFamily(db14, inquiryId) {
+  const row2 = await db14.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
   if (!row2) return;
   const group = row2.inquiryGroupKey || row2.inquiryNumber;
-  await db13.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiryId} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${row2.customerId}) ORDER BY id FOR UPDATE`;
+  await db14.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiryId} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${row2.customerId}) ORDER BY id FOR UPDATE`;
 }
-async function clearSalesOwnerChangeOnAssign(db13, inquiryId, assigneeUserId) {
-  const row2 = await db13.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
+async function clearSalesOwnerChangeOnAssign(db14, inquiryId, assigneeUserId) {
+  const row2 = await db14.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
   if (!row2) return;
-  const family = await db13.commercialInquiry.findMany({
+  const family = await db14.commercialInquiry.findMany({
     where: { OR: [{ inquiryGroupKey: row2.inquiryGroupKey || row2.inquiryNumber, customerId: row2.customerId }, { id: inquiryId }] },
     select: { id: true, commercialMetadata: true },
     orderBy: { id: "asc" }
@@ -19914,9 +20440,9 @@ async function clearSalesOwnerChangeOnAssign(db13, inquiryId, assigneeUserId) {
   for (const f of changed) {
     const meta2 = { ...f.commercialMetadata };
     delete meta2[SALES_OWNER_CHANGE_KEY];
-    await db13.commercialInquiry.update({ where: { id: f.id }, data: { commercialMetadata: meta2 } });
+    await db14.commercialInquiry.update({ where: { id: f.id }, data: { commercialMetadata: meta2 } });
   }
-  await syncFamilyFlowSalesUser(db13, family.map((f) => f.id), assigneeUserId);
+  await syncFamilyFlowSalesUser(db14, family.map((f) => f.id), assigneeUserId);
 }
 var SALES_ROLES, NOT_AN_OWNER_BY_SENDING, codesOf, isSalesUser;
 var init_quotationSalesOwnerRepository = __esm({
@@ -19962,18 +20488,18 @@ var init_salesOfferOwnerRule = __esm({
 });
 
 // src/server/salesOfferOwnerGuard.ts
-async function familyOwnerIds(db13, inquiry) {
-  const keys = inquiry.inquiryNumber && inquiry.customerId !== void 0 ? { inquiryNumber: inquiry.inquiryNumber, inquiryGroupKey: inquiry.inquiryGroupKey ?? null, customerId: inquiry.customerId } : await db13.commercialInquiry.findUnique({
+async function familyOwnerIds(db14, inquiry) {
+  const keys = inquiry.inquiryNumber && inquiry.customerId !== void 0 ? { inquiryNumber: inquiry.inquiryNumber, inquiryGroupKey: inquiry.inquiryGroupKey ?? null, customerId: inquiry.customerId } : await db14.commercialInquiry.findUnique({
     where: { id: inquiry.id },
     select: { inquiryNumber: true, inquiryGroupKey: true, customerId: true }
   });
   if (!keys) return [];
   const group = keys.inquiryGroupKey || keys.inquiryNumber;
-  const family = await db13.commercialInquiry.findMany({
+  const family = await db14.commercialInquiry.findMany({
     where: { OR: [{ inquiryGroupKey: group, customerId: keys.customerId }, { id: inquiry.id }] },
     select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true }
   });
-  return (await loadQuotationSalesOwners(db13, family)).ownerUserIds;
+  return (await loadQuotationSalesOwners(db14, family)).ownerUserIds;
 }
 async function salesOfferOwnerRefusalFor(inquiry, actor, step, loadOwners = prismaSalesOwnerIds) {
   const ownerOnly = OWNER_ONLY_STEPS.has(step);
@@ -20035,18 +20561,18 @@ async function salesOfferOwnerView(inquiry, actor, loadOwners = prismaSalesOwner
   if (refused === null) return { applies: true, canAct: true, refusedReason: null };
   return { applies: true, canAct: false, refusedReason: actor.id ? SALES_OFFER_OWNER_ONLY : refused };
 }
-async function findSalesOfferInquiry(db13, inquiryIdOrNumber) {
-  const exact = await db13.commercialInquiry.findUnique({ where: { id: inquiryIdOrNumber }, select: VIEW_INQUIRY_SELECT });
+async function findSalesOfferInquiry(db14, inquiryIdOrNumber) {
+  const exact = await db14.commercialInquiry.findUnique({ where: { id: inquiryIdOrNumber }, select: VIEW_INQUIRY_SELECT });
   if (exact) return exact;
-  return db13.commercialInquiry.findFirst({
+  return db14.commercialInquiry.findFirst({
     where: { inquiryNumber: inquiryIdOrNumber },
     orderBy: { versionNo: "desc" },
     select: VIEW_INQUIRY_SELECT
   });
 }
-async function salesOfferOwnerViewFor(inquiryId, actor, db13 = getPrisma(), loadOwners = prismaSalesOwnerIds) {
-  if (!db13) return SALES_OFFER_OWNER_NOT_COVERED;
-  return salesOfferOwnerView(await findSalesOfferInquiry(db13, inquiryId), actor, loadOwners);
+async function salesOfferOwnerViewFor(inquiryId, actor, db14 = getPrisma(), loadOwners = prismaSalesOwnerIds) {
+  if (!db14) return SALES_OFFER_OWNER_NOT_COVERED;
+  return salesOfferOwnerView(await findSalesOfferInquiry(db14, inquiryId), actor, loadOwners);
 }
 var SalesOfferOwnerError, prismaSalesOwnerIds, VIEW_INQUIRY_SELECT;
 var init_salesOfferOwnerGuard = __esm({
@@ -20072,28 +20598,28 @@ var init_salesOfferOwnerGuard = __esm({
 });
 
 // src/server/salesPricingApproval.ts
-async function loadInquiry(inquiryId, db13) {
-  if (!db13) return null;
-  return db13.commercialInquiry.findFirst({
+async function loadInquiry(inquiryId, db14) {
+  if (!db14) return null;
+  return db14.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true, marketRegion: true }
   });
 }
-async function resolveSalesPricedByUserId(quotation, db13 = getPrisma()) {
+async function resolveSalesPricedByUserId(quotation, db14 = getPrisma()) {
   const recorded = readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId;
   if (recorded) return recorded;
-  if (!db13 || !quotation?.id) return null;
+  if (!db14 || !quotation?.id) return null;
   const entityIds = [quotation.id];
   if (quotation.quotationNumber && quotation.versionNo != null) entityIds.push(`${quotation.quotationNumber}-V${quotation.versionNo}`);
-  const last = await db13.auditEvent.findFirst({
+  const last = await db14.auditEvent.findFirst({
     where: { entity: "CommercialQuotation", action: "PRICE", entityId: { in: entityIds } },
     orderBy: { at: "desc" },
     select: { actorId: true }
   });
   return last?.actorId || null;
 }
-async function salesPricingApprovalFor(inquiryId, quotation, actor, db13) {
-  const prisma5 = db13 ?? getPrisma();
+async function salesPricingApprovalFor(inquiryId, quotation, actor, db14) {
+  const prisma5 = db14 ?? getPrisma();
   const inquiry = await loadInquiry(inquiryId, prisma5);
   if (!inquiry || !prisma5 || !salesPricingApprovalApplies(inquiry)) return NOT_COVERED;
   const group = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
@@ -20112,14 +20638,14 @@ async function salesPricingApprovalFor(inquiryId, quotation, actor, db13) {
   const region = await salesPricingRegionRefusalFor(actor, inquiry.marketRegion, prisma5);
   return region ? { applies: true, canApprove: false, ...region } : { applies: true, ...decision };
 }
-async function salesPricingRegionRefusalFor(actor, region, db13 = getPrisma()) {
+async function salesPricingRegionRefusalFor(actor, region, db14 = getPrisma()) {
   if (!salesPricingRegionApplies(actor)) return null;
   const known5 = isMarketRegion(region) ? region : null;
-  const regionApproverIds = known5 ? (await salesManagersInRegion(known5, db13)).map((u) => u.id) : [];
+  const regionApproverIds = known5 ? (await salesManagersInRegion(known5, db14)).map((u) => u.id) : [];
   return salesPricingRegionRefusal({ actor, region: known5, regionApproverIds });
 }
-async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db13) {
-  const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db13);
+async function assertCanApproveSalesPricing(inquiryId, quotation, actor, db14) {
+  const view = await salesPricingApprovalFor(inquiryId, quotation, actor, db14);
   if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || "You cannot approve this pricing.");
   return view;
 }
@@ -20161,12 +20687,12 @@ async function lockQuotationForSalesIssue(tx, read6, owner) {
   return locked;
 }
 function sameSellingPrice(a, b) {
-  const text18 = (v) => v == null ? "" : String(v);
-  return text18(a) === text18(b);
+  const text19 = (v) => v == null ? "" : String(v);
+  return text19(a) === text19(b);
 }
-async function salesManagersInRegion(region, db13 = getPrisma()) {
-  if (!db13) return [];
-  return db13.userAccount.findMany({
+async function salesManagersInRegion(region, db14 = getPrisma()) {
+  if (!db14) return [];
+  return db14.userAccount.findMany({
     where: {
       ...ACTIVE_SALES_MANAGER,
       orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: "SALES" } } } }
@@ -20174,13 +20700,13 @@ async function salesManagersInRegion(region, db13 = getPrisma()) {
     select: { id: true, email: true }
   });
 }
-async function salesManagersForRegion(region, db13 = getPrisma()) {
-  if (!db13) return [];
+async function salesManagersForRegion(region, db14 = getPrisma()) {
+  if (!db14) return [];
   if (region) {
-    const inRegion = await salesManagersInRegion(region, db13);
+    const inRegion = await salesManagersInRegion(region, db14);
     if (inRegion.length) return inRegion;
   }
-  return db13.userAccount.findMany({ where: ACTIVE_SALES_MANAGER, select: { id: true, email: true } });
+  return db14.userAccount.findMany({ where: ACTIVE_SALES_MANAGER, select: { id: true, email: true } });
 }
 async function notifySalesPricingWaiting(input) {
   const prisma5 = getPrisma();
@@ -20473,7 +20999,7 @@ async function deliverCustomerNotice(event, context, notice, deps, result) {
     }
   }
   const team = new Set(deps.teamEmails([]));
-  for (const toAddress of recipients.emails.filter((address) => !team.has(address))) {
+  for (const toAddress of recipients.emails.filter((address2) => !team.has(address2))) {
     try {
       await deps.enqueueEmail({
         toAddress,
@@ -21224,175 +21750,6 @@ var init_technicalOfficeRequestNumbering = __esm({
     init_numberSequenceService();
     TCR_SEQUENCE_CODE = "TCR";
     TCR_SEQUENCE_FORMAT = "{PREFIX}-{YYYY}-{######}";
-  }
-});
-
-// src/domain/cableVersions/cableVersionDiff.ts
-function normalisedSnapshotValue(value, numeric = false) {
-  if (value === null || value === void 0) return null;
-  if (numeric || typeof value === "number") {
-    const n2 = typeof value === "number" ? value : Number(String(value).trim());
-    if (Number.isFinite(n2)) return Math.round(n2 * 1e6) / 1e6;
-  }
-  const text18 = String(value).trim();
-  return text18 === "" ? null : text18;
-}
-function readCableSnapshot(raw) {
-  const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  const out = {};
-  for (const f of CABLE_VERSION_FIELDS) out[f.key] = normalisedSnapshotValue(source[f.key], f.numeric);
-  return out;
-}
-function diffCableSnapshots(fromRaw, toRaw) {
-  const from = readCableSnapshot(fromRaw);
-  const to = readCableSnapshot(toRaw);
-  return CABLE_VERSION_FIELDS.filter((f) => from[f.key] !== to[f.key]).map((f) => ({ key: f.key, label: f.label, from: from[f.key], to: to[f.key] }));
-}
-function describeDifference(d) {
-  const show = (v) => v === null ? "none" : String(v);
-  return `${d.label}: ${show(d.from)} to ${show(d.to)}`;
-}
-var CABLE_VERSION_FIELDS;
-var init_cableVersionDiff = __esm({
-  "src/domain/cableVersions/cableVersionDiff.ts"() {
-    CABLE_VERSION_FIELDS = [
-      { key: "description", label: "Description" },
-      { key: "family", label: "Family" },
-      { key: "voltage", label: "Voltage" },
-      { key: "conductor", label: "Conductor" },
-      { key: "conductorSize", label: "Conductor size" },
-      { key: "cores", label: "Cores" },
-      { key: "insulation", label: "Insulation" },
-      { key: "screen", label: "Screen" },
-      { key: "armour", label: "Armour" },
-      { key: "sheath", label: "Sheath" },
-      { key: "sheathColour", label: "Sheath colour" },
-      { key: "coreColour", label: "Core colour" },
-      { key: "standard", label: "Standard" },
-      { key: "specialAdditives", label: "Special additives" },
-      { key: "diameter", label: "Outer diameter (mm)", numeric: true },
-      { key: "weight", label: "Weight (kg/km)", numeric: true },
-      { key: "uom", label: "Unit" }
-    ];
-  }
-});
-
-// src/server/cableVersions/cableVersionService.ts
-function db() {
-  const prisma5 = getPrisma();
-  if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
-  return prisma5;
-}
-function toCableVersionView(row2) {
-  return {
-    id: row2.id,
-    materialNumber: row2.cableMaterialNumber,
-    versionNo: row2.versionNo,
-    status: row2.validTo === null ? "CURRENT" : "SUPERSEDED",
-    validFrom: row2.validFrom.toISOString(),
-    validTo: row2.validTo ? row2.validTo.toISOString() : null,
-    reason: row2.reason,
-    createdBy: row2.createdBy,
-    sourceBatch: row2.sourceBatch,
-    bomVersionNo: row2.bomVersion?.versionNo ?? null,
-    snapshot: readCableSnapshot(row2.snapshot),
-    usedByInquiryLines: row2._count.lines,
-    usedByQuotationLines: row2._count.quotationLines
-  };
-}
-async function listCableVersions(materialNumber, client3 = db()) {
-  const cable = await client3.cableMaster.findUnique({ where: { materialNumber }, select: { materialNumber: true } });
-  if (!cable) throw issue("NOT_FOUND", `Cable ${materialNumber} was not found.`);
-  const rows = await client3.cableVersion.findMany({ where: { cableMaterialNumber: materialNumber }, include: VERSION_INCLUDE, orderBy: { versionNo: "desc" } });
-  return rows.map(toCableVersionView);
-}
-async function currentCableVersion(materialNumber, client3 = db()) {
-  const row2 = await client3.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, include: VERSION_INCLUDE });
-  return row2 ? toCableVersionView(row2) : null;
-}
-async function cableVersionById(id, client3 = db()) {
-  const row2 = await client3.cableVersion.findUnique({ where: { id }, include: VERSION_INCLUDE });
-  return row2 ? toCableVersionView(row2) : null;
-}
-async function compareCableVersions(materialNumber, fromNo, toNo, client3 = db()) {
-  if (!Number.isInteger(fromNo) || !Number.isInteger(toNo) || fromNo < 1 || toNo < 1) throw issue("VALIDATION_FAILED", "Choose two versions to compare.");
-  const rows = await client3.cableVersion.findMany({ where: { cableMaterialNumber: materialNumber, versionNo: { in: [fromNo, toNo] } }, include: VERSION_INCLUDE });
-  const from = rows.find((r) => r.versionNo === fromNo);
-  const to = rows.find((r) => r.versionNo === toNo);
-  if (!from || !to) throw issue("NOT_FOUND", `Version ${!from ? fromNo : toNo} of ${materialNumber} was not found.`);
-  return {
-    materialNumber,
-    from: toCableVersionView(from),
-    to: toCableVersionView(to),
-    differences: diffCableSnapshots(from.snapshot, to.snapshot),
-    bomChanged: (from.bomVersion?.versionNo ?? null) !== (to.bomVersion?.versionNo ?? null)
-  };
-}
-async function loadPinnedCableVersion(materialNumber, cableVersionId, client3 = db()) {
-  if (!cableVersionId) return null;
-  const row2 = await client3.cableVersion.findFirst({
-    where: { id: cableVersionId, cableMaterialNumber: materialNumber },
-    select: { id: true, versionNo: true, snapshot: true, bomVersion: { select: { versionNo: true } } }
-  });
-  if (!row2) return null;
-  return { id: row2.id, versionNo: row2.versionNo, snapshot: readCableSnapshot(row2.snapshot), bomVersionNo: row2.bomVersion?.versionNo ?? null };
-}
-async function repinLinesOfPendingCable(tx, materialNumber) {
-  const cable = await tx.cableMaster.findUnique({ where: { materialNumber }, select: { approvalStatus: true } });
-  if (!cable || cable.approvalStatus !== "PENDING_TO_APPROVAL") return;
-  const current = await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } });
-  if (!current) return;
-  await tx.commercialInquiryLine.updateMany({ where: { materialNumber, NOT: { cableVersionId: current.id } }, data: { cableVersionId: current.id } });
-  await tx.commercialQuotationLine.updateMany({ where: { materialNumber, NOT: { cableVersionId: current.id } }, data: { cableVersionId: current.id } });
-}
-async function lineCableVersionInfo(lines, client3 = db()) {
-  const out = /* @__PURE__ */ new Map();
-  const pinnedIds = [...new Set(lines.map((l) => l.cableVersionId).filter((v) => Boolean(v)))];
-  if (pinnedIds.length === 0) return out;
-  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
-  const [pinned, current] = await Promise.all([
-    client3.cableVersion.findMany({ where: { id: { in: pinnedIds } }, select: { id: true, cableMaterialNumber: true, versionNo: true, validFrom: true, validTo: true, snapshot: true } }),
-    client3.cableVersion.findMany({ where: { cableMaterialNumber: { in: materials }, validTo: null }, select: { cableMaterialNumber: true, versionNo: true } })
-  ]);
-  const pinnedById = new Map(pinned.map((p) => [p.id, p]));
-  const latestByCable = new Map(current.map((c) => [c.cableMaterialNumber, c.versionNo]));
-  for (const line of lines) {
-    const p = line.cableVersionId ? pinnedById.get(line.cableVersionId) : void 0;
-    if (!p || p.cableMaterialNumber !== line.materialNumber) continue;
-    const latest2 = latestByCable.get(p.cableMaterialNumber) ?? p.versionNo;
-    out.set(line.id, {
-      cableVersionId: p.id,
-      versionNo: p.versionNo,
-      latestVersionNo: latest2,
-      isLatest: p.versionNo === latest2,
-      validFrom: p.validFrom.toISOString(),
-      validTo: p.validTo ? p.validTo.toISOString() : null,
-      snapshot: readCableSnapshot(p.snapshot)
-    });
-  }
-  return out;
-}
-function cableAsOfVersion(cable, info) {
-  if (!cable || !info || info.isLatest) return cable;
-  const merged = { ...cable };
-  for (const [key2, value] of Object.entries(info.snapshot)) if (key2 in merged) merged[key2] = value;
-  return merged;
-}
-async function cableVersionIdOfLine(lineId, materialNumber, client3 = db()) {
-  if (!lineId) return void 0;
-  const line = await client3.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { materialNumber: true, cableVersionId: true } });
-  return line && line.materialNumber === materialNumber && line.cableVersionId ? line.cableVersionId : void 0;
-}
-var VERSION_INCLUDE;
-var init_cableVersionService = __esm({
-  "src/server/cableVersions/cableVersionService.ts"() {
-    init_db();
-    init_domainError();
-    init_cableVersionDiff();
-    VERSION_INCLUDE = {
-      bomVersion: { select: { versionNo: true } },
-      _count: { select: { lines: true, quotationLines: true } }
-    };
   }
 });
 
@@ -23108,33 +23465,33 @@ var init_offerFreightCoverage = __esm({
 });
 
 // src/server/freightCoverageLoader.ts
-async function loadCalculationsWithCostedFreight(db13, calculationIds) {
+async function loadCalculationsWithCostedFreight(db14, calculationIds) {
   if (calculationIds.length === 0) return [];
-  const rows = await db13.costingCalculation.findMany({
+  const rows = await db14.costingCalculation.findMany({
     where: { id: { in: [...calculationIds] }, ...COSTED_FREIGHT_CALCULATION_FILTER },
     select: { id: true }
   });
   return rows.map((row2) => ({ id: row2.id, outputSnapshot: COSTED_FREIGHT_SNAPSHOT }));
 }
-async function loadGroupContainerCounts(db13, groupIds) {
+async function loadGroupContainerCounts(db14, groupIds) {
   const out = /* @__PURE__ */ new Map();
   if (groupIds.length === 0) return out;
-  const studies = await db13.containerStudy.findMany({
+  const studies = await db14.containerStudy.findMany({
     where: { shipmentGroupId: { in: [...new Set(groupIds)] }, currentResultId: { not: null } },
     orderBy: [{ createdAt: "desc" }],
     select: { shipmentGroupId: true, status: true, currentResult: { select: { _count: { select: { containers: true } } } } }
   });
-  const pick3 = (status) => {
+  const pick4 = (status) => {
     for (const study2 of studies) {
       if (out.has(study2.shipmentGroupId) || !status(study2.status) || !study2.currentResult) continue;
       out.set(study2.shipmentGroupId, study2.currentResult._count.containers);
     }
   };
-  pick3((s2) => s2 === "CONFIRMED");
-  pick3((s2) => s2 !== "SUPERSEDED");
+  pick4((s2) => s2 === "CONFIRMED");
+  pick4((s2) => s2 !== "SUPERSEDED");
   return out;
 }
-async function loadFreightCoverage(db13, inquiries) {
+async function loadFreightCoverage(db14, inquiries) {
   const result = /* @__PURE__ */ new Map();
   const withOffer = inquiries.filter((inq) => inq.offer);
   const withoutOffer = inquiries.filter((inq) => !inq.offer && inq.pricedLines.some((l) => l.pricedCalculationId));
@@ -23147,13 +23504,13 @@ async function loadFreightCoverage(db13, inquiries) {
     ...new Set(withoutOffer.flatMap((inq) => inq.pricedLines.map((l) => l.pricedCalculationId)).filter((id) => Boolean(id)))
   ];
   const [calculations, groups] = await Promise.all([
-    loadCalculationsWithCostedFreight(db13, calculationIds),
-    withoutOffer.length ? db13.containerShipmentGroup.findMany({
+    loadCalculationsWithCostedFreight(db14, calculationIds),
+    withoutOffer.length ? db14.containerShipmentGroup.findMany({
       where: { inquiryId: { in: withoutOffer.map((inq) => inq.id) }, status: { not: "SUPERSEDED" } },
       select: { id: true, inquiryId: true, deliveryAllocationMode: true, inquiryLineId: true, memberLines: { select: { inquiryLineId: true } } }
     }) : Promise.resolve([])
   ]);
-  const counts = await loadGroupContainerCounts(db13, [...offerGroupIds, ...groups.map((g) => g.id)]);
+  const counts = await loadGroupContainerCounts(db14, [...offerGroupIds, ...groups.map((g) => g.id)]);
   for (const inq of withOffer) result.set(inq.id, offerFreightCoverage(inq.offer, counts));
   for (const inq of withoutOffer) {
     result.set(
@@ -23198,29 +23555,29 @@ __export(salesOrderFamily_exports, {
   findFamilyLiveOrder: () => findFamilyLiveOrder,
   findFamilyLiveOrders: () => findFamilyLiveOrders
 });
-async function familyInquiryIds(db13, inquiryId) {
-  const row2 = await db13.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
+async function familyInquiryIds(db14, inquiryId) {
+  const row2 = await db14.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { inquiryGroupKey: true, inquiryNumber: true, customerId: true } });
   if (!row2) return [inquiryId];
   const group = row2.inquiryGroupKey || row2.inquiryNumber;
-  const versions = await db13.commercialInquiry.findMany({
+  const versions = await db14.commercialInquiry.findMany({
     where: { customerId: row2.customerId, OR: [{ inquiryGroupKey: group }, { inquiryNumber: group }] },
     select: { id: true }
   });
   return [.../* @__PURE__ */ new Set([inquiryId, ...versions.map((v) => v.id)])];
 }
-async function findFamilyLiveOrders(db13, inquiryId) {
-  const ids = await familyInquiryIds(db13, inquiryId);
-  return db13.epcSalesOrder.findMany({
+async function findFamilyLiveOrders(db14, inquiryId) {
+  const ids = await familyInquiryIds(db14, inquiryId);
+  return db14.epcSalesOrder.findMany({
     where: { status: { notIn: ["SUPERSEDED", "CANCELLED"] }, OR: [{ inquiryId: { in: ids } }, { quotation: { inquiryId: { in: ids } } }] },
     orderBy: { createdAt: "desc" },
     select: { id: true, salesOrderNumber: true, status: true, quotationId: true, inquiryId: true, revisionNo: true }
   });
 }
-async function findFamilyLiveOrder(db13, inquiryId) {
-  return (await findFamilyLiveOrders(db13, inquiryId))[0] ?? null;
+async function findFamilyLiveOrder(db14, inquiryId) {
+  return (await findFamilyLiveOrders(db14, inquiryId))[0] ?? null;
 }
-async function assertNoOtherFamilyOrder(db13, input) {
-  const orders = await findFamilyLiveOrders(db13, input.inquiryId);
+async function assertNoOtherFamilyOrder(db14, input) {
+  const orders = await findFamilyLiveOrders(db14, input.inquiryId);
   const order = orders.find((o) => !input.quotationId || o.quotationId !== input.quotationId);
   if (!order) return;
   throw issue(
@@ -23257,11 +23614,11 @@ function missingNumericAsZero(value, warning) {
   return { value: n2, warning: null };
 }
 function missingDescriptiveAsNotSet(value, warning) {
-  const text18 = String(value ?? "").trim();
-  if (!text18) {
+  const text19 = String(value ?? "").trim();
+  if (!text19) {
     return { value: DESCRIPTIVE_NOT_SET, warning: { ...warning, treatedAs: DESCRIPTIVE_NOT_SET } };
   }
-  return { value: text18, warning: null };
+  return { value: text19, warning: null };
 }
 function shippingChargesUnavailableInformation(missingNumericCount) {
   const n2 = Math.max(0, missingNumericCount);
@@ -23854,15 +24211,15 @@ var init_standardWorkflowNotifications = __esm({
 function normalisedValue(value, opts = {}) {
   if (value === null || value === void 0) return null;
   if (opts.date) {
-    const text19 = value instanceof Date ? value.toISOString() : String(value);
-    return text19.trim() === "" ? null : text19.slice(0, 10);
+    const text20 = value instanceof Date ? value.toISOString() : String(value);
+    return text20.trim() === "" ? null : text20.slice(0, 10);
   }
   if (opts.numeric || typeof value === "number") {
     const n2 = Number(typeof value === "object" && value !== null ? String(value) : value);
     if (Number.isFinite(n2)) return Math.round(n2 * 1e6) / 1e6;
   }
-  const text18 = String(value).trim();
-  return text18 === "" ? null : text18;
+  const text19 = String(value).trim();
+  return text19 === "" ? null : text19;
 }
 function readHeaderSnapshot(raw) {
   const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -23903,20 +24260,29 @@ function amendmentPrepareRefusal(input) {
   if (input.orderStatus === "SUPERSEDED") return "A superseded Sales Order cannot be amended; amend the order that replaced it.";
   return null;
 }
+function amendmentOrderRefusal(input) {
+  if (input.orderStatus === "CANCELLED") return { code: "ORDER_CANCELLED", message: "The Sales Order is cancelled, so it cannot be amended." };
+  if (input.orderStatus === "SUPERSEDED") return { code: "ORDER_CANCELLED", message: "The Sales Order was replaced by another order, so it cannot be amended." };
+  if (input.integrationStatus !== "NOT_SENT") return { code: "ORDER_SENT_TO_ERP", message: "Order already sent to the ERP: the amendment stays pending and nothing is sent." };
+  return null;
+}
+function amendmentQuotationRefusal(quotation) {
+  const current = quotation !== null && !quotation.supersededByQuotationId && (quotation.status === "ACCEPTED" || quotation.commercialApprovalStatus === "APPROVED" && quotation.fulfillmentType === "DIRECT_ORDER");
+  return current ? null : QUOTATION_NOT_CURRENT_MESSAGE;
+}
 function amendmentApprovalRefusal(input) {
   if (input.amendmentStatus !== "PENDING_APPROVAL") {
     return { code: "NOT_PENDING", message: input.amendmentStatus === "APPROVED" ? "This amendment was already approved." : "A newer revised version replaced this amendment." };
   }
-  if (input.orderStatus === "CANCELLED") return { code: "ORDER_CANCELLED", message: "The Sales Order is cancelled, so it cannot be amended." };
-  if (input.orderStatus === "SUPERSEDED") return { code: "ORDER_CANCELLED", message: "The Sales Order was replaced by another order, so it cannot be amended." };
-  if (input.integrationStatus !== "NOT_SENT") return { code: "ORDER_SENT_TO_ERP", message: "Order already sent to the ERP: the amendment stays pending and nothing is sent." };
-  if (!input.quotationStillAccepted) return { code: "QUOTATION_NOT_CURRENT", message: "The revised quotation version is no longer the accepted or released version that prepared this amendment." };
+  const order = amendmentOrderRefusal(input);
+  if (order) return order;
+  if (!input.quotationStillAccepted) return { code: "QUOTATION_NOT_CURRENT", message: QUOTATION_NOT_CURRENT_MESSAGE };
   const reason = input.reason.trim();
   if (!reason) return { code: "REASON_REQUIRED", message: "Say why you approve the amendment: a reason is needed." };
   if (reason.length > AMENDMENT_REASON_MAX) return { code: "REASON_TOO_LONG", message: `The reason can have at most ${AMENDMENT_REASON_MAX} characters.` };
   return null;
 }
-var SALES_ORDER_HEADER_FIELDS, SALES_ORDER_LINE_FIELDS, AMENDMENT_REASON_MAX;
+var SALES_ORDER_HEADER_FIELDS, SALES_ORDER_LINE_FIELDS, AMENDMENT_REASON_MAX, QUOTATION_NOT_CURRENT_MESSAGE;
 var init_salesOrderRevisionRules = __esm({
   "src/domain/salesOrderRevision/salesOrderRevisionRules.ts"() {
     SALES_ORDER_HEADER_FIELDS = [
@@ -23957,6 +24323,7 @@ var init_salesOrderRevisionRules = __esm({
       { key: "drumQuantity", label: "Drum quantity", numeric: true }
     ];
     AMENDMENT_REASON_MAX = 500;
+    QUOTATION_NOT_CURRENT_MESSAGE = "The revised quotation version is no longer the accepted or released version that prepared this amendment.";
   }
 });
 
@@ -24090,6 +24457,24 @@ var init_orderReleaseNotifications = __esm({
     FINANCE_ROLES = ["FINANCE_USER", "FINANCE_MANAGER"];
     PLANNING_ROLES = ["PLANNING_USER", "PROCUREMENT_MANAGER"];
     SALES_ROLES3 = ["SALES_MANAGER"];
+  }
+});
+
+// src/server/salesOrderRevisions/salesOrderRevisionMarks.ts
+async function revisionMarksOfOrders(client3, orderIds) {
+  if (orderIds.length === 0) return /* @__PURE__ */ new Map();
+  const [latest2, waiting] = await Promise.all([
+    client3.epcSalesOrderRevision.groupBy({ by: ["salesOrderId"], where: { salesOrderId: { in: orderIds } }, _max: { revNo: true } }),
+    client3.salesOrderAmendment.findMany({ where: { salesOrderId: { in: orderIds }, status: "PENDING_APPROVAL" }, select: { salesOrderId: true } })
+  ]);
+  const revisionOf = new Map(latest2.map((r) => [r.salesOrderId, r._max.revNo ?? 0]));
+  const orders = waiting.length ? await client3.epcSalesOrder.findMany({ where: { id: { in: waiting.map((w) => w.salesOrderId) } }, select: { id: true, status: true, integrationStatus: true } }) : [];
+  const waitingIds = new Set(orders.filter((o) => !amendmentOrderRefusal({ orderStatus: o.status, integrationStatus: o.integrationStatus })).map((o) => o.id));
+  return new Map(orderIds.map((id) => [id, { revisionNo: revisionOf.get(id) ?? 0, amendmentPending: waitingIds.has(id) }]));
+}
+var init_salesOrderRevisionMarks = __esm({
+  "src/server/salesOrderRevisions/salesOrderRevisionMarks.ts"() {
+    init_salesOrderRevisionRules();
   }
 });
 
@@ -24585,13 +24970,7 @@ async function listReleaseQueue(actor, stage) {
     orderBy: { createdAt: "desc" },
     take: 300
   });
-  const ids = orders.map((o) => o.id);
-  const [latestRevisions, waiting] = ids.length ? await Promise.all([
-    db2().epcSalesOrderRevision.groupBy({ by: ["salesOrderId"], where: { salesOrderId: { in: ids } }, _max: { revNo: true } }),
-    db2().salesOrderAmendment.findMany({ where: { salesOrderId: { in: ids }, status: "PENDING_APPROVAL" }, select: { salesOrderId: true } })
-  ]) : [[], []];
-  const revisionOf = new Map(latestRevisions.map((r) => [r.salesOrderId, r._max.revNo ?? 0]));
-  const waitingIds = new Set(waiting.map((w) => w.salesOrderId));
+  const marks = await revisionMarksOfOrders(db2(), orders.map((o) => o.id));
   const rows = orders.map((o) => {
     const st = o.release?.stage || "PO_VALIDATION";
     const started = o.release?.stageStartedAt || o.createdAt;
@@ -24613,8 +24992,7 @@ async function listReleaseQueue(actor, stage) {
       late: age.late,
       returnedReason: o.release?.returnedReason || null,
       started: Boolean(o.release),
-      revisionNo: revisionOf.get(o.id) ?? 0,
-      amendmentPending: waitingIds.has(o.id)
+      ...marks.get(o.id)
     };
   });
   const counts = { PO_VALIDATION: 0, FINANCIAL_RELEASE: 0, TECHNICAL_RELEASE: 0, RELEASED: 0 };
@@ -24759,12 +25137,12 @@ async function returnRelease(actor, salesOrderId, reason) {
   const cap = stage === "PO_VALIDATION" ? "po" : stage === "FINANCIAL_RELEASE" ? "finance" : "technical";
   if (stage === "RELEASED") throw issue("CONFLICT", "A released order cannot be returned here; raise a change with Planning.");
   assertCap(actor, cap, "return this order");
-  const text18 = (reason || "").trim();
-  if (text18.length < 10) throw issue("VALIDATION_FAILED", "Give a reason of at least 10 characters.");
+  const text19 = (reason || "").trim();
+  if (text19.length < 10) throw issue("VALIDATION_FAILED", "Give a reason of at least 10 characters.");
   const to = previousStage(stage);
   await db2().$transaction(async (tx) => {
-    await tx.salesOrderRelease.update({ where: { id: order.release.id }, data: { stage: to, stageStartedAt: /* @__PURE__ */ new Date(), returnedReason: text18 } });
-    await record3(tx, actor, order, { action: "RETURN", fromStage: stage, toStage: stage === "PO_VALIDATION" ? "SALES" : to, note: text18 });
+    await tx.salesOrderRelease.update({ where: { id: order.release.id }, data: { stage: to, stageStartedAt: /* @__PURE__ */ new Date(), returnedReason: text19 } });
+    await record3(tx, actor, order, { action: "RETURN", fromStage: stage, toStage: stage === "PO_VALIDATION" ? "SALES" : to, note: text19 });
   });
   await notifyOrderReleaseHandoff({
     handoff: "RETURNED",
@@ -24774,7 +25152,7 @@ async function returnRelease(actor, salesOrderId, reason) {
     customerMasterId: order.customerMasterId ?? null,
     createdBy: order.createdBy ?? null,
     toStage: stage === "PO_VALIDATION" ? "SALES" : to,
-    reason: text18
+    reason: text19
   });
   return present(await loadOrder(salesOrderId));
 }
@@ -24845,6 +25223,7 @@ var init_salesOrderReleaseService = __esm({
     init_rbac();
     init_serverAudit();
     init_orderReleaseNotifications();
+    init_salesOrderRevisionMarks();
     init_salesOrderRelease();
     num2 = (v) => {
       if (v == null) return null;
@@ -24921,11 +25300,15 @@ async function loadSalesOrderRevisionsView(idOrNumber, actor) {
   const current = revisions[revisions.length - 1];
   let canApprove = false;
   let approveBlockedReason = null;
+  const ofOrder = amendmentOrderRefusal({ orderStatus: order.status, integrationStatus: order.integrationStatus });
+  let orderRefusal = ofOrder?.message ?? null;
   if (pending) {
+    orderRefusal ??= amendmentQuotationRefusal(
+      await prisma5.commercialQuotation.findUnique({ where: { id: pending.toQuotationId }, select: { status: true, commercialApprovalStatus: true, fulfillmentType: true, supersededByQuotationId: true } })
+    );
     const inquiry = order.inquiryId ? await prisma5.commercialInquiry.findUnique({ where: { id: order.inquiryId }, select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true } }) : null;
     approveBlockedReason = inquiry ? await salesOfferOwnerRefusalFor(inquiry, { id: actor.id, roles: actor.roles, role: actor.role }, "SO_AMENDMENT") : "The order has no quotation, so nobody can be named its Sales owner.";
-    if (!approveBlockedReason && order.status === "CANCELLED") approveBlockedReason = "The Sales Order is cancelled, so it cannot be amended.";
-    if (!approveBlockedReason && order.integrationStatus !== "NOT_SENT") approveBlockedReason = "Order already sent to the ERP: the amendment stays pending and nothing is sent.";
+    approveBlockedReason ??= orderRefusal;
     canApprove = approveBlockedReason === null;
   }
   return {
@@ -24939,7 +25322,9 @@ async function loadSalesOrderRevisionsView(idOrNumber, actor) {
     amendments: summaries,
     pending,
     canApprove,
-    approveBlockedReason
+    approveBlockedReason,
+    orderRefusal,
+    sentToErp: ofOrder?.code === "ORDER_SENT_TO_ERP"
   };
 }
 async function revisionContent(client3, orderId, revNo) {
@@ -25121,14 +25506,11 @@ async function approveInTx(tx, amendmentId, reasonRaw, actor, opts = {}) {
     where: { id: amendment.toQuotationId },
     include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: "asc" } } }
   });
-  const accepted = Boolean(
-    quotation && !quotation.supersededByQuotationId && (quotation.status === "ACCEPTED" || quotation.commercialApprovalStatus === "APPROVED" && quotation.fulfillmentType === "DIRECT_ORDER")
-  );
   const refusal = amendmentApprovalRefusal({
     amendmentStatus: amendment.status,
     orderStatus: order.status,
     integrationStatus: order.integrationStatus,
-    quotationStillAccepted: accepted,
+    quotationStillAccepted: amendmentQuotationRefusal(quotation) === null,
     reason: reasonRaw
   });
   if (refusal) {
@@ -25835,15 +26217,15 @@ async function getSalesOrderById(idOrNumber, actor) {
   return attachSalesOrderTraceRefs(prisma5, so);
 }
 async function attachSalesOrderTraceRefs(prisma5, so) {
-  const db13 = prisma5;
+  const db14 = prisma5;
   const lines = so.lines || [];
   const inquiryId = so.inquiryId || so.quotation?.inquiryId || null;
   const runIds = [...new Set(lines.map((l) => l.costingRunId).filter((v) => Boolean(v)))];
   const calcIds = [...new Set(lines.map((l) => l.costingCalculationId).filter((v) => Boolean(v)))];
   const [inquiryRow, runs, calcs] = await Promise.all([
-    inquiryId ? db13.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { id: true, inquiryNumber: true, versionNo: true, commercialMetadata: true } }).catch(() => null) : Promise.resolve(null),
-    runIds.length ? db13.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costingRunNumber: true } }).catch(() => []) : Promise.resolve([]),
-    calcIds.length ? db13.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch(() => []) : Promise.resolve([])
+    inquiryId ? db14.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { id: true, inquiryNumber: true, versionNo: true, commercialMetadata: true } }).catch(() => null) : Promise.resolve(null),
+    runIds.length ? db14.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costingRunNumber: true } }).catch(() => []) : Promise.resolve([]),
+    calcIds.length ? db14.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch(() => []) : Promise.resolve([])
   ]);
   const runNumbers = new Map(runs.map((r) => [r.id, r.costingRunNumber]));
   const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
@@ -27008,9 +27390,9 @@ function salesOrderLineData(lines) {
     costingCalculationId: line.costingCalculationId
   }));
 }
-async function createPortalSalesOrder(db13, input) {
+async function createPortalSalesOrder(db14, input) {
   const { current, quotation } = input;
-  return db13.epcSalesOrder.create({
+  return db14.epcSalesOrder.create({
     data: {
       salesOrderNumber: input.salesOrderNumber,
       quotationId: quotation.id,
@@ -27036,13 +27418,13 @@ async function createPortalSalesOrder(db13, input) {
 function draftOrderIdempotencyKey(quotationId) {
   return `accept-draft:${quotationId}`;
 }
-async function confirmDraftSalesOrder(db13, orderId) {
-  const updated = await db13.epcSalesOrder.updateMany({
+async function confirmDraftSalesOrder(db14, orderId) {
+  const updated = await db14.epcSalesOrder.updateMany({
     where: { id: orderId, status: "DRAFT" },
     data: { status: "CONFIRMED" }
   });
   if (updated.count === 0) return null;
-  const order = await db13.epcSalesOrder.findUnique({
+  const order = await db14.epcSalesOrder.findUnique({
     where: { id: orderId },
     select: { id: true, salesOrderNumber: true }
   });
@@ -27734,19 +28116,19 @@ var init_inquiryPortalLifecycleRepository = __esm({
 });
 
 // src/server/quotationFlowCopyAccess.ts
-async function flowVersionAccess(shown2, family, actor, options) {
+async function flowVersionAccess(shown3, family, actor, options) {
   const newest = family.find((row2) => row2.isCurrent) ?? null;
-  const newestVersion = !shown2.isCurrent && newest && newest.id !== shown2.id ? { id: newest.id, versionNo: inquiryVersionNo(newest) } : null;
+  const newestVersion = !shown3.isCurrent && newest && newest.id !== shown3.id ? { id: newest.id, versionNo: inquiryVersionNo(newest) } : null;
   const none = { newestVersion, canCopyToNewVersion: false, copyBlockedReason: null };
-  if (shown2.isCurrent || !options.onPath) return none;
+  if (shown3.isCurrent || !options.onPath) return none;
   if (!flowActorRoles(actor).sales) return none;
-  const rows = family.length ? family : [shown2];
+  const rows = family.length ? family : [shown3];
   if (rows.some((row2) => isSentOnTechnicalOfficePath(row2))) {
     const prisma5 = getPrisma();
     const owner = prisma5 ? await isQuotationSalesOwner(prisma5, rows, actor) : false;
     if (copyOnPathRefusedReason(actor, owner)) return none;
   }
-  const decision = decideCopyToNewVersion({ source: shown2, family: rows, mode: "STAFF", sentOnPath: isSentOnTechnicalOfficePath });
+  const decision = decideCopyToNewVersion({ source: shown3, family: rows, mode: "STAFF", sentOnPath: isSentOnTechnicalOfficePath });
   if (decision.ok === false && !decision.conflict) return none;
   return { newestVersion, canCopyToNewVersion: true, copyBlockedReason: decision.ok === false ? decision.reason : null };
 }
@@ -27756,6 +28138,174 @@ var init_quotationFlowCopyAccess = __esm({
     init_quotationFlow();
     init_db();
     init_inquiryPortalLifecycleRepository();
+  }
+});
+
+// src/domain/approvedCableTds.ts
+function approvedTdsOfLine(line, versions, current) {
+  const none = { tds: null, lineVersionNo: null, otherVersionNo: null };
+  if (!line.materialNumber) return none;
+  const ofCable = versions.filter((v) => v.cableMaterialNumber === line.materialNumber);
+  const used = line.cableVersionId ? ofCable.find((v) => v.id === line.cableVersionId) : ofCable.find((v) => v.validTo === null);
+  if (!used) return none;
+  const approved = current.filter((t) => t.cableMaterialNumber === line.materialNumber);
+  const tds = approved.find((t) => t.cableVersionId === used.id) ?? null;
+  if (tds) return { tds, lineVersionNo: used.versionNo, otherVersionNo: null };
+  const others = approved.flatMap((t) => ofCable.filter((v) => v.id === t.cableVersionId).map((v) => v.versionNo));
+  return { tds: null, lineVersionNo: used.versionNo, otherVersionNo: others.length ? Math.max(...others) : null };
+}
+function approvedTdsOtherVersionNote(choice) {
+  if (choice.otherVersionNo === null || choice.lineVersionNo === null) return null;
+  return `Approved TDS is for version ${choice.otherVersionNo}; this line uses version ${choice.lineVersionNo}`;
+}
+var init_approvedCableTds = __esm({
+  "src/domain/approvedCableTds.ts"() {
+  }
+});
+
+// src/server/approvedLineTds.ts
+async function approvedTdsOfLines(db14, lines) {
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
+  const rows = materials.length ? await db14.cableTds.findMany({ where: { cableMaterialNumber: { in: materials }, status: "CURRENT" }, include: FILE_INCLUDE }) : [];
+  const approvedMaterials = [...new Set(rows.map((r) => r.cableMaterialNumber))];
+  const versions = approvedMaterials.length ? await db14.cableVersion.findMany({ where: { cableMaterialNumber: { in: approvedMaterials } }, select: { id: true, cableMaterialNumber: true, versionNo: true, validTo: true } }) : [];
+  const current = rows.map(toFile);
+  return new Map(lines.map((l) => [l.id, approvedTdsOfLine(l, versions, current)]));
+}
+async function approvedTdsVersionNotes(inquiryId, lineNumbers, db14 = getPrisma()) {
+  if (!db14 || lineNumbers.length === 0) return "";
+  const lines = await db14.commercialInquiryLine.findMany({
+    where: { inquiryId, lineNumber: { in: [...lineNumbers] } },
+    orderBy: { lineNumber: "asc" },
+    select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true }
+  });
+  const approved = await approvedTdsOfLines(db14, lines);
+  return lines.map((l) => {
+    const note = approvedTdsOtherVersionNote(approved.get(l.id));
+    return note ? ` Line ${l.lineNumber}: ${note}.` : "";
+  }).join("");
+}
+function toFile(r) {
+  return {
+    id: r.id,
+    cableMaterialNumber: r.cableMaterialNumber,
+    cableVersionId: r.cableVersionId,
+    versionNo: r.cableVersion.versionNo,
+    storedFileId: r.storedFileId,
+    fileName: r.fileName,
+    byteSize: r.storedFile.sizeBytes,
+    uploadedByName: r.uploadedByName,
+    approvedByName: r.approvedByName,
+    approvedAt: r.approvedAt
+  };
+}
+async function shownApprovedTds(db14, inquiryId, lines) {
+  if (!await takesApprovedTds(db14, inquiryId)) return new Map(lines.map((l) => [l.id, { tds: null, lineVersionNo: null, otherVersionNo: null }]));
+  const choices = await approvedTdsOfLines(db14, lines);
+  const state = await db14.commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { quotationFlow: { select: { toStatus: true } }, quotations: { where: { issuedAt: { not: null } }, select: { id: true }, take: 1 } }
+  });
+  const issued = (state?.quotations.length ?? 0) > 0;
+  if (!issued && state?.quotationFlow?.toStatus !== "RELEASED") return choices;
+  const kept = await db14.commercialInquiryLineAttachment.findMany({
+    where: { inquiryLineId: { in: lines.map((l) => l.id) }, source: ATTACHMENT_SOURCE_APPROVED_CABLE_TDS },
+    select: { inquiryLineId: true, cableTds: { include: FILE_INCLUDE } }
+  });
+  if (issued) for (const [lineId, choice] of choices) choices.set(lineId, { ...choice, tds: kept.some((k) => k.inquiryLineId === lineId) ? choice.tds : null });
+  for (const row2 of kept) {
+    const choice = choices.get(row2.inquiryLineId);
+    if (row2.cableTds && choice?.tds?.cableVersionId === row2.cableTds.cableVersionId) choices.set(row2.inquiryLineId, { ...choice, tds: toFile(row2.cableTds) });
+  }
+  return choices;
+}
+async function putApprovedTds(db14, lines, approved, rule) {
+  const targets = lines.filter((line) => {
+    const tds = approved.get(line.id)?.tds;
+    if (!tds) return false;
+    const files = line.attachments;
+    if (files.some((f) => f.source === ATTACHMENT_SOURCE_MANUAL)) return false;
+    if (files.length === 0) return true;
+    if (rule.otherSheets && files.some((f) => f.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS)) return true;
+    return rule.superseded && files.some((f) => f.source === ATTACHMENT_SOURCE_APPROVED_CABLE_TDS && f.cableTdsId !== tds.id);
+  });
+  if (targets.length === 0) return [];
+  await db14.commercialInquiryLineAttachment.deleteMany({
+    where: { inquiryLineId: { in: targets.map((l) => l.id) }, kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: { not: ATTACHMENT_SOURCE_MANUAL } }
+  });
+  await db14.commercialInquiryLineAttachment.createMany({
+    data: targets.map((line) => {
+      const tds = approved.get(line.id).tds;
+      return {
+        inquiryLineId: line.id,
+        kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER,
+        fileName: tds.fileName,
+        mimeType: "application/pdf",
+        byteSize: tds.byteSize,
+        storedFileId: tds.storedFileId,
+        source: ATTACHMENT_SOURCE_APPROVED_CABLE_TDS,
+        cableTdsId: tds.id,
+        uploadedBy: tds.uploadedByName
+      };
+    })
+  });
+  return targets;
+}
+async function attachApprovedTdsAtRelease(tx, inquiryId) {
+  const lines = await tx.commercialInquiryLine.findMany({ where: { inquiryId }, select: LINE_SELECT });
+  await putApprovedTds(tx, lines, await approvedTdsOfLines(tx, lines), { otherSheets: true, superseded: true });
+}
+async function takesApprovedTds(db14, inquiryId) {
+  const inquiry = await db14.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { id: true, commercialMetadata: true } });
+  return Boolean(inquiry && salesPricingApprovalApplies(inquiry));
+}
+async function attachApprovedLineTds(inquiryId, actor, opts = {}) {
+  const prisma5 = getPrisma();
+  if (!prisma5 || !await takesApprovedTds(prisma5, inquiryId)) return [];
+  const where = { inquiryId, materialNumber: { not: null }, ...opts.onlyCustomLines ? { technicalOfficeRequestId: { not: null } } : {} };
+  const lines = await prisma5.commercialInquiryLine.findMany({ where, select: LINE_SELECT });
+  const covered = [...(await approvedTdsOfLines(prisma5, lines)).values()].some((c) => c.tds);
+  if (!covered) return [];
+  return prisma5.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiryId} FOR UPDATE`;
+      const version = await tx.commercialInquiry.findUnique({
+        where: { id: inquiryId },
+        select: {
+          id: true,
+          versionNo: true,
+          isCurrent: true,
+          status: true,
+          commercialMetadata: true,
+          quotationFlow: { select: { toStatus: true } },
+          quotations: { where: { issuedAt: { not: null } }, select: { id: true }, take: 1 }
+        }
+      });
+      if (!version || inquiryWriteLockedReason(version)) return [];
+      const issued = version.quotations.length > 0;
+      const released = version.quotationFlow?.toStatus === "RELEASED";
+      const fresh = await tx.commercialInquiryLine.findMany({ where, select: LINE_SELECT });
+      const written = await putApprovedTds(tx, fresh, await approvedTdsOfLines(tx, fresh), { otherSheets: !issued, superseded: !issued && !released });
+      return written.map((l) => l.materialNumber);
+    },
+    { maxWait: 1e4, timeout: 3e4 }
+  );
+}
+var FILE_INCLUDE, LINE_SELECT;
+var init_approvedLineTds = __esm({
+  "src/server/approvedLineTds.ts"() {
+    init_db();
+    init_approvedCableTds();
+    init_inquiryLineAttachments();
+    init_inquiryVersioning();
+    init_salesPricingApproval();
+    FILE_INCLUDE = { cableVersion: { select: { versionNo: true } }, storedFile: { select: { sizeBytes: true } } };
+    LINE_SELECT = {
+      id: true,
+      materialNumber: true,
+      cableVersionId: true,
+      attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true, cableTdsId: true } }
+    };
   }
 });
 
@@ -28484,12 +29034,12 @@ function sameQuotation(a, b) {
   const key2 = a.inquiryGroupKey || a.inquiryNumber;
   return a.customerId === b.customerId && (b.inquiryGroupKey === key2 || b.inquiryNumber === key2);
 }
-async function quotationBoundLines(db13, quotation, entries2) {
+async function quotationBoundLines(db14, quotation, entries2) {
   const bound = /* @__PURE__ */ new Set();
   if (!quotation.customerMasterId) return bound;
   const candidates = entries2.filter((e) => e.cable.ownerCustomerId === quotation.customerMasterId).map((e) => ({ ...e, batch: parseQuotationCableBatch(e.cable.sourceBatch) })).filter((e) => e.batch !== null);
   if (candidates.length === 0) return bound;
-  const lines = await db13.commercialInquiryLine.findMany({
+  const lines = await db14.commercialInquiryLine.findMany({
     where: { id: { in: [...new Set(candidates.map((c) => c.batch.lineId))] } },
     select: { id: true, configurationPayload: true, inquiry: { select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true } } }
   });
@@ -28504,11 +29054,11 @@ async function quotationBoundLines(db13, quotation, entries2) {
   }
   return bound;
 }
-async function isQuotationBoundCable(db13, quotation, lineId, cable) {
-  return (await quotationBoundLines(db13, quotation, [{ lineId, cable }])).has(lineId);
+async function isQuotationBoundCable(db14, quotation, lineId, cable) {
+  return (await quotationBoundLines(db14, quotation, [{ lineId, cable }])).has(lineId);
 }
-async function linesNamingCable(db13, materialNumber) {
-  return db13.commercialInquiryLine.count({
+async function linesNamingCable(db14, materialNumber) {
+  return db14.commercialInquiryLine.count({
     where: {
       OR: [
         { materialNumber },
@@ -28517,9 +29067,9 @@ async function linesNamingCable(db13, materialNumber) {
     }
   });
 }
-async function removeOrphanQuotationCable(db13, quotation, materialNumber) {
+async function removeOrphanQuotationCable(db14, quotation, materialNumber) {
   if (!materialNumber || !quotation.customerMasterId) return false;
-  return db13.$transaction(async (tx) => {
+  return db14.$transaction(async (tx) => {
     const rows = await tx.$queryRaw`
       SELECT "materialNumber", "approvalStatus", "sourceBatch", "ownerCustomerId" FROM "CableMaster" WHERE "materialNumber" = ${materialNumber} FOR UPDATE`;
     const cable = rows[0];
@@ -28536,11 +29086,11 @@ async function removeOrphanQuotationCable(db13, quotation, materialNumber) {
     return removed.count === 1;
   });
 }
-async function removeOrphanQuotationCableQuietly(db13, quotationId, materialNumber) {
+async function removeOrphanQuotationCableQuietly(db14, quotationId, materialNumber) {
   if (!materialNumber) return;
   try {
-    const quotation = await db13.commercialInquiry.findUnique({ where: { id: quotationId }, select: QUOTATION_OF_CABLE_SELECT });
-    if (quotation) await removeOrphanQuotationCable(db13, quotation, materialNumber);
+    const quotation = await db14.commercialInquiry.findUnique({ where: { id: quotationId }, select: QUOTATION_OF_CABLE_SELECT });
+    if (quotation) await removeOrphanQuotationCable(db14, quotation, materialNumber);
   } catch (err) {
     console.warn(`[quotation-new-cable] could not take out the unused cable ${materialNumber}:`, err instanceof Error ? err.message : err);
   }
@@ -30463,9 +31013,9 @@ function parseDateOnly2(value, field2, required) {
     }
     return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
   }
-  const text18 = String(value).trim();
-  const iso6 = /^(\d{4})-(\d{2})-(\d{2})/.exec(text18);
-  const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text18);
+  const text19 = String(value).trim();
+  const iso6 = /^(\d{4})-(\d{2})-(\d{2})/.exec(text19);
+  const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text19);
   let y;
   let m2;
   let d;
@@ -30478,7 +31028,7 @@ function parseDateOnly2(value, field2, required) {
     m2 = Number(dmy[2]);
     y = Number(dmy[3]);
   } else {
-    const parsed3 = new Date(text18);
+    const parsed3 = new Date(text19);
     if (Number.isNaN(parsed3.getTime())) {
       throw Object.assign(new Error(`${field2} is not a valid date.`), { code: "VALIDATION_ERROR" });
     }
@@ -32088,77 +32638,6 @@ var init_costingFormulaAssignment = __esm({
   }
 });
 
-// src/server/bomVersionRepository.ts
-function prismaOrThrow() {
-  const prisma5 = getPrisma();
-  if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
-  return prisma5;
-}
-async function listBomVersions(materialNumber) {
-  const prisma5 = prismaOrThrow();
-  return prisma5.bomVersion.findMany({
-    where: materialNumber ? { cableMaterialNumber: materialNumber.trim() } : void 0,
-    orderBy: [{ cableMaterialNumber: "asc" }, { versionNo: "desc" }]
-  });
-}
-async function resolveEffectiveBomVersion(materialNumber, costingDate, requestedVersion) {
-  const prisma5 = prismaOrThrow();
-  const version = requestedVersion != null ? await prisma5.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: requestedVersion, status: { in: ["APPROVED", "PUBLISHED"] } } }) : await prisma5.bomVersion.findFirst({
-    where: {
-      cableMaterialNumber: materialNumber,
-      status: { in: ["APPROVED", "PUBLISHED"] },
-      OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: costingDate } }],
-      AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: costingDate } }] }]
-    },
-    orderBy: { versionNo: "desc" }
-  });
-  if (requestedVersion != null && !version) {
-    const byNumber = await prisma5.bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: requestedVersion }, select: { versionNo: true } });
-    if (!byNumber) throw issue("DATA_REQUIRED", `BOM version ${requestedVersion} does not exist for ${materialNumber}.`);
-    return byNumber.versionNo;
-  }
-  return version?.versionNo ?? null;
-}
-async function pinnedBomVersionAlarm(materialNumber, versionNo2) {
-  if (versionNo2 == null) return null;
-  const row2 = await prismaOrThrow().bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo: versionNo2 }, select: { status: true } });
-  if (!row2 || ["APPROVED", "PUBLISHED"].includes(row2.status)) return null;
-  return `ALARM: BOM version ${versionNo2} of ${materialNumber} is ${row2.status.toLowerCase()} now. The line was made with it, so it is read as it was; please check it.`;
-}
-async function updateBomVersion(actor, input) {
-  const prisma5 = prismaOrThrow();
-  const existing = await prisma5.bomVersion.findUnique({ where: { id: input.id } });
-  if (!existing) throw issue("NOT_FOUND", "BOM version not found.");
-  const status = input.status?.toUpperCase();
-  const changesStanding = status && status !== existing.status || input.effectiveFrom !== void 0 || input.effectiveTo !== void 0;
-  if (changesStanding && await prisma5.cableVersion.count({ where: { bomVersionId: existing.id } }) > 0) {
-    throw issue("INVALID_STATE", `BOM version ${existing.versionNo} of ${existing.cableMaterialNumber} is read by cable versions (and the quotations made with them), so its status and dates are not changed. Add the next BOM version instead.`);
-  }
-  if (status && !["DRAFT", "APPROVED", "SUPERSEDED", "RETIRED"].includes(status)) throw issue("VALIDATION_FAILED", "Invalid BOM version status.");
-  if (status === "APPROVED") {
-    const overlap = await prisma5.bomVersion.findFirst({ where: { cableMaterialNumber: existing.cableMaterialNumber, status: "APPROVED", id: { not: existing.id }, OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: input.effectiveTo ? new Date(input.effectiveTo) : /* @__PURE__ */ new Date("2999-12-31") } }] } });
-    if (overlap && !input.effectiveFrom && !input.effectiveTo) throw issue("INVALID_STATE", `BOM version ${overlap.versionNo} is already approved for this cable; retire or bound it before approving another.`);
-  }
-  const updated = await prisma5.bomVersion.update({
-    where: { id: input.id },
-    data: {
-      ...status ? { status, approvedById: status === "APPROVED" ? actor.id || actor.email || null : existing.approvedById, approvedAt: status === "APPROVED" ? /* @__PURE__ */ new Date() : existing.approvedAt } : {},
-      ...input.label !== void 0 ? { label: input.label?.trim() || null } : {},
-      ...input.effectiveFrom !== void 0 ? { effectiveFrom: input.effectiveFrom ? new Date(input.effectiveFrom) : null } : {},
-      ...input.effectiveTo !== void 0 ? { effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : null } : {}
-    }
-  });
-  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: "BomVersion", entityId: updated.id, action: "UPDATE", oldValue: existing, newValue: updated });
-  return updated;
-}
-var init_bomVersionRepository = __esm({
-  "src/server/bomVersionRepository.ts"() {
-    init_db();
-    init_serverAudit();
-    init_domainError();
-  }
-});
-
 // src/server/cableVersions/cableFamilyForCosting.ts
 function cableFamilyForCosting(pinned, mapping, cable) {
   if (pinned) return String(pinned.snapshot.family ?? "").trim() || mapping?.family || null;
@@ -32410,23 +32889,23 @@ function publishedCashQuote(row2) {
   };
 }
 function selectPublishedCableQuotes(rows) {
-  const pick3 = (usage) => publishedCashQuote(
+  const pick4 = (usage) => publishedCashQuote(
     rows.find(
       (candidate) => candidate.costingUsage === usage && candidate.status === "PUBLISHED" && candidate.isCurrent && positive(candidate.cashAsk) != null
     )
   );
-  return { copper: pick3("CABLE_COPPER"), aluminium: pick3("CABLE_ALUMINIUM") };
+  return { copper: pick4("CABLE_COPPER"), aluminium: pick4("CABLE_ALUMINIUM") };
 }
 function selectLatestPublishedCableQuotes(rows, asOfDate) {
   const day = asOfDate.trim().slice(0, 10);
-  const pick3 = (usage) => {
+  const pick4 = (usage) => {
     const matches = rows.filter(
       (candidate) => candidate.costingUsage === usage && candidate.status === "PUBLISHED" && candidate.quoteDate <= day && positive(candidate.cashAsk) != null
     );
     matches.sort((left, right) => right.quoteDate.localeCompare(left.quoteDate));
     return publishedCashQuote(matches[0]);
   };
-  return { copper: pick3("CABLE_COPPER"), aluminium: pick3("CABLE_ALUMINIUM") };
+  return { copper: pick4("CABLE_COPPER"), aluminium: pick4("CABLE_ALUMINIUM") };
 }
 function readMetalPriceDate(metadata) {
   const raw = metadata?.metalPriceDate;
@@ -32600,13 +33079,13 @@ async function getActiveMarketMetalPriceDefaults(asOf = /* @__PURE__ */ new Date
     where: { status: "ACTIVE" },
     orderBy: { effectiveFrom: "desc" }
   });
-  const pick3 = (metal) => {
+  const pick4 = (metal) => {
     const match = rows.find(
       (row2) => row2.metalType === metal && activePeriodIncludes(row2.effectiveFrom, row2.effectiveTo, asOf)
     );
     return match ? toActive(match) : null;
   };
-  return { copper: pick3("COPPER"), aluminium: pick3("ALUMINIUM") };
+  return { copper: pick4("COPPER"), aluminium: pick4("ALUMINIUM") };
 }
 async function getPublishedCableMetalQuotes() {
   const prisma5 = requirePrisma26();
@@ -33187,6 +33666,156 @@ var init_costSheetShipping = __esm({
   }
 });
 
+// src/domain/pricingAlarms.ts
+function isPricingAlarmHardBlock(code) {
+  return HARD_BLOCK_SET.has(code);
+}
+function isPricingAlarmApprovalRequired(code) {
+  return APPROVAL_REQUIRED_SET.has(code);
+}
+function hasHardBlockAlarm(codes) {
+  return Boolean(codes?.some(isPricingAlarmHardBlock));
+}
+function approvalRequiredAlarms(codes) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const code of codes || []) {
+    if (isPricingAlarmApprovalRequired(code) && !seen.has(code)) {
+      seen.add(code);
+      result.push(code);
+    }
+  }
+  return result;
+}
+function quoteRateMissingText(currency) {
+  const code = String(currency ?? "").trim().toUpperCase();
+  return `No exchange rate for ${code || "the quotation currency"}: amounts were converted at 1.`;
+}
+function pricingAlarmLabel(code) {
+  return ALARM_LABELS[code] || code;
+}
+function mergeAlarmCodes(...lists) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const list of lists) {
+    for (const code of list || []) {
+      if (!seen.has(code)) {
+        seen.add(code);
+        result.push(code);
+      }
+    }
+  }
+  return result;
+}
+function pricingAlarmsFromCostGates(gates) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const gate of gates || []) {
+    for (const code of gate.codes || []) {
+      const alarm = COST_GATE_CODE_TO_ALARM[code];
+      if (alarm && !seen.has(alarm)) {
+        seen.add(alarm);
+        result.push(alarm);
+      }
+    }
+  }
+  return result;
+}
+function asAlarmCodeArray(value) {
+  return Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+}
+function approvalRequiredLineSnapshot(lines) {
+  const result = [];
+  for (const line of lines) {
+    const codes = approvalRequiredAlarms(asAlarmCodeArray(line.alarmCodes));
+    if (codes.length) result.push({ lineId: line.id, codes: [...codes].sort() });
+  }
+  return result.sort((a, b) => a.lineId.localeCompare(b.lineId));
+}
+function asAlarmApprovalLineCodes(value) {
+  if (!Array.isArray(value)) return [];
+  const result = [];
+  for (const entry of value) {
+    if (entry && typeof entry === "object" && typeof entry.lineId === "string") {
+      result.push({ lineId: entry.lineId, codes: asAlarmCodeArray(entry.codes) });
+    }
+  }
+  return result;
+}
+function buildPricingAlarmView(applies, lines, stored) {
+  if (!applies) return { applies: false, hardBlockedLines: [], approvalRequiredLines: [], approved: true };
+  const hardBlockedLines = lines.map((l) => ({ lineNumber: l.lineNumber, codes: asAlarmCodeArray(l.alarmCodes).filter(isPricingAlarmHardBlock) })).filter((l) => l.codes.length > 0);
+  const approvalRequiredLines = lines.map((l) => ({ lineNumber: l.lineNumber, codes: approvalRequiredAlarms(asAlarmCodeArray(l.alarmCodes)) })).filter((l) => l.codes.length > 0);
+  const snapshot = approvalRequiredLineSnapshot(lines.map((l) => ({ id: l.id, alarmCodes: l.alarmCodes })));
+  return { applies, hardBlockedLines, approvalRequiredLines, approved: alarmApprovalMatches(stored, snapshot) };
+}
+function normalizeAlarmApprovalLines(list) {
+  return list.map((l) => ({ lineId: l.lineId, codes: [...l.codes].sort() })).sort((a, b) => a.lineId.localeCompare(b.lineId));
+}
+function alarmApprovalMatches(stored, current) {
+  return JSON.stringify(normalizeAlarmApprovalLines(asAlarmApprovalLineCodes(stored))) === JSON.stringify(normalizeAlarmApprovalLines(current));
+}
+var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_PRICE_NOT_APPROVED, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_QUOTE_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, ALARM_LAGGING_NOT_PRICED, ALARM_LAGGING_WEIGHT_MISSING, ALARM_LAGGING_SIZE_MISSING, ALARM_PACKING_DRUM_NOT_PRICED, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
+var init_pricingAlarms = __esm({
+  "src/domain/pricingAlarms.ts"() {
+    ALARM_ZERO_MATERIAL_COST = "ZERO_MATERIAL_COST";
+    ALARM_ZERO_SELLING_PRICE = "ZERO_SELLING_PRICE";
+    ALARM_FALLBACK_0PCT_MARGIN = "FALLBACK_0PCT_MARGIN";
+    ALARM_UNPRICED_RAW_MATERIAL = "UNPRICED_RAW_MATERIAL";
+    ALARM_PRICE_NOT_APPROVED = "PRICE_NOT_APPROVED";
+    ALARM_DRUM_PRICE_MISSING = "DRUM_PRICE_MISSING";
+    ALARM_BOM_UNIT_NOT_KG = "BOM_UNIT_NOT_KG";
+    ALARM_FX_NOT_CONFIGURED = "FX_NOT_CONFIGURED";
+    ALARM_QUOTE_FX_NOT_CONFIGURED = "QUOTE_FX_NOT_CONFIGURED";
+    ALARM_LME_NOT_PUBLISHED = "LME_NOT_PUBLISHED";
+    ALARM_PACKING_NOT_PRICED = "PACKING_NOT_PRICED";
+    ALARM_LAGGING_NOT_PRICED = "LAGGING_NOT_PRICED";
+    ALARM_LAGGING_WEIGHT_MISSING = "LAGGING_WEIGHT_MISSING";
+    ALARM_LAGGING_SIZE_MISSING = "LAGGING_SIZE_MISSING";
+    ALARM_PACKING_DRUM_NOT_PRICED = "PACKING_DRUM_NOT_PRICED";
+    PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE];
+    PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
+      ALARM_FALLBACK_0PCT_MARGIN,
+      ALARM_UNPRICED_RAW_MATERIAL,
+      ALARM_PRICE_NOT_APPROVED,
+      ALARM_DRUM_PRICE_MISSING,
+      ALARM_BOM_UNIT_NOT_KG,
+      ALARM_FX_NOT_CONFIGURED,
+      ALARM_QUOTE_FX_NOT_CONFIGURED,
+      ALARM_LME_NOT_PUBLISHED
+    ];
+    HARD_BLOCK_SET = new Set(PRICING_ALARM_HARD_BLOCK_CODES);
+    APPROVAL_REQUIRED_SET = new Set(PRICING_ALARM_APPROVAL_REQUIRED_CODES);
+    ALARM_LABELS = {
+      [ALARM_ZERO_MATERIAL_COST]: "Material cost is zero.",
+      [ALARM_ZERO_SELLING_PRICE]: "Selling price is zero.",
+      [ALARM_FALLBACK_0PCT_MARGIN]: "No approved pricing rule matched; a 0% margin fallback was used.",
+      [ALARM_UNPRICED_RAW_MATERIAL]: "A raw material in the BOM has no price.",
+      [ALARM_PRICE_NOT_APPROVED]: "A raw material price typed by Costing is not approved yet.",
+      [ALARM_DRUM_PRICE_MISSING]: "The chosen drum has no price.",
+      [ALARM_BOM_UNIT_NOT_KG]: "A BOM line is not in kilograms.",
+      [ALARM_FX_NOT_CONFIGURED]: "The exchange rate is not configured.",
+      [ALARM_QUOTE_FX_NOT_CONFIGURED]: quoteRateMissingText(null),
+      [ALARM_LME_NOT_PUBLISHED]: "The LME metal price has not been published.",
+      [ALARM_PACKING_NOT_PRICED]: "The chosen packing (spool or coil) has no price.",
+      [ALARM_LAGGING_NOT_PRICED]: "Lagging is not priced.",
+      [ALARM_LAGGING_WEIGHT_MISSING]: "The lagged weight of a lagged drum is missing; its weight without lagging was used.",
+      [ALARM_LAGGING_SIZE_MISSING]: "The lagged size of a lagged drum is missing; its size without lagging was used.",
+      [ALARM_PACKING_DRUM_NOT_PRICED]: "A drum chosen in the packing could not be priced: its number or length is not given."
+    };
+    COST_GATE_CODE_TO_ALARM = {
+      MISSING_PRICE: ALARM_UNPRICED_RAW_MATERIAL,
+      PRICE_NOT_APPROVED: ALARM_PRICE_NOT_APPROVED,
+      MISSING_LME: ALARM_LME_NOT_PUBLISHED,
+      FIXED_METAL_BASE_MISSING: ALARM_LME_NOT_PUBLISHED,
+      FX_NOT_CONFIGURED: ALARM_FX_NOT_CONFIGURED,
+      QUOTE_FX_NOT_CONFIGURED: ALARM_QUOTE_FX_NOT_CONFIGURED,
+      DRUM_PRICE_MISSING: ALARM_DRUM_PRICE_MISSING,
+      BOM_UNIT_NOT_KG: ALARM_BOM_UNIT_NOT_KG
+    };
+  }
+});
+
 // src/domain/costing/costSheetEstimate.ts
 function fail7(errors) {
   return { ok: false, errors };
@@ -33199,7 +33828,8 @@ function computeCostSheetEstimate(input) {
   }
   const rateCtx = { basis: input.basis, fx: input.fx };
   const qRaw = csRate(rateCtx, input.quoteCurrency);
-  const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
+  const quoteRateFound = Number.isFinite(qRaw) && qRaw > 0;
+  const q = quoteRateFound ? qRaw : 1;
   const drums = input.drums;
   const priceBase = (d) => {
     if (!d.priceCurrency || isBaseCurrency(d.priceCurrency)) return Number.isFinite(d.price) ? d.price : 0;
@@ -33222,6 +33852,7 @@ function computeCostSheetEstimate(input) {
   });
   const lines = [];
   const priceAlarms = [];
+  if (!quoteRateFound) priceAlarms.push({ code: "QUOTE_FX_NOT_CONFIGURED", message: quoteRateMissingText(input.quoteCurrency) });
   let tot = 0;
   for (const b of input.bom) {
     const m2 = input.materials.find((x) => x.code === b.materialCode);
@@ -33328,6 +33959,7 @@ var init_costSheetEstimate = __esm({
     init_costSheetMaterial();
     init_costSheetScrap();
     init_costSheetShipping();
+    init_pricingAlarms();
   }
 });
 
@@ -33363,14 +33995,14 @@ function buildCostSheetGates(input) {
     legacyGate("bom", "Gate 2", "BOM is approved and conflict-free.", input.legacyBlockingReasons),
     legacyGate("rawMaterials", "Gate 3", "All BOM raw materials exist in master data.", input.legacyBlockingReasons),
     engineGate("prices", errors, (e) => PRICE_CODES.has(e.code), "All prices, LME and cost parameters are available."),
-    engineGate("fx", errors, (e) => e.code === "FX_NOT_CONFIGURED", "Exchange rates are configured."),
+    engineGate("fx", errors, (e) => e.code === "FX_NOT_CONFIGURED" || e.code === "QUOTE_FX_NOT_CONFIGURED", "Exchange rates are configured."),
     drums
   ];
   const unitErrors = (errors ?? []).filter((e) => e.code === "BOM_UNIT_NOT_KG");
   if (unitErrors.length > 0) {
     const bom = gates[1];
-    const text18 = `ALARM: ${unitErrors.map((e) => e.message).join(" ")}`;
-    bom.message = bom.status === "WARN" ? `${bom.message} ${text18}` : text18;
+    const text19 = `ALARM: ${unitErrors.map((e) => e.message).join(" ")}`;
+    bom.message = bom.status === "WARN" ? `${bom.message} ${text19}` : text19;
     bom.status = "WARN";
     bom.codes = Array.from(/* @__PURE__ */ new Set([...bom.codes, "BOM_UNIT_NOT_KG"]));
   }
@@ -33652,148 +34284,6 @@ var init_costSheetBomScrap = __esm({
     isRecord3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
     codeKey = (code) => code.trim().toUpperCase();
     sortedEntries = (r) => Object.keys(r).sort().map((k) => [k, r[k]]);
-  }
-});
-
-// src/domain/pricingAlarms.ts
-function isPricingAlarmHardBlock(code) {
-  return HARD_BLOCK_SET.has(code);
-}
-function isPricingAlarmApprovalRequired(code) {
-  return APPROVAL_REQUIRED_SET.has(code);
-}
-function hasHardBlockAlarm(codes) {
-  return Boolean(codes?.some(isPricingAlarmHardBlock));
-}
-function approvalRequiredAlarms(codes) {
-  const seen = /* @__PURE__ */ new Set();
-  const result = [];
-  for (const code of codes || []) {
-    if (isPricingAlarmApprovalRequired(code) && !seen.has(code)) {
-      seen.add(code);
-      result.push(code);
-    }
-  }
-  return result;
-}
-function pricingAlarmLabel(code) {
-  return ALARM_LABELS[code] || code;
-}
-function mergeAlarmCodes(...lists) {
-  const seen = /* @__PURE__ */ new Set();
-  const result = [];
-  for (const list of lists) {
-    for (const code of list || []) {
-      if (!seen.has(code)) {
-        seen.add(code);
-        result.push(code);
-      }
-    }
-  }
-  return result;
-}
-function pricingAlarmsFromCostGates(gates) {
-  const seen = /* @__PURE__ */ new Set();
-  const result = [];
-  for (const gate of gates || []) {
-    for (const code of gate.codes || []) {
-      const alarm = COST_GATE_CODE_TO_ALARM[code];
-      if (alarm && !seen.has(alarm)) {
-        seen.add(alarm);
-        result.push(alarm);
-      }
-    }
-  }
-  return result;
-}
-function asAlarmCodeArray(value) {
-  return Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
-}
-function approvalRequiredLineSnapshot(lines) {
-  const result = [];
-  for (const line of lines) {
-    const codes = approvalRequiredAlarms(asAlarmCodeArray(line.alarmCodes));
-    if (codes.length) result.push({ lineId: line.id, codes: [...codes].sort() });
-  }
-  return result.sort((a, b) => a.lineId.localeCompare(b.lineId));
-}
-function asAlarmApprovalLineCodes(value) {
-  if (!Array.isArray(value)) return [];
-  const result = [];
-  for (const entry of value) {
-    if (entry && typeof entry === "object" && typeof entry.lineId === "string") {
-      result.push({ lineId: entry.lineId, codes: asAlarmCodeArray(entry.codes) });
-    }
-  }
-  return result;
-}
-function buildPricingAlarmView(applies, lines, stored) {
-  if (!applies) return { applies: false, hardBlockedLines: [], approvalRequiredLines: [], approved: true };
-  const hardBlockedLines = lines.map((l) => ({ lineNumber: l.lineNumber, codes: asAlarmCodeArray(l.alarmCodes).filter(isPricingAlarmHardBlock) })).filter((l) => l.codes.length > 0);
-  const approvalRequiredLines = lines.map((l) => ({ lineNumber: l.lineNumber, codes: approvalRequiredAlarms(asAlarmCodeArray(l.alarmCodes)) })).filter((l) => l.codes.length > 0);
-  const snapshot = approvalRequiredLineSnapshot(lines.map((l) => ({ id: l.id, alarmCodes: l.alarmCodes })));
-  return { applies, hardBlockedLines, approvalRequiredLines, approved: alarmApprovalMatches(stored, snapshot) };
-}
-function normalizeAlarmApprovalLines(list) {
-  return list.map((l) => ({ lineId: l.lineId, codes: [...l.codes].sort() })).sort((a, b) => a.lineId.localeCompare(b.lineId));
-}
-function alarmApprovalMatches(stored, current) {
-  return JSON.stringify(normalizeAlarmApprovalLines(asAlarmApprovalLineCodes(stored))) === JSON.stringify(normalizeAlarmApprovalLines(current));
-}
-var ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE, ALARM_FALLBACK_0PCT_MARGIN, ALARM_UNPRICED_RAW_MATERIAL, ALARM_PRICE_NOT_APPROVED, ALARM_DRUM_PRICE_MISSING, ALARM_BOM_UNIT_NOT_KG, ALARM_FX_NOT_CONFIGURED, ALARM_LME_NOT_PUBLISHED, ALARM_PACKING_NOT_PRICED, ALARM_LAGGING_NOT_PRICED, ALARM_LAGGING_WEIGHT_MISSING, ALARM_LAGGING_SIZE_MISSING, ALARM_PACKING_DRUM_NOT_PRICED, PRICING_ALARM_HARD_BLOCK_CODES, PRICING_ALARM_APPROVAL_REQUIRED_CODES, HARD_BLOCK_SET, APPROVAL_REQUIRED_SET, ALARM_LABELS, COST_GATE_CODE_TO_ALARM;
-var init_pricingAlarms = __esm({
-  "src/domain/pricingAlarms.ts"() {
-    ALARM_ZERO_MATERIAL_COST = "ZERO_MATERIAL_COST";
-    ALARM_ZERO_SELLING_PRICE = "ZERO_SELLING_PRICE";
-    ALARM_FALLBACK_0PCT_MARGIN = "FALLBACK_0PCT_MARGIN";
-    ALARM_UNPRICED_RAW_MATERIAL = "UNPRICED_RAW_MATERIAL";
-    ALARM_PRICE_NOT_APPROVED = "PRICE_NOT_APPROVED";
-    ALARM_DRUM_PRICE_MISSING = "DRUM_PRICE_MISSING";
-    ALARM_BOM_UNIT_NOT_KG = "BOM_UNIT_NOT_KG";
-    ALARM_FX_NOT_CONFIGURED = "FX_NOT_CONFIGURED";
-    ALARM_LME_NOT_PUBLISHED = "LME_NOT_PUBLISHED";
-    ALARM_PACKING_NOT_PRICED = "PACKING_NOT_PRICED";
-    ALARM_LAGGING_NOT_PRICED = "LAGGING_NOT_PRICED";
-    ALARM_LAGGING_WEIGHT_MISSING = "LAGGING_WEIGHT_MISSING";
-    ALARM_LAGGING_SIZE_MISSING = "LAGGING_SIZE_MISSING";
-    ALARM_PACKING_DRUM_NOT_PRICED = "PACKING_DRUM_NOT_PRICED";
-    PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE];
-    PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
-      ALARM_FALLBACK_0PCT_MARGIN,
-      ALARM_UNPRICED_RAW_MATERIAL,
-      ALARM_PRICE_NOT_APPROVED,
-      ALARM_DRUM_PRICE_MISSING,
-      ALARM_BOM_UNIT_NOT_KG,
-      ALARM_FX_NOT_CONFIGURED,
-      ALARM_LME_NOT_PUBLISHED
-    ];
-    HARD_BLOCK_SET = new Set(PRICING_ALARM_HARD_BLOCK_CODES);
-    APPROVAL_REQUIRED_SET = new Set(PRICING_ALARM_APPROVAL_REQUIRED_CODES);
-    ALARM_LABELS = {
-      [ALARM_ZERO_MATERIAL_COST]: "Material cost is zero.",
-      [ALARM_ZERO_SELLING_PRICE]: "Selling price is zero.",
-      [ALARM_FALLBACK_0PCT_MARGIN]: "No approved pricing rule matched; a 0% margin fallback was used.",
-      [ALARM_UNPRICED_RAW_MATERIAL]: "A raw material in the BOM has no price.",
-      [ALARM_PRICE_NOT_APPROVED]: "A raw material price typed by Costing is not approved yet.",
-      [ALARM_DRUM_PRICE_MISSING]: "The chosen drum has no price.",
-      [ALARM_BOM_UNIT_NOT_KG]: "A BOM line is not in kilograms.",
-      [ALARM_FX_NOT_CONFIGURED]: "The exchange rate is not configured.",
-      [ALARM_LME_NOT_PUBLISHED]: "The LME metal price has not been published.",
-      [ALARM_PACKING_NOT_PRICED]: "The chosen packing (spool or coil) has no price.",
-      [ALARM_LAGGING_NOT_PRICED]: "Lagging is not priced.",
-      [ALARM_LAGGING_WEIGHT_MISSING]: "The lagged weight of a lagged drum is missing; its weight without lagging was used.",
-      [ALARM_LAGGING_SIZE_MISSING]: "The lagged size of a lagged drum is missing; its size without lagging was used.",
-      [ALARM_PACKING_DRUM_NOT_PRICED]: "A drum chosen in the packing could not be priced: its number or length is not given."
-    };
-    COST_GATE_CODE_TO_ALARM = {
-      MISSING_PRICE: ALARM_UNPRICED_RAW_MATERIAL,
-      PRICE_NOT_APPROVED: ALARM_PRICE_NOT_APPROVED,
-      MISSING_LME: ALARM_LME_NOT_PUBLISHED,
-      FIXED_METAL_BASE_MISSING: ALARM_LME_NOT_PUBLISHED,
-      FX_NOT_CONFIGURED: ALARM_FX_NOT_CONFIGURED,
-      DRUM_PRICE_MISSING: ALARM_DRUM_PRICE_MISSING,
-      BOM_UNIT_NOT_KG: ALARM_BOM_UNIT_NOT_KG
-    };
   }
 });
 
@@ -34562,11 +35052,11 @@ function metalOf(rm) {
 function readMetalBase(meta2) {
   const mb = meta2.metalBase;
   if (!mb || mb.mode !== "fixed") return { mode: "current" };
-  const pick3 = (k) => {
+  const pick4 = (k) => {
     const x = mb[k];
     return x && Number(x.v) > 0 ? { v: Number(x.v), ccy: String(x.ccy || "USD") } : void 0;
   };
-  return { mode: "fixed", AL: pick3("AL"), CU: pick3("CU") };
+  return { mode: "fixed", AL: pick4("AL"), CU: pick4("CU") };
 }
 async function loadCostSheetInput(args) {
   const prisma5 = prismaOrThrow3();
@@ -34575,7 +35065,7 @@ async function loadCostSheetInput(args) {
   const meta2 = request.commercialMetadata || {};
   const warnings = [];
   const loadErrors = [];
-  const empty = (bomSource2) => ({
+  const empty2 = (bomSource2) => ({
     input: null,
     loadErrors,
     warnings,
@@ -34603,10 +35093,10 @@ async function loadCostSheetInput(args) {
   ]);
   const bomSource = governed.length > 0 ? "GOVERNED" : source.length > 0 ? "SOURCE" : "NONE";
   const rawBom = governed.length > 0 ? governed : source;
-  if (rawBom.length === 0) return empty("NONE");
+  if (rawBom.length === 0) return empty2("NONE");
   if (!settingRow) {
     loadErrors.push({ code: "SETTINGS_MISSING", message: "No ACTIVE Costing Estimate Setting (overheads, insurance, FX basis)." });
-    return empty(bomSource);
+    return empty2(bomSource);
   }
   const codes = Array.from(new Set(rawBom.map((b) => b.rawMaterialCode)));
   const [rawMaterials, params, priceRows, ruleRows, tierRows] = await Promise.all([
@@ -35140,18 +35630,18 @@ var init_packingCatalogRepository = __esm({
 function num4(s2) {
   return Number(s2.replace(",", "."));
 }
-function firstMatch(text18, table2) {
-  for (const [re, value] of table2) if (re.test(text18)) return value;
+function firstMatch(text19, table2) {
+  for (const [re, value] of table2) if (re.test(text19)) return value;
   return void 0;
 }
-function normaliseVoltage(text18) {
-  const m2 = text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text18.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
+function normaliseVoltage(text19) {
+  const m2 = text19.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:\(\s*\d+(?:[.,]\d+)?\s*\)\s*)?k\s*v/i) || text19.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:v\b)?(?=\s|$|,)/i);
   if (m2) {
     const uo = num4(m2[1]);
     const u = num4(m2[2]);
     if (uo > 0 && u > uo && u <= 800) return `${trimNum(uo)}/${trimNum(u)}`;
   }
-  const single = text18.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
+  const single = text19.match(/\b(\d+(?:[.,]\d+)?)\s*k\s*v\b/i);
   if (single) {
     const u = num4(single[1]);
     const pairs = { "1": "0.6/1", "11": "6.35/11", "10": "6/10", "20": "12/20", "33": "19/33", "30": "18/30", "132": "76/132", "220": "127/220" };
@@ -35163,34 +35653,34 @@ function trimNum(n2) {
   return String(Number(n2.toFixed(3)));
 }
 function parseCableRequest(raw) {
-  const text18 = ` ${String(raw || "").replace(/×/g, "x").replace(/\s+/g, " ").trim()} `;
+  const text19 = ` ${String(raw || "").replace(/×/g, "x").replace(/\s+/g, " ").trim()} `;
   const out = {};
-  if (/\b(CU|COPPER)\b/i.test(text18) || /^\s*N(?!A)\d?/.test(text18)) out.conductor = "CU";
-  if (/\b(AL|ALU|ALUMINIUM|ALUMINUM)\b/i.test(text18) || /\bNA2X/i.test(text18)) out.conductor = "AL";
-  const csa = text18.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text18.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
+  if (/\b(CU|COPPER)\b/i.test(text19) || /^\s*N(?!A)\d?/.test(text19)) out.conductor = "CU";
+  if (/\b(AL|ALU|ALUMINIUM|ALUMINUM)\b/i.test(text19) || /\bNA2X/i.test(text19)) out.conductor = "AL";
+  const csa = text19.match(/(\d{1,2})\s*x\s*(\d{1,4}(?:[.,]\d+)?)(?:\s*\/\s*(\d{1,3}(?:[.,]\d+)?))?\s*(?:mm2|mm²|sqmm|mm)?/i) || text19.match(/(\d{1,2})\s*(?:c|core|cores)\s*(?:x\s*)?(\d{1,4}(?:[.,]\d+)?)\s*(?:mm2|mm²|sqmm)?/i);
   if (csa) {
     out.cores = Number(csa[1]);
     out.sizeMm2 = num4(csa[2]);
     if (csa[3]) out.screenMm2 = num4(csa[3]);
   }
-  out.insulation = firstMatch(text18, INSULATIONS);
-  out.armour = firstMatch(text18, ARMOURS);
-  out.screen = firstMatch(text18, SCREENS);
+  out.insulation = firstMatch(text19, INSULATIONS);
+  out.armour = firstMatch(text19, ARMOURS);
+  out.screen = firstMatch(text19, SCREENS);
   const sheathHits = SHEATHS.flatMap(([re, value]) => {
     const g = new RegExp(re.source, "gi");
     const hits = [];
     let m2;
-    while (m2 = g.exec(text18)) hits.push({ at: m2.index, value });
+    while (m2 = g.exec(text19)) hits.push({ at: m2.index, value });
     return hits;
   }).sort((a, b) => a.at - b.at);
   const lastSheath = sheathHits[sheathHits.length - 1];
   if (lastSheath && !(lastSheath.value === "PVC" && out.insulation === "PVC" && sheathHits.length === 1)) {
     out.sheath = lastSheath.value;
   }
-  out.voltage = normaliseVoltage(text18);
-  const std = text18.match(/\b(IEC|BS|SASO|VDE|NFC|IEEE)\s*-?\s*(\d{3,5}(?:-\d+)?)/i);
+  out.voltage = normaliseVoltage(text19);
+  const std = text19.match(/\b(IEC|BS|SASO|VDE|NFC|IEEE)\s*-?\s*(\d{3,5}(?:-\d+)?)/i);
   if (std) out.standard = `${std[1].toUpperCase()} ${std[2]}`;
-  const colour = COLOURS.find((c) => new RegExp(`\\b${c}\\b`, "i").test(text18));
+  const colour = COLOURS.find((c) => new RegExp(`\\b${c}\\b`, "i").test(text19));
   if (colour) out.colour = colour === "GRAY" ? "GREY" : colour;
   for (const k of Object.keys(out)) {
     if (out[k] === void 0) delete out[k];
@@ -35237,23 +35727,23 @@ function kvFromVolts(uo, u) {
   return `${kvFigure(a / 1e3)}/${kvFigure(b / 1e3)}`;
 }
 function cableVoltageKv(raw) {
-  const text18 = String(raw ?? "");
-  if (!text18.trim()) return void 0;
-  const kvPair = text18.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, "i"));
+  const text19 = String(raw ?? "");
+  if (!text19.trim()) return void 0;
+  const kvPair = text19.match(new RegExp(`${PAIR}\\s*(?:\\(\\s*\\d+(?:[.,]\\d+)?\\s*\\)\\s*)?k\\s*v`, "i"));
   if (kvPair) return normaliseVoltage(kvPair[0]);
-  const voltPair = text18.match(new RegExp(`${PAIR}\\s*v\\b`, "i"));
+  const voltPair = text19.match(new RegExp(`${PAIR}\\s*v\\b`, "i"));
   if (voltPair) return kvFromVolts(voltPair[1], voltPair[2]);
-  for (const m2 of text18.matchAll(new RegExp(`(?<![\\dx\xD7.,/])${PAIR}(?![\\d.,/])`, "gi"))) {
+  for (const m2 of text19.matchAll(new RegExp(`(?<![\\dx\xD7.,/])${PAIR}(?![\\d.,/])`, "gi"))) {
     if (VOLT_RATINGS.has(`${Number(m2[1])}/${Number(m2[2])}`)) return kvFromVolts(m2[1], m2[2]);
   }
-  return normaliseVoltage(text18);
+  return normaliseVoltage(text19);
 }
 function cableVoltageLabel(raw) {
   const kv = cableVoltageKv(raw);
   return kv ? `${kv} kV` : String(raw ?? "").trim();
 }
-function num5(text18) {
-  const t = String(text18).trim();
+function num5(text19) {
+  const t = String(text19).trim();
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
   return Number(t.replace(",", "."));
 }
@@ -35263,35 +35753,35 @@ function positive2(value) {
   return Number.isFinite(n2) && n2 > 0 ? n2 : void 0;
 }
 function readCableFigures(raw) {
-  const text18 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
+  const text19 = ` ${String(raw || "").replace(/\s+/g, " ")} `;
   const out = {};
-  const dia = text18.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text18.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
+  const dia = text19.match(new RegExp(`(?:diameter|dia\\.?|\\bO\\.?D\\.?)[^0-9]{0,24}?${NUMBER}\\s*mm\\b`, "i")) || text19.match(new RegExp(`${NUMBER}\\s*mm\\s*(?:O\\.?D\\b|diameter|dia\\b)`, "i"));
   if (dia) out.outerDiameterMm = positive2(dia[1]);
-  const weight = text18.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
+  const weight = text19.match(new RegExp(`${NUMBER}\\s*kg\\s*/\\s*km\\b`, "i"));
   if (weight) out.approxWeightKgKm = positive2(weight[1]);
-  const tolerance2 = text18.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
+  const tolerance2 = text19.match(/tolerance[^0-9]{0,12}?(\d+(?:[.,]\d+)?)\s*%/i);
   if (tolerance2) out.tolerancePercent = positive2(tolerance2[1]);
-  const length = text18.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
+  const length = text19.match(new RegExp(`(?<![/\\w.])${NUMBER}\\s*(km|kms|m|mtr|mtrs|meters?|metres?|lm)\\b(?!\\s*(?:m|2|\xB2))`, "i"));
   if (length) {
     const value = positive2(length[1]);
     if (value) out.lengthMeters = /^km/i.test(length[2]) ? value * 1e3 : value;
   }
   return out;
 }
-function readCableParameters(text18) {
-  const parsed3 = parseCableRequest(text18);
-  const figures2 = readCableFigures(text18);
+function readCableParameters(text19) {
+  const parsed3 = parseCableRequest(text19);
+  const figures2 = readCableFigures(text19);
   const out = { ...parsed3 };
-  const voltage = cableVoltageKv(text18);
+  const voltage = cableVoltageKv(text19);
   if (voltage) out.voltage = voltage;
   if (figures2.outerDiameterMm) out.outerDiameterMm = figures2.outerDiameterMm;
   if (figures2.approxWeightKgKm) out.approxWeightKgKm = figures2.approxWeightKgKm;
   return out;
 }
 function cableFieldOf(label2) {
-  const text18 = String(label2 || "").trim().replace(/[:：]$/, "").trim();
-  if (!text18 || text18.length > 60) return null;
-  for (const [re, field2] of FIELD_NAMES) if (re.test(text18)) return field2;
+  const text19 = String(label2 || "").trim().replace(/[:：]$/, "").trim();
+  if (!text19 || text19.length > 60) return null;
+  for (const [re, field2] of FIELD_NAMES) if (re.test(text19)) return field2;
   return null;
 }
 function headerUnit(label2) {
@@ -35388,10 +35878,10 @@ function cleanCableParams(input) {
       const n2 = positive2(v);
       if (n2 !== void 0) out[f.key] = n2;
     } else {
-      const text18 = String(v).trim().slice(0, 60);
-      if (!text18) continue;
-      if (f.key === "voltage") out[f.key] = cableVoltageKv(text18) ?? text18;
-      else out[f.key] = f.key === "conductor" ? text18.toUpperCase() : text18;
+      const text19 = String(v).trim().slice(0, 60);
+      if (!text19) continue;
+      if (f.key === "voltage") out[f.key] = cableVoltageKv(text19) ?? text19;
+      else out[f.key] = f.key === "conductor" ? text19.toUpperCase() : text19;
     }
   }
   return out;
@@ -36003,18 +36493,18 @@ var init_linePackingResolve = __esm({
 });
 
 // src/server/packing/linePackingCosting.ts
-async function packingCostingFactsMany(db13, lineIds, now = /* @__PURE__ */ new Date()) {
+async function packingCostingFactsMany(db14, lineIds, now = /* @__PURE__ */ new Date()) {
   const out = /* @__PURE__ */ new Map();
   if (lineIds.length === 0) return out;
-  const lines = (await db13.commercialInquiryLine.findMany({ where: { id: { in: [...lineIds] } }, select: LINE_SELECT })).filter((l) => l.packingEnabled);
+  const lines = (await db14.commercialInquiryLine.findMany({ where: { id: { in: [...lineIds] } }, select: LINE_SELECT2 })).filter((l) => l.packingEnabled);
   if (lines.length === 0) return out;
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
   const [catalog, cables] = await Promise.all([
-    loadPackingCatalog(db13, { now }),
-    materials.length ? db13.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, ...CABLE_PACKING_SELECT } }) : Promise.resolve([])
+    loadPackingCatalog(db14, { now }),
+    materials.length ? db14.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, ...CABLE_PACKING_SELECT } }) : Promise.resolve([])
   ]);
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
-  const cableVersions = await lineCableVersionInfo(lines, db13);
+  const cableVersions = await lineCableVersionInfo(lines, db14);
   for (const line of lines) {
     const plan = planForLine(
       { id: line.id, packingEnabled: true, packingPlan: line.packingPlan, requestedLengthMeters: line.requestedLengthMeters, cuttingLengthMeters: line.cuttingLengthMeters, cable: packingCableForLine(line, line.materialNumber ? cableAsOfVersion(byMaterial.get(line.materialNumber), cableVersions.get(line.id)) ?? null : null) },
@@ -36034,17 +36524,17 @@ async function packingCostingFactsMany(db13, lineIds, now = /* @__PURE__ */ new 
   }
   return out;
 }
-async function packingCostingFacts(db13, lineId, now = /* @__PURE__ */ new Date()) {
-  return (await packingCostingFactsMany(db13, [lineId], now)).get(lineId) ?? null;
+async function packingCostingFacts(db14, lineId, now = /* @__PURE__ */ new Date()) {
+  return (await packingCostingFactsMany(db14, [lineId], now)).get(lineId) ?? null;
 }
 function drumRowsForCosting(facts, schedule) {
   return facts?.hasRows ? packingDrumPricingRows(facts.drumRows, schedule) : [...schedule];
 }
-async function packingPreviewWarnings(db13, lineIds) {
-  const facts = await packingCostingFactsMany(db13, lineIds);
+async function packingPreviewWarnings(db14, lineIds) {
+  const facts = await packingCostingFactsMany(db14, lineIds);
   return new Map([...facts].map(([id, f]) => [id, f.alarmCodes.map(pricingAlarmLabel)]));
 }
-var LINE_SELECT;
+var LINE_SELECT2;
 var init_linePackingCosting = __esm({
   "src/server/packing/linePackingCosting.ts"() {
     init_cableVersionService();
@@ -36054,7 +36544,7 @@ var init_linePackingCosting = __esm({
     init_packingCosting();
     init_packingCatalogRepository();
     init_linePackingResolve();
-    LINE_SELECT = { id: true, materialNumber: true, cableVersionId: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true, drumSchedule: true };
+    LINE_SELECT2 = { id: true, materialNumber: true, cableVersionId: true, configurationPayload: true, packingEnabled: true, packingPlan: true, requestedLengthMeters: true, cuttingLengthMeters: true, drumSchedule: true };
   }
 });
 
@@ -36333,43 +36823,43 @@ __export(laggingPlan_exports, {
   laggingForScheduleDocument: () => laggingForScheduleDocument,
   laggingPreviewWarnings: () => laggingPreviewWarnings
 });
-async function applyLaggingToPlanLines(db13, line, planLines) {
+async function applyLaggingToPlanLines(db14, line, planLines) {
   const state = readLineLaggingState(line.configurationPayload);
   const quotation = readQuotationLaggingMode(line.inquiry?.commercialMetadata);
   const rows = planLines.map((l) => ({ drumCode: l.drumCode, cuttingLengthM: Number(l.cuttingLengthM) }));
   const resolved = resolveLineLagging({ quotation, lineChoice: state.choice, drumChoices: state.drumChoices, rows });
   if (!resolved.rows.some((r) => r.lagged)) return [...planLines];
   const codes = [...new Set(planLines.map((l) => l.drumCode))];
-  const facts = drumFactsFromMasterRows(await db13.drumMaster.findMany({ where: { drumCode: { in: codes } }, select: DRUM_SELECT }));
+  const facts = drumFactsFromMasterRows(await db14.drumMaster.findMany({ where: { drumCode: { in: codes } }, select: DRUM_SELECT }));
   return planLines.map((l, i) => {
     if (!resolved.rows[i].lagged) return l;
     const values = drumValuesWithLagging(facts.get(l.drumCode) ?? unknownDrumFacts(l.drumCode), true);
-    const empty = values.emptyWeightKg ?? l.emptyDrumNetWeightKg;
+    const empty2 = values.emptyWeightKg ?? l.emptyDrumNetWeightKg;
     return {
       ...l,
-      emptyDrumNetWeightKg: empty,
-      grossLoadedDrumWeightKg: l.cableWeightKg !== null && empty !== null ? l.cableWeightKg + empty : l.grossLoadedDrumWeightKg,
+      emptyDrumNetWeightKg: empty2,
+      grossLoadedDrumWeightKg: l.cableWeightKg !== null && empty2 !== null ? l.cableWeightKg + empty2 : l.grossLoadedDrumWeightKg,
       lagged: true,
       laggingIssues: values.issues.length ? values.issues : null
     };
   });
 }
-async function laggingViewOfLine(db13, lineId) {
-  const line = await db13.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { configurationPayload: true, drumSchedule: true, inquiry: { select: { commercialMetadata: true } } } });
+async function laggingViewOfLine(db14, lineId) {
+  const line = await db14.commercialInquiryLine.findUnique({ where: { id: lineId }, select: { configurationPayload: true, drumSchedule: true, inquiry: { select: { commercialMetadata: true } } } });
   if (!line) return null;
   const rows = (parseInquiryDrumSchedule(line.drumSchedule)?.rows ?? []).map((r) => ({ drumCode: r.drumCode, noOfDrums: Number(r.noOfDrums), cuttingLengthM: Number(r.cuttingLengthM) }));
   if (!rows.length) return null;
-  const facts = drumFactsFromMasterRows(await db13.drumMaster.findMany({ where: { drumCode: { in: [...new Set(rows.map((r) => r.drumCode))] } }, select: DRUM_SELECT }));
+  const facts = drumFactsFromMasterRows(await db14.drumMaster.findMany({ where: { drumCode: { in: [...new Set(rows.map((r) => r.drumCode))] } }, select: DRUM_SELECT }));
   return buildLineLaggingView({ quotation: readQuotationLaggingMode(line.inquiry?.commercialMetadata), state: readLineLaggingState(line.configurationPayload), rows, drums: facts, cableWeightKgPerKm: null });
 }
-async function laggingAlarmCodesOfLine(db13, lineId) {
-  const view = await laggingViewOfLine(db13, lineId);
+async function laggingAlarmCodesOfLine(db14, lineId) {
+  const view = await laggingViewOfLine(db14, lineId);
   return view ? laggingAlarmCodes(view.issues, view.anyLagged) : [];
 }
-async function laggingPreviewWarnings(db13, lineIds) {
+async function laggingPreviewWarnings(db14, lineIds) {
   const out = /* @__PURE__ */ new Map();
   for (const id of lineIds) {
-    const view = await laggingViewOfLine(db13, id);
+    const view = await laggingViewOfLine(db14, id);
     if (!view) continue;
     const words = [...new Set(view.issues.map((i) => i.message)), ...view.anyLagged ? [pricingAlarmLabel(ALARM_LAGGING_NOT_PRICED)] : []];
     if (words.length) out.set(id, words);
@@ -37004,8 +37494,10 @@ async function computeInquiryLineCosting(request, actor, options, hooks = {}) {
   );
   const metalPricingSnapshot = buildMetalPricingSnapshot(inquiryMetalPricing);
   const rawMaterialPriceIds = extractPriceIdMap(preview);
+  const usedCable = await loadPinnedCableVersion(request.materialNumber.trim(), cableVersionId);
+  const usedBomVersion = await resolveEffectiveBomVersion(request.materialNumber.trim(), new Date(request.costingDate), usedCable?.bomVersionNo ?? request.bomVersion);
   const governedBomRows = await prisma5.governedBomLine.findMany({
-    where: { cableMaterialNumber: request.materialNumber.trim(), status: "APPROVED" },
+    where: { cableMaterialNumber: request.materialNumber.trim(), status: "APPROVED", ...usedBomVersion != null ? { bomVersion: usedBomVersion } : {} },
     select: { id: true }
   });
   const inputSnapshot = {
@@ -37028,7 +37520,9 @@ async function computeInquiryLineCosting(request, actor, options, hooks = {}) {
     } : {},
     containerStudyResultId: csPin?.containerStudyResultId ?? null,
     containerStudyShipping: csPin?.shipping ?? null,
-    containerStudyPinWarnings: csPin?.warnings ?? []
+    containerStudyPinWarnings: csPin?.warnings ?? [],
+    // The cable version this run read (its design, weight and BOM); null when none. Runs saved before this have no such key.
+    cableVersionId: usedCable?.id ?? null
   };
   const referenceSnapshot = {
     bomVersion: preview.bomVersion,
@@ -40213,18 +40707,18 @@ function constructionFromLine(line) {
   const sel = p.engineeringSelections || p.selections || p;
   const desc = String(line.cableDescription || "");
   const m2 = desc.match(/(\d+)\s*[xX×]\s*(\d+(?:\.\d+)?)/);
-  const pick3 = (k) => typeof sel[k] === "string" || typeof sel[k] === "number" ? String(sel[k]) : null;
+  const pick4 = (k) => typeof sel[k] === "string" || typeof sel[k] === "number" ? String(sel[k]) : null;
   return {
-    conductorMaterial: pick3("conductorMaterial") || line.conductor || (/^\s*Al\b/i.test(desc) ? "Al" : "Cu"),
-    conductorSize: pick3("conductorSize") || line.conductorSize || (m2 ? m2[2] : null),
-    cores: pick3("cores") || (m2 ? m2[1] : null),
-    conductorClass: pick3("conductorClass"),
-    voltage: pick3("voltage") || line.voltage || (desc.match(/\d+(?:\.\d+)?\/\d+(?:\.\d+)?\s*kV/i)?.[0] ?? null),
-    insulation: pick3("insulation") || (desc.match(/XLPE|PVC|EPR|LSHF/i)?.[0] ?? "XLPE"),
-    screenType: pick3("screenType") || (/CWS|Copper Wire/i.test(desc) ? "Copper Wire" : /CTS|Copper Tape/i.test(desc) ? "Copper Tape" : "None"),
-    screenCSA: pick3("screenCSA") || (desc.match(/\/(\d+)\s*mm2/i)?.[1] ?? null),
-    armour: pick3("armour") || (desc.match(/\b(SWA|STA|AWA|DSTA)\b/)?.[0] ?? "None"),
-    sheathing: pick3("sheathing") || (desc.match(/\b(LSHF|MDPE|HDPE|PE|PVC)\b(?![\s\S]*\b(LSHF|MDPE|HDPE|PE|PVC)\b)/)?.[0] ?? "PVC")
+    conductorMaterial: pick4("conductorMaterial") || line.conductor || (/^\s*Al\b/i.test(desc) ? "Al" : "Cu"),
+    conductorSize: pick4("conductorSize") || line.conductorSize || (m2 ? m2[2] : null),
+    cores: pick4("cores") || (m2 ? m2[1] : null),
+    conductorClass: pick4("conductorClass"),
+    voltage: pick4("voltage") || line.voltage || (desc.match(/\d+(?:\.\d+)?\/\d+(?:\.\d+)?\s*kV/i)?.[0] ?? null),
+    insulation: pick4("insulation") || (desc.match(/XLPE|PVC|EPR|LSHF/i)?.[0] ?? "XLPE"),
+    screenType: pick4("screenType") || (/CWS|Copper Wire/i.test(desc) ? "Copper Wire" : /CTS|Copper Tape/i.test(desc) ? "Copper Tape" : "None"),
+    screenCSA: pick4("screenCSA") || (desc.match(/\/(\d+)\s*mm2/i)?.[1] ?? null),
+    armour: pick4("armour") || (desc.match(/\b(SWA|STA|AWA|DSTA)\b/)?.[0] ?? "None"),
+    sheathing: pick4("sheathing") || (desc.match(/\b(LSHF|MDPE|HDPE|PE|PVC)\b(?![\s\S]*\b(LSHF|MDPE|HDPE|PE|PVC)\b)/)?.[0] ?? "PVC")
   };
 }
 var DENSITY, num7, LAYUP, ring;
@@ -40262,11 +40756,11 @@ function parseTolerancePercentInput(value, label2) {
 }
 function scheduleWithLineTolerance(schedule, tolerance2) {
   const rows = Array.isArray(schedule.rows) ? schedule.rows : [];
-  const same2 = (a, b) => a !== void 0 && a !== null && a !== "" && Number(a) === b;
+  const same3 = (a, b) => a !== void 0 && a !== null && a !== "" && Number(a) === b;
   const rowsMatch = rows.every(
-    (r) => same2(r.drumTolerancePositivePercent ?? r.drumTolerancePercent, tolerance2.plusPercent) && same2(r.drumToleranceNegativePercent ?? r.drumTolerancePercent, tolerance2.minusPercent)
+    (r) => same3(r.drumTolerancePositivePercent ?? r.drumTolerancePercent, tolerance2.plusPercent) && same3(r.drumToleranceNegativePercent ?? r.drumTolerancePercent, tolerance2.minusPercent)
   );
-  if (same2(schedule.cableTolerancePercent, tolerance2.plusPercent) && rowsMatch) return schedule;
+  if (same3(schedule.cableTolerancePercent, tolerance2.plusPercent) && rowsMatch) return schedule;
   return {
     ...schedule,
     cableTolerancePercent: tolerance2.plusPercent,
@@ -40310,10 +40804,10 @@ function pairLinesWithPreviousVersion(previous, current) {
   for (const line of ordered) {
     const m2 = material(line.materialNumber);
     if (!m2) continue;
-    const same2 = previous.find((p) => !used.has(p) && p.lineNumber === line.lineNumber && material(p.materialNumber) === m2);
-    if (same2) {
-      pairs.set(line.id, same2);
-      used.add(same2);
+    const same3 = previous.find((p) => !used.has(p) && p.lineNumber === line.lineNumber && material(p.materialNumber) === m2);
+    if (same3) {
+      pairs.set(line.id, same3);
+      used.add(same3);
     }
   }
   const previousInOrder = [...previous].sort((a, b) => a.lineNumber - b.lineNumber);
@@ -40419,8 +40913,8 @@ function prismaOrThrow4() {
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
   return prisma5;
 }
-async function loadCostingLines(db13, inquiryId) {
-  const lines = await db13.commercialInquiryLine.findMany({
+async function loadCostingLines(db14, inquiryId) {
+  const lines = await db14.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
     select: {
@@ -40442,16 +40936,16 @@ async function loadCostingLines(db13, inquiryId) {
   });
   return lines.filter((line) => !isLineAwaitingTechnicalOffice(line));
 }
-async function lineFingerprint(db13, line) {
+async function lineFingerprint(db14, line) {
   const [requirements, snapshot, cutting, drum] = await Promise.all([
-    db13.v2CuttingLengthRequirement.findMany({
+    db14.v2CuttingLengthRequirement.findMany({
       where: { inquiryLineId: line.id },
       orderBy: { sequenceNo: "asc" },
       select: { id: true, sequenceNo: true, versionNo: true, status: true }
     }),
-    db13.v2ConfigurationSnapshot.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
-    db13.v2CuttingLengthPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
-    db13.v2DrumPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } })
+    db14.v2ConfigurationSnapshot.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
+    db14.v2CuttingLengthPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
+    db14.v2DrumPlan.findFirst({ where: { inquiryLineId: line.id }, orderBy: { versionNo: "desc" }, select: { versionNo: true } })
   ]);
   return {
     lineId: line.id,
@@ -41777,13 +42271,13 @@ async function lockSalesOfferNumberTx(tx, quotationNumber) {
   const key2 = `sales-offer:${quotationNumber.toUpperCase()}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key2}))`;
 }
-async function salesQuotationOfferIdentity(db13, inquiry, options = {}) {
+async function salesQuotationOfferIdentity(db14, inquiry, options = {}) {
   if (!isSalesQuotationRecord(inquiry.commercialMetadata)) return null;
-  const sequence = await db13.numberSequence.findUnique({ where: { code: SALES_QUOTATION_SEQUENCE_CODE }, select: { prefix: true } });
+  const sequence = await db14.numberSequence.findUnique({ where: { code: SALES_QUOTATION_SEQUENCE_CODE }, select: { prefix: true } });
   const quotationNumber = salesQuotationFirstNumber(inquiry, sequence?.prefix || SALES_QUOTATION_PREFIX);
   if (!quotationNumber) return null;
   if (options.lockIn) await lockSalesOfferNumberTx(options.lockIn, quotationNumber);
-  const taken = await db13.commercialQuotation.findMany({ where: { quotationNumber }, select: { versionNo: true } });
+  const taken = await db14.commercialQuotation.findMany({ where: { quotationNumber }, select: { versionNo: true } });
   return { quotationNumber, versionNo: nextOfferVersionNo(inquiry.versionNo, taken.map((row2) => row2.versionNo)) };
 }
 var init_salesQuotationOfferNumber = __esm({
@@ -41793,15 +42287,15 @@ var init_salesQuotationOfferNumber = __esm({
 });
 
 // src/server/legacyInquiryNumber.ts
-function legacyNumberWhere(text18) {
-  const value = typeof text18 === "string" ? text18.trim().toUpperCase() : "";
+function legacyNumberWhere(text19) {
+  const value = typeof text19 === "string" ? text19.trim().toUpperCase() : "";
   if (!value || !looksLikeRecordNumber(value)) return null;
   return { commercialMetadata: { path: [LEGACY_INQUIRY_NUMBERS_META_KEY], array_contains: [value] } };
 }
-async function findInquiryIdByLegacyNumber(db13, key2) {
+async function findInquiryIdByLegacyNumber(db14, key2) {
   const where = legacyNumberWhere(key2);
   if (!where) return null;
-  const rows = await db13.commercialInquiry.findMany({
+  const rows = await db14.commercialInquiry.findMany({
     where,
     select: { id: true, inquiryNumber: true, isCurrent: true, versionNo: true, commercialMetadata: true },
     orderBy: [{ versionNo: "asc" }, { createdAt: "asc" }, { id: "asc" }],
@@ -42150,9 +42644,9 @@ var init_customCableRequestDeps = __esm({
 function isGovernedDrumSelection(drumValue, drums) {
   const t = (drumValue || "").trim();
   if (!t) return false;
-  const upper2 = t.toUpperCase();
+  const upper3 = t.toUpperCase();
   return drums.some(
-    (d) => d.drumCode.toUpperCase() === upper2 || (d.drumType || "").trim().toUpperCase() === upper2
+    (d) => d.drumCode.toUpperCase() === upper3 || (d.drumType || "").trim().toUpperCase() === upper3
   );
 }
 var init_drumPlanService = __esm({
@@ -42602,13 +43096,13 @@ function formatPhysicalDrumLabel(drumCode, description) {
 function computePhysicalDrumGrossWeightKg(input) {
   const cutting = Number(input.cuttingLengthM);
   const kgKm = input.cableWeightKgPerKm;
-  const empty = input.emptyDrumNetWeightKg;
+  const empty2 = input.emptyDrumNetWeightKg;
   if (!(cutting > 0)) return null;
   if (kgKm == null || !Number.isFinite(kgKm) || !(kgKm > 0)) return null;
-  if (empty == null || !Number.isFinite(empty)) return null;
+  if (empty2 == null || !Number.isFinite(empty2)) return null;
   const cableKg = cableWeightKgFromCuttingLength(cutting, kgKm);
   if (!(cableKg > 0)) return null;
-  return grossLoadedDrumWeightKg(cableKg, empty);
+  return grossLoadedDrumWeightKg(cableKg, empty2);
 }
 function enrichPhysicalDrumsForStudy(drums, masters, cableWeightKgPerKmByLine) {
   const masterByCode = /* @__PURE__ */ new Map();
@@ -43211,7 +43705,7 @@ var init_inquiryHeaderFormService = __esm({
 function smtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_FROM);
 }
-async function sendSmtp(to, subject, text18) {
+async function sendSmtp(to, subject, text19) {
   if (!smtpConfigured()) return false;
   try {
     const nodemailer2 = await import("nodemailer");
@@ -43225,7 +43719,7 @@ async function sendSmtp(to, subject, text18) {
       from: process.env.SMTP_FROM,
       to,
       subject,
-      text: text18
+      text: text19
     });
     return true;
   } catch (err) {
@@ -43235,7 +43729,7 @@ async function sendSmtp(to, subject, text18) {
 }
 async function notifyInquirySubmitted(payload) {
   const subject = `Inquiry submitted: ${payload.inquiryNumber}`;
-  const text18 = [
+  const text19 = [
     `Commercial inquiry ${payload.inquiryNumber} has been submitted.`,
     `Customer: ${payload.customerName}`,
     `Lines: ${payload.lineCount}`,
@@ -43246,14 +43740,14 @@ async function notifyInquirySubmitted(payload) {
   const recipients = (process.env.NOTIFY_SALES_EMAIL || process.env.SMTP_FROM || "").split(",").map((e) => e.trim()).filter(Boolean);
   if (recipients.length === 0) {
     console.info("[notification] Inquiry submitted (no SMTP recipients configured):", subject);
-    console.info(text18);
+    console.info(text19);
     return;
   }
   for (const to of recipients) {
-    const sent = await sendSmtp(to, subject, text18);
+    const sent = await sendSmtp(to, subject, text19);
     if (!sent) {
       console.info("[notification] Queued (SMTP unavailable):", { to, subject });
-      console.info(text18);
+      console.info(text19);
     }
   }
 }
@@ -43559,15 +44053,15 @@ function close2(a, b) {
   return Math.abs(a - b) < 1e-4;
 }
 function resolveCommercialLinePricing(input) {
-  const empty = {
+  const empty2 = {
     commercialPricingState: "UNPRICED",
     commercialUnitPrice: null,
     commercialLineTotal: null
   };
-  if (!input.hasSnapshot) return empty;
+  if (!input.hasSnapshot) return empty2;
   const unit = num9(input.unitPrice);
   const total = num9(input.lineTotal);
-  if (unit == null || total == null) return empty;
+  if (unit == null || total == null) return empty2;
   const quotedQty = num9(input.quotationQuantity);
   const quotedLength = num9(input.quotationLengthMeters);
   const qtyMismatch = quotedQty != null && !close2(quotedQty, input.inquiryQuantity);
@@ -43828,8 +44322,8 @@ function differencesBetween(a, b) {
   }
   return out;
 }
-function buildCableHistory(target, occurrences, opts = {}) {
-  const items = occurrences.filter((o) => (o.source === "QUOTATION" || o.source === "VIP_REQUEST") && isSameCable(target, o)).map((o) => {
+function buildCableHistory(target, occurrences2, opts = {}) {
+  const items = occurrences2.filter((o) => (o.source === "QUOTATION" || o.source === "VIP_REQUEST") && isSameCable(target, o)).map((o) => {
     const differences = differencesBetween(target.params, o.params);
     const otherMaterial = Boolean(target.materialNumber && o.materialNumber && target.materialNumber !== o.materialNumber);
     return { ...o, identical: differences.length === 0 && !otherMaterial, differences };
@@ -43865,9 +44359,9 @@ var init_cableRematch = __esm({
 });
 
 // src/domain/cableLibrary/cableTextSimilarity.ts
-function descriptionWords(text18) {
-  const upper2 = String(text18 ?? "").toUpperCase().replace(/×/g, "X").replace(/(\d),(\d)/g, "$1.$2");
-  const words = upper2.split(/[^A-Z0-9./]+/).map((w) => w.replace(/^[./]+|[./]+$/g, "")).filter((w) => w.length > 0 && !FILLER.has(w));
+function descriptionWords(text19) {
+  const upper3 = String(text19 ?? "").toUpperCase().replace(/×/g, "X").replace(/(\d),(\d)/g, "$1.$2");
+  const words = upper3.split(/[^A-Z0-9./]+/).map((w) => w.replace(/^[./]+|[./]+$/g, "")).filter((w) => w.length > 0 && !FILLER.has(w));
   return [...new Set(words)];
 }
 function textSimilarity(a, b) {
@@ -43889,8 +44383,8 @@ var init_cableTextSimilarity = __esm({
 function namedMaterialNumber(item, library) {
   const held = prepareLibrary(library).holdersByNumber;
   const known5 = (key2) => held.get(key2)?.find((c) => c.source === "CABLE_MASTER")?.materialNumber ?? null;
-  const column = norm3(item.materialNumber);
-  if (column && known5(column)) return known5(column);
+  const column2 = norm3(item.materialNumber);
+  if (column2 && known5(column2)) return known5(column2);
   for (const word4 of descriptionWords(item.text)) if (word4.length >= 6 && /\d/.test(word4) && known5(word4)) return known5(word4);
   return null;
 }
@@ -44087,7 +44581,7 @@ function extractBoqLines(rows, sourceName) {
     const described = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
     const materialNumber = materialCol >= 0 ? cells[materialCol] || null : null;
     if ((!described || !/\d/.test(described)) && !materialNumber) continue;
-    const text18 = described || String(materialNumber);
+    const text19 = described || String(materialNumber);
     const qtyRaw = qtyCol >= 0 ? cells[qtyCol] : "";
     const qty = qtyRaw ? Number(qtyRaw.replace(/,/g, "")) : NaN;
     let uom = uomCol >= 0 ? cells[uomCol] : "";
@@ -44097,7 +44591,7 @@ function extractBoqLines(rows, sourceName) {
     }
     lines.push({
       lineNo: lines.length + 1,
-      text: text18,
+      text: text19,
       materialNumber,
       quantity: Number.isFinite(qty) && qty > 0 ? qty : null,
       uom: uom || null,
@@ -44107,9 +44601,9 @@ function extractBoqLines(rows, sourceName) {
   if (lines.length === 0) warnings.push("No cable lines were found in this file.");
   return { lines, headerRow, warnings };
 }
-function extractTextLines(text18, sourceName = "Pasted text") {
+function extractTextLines(text19, sourceName = "Pasted text") {
   const lines = [];
-  for (const [i, rawLine] of String(text18 || "").split(/\r?\n/).entries()) {
+  for (const [i, rawLine] of String(text19 || "").split(/\r?\n/).entries()) {
     const line = rawLine.trim();
     if (!line || !/\d/.test(line)) continue;
     const q = line.match(/[-–,;]\s*(\d+(?:[.,]\d+)?)\s*(km|kms|m|mtr|mtrs|meters?|metres?)\s*$/i);
@@ -44167,10 +44661,10 @@ function aiCableParseRequest(description) {
 }
 async function aiParseDescription(description) {
   if (!aiCableParseEnabled()) return null;
-  const text18 = String(description || "").replace(/\s+/g, " ").trim().slice(0, 500);
-  if (!text18) return null;
+  const text19 = String(description || "").replace(/\s+/g, " ").trim().slice(0, 500);
+  if (!text19) return null;
   try {
-    const response = await client().models.generateContent(aiCableParseRequest(text18));
+    const response = await client().models.generateContent(aiCableParseRequest(text19));
     const raw = String(response.text ?? "").replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
     const parsed3 = JSON.parse(raw);
     const params = cleanCableParams(parsed3);
@@ -44204,8 +44698,8 @@ function lengthFrom(quantity, uom) {
   if (uom === "KM") return quantity * 1e3;
   return null;
 }
-function positiveNumber(text18) {
-  const t = text18.replace(/\s+/g, "");
+function positiveNumber(text19) {
+  const t = text19.replace(/\s+/g, "");
   const n2 = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? Number(t.replace(/,/g, "")) : Number(t.replace(",", ".").replace(/[^\d.]/g, ""));
   return Number.isFinite(n2) && n2 > 0 ? n2 : null;
 }
@@ -44270,7 +44764,7 @@ function isCable(entry) {
 }
 function findHeader(rows) {
   for (let r = 0; r < Math.min(rows.length, 30); r += 1) {
-    const cells = (rows[r] || []).map(cellText);
+    const cells = (rows[r] || []).map(cellText2);
     const columns = cells.map((c, index) => ({ index, field: cableFieldOf(c), unit: headerUnit(c) })).filter((c) => c.field !== null);
     const fields = new Set(columns.map((c) => c.field));
     const names = fields.has("description") || fields.has("cores") && fields.has("sizeMm2");
@@ -44287,7 +44781,7 @@ function readDataSheet(rows, source) {
   const draft = blankDraft(source);
   let named = 0;
   for (const row2 of rows) {
-    const cells = (row2 || []).map(cellText).filter(Boolean);
+    const cells = (row2 || []).map(cellText2).filter(Boolean);
     if (cells.length < 2) continue;
     const field2 = cableFieldOf(cells[0]);
     if (!field2) continue;
@@ -44303,7 +44797,7 @@ function splitCableTable(rows, fileName, sheetLabel) {
   const entries2 = [];
   if (header) {
     for (let r = header.row + 1; r < rows.length; r += 1) {
-      const cells = (rows[r] || []).map(cellText);
+      const cells = (rows[r] || []).map(cellText2);
       if (cells.every((c) => !c)) continue;
       const draft = blankDraft(`${where} \xB7 row ${r + 1}`);
       for (const col of header.columns) applyNamed(draft, col.field, cells[col.index] ?? "", col.unit);
@@ -44336,16 +44830,16 @@ function splitCableText(lines, fileName) {
   const where = (page) => page ? `${fileName} \xB7 page ${page}` : fileName;
   const current = () => drafts[drafts.length - 1];
   for (const { text: raw, page } of lines) {
-    const text18 = cellText(raw);
-    if (!text18) continue;
-    const heading = text18.match(HEADING);
-    const parsed3 = readCableParameters(text18);
+    const text19 = cellText2(raw);
+    if (!text19) continue;
+    const heading = text19.match(HEADING);
+    const parsed3 = readCableParameters(text19);
     const hasConstruction = Boolean(parsed3.cores && parsed3.sizeMm2);
-    const labelValue = text18.match(LABEL_VALUE);
+    const labelValue = text19.match(LABEL_VALUE);
     const labelField = labelValue ? cableFieldOf(labelValue[1]) : null;
     if (heading) {
       const draft = blankDraft(`${where(page)}`);
-      const rest = cellText(heading[2]);
+      const rest = cellText2(heading[2]);
       const restParsed = readCableParameters(rest);
       if (rest && restParsed.cores && restParsed.sizeMm2) draft.description = readTextQuantity(rest).text;
       drafts.push({ draft, fromHeading: true, hasConstruction: Boolean(draft.description) });
@@ -44359,19 +44853,19 @@ function splitCableText(lines, fileName) {
       const cur2 = current();
       if (cur2) {
         if (labelField === "description" && !cur2.hasConstruction) {
-          cur2.draft.description = cellText(labelValue[2]);
+          cur2.draft.description = cellText2(labelValue[2]);
           cur2.hasConstruction = Boolean(readCableParameters(cur2.draft.description).sizeMm2);
-        } else applyNamed(cur2.draft, labelField, cellText(labelValue[2]), headerUnit(labelValue[1]));
+        } else applyNamed(cur2.draft, labelField, cellText2(labelValue[2]), headerUnit(labelValue[1]));
       } else if (labelField === "description") {
         const draft = blankDraft(where(page));
-        draft.description = cellText(labelValue[2]);
+        draft.description = cellText2(labelValue[2]);
         drafts.push({ draft, fromHeading: false, hasConstruction: Boolean(readCableParameters(draft.description).sizeMm2) });
       }
       continue;
     }
     if (hasConstruction) {
       const cur2 = current();
-      const q = readTextQuantity(text18);
+      const q = readTextQuantity(text19);
       if (cur2 && cur2.fromHeading && !cur2.hasConstruction) {
         cur2.draft.description = q.text;
         cur2.hasConstruction = true;
@@ -44386,7 +44880,7 @@ function splitCableText(lines, fileName) {
     }
     const cur = current();
     if (cur) {
-      const figures2 = readCableFigures(text18);
+      const figures2 = readCableFigures(text19);
       if (figures2.outerDiameterMm && !cur.draft.params.outerDiameterMm) cur.draft.params.outerDiameterMm = figures2.outerDiameterMm;
       if (figures2.approxWeightKgKm && !cur.draft.params.approxWeightKgKm) cur.draft.params.approxWeightKgKm = figures2.approxWeightKgKm;
       if (figures2.tolerancePercent && cur.draft.tolerancePercent == null) cur.draft.tolerancePercent = figures2.tolerancePercent;
@@ -44402,13 +44896,13 @@ function splitCableText(lines, fileName) {
 function numberEntries(groups) {
   return groups.flat().map((e, i) => ({ ...e, index: i + 1 }));
 }
-var CABLE_UPLOAD_MAX_CABLES, cellText, STRONG_DESCRIPTION, HEADING, LABEL_VALUE;
+var CABLE_UPLOAD_MAX_CABLES, cellText2, STRONG_DESCRIPTION, HEADING, LABEL_VALUE;
 var init_cableDocumentSplit = __esm({
   "src/domain/cableLibrary/cableDocumentSplit.ts"() {
     init_rfqIntakeAgent();
     init_cableParameters();
     CABLE_UPLOAD_MAX_CABLES = 300;
-    cellText = (v) => v == null ? "" : String(v).replace(/\s+/g, " ").trim();
+    cellText2 = (v) => v == null ? "" : String(v).replace(/\s+/g, " ").trim();
     STRONG_DESCRIPTION = /description|cable|specification|designation|size\s*&?\s*type/i;
     HEADING = /^\s*(cable|item|line|pos(?:ition)?|no\.?)\s*(?:no\.?\s*)?[#:]?\s*\d+\b[:.)\s-]*(.*)$/i;
     LABEL_VALUE = /^\s*([A-Za-z][A-Za-z ./()²0-9-]{1,40}?)\s*[:=]\s*(.+)$/;
@@ -44440,11 +44934,11 @@ function readIntakeFileLines(file, warnings) {
   if (TABLE_EXTENSIONS.includes(ext)) {
     const wb = XLSX10.read(bytes, XLSX_READ_OPTIONS);
     const lines = [];
-    for (const sheetName of wb.SheetNames) {
-      const rows = XLSX10.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
-      const out = extractBoqLines(rows, wb.SheetNames.length > 1 ? `${name} \u203A ${sheetName}` : name);
+    for (const sheetName2 of wb.SheetNames) {
+      const rows = XLSX10.utils.sheet_to_json(wb.Sheets[sheetName2], { header: 1, blankrows: false, raw: false });
+      const out = extractBoqLines(rows, wb.SheetNames.length > 1 ? `${name} \u203A ${sheetName2}` : name);
       lines.push(...out.lines);
-      warnings.push(...out.warnings.map((w) => `${name}${wb.SheetNames.length > 1 ? ` \u203A ${sheetName}` : ""}: ${w}`));
+      warnings.push(...out.warnings.map((w) => `${name}${wb.SheetNames.length > 1 ? ` \u203A ${sheetName2}` : ""}: ${w}`));
     }
     return lines;
   }
@@ -44474,8 +44968,8 @@ async function readItemListLines(file, warnings) {
     return [];
   }
   try {
-    const text18 = (await readPdfLines(file.bytes)).map((l) => l.text).join("\n");
-    const all = extractTextLines(text18, name).lines;
+    const text19 = (await readPdfLines(file.bytes)).map((l) => l.text).join("\n");
+    const all = extractTextLines(text19, name).lines;
     const lines = all.filter(looksLikeCableItem).map((l, i) => ({ ...l, lineNo: i + 1 }));
     if (all.length > lines.length && lines.length > 0) warnings.push(`${name}: ${all.length - lines.length} line${all.length - lines.length === 1 ? "" : "s"} that do not read as a cable (page numbers, dates, addresses) were left out.`);
     if (lines.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; attach the list as Excel or enter the cables by hand.`);
@@ -44488,14 +44982,14 @@ async function readItemListLines(file, warnings) {
 function readTableFile(name, bytes, warnings, room) {
   const wb = XLSX10.read(bytes, XLSX_READ_OPTIONS);
   const entries2 = [];
-  for (const sheetName of wb.SheetNames) {
+  for (const sheetName2 of wb.SheetNames) {
     if (entries2.length >= room) {
       if (!warnings.includes(CABLES_CUT_WARNING)) warnings.push(CABLES_CUT_WARNING);
       break;
     }
-    const rows = XLSX10.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
+    const rows = XLSX10.utils.sheet_to_json(wb.Sheets[sheetName2], { header: 1, blankrows: false, raw: false });
     if (rows.length === 0) continue;
-    const out = splitCableTable(rows, name, wb.SheetNames.length > 1 ? sheetName : "");
+    const out = splitCableTable(rows, name, wb.SheetNames.length > 1 ? sheetName2 : "");
     entries2.push(...out.entries);
     if (out.entries.length === 0 && wb.SheetNames.length === 1) warnings.push(...out.warnings);
   }
@@ -44522,8 +45016,8 @@ async function readPdfLines(bytes) {
       }
       rows.sort((a, b) => b.y - a.y);
       for (const row2 of rows) {
-        const text18 = row2.parts.sort((a, b) => a.x - b.x).map((part) => part.s.trim()).join(" ");
-        out.push({ text: text18, page: p });
+        const text19 = row2.parts.sort((a, b) => a.x - b.x).map((part) => part.s.trim()).join(" ");
+        out.push({ text: text19, page: p });
       }
     }
   } finally {
@@ -44553,7 +45047,7 @@ async function readCableDocuments(files) {
         if (out.entries.length === 0) warnings.push(`${name}: no cable text was found. A scanned PDF has no text to read; enter its cables by hand.`);
         groups.push(out.entries);
       } else if (ext === "txt") {
-        const out = splitCableText(bytes.toString("utf8").split(/\r?\n/).map((text18) => ({ text: text18 })), name);
+        const out = splitCableText(bytes.toString("utf8").split(/\r?\n/).map((text19) => ({ text: text19 })), name);
         warnings.push(...out.warnings);
         groups.push(out.entries);
       } else {
@@ -44611,9 +45105,9 @@ var init_cableLibraryAccess = __esm({
 
 // src/server/cableLibrary/cableLibraryRepository.ts
 function prisma3() {
-  const db13 = getPrisma();
-  if (!db13) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
-  return db13;
+  const db14 = getPrisma();
+  if (!db14) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return db14;
 }
 function flatBag(source, out = {}, depth = 0) {
   if (!source || typeof source !== "object" || Array.isArray(source) || depth > 2) return out;
@@ -44768,42 +45262,42 @@ function loadCableLibraryCached(ctx, kinds, nowMs = Date.now()) {
   return library;
 }
 async function browseCableMaster(q, page, pageSize, customerMasterIds, approvedOnly = false) {
-  const text18 = q.trim();
+  const text19 = q.trim();
   const where = {
     status: "ACTIVE",
     ...approvedOnly ? { approvalStatus: { in: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } } : {},
     AND: [
       { OR: [{ visibilityScope: "GLOBAL" }, ...customerMasterIds.length ? [{ ownerCustomerId: { in: customerMasterIds } }] : []] },
-      ...text18 ? [{ OR: [{ materialNumber: { contains: text18, mode: "insensitive" } }, { itemCode: { contains: text18, mode: "insensitive" } }, { description: { contains: text18, mode: "insensitive" } }] }] : []
+      ...text19 ? [{ OR: [{ materialNumber: { contains: text19, mode: "insensitive" } }, { itemCode: { contains: text19, mode: "insensitive" } }, { description: { contains: text19, mode: "insensitive" } }] }] : []
     ]
   };
-  const db13 = prisma3();
+  const db14 = prisma3();
   const [total, rows] = await Promise.all([
-    db13.cableMaster.count({ where }),
-    db13.cableMaster.findMany({ where, orderBy: { materialNumber: "asc" }, skip: (page - 1) * pageSize, take: pageSize, select: { ...CABLE_MASTER_SELECT, itemCode: true } })
+    db14.cableMaster.count({ where }),
+    db14.cableMaster.findMany({ where, orderBy: { materialNumber: "asc" }, skip: (page - 1) * pageSize, take: pageSize, select: { ...CABLE_MASTER_SELECT, itemCode: true } })
   ]);
   return { total, page, pageSize, cables: rows.map((r) => ({ materialNumber: r.materialNumber, itemCode: r.itemCode, description: r.description, params: cableMasterParams(r) })) };
 }
 async function searchCableMaster(criteria, page, pageSize, customerMasterIds, approvedOnly) {
-  const text18 = (criteria.q ?? "").trim();
+  const text19 = (criteria.q ?? "").trim();
   const where = {
     status: "ACTIVE",
     ...approvedOnly ? { approvalStatus: { in: [...QUOTABLE_CABLE_APPROVAL_STATUSES] } } : {},
     AND: [
       { OR: [{ visibilityScope: "GLOBAL" }, ...customerMasterIds.length ? [{ ownerCustomerId: { in: customerMasterIds } }] : []] },
-      ...text18 ? [{ OR: [{ materialNumber: { contains: text18, mode: "insensitive" } }, { itemCode: { contains: text18, mode: "insensitive" } }, { customerCode: { contains: text18, mode: "insensitive" } }, { description: { contains: text18, mode: "insensitive" } }] }] : []
+      ...text19 ? [{ OR: [{ materialNumber: { contains: text19, mode: "insensitive" } }, { itemCode: { contains: text19, mode: "insensitive" } }, { customerCode: { contains: text19, mode: "insensitive" } }, { description: { contains: text19, mode: "insensitive" } }] }] : []
     ]
   };
   const filters = cleanCableParams(criteria.params);
-  const db13 = prisma3();
+  const db14 = prisma3();
   if (Object.keys(filters).length === 0) {
     const [total, rows2] = await Promise.all([
-      db13.cableMaster.count({ where }),
-      db13.cableMaster.findMany({ where, orderBy: { materialNumber: "asc" }, skip: (page - 1) * pageSize, take: pageSize, select: { ...CABLE_MASTER_SELECT, itemCode: true, customerCode: true } })
+      db14.cableMaster.count({ where }),
+      db14.cableMaster.findMany({ where, orderBy: { materialNumber: "asc" }, skip: (page - 1) * pageSize, take: pageSize, select: { ...CABLE_MASTER_SELECT, itemCode: true, customerCode: true } })
     ]);
     return { total, page, pageSize, hits: rows2.map((r) => ({ materialNumber: r.materialNumber, itemCode: r.itemCode, customerCode: r.customerCode, description: r.description, params: cableMasterParams(r) })) };
   }
-  const rows = await db13.cableMaster.findMany({ where, orderBy: { materialNumber: "asc" }, take: 5e3, select: { ...CABLE_MASTER_SELECT, itemCode: true, customerCode: true } });
+  const rows = await db14.cableMaster.findMany({ where, orderBy: { materialNumber: "asc" }, take: 5e3, select: { ...CABLE_MASTER_SELECT, itemCode: true, customerCode: true } });
   const hits = rows.map((r) => ({ r, params: cableMasterParams(r) })).filter(({ params }) => {
     const c = compareCableParams(filters, params);
     return c.differences.length === 0 && c.unknown.length === 0;
@@ -48123,6 +48617,87 @@ var init_commercialRepository = __esm({
   }
 });
 
+// src/server/approvedCableDrums.ts
+function capacityOf(drum, engineering, lengthM) {
+  const diameter = Number(engineering.diameterMm);
+  const weight = Number(engineering.weightKgPerKm);
+  if (!(diameter > 0) || !(weight > 0)) return null;
+  const { capacity } = evaluateDrumForCutting({
+    drum: {
+      id: String(drum.drumCode),
+      drumCode: String(drum.drumCode),
+      flange: Number(drum.flange),
+      barrel: Number(drum.barrel),
+      innerWidth: Number(drum.innerWidth),
+      clearanceMm: number(drum.clearanceMm) ?? (diameter <= 50 ? DEFAULT_ASSUMED_CLEARANCE_MM : null),
+      maxWeight: number(drum.maxWeight),
+      emptyDrumNetWeightKg: number(drum.emptyDrumNetWeightKg)
+    },
+    cable: { cableDiameterMm: diameter, approxWeightKgKm: weight },
+    cuttingLengthM: lengthM,
+    cableTolerancePercent: 0
+  });
+  return { usableM: capacity.status === "OK" ? capacity.maximumUsableLengthMeters : null, reasons: capacity.reasons };
+}
+async function approvedDrumsOfLines(db14, inquiry, lines) {
+  const out = /* @__PURE__ */ new Map();
+  if (!salesPricingApprovalApplies(inquiry)) return out;
+  const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
+  const defaults = materials.length ? await db14.cableDrum.findMany({ where: { materialNumber: { in: materials }, status: "CURRENT", isDefault: true } }) : [];
+  if (defaults.length === 0) return out;
+  const active = await db14.drumMaster.findMany({ where: { drumCode: { in: defaults.map((d) => d.drumCode) }, status: "ACTIVE" }, select: CAPACITY_FIELDS });
+  const drums = new Map(active.map((d) => [d.drumCode, d]));
+  const byCable = new Map(defaults.map((d) => [d.materialNumber, { drumCode: d.drumCode, lengthM: Number(d.lengthM) }]));
+  for (const line of lines) {
+    const approved = line.materialNumber ? byCable.get(line.materialNumber) : void 0;
+    const drum = approved ? drums.get(approved.drumCode) : void 0;
+    if (!approved || !drum) continue;
+    const allowed = await allowedDrumCodesForLine(db14, line.id);
+    if (!allowed || allowed.includes(approved.drumCode)) out.set(line.id, { ...approved, capacity: capacityOf(drum, line.engineering, approved.lengthM) });
+  }
+  return out;
+}
+var CAPACITY_FIELDS, number;
+var init_approvedCableDrums = __esm({
+  "src/server/approvedCableDrums.ts"() {
+    init_drumOptimizationService();
+    init_salesPricingApproval();
+    init_linePackingResolve();
+    CAPACITY_FIELDS = { drumCode: true, flange: true, barrel: true, innerWidth: true, clearanceMm: true, maxWeight: true, emptyDrumNetWeightKg: true };
+    number = (v) => v === null || v === void 0 ? null : Number(v);
+  }
+});
+
+// src/domain/approvedCableDrum.ts
+function approvedDrumMisfit(suggestion, requiredM, tolerancePercent) {
+  if (!suggestion.capacity) return null;
+  const cut = approvedCutLength(suggestion, requiredM);
+  const { maximumAllowedLengthM } = computeCuttingLengthToleranceBand(cut, tolerancePercent);
+  const { usableM, reasons } = suggestion.capacity;
+  if (usableM !== null && usableM >= maximumAllowedLengthM) return null;
+  const why = usableM === null ? reasons.join(" ") : `Maximum usable length is ${usableM} m, while the required maximum length is ${maximumAllowedLengthM} m.`;
+  return `Approved drum ${suggestion.drumCode} cannot hold ${cut} m: ${why}`;
+}
+function approvedDrumRows(suggestion, requiredM) {
+  const { drumCode, lengthM } = suggestion;
+  if (requiredM === null || !(requiredM > 0)) return [{ drumCode, noOfDrums: 1, cuttingLengthM: lengthM }];
+  const full = Math.floor((requiredM + 1e-6) / lengthM);
+  const rest = metres(requiredM - full * lengthM);
+  return [
+    ...full > 0 ? [{ drumCode, noOfDrums: full, cuttingLengthM: lengthM }] : [],
+    ...rest > 0 ? [{ drumCode, noOfDrums: 1, cuttingLengthM: rest }] : []
+  ];
+}
+var APPROVED_DRUM_SOURCE_WORDS, metres, approvedCutLength;
+var init_approvedCableDrum = __esm({
+  "src/domain/approvedCableDrum.ts"() {
+    init_drumOptimizationPresentation();
+    APPROVED_DRUM_SOURCE_WORDS = "from the cable's approved drums";
+    metres = (n2) => Math.round(n2 * 1e3) / 1e3;
+    approvedCutLength = (suggestion, requiredM) => requiredM !== null && requiredM > 0 && requiredM < suggestion.lengthM ? requiredM : suggestion.lengthM;
+  }
+});
+
 // src/server/integrations/adverseCableSource.ts
 function adverseCableSourceEnabled(env = process.env) {
   return String(env.ADVERSE_CABLE_SOURCE || "").toLowerCase() === "on" && client2 !== null;
@@ -48261,7 +48836,7 @@ async function loadFingerprintLines(prisma5, inquiryId) {
   const [lines, header] = await Promise.all([
     prisma5.commercialInquiryLine.findMany({
       where: { inquiryId },
-      select: { id: true, materialNumber: true, requestedLengthMeters: true, drumSchedule: true, configurationPayload: true, cableDescription: true }
+      select: { id: true, materialNumber: true, cableVersionId: true, requestedLengthMeters: true, drumSchedule: true, configurationPayload: true, cableDescription: true }
     }),
     prisma5.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { commercialMetadata: true } })
   ]);
@@ -48269,7 +48844,8 @@ async function loadFingerprintLines(prisma5, inquiryId) {
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v) => Boolean(v)))];
   const cables = materials.length ? await prisma5.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, diameter: true, weight: true } }) : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
-  return lines.map((l) => fingerprintLine(l, l.materialNumber ? byMaterial.get(l.materialNumber) : null, quotationLagging));
+  const versions = await lineCableVersionInfo(lines, prisma5);
+  return lines.map((l) => fingerprintLine(l, l.materialNumber ? cableAsOfVersion(byMaterial.get(l.materialNumber), versions.get(l.id)) : null, quotationLagging));
 }
 function stampIsStale(stamp2, fingerprint, currentContainerInputsHash2) {
   if (stamp2.fingerprint !== fingerprint) return true;
@@ -48303,6 +48879,7 @@ var import_node_crypto17, CONTAINER_STUDY_STAMP_KEY, CONTAINER_TYPE_CODES2;
 var init_technicalContainerStamp = __esm({
   "src/server/technicalContainerStamp.ts"() {
     import_node_crypto17 = require("node:crypto");
+    init_cableVersionService();
     init_inquiryDrumSchedule();
     init_technicalOfficeLine();
     init_laggingChoice();
@@ -48486,10 +49063,10 @@ function actorMayApproveFootprint(actor) {
 function actorLabel7(actor) {
   return actor.name || actor.email || actor.id || "unknown";
 }
-async function verifierNames(db13, values) {
+async function verifierNames(db14, values) {
   const ids = [...new Set(values.filter((v) => Boolean(v)))];
   if (ids.length === 0) return /* @__PURE__ */ new Map();
-  const rows = await db13.userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } });
+  const rows = await db14.userAccount.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } });
   return new Map(rows.map((r) => [r.id, r.fullName || r.email || r.id]));
 }
 function verifierName(names, verifiedBy) {
@@ -48630,16 +49207,16 @@ var init_containerSafetyService = __esm({
 });
 
 // src/server/containerStudy/containerInputsHash.ts
-async function currentContainerInputsHash(db13, inquiryId) {
+async function currentContainerInputsHash(db14, inquiryId) {
   const now = /* @__PURE__ */ new Date();
   const validNow = { validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] };
   const [inquiry, lines, pallet, rules, items, specs] = await Promise.all([
-    db13.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { commercialMetadata: true } }),
-    db13.commercialInquiryLine.findMany({ where: { inquiryId }, select: { id: true, drumSchedule: true, packingPlan: true, packingEnabled: true, configurationPayload: true } }),
-    db13.packingPalletSetting.findFirst({ where: { validTo: null }, orderBy: { versionNo: "desc" } }),
-    db13.packingOption.findMany({ where: validNow, select: { id: true } }),
-    db13.packingItem.findMany({ where: validNow, select: { code: true, emptyWeightKg: true, heightMm: true } }),
-    db13.containerSafetySpec.findMany({ include: { versions: true } })
+    db14.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { commercialMetadata: true } }),
+    db14.commercialInquiryLine.findMany({ where: { inquiryId }, select: { id: true, drumSchedule: true, packingPlan: true, packingEnabled: true, configurationPayload: true } }),
+    db14.packingPalletSetting.findFirst({ where: { validTo: null }, orderBy: { versionNo: "desc" } }),
+    db14.packingOption.findMany({ where: validNow, select: { id: true } }),
+    db14.packingItem.findMany({ where: validNow, select: { code: true, emptyWeightKg: true, heightMm: true } }),
+    db14.containerSafetySpec.findMany({ include: { versions: true } })
   ]);
   const quotation = readQuotationLaggingMode(inquiry?.commercialMetadata);
   const codes = /* @__PURE__ */ new Set();
@@ -48658,11 +49235,11 @@ async function currentContainerInputsHash(db13, inquiryId) {
     packing.push(`${l.id}:${l.packingEnabled ? "on" : "off"}:${stored.source}:${stored.rows.map((r) => [r.packingKind, r.code, figure2(r.pieces), figure2(r.pieceLengthM)].join("/")).join(",")}`);
   }
   const [drumRows, profiles] = codes.size ? await Promise.all([
-    db13.drumMaster.findMany({
+    db14.drumMaster.findMany({
       where: { drumCode: { in: [...codes] } },
       select: { drumCode: true, flange: true, outerWidth: true, emptyDrumNetWeightKg: true, laggedEmptyDrumNetWeightKg: true, laggedOuterDiameterMm: true, laggedOuterWidthMm: true }
     }),
-    db13.drumSafetyProfile.findMany({ where: { drumCode: { in: [...codes] } }, include: { versions: true } })
+    db14.drumSafetyProfile.findMany({ where: { drumCode: { in: [...codes] } }, include: { versions: true } })
   ]) : [[], []];
   const palletPart = pallet ? [pallet.maxStackHeightMm, pallet.footprintLengthMm, pallet.footprintWidthMm, pallet.footprintStatus, pallet.emptyWeightKg, pallet.ownHeightMm, pallet.maxPayloadKg].map(figure2).join("/") : "none";
   const specByType = new Map(specs.map((s2) => [s2.typeCode, s2.versions.map((v) => containerVersionView(v))]));
@@ -48674,7 +49251,7 @@ async function currentContainerInputsHash(db13, inquiryId) {
     return `${type}:${sig(active)}:${sig(draft)}`;
   }).join(";");
   const safetyPart = [...profiles].sort((a, b) => a.drumCode.localeCompare(b.drumCode)).map((p) => ({ drumCode: p.drumCode, ids: p.versions.filter((v) => v.status === "VERIFIED").map((v) => v.id).sort() })).filter((p) => p.ids.length > 0).map((p) => `${p.drumCode}:${p.ids.join(",")}`).join(";");
-  const text18 = [
+  const text19 = [
     drumDataSignature([...codes], drumRows, laggedCodes),
     packing.join(";"),
     `rules:${rules.map((r) => r.id).sort().join(",")}`,
@@ -48683,7 +49260,7 @@ async function currentContainerInputsHash(db13, inquiryId) {
     `containers:${containerPart}`,
     `drumSafety:${safetyPart}`
   ].join("\n");
-  return (0, import_node_crypto18.createHash)("sha1").update(text18).digest("hex");
+  return (0, import_node_crypto18.createHash)("sha1").update(text19).digest("hex");
 }
 var import_node_crypto18, figure2;
 var init_containerInputsHash = __esm({
@@ -48887,6 +49464,10 @@ function withoutKind(file) {
   const { kind: _kind, ...rest } = file;
   return rest;
 }
+function approvedTdsView(choice) {
+  const tds = choice?.tds;
+  return tds ? { fileName: tds.fileName, versionNo: tds.versionNo, approvedByName: tds.approvedByName, approvedAt: tds.approvedAt.toISOString() } : null;
+}
 async function getTechnicalOfficeQuotation(inquiryId, actor) {
   await requireContentViewer(actor, inquiryId);
   const prisma5 = prismaOrThrow5();
@@ -48915,6 +49496,7 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
   }) : [];
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
   const cableVersions = await lineCableVersionInfo(inquiry.lines);
+  const approvedTds = await shownApprovedTds(prisma5, inquiry.id, inquiry.lines);
   const cableOf = (l) => l.materialNumber ? cableAsOfVersion(byMaterial.get(l.materialNumber), cableVersions.get(l.id)) : void 0;
   const packings = await resolveLinePackings(
     prisma5,
@@ -48927,6 +49509,10 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
       cable: packingCableForLine(l, cableOf(l) ?? null)
     }))
   );
+  const approvedDrums = await approvedDrumsOfLines(prisma5, inquiry, inquiry.lines.map((l) => {
+    const master = cableOf(l);
+    return { id: l.id, materialNumber: l.materialNumber, engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
+  }));
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
   const drumCodes = [
     ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean))
@@ -49037,6 +49623,11 @@ async function getTechnicalOfficeQuotation(inquiryId, actor) {
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
         newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables),
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
+        approvedTds: approvedTdsView(approvedTds.get(l.id)),
+        /** R13-14.6: the cable's approved default drum and length per drum, offered when nothing is entered; or null. */
+        approvedDrum: approvedDrums.get(l.id) ?? null,
+        /** Why the approved TDS of the cable does not cover this line (another version), or null. */
+        approvedTdsNote: approvedTdsOtherVersionNote(approvedTds.get(l.id)),
         technicalSheet: canSeeTechSheet && techSheetFile ? withoutKind(techSheetFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
         // The − side of the line tolerance (the + side is cableTolerancePercent); null when not set.
@@ -49147,8 +49738,8 @@ function technicalLinePatch(body2) {
     result.negativeTolerancePercent = minus.value;
   }
   if (body2.description2 !== void 0) {
-    const text18 = body2.description2 === null ? null : String(body2.description2).trim().slice(0, 500);
-    result.description2 = text18 || null;
+    const text19 = body2.description2 === null ? null : String(body2.description2).trim().slice(0, 500);
+    result.description2 = text19 || null;
   }
   return result;
 }
@@ -49229,9 +49820,9 @@ function requiredLength(value) {
 function englishText(value, label2, max) {
   const checked = validateEnglishOnlyText(value, label2);
   if (checked.ok === false) throw new QuotationFlowError(checked.message, "VALIDATION_FAILED");
-  const text18 = checked.value.trim();
-  if (text18.length > max) throw new QuotationFlowError(`${label2} can have at most ${max} characters.`, "VALIDATION_FAILED");
-  return text18;
+  const text19 = checked.value.trim();
+  if (text19.length > max) throw new QuotationFlowError(`${label2} can have at most ${max} characters.`, "VALIDATION_FAILED");
+  return text19;
 }
 async function addTechnicalOfficeLine(inquiryId, body2, actor) {
   requireEngineer(actor);
@@ -49352,9 +49943,43 @@ async function recalculateTechnicalOfficeLine(inquiryId, lineId, body2, actor) {
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  const result = await autoOptimizeInquiryLineDrumSchedule(line.inquiryId, lineId, { totalLengthM: body2.totalLengthM, cableTolerancePercent: body2.cableTolerancePercent }, actor);
-  await recordTechnicalActivity(line.inquiryId, actor, "DRUMS_RECALCULATED", `Line ${line.lineNumber}: drums recalculated, ${result.summary?.expression ?? "saved"}.`);
+  const length = parseAutoOptimizeTotalLength(body2.totalLengthM);
+  const byHand = inquiryDrumSchedulePlanSource(parseInquiryDrumSchedule(line.drumSchedule)) === "MANUAL";
+  const tolerance2 = toleranceOf(body2.cableTolerancePercent, line);
+  const { use, misfit } = length != null && !byHand ? await approvedChoice(line, length, tolerance2) : NO_APPROVED;
+  let done;
+  if (use && length != null) {
+    done = await saveApprovedDrums(line, use, length, tolerance2, actor);
+  } else {
+    try {
+      const result = await autoOptimizeInquiryLineDrumSchedule(line.inquiryId, lineId, { totalLengthM: body2.totalLengthM, cableTolerancePercent: body2.cableTolerancePercent }, actor);
+      done = withMisfit(result.summary?.expression ?? "saved", misfit);
+    } catch (e) {
+      if (misfit && e instanceof Error) throw new QuotationFlowError(`${misfit} ${e.message}`, "VALIDATION_FAILED");
+      throw e;
+    }
+  }
+  await recordTechnicalActivity(line.inquiryId, actor, "DRUMS_RECALCULATED", `Line ${line.lineNumber}: drums recalculated, ${done}.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
+}
+async function approvedChoice(line, lengthM, tolerancePercent) {
+  const prisma5 = prismaOrThrow5();
+  const inquiry = await prisma5.commercialInquiry.findUniqueOrThrow({ where: { id: line.inquiryId }, select: { id: true, commercialMetadata: true } });
+  const cable = line.materialNumber ? await prisma5.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } }) : null;
+  const engineering = technicalLineEngineering({ masterDiameterMm: cable?.diameter, masterWeightKgPerKm: cable?.weight, configurationPayload: line.configurationPayload, description: line.cableDescription ?? null });
+  const approved = (await approvedDrumsOfLines(prisma5, inquiry, [{ id: line.id, materialNumber: line.materialNumber, engineering }])).get(line.id);
+  if (!approved) return NO_APPROVED;
+  const misfit = approvedDrumMisfit(approved, lengthM, tolerancePercent);
+  return { use: misfit ? null : approved, misfit };
+}
+function toleranceOf(typed, line) {
+  const n2 = Number(typed);
+  return typed != null && typed !== "" && Number.isFinite(n2) && n2 >= 0 ? n2 : effectiveLineTolerance(line).plusPercent;
+}
+async function saveApprovedDrums(line, approved, lengthM, tolerancePercent, actor) {
+  const rows = approvedDrumRows(approved, lengthM).map((r) => ({ ...r, drumTolerancePercent: tolerancePercent }));
+  await confirmInquiryDrumSchedule(line.inquiryId, line.id, { rows, cableTolerancePercent: tolerancePercent, planSource: "AUTO" }, actor);
+  return `${drumExpression(rows)} on ${approved.drumCode}, ${APPROVED_DRUM_SOURCE_WORDS}`;
 }
 async function knownLineEngineering(line) {
   const cable = line.materialNumber ? await prismaOrThrow5().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } }) : null;
@@ -49369,8 +49994,22 @@ async function knownLineEngineering(line) {
 async function proposeDrums(line, totalLengthInput, toleranceInput) {
   const totalLengthM = parseAutoOptimizeTotalLength(totalLengthInput);
   if (totalLengthM == null) throw new QuotationFlowError("Enter a required length above zero first.", "VALIDATION_FAILED");
+  const tolerance2 = toleranceOf(toleranceInput, line);
+  const { use, misfit } = line.inquiryId ? await approvedChoice({ ...line, inquiryId: line.inquiryId }, totalLengthM, tolerance2) : NO_APPROVED;
+  if (use) {
+    const rows = approvedDrumRows(use, totalLengthM).map((r) => ({ ...r, drumTolerancePercent: tolerance2 }));
+    return {
+      lineId: line.id,
+      totalLengthM,
+      cableTolerancePercent: tolerance2,
+      rows,
+      summary: { drumCount: rows.reduce((n2, r) => n2 + r.noOfDrums, 0), totalLengthM, expression: drumExpression(rows) },
+      warnings: [],
+      source: "APPROVED_CABLE_DRUMS"
+    };
+  }
   const engineering = await knownLineEngineering(line);
-  if (!engineering) throw new QuotationFlowError(NO_ENGINEERING_MESSAGE, "VALIDATION_FAILED");
+  if (!engineering) throw new QuotationFlowError(misfit ? `${misfit} ${NO_ENGINEERING_MESSAGE}` : NO_ENGINEERING_MESSAGE, "VALIDATION_FAILED");
   const allowedDrumCodes = await allowedDrumCodesForLine(prismaOrThrow5(), line.id);
   const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
@@ -49384,14 +50023,14 @@ async function proposeDrums(line, totalLengthInput, toleranceInput) {
     storedTolerancePercent: parseInquiryDrumSchedule(line.drumSchedule)?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent
   });
-  if (built.ok === false) throw new QuotationFlowError(built.reason, "VALIDATION_FAILED");
+  if (built.ok === false) throw new QuotationFlowError(misfit ? `${misfit} ${built.reason}` : built.reason, "VALIDATION_FAILED");
   return {
     lineId: line.id,
     totalLengthM,
     cableTolerancePercent,
     rows: built.rows.map((r) => ({ drumCode: r.drumCode, noOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM, drumTolerancePercent: r.drumTolerancePercent })),
     summary: built.summary,
-    warnings: built.warnings
+    warnings: misfit ? [misfit, ...built.warnings] : built.warnings
   };
 }
 async function suggestTechnicalOfficeDrums(inquiryId, lineId, body2, actor) {
@@ -49426,6 +50065,15 @@ async function recalculateTechnicalOfficeQuotation(inquiryId, actor) {
       continue;
     }
     const length = num13(line.requestedLengthMeters);
+    const { use, misfit } = length && length > 0 ? await approvedChoice({ ...line, inquiryId: inquiry.id }, length, effectiveLineTolerance(line).plusPercent) : NO_APPROVED;
+    if (use) {
+      try {
+        results.push({ ...base, status: "UPDATED", message: await saveApprovedDrums({ id: line.id, inquiryId: inquiry.id }, use, length, effectiveLineTolerance(line).plusPercent, actor) });
+      } catch (e) {
+        results.push({ ...base, status: "FAILED", message: e instanceof Error ? e.message : "The drums could not be worked out." });
+      }
+      continue;
+    }
     if (!line.materialNumber && !await knownLineEngineering(line)) {
       results.push({ ...base, status: "SKIPPED", message: "Not in the Cable Master and no diameter or weight on the line: set the drums by hand." });
       continue;
@@ -49438,14 +50086,15 @@ async function recalculateTechnicalOfficeQuotation(inquiryId, actor) {
       const cableTolerancePercent = effectiveLineTolerance(line).plusPercent;
       if (line.materialNumber) {
         const done = await autoOptimizeInquiryLineDrumSchedule(inquiry.id, line.id, { totalLengthM: length, cableTolerancePercent }, actor);
-        results.push({ ...base, status: "UPDATED", message: done.summary?.expression ?? "Drums updated." });
+        results.push({ ...base, status: "UPDATED", message: withMisfit(done.summary?.expression ?? "Drums updated.", misfit) });
       } else {
         const proposal = await proposeDrums(line, length, cableTolerancePercent);
         await confirmInquiryDrumSchedule(inquiry.id, line.id, { rows: proposal.rows, cableTolerancePercent, planSource: "AUTO" }, actor);
         results.push({ ...base, status: "UPDATED", message: proposal.summary.expression });
       }
     } catch (e) {
-      results.push({ ...base, status: "FAILED", message: e instanceof Error ? e.message : "The drums could not be worked out." });
+      const failed = e instanceof Error ? e.message : "The drums could not be worked out.";
+      results.push({ ...base, status: "FAILED", message: misfit ? `${misfit} ${failed}` : failed });
     }
   }
   const updated = results.filter((r) => r.status === "UPDATED").length;
@@ -49490,6 +50139,14 @@ async function readTechnicalOffer(inquiryId, lineId, attachmentId, actor) {
   await requireContentViewer(actor, inquiryId);
   await assertLineOfInquiry(inquiryId, lineId);
   return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
+}
+async function readApprovedTds(inquiryId, lineId, actor) {
+  await requireContentViewer(actor, inquiryId);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  const tds = (await shownApprovedTds(prismaOrThrow5(), line.inquiryId, [line])).get(line.id)?.tds;
+  if (!tds) throw new QuotationFlowError("This line has no approved TDS.", "NOT_FOUND");
+  const { content } = await readStoredFile({ userType: "internal", name: "approved-tds-reader" }, tds.storedFileId);
+  return { fileName: tds.fileName, mimeType: "application/pdf", content };
 }
 function requireTechSheetViewer(actor) {
   if (!actorMaySeeCostingTechnicalSheet(actor)) {
@@ -49537,17 +50194,17 @@ async function readQuotationFile(inquiryId, attachmentId, actor) {
 }
 async function searchTechnicalCables(search, actor) {
   requireEngineer(actor);
-  const text18 = typeof search === "string" ? search.trim() : "";
-  if (text18.length < 2) return { cables: [], adverse: { status: adverseCableSourceEnabled() ? "ready" : "not_connected" } };
+  const text19 = typeof search === "string" ? search.trim() : "";
+  if (text19.length < 2) return { cables: [], adverse: { status: adverseCableSourceEnabled() ? "ready" : "not_connected" } };
   const prisma5 = prismaOrThrow5();
   const rows = await prisma5.cableMaster.findMany({
     // The catalog's own filter: active, GLOBAL cables only (no customer's private cables), test cables left out.
-    where: cableSearchWhere({ q: text18, customerMasterIds: [] }),
+    where: cableSearchWhere({ q: text19, customerMasterIds: [] }),
     take: 20,
     orderBy: { materialNumber: "asc" },
     select: { materialNumber: true, itemCode: true, description: true, voltage: true, conductor: true, conductorSize: true, cores: true, diameter: true, weight: true }
   });
-  const adverse = await lookupAdverseCable(text18);
+  const adverse = await lookupAdverseCable(text19);
   return {
     cables: rows.map((r) => ({ ...withCableConstructionFill(r), diameter: num13(r.diameter), weight: num13(r.weight) })),
     adverse: { status: adverse.status === "not_connected" ? "not_connected" : adverse.status }
@@ -49587,7 +50244,7 @@ async function listTechnicalActivity(inquiryId, actor) {
     }))
   };
 }
-var LINE_ATTACHMENT_KIND_DESIGN_FILE, AUDIT_ENTITY2, fmtMetres, NO_ENGINEERING_MESSAGE;
+var LINE_ATTACHMENT_KIND_DESIGN_FILE, AUDIT_ENTITY2, fmtMetres, NO_APPROVED, withMisfit, drumExpression, NO_ENGINEERING_MESSAGE;
 var init_quotationFlowTechnicalRepository = __esm({
   "src/server/quotationFlowTechnicalRepository.ts"() {
     init_cableVersionService();
@@ -49598,8 +50255,13 @@ var init_quotationFlowTechnicalRepository = __esm({
     init_inquiryPortalLifecycle();
     init_commercialRepository();
     init_attachmentRepository();
+    init_approvedLineTds();
+    init_fileStorage();
+    init_approvedCableTds();
     init_quotationFlowService();
     init_masterDataRepository();
+    init_approvedCableDrums();
+    init_approvedCableDrum();
     init_cableConstructionFill();
     init_inquiryAutoDrumSchedule();
     init_inquiryDrumSchedule();
@@ -49622,6 +50284,9 @@ var init_quotationFlowTechnicalRepository = __esm({
     LINE_ATTACHMENT_KIND_DESIGN_FILE = "DESIGN_FILE";
     AUDIT_ENTITY2 = "QuotationTechnical";
     fmtMetres = (n2) => `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n2)} m`;
+    NO_APPROVED = { use: null, misfit: null };
+    withMisfit = (done, misfit) => misfit ? `${done}. ${misfit.replace(/\.$/, "")}` : done;
+    drumExpression = (rows) => rows.map((r) => `${r.noOfDrums} \xD7 ${r.cuttingLengthM} m`).join(" + ");
     NO_ENGINEERING_MESSAGE = "This cable has no diameter or weight (Cable Master or the line), so drums cannot be proposed.";
   }
 });
@@ -49804,9 +50469,9 @@ function planQuotationFlowNotice(n2) {
   const label2 = `${n2.inquiryNumber} V${n2.versionNo}`;
   const urgent = n2.priority === "URGENT" ? "Urgent: " : "";
   const region = n2.marketRegion ? ` (${REGION_LABEL[n2.marketRegion]})` : "";
-  const withComment = (text18) => n2.comment ? `${text18}
+  const withComment = (text19) => n2.comment ? `${text19}
 
-${n2.actorName}: ${n2.comment}` : text18;
+${n2.actorName}: ${n2.comment}` : text19;
   const sales = n2.salesUserId ? [n2.salesUserId] : [];
   switch (n2.action) {
     case "send_to_technical_office":
@@ -50216,9 +50881,9 @@ var init_staffRoleLabel = __esm({
 function englishText2(value, label2, max) {
   const checked = validateEnglishOnlyText(value, label2);
   if (checked.ok === false) throw new QuotationFlowError(checked.message, "VALIDATION_FAILED");
-  const text18 = checked.value.trim();
-  if (text18.length > max) throw new QuotationFlowError(`${label2} can have at most ${max} characters.`, "VALIDATION_FAILED");
-  return text18;
+  const text19 = checked.value.trim();
+  if (text19.length > max) throw new QuotationFlowError(`${label2} can have at most ${max} characters.`, "VALIDATION_FAILED");
+  return text19;
 }
 function prismaOrThrow6() {
   const prisma5 = getPrisma();
@@ -50528,10 +51193,10 @@ function isPdf(bytes) {
   return bytes.length >= 5 && bytes[0] === 37 && bytes[1] === 80 && bytes[2] === 68 && bytes[3] === 70 && bytes[4] === 45;
 }
 function pdfPageCount(bytes) {
-  const text18 = Buffer.from(bytes).toString("latin1");
-  const objects = text18.match(/\/Type\s*\/Page(?![s\w])/g)?.length ?? 0;
+  const text19 = Buffer.from(bytes).toString("latin1");
+  const objects = text19.match(/\/Type\s*\/Page(?![s\w])/g)?.length ?? 0;
   let counted = 0;
-  for (const m2 of text18.matchAll(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)|\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g)) {
+  for (const m2 of text19.matchAll(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)|\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g)) {
     counted = Math.max(counted, Number(m2[1] ?? m2[2]));
   }
   return Math.max(objects, counted);
@@ -50625,8 +51290,8 @@ async function decideVerdict(actor, row2, inquiry, approve, rejectionReason) {
     rejectionReason
   });
 }
-function assertEnglishReason(text18, label2) {
-  const result = validateEnglishOnlyText(text18, label2);
+function assertEnglishReason(text19, label2) {
+  const result = validateEnglishOnlyText(text19, label2);
   if (result.ok === false) throw new QuotationFlowError(result.message, "VALIDATION_FAILED");
 }
 async function requestUrgent(inquiryId, reasonInput, actor) {
@@ -50829,9 +51494,9 @@ async function listRejectReasons(actor, options = {}) {
   return rows.map(toView2);
 }
 async function resolveRejectReason(code, comment) {
-  const text18 = typeof code === "string" ? code.trim() : "";
-  if (!text18) throw new QuotationFlowError("Choose the reason for rejecting.", "REASON_REQUIRED");
-  const row2 = await prismaOrThrow7().rejectReason.findUnique({ where: { code: text18 } });
+  const text19 = typeof code === "string" ? code.trim() : "";
+  if (!text19) throw new QuotationFlowError("Choose the reason for rejecting.", "REASON_REQUIRED");
+  const row2 = await prismaOrThrow7().rejectReason.findUnique({ where: { code: text19 } });
   if (!row2 || !row2.isActive) throw new QuotationFlowError("That reject reason is not on the list.", "VALIDATION_FAILED");
   if (row2.requiresComment && !comment.trim()) throw new QuotationFlowError(`"${row2.label}" needs a comment.`, "REASON_REQUIRED");
   return toView2(row2);
@@ -51637,15 +52302,15 @@ async function previousEngineer(version) {
   if (!candidate) return null;
   return await isActiveTechnicalOfficeUser(candidate) ? candidate : null;
 }
-async function linesWithNewCableAwaitingApproval(inquiryId, db13 = prismaOrThrow7()) {
-  const lines = await db13.commercialInquiryLine.findMany({
+async function linesWithNewCableAwaitingApproval(inquiryId, db14 = prismaOrThrow7()) {
+  const lines = await db14.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
     select: { lineNumber: true, materialNumber: true, configurationPayload: true }
   });
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((m2) => Boolean(m2)))];
   const notQuotable = new Map(
-    (materials.length ? await db13.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, approvalStatus: true } }) : []).filter((c) => !isQuotableCableApproval(c.approvalStatus)).map((c) => [c.materialNumber, c.approvalStatus])
+    (materials.length ? await db14.cableMaster.findMany({ where: { materialNumber: { in: materials } }, select: { materialNumber: true, approvalStatus: true } }) : []).filter((c) => !isQuotableCableApproval(c.approvalStatus)).map((c) => [c.materialNumber, c.approvalStatus])
   );
   return lines.flatMap((l) => {
     if (l.materialNumber) {
@@ -51665,14 +52330,15 @@ function unapprovedCablesError(waiting) {
     linesAwaitingCableApproval: waiting.map((w) => w.lineNumber)
   });
 }
-async function linesMissingEngineerTechnicalOffer(inquiryId) {
-  const prisma5 = prismaOrThrow7();
-  const lines = await prisma5.commercialInquiryLine.findMany({
+async function linesMissingEngineerTechnicalOffer(inquiryId, db14) {
+  const client3 = db14 ?? prismaOrThrow7();
+  const lines = await client3.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: "asc" },
-    select: { lineNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { source: true } } }
+    select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { source: true } } }
   });
-  return lines.filter((l) => !lineHasEngineerTechnicalOffer(l.attachments.map((a) => ({ kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: a.source })))).map((l) => l.lineNumber);
+  const approved = await approvedTdsOfLines(client3, lines);
+  return lines.filter((l) => !lineHasEngineerTechnicalOffer(l.attachments.map((a) => ({ kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: a.source })), Boolean(approved.get(l.id)?.tds))).map((l) => l.lineNumber);
 }
 async function carryTechnicalOffersFromPreviousVersion(tx, version, actorId5) {
   if (!version.inquiryGroupKey || version.versionNo <= 1) return;
@@ -51684,6 +52350,7 @@ async function carryTechnicalOffersFromPreviousVersion(tx, version, actorId5) {
         select: {
           lineNumber: true,
           materialNumber: true,
+          cableVersionId: true,
           // Ids only: the file bytes are read just for the lines that match.
           attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: "MANUAL_UPLOAD" }, select: { id: true } }
         }
@@ -51693,16 +52360,18 @@ async function carryTechnicalOffersFromPreviousVersion(tx, version, actorId5) {
   if (!previous) return;
   const lines = await tx.commercialInquiryLine.findMany({
     where: { inquiryId: version.id },
-    select: { id: true, lineNumber: true, materialNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true } } }
+    select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true } } }
   });
   const pairs = pairLinesWithPreviousVersion(previous.lines, lines);
   for (const line of lines) {
-    if (line.attachments.length > 0) continue;
+    if (line.attachments.some((a) => a.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS)) continue;
     const match = pairs.get(line.id);
     const fileId = match?.attachments[0]?.id;
     if (!fileId) continue;
+    if (line.attachments.length > 0 && !(line.cableVersionId && match.cableVersionId === line.cableVersionId)) continue;
     const file = await tx.commercialInquiryLineAttachment.findUnique({ where: { id: fileId } });
     if (!file) continue;
+    if (line.attachments.length > 0) await tx.commercialInquiryLineAttachment.deleteMany({ where: { id: { in: line.attachments.map((a) => a.id) } } });
     await tx.commercialInquiryLineAttachment.create({
       data: {
         inquiryLineId: line.id,
@@ -51814,7 +52483,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
       const urgent = await checkUrgentReleaseWithoutTds(version, missing2, actor);
       if (urgent === NOT_URGENT) {
         throw new QuotationFlowError(
-          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing2.join(", ")}.`,
+          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing2.join(", ")}.${await approvedTdsVersionNotes(version.id, missing2)}`,
           "VALIDATION_FAILED",
           { missingLines: missing2 }
         );
@@ -51839,6 +52508,11 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
     if (action === "release") {
       const waitingNow = await linesWithNewCableAwaitingApproval(version.id, tx);
       if (waitingNow.length > 0) throw unapprovedCablesError(waitingNow);
+      const missingNow = await linesMissingEngineerTechnicalOffer(version.id, tx);
+      const changed = missingNow.filter((n2) => !releasedWithoutTds.includes(n2));
+      if (changed.length > 0) {
+        throw new QuotationFlowError(`The technical offer (TDS) of line ${changed.join(", ")} changed while you were releasing. Refresh and try again.`, "CONFLICT");
+      }
     }
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
@@ -51888,6 +52562,7 @@ async function runQuotationFlowAction(inquiryId, request, actor) {
         "CONFLICT"
       );
     }
+    if (action === "release") await attachApprovedTdsAtRelease(tx, version.id);
     if (costingDone) costingDoneSaved = await writeCostingDone(tx, costingDone, actor);
     await tx.quotationFlowEvent.create({
       data: {
@@ -52268,17 +52943,17 @@ function regionFilter(value) {
   return isMarketRegion(value) ? value : void 0;
 }
 function searchFilter(value) {
-  const text18 = typeof value === "string" ? value.trim() : "";
-  if (!text18) return void 0;
-  const legacy = legacyNumberWhere(text18);
+  const text19 = typeof value === "string" ? value.trim() : "";
+  if (!text19) return void 0;
+  const legacy = legacyNumberWhere(text19);
   return {
     inquiry: {
       OR: [
-        { inquiryNumber: { contains: text18, mode: "insensitive" } },
-        { inquiryGroupKey: { contains: text18, mode: "insensitive" } },
-        { customerName: { contains: text18, mode: "insensitive" } },
-        { projectName: { contains: text18, mode: "insensitive" } },
-        { customerReference: { contains: text18, mode: "insensitive" } },
+        { inquiryNumber: { contains: text19, mode: "insensitive" } },
+        { inquiryGroupKey: { contains: text19, mode: "insensitive" } },
+        { customerName: { contains: text19, mode: "insensitive" } },
+        { projectName: { contains: text19, mode: "insensitive" } },
+        { customerReference: { contains: text19, mode: "insensitive" } },
         // Item 6: the old INQ number of a renumbered Sales quotation still finds it.
         ...legacy ? [legacy] : []
       ]
@@ -52782,24 +53457,32 @@ async function inquiriesWithSalesOrders() {
 }
 async function salesOrdersOfRows(rows) {
   const prisma5 = prismaOrThrow7();
-  const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v) => Boolean(v)))];
-  const family = groupKeys.length ? await prisma5.commercialInquiry.findMany({ where: { inquiryGroupKey: { in: groupKeys } }, select: { id: true, inquiryGroupKey: true } }) : [];
-  const versionsOf = /* @__PURE__ */ new Map();
-  for (const v of family) versionsOf.set(v.inquiryGroupKey, [...versionsOf.get(v.inquiryGroupKey) ?? [], v.id]);
-  const idsOf = (r) => r.inquiryGroupKey ? versionsOf.get(r.inquiryGroupKey) ?? [r.inquiryId] : [r.inquiryId];
+  const select = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true };
+  const own = rows.length ? await prisma5.commercialInquiry.findMany({ where: { id: { in: rows.map((r) => r.inquiryId) } }, select }) : [];
+  const groupOf = (v) => v.inquiryGroupKey || v.inquiryNumber;
+  const groups = [...new Set(own.map(groupOf))];
+  const family = groups.length ? await prisma5.commercialInquiry.findMany({ where: { customerId: { in: own.map((o) => o.customerId) }, OR: [{ inquiryGroupKey: { in: groups } }, { inquiryNumber: { in: groups } }] }, select }) : [];
+  const ownById = new Map(own.map((o) => [o.id, o]));
+  const idsOf = (r) => {
+    const me = ownById.get(r.inquiryId);
+    if (!me) return [r.inquiryId];
+    const group = groupOf(me);
+    return [r.inquiryId, ...family.filter((v) => v.customerId === me.customerId && (v.inquiryGroupKey === group || v.inquiryNumber === group)).map((v) => v.id)];
+  };
   const allIds = [...new Set(rows.flatMap(idsOf))];
   const orders = allIds.length ? await prisma5.epcSalesOrder.findMany({
     where: { inquiryId: { in: allIds } },
     orderBy: { createdAt: "desc" },
-    select: { id: true, inquiryId: true, salesOrderNumber: true, status: true, revisionNo: true }
+    select: { id: true, inquiryId: true, salesOrderNumber: true, status: true }
   }) : [];
-  const out = /* @__PURE__ */ new Map();
+  const shown3 = /* @__PURE__ */ new Map();
   for (const r of rows) {
     const ids = new Set(idsOf(r));
     const newest = orders.find((o) => o.inquiryId && ids.has(o.inquiryId));
-    if (newest) out.set(r.inquiryId, { id: newest.id, salesOrderNumber: newest.salesOrderNumber, status: newest.status, revisionNo: newest.revisionNo });
+    if (newest) shown3.set(r.inquiryId, newest);
   }
-  return out;
+  const marks = await revisionMarksOfOrders(prisma5, [...new Set([...shown3.values()].map((o) => o.id))]);
+  return new Map([...shown3].map(([inquiryId, o]) => [inquiryId, { id: o.id, salesOrderNumber: o.salesOrderNumber, status: o.status, ...marks.get(o.id) }]));
 }
 async function regionOfInquiries(ids) {
   const prisma5 = prismaOrThrow7();
@@ -53138,6 +53821,7 @@ var init_quotationFlowService = __esm({
     init_quotationFlowCopyAccess();
     init_quotationFlow();
     init_inquiryLineAttachments();
+    init_approvedLineTds();
     init_urgentRelease();
     init_urgentRequest();
     init_technicalOfficeLine();
@@ -53155,6 +53839,7 @@ var init_quotationFlowService = __esm({
     init_quotationFlowCostingDone();
     init_officeWork();
     init_salesStates();
+    init_salesOrderRevisionMarks();
     CONCURRENT_CHANGE_MESSAGE = "Someone else changed this quotation at the same moment. Try again.";
     QuotationFlowError = class extends Error {
       constructor(message, code, details) {
@@ -54122,7 +54807,7 @@ function layerList(p) {
   const shape = clean3(specValue(p, "conductor_shape", "Circular"));
   const cls = clean3(p.conductor_class) || "Stranded";
   const out = [];
-  const add = (label2, text18, key2) => out.push({ label: label2, text: text18, key: key2 });
+  const add = (label2, text19, key2) => out.push({ label: label2, text: text19, key: key2 });
   const shapeText = shape === "Circular" ? cls === "Stranded" ? "Compact circular" : "Circular" : shape;
   add(`${mat} Conductor`, `${shapeText} ${cls.toLowerCase()} plain ${mat.toLowerCase()} conductor`, "conductor");
   if (p.water_blocking_conductor) add("Conductor Water Blocking", "Longitudinal water blocking at the conductor", "conductor");
@@ -54290,7 +54975,7 @@ function voltageClassOf(voltage) {
   return uKv <= 1 ? "L.V" : uKv <= 36 ? "M.V" : "H.V";
 }
 function tdsPayloadFromCable(cable) {
-  const text18 = `${cable.description || ""} ${cable.insulation || ""} ${cable.screen || ""} ${cable.armour || ""} ${cable.sheath || ""}`;
+  const text19 = `${cable.description || ""} ${cable.insulation || ""} ${cable.screen || ""} ${cable.armour || ""} ${cable.sheath || ""}`;
   const sizeFromDescription = pick(/\d+\s*[xX]\s*([\d.]+)/, cable.description);
   const size = num15(cable.conductorSize, 0) || num15(sizeFromDescription, 0) || 1;
   const cores = Math.max(1, Math.trunc(num15(cable.cores, 0) || num15(pick(/(\d+)\s*[xX]\s*[\d.]+/, cable.description), 1)));
@@ -54576,8 +55261,8 @@ var init_tdsServiceDeps = __esm({
 });
 
 // src/server/tds/tdsPdfCanvas.ts
-function pdfSafeText(text18) {
-  return text18.replace(/Ω/g, "ohm").replace(/≈/g, "~").replace(/[→⇒]/g, "->").replace(/[^\u0000-ÿ–—‘’“”•…€]/g, "?");
+function pdfSafeText(text19) {
+  return text19.replace(/Ω/g, "ohm").replace(/≈/g, "~").replace(/[→⇒]/g, "->").replace(/[^\u0000-ÿ–—‘’“”•…€]/g, "?");
 }
 function logoImage() {
   if (logoCache === void 0) {
@@ -54656,7 +55341,7 @@ function createPdfKitCanvas(doc) {
       doc.strokeOpacity(opacity).lineWidth(pt(width)).moveTo(pt(x1), pt(y1)).lineTo(pt(x2), pt(y2)).stroke(color);
       doc.restore();
     },
-    text(text18, x, y, options) {
+    text(text19, x, y, options) {
       font(options.bold).fontSize(pt(options.size)).fillColor(options.color);
       const settings = {
         width: options.width === void 0 ? void 0 : pt(options.width),
@@ -54664,22 +55349,22 @@ function createPdfKitCanvas(doc) {
         lineGap: pt(options.lineGap ?? 0),
         characterSpacing: pt(options.letterSpacing ?? 0)
       };
-      const safe = pdfSafeText(text18);
+      const safe = pdfSafeText(text19);
       const height = doc.heightOfString(safe, settings);
       doc.text(safe, pt(x), pt(y), settings);
       return height / PT;
     },
-    measureText(text18, width, options) {
+    measureText(text19, width, options) {
       font(options.bold).fontSize(pt(options.size));
-      return doc.heightOfString(pdfSafeText(text18), {
+      return doc.heightOfString(pdfSafeText(text19), {
         width: pt(width),
         lineGap: pt(options.lineGap ?? 0),
         characterSpacing: pt(options.letterSpacing ?? 0)
       }) / PT;
     },
-    textWidth(text18, options) {
+    textWidth(text19, options) {
       font(options.bold).fontSize(pt(options.size));
-      return doc.widthOfString(pdfSafeText(text18), { characterSpacing: pt(options.letterSpacing ?? 0) }) / PT;
+      return doc.widthOfString(pdfSafeText(text19), { characterSpacing: pt(options.letterSpacing ?? 0) }) / PT;
     },
     icon(paths, x, y, size, style) {
       doc.save();
@@ -55120,9 +55805,9 @@ function buildCableHeroScene(sheet) {
   };
   fit(chainA, H, 3.4, cores === 1 ? 6 : 24);
   const fillerDrawn = chainA.length ? chainA[chainA.length - 1].drawn : H;
-  const shown2 = Math.min(cores, 3);
+  const shown3 = Math.min(cores, 3);
   const coreScale = cores > 1 ? Math.min(0.5, coreRadii.coreWater / Math.max(1e-6, pm.assembly_radius || outR)) : 1;
-  const coreOuter = Math.max(8, Math.min(fillerDrawn * (shown2 === 1 ? 0.7 : 0.48), fillerDrawn * coreScale * 1.05));
+  const coreOuter = Math.max(8, Math.min(fillerDrawn * (shown3 === 1 ? 0.7 : 0.48), fillerDrawn * coreScale * 1.05));
   fit(chainB, coreOuter, 2.2, 3);
   const shapes = [];
   const cy = 100;
@@ -55133,7 +55818,7 @@ function buildCableHeroScene(sheet) {
   const markingRoom = 120;
   const span3 = (x1 - x0 - markingRoom) / Math.max(1, total);
   const stagger = cores > 1 ? 9 : 0;
-  const shadowEnd = x1 + (shown2 - 1) * stagger;
+  const shadowEnd = x1 + (shown3 - 1) * stagger;
   for (let i = 0; i < 4; i++) {
     shapes.push({ kind: "ellipse", cx: (x0 + shadowEnd) / 2 + 6, cy: cy + H + 9, rx: (shadowEnd - x0) / 2 + 18 - i * 10, ry: 6 - i * 1.3, fill: "#0b1a2e", opacity: 0.035 });
   }
@@ -55225,7 +55910,7 @@ function buildCableHeroScene(sheet) {
   });
   if (chainB.length) {
     const room = Math.max(0, fillerDrawn - chainB[0].drawn);
-    const spread = shown2 === 1 ? [0] : shown2 === 2 ? [-0.55, 0.55] : [-1, 0, 1];
+    const spread = shown3 === 1 ? [0] : shown3 === 2 ? [-0.55, 0.55] : [-1, 0, 1];
     const coreXs = xs;
     spread.forEach((f, ci) => {
       const yc = cy + f * room * 0.86;
@@ -55385,10 +56070,10 @@ var init_tdsTableLabels = __esm({
 });
 
 // src/server/tds/tdsPdfBlocks.ts
-function textBlock(c, text18, size, color, bold = false) {
+function textBlock(c, text19, size, color, bold = false) {
   return {
-    height: (w) => c.measureText(text18, w, { size, bold, lineGap: size * LINE }),
-    draw: (x, y, w) => void c.text(text18, x, y, { size, color, bold, width: w, lineGap: size * LINE })
+    height: (w) => c.measureText(text19, w, { size, bold, lineGap: size * LINE }),
+    draw: (x, y, w) => void c.text(text19, x, y, { size, color, bold, width: w, lineGap: size * LINE })
   };
 }
 function stack(blocks, gap = 0) {
@@ -55405,30 +56090,30 @@ function stack(blocks, gap = 0) {
 }
 function numberedList(c, items, s2) {
   const indent = 4.6;
-  const itemHeight = (text18, w) => c.measureText(text18, w - indent, { size: s2.body, lineGap: s2.body * LINE });
+  const itemHeight = (text19, w) => c.measureText(text19, w - indent, { size: s2.body, lineGap: s2.body * LINE });
   return {
     height: (w) => items.reduce((sum, t) => sum + itemHeight(t, w) + s2.itemGap, 0) - (items.length ? s2.itemGap : 0),
     draw(x, y, w) {
       let cursor = y;
-      items.forEach((text18, i) => {
+      items.forEach((text19, i) => {
         c.text(`${i + 1}.`, x, cursor, { size: s2.body, color: TDS_PALETTE.navy, bold: true });
-        c.text(text18, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
-        cursor += itemHeight(text18, w) + s2.itemGap;
+        c.text(text19, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
+        cursor += itemHeight(text19, w) + s2.itemGap;
       });
     }
   };
 }
 function bulletList(c, items, s2) {
   const indent = 3.1;
-  const itemHeight = (text18, w) => c.measureText(text18, w - indent, { size: s2.body, lineGap: s2.body * LINE });
+  const itemHeight = (text19, w) => c.measureText(text19, w - indent, { size: s2.body, lineGap: s2.body * LINE });
   return {
     height: (w) => items.reduce((sum, t) => sum + itemHeight(t, w) + s2.itemGap, 0) - (items.length ? s2.itemGap : 0),
     draw(x, y, w) {
       let cursor = y;
-      items.forEach((text18) => {
+      items.forEach((text19) => {
         c.circle(x + 0.75, cursor + 1.5, 0.75, { fill: TDS_PALETTE.blue });
-        c.text(text18, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
-        cursor += itemHeight(text18, w) + s2.itemGap;
+        c.text(text19, x + indent, cursor, { size: s2.body, color: TDS_PALETTE.text, width: w - indent, lineGap: s2.body * LINE });
+        cursor += itemHeight(text19, w) + s2.itemGap;
       });
     }
   };
@@ -55440,7 +56125,7 @@ function tableBlock(c, s2, columns, rows) {
   const headSize = (row2, w) => {
     for (let size = s2.th; size > MIN_HEAD_SIZE; size -= 0.05) {
       const fits = row2.cells.every(
-        (text18, i) => text18.split(" ").every((word4) => c.textWidth(word4, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
+        (text19, i) => text19.split(" ").every((word4) => c.textWidth(word4, { size, bold: true }) <= colWidth(i, w) - 2 * padOf(row2))
       );
       if (fits) return size;
     }
@@ -55449,7 +56134,7 @@ function tableBlock(c, s2, columns, rows) {
   const sizeOf = (row2, w) => row2.head ? headSize(row2, w) : s2.body;
   const rowHeight = (row2, w) => Math.max(
     ...row2.cells.map(
-      (text18, i) => c.measureText(text18, colWidth(i, w) - 2 * padOf(row2), {
+      (text19, i) => c.measureText(text19, colWidth(i, w) - 2 * padOf(row2), {
         size: sizeOf(row2, w),
         bold: row2.head || row2.keyFirst && i === 0,
         lineGap: sizeOf(row2, w) * LINE
@@ -55463,11 +56148,11 @@ function tableBlock(c, s2, columns, rows) {
       rows.forEach((row2) => {
         const h = rowHeight(row2, w);
         let cx = x;
-        row2.cells.forEach((text18, i) => {
+        row2.cells.forEach((text19, i) => {
           const cw = colWidth(i, w);
           const isKey = row2.keyFirst && i === 0;
           c.rect(cx, cursor, cw, h, { fill: row2.head ? TDS_PALETTE.panel : isKey ? TDS_PALETTE.rowShade : TDS_PALETTE.white, stroke: TDS_PALETTE.rule, strokeWidth: 0.2 });
-          c.text(text18, cx + padOf(row2), cursor + s2.cellY, {
+          c.text(text19, cx + padOf(row2), cursor + s2.cellY, {
             size: sizeOf(row2, w),
             color: row2.head ? TDS_PALETTE.navy : TDS_PALETTE.text,
             bold: row2.head || isKey,
@@ -55803,10 +56488,10 @@ function renderTdsPdfFile(sheet) {
         Subject: `Technical Data Sheet ${sheet.materialNumber}`
       }
     });
-    const chunks = [];
-    doc.on("data", (chunk) => chunks.push(chunk));
+    const chunks2 = [];
+    doc.on("data", (chunk) => chunks2.push(chunk));
     doc.on("error", reject);
-    doc.on("end", () => resolve({ buffer: Buffer.concat(chunks), pageCount }));
+    doc.on("end", () => resolve({ buffer: Buffer.concat(chunks2), pageCount }));
     let pageCount = 1;
     try {
       renderTdsPdf(sheet, createPdfKitCanvas(doc));
@@ -55839,20 +56524,22 @@ async function attachMissingLineTds(inquiryId, actor, opts = {}) {
     select: { id: true, versionNo: true, isCurrent: true, status: true, commercialMetadata: true }
   });
   if (version && inquiryWriteLockedReason(version)) return [];
+  const attached = await attachApprovedLineTds(inquiryId, actor, opts);
   const lines = await prisma5.commercialInquiryLine.findMany({
     where: {
       inquiryId,
       materialNumber: { not: null },
       ...opts.onlyCustomLines ? { technicalOfficeRequestId: { not: null } } : {}
     },
-    select: { id: true, materialNumber: true, attachments: { where: { kind: "TECHNICAL_OFFER" }, select: { id: true } } }
+    select: { id: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: "TECHNICAL_OFFER" }, select: { id: true } } }
   });
-  const todo = lines.filter((l) => l.materialNumber && String(l.materialNumber).trim() && l.attachments.length === 0);
-  if (!todo.length) return [];
+  const bare = lines.filter((l) => l.materialNumber && String(l.materialNumber).trim() && l.attachments.length === 0);
+  const approved = await takesApprovedTds(prisma5, inquiryId) ? await approvedTdsOfLines(prisma5, bare) : null;
+  const todo = bare.filter((l) => !approved?.get(l.id)?.tds);
+  if (!todo.length) return attached;
   const { loadTdsSheetForActor: loadTdsSheetForActor2 } = await Promise.resolve().then(() => (init_tdsService(), tdsService_exports));
   const { prismaTdsServiceDeps: prismaTdsServiceDeps2 } = await Promise.resolve().then(() => (init_tdsServiceDeps(), tdsServiceDeps_exports));
   const { renderTdsPdfFile: renderTdsPdfFile2, tdsPdfFileName: tdsPdfFileName2 } = await Promise.resolve().then(() => (init_tdsPdfDocument(), tdsPdfDocument_exports));
-  const attached = [];
   for (const line of todo) {
     try {
       const sheet = await loadTdsSheetForActor2({ ...actor, userType: "internal" }, line.materialNumber, prismaTdsServiceDeps2);
@@ -55879,6 +56566,7 @@ async function attachMissingLineTds(inquiryId, actor, opts = {}) {
 var init_lineTdsAttachment = __esm({
   "src/server/lineTdsAttachment.ts"() {
     init_inquiryVersioning();
+    init_approvedLineTds();
   }
 });
 
@@ -56070,11 +56758,11 @@ function isCanonicalContainerType(value) {
   return CANONICAL_CONTAINER_TYPES.includes(value);
 }
 function canonicalDeliveryPointFromText(value) {
-  const text18 = String(value ?? "").trim();
-  if (!text18) return null;
-  if (isCanonicalDeliveryPoint(text18)) return text18;
-  const upper2 = text18.toUpperCase();
-  return CANONICAL_DELIVERY_POINTS.find((point) => point.toUpperCase() === upper2) ?? null;
+  const text19 = String(value ?? "").trim();
+  if (!text19) return null;
+  if (isCanonicalDeliveryPoint(text19)) return text19;
+  const upper3 = text19.toUpperCase();
+  return CANONICAL_DELIVERY_POINTS.find((point) => point.toUpperCase() === upper3) ?? null;
 }
 function mapDestinationPortToShippingDeliveryPoint(destinationPortCode, destinationPorts = []) {
   const code = String(destinationPortCode ?? "").trim();
@@ -56085,10 +56773,10 @@ function mapDestinationPortToShippingDeliveryPoint(destinationPortCode, destinat
   return canonicalDeliveryPointFromText(code);
 }
 function mapContainerTypeToCanonicalShippingType(value) {
-  const text18 = String(value ?? "").trim();
-  if (!text18) return null;
-  if (isCanonicalContainerType(text18)) return text18;
-  const compact = text18.toUpperCase().replace(/[\s']/g, "");
+  const text19 = String(value ?? "").trim();
+  if (!text19) return null;
+  if (isCanonicalContainerType(text19)) return text19;
+  const compact = text19.toUpperCase().replace(/[\s']/g, "");
   if (compact === "20STD" || compact === "20SD") return "20' SD";
   if (compact === "40STD" || compact === "40HQ" || compact === "40SD/HC" || compact === "40SDHC") return "40' SD/HC";
   return null;
@@ -57552,8 +58240,8 @@ async function priceQuotation(quotationId, options, actor) {
       throw err;
     }
     totalQuotationSellingPrice += calcResult.finalSellingPrice;
-    await write5(async (db13) => {
-      const snapshot = await db13.commercialPricingSnapshot.upsert({
+    await write5(async (db14) => {
+      const snapshot = await db14.commercialPricingSnapshot.upsert({
         where: { quotationLineId: line.id },
         create: {
           quotationId: quotation.id,
@@ -57604,7 +58292,7 @@ async function priceQuotation(quotationId, options, actor) {
           ...repriceClears.lineSnapshot
         }
       });
-      await db13.commercialQuotationLine.update({
+      await db14.commercialQuotationLine.update({
         where: { id: line.id },
         data: {
           sellingPrice: calcResult.finalSellingPrice,
@@ -57616,9 +58304,9 @@ async function priceQuotation(quotationId, options, actor) {
     });
   }
   const finalQuoStatus = hasApprovalRequired ? "PRICING_APPROVAL_REQUIRED" : "PRICING_CALCULATED";
-  const writeHeader = async (db13, source) => {
+  const writeHeader = async (db14, source) => {
     const pricedBySnapshot2 = withSalesPricedBy(quotation.inquiry, source.commercialOfferSnapshot, actor);
-    const updatedQuotation2 = await db13.commercialQuotation.update({
+    const updatedQuotation2 = await db14.commercialQuotation.update({
       where: { id: quotation.id },
       data: {
         sellingPrice: totalQuotationSellingPrice,
@@ -57978,17 +58666,17 @@ async function resolveV2QuotationNumberForInquiryVersion(inquiry, actor, quotati
   const value = (await allocateNextNumber("QUO_COMMERCIAL", actor)).value;
   return { value, versionNo: identity.versionNo, supersedesQuotationId };
 }
-async function findPreviousVersionQuotation(db13, supersedesInquiryId) {
+async function findPreviousVersionQuotation(db14, supersedesInquiryId) {
   if (!supersedesInquiryId) return null;
-  return db13.commercialQuotation.findFirst({
+  return db14.commercialQuotation.findFirst({
     where: { inquiryId: supersedesInquiryId, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
     orderBy: [{ isCurrent: "desc" }, { versionNo: "desc" }],
     select: { id: true, quotationNumber: true }
   });
 }
-async function continuedQuotationIdentity(db13, inquiryVersionNo2, previousQuotation) {
+async function continuedQuotationIdentity(db14, inquiryVersionNo2, previousQuotation) {
   const previousNumber = realQuotationNumber(previousQuotation);
-  const takenVersionNos = previousNumber ? (await db13.commercialQuotation.findMany({
+  const takenVersionNos = previousNumber ? (await db14.commercialQuotation.findMany({
     where: { quotationNumber: previousNumber },
     select: { versionNo: true }
   })).map((row2) => row2.versionNo) : [];
@@ -58294,7 +58982,7 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
       select: { drumType: true, cuttingLengthMeters: true, requestedQuantity: true, alarmCodes: true }
     }) : null;
     const lineAlarmCodes = mergeAlarmCodes(asAlarmCodeArray(inqLine?.alarmCodes), result.alarms);
-    await write5((db13) => db13.commercialPricingSnapshot.upsert({
+    await write5((db14) => db14.commercialPricingSnapshot.upsert({
       where: { quotationLineId: line.id },
       create: {
         quotationId: quotation.id,
@@ -58348,7 +59036,7 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
         ...repriceClears.lineSnapshot
       }
     }));
-    await write5((db13) => db13.commercialQuotationLine.update({
+    await write5((db14) => db14.commercialQuotationLine.update({
       where: { id: line.id },
       data: {
         materialCost: matCost,
@@ -58363,9 +59051,9 @@ async function persistV2QuotationPricing(inquiryId, actor, options) {
       }
     }));
   }
-  const writeHeader = async (db13, source) => {
+  const writeHeader = async (db14, source) => {
     const pricedBySnapshot2 = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, source.commercialOfferSnapshot, actor);
-    const updated2 = await db13.commercialQuotation.update({
+    const updated2 = await db14.commercialQuotation.update({
       where: { id: quotation.id },
       data: {
         ...pricedBySnapshot2 ? { commercialOfferSnapshot: asJson(pricedBySnapshot2) } : {},
@@ -58736,10 +59424,11 @@ async function issueV2Quotation(inquiryId, actor) {
   const urgentTdsMissing = await issueMissingUploadedTds(inquiryId);
   if (urgentTdsMissing.length > 0) {
     throwCode2(
-      `Upload the technical offer (TDS) for line ${urgentTdsMissing.join(", ")} before issue. Urgent deferred it to Costing; Issue always needs it.`,
+      `Upload the technical offer (TDS) for line ${urgentTdsMissing.join(", ")} before issue. Urgent deferred it to Costing; Issue always needs it.${await approvedTdsVersionNotes(inquiry.id, urgentTdsMissing)}`,
       "QUOTATION_NOT_READY"
     );
   }
+  await attachApprovedLineTds(inquiry.id, actor);
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
   const { lines: readinessLines } = await loadLineReadinessInputs(inquiryId, actor);
   const decision5Signed = (await loadDecision5SignOff()).signed;
@@ -59320,14 +60009,14 @@ async function returnV2Quotation(inquiryId, actor, reason) {
   }
   return updated;
 }
-async function throwIfVersionSuperseded(db13, inquiryId) {
-  const row2 = await db13.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { isCurrent: true } });
+async function throwIfVersionSuperseded(db14, inquiryId) {
+  const row2 = await db14.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { isCurrent: true } });
   if (row2 && row2.isCurrent === false) throwCode2(EARLIER_VERSION_DECISION_MESSAGE, "CONFLICT");
 }
-async function writeCustomerReplyRecord(db13, inquiryId, onBehalf) {
+async function writeCustomerReplyRecord(db14, inquiryId, onBehalf) {
   let record7 = onBehalf.record;
   if (onBehalf.attachment) {
-    const row2 = await db13.commercialInquiryAttachment.create({
+    const row2 = await db14.commercialInquiryAttachment.create({
       data: {
         inquiryId,
         fileName: onBehalf.attachment.fileName,
@@ -59341,7 +60030,7 @@ async function writeCustomerReplyRecord(db13, inquiryId, onBehalf) {
     });
     record7 = { ...record7, attachmentId: row2.id, attachmentName: onBehalf.attachment.fileName };
   }
-  await db13.$executeRaw`
+  await db14.$executeRaw`
     UPDATE "CommercialInquiry"
     SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CUSTOMER_REPLY_ON_BEHALF_KEY]}::text[], ${JSON.stringify(record7)}::jsonb, true)
     WHERE id = ${inquiryId}`;
@@ -59468,8 +60157,8 @@ async function recordCustomerQuotationDecision(inquiryId, actor, input, options 
       await notifyPlanningOfRevision2(revisedDirectly);
     }
   } else {
-    const decideOpen = async (db13) => {
-      const gated = await db13.commercialQuotation.updateMany({
+    const decideOpen = async (db14) => {
+      const gated = await db14.commercialQuotation.updateMany({
         where: decisionWhere,
         data: {
           customerDecision: decision,
@@ -59480,10 +60169,10 @@ async function recordCustomerQuotationDecision(inquiryId, actor, input, options 
         }
       });
       if (gated.count === 0) {
-        await throwIfVersionSuperseded(db13, inquiry.id);
+        await throwIfVersionSuperseded(db14, inquiry.id);
         throwCode2(`Quotation already ${quotation.customerDecision || "decided"}.`, "CONFLICT");
       }
-      if (onBehalf) await writeCustomerReplyRecord(db13, inquiry.id, onBehalf);
+      if (onBehalf) await writeCustomerReplyRecord(db14, inquiry.id, onBehalf);
     };
     if (onBehalf) await prisma5.$transaction((tx) => decideOpen(tx));
     else await decideOpen(prisma5);
@@ -59544,6 +60233,7 @@ var init_v2QuotationRepository = __esm({
     init_costSheetFreightPolicy();
     init_commercialOfferDocument();
     init_lineTdsAttachment();
+    init_approvedLineTds();
     init_urgentRelease();
     init_lineAttachmentVisibility();
     init_db();
@@ -59593,8 +60283,8 @@ var init_v2QuotationRepository = __esm({
 function pdfKitMetrics(doc) {
   const use = (style) => doc.font(style.font).fontSize(style.size);
   return {
-    height: (text18, width, style) => use(style).heightOfString(text18, { width, lineGap: style.lineGap ?? 0 }),
-    width: (text18, style) => use(style).widthOfString(text18)
+    height: (text19, width, style) => use(style).heightOfString(text19, { width, lineGap: style.lineGap ?? 0 }),
+    width: (text19, style) => use(style).widthOfString(text19)
   };
 }
 function splitDescription(description) {
@@ -59917,10 +60607,10 @@ function renderCommercialOfferPdfWithGeometry(offerInput) {
     let terms = [];
     let pageCount = 1;
     const doc = new import_pdfkit2.default({ size: "A4", margin: 0, bufferPages: true, compress: false });
-    const chunks = [];
-    doc.on("data", (chunk) => chunks.push(chunk));
+    const chunks2 = [];
+    doc.on("data", (chunk) => chunks2.push(chunk));
     doc.on("error", reject);
-    doc.on("end", () => resolve({ pdf: Buffer.concat(chunks), pageCount, terms }));
+    doc.on("end", () => resolve({ pdf: Buffer.concat(chunks2), pageCount, terms }));
     let y = drawHeader2(doc, offer, false);
     const heading = commercialOfferHeading(offer.draft);
     doc.fillColor(offer.draft ? RED : NAVY).font("Helvetica-Bold").fontSize(18).text(heading, LEFT, y, { width: 300 });
@@ -60036,7 +60726,7 @@ ${offer.greeting.companyName}`,
         `${symbol} ${formatDocumentNumber(line.unitSellingPrice, 2)}`,
         `${symbol} ${formatDocumentNumber(line.lineTotal, 2)}`
       ];
-      const otherCells = cells.map((text18, index) => ({ text: text18, width: widths[index] - 6 })).filter((_, index) => index !== 1);
+      const otherCells = cells.map((text19, index) => ({ text: text19, width: widths[index] - 6 })).filter((_, index) => index !== 1);
       let row2 = layoutCableRow(metrics, y, description, widths[1] - 6, otherCells);
       if (row2.bottom > PAGE_BOTTOM) {
         doc.addPage();
@@ -60379,10 +61069,10 @@ function renderDrumSchedulePdf(input) {
   const quoteRef = input.quotationNumber ? `${input.quotationNumber} REV.${input.versionNo}` : "Draft (not yet issued)";
   return new Promise((resolve, reject) => {
     const doc = new import_pdfkit3.default({ size: "A4", layout: "landscape", margin: 0, bufferPages: true });
-    const chunks = [];
-    doc.on("data", (chunk) => chunks.push(chunk));
+    const chunks2 = [];
+    doc.on("data", (chunk) => chunks2.push(chunk));
     doc.on("error", reject);
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("end", () => resolve(Buffer.concat(chunks2)));
     const specFor = (code) => input.drumSpecs?.find((d) => d.drumCode === code);
     const usedCodes = Array.from(new Set(input.document.sections.flatMap((s2) => s2.rows.map((r) => r.drumCode))));
     const showEmptyWeight = usedCodes.some((code) => {
@@ -60396,8 +61086,8 @@ function renderDrumSchedulePdf(input) {
       const w = positive15(cable?.weightKgKm);
       const od = positive15(cable?.outerDiameterMm);
       const cableKg = w ? cut * w / 1e3 : null;
-      const empty = positive15(laggedEmpty ?? spec?.emptyDrumNetWeightKg);
-      const gross = cableKg != null ? cableKg + (empty ?? 0) : null;
+      const empty2 = positive15(laggedEmpty ?? spec?.emptyDrumNetWeightKg);
+      const gross = cableKg != null ? cableKg + (empty2 ?? 0) : null;
       let fill = null;
       if (spec && w && od && positive15(spec.flange) && positive15(spec.barrel) && positive15(spec.innerWidth)) {
         const cap = calculateDrumCapacity(
@@ -60414,7 +61104,7 @@ function renderDrumSchedulePdf(input) {
         ).maximumUsableLengthMeters;
         if (cap && cap > 0) fill = cut / cap;
       }
-      return { cableKg, gross, grossKnown: empty != null, fill };
+      return { cableKg, gross, grossKnown: empty2 != null, fill };
     };
     const columns = [
       { key: "code", label: "Drum code", w: 62, align: "left" },
@@ -60917,21 +61607,21 @@ function replySupportChat(message, chipId) {
   if (chip?.id === "technical_standards") return { reply: APPROVED_CHAT_REPLIES.technical_standards, action: "open_engineer" };
   if (chip?.id === "track_inquiry") return { reply: APPROVED_CHAT_REPLIES.track_inquiry, action: "open_inquiries" };
   if (chip?.id === "speak_engineer") return { reply: APPROVED_CHAT_REPLIES.speak_engineer, action: "open_engineer" };
-  const text18 = message.trim().toLowerCase();
-  if (!text18) return { reply: ENGINEER_FALLBACK };
-  if (/\b(urgent|complaint|damaged|damage|short(?:age)?|missing|wrong length)\b/.test(text18)) {
+  const text19 = message.trim().toLowerCase();
+  if (!text19) return { reply: ENGINEER_FALLBACK };
+  if (/\b(urgent|complaint|damaged|damage|short(?:age)?|missing|wrong length)\b/.test(text19)) {
     return { reply: APPROVED_CHAT_REPLIES.urgent, action: "open_new_case" };
   }
-  if (/\b(track|status|where is|my inquiry|quotation)\b/.test(text18)) {
+  if (/\b(track|status|where is|my inquiry|quotation)\b/.test(text19)) {
     return { reply: APPROVED_CHAT_REPLIES.track_inquiry, action: "open_inquiries" };
   }
-  if (/\b(engineer|technical office|speak to|talk to)\b/.test(text18)) {
+  if (/\b(engineer|technical office|speak to|talk to)\b/.test(text19)) {
     return { reply: APPROVED_CHAT_REPLIES.speak_engineer, action: "open_engineer" };
   }
-  if (/\b(standard|iec|bs |bs-|ieee|specification|spec)\b/.test(text18)) {
+  if (/\b(standard|iec|bs |bs-|ieee|specification|spec)\b/.test(text19)) {
     return { reply: APPROVED_CHAT_REPLIES.technical_standards, action: "open_engineer" };
   }
-  if (/\b(select|selection|which cable|recommend|size|mm2|mm²|core|voltage|configur)\b/.test(text18)) {
+  if (/\b(select|selection|which cable|recommend|size|mm2|mm²|core|voltage|configur)\b/.test(text19)) {
     return { reply: APPROVED_CHAT_REPLIES.cable_selection, action: "open_new_inquiry" };
   }
   return { reply: ENGINEER_FALLBACK, action: "open_engineer" };
@@ -62017,10 +62707,10 @@ function normalizeSalesOrderFormDetails(input) {
   for (const field2 of SALES_ORDER_FORM_FIELDS) {
     const value = raw[field2.key];
     if (value == null) continue;
-    const text18 = String(value).trim();
-    if (!text18) continue;
+    const text19 = String(value).trim();
+    if (!text19) continue;
     if (field2.kind === "percent" || field2.kind === "number") {
-      const n2 = Number(text18);
+      const n2 = Number(text19);
       if (!Number.isFinite(n2) || n2 < 0) {
         problems.push(`${field2.label} must be a number of 0 or more.`);
         continue;
@@ -62033,19 +62723,19 @@ function normalizeSalesOrderFormDetails(input) {
       continue;
     }
     if (field2.kind === "date") {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(text18) || Number.isNaN((/* @__PURE__ */ new Date(`${text18}T00:00:00Z`)).getTime())) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(text19) || Number.isNaN((/* @__PURE__ */ new Date(`${text19}T00:00:00Z`)).getTime())) {
         problems.push(`${field2.label} must be a date (YYYY-MM-DD).`);
         continue;
       }
-      out[field2.key] = text18;
+      out[field2.key] = text19;
       continue;
     }
     const max = field2.kind === "longText" ? MAX_LONG_TEXT : MAX_TEXT2;
-    if (text18.length > max) {
+    if (text19.length > max) {
       problems.push(`${field2.label} must be at most ${max} characters.`);
       continue;
     }
-    out[field2.key] = text18;
+    out[field2.key] = text19;
   }
   if (problems.length) throw new SalesOrderFormValidationError(problems);
   return out;
@@ -62128,10 +62818,10 @@ function statusLabel(status) {
   }
 }
 function splitDescription2(description) {
-  const text18 = String(description || "").trim();
-  const cut = text18.search(/\s[-–|]\s/);
-  if (cut < 0) return { name: text18, secondary: "" };
-  return { name: text18.slice(0, cut).trim(), secondary: text18.slice(cut + 3).trim() };
+  const text19 = String(description || "").trim();
+  const cut = text19.search(/\s[-–|]\s/);
+  if (cut < 0) return { name: text19, secondary: "" };
+  return { name: text19.slice(0, cut).trim(), secondary: text19.slice(cut + 3).trim() };
 }
 function buildSalesOrderDocument(input, context) {
   const form = context.includeFormDetails === false ? {} : readSalesOrderFormDetails(input.formDetails);
@@ -62271,10 +62961,10 @@ function compactPage(doc) {
 function renderSalesOrderPdf(model) {
   return new Promise((resolve, reject) => {
     const doc = new import_pdfkit4.default({ size: "A4", margin: 0, bufferPages: true, compress: false });
-    const chunks = [];
-    doc.on("data", (chunk) => chunks.push(chunk));
+    const chunks2 = [];
+    doc.on("data", (chunk) => chunks2.push(chunk));
     doc.on("error", reject);
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("end", () => resolve(Buffer.concat(chunks2)));
     let y = drawHeader2(doc, company, false);
     doc.fillColor(NAVY3).font("Helvetica-Bold").fontSize(18).text(model.title, LEFT3, y, { width: 300 });
     const approved = model.stage === "APPROVED";
@@ -62616,6 +63306,7 @@ function sanitizeRequestedMappingStatus(requested, isSupervisor) {
 
 // src/server/bomIdenticalRepository.ts
 init_db();
+init_bomVersionRepository();
 
 // src/domain/bomSignature.ts
 function bomSignature(lines) {
@@ -62637,13 +63328,11 @@ function findIdenticalBomPairs(cables) {
 
 // src/server/bomIdenticalRepository.ts
 var toSignatureLines = (lines) => lines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom, stage: l.processStage }));
+var LINE_FIELDS = { cableMaterialNumber: true, bomVersion: true, rawMaterialCode: true, consumption: true, uom: true, processStage: true };
 async function findCablesWithIdenticalBom(materialNumber) {
   const prisma5 = getPrisma();
   if (!prisma5) return [];
-  const own = await prisma5.cableBomLine.findMany({
-    where: { cableMaterialNumber: materialNumber },
-    select: { rawMaterialCode: true, consumption: true, uom: true, processStage: true }
-  });
+  const own = await bomLinesCostingReads(await prisma5.cableBomLine.findMany({ where: { cableMaterialNumber: materialNumber }, select: LINE_FIELDS }), [materialNumber]);
   if (own.length === 0) return [];
   const signature2 = bomSignature(toSignatureLines(own));
   const candidates = await prisma5.cableBomLine.findMany({
@@ -62652,10 +63341,7 @@ async function findCablesWithIdenticalBom(materialNumber) {
   });
   const ids = [...new Set(candidates.map((c) => c.cableMaterialNumber))];
   if (ids.length === 0) return [];
-  const lines = await prisma5.cableBomLine.findMany({
-    where: { cableMaterialNumber: { in: ids } },
-    select: { cableMaterialNumber: true, rawMaterialCode: true, consumption: true, uom: true, processStage: true }
-  });
+  const lines = await bomLinesCostingReads(await prisma5.cableBomLine.findMany({ where: { cableMaterialNumber: { in: ids } }, select: LINE_FIELDS }), ids);
   const byCable = /* @__PURE__ */ new Map();
   for (const l of lines) byCable.set(l.cableMaterialNumber, [...byCable.get(l.cableMaterialNumber) || [], l]);
   return [...byCable].filter(([, ls]) => bomSignature(toSignatureLines(ls)) === signature2).map(([id]) => id).sort();
@@ -62663,10 +63349,7 @@ async function findCablesWithIdenticalBom(materialNumber) {
 async function listIdenticalBomPairs() {
   const prisma5 = getPrisma();
   if (!prisma5) return [];
-  const lines = await prisma5.cableBomLine.findMany({
-    select: { cableMaterialNumber: true, rawMaterialCode: true, consumption: true, uom: true, processStage: true },
-    take: 5e4
-  });
+  const lines = await bomLinesCostingReads(await prisma5.cableBomLine.findMany({ select: LINE_FIELDS, take: 5e4 }));
   const byCable = /* @__PURE__ */ new Map();
   for (const l of lines) byCable.set(l.cableMaterialNumber, [...byCable.get(l.cableMaterialNumber) || [], l]);
   return findIdenticalBomPairs([...byCable].map(([materialNumber, ls]) => ({ materialNumber, signature: bomSignature(toSignatureLines(ls)) })));
@@ -62845,8 +63528,8 @@ var LEADING_CODE = /^[A-Z0-9][A-Z0-9._/-]{2,}\s*:\s+/;
 function messageWithoutMaterial(message, words) {
   const start = ALARM_OR_ERROR_CODE.exec(message)?.[0] ?? "";
   const reason = message.slice(start.length).replace(LEADING_CODE, "");
-  const text18 = reason.toLowerCase();
-  if (ABOUT_A_MATERIAL.test(reason) || words.some((w) => text18.includes(w))) return MATERIAL_DATA_NOT_READY;
+  const text19 = reason.toLowerCase();
+  if (ABOUT_A_MATERIAL.test(reason) || words.some((w) => text19.includes(w))) return MATERIAL_DATA_NOT_READY;
   return start + reason;
 }
 function messagesWithoutMaterials(messages, result) {
@@ -63013,6 +63696,7 @@ var EMPTY_WEIGHT_KEYS = [
   "Tare Weight"
 ];
 var DESCRIPTION_KEYS = ["Description", "Drum Description"];
+var OPTIONAL_DRUM_TEMPLATE_HEADERS = ["Lagged Empty Drum Net Weight Kg", "Lagged Outer Diameter Mm", "Lagged Outer Width Mm"];
 var LAGGED_WEIGHT_KEYS = ["Lagged Empty Drum Net Weight Kg", "Lagged Empty Drum Net Weight", "Lagged Empty Weight", "Lagging Empty Weight"];
 var LAGGED_DIAMETER_KEYS = ["Lagged Outer Diameter Mm", "Lagged Outer Diameter", "Lagged Flange", "Lagged Flange Diameter"];
 var LAGGED_WIDTH_KEYS = ["Lagged Outer Width Mm", "Lagged Outer Width", "Lagged Overall Width"];
@@ -63054,8 +63738,8 @@ function numEq(a, b) {
 function displayValue(value) {
   if (value == null || value === "") return null;
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  const text18 = String(value).trim();
-  return text18 || null;
+  const text19 = String(value).trim();
+  return text19 || null;
 }
 function findExisting(code, existing) {
   const key2 = normCode(code);
@@ -63204,8 +63888,8 @@ function classifyDrumExcelRows(input) {
       for (const field2 of COMPARE_FIELDS) {
         const before = existing[field2.key];
         const after = uploaded[field2.key];
-        const same2 = field2.key === "description" || field2.key === "drumCode" ? String(before || "") === String(after || "") : numEq(before, after);
-        if (!same2) {
+        const same3 = field2.key === "description" || field2.key === "drumCode" ? String(before || "") === String(after || "") : numEq(before, after);
+        if (!same3) {
           changes.push({
             field: field2.label,
             existing: displayValue(before),
@@ -63322,8 +64006,8 @@ function memoryImportStores(seed) {
 function workbookFromArrayBuffer(data) {
   return XLSX5.read(data, { type: "array" });
 }
-function sheetToObjects(wb, sheetName) {
-  const name = sheetName || resolveImportSheetName(wb, "cables") || wb.SheetNames[0];
+function sheetToObjects(wb, sheetName2) {
+  const name = sheetName2 || resolveImportSheetName(wb, "cables") || wb.SheetNames[0];
   const ws = wb.Sheets[name];
   if (!ws) return [];
   return XLSX5.utils.sheet_to_json(ws, { defval: "" });
@@ -63349,12 +64033,12 @@ function resolveWorkbookImportRows(wb, hint = "cables") {
       return { kind: detectImportKind(rows2, hint), sheetName: preferred, rows: rows2 };
     }
   }
-  for (const sheetName of wb.SheetNames) {
-    const rows2 = XLSX5.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "" });
+  for (const sheetName2 of wb.SheetNames) {
+    const rows2 = XLSX5.utils.sheet_to_json(wb.Sheets[sheetName2], { defval: "" });
     if (rows2.length === 0) continue;
     const kind = detectImportKind(rows2, hint);
-    if (kind === hint || sheetName.toLowerCase().includes("cable")) {
-      return { kind, sheetName, rows: rows2 };
+    if (kind === hint || sheetName2.toLowerCase().includes("cable")) {
+      return { kind, sheetName: sheetName2, rows: rows2 };
     }
   }
   const fallback = wb.SheetNames[0];
@@ -63391,16 +64075,16 @@ function nowIso() {
 function referenceMatches(parameters, kind, value) {
   const v = value.trim();
   if (!v) return false;
-  const upper2 = v.toUpperCase();
-  const conductorSynonym = kind === "CONDUCTOR" && (upper2 === "CU" || upper2 === "COPPER" || upper2 === "AL" || upper2 === "ALUMINUM" || upper2 === "ALUMINIUM");
+  const upper3 = v.toUpperCase();
+  const conductorSynonym = kind === "CONDUCTOR" && (upper3 === "CU" || upper3 === "COPPER" || upper3 === "AL" || upper3 === "ALUMINUM" || upper3 === "ALUMINIUM");
   return parameters.some((p) => {
     if (p.kind !== kind) return false;
     if (p.code.trim().toLowerCase() === v.toLowerCase()) return true;
     if (p.name && p.name.trim().toLowerCase() === v.toLowerCase()) return true;
     if (conductorSynonym) {
       const code = p.code.toUpperCase();
-      if ((upper2 === "CU" || upper2 === "COPPER") && (code === "CU" || code.includes("COPPER"))) return true;
-      if ((upper2 === "AL" || upper2.startsWith("ALUM")) && (code === "AL" || code.includes("ALUM"))) return true;
+      if ((upper3 === "CU" || upper3 === "COPPER") && (code === "CU" || code.includes("COPPER"))) return true;
+      if ((upper3 === "AL" || upper3.startsWith("ALUM")) && (code === "AL" || code.includes("ALUM"))) return true;
     }
     return false;
   });
@@ -64289,6 +64973,8 @@ init_excelFieldUtils();
 // src/server/costingBomScrapRepository.ts
 init_db();
 init_nextBomVersionForEdit();
+init_bomUseGuard();
+init_bomVersionRepository();
 function requirePrisma8() {
   const prisma5 = getPrisma();
   if (!prisma5) throw new Error("PostgreSQL is not configured or not reachable.");
@@ -64357,6 +65043,36 @@ async function listCablesForBomScrap(search) {
     ...extras.map((n2) => ({ materialNumber: n2, description: n2 }))
   ];
 }
+async function scrapLinesCostingReads(db14, matNo) {
+  const include = { rawMaterial: { select: { description: true } } };
+  const orderBy = { rawMaterialCode: "asc" };
+  const governed = await bomLinesCostingReads(await db14.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: "APPROVED" }, include, orderBy }), [matNo], db14);
+  if (governed.length > 0) {
+    return governed.map((g) => ({
+      id: g.id,
+      source: "GOVERNED",
+      rawMaterialCode: g.rawMaterialCode,
+      rawMaterialDescription: g.rawMaterial.description,
+      consumptionPerKm: Number(g.consumption),
+      uom: g.uom,
+      scrapPercent: toDisplayPercent(g.scrapPercentage),
+      bomVersion: g.bomVersion,
+      status: g.status
+    }));
+  }
+  const source = await bomLinesCostingReads(await db14.cableBomLine.findMany({ where: { cableMaterialNumber: matNo, status: "ACTIVE" }, include, orderBy }), [matNo], db14);
+  return source.map((s2) => ({
+    id: s2.id,
+    source: "SOURCE",
+    rawMaterialCode: s2.rawMaterialCode,
+    rawMaterialDescription: s2.rawMaterial?.description || s2.rawMaterialCode,
+    consumptionPerKm: Number(s2.consumption),
+    uom: s2.uom,
+    scrapPercent: toDisplayPercent(s2.scrap),
+    bomVersion: s2.bomVersion,
+    status: s2.status
+  }));
+}
 async function getBomScrapLines(cableMaterialNumber) {
   const prisma5 = requirePrisma8();
   const matNo = cableMaterialNumber.trim();
@@ -64364,47 +65080,10 @@ async function getBomScrapLines(cableMaterialNumber) {
     where: { materialNumber: matNo },
     select: { description: true }
   });
-  const governed = await prisma5.governedBomLine.findMany({
-    where: { cableMaterialNumber: matNo, status: "APPROVED" },
-    include: { rawMaterial: { select: { description: true } } },
-    orderBy: { rawMaterialCode: "asc" }
-  });
-  if (governed.length > 0) {
-    return {
-      cableMaterialNumber: matNo,
-      cableDescription: cable?.description ?? null,
-      lines: governed.map((g) => ({
-        id: g.id,
-        source: "GOVERNED",
-        rawMaterialCode: g.rawMaterialCode,
-        rawMaterialDescription: g.rawMaterial.description,
-        consumptionPerKm: Number(g.consumption),
-        uom: g.uom,
-        scrapPercent: toDisplayPercent(g.scrapPercentage),
-        bomVersion: g.bomVersion,
-        status: g.status
-      }))
-    };
-  }
-  const source = await prisma5.cableBomLine.findMany({
-    where: { cableMaterialNumber: matNo, status: "ACTIVE" },
-    include: { rawMaterial: { select: { description: true } } },
-    orderBy: { rawMaterialCode: "asc" }
-  });
   return {
     cableMaterialNumber: matNo,
     cableDescription: cable?.description ?? null,
-    lines: source.map((s2) => ({
-      id: s2.id,
-      source: "SOURCE",
-      rawMaterialCode: s2.rawMaterialCode,
-      rawMaterialDescription: s2.rawMaterial?.description || s2.rawMaterialCode,
-      consumptionPerKm: Number(s2.consumption),
-      uom: s2.uom,
-      scrapPercent: toDisplayPercent(s2.scrap),
-      bomVersion: s2.bomVersion,
-      status: s2.status
-    }))
+    lines: await scrapLinesCostingReads(prisma5, matNo)
   };
 }
 function validateScrapPercent(percent4) {
@@ -64414,31 +65093,49 @@ function validateScrapPercent(percent4) {
   if (percent4 >= 100) return "Scrap must be less than 100%.";
   return null;
 }
+var versionConflict = (message) => Object.assign(new Error(message), { code: "BOM_VERSION_CONFLICT" });
+async function assertScrapRow(tx, matNo, row2, inForce) {
+  const err = validateScrapPercent(row2.scrapPercent);
+  if (err) throw Object.assign(new Error(err), { code: "INVALID_SCRAP_RATE" });
+  const governed = row2.source === "GOVERNED";
+  const line = governed ? await tx.governedBomLine.findUnique({ where: { id: row2.id } }) : await tx.cableBomLine.findUnique({ where: { id: row2.id } });
+  if (!line || line.cableMaterialNumber !== matNo) {
+    throw Object.assign(new Error(`${governed ? "Governed" : "Source"} BOM line not found: ${row2.id}`), { code: "NOT_FOUND" });
+  }
+  if (inForce === null || line.bomVersion === inForce) return;
+  if (governed) {
+    const { rawMaterialCode, processStage, consumption, uom } = line;
+    const carried = await tx.governedBomLine.count({ where: { cableMaterialNumber: matNo, bomVersion: inForce, rawMaterialCode, processStage, consumption, uom, status: "APPROVED" } });
+    if (carried) return;
+  }
+  throw versionConflict(`BOM line ${line.rawMaterialCode} of cable ${matNo} belongs to BOM version ${line.bomVersion}, but the cable's BOM is now version ${inForce}. Reload the BOM and enter the scrap again.`);
+}
 async function bulkUpdateBomScrap(cableMaterialNumber, updates, actor) {
   const prisma5 = requirePrisma8();
   const matNo = cableMaterialNumber.trim();
   const results = [];
   const audits = [];
   await prisma5.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${matNo} FOR UPDATE`;
+    const inForce = (await bomVersionsInForce([matNo], void 0, tx))(matNo);
+    const versions = [...new Set((await scrapLinesCostingReads(tx, matNo)).map((l) => l.bomVersion))].sort((a, b) => a - b);
+    if (await usedBomSpansVersions(tx, matNo, versions)) {
+      throw versionConflict(`Cable ${matNo} has BOM lines of versions ${versions.join(", ")} and none is in force, and the BOM is used. Settle its BOM versions first; nothing was saved.`);
+    }
+    for (const row2 of updates) await assertScrapRow(tx, matNo, row2, inForce);
     const forEdit = /* @__PURE__ */ new Map();
-    const versionFor = async (bomVersion) => {
-      const known5 = forEdit.get(bomVersion);
+    const versionFor = async (lineVersion) => {
+      const base = inForce ?? lineVersion;
+      const known5 = forEdit.get(base);
       if (known5 != null) return known5;
-      const r = await bomVersionForEdit(tx, matNo, bomVersion, { by: actorLabel2(actor), reason: "Scrap edited", source: "BOM_SCRAP", approverId: actor.id ?? null });
-      forEdit.set(bomVersion, r.bomVersionNo);
+      const r = await bomVersionForEdit(tx, matNo, base, { by: actorLabel2(actor), reason: "Scrap edited", source: "BOM_SCRAP", approverId: actor.id ?? null, exactVersion: true });
+      forEdit.set(base, r.bomVersionNo);
       return r.bomVersionNo;
     };
     for (const row2 of updates) {
-      const err = validateScrapPercent(row2.scrapPercent);
-      if (err) {
-        throw Object.assign(new Error(err), { code: "INVALID_SCRAP_RATE" });
-      }
       const scrapDecimal = row2.scrapPercent != null ? fromDisplayPercent(row2.scrapPercent) : null;
       if (row2.source === "GOVERNED") {
-        const existing = await tx.governedBomLine.findUnique({ where: { id: row2.id } });
-        if (!existing || existing.cableMaterialNumber !== matNo) {
-          throw Object.assign(new Error(`Governed BOM line not found: ${row2.id}`), { code: "NOT_FOUND" });
-        }
+        const existing = await tx.governedBomLine.findUniqueOrThrow({ where: { id: row2.id } });
         const atVersion2 = await versionFor(existing.bomVersion);
         const updated = await tx.governedBomLine.update({
           where: atVersion2 === existing.bomVersion ? { id: row2.id } : {
@@ -64471,10 +65168,7 @@ async function bulkUpdateBomScrap(cableMaterialNumber, updates, actor) {
         });
         continue;
       }
-      const source = await tx.cableBomLine.findUnique({ where: { id: row2.id } });
-      if (!source || source.cableMaterialNumber !== matNo) {
-        throw Object.assign(new Error(`Source BOM line not found: ${row2.id}`), { code: "NOT_FOUND" });
-      }
+      const source = await tx.cableBomLine.findUniqueOrThrow({ where: { id: row2.id } });
       const atVersion = await versionFor(source.bomVersion);
       const upserted = await tx.governedBomLine.upsert({
         where: {
@@ -64664,7 +65358,7 @@ async function listCableScrapTemplateRows(options) {
   return rows;
 }
 async function buildCableScrapTemplateWorkbook(options) {
-  const XLSX14 = await import("xlsx");
+  const XLSX15 = await import("xlsx");
   const rows = await listCableScrapTemplateRows(options);
   const cableMasterData = [
     Array.from(CABLE_MASTER_EXPORT_HEADERS),
@@ -64680,7 +65374,7 @@ async function buildCableScrapTemplateWorkbook(options) {
       r.family
     ])
   ];
-  const cableMasterSheet = XLSX14.utils.aoa_to_sheet(cableMasterData);
+  const cableMasterSheet = XLSX15.utils.aoa_to_sheet(cableMasterData);
   cableMasterSheet["!cols"] = [
     { wch: 18 },
     { wch: 18 },
@@ -64701,19 +65395,19 @@ async function buildCableScrapTemplateWorkbook(options) {
       r.scrapPercent != null ? `${r.scrapPercent}%` : ""
     ])
   ];
-  const cableBomSheet = XLSX14.utils.aoa_to_sheet(cableBomData);
+  const cableBomSheet = XLSX15.utils.aoa_to_sheet(cableBomData);
   cableBomSheet["!cols"] = [{ wch: 18 }, { wch: 8 }, { wch: 8 }, { wch: 10 }];
   const costingRefData = [
     Array.from(COSTING_REFERENCE_HEADERS),
     ...rows.map((r) => [r.cableMaterialNumber, r.qtyMeters, "", "", "", ""])
   ];
-  const costingRefSheet = XLSX14.utils.aoa_to_sheet(costingRefData);
+  const costingRefSheet = XLSX15.utils.aoa_to_sheet(costingRefData);
   costingRefSheet["!cols"] = [{ wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }];
-  const wb = XLSX14.utils.book_new();
-  XLSX14.utils.book_append_sheet(wb, cableMasterSheet, COSTING_WORKBOOK_SHEETS.cableMaster);
-  XLSX14.utils.book_append_sheet(wb, cableBomSheet, COSTING_WORKBOOK_SHEETS.cableBom);
-  XLSX14.utils.book_append_sheet(wb, costingRefSheet, COSTING_WORKBOOK_SHEETS.costingReference);
-  const instructions = XLSX14.utils.aoa_to_sheet([
+  const wb = XLSX15.utils.book_new();
+  XLSX15.utils.book_append_sheet(wb, cableMasterSheet, COSTING_WORKBOOK_SHEETS.cableMaster);
+  XLSX15.utils.book_append_sheet(wb, cableBomSheet, COSTING_WORKBOOK_SHEETS.cableBom);
+  XLSX15.utils.book_append_sheet(wb, costingRefSheet, COSTING_WORKBOOK_SHEETS.costingReference);
+  const instructions = XLSX15.utils.aoa_to_sheet([
     ["Costing Reference Workbook \u2014 Data Ownership"],
     [""],
     ["Sheet responsibilities"],
@@ -64727,8 +65421,8 @@ async function buildCableScrapTemplateWorkbook(options) {
     ["3. Scrap is not written to Cable Master and is not included in Direct RM Cost today."],
     ["4. Enter Scrap % as 1.5 or 1.5%. Leave blank to skip a row."]
   ]);
-  XLSX14.utils.book_append_sheet(wb, instructions, COSTING_WORKBOOK_SHEETS.instructions);
-  return XLSX14.write(wb, { type: "buffer", bookType: "xlsx" });
+  XLSX15.utils.book_append_sheet(wb, instructions, COSTING_WORKBOOK_SHEETS.instructions);
+  return XLSX15.write(wb, { type: "buffer", bookType: "xlsx" });
 }
 async function previewCableScrapImport(rows) {
   const prisma5 = requirePrisma9();
@@ -64844,15 +65538,21 @@ async function commitCableScrapImport(rows, actor) {
       });
       continue;
     }
-    await bulkUpdateBomScrap(
-      row2.cableMaterialNumber,
-      bom.lines.map((line) => ({
-        id: line.id,
-        source: line.source,
-        scrapPercent: row2.scrapPercent
-      })),
-      actor
-    );
+    try {
+      await bulkUpdateBomScrap(
+        row2.cableMaterialNumber,
+        bom.lines.map((line) => ({
+          id: line.id,
+          source: line.source,
+          scrapPercent: row2.scrapPercent
+        })),
+        actor
+      );
+    } catch (err) {
+      if (err.code !== "BOM_VERSION_CONFLICT") throw err;
+      errors.push({ rowNumber: row2.rowNumber, message: err.message, code: "BOM_VERSION_CONFLICT" });
+      continue;
+    }
     updatedCables += 1;
   }
   return { updatedCables, skippedRows, errors };
@@ -64935,18 +65635,18 @@ function analyzeWorkbook(wb, input = {}) {
   const selectedSheet = requestedKind ? resolveImportSheetName(wb, requestedKind) : analyses.find((s2) => s2.rowCount)?.name;
   const selected = selectedSheet && analyses.find((s2) => s2.name === selectedSheet) || analyses.find((s2) => s2.rowCount);
   const detectedKind = selected?.detectedKind || requestedKind || "cables";
-  const mapped = selected?.columns.filter((column) => column.mappedTo).length || 0;
+  const mapped = selected?.columns.filter((column2) => column2.mappedTo).length || 0;
   const total = selected?.columns.length || 0;
   const confidence = total ? Number((mapped / total).toFixed(3)) : 0;
   const warnings = [];
   if (!selected) warnings.push("The workbook contains no non-empty worksheet.");
-  if (selected && selected.columns.some((column) => column.method === "unmapped")) warnings.push("One or more columns are unmapped and require review.");
+  if (selected && selected.columns.some((column2) => column2.method === "unmapped")) warnings.push("One or more columns are unmapped and require review.");
   if (analyses.some((sheet) => sheet.formulaCellCount > 0)) warnings.push("Formula cells were detected; values are analyzed as supplied and are never evaluated server-side.");
   if (analyses.filter((sheet) => sheet.rowCount > 0).length > 1) warnings.push("Multiple non-empty worksheets detected; confirm the selected sheet before execution.");
   const relationships = [];
   if (selected) {
     for (const key2 of ["materialNumber", "rawMaterial", "drumCode"]) {
-      const source = selected.columns.find((column) => column.mappedTo === key2)?.source;
+      const source = selected.columns.find((column2) => column2.mappedTo === key2)?.source;
       if (!source) continue;
       const values = XLSX6.utils.sheet_to_json(wb.Sheets[selected.name], { defval: "" }).map((row2) => valueText(row2[source])).filter(Boolean);
       const counts = /* @__PURE__ */ new Map();
@@ -65249,7 +65949,7 @@ masterDataRouter.get("/boms", async (req, res) => {
   const actor = await requireMasterReadAuth(req, res);
   if (!actor) return;
   try {
-    res.json({ boms: await listBoms() });
+    res.json({ boms: await listBomsInForce() });
   } catch (err) {
     pgError(res, err);
   }
@@ -65380,7 +66080,7 @@ masterDataRouter.get("/raw-material-prices-export", async (req, res) => {
     const rawMaterialCode = typeof req.query.rawMaterialCode === "string" ? req.query.rawMaterialCode : void 0;
     const workflowStatus = typeof req.query.workflowStatus === "string" ? req.query.workflowStatus : void 0;
     const prices = await listGovernedRawMaterialPrices({ rawMaterialCode, workflowStatus });
-    const XLSX14 = await import("xlsx");
+    const XLSX15 = await import("xlsx");
     const headers = [
       "Raw Material Code",
       "Description",
@@ -65411,10 +66111,10 @@ masterDataRouter.get("/raw-material-prices-export", async (req, res) => {
       p.priceBasis || "PER_KG",
       p.comment || ""
     ]);
-    const ws = XLSX14.utils.aoa_to_sheet([headers, ...data]);
-    const wb = XLSX14.utils.book_new();
-    XLSX14.utils.book_append_sheet(wb, ws, "Raw Material Prices");
-    const buf = XLSX14.write(wb, { type: "buffer", bookType: "xlsx" });
+    const ws = XLSX15.utils.aoa_to_sheet([headers, ...data]);
+    const wb = XLSX15.utils.book_new();
+    XLSX15.utils.book_append_sheet(wb, ws, "Raw Material Prices");
+    const buf = XLSX15.write(wb, { type: "buffer", bookType: "xlsx" });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="Raw_Material_Prices_Template.xlsx"');
     res.send(buf);
@@ -65931,7 +66631,7 @@ masterDataRouter.get("/engineering-mappings-export", async (req, res) => {
         comment: m2.comments != null ? String(m2.comments) : void 0
       }))
     );
-    const buf = await import("xlsx").then((XLSX14) => XLSX14.write(wb, { type: "buffer", bookType: "xlsx" }));
+    const buf = await import("xlsx").then((XLSX15) => XLSX15.write(wb, { type: "buffer", bookType: "xlsx" }));
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="Engineering_Mapping_Export.xlsx"');
     res.send(buf);
@@ -66152,7 +66852,7 @@ masterDataRouter.get("/bom-conflicts-export", async (req, res) => {
     const classification = typeof req.query.classification === "string" ? req.query.classification : void 0;
     const q = typeof req.query.q === "string" ? req.query.q : void 0;
     const conflicts = await listBomConflictRegister({ investigationStatus, classification, q });
-    const XLSX14 = await import("xlsx");
+    const XLSX15 = await import("xlsx");
     const headers = [
       "Conflict ID",
       "Cable Material Number",
@@ -66203,10 +66903,10 @@ masterDataRouter.get("/bom-conflicts-export", async (req, res) => {
       c.approvedBy || "",
       c.approvedAt ? new Date(c.approvedAt).toISOString().slice(0, 10) : ""
     ]);
-    const ws = XLSX14.utils.aoa_to_sheet([headers, ...data]);
-    const wb = XLSX14.utils.book_new();
-    XLSX14.utils.book_append_sheet(wb, ws, "BOM Conflicts");
-    const buf = XLSX14.write(wb, { type: "buffer", bookType: "xlsx" });
+    const ws = XLSX15.utils.aoa_to_sheet([headers, ...data]);
+    const wb = XLSX15.utils.book_new();
+    XLSX15.utils.book_append_sheet(wb, ws, "BOM Conflicts");
+    const buf = XLSX15.write(wb, { type: "buffer", bookType: "xlsx" });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="BOM_Conflicts_Register.xlsx"');
     res.send(buf);
@@ -67652,12 +68352,12 @@ function candidatesForColumn(header, fields, weights) {
 function proposeMapping(dataType, columns, profile) {
   const catalog = FIELD_CATALOG[dataType];
   const weights = tokenWeights(catalog.fields);
-  const proposals = columns.map((column) => {
-    const profiledTarget = profile?.mapping[column.header];
+  const proposals = columns.map((column2) => {
+    const profiledTarget = profile?.mapping[column2.header];
     if (profiledTarget && catalog.fields.some((f) => f.key === profiledTarget)) {
       return {
-        sourceColumnKey: column.key,
-        sourceHeader: column.header,
+        sourceColumnKey: column2.key,
+        sourceHeader: column2.header,
         targetField: profiledTarget,
         confidence: 1,
         matchReason: "PROFILE",
@@ -67665,10 +68365,10 @@ function proposeMapping(dataType, columns, profile) {
         candidates: [{ field: profiledTarget, confidence: 1 }]
       };
     }
-    if (!column.header) {
+    if (!column2.header) {
       return {
-        sourceColumnKey: column.key,
-        sourceHeader: column.header,
+        sourceColumnKey: column2.key,
+        sourceHeader: column2.header,
         targetField: null,
         confidence: 0,
         matchReason: "NONE",
@@ -67676,11 +68376,11 @@ function proposeMapping(dataType, columns, profile) {
         candidates: []
       };
     }
-    const raw = candidatesForColumn(column.header, catalog.fields, weights);
+    const raw = candidatesForColumn(column2.header, catalog.fields, weights);
     const best = raw[0];
     return {
-      sourceColumnKey: column.key,
-      sourceHeader: column.header,
+      sourceColumnKey: column2.key,
+      sourceHeader: column2.header,
       targetField: best ? best.field : null,
       confidence: best ? best.confidence : 0,
       matchReason: best ? best.reason : "NONE",
@@ -68104,14 +68804,14 @@ async function computeMasterContentHash() {
 }
 async function currentMasterSnapshot() {
   const prisma5 = getPrisma();
-  const [db13] = await prisma5.$queryRaw`SELECT current_database() AS db`;
+  const [db14] = await prisma5.$queryRaw`SELECT current_database() AS db`;
   const [cableMasterCount, drumMasterCount, rawMaterialCount, contentHash] = await Promise.all([
     prisma5.cableMaster.count(),
     prisma5.drumMaster.count(),
     prisma5.rawMaterial.count(),
     computeMasterContentHash()
   ]);
-  return { databaseName: db13.db, cableMasterCount, drumMasterCount, rawMaterialCount, contentHash, capturedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  return { databaseName: db14.db, cableMasterCount, drumMasterCount, rawMaterialCount, contentHash, capturedAt: (/* @__PURE__ */ new Date()).toISOString() };
 }
 async function assertMastersMatchDryRun(dryRun) {
   const now = await currentMasterSnapshot();
@@ -69380,8 +70080,8 @@ function instrumentForLabel(label2) {
   const cleaned = label2.replace(/\(suspended\)/i, "").replace(/\([^)]*\)/g, "").trim().toLowerCase();
   return LME_INSTRUMENTS.find((row2) => row2.name.toLowerCase() === cleaned) || LME_INSTRUMENTS.find((row2) => cleaned.startsWith(row2.name.toLowerCase())) || null;
 }
-function parseLmeOfficialPriceTable(text18) {
-  const lines = text18.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+function parseLmeOfficialPriceTable(text19) {
+  const lines = text19.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const sheetDate = parseLmeDate(lines.find((line) => /^\d{1,2}\s+[A-Za-z]{3}\s+\d{2}/.test(line)) || "");
   const rows = [];
   for (const line of lines) {
@@ -69899,12 +70599,12 @@ async function readCapped(r) {
   const declared = Number(r.headers?.get("content-length") ?? NaN);
   if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
   if (!r.body) {
-    const text18 = await r.text();
-    if (Buffer.byteLength(text18, "utf8") > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
-    return text18;
+    const text19 = await r.text();
+    if (Buffer.byteLength(text19, "utf8") > MAX_PAGE_BYTES) throw new Error(TOO_LARGE);
+    return text19;
   }
   const reader = r.body.getReader();
-  const chunks = [];
+  const chunks2 = [];
   let size = 0;
   for (; ; ) {
     const { done, value } = await reader.read();
@@ -69914,9 +70614,9 @@ async function readCapped(r) {
       await reader.cancel().catch(() => void 0);
       throw new Error(TOO_LARGE);
     }
-    chunks.push(value);
+    chunks2.push(value);
   }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
+  return Buffer.concat(chunks2.map((c) => Buffer.from(c))).toString("utf8");
 }
 async function fetchPage(url, headers, fetchImpl) {
   const r = await fetchImpl(url, { headers, signal: AbortSignal.timeout(3e4), redirect: "manual" });
@@ -70767,6 +71467,25 @@ async function previewDrumExcel(rows) {
   const previewRows = classifyDrumExcelRows({ rows, existing });
   return { rows: previewRows, summary: summarizeDrumExcelPreview(previewRows), existingCount: existing.length };
 }
+async function writeDrumExcelRowTx(tx, row2, before, actor, from) {
+  const uploaded = row2.uploaded;
+  validateDrumGeometry(uploaded);
+  const isNew = row2.status === "NEW";
+  const written = isNew ? await tx.drumMaster.create({ data: { drumCode: uploaded.drumCode, ...drumWriteData(uploaded) } }) : await tx.drumMaster.update({ where: { drumCode: uploaded.drumCode }, data: drumWriteData(uploaded) });
+  await tx.auditEvent.create({
+    data: {
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: "DrumMaster",
+      entityId: uploaded.drumCode,
+      action: isNew ? "CREATE" : "UPDATE",
+      ...isNew ? {} : { oldValue: jsonSafe2(before) },
+      newValue: jsonSafe2(written),
+      message: `Drum ${uploaded.drumCode} ${isNew ? "created" : "updated"} ${from}`
+    }
+  });
+  return drumFromRow(written);
+}
 async function commitDrumExcel(rows, actor, sourceFile) {
   const prisma5 = requirePrisma14();
   const headers = validateApprovedDrumTemplateHeaders(rows);
@@ -70787,44 +71506,10 @@ async function commitDrumExcel(rows, actor, sourceFile) {
   const updated = [];
   await prisma5.$transaction(async (tx) => {
     for (const row2 of committable) {
-      const uploaded = row2.uploaded;
-      if (!uploaded) continue;
-      validateDrumGeometry(uploaded);
-      if (row2.status === "NEW") {
-        const createdRow = await tx.drumMaster.create({
-          data: { drumCode: uploaded.drumCode, ...drumWriteData(uploaded) }
-        });
-        await tx.auditEvent.create({
-          data: {
-            actorId: actor.id,
-            actorName: actor.name || actor.email,
-            entity: "DrumMaster",
-            entityId: uploaded.drumCode,
-            action: "CREATE",
-            newValue: jsonSafe2(createdRow),
-            message: `Drum ${uploaded.drumCode} created from Excel${sourceFile ? ` (${sourceFile})` : ""}`
-          }
-        });
-        created.push(drumFromRow(createdRow));
-        continue;
-      }
-      const updatedRow = await tx.drumMaster.update({
-        where: { drumCode: uploaded.drumCode },
-        data: drumWriteData(uploaded)
-      });
-      await tx.auditEvent.create({
-        data: {
-          actorId: actor.id,
-          actorName: actor.name || actor.email,
-          entity: "DrumMaster",
-          entityId: uploaded.drumCode,
-          action: "UPDATE",
-          oldValue: jsonSafe2(existingRows.find((item) => item.drumCode === uploaded.drumCode)),
-          newValue: jsonSafe2(updatedRow),
-          message: `Drum ${uploaded.drumCode} updated from Excel${sourceFile ? ` (${sourceFile})` : ""}`
-        }
-      });
-      updated.push(drumFromRow(updatedRow));
+      if (!row2.uploaded) continue;
+      const before = existingRows.find((item) => item.drumCode === row2.uploaded.drumCode);
+      const written = await writeDrumExcelRowTx(tx, row2, before, actor, `from Excel${sourceFile ? ` (${sourceFile})` : ""}`);
+      (row2.status === "NEW" ? created : updated).push(written);
     }
     await tx.auditEvent.create({
       data: {
@@ -71135,6 +71820,7 @@ init_auth();
 init_rbac();
 
 // src/server/masterDataExportService.ts
+init_bomVersionRepository();
 init_identityService();
 init_identityService();
 
@@ -71690,14 +72376,14 @@ async function updateCustomer(actor, id, input) {
 var liveCustomerStatusDeps = () => ({ db: requirePrisma6(), audit: writeAudit2 });
 async function setCustomerActive(actor, id, active, deps) {
   denyCustomerActors(actor);
-  const { db: db13, audit: audit2 } = deps ?? liveCustomerStatusDeps();
-  const previous = await db13.customer.findFirst({ where: { OR: [{ id }, { code: id }] } });
+  const { db: db14, audit: audit3 } = deps ?? liveCustomerStatusDeps();
+  const previous = await db14.customer.findFirst({ where: { OR: [{ id }, { code: id }] } });
   if (!previous) throw issue("NOT_FOUND", "Customer not found.");
-  const customer = await db13.customer.update({
+  const customer = await db14.customer.update({
     where: { id: previous.id },
     data: { status: active ? "ACTIVE" : "INACTIVE", updatedBy: actor.id || actor.email }
   });
-  await audit2({
+  await audit3({
     actor,
     entity: "Customer",
     entityId: customer.id,
@@ -71931,7 +72617,7 @@ function appendFrozenSheet(workbook, name, headers, rows) {
   if (headers.some((h) => isSecretExportField(h))) {
     throw new Error("Export refused: secret field in worksheet headers.");
   }
-  const sheetName = name.slice(0, 31);
+  const sheetName2 = name.slice(0, 31);
   const aoa = [headers, ...rows];
   const ws = XLSX9.utils.aoa_to_sheet(aoa, { cellDates: true });
   ws["!freeze"] = { xSplit: 0, ySplit: 1 };
@@ -71941,7 +72627,7 @@ function appendFrozenSheet(workbook, name, headers, rows) {
     ref: XLSX9.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRow, c: lastCol } })
   };
   ws["!cols"] = headers.map((h) => ({ wch: Math.min(Math.max(h.length + 2, 14), 40) }));
-  XLSX9.utils.book_append_sheet(workbook, ws, sheetName);
+  XLSX9.utils.book_append_sheet(workbook, ws, sheetName2);
 }
 function appendAoaSheet(workbook, name, rows) {
   const ws = XLSX9.utils.aoa_to_sheet(rows, { cellDates: true });
@@ -72205,13 +72891,15 @@ async function exportMasterDataExcel(actor, entity, filter = {}) {
     );
     rowCounts = { cables: cables.length };
   } else if (entity === "cable-boms") {
-    const boms = (await prisma5.cableBomLine.findMany({
-      orderBy: [{ cableMaterialNumber: "asc" }, { rawMaterialCode: "asc" }]
-    })).filter((row2) => matches(`${row2.cableMaterialNumber} ${row2.rawMaterialCode} ${row2.itemCode || ""}`));
+    const boms = (await bomLinesCostingReads(
+      await prisma5.cableBomLine.findMany({
+        orderBy: [{ cableMaterialNumber: "asc" }, { rawMaterialCode: "asc" }]
+      })
+    )).filter((row2) => matches(`${row2.cableMaterialNumber} ${row2.rawMaterialCode} ${row2.itemCode || ""}`));
     appendFrozenSheet(
       wb,
       "Cable_BOM",
-      ["Cable Material Number", "Raw Material Code", "Item Code", "Consumption", "UOM", "Scrap", "BOM Version", "Status"],
+      ["Cable Material Number", "Raw Material Code", "Item Code", "Consumption", "UOM", "Scrap", "BOM Version", "Status", "Note"],
       boms.map((row2) => [
         row2.cableMaterialNumber,
         row2.rawMaterialCode,
@@ -72220,7 +72908,8 @@ async function exportMasterDataExcel(actor, entity, filter = {}) {
         row2.uom,
         excelNumber(row2.scrap),
         excelNumber(row2.bomVersion),
-        row2.status
+        row2.status,
+        row2.noVersionInForce ? "No BOM version in force" : ""
       ])
     );
     rowCounts = { boms: boms.length };
@@ -73285,8 +73974,8 @@ var COLUMN_FIELD = [
 var text4 = (value) => value == null ? "" : String(value).trim();
 function selectionsFrom(mapping) {
   const sel = {};
-  for (const [column, field2] of COLUMN_FIELD) {
-    const value = text4(mapping[column]);
+  for (const [column2, field2] of COLUMN_FIELD) {
+    const value = text4(mapping[column2]);
     if (value) sel[field2] = value;
   }
   const voltageClass = VOLTAGE_CLASSES.find((c) => VOLT_BY_CLASS[c].includes(text4(mapping.voltage)));
@@ -73525,8 +74214,8 @@ function isVipProcess(processCode) {
 }
 function formatAutoCostReasons(reasons) {
   const unique3 = Array.from(new Set(reasons.map((r) => r.trim()).filter(Boolean)));
-  const text18 = unique3.length ? unique3.join(" | ") : "Costing is not ready.";
-  return text18.length > MAX_REASON_LENGTH ? `${text18.slice(0, MAX_REASON_LENGTH - 3)}...` : text18;
+  const text19 = unique3.length ? unique3.join(" | ") : "Costing is not ready.";
+  return text19.length > MAX_REASON_LENGTH ? `${text19.slice(0, MAX_REASON_LENGTH - 3)}...` : text19;
 }
 function reasonsOf(err) {
   const coded2 = err;
@@ -73597,12 +74286,12 @@ async function autoCostVipRequest(input) {
       return { outcome: "SALES_READY" };
     }
     const reasonText4 = formatAutoCostReasons(reasons);
-    const same2 = tcrStatusForCustomCableState("COSTING_IN_PROGRESS");
+    const same3 = tcrStatusForCustomCableState("COSTING_IN_PROGRESS");
     await prisma5.technicalOfficeRequest.updateMany({
       where: { id: row2.id, customCableState: "COSTING_IN_PROGRESS" },
       data: { lastReason: reasonText4 }
     });
-    await recordAutoCostEvent(row2, same2, "COSTING_IN_PROGRESS", `VIP auto-costing blocked: ${reasonText4}`, actor);
+    await recordAutoCostEvent(row2, same3, "COSTING_IN_PROGRESS", `VIP auto-costing blocked: ${reasonText4}`, actor);
     await appendServerAudit({
       actorId: actor.id,
       actorName: actorName7,
@@ -74603,6 +75292,773 @@ function createCableSearchHandler(deps) {
   };
 }
 
+// src/server/commercialProjection.ts
+init_laggingStorage();
+init_calculationCompleteness();
+init_inquiryCancelRequest();
+init_quotationDraftNumber();
+init_lineAttachmentVisibility();
+
+// src/server/vipCustomerProjection.ts
+init_laggingStorage();
+init_calculationCompleteness();
+init_inquiryCancelRequest();
+init_quotationDraftNumber();
+init_lineAttachmentVisibility();
+var CUSTOMER_HIDDEN_LINE_FIELDS = /* @__PURE__ */ new Set([
+  "costingRunId",
+  "costingReadinessStatus",
+  "costingCalculationId",
+  "materialCost",
+  "materialCostCurrency",
+  "unitCost",
+  "totalCost",
+  "margin",
+  "marginPercent",
+  "internalComments",
+  // R13-7A: a customer reads the packing type and the coil type of a cable; the reel, the plan (weights, pallets, alarms) stay internal.
+  "packingEnabled",
+  "packingPlan",
+  "reelCode"
+]);
+var CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = /* @__PURE__ */ new Set([
+  "transactionType",
+  "organization",
+  "exchangeRate",
+  "rawMaterialCurrency",
+  "rawMaterialExchangeRate",
+  "copperPriceRate",
+  "copperPriceUom",
+  "copperPriceSource",
+  "copperMarketQuoteDate",
+  "aluminiumPriceRate",
+  "aluminiumPriceUom",
+  "aluminiumPriceSource",
+  "aluminiumMarketQuoteDate",
+  "metalPriceDate",
+  "deliveryDestination",
+  "destinationPortCode",
+  "incoterms",
+  "inquiryProcessCode",
+  "inquiryProcessSource",
+  "inquiryProcessAssignedAt",
+  "workflowChannel",
+  "requestedFulfillmentType",
+  "submittedToSales",
+  "commercialApprovalStatus",
+  "productionStatus",
+  "releasedToProductionAt",
+  "releasedSalesOrderId",
+  "salesOrderNumber",
+  "submittedToSalesAt",
+  "preferredContainerType",
+  "salesApprovalStatus",
+  "salesApprovedAt",
+  "salesApprovedBy",
+  "containerStudy",
+  "cuttingPlan",
+  "portalLifecycle",
+  "displayInquiryNumber",
+  "acceptedAt",
+  "revisionDeadlineAt",
+  "revisionReason",
+  "copiedFromInquiryNumber",
+  "copiedFromVersion",
+  "contactPhone",
+  "destinationCountryCode",
+  "sourceQuotationId",
+  "sourceQuotationNumber",
+  "sourceQuotationVersion",
+  "cancelReason",
+  "canceledAt",
+  "cancelNote",
+  "headerLocked",
+  "supersededByVersion",
+  "supersededByInquiryId",
+  "supersededAt",
+  "versionChangeSummary",
+  "supersededChangeSummary"
+]);
+function projectCommercialMetadataForActor(metadata, actor) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return metadata ?? null;
+  if (canViewInternalInquiryCosts(actor)) return metadata;
+  const source = metadata;
+  const visible = {};
+  for (const key2 of CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS) {
+    if (key2 in source) visible[key2] = source[key2];
+  }
+  const request = readCancelRequest(source);
+  if (request) {
+    visible.cancelRequest = {
+      requestedAt: request.requestedAt,
+      reason: request.reason,
+      status: request.status,
+      decidedAt: request.decidedAt,
+      replyReason: request.replyReason
+    };
+  }
+  return visible;
+}
+var CUSTOMER_HIDDEN_ORDER_FIELDS = [
+  "createdBy",
+  "idempotencyKey",
+  "integrationStatus",
+  "d365SyncStatus",
+  "d365SalesOrderId",
+  "d365Error",
+  "revisionNote",
+  "commitmentId",
+  "quotationId",
+  "supersedesSalesOrderId",
+  "availableStockQuantity",
+  "configurationId",
+  "bomVersion"
+];
+var CUSTOMER_HIDDEN_ORDER_LINE_FIELDS = [
+  "costingRunId",
+  "costingCalculationId",
+  "costingRunNumber",
+  "costingCalculationNumber",
+  "lineageSnapshot",
+  "materialCost",
+  "marginPercent",
+  "commitmentId",
+  "quotationId",
+  "supersedesSalesOrderId",
+  "availableStockQuantity",
+  "configurationId",
+  "bomVersion"
+];
+function isCustomerHiddenOrderKey(key2, exact) {
+  return exact.includes(key2) || /^d365/i.test(key2);
+}
+function omitKeys(row2, keys) {
+  const copy = { ...row2 };
+  for (const key2 of Object.keys(copy)) {
+    if (isCustomerHiddenOrderKey(key2, keys)) delete copy[key2];
+  }
+  return copy;
+}
+function projectSalesOrderForActor(order, actor) {
+  if (actor.userType !== "customer" || !order || typeof order !== "object") return order;
+  const projected = omitKeys(order, CUSTOMER_HIDDEN_ORDER_FIELDS);
+  if (!projected.documentApprovedAt) delete projected.formDetails;
+  delete projected.documentApprovedBy;
+  if (Array.isArray(projected.lines)) {
+    projected.lines = projected.lines.map((line) => omitKeys(line, CUSTOMER_HIDDEN_ORDER_LINE_FIELDS));
+  }
+  return projected;
+}
+function canViewInternalInquiryCosts(actor) {
+  if (actor.userType !== "customer") return true;
+  return false;
+}
+function projectInquiryForActor(inquiry, actor) {
+  if (canViewInternalInquiryCosts(actor)) {
+    return withVisibleLineAttachments(actor, inquiry);
+  }
+  const projected = { ...inquiry };
+  projected.commercialMetadata = projectCommercialMetadataForActor(
+    inquiry.commercialMetadata,
+    actor
+  );
+  if (Array.isArray(inquiry.lines)) {
+    projected.lines = inquiry.lines.map((line) => {
+      const next = { ...line };
+      const customerCosting = presentCustomerCostingFromLine({
+        costingCalculationId: line.costingCalculationId,
+        costingCalculated: line.costingCalculated,
+        costingReadinessStatus: line.costingReadinessStatus,
+        v2CurrentSnapshotId: line.v2CurrentSnapshotId,
+        importedEngineeringReady: Boolean(line.importedEngineeringReady)
+      });
+      next.costingCalculated = customerCosting.calculated;
+      next.customerCostingStatus = customerCosting.status;
+      if ("configurationPayload" in next) next.configurationPayload = withoutLaggingState(next.configurationPayload);
+      if (Array.isArray(next.attachments)) {
+        next.attachments = visibleLineAttachments(actor, next.attachments);
+      }
+      for (const field2 of CUSTOMER_HIDDEN_LINE_FIELDS) {
+        delete next[field2];
+      }
+      return next;
+    });
+  }
+  if (Array.isArray(inquiry.quotations)) {
+    projected.quotations = inquiry.quotations.map((q) => {
+      const next = { ...q };
+      if ("quotationNumber" in next) {
+        next.quotationNumber = customerOfferNumberLabel(next);
+      }
+      delete next.materialCostTotal;
+      delete next.sellingPrice;
+      delete next.commercialPricingStatus;
+      return next;
+    });
+  }
+  return projected;
+}
+function projectQuotationListForActor(quotations, actor) {
+  return quotations.map((quotation) => {
+    if (!quotation?.inquiry) return quotation;
+    return { ...quotation, inquiry: projectInquiryForActor(quotation.inquiry, actor) };
+  });
+}
+
+// src/server/commercialProjection.ts
+function isInternalActor(actor) {
+  return actor?.userType === "internal";
+}
+function isVipCustomer(actor) {
+  return actor?.userType === "customer" && actor.vipCustomer === true;
+}
+var INTERNAL_JSON_KEY = /cost|margin|mark_?-?up|raw_?-?material|^bom(?!Governance)|pricing_?-?rule|lineage|^internal/i;
+var CUSTOMER_RATE_KEYS = /* @__PURE__ */ new Set(["rawMaterialCurrency", "rawMaterialExchangeRate"]);
+function withoutInternalJsonKeys(value) {
+  if (Array.isArray(value)) return value.map((item) => withoutInternalJsonKeys(item));
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const out = {};
+  for (const [key2, item] of Object.entries(value)) {
+    if (!INTERNAL_JSON_KEY.test(key2) || CUSTOMER_RATE_KEYS.has(key2)) out[key2] = withoutInternalJsonKeys(item);
+  }
+  return out;
+}
+function pick2(row2, fields) {
+  const out = {};
+  for (const field2 of fields) if (field2 in row2) out[field2] = row2[field2];
+  return out;
+}
+var isRow = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+var mapRows = (value, project) => Array.isArray(value) ? value.filter(isRow).map(project) : value;
+function projectNested(target, source, field2, project) {
+  if (!(field2 in source)) return;
+  const value = source[field2];
+  target[field2] = Array.isArray(value) ? mapRows(value, project) : isRow(value) ? project(value) : null;
+}
+var OWNER_FIELDS = ["customerId", "customerMasterId", "customerName"];
+var STAMP_FIELDS = ["createdAt", "updatedAt"];
+var DRUM_FIELDS = ["cuttingLengthMeters", "numberOfCuts", "drumType", "drumSize", "drumQuantity", "drumLengthMeters", "drumWeightKg"];
+var CUSTOMER_INQUIRY_FIELDS = [
+  "id",
+  "inquiryNumber",
+  ...OWNER_FIELDS,
+  "contactPerson",
+  "customerReference",
+  "inquiryDate",
+  "requestedDeliveryDate",
+  "currency",
+  "incoterms",
+  "paymentTerms",
+  "deliveryTerms",
+  "projectName",
+  "status",
+  "notes",
+  "createdBy",
+  "modifiedBy",
+  "salesAgent",
+  "quotationOwner",
+  "versionNo",
+  "isCurrent",
+  "supersedesInquiryId",
+  "inquiryGroupKey",
+  "quotedAt",
+  "salesOutcome",
+  ...STAMP_FIELDS,
+  // Added by the read model, all on the customer's side: where the request is, what is offered, whom to call.
+  "stage",
+  "customerStage",
+  "customerContact",
+  "commercialProductsTotal",
+  "commercialValueState",
+  "commercialOfferShipmentTotal",
+  "commercialFreightCoverage"
+];
+var CUSTOMER_INQUIRY_FILE_FIELDS = ["id", "fileName", "mimeType", "byteSize", "uploadedBy", "createdAt", "visibility", "uploadedByDepartment"];
+var CUSTOMER_LINE_FIELDS = [
+  "id",
+  "inquiryId",
+  "lineNumber",
+  "materialNumber",
+  "customerCode",
+  "itemCode",
+  "cableDescription",
+  "description2",
+  "conductor",
+  "voltage",
+  "conductorSize",
+  "requestedQuantity",
+  "quantityUom",
+  "requestedLengthMeters",
+  "cuttingLengthMeters",
+  "drumType",
+  "cableTolerancePercent",
+  "cableAuthorityStatus",
+  "technicalOfficeRequestId",
+  "status",
+  "notes",
+  "v2CurrentSnapshotId",
+  "v2CurrentCuttingPlanId",
+  "v2CurrentDrumPlanId",
+  "commercialPricingState",
+  "commercialUnitPrice",
+  "commercialLineTotal",
+  // R13-7A: the packing type and the coil type of a cable; the reel and the plan (weights, pallets, alarms) stay internal.
+  "packingType",
+  "coilType",
+  ...STAMP_FIELDS
+];
+var CUSTOMER_QUOTATION_FIELDS = [
+  "id",
+  "quotationNumber",
+  "inquiryId",
+  ...OWNER_FIELDS,
+  "contactPerson",
+  "versionNo",
+  "isCurrent",
+  "supersedesQuotationId",
+  "supersededByQuotationId",
+  "status",
+  "currency",
+  "incoterms",
+  "paymentTerms",
+  "deliveryTerms",
+  "validUntil",
+  "validityDays",
+  "billTo",
+  "shipTo",
+  "requestedDeliveryDate",
+  "commercialApprovalStatus",
+  "fulfillmentType",
+  "workflowChannel",
+  "issuedAt",
+  "inquiryVersionNo",
+  "technicalOfferStatus",
+  "commercialOfferStatus",
+  "customerDecision",
+  "customerDecisionReason",
+  "customerDecisionAt",
+  "sellingPrice",
+  ...STAMP_FIELDS
+];
+var CUSTOMER_QUOTATION_LINE_FIELDS = [
+  "id",
+  "quotationId",
+  "lineNumber",
+  "inquiryLineId",
+  "materialNumber",
+  "itemDescription",
+  "quantity",
+  "quantityUom",
+  "lengthMeters",
+  "customerCableCode",
+  "engineeringRevision",
+  ...DRUM_FIELDS,
+  "sellingPrice",
+  "plannedLengthM",
+  "drumCount",
+  "createdAt"
+];
+var CUSTOMER_PRICE_FIELDS = ["unitSellingPrice", "finalSellingPrice", "currency"];
+var CUSTOMER_ORDER_FIELDS = [
+  "id",
+  "salesOrderNumber",
+  "inquiryId",
+  "agreementReleaseId",
+  "orderOrigin",
+  "orderFulfillmentMode",
+  ...OWNER_FIELDS,
+  "customerReference",
+  "currency",
+  "paymentTerms",
+  "deliveryTerms",
+  "incoterms",
+  "billTo",
+  "shipTo",
+  "requestedDeliveryDate",
+  "status",
+  "revisionNo",
+  "documentApprovedAt",
+  ...STAMP_FIELDS,
+  // Added by the read model for the customer's own orders page.
+  "commercialOffer",
+  "projectName",
+  "inquiryNumber",
+  "salesAgent",
+  "productsTotal",
+  "freightTotal",
+  "grandTotal"
+];
+var CUSTOMER_ORDER_LINE_FIELDS = [
+  "id",
+  "salesOrderId",
+  "lineNumber",
+  "quotationLineId",
+  "materialNumber",
+  "itemCode",
+  "itemDescription",
+  "customerCableCode",
+  "quantity",
+  "quantityUom",
+  "unitPrice",
+  "discountPercent",
+  "netPrice",
+  "lineAmount",
+  "engineeringRevision",
+  "lengthMeters",
+  ...DRUM_FIELDS,
+  "createdAt"
+];
+var CUSTOMER_COMMITMENT_FIELDS = [
+  "id",
+  "commitmentNumber",
+  "quotationId",
+  "quotationNumber",
+  "quotationVersionNo",
+  "inquiryId",
+  "workflowChannel",
+  ...OWNER_FIELDS,
+  "fulfillmentType",
+  "currency",
+  "totalCommittedQuantity",
+  "totalCommittedAmount",
+  "quantityUom",
+  "orderedQuantity",
+  "remainingQuantity",
+  "effectiveDate",
+  "expirationDate",
+  "status",
+  "approvedAt",
+  ...STAMP_FIELDS
+];
+var CUSTOMER_AGREEMENT_FIELDS = [
+  "id",
+  "agreementNumber",
+  "commitmentId",
+  "quotationId",
+  ...OWNER_FIELDS,
+  "currency",
+  "validFrom",
+  "validTo",
+  "status",
+  "integrationStatus",
+  "totalCommittedQuantity",
+  "totalReleasedQuantity",
+  "remainingQuantity",
+  "quantityUom",
+  ...STAMP_FIELDS
+];
+var CUSTOMER_AGREEMENT_LINE_FIELDS = [
+  "id",
+  "agreementId",
+  "lineNumber",
+  "quotationLineId",
+  "materialNumber",
+  "itemDescription",
+  "customerCableCode",
+  "committedQuantity",
+  "releasedQuantity",
+  "remainingQuantity",
+  "quantityUom",
+  "unitPrice",
+  "engineeringRevision",
+  "lengthMeters",
+  "cuttingLengthMeters",
+  "numberOfCuts",
+  "drumType",
+  "createdAt"
+];
+var CUSTOMER_RELEASE_FIELDS = [
+  "id",
+  "releaseNumber",
+  "agreementId",
+  "status",
+  "releaseDate",
+  "requestedDeliveryDate",
+  "shipTo",
+  "totalReleasedQuantity",
+  "quantityUom",
+  ...STAMP_FIELDS
+];
+var CUSTOMER_RELEASE_LINE_FIELDS = [
+  "id",
+  "releaseId",
+  "agreementLineId",
+  "lineNumber",
+  "quotationLineId",
+  "materialNumber",
+  "itemDescription",
+  "quantity",
+  "quantityUom",
+  "unitPrice",
+  "createdAt"
+];
+var CUSTOMER_ACTIVITY_FIELDS = ["id", "at", "actorName", "entity", "entityId", "action", "message"];
+var CUSTOMER_CUSTOM_CABLE_FIELDS = [
+  "id",
+  "customerId",
+  "inquiryId",
+  "inquiryLineId",
+  "advarisCode",
+  "customerCode",
+  "itemCode",
+  "description",
+  "outerDiameter",
+  "weightKgKm",
+  "status",
+  "visibility",
+  "approvedAt",
+  ...STAMP_FIELDS
+];
+var CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS2 = /* @__PURE__ */ new Set([
+  "transactionType",
+  "organization",
+  "exchangeRate",
+  "rawMaterialCurrency",
+  "rawMaterialExchangeRate",
+  "copperPriceRate",
+  "copperPriceUom",
+  "copperPriceSource",
+  "copperMarketQuoteDate",
+  "aluminiumPriceRate",
+  "aluminiumPriceUom",
+  "aluminiumPriceSource",
+  "aluminiumMarketQuoteDate",
+  "metalPriceDate",
+  "deliveryDestination",
+  "destinationPortCode",
+  "incoterms",
+  "inquiryProcessCode",
+  "inquiryProcessSource",
+  "inquiryProcessAssignedAt",
+  "workflowChannel",
+  "requestedFulfillmentType",
+  "submittedToSales",
+  "commercialApprovalStatus",
+  "productionStatus",
+  "releasedToProductionAt",
+  "releasedSalesOrderId",
+  "salesOrderNumber",
+  "submittedToSalesAt",
+  "preferredContainerType",
+  "salesApprovalStatus",
+  "salesApprovedAt",
+  "salesApprovedBy",
+  "containerStudy",
+  "cuttingPlan",
+  "portalLifecycle",
+  "displayInquiryNumber",
+  "acceptedAt",
+  "revisionDeadlineAt",
+  "revisionReason",
+  "copiedFromInquiryNumber",
+  "copiedFromVersion",
+  "contactPhone",
+  "destinationCountryCode",
+  "sourceQuotationId",
+  "sourceQuotationNumber",
+  "sourceQuotationVersion",
+  "cancelReason",
+  "canceledAt",
+  "cancelNote",
+  "headerLocked",
+  "supersededByVersion",
+  "supersededByInquiryId",
+  "supersededAt",
+  "versionChangeSummary",
+  "supersededChangeSummary"
+]);
+function customerCommercialMetadata(metadata) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return metadata ?? null;
+  const source = metadata;
+  const visible = {};
+  for (const key2 of CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS2) {
+    if (key2 in source) visible[key2] = withoutInternalJsonKeys(source[key2]);
+  }
+  const request = readCancelRequest(source);
+  if (request) {
+    visible.cancelRequest = {
+      requestedAt: request.requestedAt,
+      reason: request.reason,
+      status: request.status,
+      decidedAt: request.decidedAt,
+      replyReason: request.replyReason
+    };
+  }
+  return visible;
+}
+function customerQuotationLine(line) {
+  const out = pick2(line, CUSTOMER_QUOTATION_LINE_FIELDS);
+  projectNested(out, line, "pricingSnapshot", (price) => pick2(price, CUSTOMER_PRICE_FIELDS));
+  return out;
+}
+function customerQuotation(quotation) {
+  const out = pick2(quotation, CUSTOMER_QUOTATION_FIELDS);
+  projectNested(out, quotation, "lines", customerQuotationLine);
+  projectNested(out, quotation, "inquiry", customerInquiry);
+  return out;
+}
+function customerSalesOrder(order) {
+  const out = pick2(order, CUSTOMER_ORDER_FIELDS);
+  if (order.documentApprovedAt && "formDetails" in order) out.formDetails = order.formDetails;
+  projectNested(out, order, "lines", (line) => pick2(line, CUSTOMER_ORDER_LINE_FIELDS));
+  projectNested(out, order, "inquiry", (inquiry) => pick2(inquiry, ["id", "inquiryNumber", "versionNo"]));
+  projectNested(out, order, "quotation", customerQuotation);
+  projectNested(out, order, "commitment", customerCommitment);
+  projectNested(out, order, "agreementRelease", customerRelease);
+  return out;
+}
+function customerCommitment(commitment) {
+  const out = pick2(commitment, CUSTOMER_COMMITMENT_FIELDS);
+  projectNested(out, commitment, "quotation", customerQuotation);
+  projectNested(out, commitment, "salesOrders", customerSalesOrder);
+  projectNested(out, commitment, "salesAgreements", customerAgreement);
+  return out;
+}
+function customerAgreement(agreement) {
+  const out = pick2(agreement, CUSTOMER_AGREEMENT_FIELDS);
+  projectNested(out, agreement, "lines", (line) => pick2(line, CUSTOMER_AGREEMENT_LINE_FIELDS));
+  projectNested(out, agreement, "releases", customerRelease);
+  projectNested(out, agreement, "commitment", customerCommitment);
+  projectNested(out, agreement, "quotation", customerQuotation);
+  return out;
+}
+function customerRelease(release) {
+  const out = pick2(release, CUSTOMER_RELEASE_FIELDS);
+  projectNested(out, release, "lines", (line) => pick2(line, CUSTOMER_RELEASE_LINE_FIELDS));
+  projectNested(out, release, "salesOrder", customerSalesOrder);
+  projectNested(out, release, "agreement", customerAgreement);
+  return out;
+}
+function forActor(record7, actor, project) {
+  if (isInternalActor(actor) || isVipCustomer(actor) || !isRow(record7)) return record7;
+  return project(record7);
+}
+function projectQuotationForActor(quotation, actor) {
+  return forActor(quotation, actor, customerQuotation);
+}
+function projectSalesOrderForActor2(order, actor) {
+  if (isVipCustomer(actor)) return projectSalesOrderForActor(order, actor);
+  return forActor(order, actor, customerSalesOrder);
+}
+function projectChangedLineForActor(line, actor) {
+  return forActor(line, actor, customerInquiryLine);
+}
+function projectChangedInquiryForActor(inquiry, actor) {
+  return forActor(inquiry, actor, customerInquiry);
+}
+function projectCommitmentForActor(commitment, actor) {
+  return forActor(commitment, actor, customerCommitment);
+}
+function projectSalesAgreementForActor(agreement, actor) {
+  return forActor(agreement, actor, customerAgreement);
+}
+function projectAgreementReleaseForActor(release, actor) {
+  return forActor(release, actor, customerRelease);
+}
+function projectActivityEventForActor(event, actor) {
+  return forActor(event, actor, (row2) => pick2(row2, CUSTOMER_ACTIVITY_FIELDS));
+}
+function projectApprovedCustomCableForActor(cable, actor) {
+  return forActor(cable, actor, (row2) => {
+    const out = pick2(row2, CUSTOMER_CUSTOM_CABLE_FIELDS);
+    if ("designParameters" in row2) out.designParameters = withoutInternalJsonKeys(row2.designParameters);
+    return out;
+  });
+}
+function projectCalculateLineForActor(line, actor) {
+  return forActor(line, actor, (row2) => pick2(row2, ["lineId", "lineNumber", "status", "code", "costingStatus", "persisted", "blockingReasons", "errorCode", "result"]));
+}
+function projectSalesOrderListForActor(orders, actor) {
+  return orders.map((order) => projectSalesOrderForActor2(order, actor));
+}
+function projectLineCostingForActor(payload, actor, bomReadable) {
+  if (!payload || typeof payload !== "object") return payload;
+  if (!isInternalActor(actor)) return costingForCustomer(payload);
+  return bomReadable ? payload : costingTotalsOnly(payload);
+}
+function projectLineCalculationForActor(calculation, actor, bomReadable) {
+  if (!isInternalActor(actor) && !isVipCustomer(actor)) {
+    const { status, costingDate } = calculation;
+    return { status, costingDate, outputSnapshot: projectLineCostingForActor(calculation.outputSnapshot, actor, false) };
+  }
+  const { inputSnapshot: _input, referenceSnapshot: _reference, snapshots: _snapshots, ...kept } = calculation;
+  return { ...bomReadable ? calculation : kept, outputSnapshot: projectLineCostingForActor(calculation.outputSnapshot, actor, bomReadable) };
+}
+function canViewInternalInquiryCosts2(actor) {
+  return isInternalActor(actor);
+}
+function projectInquiryForActor2(inquiry, actor) {
+  if (canViewInternalInquiryCosts2(actor)) {
+    return withVisibleLineAttachments(actor, inquiry);
+  }
+  if (isVipCustomer(actor)) return projectInquiryForActor(inquiry, actor);
+  return customerInquiry(inquiry);
+}
+function customerInquiryLine(line) {
+  const out = pick2(line, CUSTOMER_LINE_FIELDS);
+  const customerCosting = presentCustomerCostingFromLine({
+    costingCalculationId: line.costingCalculationId,
+    costingCalculated: line.costingCalculated,
+    costingReadinessStatus: line.costingReadinessStatus,
+    v2CurrentSnapshotId: line.v2CurrentSnapshotId,
+    importedEngineeringReady: Boolean(line.importedEngineeringReady)
+  });
+  out.costingCalculated = customerCosting.calculated;
+  out.customerCostingStatus = customerCosting.status;
+  if ("configurationPayload" in line) out.configurationPayload = withoutInternalJsonKeys(withoutLaggingState(line.configurationPayload));
+  if ("drumSchedule" in line) out.drumSchedule = withoutInternalJsonKeys(line.drumSchedule);
+  if (Array.isArray(line.attachments)) out.attachments = visibleLineAttachments(CUSTOMER_READER, line.attachments);
+  return out;
+}
+var CUSTOMER_READER = { userType: "customer" };
+function customerInquiry(inquiry) {
+  const out = pick2(inquiry, CUSTOMER_INQUIRY_FIELDS);
+  if ("commercialMetadata" in inquiry) out.commercialMetadata = customerCommercialMetadata(inquiry.commercialMetadata);
+  projectNested(out, inquiry, "attachments", (file) => pick2(file, CUSTOMER_INQUIRY_FILE_FIELDS));
+  projectNested(out, inquiry, "lines", customerInquiryLine);
+  projectNested(out, inquiry, "quotations", (quotation) => {
+    const { sellingPrice: _price, ...row2 } = customerQuotation(quotation);
+    if ("quotationNumber" in row2) row2.quotationNumber = customerOfferNumberLabel(row2);
+    return row2;
+  });
+  return out;
+}
+function projectInquiryListForActor(inquiries, actor) {
+  return inquiries.map((row2) => projectInquiryForActor2(row2, actor));
+}
+function projectV2QuotationForCustomer(quotation) {
+  if (!quotation) return null;
+  const lines = Array.isArray(quotation.lines) ? quotation.lines : [];
+  return {
+    id: quotation.id,
+    // "Draft" until Sales issues the offer: the customer never sees a reserved number or the draft placeholder.
+    quotationNumber: customerOfferNumberLabel(quotation),
+    versionNo: quotation.versionNo,
+    status: quotation.status,
+    issuedAt: quotation.issuedAt,
+    validUntil: quotation.validUntil,
+    validityDays: quotation.validityDays,
+    commercialPricingStatus: quotation.commercialPricingStatus,
+    technicalOfferStatus: quotation.technicalOfferStatus,
+    commercialOfferStatus: quotation.commercialOfferStatus,
+    sellingPrice: quotation.sellingPrice,
+    customerDecision: quotation.customerDecision,
+    customerDecisionReason: quotation.customerDecisionReason,
+    customerDecisionAt: quotation.customerDecisionAt,
+    lines: lines.map((line) => ({
+      id: line.id,
+      lineNumber: line.lineNumber,
+      itemDescription: line.itemDescription,
+      plannedLengthM: line.plannedLengthM,
+      sellingPrice: line.sellingPrice
+    }))
+  };
+}
+function projectQuotationListForActor2(quotations, actor) {
+  if (isVipCustomer(actor)) return projectQuotationListForActor(quotations, actor);
+  return quotations.map((quotation) => projectQuotationForActor(quotation, actor));
+}
+
 // src/server/approvedCustomCablesRoute.ts
 init_customCableWorkflow();
 init_domainError();
@@ -74651,7 +76107,7 @@ function createApprovedCustomCablesHandler(deps) {
         orderBy: { createdAt: "desc" },
         take: 100
       });
-      res.json({ cables });
+      res.json({ cables: cables.map((cable) => projectApprovedCustomCableForActor(cable, actor)) });
     } catch (err) {
       deps.sendError(res, err);
     }
@@ -75230,12 +76686,12 @@ technicalOfficeRouter.patch("/requests/:id/status", async (req, res) => {
     let assigneeId = null;
     if (typeof body2.assignedToUserId === "string" && body2.assignedToUserId.trim()) {
       const allowed = await listAssignableEngineers(actor);
-      const pick3 = allowed.find((e) => e.userId === body2.assignedToUserId.trim());
-      if (!pick3) {
+      const pick4 = allowed.find((e) => e.userId === body2.assignedToUserId.trim());
+      if (!pick4) {
         return res.status(403).json({ error: "You can only assign engineers of your own team.", code: "UNAUTHORIZED" });
       }
-      assigneeId = pick3.userId;
-      configurationPatch.assignedEngineer = pick3.name;
+      assigneeId = pick4.userId;
+      configurationPatch.assignedEngineer = pick4.name;
     }
     const row2 = await transitionTechnicalOfficeRequest({
       id: req.params.id,
@@ -75834,6 +77290,8 @@ var import_express14 = require("express");
 init_auth();
 
 // src/server/customCableDetailRepository.ts
+init_bomVersionRepository();
+init_cableVersionService();
 init_db();
 
 // src/domain/requestSlaTimeline.ts
@@ -75906,11 +77364,21 @@ async function loadCostingInputs(inquiryId) {
 }
 var HISTORY_ACTIONS = ["assign", "take", "release", "return_to_engineer", "mark_cable_created"];
 var iso3 = (value) => value == null ? null : new Date(value).toISOString();
+async function bomShown(lines, materialNumber, lineId) {
+  if (!materialNumber) return { rows: [], bomVersion: null };
+  const own = await loadPinnedCableVersion(materialNumber, await cableVersionIdOfLine(lineId, materialNumber));
+  if (own?.bomVersionNo != null) return { rows: lines.filter((l) => l.bomVersion === own.bomVersionNo), bomVersion: { versionNo: own.bomVersionNo, basis: "LINE" } };
+  const rows = await bomLinesCostingReads(lines, [materialNumber]);
+  const first = rows[0];
+  if (!first) return { rows, bomVersion: null };
+  if (first.noVersionInForce) return { rows, bomVersion: { versionNo: null, basis: "NONE_IN_FORCE" } };
+  return { rows, bomVersion: { versionNo: first.bomVersion, basis: first.versionInForce == null ? "ONLY" : "IN_FORCE" } };
+}
 async function getCustomCableDetail(requestId, actor) {
   const prisma5 = getPrisma();
   if (!prisma5) throw Object.assign(new Error("Database is not configured."), { code: "DB_UNAVAILABLE" });
   const request = await getCustomCableRequest(requestId, actor);
-  const [events, comments, cable, bomRows, mapping] = await Promise.all([
+  const [events, comments, cable, allBomRows, mapping] = await Promise.all([
     prisma5.technicalOfficeRequestEvent.findMany({
       where: { requestId: request.id },
       orderBy: { createdAt: "asc" },
@@ -75928,13 +77396,14 @@ async function getCustomCableDetail(requestId, actor) {
     }) : Promise.resolve([]),
     request.createdMaterialNumber ? prisma5.cableEngineeringMapping.findFirst({ where: { materialNumber: request.createdMaterialNumber, isCurrent: true } }) : Promise.resolve(null)
   ]);
+  const { rows: bomRows, bomVersion } = await bomShown(allBomRows, request.createdMaterialNumber, request.lineId);
   const history = events.flatMap((e) => {
     const meta2 = e.metadata && typeof e.metadata === "object" ? e.metadata : null;
     return meta2?.action && HISTORY_ACTIONS.includes(meta2.action) ? [{ at: e.createdAt, action: meta2.action, byName: e.changedByUserName, holderUserId: meta2.holderUserId ?? null }] : [];
   });
   const holderIds = [...new Set(history.map((h) => h.holderUserId).filter((id) => Boolean(id)))];
   const users = holderIds.length ? await prisma5.userAccount.findMany({ where: { id: { in: holderIds } }, select: { id: true, fullName: true } }) : [];
-  const nameOf2 = new Map(users.map((u) => [u.id, u.fullName]));
+  const nameOf3 = new Map(users.map((u) => [u.id, u.fullName]));
   const imported = request.configuration?.importedCable ?? {};
   const capabilities = customCableActorFrom(actor);
   const costingCapable = capabilities.canWorkCosting || capabilities.canApproveCosting;
@@ -75971,8 +77440,10 @@ async function getCustomCableDetail(requestId, actor) {
       rawMaterialName: b.rawMaterial?.description ?? null,
       quantity: Number(b.consumption),
       unit: b.uom,
-      processStage: b.processStage
+      processStage: b.processStage,
+      bomVersion: b.bomVersion
     })),
+    bomVersion,
     comments,
     engineer: { userId: request.holderUserId, name: request.holderName },
     engineerHistory: history.map((h) => ({
@@ -75980,7 +77451,7 @@ async function getCustomCableDetail(requestId, actor) {
       action: h.action,
       byName: h.byName,
       holderUserId: h.holderUserId,
-      holderName: h.holderUserId ? nameOf2.get(h.holderUserId) ?? null : null
+      holderName: h.holderUserId ? nameOf3.get(h.holderUserId) ?? null : null
     })),
     timestamps: {
       openedAt: request.createdAt,
@@ -75995,6 +77466,7 @@ async function getCustomCableDetail(requestId, actor) {
 
 // src/server/nearestCableRepository.ts
 init_db();
+init_bomVersionRepository();
 
 // src/domain/nearestCable.ts
 init_cableParameters();
@@ -76043,11 +77515,11 @@ function cableSpecOf(input) {
 var norm4 = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, " ");
 function bomOverlapPercent(design, candidate) {
   const da = new Set(design.bomCodes.map(norm4));
-  const db13 = new Set(candidate.bomCodes.map(norm4));
-  if (da.size === 0 || db13.size === 0) return null;
-  const union = /* @__PURE__ */ new Set([...da, ...db13]);
+  const db14 = new Set(candidate.bomCodes.map(norm4));
+  if (da.size === 0 || db14.size === 0) return null;
+  const union = /* @__PURE__ */ new Set([...da, ...db14]);
   let shared = 0;
-  da.forEach((c) => db13.has(c) && (shared += 1));
+  da.forEach((c) => db14.has(c) && (shared += 1));
   return Math.round(100 * shared / union.size);
 }
 function closestCable(design, candidates) {
@@ -76100,22 +77572,24 @@ async function getNearestCable(requestId, actor) {
   const detail = await getCustomCableDetail(requestId, actor);
   const materialNumber = detail.request.createdMaterialNumber || detail.cable?.materialNumber;
   if (!materialNumber) return { design: null, nearest: null, rows: [] };
-  const db13 = getPrisma();
-  const own = await db13.cableMaster.findUnique({ where: { materialNumber }, select: CABLE_MASTER_SELECT });
+  const db14 = getPrisma();
+  const own = await db14.cableMaster.findUnique({ where: { materialNumber }, select: CABLE_MASTER_SELECT });
   if (!own) return { design: null, nearest: null, rows: [] };
-  const design = toSpec(own, detail.bom.map((b) => b.rawMaterialCode));
   const library = (await loadCableLibrary({ approvedCableMasterOnly: true }, ["CABLE_MASTER"])).filter((c) => c.materialNumber !== materialNumber);
   if (!library.length) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
-  const ranked = library.map((c) => ({ c, cmp: compareCableParams(design.params, c.params) })).sort((x, y) => Number(y.cmp.coreMatch) - Number(x.cmp.coreMatch) || y.cmp.matchPercent - x.cmp.matchPercent || String(x.c.materialNumber).localeCompare(String(y.c.materialNumber)));
+  const ownParams = cableMasterParams(own);
+  const ranked = library.map((c) => ({ c, cmp: compareCableParams(ownParams, c.params) })).sort((x, y) => Number(y.cmp.coreMatch) - Number(x.cmp.coreMatch) || y.cmp.matchPercent - x.cmp.matchPercent || String(x.c.materialNumber).localeCompare(String(y.c.materialNumber)));
   const topOne = ranked[0];
   const tied = ranked.filter((x) => x.cmp.coreMatch === topOne.cmp.coreMatch && x.cmp.matchPercent === topOne.cmp.matchPercent);
   const shortlist = (tied.length >= 5 ? tied : ranked.slice(0, 5)).slice(0, 200);
-  const bom = await db13.cableBomLine.findMany({
-    where: { cableMaterialNumber: { in: shortlist.map((x) => String(x.c.materialNumber)) }, status: "ACTIVE" },
-    select: { cableMaterialNumber: true, rawMaterialCode: true }
-  });
+  const compared = [materialNumber, ...shortlist.map((x) => String(x.c.materialNumber))];
+  const bom = await bomLinesCostingReads(
+    await db14.cableBomLine.findMany({ where: { cableMaterialNumber: { in: compared }, status: "ACTIVE" }, select: { cableMaterialNumber: true, bomVersion: true, rawMaterialCode: true } }),
+    compared
+  );
   const codes = /* @__PURE__ */ new Map();
   for (const b of bom) codes.set(b.cableMaterialNumber, [...codes.get(b.cableMaterialNumber) || [], b.rawMaterialCode]);
+  const design = toSpec(own, codes.get(materialNumber) || []);
   const specs = shortlist.map(({ c }) => cableSpecOf({ materialNumber: String(c.materialNumber), description: c.description, params: c.params, bomCodes: [...new Set(codes.get(String(c.materialNumber)) || [])] }));
   const best = closestCable(design, specs);
   if (!best) return { design: { materialNumber, description: own.description }, nearest: null, rows: [] };
@@ -76816,11 +78290,11 @@ function rankDesignBomCandidates(targetSpec, candidates, opts = {}) {
   return scored.slice(0, limit);
 }
 function inferBomStage(layerPart, componentType) {
-  const text18 = `${layerPart || ""} ${componentType || ""}`.toUpperCase();
-  if (/ARMOU?R|SWA|STA|AWA/.test(text18)) return "ARMOURING";
-  if (/SHEATH|JACKET/.test(text18)) return "SHEATHING";
-  if (/INSUL|XLPE/.test(text18)) return "INSULATION";
-  if (/SCREEN|TAPE|BEDDING|LAY/.test(text18)) return "ASSEMBLING";
+  const text19 = `${layerPart || ""} ${componentType || ""}`.toUpperCase();
+  if (/ARMOU?R|SWA|STA|AWA/.test(text19)) return "ARMOURING";
+  if (/SHEATH|JACKET/.test(text19)) return "SHEATHING";
+  if (/INSUL|XLPE/.test(text19)) return "INSULATION";
+  if (/SCREEN|TAPE|BEDDING|LAY/.test(text19)) return "ASSEMBLING";
   return "WIRE_DRAWING";
 }
 function designBomToCustomCablePrefill(bom) {
@@ -77283,8 +78757,8 @@ async function loadWorkbookWithSheetJs(file) {
   const rowsByIndex = /* @__PURE__ */ new Map();
   const sheets = [];
   const headerHashes = {};
-  wb.SheetNames.forEach((sheetName, sheetIndex) => {
-    const ws = wb.Sheets[sheetName];
+  wb.SheetNames.forEach((sheetName2, sheetIndex) => {
+    const ws = wb.Sheets[sheetName2];
     const aoa = XLSX11.utils.sheet_to_json(ws, { header: 1, defval: null });
     const rows = [];
     aoa.forEach((cells, idx) => {
@@ -77293,13 +78767,13 @@ async function loadWorkbookWithSheetJs(file) {
       }
     });
     rowsByIndex.set(sheetIndex, rows);
-    const excludedReason = classifyExclusion(sheetName, rows);
+    const excludedReason = classifyExclusion(sheetName2, rows);
     const header = !excludedReason && rows.length > 0 ? detectHeaderRow(rows) : null;
     const profiled = header ? profileColumnsAtHeaderRow(rows, header.rowNumber) : { columns: [], sample: [] };
-    if (header) headerHashes[sheetName] = `${sheetName}:${header.rowNumber}`;
+    if (header) headerHashes[sheetName2] = `${sheetName2}:${header.rowNumber}`;
     sheets.push({
       sheetIndex,
-      sheetName,
+      sheetName: sheetName2,
       rowCount: rows.length,
       dataRowCount: header ? rows.filter((r) => r.rowNumber > header.rowNumber).length : 0,
       maxColumns: Math.max(0, ...rows.map((r) => r.cells.length)),
@@ -78251,9 +79725,9 @@ async function buildManager(who, actor, period, now) {
     left: { atProcurement, released: released.length, returned: returned.length },
     needs: NEEDS.map((n2) => {
       const rows = work.filter((w) => inList(w, n2.key));
-      const shown2 = rows.filter((w) => !written.has(w.inquiryId)).slice(0, SHOWN);
-      for (const w of shown2) written.add(w.inquiryId);
-      return { key: n2.key, label: OFFICE_LIST_LABEL[n2.key], detail: n2.detail, count: n2.key === "return_requests" ? returnIds.length : rows.length, rows: shown2.map(row2) };
+      const shown3 = rows.filter((w) => !written.has(w.inquiryId)).slice(0, SHOWN);
+      for (const w of shown3) written.add(w.inquiryId);
+      return { key: n2.key, label: OFFICE_LIST_LABEL[n2.key], detail: n2.detail, count: n2.key === "return_requests" ? returnIds.length : rows.length, rows: shown3.map(row2) };
     }),
     days: DAY_COLUMNS.map((c) => {
       const rows = work.filter((w) => inOfficeList(w, c.key));
@@ -78593,6 +80067,13 @@ async function replyCustomerClarification(inquiryId, threadId, body2, actor) {
 // src/server/quotationFlowRoutes.ts
 init_quotationFlowTechnicalRepository();
 
+// src/server/attachmentDisposition.ts
+function attachmentDisposition(fileName) {
+  const clean4 = fileName.replace(/["\r\n]/g, "");
+  if (/^[ -~]*$/.test(clean4)) return `attachment; filename="${clean4}"`;
+  return `attachment; filename="${clean4.replace(/[^ -~]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(clean4)}`;
+}
+
 // src/server/technicalOfficeAssignService.ts
 init_inquiryPortalLifecycle();
 
@@ -78664,18 +80145,18 @@ function salesTimer(counters, toStatus, live) {
     return { tone: live.nearLimit ? "NEAR" : "ON_TIME", label: liveText };
   }
   const days = counters.technicalOfficeWorkingDays;
-  const text18 = `${days.toFixed(1)} of ${due} working days`;
+  const text19 = `${days.toFixed(1)} of ${due} working days`;
   switch (counters.technicalOfficeTone) {
     case "LATE":
-      return { tone: "LATE", label: `Late: ${text18}` };
+      return { tone: "LATE", label: `Late: ${text19}` };
     case "DONE":
       return { tone: "DONE", label: `Done in ${days.toFixed(1)} working days` };
     case "DONE_LATE":
       return { tone: "DONE_LATE", label: `Done late: ${days.toFixed(1)} working days` };
     case "PAUSED":
-      return { tone: "PAUSED", label: `Paused: ${text18}` };
+      return { tone: "PAUSED", label: `Paused: ${text19}` };
     default:
-      return { tone: isNearTechnicalOfficeLimit({ workingMs: counters.technicalOfficeWorkingMs, late: false }, toStatus) ? "NEAR" : "ON_TIME", label: text18 };
+      return { tone: isNearTechnicalOfficeLimit({ workingMs: counters.technicalOfficeWorkingMs, late: false }, toStatus) ? "NEAR" : "ON_TIME", label: text19 };
   }
 }
 var VIP_TO_STATES = ["SUBMITTED_TO_TO", "TO_IN_REVIEW", "CABLE_CREATED", "RETURNED_TO_TO"];
@@ -79272,7 +80753,7 @@ async function buildFollowUp(scope, id, actor, now) {
     holdMs += holdMsBetween(list, weekStart, now, scope === "office" ? null : peopleIds);
   }
   const held2 = held.map((r) => ({ ...r, counter: counters.get(r.id) ?? { days: 0, workingMs: 0, tone: "NOT_STARTED", late: false, closeToLimit: false } }));
-  const nameOf2 = new Map(engineers.map((e) => [e.id, e.name]));
+  const nameOf3 = new Map(engineers.map((e) => [e.id, e.name]));
   const vipOf = (userId) => vipOpen.find((g) => g.assignedToUserId === userId)?._count._all ?? 0;
   const now0 = {
     open: held2.length,
@@ -79290,7 +80771,7 @@ async function buildFollowUp(scope, id, actor, now) {
       days: r.counter.days,
       late: r.counter.late,
       statusLabel: r.stage === "PROCUREMENT" ? "At Procurement" : TO_STATUS_LABEL[r.toStatus] ?? r.toStatus,
-      holderName: r.holderUserId ? nameOf2.get(r.holderUserId) ?? null : null
+      holderName: r.holderUserId ? nameOf3.get(r.holderUserId) ?? null : null
     }))
   };
   const summary = summarizeRounds(monthRounds, cablesOf);
@@ -80133,22 +81614,22 @@ async function changeQuotationSalesOwner(inquiryId, input, actor) {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("Database is not configured.", "DB_UNAVAILABLE");
   const legacy = legacyNumberWhere(inquiryId);
-  const shown2 = await prisma5.commercialInquiry.findFirst({
+  const shown3 = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }, ...legacy ? [legacy] : []] },
     select: FAMILY_SELECT
   });
-  if (!shown2) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
-  if (isVipInquiry(shown2)) throw new QuotationFlowError(VIP_NOT_ON_PATH, "INVALID_STATE");
+  if (!shown3) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
+  if (isVipInquiry(shown3)) throw new QuotationFlowError(VIP_NOT_ON_PATH, "INVALID_STATE");
   const target = (await listAssignableSalesUsers()).find((u) => u.userId === userId);
   if (!target) throw new QuotationFlowError("Choose an active Sales user as the owner.", "VALIDATION_FAILED");
-  const group = shown2.inquiryGroupKey || shown2.inquiryNumber;
+  const group = shown3.inquiryGroupKey || shown3.inquiryNumber;
   const changed = await prisma5.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown2.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown2.customerId}) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown3.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown3.customerId}) ORDER BY id FOR UPDATE`;
     const family = await tx.commercialInquiry.findMany({
-      where: { OR: [{ inquiryGroupKey: group, customerId: shown2.customerId }, { id: shown2.id }] },
+      where: { OR: [{ inquiryGroupKey: group, customerId: shown3.customerId }, { id: shown3.id }] },
       select: FAMILY_SELECT
     });
-    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown2.id) ?? shown2;
+    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown3.id) ?? shown3;
     const refused = salesOwnerChangeRefusal(current, actor);
     if (refused) throw new QuotationFlowError(refused.message, refused.code);
     const before = await loadQuotationSalesOwners(tx, family);
@@ -80239,19 +81720,19 @@ async function takeQuotationSalesOwnership(inquiryId, actor) {
   const prisma5 = getPrisma();
   if (!prisma5) throw new QuotationFlowError("Database is not configured.", "DB_UNAVAILABLE");
   const legacy = legacyNumberWhere(inquiryId);
-  const shown2 = await prisma5.commercialInquiry.findFirst({
+  const shown3 = await prisma5.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }, ...legacy ? [legacy] : []] },
     select: FAMILY_SELECT2
   });
-  if (!shown2) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
-  const group = shown2.inquiryGroupKey || shown2.inquiryNumber;
+  if (!shown3) throw new QuotationFlowError(`Quotation ${inquiryId} was not found.`, "NOT_FOUND");
+  const group = shown3.inquiryGroupKey || shown3.inquiryNumber;
   const taken = await prisma5.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown2.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown2.customerId}) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${shown3.id} OR ("inquiryGroupKey" = ${group} AND "customerId" = ${shown3.customerId}) ORDER BY id FOR UPDATE`;
     const family = await tx.commercialInquiry.findMany({
-      where: { OR: [{ inquiryGroupKey: group, customerId: shown2.customerId }, { id: shown2.id }] },
+      where: { OR: [{ inquiryGroupKey: group, customerId: shown3.customerId }, { id: shown3.id }] },
       select: FAMILY_SELECT2
     });
-    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown2.id) ?? shown2;
+    const current = family.find((row2) => row2.isCurrent) ?? family.find((row2) => row2.id === shown3.id) ?? shown3;
     const [owners, regions] = await Promise.all([loadQuotationSalesOwners(tx, family), salesTeamRegions(tx, actorId5)]);
     const refused = takeOwnershipRefusal({
       isSalesRepresentative: true,
@@ -81348,8 +82829,10 @@ async function uploadCombinedTechnicalOffer(inquiryId, body2, actor) {
         source: ATTACHMENT_SOURCE_MANUAL,
         uploadedBy: by,
         pageFrom: r.from,
-        pageTo: r.to
+        pageTo: r.to,
+        cableTdsId: null
       };
+      await tx.commercialInquiryLineAttachment.deleteMany({ where: { inquiryLineId: r.lineId, kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: ATTACHMENT_SOURCE_APPROVED_CABLE_TDS } });
       const existing = await tx.commercialInquiryLineAttachment.findFirst({ where: { inquiryLineId: r.lineId, kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } });
       if (existing) await tx.commercialInquiryLineAttachment.update({ where: { id: existing.id }, data });
       else await tx.commercialInquiryLineAttachment.create({ data: { inquiryLineId: r.lineId, kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, ...data } });
@@ -81365,7 +82848,8 @@ async function uploadCombinedTechnicalOffer(inquiryId, body2, actor) {
 }
 async function findCombinedTechnicalOffer(inquiryId) {
   const rows = await prismaOrThrow16().commercialInquiryLineAttachment.findMany({
-    where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, storedFileId: { not: null }, inquiryLine: { inquiryId } },
+    // Uploads only: lines of one cable share its approved TDS file, which is not a combined offer.
+    where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: ATTACHMENT_SOURCE_MANUAL, storedFileId: { not: null }, inquiryLine: { inquiryId } },
     orderBy: { inquiryLine: { lineNumber: "asc" } },
     include: { inquiryLine: { select: { lineNumber: true } } }
   });
@@ -81842,16 +83326,16 @@ function tierHeightMm(drum, orientation) {
   const v = orientation === "UPRIGHT" ? drum.flangeMm : drum.outerWidthMm;
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
-function drumStackingEligibility(lower, upper2, container, options = {}) {
+function drumStackingEligibility(lower, upper3, container, options = {}) {
   const at2 = options.at ?? /* @__PURE__ */ new Date();
   const orientation = options.orientation ?? "ON_SIDE";
   const tiers = options.tiers ?? 2;
   const violations = [];
   const missing2 = [];
   const lowerV = activeSafetyVersion(lower.versions, at2);
-  const upperV = activeSafetyVersion(upper2.versions, at2);
+  const upperV = activeSafetyVersion(upper3.versions, at2);
   if (!lowerV) missing2.push(`Verified safety data for drum ${lower.drumCode}`);
-  if (!upperV) missing2.push(`Verified safety data for drum ${upper2.drumCode}`);
+  if (!upperV) missing2.push(`Verified safety data for drum ${upper3.drumCode}`);
   if (lowerV) {
     const who = `drum ${lower.drumCode}`;
     if (lowerV.stackingPermitted === null) missing2.push(`Stacking permitted (${who})`);
@@ -81860,8 +83344,8 @@ function drumStackingEligibility(lower, upper2, container, options = {}) {
     if (blank(lowerV.supportArrangement)) missing2.push(`Support arrangement (${who})`);
     if (blank(lowerV.approvedSecuringMethod)) missing2.push(`Approved securing method (${who})`);
     if (lowerV.maxVerticalLoadKg === null) missing2.push(`Maximum vertical load (${who})`);
-    else if (upper2.loadedWeightKg !== null) {
-      const load = upper2.loadedWeightKg + (options.extraLoadAboveKg ?? 0);
+    else if (upper3.loadedWeightKg !== null) {
+      const load = upper3.loadedWeightKg + (options.extraLoadAboveKg ?? 0);
       if (load > lowerV.maxVerticalLoadKg) violations.push(`The load on ${who} is ${load} kg, over its maximum vertical load of ${lowerV.maxVerticalLoadKg} kg.`);
     }
     if (lowerV.maxTiers === null) missing2.push(`Maximum tiers (${who})`);
@@ -81869,9 +83353,9 @@ function drumStackingEligibility(lower, upper2, container, options = {}) {
     if (!lowerV.permittedOrientations || lowerV.permittedOrientations.length === 0) missing2.push(`Permitted orientation (${who})`);
     else if (!lowerV.permittedOrientations.includes(orientation)) violations.push(`${who} may not be stacked ${orientation === "ON_SIDE" ? "lying on its side" : "upright"}.`);
   }
-  if (upper2.loadedWeightKg === null) missing2.push(`Loaded weight of drum ${upper2.drumCode}`);
+  if (upper3.loadedWeightKg === null) missing2.push(`Loaded weight of drum ${upper3.drumCode}`);
   if (upperV) {
-    const who = `drum ${upper2.drumCode}`;
+    const who = `drum ${upper3.drumCode}`;
     if (upperV.stackingPermitted === null) missing2.push(`Stacking permitted (${who})`);
     else if (upperV.stackingPermitted === false) violations.push(`The manufacturer does not permit stacking ${who}.`);
     if (upperV.canBeStackedOn === null) missing2.push(`Can be stacked on (${who})`);
@@ -81888,9 +83372,9 @@ function drumStackingEligibility(lower, upper2, container, options = {}) {
     missing2.push(`Verified safety data for container type ${container?.typeCode ?? "(none chosen)"}`);
   } else {
     const lowerH = tierHeightMm(lower, orientation);
-    const upperH = tierHeightMm(upper2, orientation);
+    const upperH = tierHeightMm(upper3, orientation);
     if (lowerH === null) missing2.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${lower.drumCode}`);
-    if (upperH === null) missing2.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${upper2.drumCode}`);
+    if (upperH === null) missing2.push(`${orientation === "UPRIGHT" ? "Flange" : "Outer width"} of drum ${upper3.drumCode}`);
     if (lowerH !== null && upperH !== null) {
       const stack2 = lowerH + (tiers - 1) * upperH;
       if (spec.internalHeightMm === null) missing2.push(`Internal height (container ${container?.typeCode})`);
@@ -81910,24 +83394,24 @@ function drumStackingEligibility(lower, upper2, container, options = {}) {
 init_safetyTypes();
 var known2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
 var word3 = (u) => `drum ${u.code}`;
-function pairRuleViolations(lower, upper2) {
+function pairRuleViolations(lower, upper3) {
   const out = [];
-  if (known2(lower.lengthMm) && known2(upper2.lengthMm) && upper2.lengthMm > lower.lengthMm) {
-    out.push(`The flange of ${word3(upper2)} (${Math.round(upper2.lengthMm)} mm) is larger than the flange of ${word3(lower)} (${Math.round(lower.lengthMm)} mm).`);
+  if (known2(lower.lengthMm) && known2(upper3.lengthMm) && upper3.lengthMm > lower.lengthMm) {
+    out.push(`The flange of ${word3(upper3)} (${Math.round(upper3.lengthMm)} mm) is larger than the flange of ${word3(lower)} (${Math.round(lower.lengthMm)} mm).`);
   }
-  if (known2(lower.grossWeightKg) && known2(upper2.grossWeightKg) && upper2.grossWeightKg > lower.grossWeightKg) {
-    out.push(`${word3(upper2)} (${Math.round(upper2.grossWeightKg)} kg) is heavier than ${word3(lower)} (${Math.round(lower.grossWeightKg)} kg).`);
+  if (known2(lower.grossWeightKg) && known2(upper3.grossWeightKg) && upper3.grossWeightKg > lower.grossWeightKg) {
+    out.push(`${word3(upper3)} (${Math.round(upper3.grossWeightKg)} kg) is heavier than ${word3(lower)} (${Math.round(lower.grossWeightKg)} kg).`);
   }
   return out;
 }
-function calculatedStack(lower, upper2, container, containerLoadKg) {
+function calculatedStack(lower, upper3, container, containerLoadKg) {
   const reasons = [];
   const missing2 = [];
-  if (lower.kind !== "DRUM" || upper2.kind !== "DRUM") {
+  if (lower.kind !== "DRUM" || upper3.kind !== "DRUM") {
     return { result: "CANNOT_STACK", reasons: ["Pallets are not stacked on each other or on drums: there is no verified data for it."], missing: missing2 };
   }
-  reasons.push(...pairRuleViolations(lower, upper2));
-  for (const u of [lower, upper2]) {
+  reasons.push(...pairRuleViolations(lower, upper3));
+  for (const u of [lower, upper3]) {
     if (!known2(u.lengthMm)) missing2.push(`Flange of ${word3(u)}`);
     if (!known2(u.widthMm)) missing2.push(`Outer width of ${word3(u)}`);
     if (!known2(u.grossWeightKg)) missing2.push(`Gross weight of ${word3(u)}`);
@@ -81937,7 +83421,7 @@ function calculatedStack(lower, upper2, container, containerLoadKg) {
     missing2.push("The container type");
   } else {
     const type = container.typeCode;
-    for (const u of [lower, upper2]) {
+    for (const u of [lower, upper3]) {
       if (known2(u.widthMm)) {
         if (!known2(container.widthMm)) missing2.push(`Internal width (container ${type})`);
         else if (u.widthMm > container.widthMm) reasons.push(`${word3(u)} is wider than the container (${Math.round(u.widthMm)} mm over ${container.widthMm} mm).`);
@@ -81947,13 +83431,13 @@ function calculatedStack(lower, upper2, container, containerLoadKg) {
         else if (u.lengthMm > container.lengthMm) reasons.push(`${word3(u)} is longer than the container (${Math.round(u.lengthMm)} mm over ${container.lengthMm} mm).`);
       }
     }
-    if (known2(lower.heightMm) && known2(upper2.heightMm)) {
+    if (known2(lower.heightMm) && known2(upper3.heightMm)) {
       if (!known2(container.heightMm)) missing2.push(`Internal height (container ${type})`);
-      else if (lower.heightMm + upper2.heightMm > container.heightMm) {
-        reasons.push(`Two layers would be ${Math.round(lower.heightMm + upper2.heightMm)} mm high; the container ${type} is ${container.heightMm} mm high inside.`);
+      else if (lower.heightMm + upper3.heightMm > container.heightMm) {
+        reasons.push(`Two layers would be ${Math.round(lower.heightMm + upper3.heightMm)} mm high; the container ${type} is ${container.heightMm} mm high inside.`);
       }
     } else {
-      missing2.push(`Height of the two layers (${word3(lower)} and ${word3(upper2)})`);
+      missing2.push(`Height of the two layers (${word3(lower)} and ${word3(upper3)})`);
     }
     if (containerLoadKg !== null) {
       if (!known2(container.payloadKg)) missing2.push(`Payload (container ${type})`);
@@ -81971,14 +83455,14 @@ function withManufacturerRating(calc, manufacturer) {
   if (!manufacturer || manufacturer.violations.length === 0) return calc;
   return { result: "CANNOT_STACK", reasons: [.../* @__PURE__ */ new Set([...calc.reasons, ...manufacturer.violations])], missing: calc.missing };
 }
-function pairVerdict(lower, upper2, dims, loadKg, container, at2) {
-  const maker = [lower, upper2].some((u) => activeSafetyVersion(u.safetyVersions, at2)) ? drumStackingEligibility(
+function pairVerdict(lower, upper3, dims, loadKg, container, at2) {
+  const maker = [lower, upper3].some((u) => activeSafetyVersion(u.safetyVersions, at2)) ? drumStackingEligibility(
     { drumCode: lower.code, flangeMm: lower.lengthMm, outerWidthMm: lower.widthMm, loadedWeightKg: lower.grossWeightKg, versions: lower.safetyVersions ?? [] },
-    { drumCode: upper2.code, flangeMm: upper2.lengthMm, outerWidthMm: upper2.widthMm, loadedWeightKg: upper2.grossWeightKg, versions: upper2.safetyVersions ?? [] },
+    { drumCode: upper3.code, flangeMm: upper3.lengthMm, outerWidthMm: upper3.widthMm, loadedWeightKg: upper3.grossWeightKg, versions: upper3.safetyVersions ?? [] },
     { typeCode: container.typeCode, versions: container.versions },
     { orientation: "UPRIGHT", tiers: 2, at: at2 }
   ) : null;
-  return withManufacturerRating(calculatedStack(lower, upper2, dims, loadKg), maker);
+  return withManufacturerRating(calculatedStack(lower, upper3, dims, loadKg), maker);
 }
 var STACKING_BASIS_NOTE = "Calculated from size and weight; no manufacturer load rating.";
 
@@ -82061,19 +83545,19 @@ function evaluateArrangement(arr, units, specs, options = {}) {
       if (!fit.fits) violations.push(`${label2}: the drums and pallets do not fit inside it by the packing rule.`);
     }
     for (const x of layer1) {
-      const upper2 = upperOf.get(x.unit.id);
-      if (!upper2) continue;
-      const result = pairVerdict(x.unit, upper2, dims, weightKg, { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, at2);
-      pairs.push({ lowerId: x.unit.id, upperId: upper2.id, result: result.result, reasons: result.reasons, missing: result.missing });
-      if (result.result === "CANNOT_STACK") violations.push(`${label2}: ${unitWord(upper2)} cannot stand on ${unitWord(x.unit)}. ${result.reasons.join(" ")}`);
-      else if (result.result === "NOT_CHECKED") missingData.push(`Stacking of ${unitWord(upper2)} on ${unitWord(x.unit)} was not checked: ${result.missing.join("; ")}.`);
+      const upper3 = upperOf.get(x.unit.id);
+      if (!upper3) continue;
+      const result = pairVerdict(x.unit, upper3, dims, weightKg, { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, at2);
+      pairs.push({ lowerId: x.unit.id, upperId: upper3.id, result: result.result, reasons: result.reasons, missing: result.missing });
+      if (result.result === "CANNOT_STACK") violations.push(`${label2}: ${unitWord(upper3)} cannot stand on ${unitWord(x.unit)}. ${result.reasons.join(" ")}`);
+      else if (result.result === "NOT_CHECKED") missingData.push(`Stacking of ${unitWord(upper3)} on ${unitWord(x.unit)} was not checked: ${result.missing.join("; ")}.`);
     }
     if (upperOf.size > 0 && !options.stackingConfirmed) violations.push(`${label2}: the stacking has not been confirmed by the engineer.`);
     const placements = layer1.map((x) => {
-      const upper2 = upperOf.get(x.unit.id);
-      const stackKg = known3(x.unit.grossWeightKg) && (!upper2 || known3(upper2.grossWeightKg)) ? x.unit.grossWeightKg + (upper2?.grossWeightKg ?? 0) : null;
-      const heightKnown = known3(x.unit.heightMm) && (!upper2 || known3(upper2.heightMm));
-      const stackHeight = heightKnown ? x.unit.heightMm + (upper2?.heightMm ?? 0) : null;
+      const upper3 = upperOf.get(x.unit.id);
+      const stackKg = known3(x.unit.grossWeightKg) && (!upper3 || known3(upper3.grossWeightKg)) ? x.unit.grossWeightKg + (upper3?.grossWeightKg ?? 0) : null;
+      const heightKnown = known3(x.unit.heightMm) && (!upper3 || known3(upper3.heightMm));
+      const stackHeight = heightKnown ? x.unit.heightMm + (upper3?.heightMm ?? 0) : null;
       return {
         drumCode: x.unit.code,
         count: 1,
@@ -82081,8 +83565,8 @@ function evaluateArrangement(arr, units, specs, options = {}) {
         lengthMm: x.unit.lengthMm,
         widthMm: x.unit.widthMm,
         heightMm: stackHeight,
-        tiers: upper2 ? 2 : 1,
-        unitHeightMm: heightKnown ? Math.max(x.unit.heightMm, upper2?.heightMm ?? 0) : null,
+        tiers: upper3 ? 2 : 1,
+        unitHeightMm: heightKnown ? Math.max(x.unit.heightMm, upper3?.heightMm ?? 0) : null,
         // The method for a point or line load comes with the container's source document. Until it is entered, the safe reading is
         // that the whole stack bears on one contact patch, and on a line as wide as the unit.
         perContactLoadKg: stackKg,
@@ -82121,12 +83605,12 @@ function proposeStacks(units, minInternalHeightMm) {
     const lower = drums[i].u;
     if (used.has(lower.id)) continue;
     for (let j = i + 1; j < drums.length; j++) {
-      const upper2 = drums[j].u;
-      if (used.has(upper2.id) || pairRuleViolations(lower, upper2).length) continue;
-      if (minInternalHeightMm !== null && known4(lower.heightMm) && known4(upper2.heightMm) && lower.heightMm + upper2.heightMm > minInternalHeightMm) continue;
+      const upper3 = drums[j].u;
+      if (used.has(upper3.id) || pairRuleViolations(lower, upper3).length) continue;
+      if (minInternalHeightMm !== null && known4(lower.heightMm) && known4(upper3.heightMm) && lower.heightMm + upper3.heightMm > minInternalHeightMm) continue;
       used.add(lower.id);
-      used.add(upper2.id);
-      out.push({ lowerId: lower.id, upperId: upper2.id });
+      used.add(upper3.id);
+      out.push({ lowerId: lower.id, upperId: upper3.id });
       break;
     }
   }
@@ -82137,14 +83621,14 @@ function attachStackedDrums(summary, stacks, byId) {
   for (const c of summary.containers) {
     for (const lower of [...c.placedDrums]) {
       const upperId = upperOf.get(lower.drumId);
-      const upper2 = upperId ? byId.get(upperId) : void 0;
-      if (!upper2) continue;
-      const item = engineItemOf(upper2);
+      const upper3 = upperId ? byId.get(upperId) : void 0;
+      if (!upper3) continue;
+      const item = engineItemOf(upper3);
       const ownLowerKg = byId.get(lower.drumId)?.grossWeightKg ?? byId.get(lower.drumId)?.fallback?.grossWeightKg ?? lower.grossWeightKg;
       lower.grossWeightKg = ownLowerKg;
       const placed = {
-        drumId: upper2.id,
-        drumCode: upper2.code,
+        drumId: upper3.id,
+        drumCode: upper3.code,
         flangeMm: item.flangeMm,
         widthMm: item.widthMm,
         grossWeightKg: item.grossWeightKg,
@@ -82262,7 +83746,7 @@ function stackingOutlook(arr, units, specs, at2 = /* @__PURE__ */ new Date()) {
     const load = known5 ? placed.reduce((s2, x) => s2 + x.unit.grossWeightKg, 0) : null;
     const carried = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.au.onUnitId, x.unit]));
     const standing = new Map(placed.filter((x) => x.au.layer === 2 && x.au.onUnitId).map((x) => [x.unit.id, x.au.onUnitId]));
-    const verdict = (lower, upper2) => pairVerdict(lower, upper2, dims ?? null, load, { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, at2);
+    const verdict = (lower, upper3) => pairVerdict(lower, upper3, dims ?? null, load, { typeCode: c.typeCode, versions: specs.versions[c.typeCode] ?? [] }, at2);
     const freeLowers = placed.filter((x) => x.au.layer === 1 && x.unit.kind === "DRUM" && !carried.has(x.unit.id)).map((x) => x.unit);
     for (const x of placed) {
       if (x.unit.kind !== "DRUM") continue;
@@ -82272,10 +83756,10 @@ function stackingOutlook(arr, units, specs, at2 = /* @__PURE__ */ new Date()) {
         out.push({ unitId: x.unit.id, role: "UPPER", result: r.result, withUnitId: lowerId, reasons: r.reasons, missing: r.missing });
         continue;
       }
-      const upper2 = carried.get(x.unit.id);
-      if (upper2) {
-        const r = verdict(x.unit, upper2);
-        out.push({ unitId: x.unit.id, role: "LOWER", result: r.result, withUnitId: upper2.id, reasons: r.reasons, missing: r.missing });
+      const upper3 = carried.get(x.unit.id);
+      if (upper3) {
+        const r = verdict(x.unit, upper3);
+        out.push({ unitId: x.unit.id, role: "LOWER", result: r.result, withUnitId: upper3.id, reasons: r.reasons, missing: r.missing });
         continue;
       }
       const options = freeLowers.filter((l) => l.id !== x.unit.id).map((l) => ({ l, r: verdict(l, x.unit) }));
@@ -83047,8 +84531,8 @@ async function checkTechnicalContainerArrangement(inquiryId, actor, body2) {
   const after = parseArrangement(body2.arrangement);
   const before = body2.before === void 0 || body2.before === null ? null : parseArrangement(body2.before);
   const { built, specs } = await loadContainerStudyInputs(prisma5, inquiryId);
-  const empty = { stuffing: after.stuffing, containers: [] };
-  const check = checkArrangementMove(before ?? empty, after, built.units, specs, /* @__PURE__ */ new Date());
+  const empty2 = { stuffing: after.stuffing, containers: [] };
+  const check = checkArrangementMove(before ?? empty2, after, built.units, specs, /* @__PURE__ */ new Date());
   const byId = new Map(built.units.map((u) => [u.id, u]));
   const ev = check.evaluation;
   return { ok: check.ok, reasons: check.reasons, state: ev.state, violations: ev.violations, missingData: ev.missingData, containers: evaluationContainers(after, ev, byId), pairs: evaluationPairs(ev, byId) };
@@ -83111,7 +84595,7 @@ function route(handler) {
 }
 function sendFile(res, row2) {
   res.setHeader("Content-Type", row2.mimeType || "application/octet-stream");
-  res.setHeader("Content-Disposition", `attachment; filename="${row2.fileName.replace(/["\r\n]/g, "")}"`);
+  res.setHeader("Content-Disposition", attachmentDisposition(row2.fileName));
   res.send(row2.content ? Buffer.from(row2.content) : Buffer.alloc(0));
 }
 quotationFlowRouter.get("/reject-reasons", route((req, actor) => listRejectReasons(actor, { includeInactive: req.query.all === "true" }).then((reasons) => ({ reasons }))));
@@ -83216,6 +84700,12 @@ quotationFlowRouter.get(
   route(async (req, actor, res) => {
     const row2 = await readTechnicalOffer(req.params.id, req.params.lineId, req.params.attachmentId, actor);
     sendFile(res, row2);
+  })
+);
+quotationFlowRouter.get(
+  "/quotations/:id/technical/lines/:lineId/approved-tds",
+  route(async (req, actor, res) => {
+    sendFile(res, await readApprovedTds(req.params.id, req.params.lineId, actor));
   })
 );
 quotationFlowRouter.post(
@@ -84312,227 +85802,6 @@ function inquiryHeader(row2) {
       issuedAt: iso4(latestQuotation(row2).issuedAt)
     } : null
   };
-}
-
-// src/server/commercialProjection.ts
-init_laggingStorage();
-init_calculationCompleteness();
-init_inquiryCancelRequest();
-init_quotationDraftNumber();
-init_lineAttachmentVisibility();
-var CUSTOMER_HIDDEN_LINE_FIELDS = /* @__PURE__ */ new Set([
-  "costingRunId",
-  "costingReadinessStatus",
-  "costingCalculationId",
-  "materialCost",
-  "materialCostCurrency",
-  "unitCost",
-  "totalCost",
-  "margin",
-  "marginPercent",
-  "internalComments",
-  // R13-7A: a customer reads the packing type and the coil type of a cable; the reel, the plan (weights, pallets, alarms) stay internal.
-  "packingEnabled",
-  "packingPlan",
-  "reelCode"
-]);
-var CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = /* @__PURE__ */ new Set([
-  "transactionType",
-  "organization",
-  "exchangeRate",
-  "rawMaterialCurrency",
-  "rawMaterialExchangeRate",
-  "copperPriceRate",
-  "copperPriceUom",
-  "copperPriceSource",
-  "copperMarketQuoteDate",
-  "aluminiumPriceRate",
-  "aluminiumPriceUom",
-  "aluminiumPriceSource",
-  "aluminiumMarketQuoteDate",
-  "metalPriceDate",
-  "deliveryDestination",
-  "destinationPortCode",
-  "incoterms",
-  "inquiryProcessCode",
-  "inquiryProcessSource",
-  "inquiryProcessAssignedAt",
-  "workflowChannel",
-  "requestedFulfillmentType",
-  "submittedToSales",
-  "commercialApprovalStatus",
-  "productionStatus",
-  "releasedToProductionAt",
-  "releasedSalesOrderId",
-  "salesOrderNumber",
-  "submittedToSalesAt",
-  "preferredContainerType",
-  "salesApprovalStatus",
-  "salesApprovedAt",
-  "salesApprovedBy",
-  "containerStudy",
-  "cuttingPlan",
-  "portalLifecycle",
-  "displayInquiryNumber",
-  "acceptedAt",
-  "revisionDeadlineAt",
-  "revisionReason",
-  "copiedFromInquiryNumber",
-  "copiedFromVersion",
-  "contactPhone",
-  "destinationCountryCode",
-  "sourceQuotationId",
-  "sourceQuotationNumber",
-  "sourceQuotationVersion",
-  "cancelReason",
-  "canceledAt",
-  "cancelNote",
-  "headerLocked",
-  "supersededByVersion",
-  "supersededByInquiryId",
-  "supersededAt",
-  "versionChangeSummary",
-  "supersededChangeSummary"
-]);
-function projectCommercialMetadataForActor(metadata, actor) {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return metadata ?? null;
-  if (canViewInternalInquiryCosts(actor)) return metadata;
-  const source = metadata;
-  const visible = {};
-  for (const key2 of CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS) {
-    if (key2 in source) visible[key2] = source[key2];
-  }
-  const request = readCancelRequest(source);
-  if (request) {
-    visible.cancelRequest = {
-      requestedAt: request.requestedAt,
-      reason: request.reason,
-      status: request.status,
-      decidedAt: request.decidedAt,
-      replyReason: request.replyReason
-    };
-  }
-  return visible;
-}
-var CUSTOMER_HIDDEN_ORDER_FIELDS = [
-  "createdBy",
-  "idempotencyKey",
-  "integrationStatus",
-  "d365SyncStatus",
-  "d365SalesOrderId",
-  "d365Error",
-  "revisionNote",
-  "commitmentId",
-  "quotationId",
-  "supersedesSalesOrderId",
-  "availableStockQuantity",
-  "configurationId",
-  "bomVersion"
-];
-var CUSTOMER_HIDDEN_ORDER_LINE_FIELDS = [
-  "costingRunId",
-  "costingCalculationId",
-  "costingRunNumber",
-  "costingCalculationNumber",
-  "lineageSnapshot",
-  "materialCost",
-  "marginPercent",
-  "commitmentId",
-  "quotationId",
-  "supersedesSalesOrderId",
-  "availableStockQuantity",
-  "configurationId",
-  "bomVersion"
-];
-function isCustomerHiddenOrderKey(key2, exact) {
-  return exact.includes(key2) || /^d365/i.test(key2);
-}
-function omitKeys(row2, keys) {
-  const copy = { ...row2 };
-  for (const key2 of Object.keys(copy)) {
-    if (isCustomerHiddenOrderKey(key2, keys)) delete copy[key2];
-  }
-  return copy;
-}
-function projectSalesOrderForActor(order, actor) {
-  if (actor.userType !== "customer" || !order || typeof order !== "object") return order;
-  const projected = omitKeys(order, CUSTOMER_HIDDEN_ORDER_FIELDS);
-  if (!projected.documentApprovedAt) delete projected.formDetails;
-  delete projected.documentApprovedBy;
-  if (Array.isArray(projected.lines)) {
-    projected.lines = projected.lines.map((line) => omitKeys(line, CUSTOMER_HIDDEN_ORDER_LINE_FIELDS));
-  }
-  return projected;
-}
-function projectSalesOrderListForActor(orders, actor) {
-  return orders.map((order) => projectSalesOrderForActor(order, actor));
-}
-function projectLineCostingForActor(payload, actor, bomReadable) {
-  if (!payload || typeof payload !== "object") return payload;
-  if (actor.userType === "customer") return costingForCustomer(payload);
-  return bomReadable ? payload : costingTotalsOnly(payload);
-}
-function projectLineCalculationForActor(calculation, actor, bomReadable) {
-  const { inputSnapshot: _input, referenceSnapshot: _reference, snapshots: _snapshots, ...kept } = calculation;
-  return { ...bomReadable ? calculation : kept, outputSnapshot: projectLineCostingForActor(calculation.outputSnapshot, actor, bomReadable) };
-}
-function canViewInternalInquiryCosts(actor) {
-  if (actor.userType !== "customer") return true;
-  return false;
-}
-function projectInquiryForActor(inquiry, actor) {
-  if (canViewInternalInquiryCosts(actor)) {
-    return withVisibleLineAttachments(actor, inquiry);
-  }
-  const projected = { ...inquiry };
-  projected.commercialMetadata = projectCommercialMetadataForActor(
-    inquiry.commercialMetadata,
-    actor
-  );
-  if (Array.isArray(inquiry.lines)) {
-    projected.lines = inquiry.lines.map((line) => {
-      const next = { ...line };
-      const customerCosting = presentCustomerCostingFromLine({
-        costingCalculationId: line.costingCalculationId,
-        costingCalculated: line.costingCalculated,
-        costingReadinessStatus: line.costingReadinessStatus,
-        v2CurrentSnapshotId: line.v2CurrentSnapshotId,
-        importedEngineeringReady: Boolean(line.importedEngineeringReady)
-      });
-      next.costingCalculated = customerCosting.calculated;
-      next.customerCostingStatus = customerCosting.status;
-      if ("configurationPayload" in next) next.configurationPayload = withoutLaggingState(next.configurationPayload);
-      if (Array.isArray(next.attachments)) {
-        next.attachments = visibleLineAttachments(actor, next.attachments);
-      }
-      for (const field2 of CUSTOMER_HIDDEN_LINE_FIELDS) {
-        delete next[field2];
-      }
-      return next;
-    });
-  }
-  if (Array.isArray(inquiry.quotations)) {
-    projected.quotations = inquiry.quotations.map((q) => {
-      const next = { ...q };
-      if ("quotationNumber" in next) {
-        next.quotationNumber = customerOfferNumberLabel(next);
-      }
-      delete next.materialCostTotal;
-      delete next.sellingPrice;
-      delete next.commercialPricingStatus;
-      return next;
-    });
-  }
-  return projected;
-}
-function projectInquiryListForActor(inquiries, actor) {
-  return inquiries.map((row2) => projectInquiryForActor(row2, actor));
-}
-function projectQuotationListForActor(quotations, actor) {
-  return quotations.map((quotation) => {
-    if (!quotation?.inquiry) return quotation;
-    return { ...quotation, inquiry: projectInquiryForActor(quotation.inquiry, actor) };
-  });
 }
 
 // src/domain/salesSlaTimeline.ts
@@ -87418,13 +88687,13 @@ async function listWorkbookPriceCandidates() {
   const prisma5 = requirePrisma54();
   const fs9 = await import("node:fs");
   const path10 = await import("node:path");
-  const XLSX14 = await import("xlsx");
+  const XLSX15 = await import("xlsx");
   const filePath = path10.resolve("data/source/Raw Material List.xlsx");
   if (!fs9.existsSync(filePath)) {
     return { sourceFile: "Raw Material List.xlsx", candidates: [], missingFile: true };
   }
-  const wb = XLSX14.read(fs9.readFileSync(filePath), { type: "buffer" });
-  const rows = XLSX14.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+  const wb = XLSX15.read(fs9.readFileSync(filePath), { type: "buffer" });
+  const rows = XLSX15.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
   const codes = rows.map((r) => String(r["Raw Material Code"] || r.Code || "").trim()).filter(Boolean);
   const existing = await prisma5.rawMaterialPrice.findMany({
     where: { rawMaterialCode: { in: codes } },
@@ -87442,12 +88711,12 @@ async function listWorkbookPriceCandidates() {
     const workbookPrice = r.Price === "" || r.Price == null ? null : Number(r.Price);
     const workbookCurrency = String(r.Currency || "");
     const workbookUom = String(r.UofM || r.UOM || "");
-    const db13 = byCode.get(code) || [];
-    const approved = db13.find((p) => p.workflowStatus === "APPROVED" && p.isCurrent);
-    const draft = db13.find((p) => p.workflowStatus !== "APPROVED" && p.isCurrent);
+    const db14 = byCode.get(code) || [];
+    const approved = db14.find((p) => p.workflowStatus === "APPROVED" && p.isCurrent);
+    const draft = db14.find((p) => p.workflowStatus !== "APPROVED" && p.isCurrent);
     let action = "UNCHANGED";
     if (workbookPrice == null || !Number.isFinite(workbookPrice)) action = "UNCHANGED";
-    else if (!db13.length) action = "WORKBOOK_ONLY";
+    else if (!db14.length) action = "WORKBOOK_ONLY";
     else if (!approved) action = "REVIEW_DRAFT";
     else if (Number(approved.price) !== workbookPrice) action = "REVIEW_DRAFT";
     return {
@@ -87499,10 +88768,10 @@ async function previewGovernedCostingBulk(kind, rows, sourceFile) {
         previewRows.push({ ...row2, action: "ERROR" });
         return;
       }
-      const db13 = byCode.get(code) || [];
-      const approved = db13.find((p) => p.workflowStatus === "APPROVED");
-      const draft = db13.find((p) => p.workflowStatus === "DRAFT" || p.workflowStatus === "SUBMITTED");
-      if (!db13.length) {
+      const db14 = byCode.get(code) || [];
+      const approved = db14.find((p) => p.workflowStatus === "APPROVED");
+      const draft = db14.find((p) => p.workflowStatus === "DRAFT" || p.workflowStatus === "SUBMITTED");
+      if (!db14.length) {
         insertCount += 1;
         warnings.push({
           rowNumber,
@@ -88094,6 +89363,7 @@ function handleFormulaError(err, res) {
   if (e.code === "P2002") return res.status(409).json({ error: e.message, code: "DUPLICATE_CODE" });
   if (e.code === "NOT_FOUND") return res.status(404).json({ error: e.message, code: e.code });
   if (e.code === "INVALID_SCRAP_RATE") return res.status(422).json({ error: e.message, code: e.code });
+  if (e.code === "BOM_VERSION_CONFLICT") return res.status(409).json({ error: e.message, code: e.code });
   if (e.code === "INVALID_WORKFLOW_TRANSITION" || e.code === "VALIDATION_ERROR" || e.code === "EXCHANGE_RATE_NOT_EDITABLE" || e.code === "CURRENCY_IN_USE" || e.code === "OVERLAPPING_ACTIVE_PERIOD") {
     return res.status(e.code === "CURRENCY_IN_USE" ? 409 : 422).json({ error: e.message, code: e.code });
   }
@@ -93573,6 +94843,30 @@ v2PlatformRouter.get("/ia/service-boundaries", async (req, res) => {
 var import_express22 = require("express");
 init_salesPricingApproval2();
 init_pricingAlarms();
+
+// src/domain/vipPriceWarnings.ts
+init_inquiryProcessCommands();
+init_pricingAlarms();
+function missingDataPriceWarnings(quotation) {
+  const priced = (quotation?.lines ?? []).filter((line) => line.sellingPrice !== null);
+  const linesWith = (code) => priced.filter((line) => asAlarmCodeArray(line.alarmCodes).includes(code));
+  const warnings = [];
+  const noRule = linesWith(ALARM_FALLBACK_0PCT_MARGIN);
+  if (noRule.length > 0) {
+    const numbers = noRule.map((line) => Number(line.lineNumber)).sort((a, b) => a - b);
+    const which = noRule.length === priced.length ? "" : ` (${numbers.length === 1 ? "line" : "lines"} ${numbers.join(", ")})`;
+    warnings.push(`No approved pricing rule${which}: this price is the cost, with no margin.`);
+  }
+  if (linesWith(ALARM_QUOTE_FX_NOT_CONFIGURED).length > 0) {
+    warnings.push(`${quoteRateMissingText(quotation?.currency)} Check before using this price.`);
+  }
+  return warnings;
+}
+function vipQuotationPriceWarnings(quotation) {
+  return quotation?.inquiry && canCalculateInquiry(quotation.inquiry) ? missingDataPriceWarnings(quotation) : [];
+}
+
+// src/server/v2InquiryConfigurationRoutes.ts
 init_salesOfferOwnerGuard();
 init_inquiryProcessCommands();
 init_quotationDraftNumber();
@@ -95627,7 +96921,19 @@ function throwCode3(message, code, extra) {
   throw err;
 }
 function projectCalculateResultForActor2(result, actor) {
-  return projectCalculateResultForActor(result, actor);
+  if (isInternalActor(actor)) return result;
+  const customer = projectCalculateResultForActor(result, { userType: "customer" });
+  if (isVipCustomer(actor)) return customer;
+  const headerMetal = /copper price|alumini?um price|published cash ask/i;
+  const reasons = (messages) => (messages || []).flatMap((m2) => headerMetal.test(m2) ? [m2] : messagesWithoutMaterials([m2], result));
+  const { priceWarnings: _priceWarnings, ...ordinary } = customer;
+  return {
+    ...ordinary,
+    gates: (customer.gates || []).map((gate) => ({ ...gate, message: reasons([gate.message])[0] ?? "" })),
+    blockingReasons: reasons(customer.blockingReasons),
+    optionalWarnings: reasons(customer.optionalWarnings),
+    lines: (customer.lines || []).map((line) => projectCalculateLineForActor({ ...line, blockingReasons: reasons(line.blockingReasons) }, actor))
+  };
 }
 async function loadVipLineReadinessInputs(inquiryId, actor) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
@@ -96087,6 +97393,8 @@ async function calculateInquiryOnTarget(inquiryId, actor, options) {
   const pricedQuotation = await persistV2QuotationPricingForVipCalculate(inquiry.id, actor, {
     vipCalculateSnapshot: buildVipCalculateSnapshot(optionalComponents)
   });
+  const priceWarnings = missingDataPriceWarnings(pricedQuotation);
+  const warned = priceWarnings.length > 0 ? { priceWarnings } : {};
   let financialOffer = null;
   try {
     const offer = await createFinancialOfferSnapshot({ inquiryId: inquiry.id }, actor);
@@ -96158,7 +97466,8 @@ async function calculateInquiryOnTarget(inquiryId, actor, options) {
       quotation: null,
       financialOffer: null,
       decision5Status: DECISION5_STATUS,
-      idempotent: false
+      idempotent: false,
+      ...warned
     };
   }
   const calculateSnapshot = buildVipCalculateSnapshot(optionalComponents);
@@ -96221,7 +97530,8 @@ async function calculateInquiryOnTarget(inquiryId, actor, options) {
     },
     financialOffer,
     decision5Status: DECISION5_STATUS,
-    idempotent: !quotationCreated && !options?.recalculate
+    idempotent: !quotationCreated && !options?.recalculate,
+    ...warned
   };
 }
 async function calculateInquiry(inquiryId, actor, options) {
@@ -99523,34 +100833,6 @@ async function requireV2InquiryAuth(req, res) {
   }
   return actor;
 }
-function projectCustomerQuotation(quotation) {
-  if (!quotation) return null;
-  const lines = Array.isArray(quotation.lines) ? quotation.lines : [];
-  return {
-    id: quotation.id,
-    // "Draft" until Sales issues the offer: the customer never sees a reserved number or the draft placeholder.
-    quotationNumber: customerOfferNumberLabel(quotation),
-    versionNo: quotation.versionNo,
-    status: quotation.status,
-    issuedAt: quotation.issuedAt,
-    validUntil: quotation.validUntil,
-    validityDays: quotation.validityDays,
-    commercialPricingStatus: quotation.commercialPricingStatus,
-    technicalOfferStatus: quotation.technicalOfferStatus,
-    commercialOfferStatus: quotation.commercialOfferStatus,
-    sellingPrice: quotation.sellingPrice,
-    customerDecision: quotation.customerDecision,
-    customerDecisionReason: quotation.customerDecisionReason,
-    customerDecisionAt: quotation.customerDecisionAt,
-    lines: lines.map((line) => ({
-      id: line.id,
-      lineNumber: line.lineNumber,
-      itemDescription: line.itemDescription,
-      plannedLengthM: line.plannedLengthM,
-      sellingPrice: line.sellingPrice
-    }))
-  };
-}
 function handleErr2(err, res) {
   const e = err;
   if (e.code === "NOT_FOUND") return res.status(404).json({ error: e.message, code: e.code });
@@ -99999,8 +101281,10 @@ function v2QuotationReadHandler(deps) {
     try {
       await deps.authorizeView(actor);
       const quotation = await deps.getQuotation(req.params.id, actor);
-      if (actor.userType === "customer") {
-        return res.json({ quotation: projectCustomerQuotation(quotation) });
+      const priceWarnings = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
+      const warned = (view2) => view2 && priceWarnings.length > 0 ? { ...view2, priceWarnings } : view2;
+      if (!isInternalActor(actor)) {
+        return res.json({ quotation: warned(projectV2QuotationForCustomer(quotation)) });
       }
       const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
       const pricingAlarm = quotation ? buildPricingAlarmView(
@@ -100010,7 +101294,7 @@ function v2QuotationReadHandler(deps) {
       ) : null;
       const offerOwner = await deps.offerOwnerFor(req.params.id, actor);
       const view = quotation ? withLinesFreightAtCost(quotation) : quotation;
-      res.json({ quotation: view, pricingApproval, pricingAlarm, offerOwner });
+      res.json({ quotation: warned(view), pricingApproval, pricingAlarm, offerOwner });
     } catch (err) {
       handleErr2(err, res);
     }
@@ -100106,7 +101390,7 @@ v2InquiryConfigurationRouter.post("/:id/quotation/customer-decision", async (req
       decision,
       reason: body2.reason
     });
-    res.json({ quotation: actor.userType === "customer" ? projectCustomerQuotation(quotation) : quotation });
+    res.json({ quotation: isInternalActor(actor) ? quotation : projectV2QuotationForCustomer(quotation) });
   } catch (err) {
     handleErr2(err, res);
   }
@@ -100375,29 +101659,29 @@ async function catalogCustomerScope(actor) {
   return customerCatalogScopeFor(actor.customerMasterIds ?? []);
 }
 function parseProductQuery(query) {
-  const pick3 = (key2) => typeof query[key2] === "string" ? query[key2] : void 0;
+  const pick4 = (key2) => typeof query[key2] === "string" ? query[key2] : void 0;
   return {
-    category: pick3("category"),
-    q: pick3("q") || pick3("search"),
-    voltageClass: pick3("voltageClass"),
-    voltage: pick3("voltage"),
-    conductor: pick3("conductor"),
-    conductorSize: pick3("conductorSize") || pick3("size"),
-    cores: pick3("cores"),
-    insulation: pick3("insulation"),
-    screen: pick3("screen"),
-    armour: pick3("armour"),
-    sheath: pick3("sheath"),
-    standard: pick3("standard"),
-    sheathColour: pick3("sheathColour"),
-    coreColour: pick3("coreColour"),
-    diameter: pick3("diameter"),
-    weight: pick3("weight"),
-    specialAdditives: pick3("specialAdditives"),
-    page: pick3("page") ? Number(pick3("page")) : void 0,
-    pageSize: pick3("pageSize") ? Number(pick3("pageSize")) : void 0,
-    sortBy: pick3("sortBy") || pick3("sort"),
-    sortDir: pick3("sortDir")
+    category: pick4("category"),
+    q: pick4("q") || pick4("search"),
+    voltageClass: pick4("voltageClass"),
+    voltage: pick4("voltage"),
+    conductor: pick4("conductor"),
+    conductorSize: pick4("conductorSize") || pick4("size"),
+    cores: pick4("cores"),
+    insulation: pick4("insulation"),
+    screen: pick4("screen"),
+    armour: pick4("armour"),
+    sheath: pick4("sheath"),
+    standard: pick4("standard"),
+    sheathColour: pick4("sheathColour"),
+    coreColour: pick4("coreColour"),
+    diameter: pick4("diameter"),
+    weight: pick4("weight"),
+    specialAdditives: pick4("specialAdditives"),
+    page: pick4("page") ? Number(pick4("page")) : void 0,
+    pageSize: pick4("pageSize") ? Number(pick4("pageSize")) : void 0,
+    sortBy: pick4("sortBy") || pick4("sort"),
+    sortDir: pick4("sortDir")
   };
 }
 v2CableSearchRouter.get("/products/facets", async (req, res) => {
@@ -101391,8 +102675,8 @@ function metadataRecord6(value) {
 }
 function asText(value) {
   if (value == null) return null;
-  const text18 = String(value).trim();
-  return text18 ? text18 : null;
+  const text19 = String(value).trim();
+  return text19 ? text19 : null;
 }
 function parseRegion(value) {
   return value === "Europe" || value === "Africa" ? value : null;
@@ -103561,8 +104845,8 @@ async function exportInquiryExcel(inquiryId, actor) {
   const inquiry = await getInquiryById(inquiryId);
   if (!inquiry) throw issue("NOT_FOUND", "Inquiry not found.");
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  const projected = projectInquiryForActor(inquiry, actor);
-  const includeInternal = canViewInternalInquiryCosts(actor);
+  const projected = projectInquiryForActor2(inquiry, actor);
+  const includeInternal = canViewInternalInquiryCosts2(actor);
   const prisma5 = requirePrisma6();
   const drums = await prisma5.drumMaster.findMany({ select: { drumCode: true, description: true } });
   const drumsByCode = new Map(drums.map((row2) => [row2.drumCode, row2]));
@@ -104281,11 +105565,8 @@ inquiriesRouter.get("/:id", async (req, res) => {
   try {
     const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) return res.status(404).json({ error: "Inquiry not found." });
-    try {
-      assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-    } catch (err) {
-      if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    }
+    const refused = inquiryOwnershipRefusal(actor, inquiry.customerId, inquiry.customerMasterId);
+    if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
     let shipmentMasters = {
       destinationPorts: [],
       incoterms: [],
@@ -104303,7 +105584,7 @@ inquiriesRouter.get("/:id", async (req, res) => {
     const phone = await primaryCustomerPhone(inquiry.customerMasterId);
     const withContact = { ...inquiry, customerContact: phone ? { phone } : null };
     res.json({
-      inquiry: projectInquiryForActor(
+      inquiry: projectInquiryForActor2(
         actor.userType === "customer" ? (await withCustomerRequestStages([withContact]))[0] : withContact,
         actor
       ),
@@ -104336,7 +105617,7 @@ inquiriesRouter.post("/", async (req, res) => {
   try {
     const inquiry = await createInquiry(req.body || {}, actor);
     res.status(201).json({
-      inquiry: projectInquiryForActor(inquiry, actor),
+      inquiry: projectInquiryForActor2(inquiry, actor),
       message: "Commercial inquiry created successfully."
     });
   } catch (err) {
@@ -104353,7 +105634,7 @@ inquiriesRouter.patch("/:id", async (req, res) => {
   if (!actor) return;
   try {
     const inquiry = await updateInquiry(req.params.id, req.body || {}, actor);
-    res.json({ inquiry: projectInquiryForActor(inquiry, actor), message: "Inquiry updated successfully." });
+    res.json({ inquiry: projectInquiryForActor2(inquiry, actor), message: "Inquiry updated successfully." });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
     if (err.code === "INVALID_STATE") return res.status(409).json({ error: err.message, code: err.code });
@@ -104370,8 +105651,8 @@ inquiriesRouter.post("/:id/lines", async (req, res) => {
     await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
     const inquiry = await getInquiryById(targetInquiryId, inquiryFileViewerOf(actor));
     res.status(201).json({
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
-      inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : void 0,
+      line: projectInquiryForActor2({ lines: [line] }, actor).lines?.[0],
+      inquiry: inquiry ? projectInquiryForActor2(inquiry, actor) : void 0,
       message: "Inquiry line added successfully."
     });
   } catch (err) {
@@ -104392,7 +105673,7 @@ inquiriesRouter.post("/:id/lines/reorder", async (req, res) => {
   try {
     const lineIds = Array.isArray(req.body?.lineIds) ? req.body.lineIds : [];
     const inquiry = await reorderInquiryLines(req.params.id, lineIds, actor);
-    res.json({ inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : null });
+    res.json({ inquiry: inquiry ? projectInquiryForActor2(inquiry, actor) : null });
   } catch (err) {
     if (err.code === "INVALID_STATE") return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -104408,7 +105689,7 @@ inquiriesRouter.patch("/:id/lines/:lineId", async (req, res) => {
       await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
     }
     res.json({
-      line,
+      line: projectChangedLineForActor(line, actor),
       revisedInquiryId: line.inquiryId !== req.params.id ? line.inquiryId : void 0,
       message: "Inquiry line updated successfully."
     });
@@ -104424,7 +105705,7 @@ inquiriesRouter.post("/:id/lines/:lineId/drum-schedule/confirm", async (req, res
   try {
     const result = await confirmInquiryDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: result.line,
+      line: projectChangedLineForActor(result.line, actor),
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || "CONFIRMED",
       message: "Drum plan confirmed."
@@ -104444,7 +105725,7 @@ inquiriesRouter.post("/:id/lines/:lineId/drum-schedule/auto-optimize", async (re
     assertCanUseDrumOptimization(actor);
     const result = await autoOptimizeInquiryLineDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: result.line,
+      line: projectChangedLineForActor(result.line, actor),
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || "CONFIRMED",
       summary: result.summary,
@@ -104481,7 +105762,7 @@ inquiriesRouter.post("/:id/lines/:lineId/duplicate", async (req, res) => {
   try {
     const line = await duplicateInquiryLine(req.params.id, req.params.lineId, actor);
     res.status(201).json({
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
+      line: projectInquiryForActor2({ lines: [line] }, actor).lines?.[0],
       message: "Inquiry line duplicated successfully."
     });
   } catch (err) {
@@ -104522,7 +105803,7 @@ inquiriesRouter.get("/:id/lines/:lineId/attachments/:attachmentId", async (req, 
   try {
     const row2 = await downloadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.setHeader("Content-Type", row2.mimeType);
-    res.setHeader("Content-Disposition", `attachment; filename="${row2.fileName.replace(/"/g, "")}"`);
+    res.setHeader("Content-Disposition", attachmentDisposition(row2.fileName));
     res.send(row2.content);
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
@@ -104559,12 +105840,12 @@ inquiriesRouter.post("/:id/calculate-cost", async (req, res) => {
     const { inquiry, lines } = await calculateInquiryCost(req.params.id, actor);
     const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
-      inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : void 0,
-      lines: lines.map((row2) => ({
+      inquiry: inquiry ? projectInquiryForActor2(inquiry, actor) : void 0,
+      lines: lines.map((row2) => projectCalculateLineForActor({
         ...row2,
         blockingReasons: bomReadable ? row2.blockingReasons : messagesWithoutMaterials(row2.blockingReasons, row2.result),
         result: row2.result ? projectLineCostingForActor(row2.result, actor, bomReadable) : void 0
-      })),
+      }, actor)),
       message: "Inquiry costing completed."
     });
   } catch (err) {
@@ -104596,8 +105877,8 @@ inquiriesRouter.post("/:id/lines/:lineId/calculate-cost", async (req, res) => {
     const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id, inquiryFileViewerOf(actor)) : null;
     res.json({
       result: projectLineCostingForActor(result, actor, bomReadable),
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
-      inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : void 0,
+      line: projectInquiryForActor2({ lines: [line] }, actor).lines?.[0],
+      inquiry: inquiry ? projectInquiryForActor2(inquiry, actor) : void 0,
       message: "Cost calculated successfully."
     });
   } catch (err) {
@@ -104626,7 +105907,7 @@ inquiriesRouter.get("/:id/lines/:lineId/costing", async (req, res) => {
     res.json({
       ...costing,
       breakdown: projectLineCostingForActor(costing.breakdown, actor, bomReadable),
-      line: projectInquiryForActor({ lines: [costing.line] }, actor).lines?.[0] ?? costing.line,
+      line: projectInquiryForActor2({ lines: [costing.line] }, actor).lines?.[0],
       calculation: costing.calculation ? projectLineCalculationForActor(costing.calculation, actor, bomReadable) : null
     });
   } catch (err) {
@@ -104693,7 +105974,7 @@ inquiriesRouter.get("/:id/activity", async (req, res) => {
   if (!actor) return;
   try {
     const events = await listInquiryActivity(req.params.id, actor);
-    res.json({ events });
+    res.json({ events: events.map((event) => projectActivityEventForActor(event, actor)) });
   } catch (err) {
     if (err.code === "NOT_FOUND") return res.status(404).json({ error: err.message });
     if (err.code === "UNAUTHORIZED") return res.status(403).json({ error: err.message, code: err.code });
@@ -104705,7 +105986,7 @@ inquiriesRouter.post("/:id/submit", async (req, res) => {
   if (!actor) return;
   try {
     const inquiry = await submitInquiry(req.params.id, actor);
-    res.json({ inquiry: projectInquiryForActor(inquiry, actor), message: "Commercial inquiry submitted successfully." });
+    res.json({ inquiry: projectInquiryForActor2(inquiry, actor), message: "Commercial inquiry submitted successfully." });
   } catch (err) {
     if (err.code === "EMPTY_INQUIRY") return res.status(400).json({ error: err.message });
     if (err.code === "INQUIRY_PROCESS_ACTION_DENIED") {
@@ -104741,7 +106022,7 @@ inquiriesRouter.post("/:id/revisions", async (req, res) => {
     const { createPortalRevision: createPortalRevision2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
     const inquiry = await createPortalRevision2(req.params.id, reason, actor);
     res.status(201).json({
-      inquiry: projectInquiryForActor(inquiry, actor),
+      inquiry: projectInquiryForActor2(inquiry, actor),
       message: `Revision V${inquiry.versionNo} created.`
     });
   } catch (err) {
@@ -104761,7 +106042,7 @@ inquiriesRouter.post("/:id/discard-revision", async (req, res) => {
     const { discardPortalRevision: discardPortalRevision2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
     const inquiry = await discardPortalRevision2(req.params.id, actor);
     res.json({
-      inquiry: projectInquiryForActor(inquiry, actor),
+      inquiry: projectInquiryForActor2(inquiry, actor),
       message: "Revision discarded. The previous approved inquiry is current again."
     });
   } catch (err) {
@@ -104778,7 +106059,7 @@ inquiriesRouter.post("/:id/new-version", async (req, res) => {
     const reason = typeof req.body?.reason === "string" ? req.body.reason : void 0;
     const inquiry = await createInquiryRevision(req.params.id, actor, reason);
     res.status(201).json({
-      inquiry: projectInquiryForActor(inquiry, actor),
+      inquiry: projectInquiryForActor2(inquiry, actor),
       message: `Copied to new version V${inquiry.versionNo}.`
     });
   } catch (err) {
@@ -104797,7 +106078,7 @@ inquiriesRouter.post("/:id/cancel", async (req, res) => {
     const inquiry = await cancelInquiry(req.params.id, actor, { reason: body2.reason });
     const requested = inquiry?.status !== "CANCELLED" && isCancelRequestPending(inquiry?.commercialMetadata);
     res.json({
-      inquiry: projectInquiryForActor(inquiry, actor),
+      inquiry: projectInquiryForActor2(inquiry, actor),
       cancelRequested: requested,
       message: requested ? "Cancel requested. Sales must confirm it because the sales order already exists." : "Inquiry cancelled successfully."
     });
@@ -104817,7 +106098,7 @@ inquiriesRouter.post("/:id/copy", async (req, res) => {
     const { copyInquiryAsNew: copyInquiryAsNew2 } = await Promise.resolve().then(() => (init_inquiryPortalLifecycleRepository(), inquiryPortalLifecycleRepository_exports));
     const inquiry = await copyInquiryAsNew2(req.params.id, actor);
     res.status(201).json({
-      inquiry: projectInquiryForActor(inquiry, actor),
+      inquiry: projectInquiryForActor2(inquiry, actor),
       message: "Inquiry copied as a new Open inquiry."
     });
   } catch (err) {
@@ -104833,7 +106114,7 @@ inquiriesRouter.post("/:id/send-to-sales", async (req, res) => {
   try {
     const result = await sendInquiryToSales(req.params.id, req.body || {}, actor);
     res.json({
-      inquiry: result.inquiry,
+      inquiry: projectChangedInquiryForActor(result.inquiry, actor),
       alreadySent: result.alreadySent,
       message: result.alreadySent ? "Inquiry was already sent to Sales." : "Inquiry sent to Sales."
     });
@@ -104877,7 +106158,7 @@ inquiriesRouter.post("/:id/approve", async (req, res) => {
       }
     }
     res.json({
-      inquiry: projectInquiryForActor(inquiry, actor),
+      inquiry: projectInquiryForActor2(inquiry, actor),
       message: "Inquiry accepted."
     });
   } catch (err) {
@@ -104932,20 +106213,20 @@ async function requireQuotationListActor(req, res) {
   return actor;
 }
 async function loadScopedQuotations(actor, req) {
-  const text18 = (key2) => typeof req.query[key2] === "string" ? req.query[key2] : void 0;
+  const text19 = (key2) => typeof req.query[key2] === "string" ? req.query[key2] : void 0;
   const filter = {
-    status: text18("status"),
-    portalStatus: text18("portalStatus"),
+    status: text19("status"),
+    portalStatus: text19("portalStatus"),
     isCurrent: req.query.isCurrent !== void 0 ? req.query.isCurrent === "true" : void 0,
-    q: text18("q"),
-    dateFrom: text18("dateFrom"),
-    dateTo: text18("dateTo")
+    q: text19("q"),
+    dateFrom: text19("dateFrom"),
+    dateTo: text19("dateTo")
   };
   if (actor.userType === "customer") {
     const scope = await resolveCustomerScope(actor);
     return listQuotations({ customerIds: scope.matchKeys, customerMasterIds: scope.masterIds, ...filter });
   }
-  return listQuotations({ customerId: text18("customerId"), ...filter });
+  return listQuotations({ customerId: text19("customerId"), ...filter });
 }
 quotationsRouter.get("/", async (req, res) => {
   const actor = await requireQuotationListActor(req, res);
@@ -104958,7 +106239,7 @@ quotationsRouter.get("/", async (req, res) => {
     }
     const loaded = await loadScopedQuotations(actor, req);
     const quotations = bucket ? filterQuotationsByBucket(loaded, bucket, /* @__PURE__ */ new Date()) : loaded;
-    res.json({ quotations: projectQuotationListForActor(quotations, actor) });
+    res.json({ quotations: projectQuotationListForActor2(quotations, actor) });
   } catch (err) {
     if (err instanceof DomainError && (err.code === "FORBIDDEN" || err.code === "UNAUTHORIZED")) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -105002,14 +106283,11 @@ quotationsRouter.get("/:id", async (req, res) => {
       parsedVersion != null && Number.isFinite(parsedVersion) ? { versionNo: parsedVersion } : void 0
     );
     if (!quotation) return res.status(404).json({ error: "Quotation not found." });
-    if (actor.userType === "customer") {
-      try {
-        assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
-      } catch (err) {
-        if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-      }
+    if (!isInternalActor(actor)) {
+      const refused = inquiryOwnershipRefusal({ ...actor, userType: "customer" }, quotation.customerId, quotation.customerMasterId);
+      if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
     }
-    res.json({ quotation });
+    res.json({ quotation: projectQuotationForActor(quotation, actor) });
   } catch (err) {
     if (err instanceof DomainError && (err.code === "FORBIDDEN" || err.code === "UNAUTHORIZED")) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -105788,7 +107066,7 @@ pricingMasterRouter.get("/export", async (req, res) => {
   }
   try {
     const rules = await listCommercialPricingRules();
-    const XLSX14 = await import("xlsx");
+    const XLSX15 = await import("xlsx");
     const headers = [
       "Rule Code",
       "Rule Name",
@@ -105833,10 +107111,10 @@ pricingMasterRouter.get("/export", async (req, res) => {
       r.maxDiscountAllowed != null ? Number(r.maxDiscountAllowed) : "",
       r.comment || ""
     ]);
-    const ws = XLSX14.utils.aoa_to_sheet([headers, ...data]);
-    const wb = XLSX14.utils.book_new();
-    XLSX14.utils.book_append_sheet(wb, ws, "Pricing Rules");
-    const buf = XLSX14.write(wb, { type: "buffer", bookType: "xlsx" });
+    const ws = XLSX15.utils.aoa_to_sheet([headers, ...data]);
+    const wb = XLSX15.utils.book_new();
+    XLSX15.utils.book_append_sheet(wb, ws, "Pricing Rules");
+    const buf = XLSX15.write(wb, { type: "buffer", bookType: "xlsx" });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="Commercial_Pricing_Rules.xlsx"');
     res.send(buf);
@@ -106111,7 +107389,7 @@ function attachCommercialApprovalRoutes(quotationsRouter2) {
     if (!actor) return;
     try {
       const commitment = await createCommitmentFromQuotation(req.params.id, actor);
-      res.status(201).json({ commitment, message: "Commercial commitment created from approved quotation." });
+      res.status(201).json({ commitment: projectCommitmentForActor(commitment, actor), message: "Commercial commitment created from approved quotation." });
     } catch (err) {
       sendDomainError7(res, err);
     }
@@ -106125,7 +107403,7 @@ commercialCommitmentsRouter.get("/", async (req, res) => {
     const status = typeof req.query.status === "string" ? req.query.status : void 0;
     const inquiryId = typeof req.query.inquiryId === "string" ? req.query.inquiryId : void 0;
     const commitments = await listCommitments(actor, { ...scope, status, inquiryId });
-    res.json({ commitments });
+    res.json({ commitments: commitments.map((commitment) => projectCommitmentForActor(commitment, actor)) });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -106141,7 +107419,7 @@ commercialCommitmentsRouter.post("/", async (req, res) => {
     }
     const fulfillmentType = req.body?.fulfillmentType;
     const commitment = await createCommitmentFromQuotation(quotationId, actor, { fulfillmentType });
-    res.status(201).json({ commitment, message: "Commercial commitment created from approved quotation." });
+    res.status(201).json({ commitment: projectCommitmentForActor(commitment, actor), message: "Commercial commitment created from approved quotation." });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -106151,7 +107429,7 @@ commercialCommitmentsRouter.get("/:id", async (req, res) => {
   if (!actor) return;
   try {
     const commitment = await getCommitmentById(req.params.id, actor);
-    res.json({ commitment });
+    res.json({ commitment: projectCommitmentForActor(commitment, actor) });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -106311,7 +107589,7 @@ epcSalesOrdersRouter.get("/:id", async (req, res) => {
   if (!actor) return;
   try {
     const salesOrder = await getSalesOrderById(req.params.id, actor);
-    res.json({ salesOrder: projectSalesOrderForActor(salesOrder, actor) });
+    res.json({ salesOrder: projectSalesOrderForActor2(salesOrder, actor) });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -106323,7 +107601,7 @@ epcSalesOrdersRouter.get("/:id/pdf", async (req, res) => {
     const salesOrder = await getSalesOrderById(req.params.id, actor);
     const { buildSalesOrderDocument: buildSalesOrderDocument2 } = await Promise.resolve().then(() => (init_salesOrderDocument(), salesOrderDocument_exports));
     const { renderSalesOrderPdf: renderSalesOrderPdf2 } = await Promise.resolve().then(() => (init_salesOrderPdfRenderer(), salesOrderPdfRenderer_exports));
-    const model = buildSalesOrderDocument2(projectSalesOrderForActor(salesOrder, actor), {
+    const model = buildSalesOrderDocument2(projectSalesOrderForActor2(salesOrder, actor), {
       printedBy: actor.name || actor.username || actor.email || "",
       printedAt: /* @__PURE__ */ new Date(),
       includeFormDetails: actor.userType !== "customer" || Boolean(salesOrder.documentApprovedAt)
@@ -106369,7 +107647,7 @@ salesAgreementsRouter.get("/", async (req, res) => {
     const scope = await customerListFilter(actor);
     const commitmentId = typeof req.query.commitmentId === "string" ? req.query.commitmentId : void 0;
     const agreements = await listSalesAgreements(actor, { ...scope, commitmentId });
-    res.json({ agreements });
+    res.json({ agreements: agreements.map((agreement) => projectSalesAgreementForActor(agreement, actor)) });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -106396,7 +107674,7 @@ salesAgreementsRouter.get("/:id", async (req, res) => {
   if (!actor) return;
   try {
     const agreement = await getSalesAgreementById(req.params.id, actor);
-    res.json({ agreement });
+    res.json({ agreement: projectSalesAgreementForActor(agreement, actor) });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -106406,7 +107684,7 @@ salesAgreementsRouter.get("/:id/releases", async (req, res) => {
   if (!actor) return;
   try {
     const releases = await listAgreementReleases(req.params.id, actor);
-    res.json({ releases });
+    res.json({ releases: releases.map((release) => projectAgreementReleaseForActor(release, actor)) });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -106430,7 +107708,7 @@ agreementReleasesRouter.get("/:id", async (req, res) => {
   if (!actor) return;
   try {
     const release = await getAgreementReleaseById(req.params.id, actor);
-    res.json({ release });
+    res.json({ release: projectAgreementReleaseForActor(release, actor) });
   } catch (err) {
     sendDomainError7(res, err);
   }
@@ -108321,279 +109599,382 @@ rfqIntakeRouter.post("/inquiries/:id/commit", async (req, res) => {
 // src/server/cableLibrary/cableImportRoutes.ts
 var import_express41 = require("express");
 init_auth();
+init_domainError();
 
 // src/server/cableLibrary/cableImportService.ts
-var import_node_crypto23 = require("node:crypto");
-var XLSX13 = __toESM(require("xlsx"), 1);
-var import_client31 = require("@prisma/client");
+var import_node_crypto25 = require("node:crypto");
+var XLSX14 = __toESM(require("xlsx"), 1);
+var import_client34 = require("@prisma/client");
 init_domainError();
 init_db();
 init_serverAudit();
 init_userNotificationService();
 init_englishOnlyValidation();
-init_customCableBom();
 init_cableImport();
-init_cableDocumentReader();
-init_cableProposalService();
-init_cableImportApply();
-init_cableVersionContext();
-var MAX_BYTES = 8 * 1024 * 1024;
-function db12() {
-  const prisma5 = getPrisma();
-  if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
-  return prisma5;
-}
-var rolesOf2 = (actor) => [...actor.roles ?? [], ...actor.role ? [actor.role] : []];
-function assertSignedIn(actor) {
-  if (!actor.id) throw issue("UNAUTHORIZED", "Sign in is required.");
-  if (actor.userType === "customer") throw issue("UNAUTHORIZED", "The cable import is for the Technical Office.");
-}
-function importTemplateWorkbook() {
-  const wb = XLSX13.utils.book_new();
-  const cables = XLSX13.utils.aoa_to_sheet([[...IMPORT_CABLE_COLUMNS]]);
-  cables["!cols"] = IMPORT_CABLE_COLUMNS.map((c) => ({ wch: Math.max(14, c.length + 2) }));
-  XLSX13.utils.book_append_sheet(wb, cables, IMPORT_CABLES_SHEET);
-  const bom = XLSX13.utils.aoa_to_sheet([[...IMPORT_BOM_COLUMNS]]);
-  bom["!cols"] = IMPORT_BOM_COLUMNS.map((c) => ({ wch: Math.max(16, c.length + 2) }));
-  XLSX13.utils.book_append_sheet(wb, bom, IMPORT_BOM_SHEET);
-  return XLSX13.write(wb, { type: "buffer", bookType: "xlsx" });
-}
-function assertCanDownloadTemplate(actor) {
-  assertSignedIn(actor);
-  if (!canSeeCableImports(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
-}
-async function activeManagers(exceptUserId) {
-  return db12().userAccount.findMany({
-    where: { isActive: true, isLocked: false, status: "ACTIVE", userType: "internal", roles: { some: { role: { code: TO_MANAGER_ROLE } } }, ...exceptUserId ? { id: { not: exceptUserId } } : {} },
-    select: { id: true }
+
+// src/domain/cableLibrary/cableImportReview.ts
+init_cableImport();
+var text17 = (v) => v === null || v === void 0 ? "" : String(v).trim();
+var NUMBER_FIELDS = /* @__PURE__ */ new Set(["diameter", "weight"]);
+var shownCurrent = (field2, value) => NUMBER_FIELDS.has(field2) && Number(value) === 0 ? "" : text17(value);
+function fieldsOf(row2, current, live) {
+  const values = IMPORT_CABLE_COLUMNS.reduce((out, c) => ({ ...out, [c]: text17(row2.values[c]) }), {});
+  const staged = { sheetRow: 0, materialNumber: row2.materialNumber, c2No: values["C2 No."] || null, designation: values.Designation, values };
+  const change = live ? current ? proposedChangeOf(staged, current.cable) : {} : row2.proposedChange ?? {};
+  return IMPORT_CABLE_COLUMNS.map((label2) => {
+    const file = values[label2];
+    const compared = IMPORT_COMPARED_FIELDS.find((f) => f.column === label2)?.field;
+    const base = { label: label2, file, keptByRule: false };
+    if (!row2.existingMaterial) return { ...base, current: null, state: file ? "NEW" : "NOT_GIVEN" };
+    if (!compared) {
+      const now2 = live && current ? text17(current.cable[label2 === "C2 No." ? "itemCode" : "materialNumber"]) : null;
+      const differs = Boolean(file) && now2 !== null && file.toUpperCase() !== now2.toUpperCase();
+      return { ...base, current: now2, state: file ? "SAME" : "NOT_GIVEN", keptByRule: differs };
+    }
+    const stored = change[compared];
+    const now = live ? current ? shownCurrent(compared, current.cable[compared]) : null : stored ? stored.from : null;
+    return { ...base, current: now, state: !file ? "NOT_GIVEN" : stored ? "CHANGED" : "SAME" };
   });
 }
-function sheetTable(wb, name) {
-  const actual = wb.SheetNames.find((n2) => n2.trim().toLowerCase() === name.toLowerCase());
-  return actual ? XLSX13.utils.sheet_to_json(wb.Sheets[actual], { header: 1, blankrows: false, raw: false }) : null;
+function liveBomOf(file, current) {
+  return pairImportBom(file, current).map(({ line, now, state }) => {
+    const of = line ?? now;
+    return {
+      rawMaterialCode: of.rawMaterialCode,
+      description: null,
+      processStage: importBomStage(of.processStage),
+      consumption: line ? line.consumption : null,
+      uom: line ? line.uom : null,
+      currentConsumption: now ? now.consumption : null,
+      currentUom: now ? now.uom : null,
+      state
+    };
+  });
 }
-async function uploadCableImport(body2, actor) {
-  assertSignedIn(actor);
-  if (!canUploadCableImport(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only Technical Office engineers and managers upload a cable import.");
-  const fileName = String(body2.fileName ?? "").trim().slice(0, 200);
-  if (!fileName) throw issue("VALIDATION_FAILED", "Choose the template file.");
-  const bytes = Buffer.from(String(body2.contentBase64 ?? "").replace(/^data:[^;]+;base64,/, ""), "base64");
-  if (bytes.length === 0) throw issue("VALIDATION_FAILED", "The file is empty.");
-  if (bytes.length > MAX_BYTES) throw issue("VALIDATION_FAILED", "The file is larger than 8 MB.");
-  if (!/\.(xlsx|xlsm|xls)$/i.test(fileName)) throw issue("VALIDATION_FAILED", "Upload the Excel template (.xlsx).");
+function liveImportChange(values, bom, current) {
+  const row2 = { sheetRow: 0, materialNumber: "", c2No: null, designation: text17(values.Designation), values };
+  return { ...proposedChangeOf(row2, current.cable), ...proposedBomChangeOf(bom, current.bom) };
+}
+function storedQuantity(figure3) {
+  const [n2, ...uom] = figure3.split(" ");
+  return Number.isFinite(Number(n2)) ? { consumption: Number(n2), uom: uom.join(" ") } : { consumption: null, uom: null };
+}
+function storedBomOf(row2) {
+  const change = row2.proposedChange ?? {};
+  const used = /* @__PURE__ */ new Set();
+  const lines = row2.bom.map((l) => {
+    const label2 = bomLabel(l.rawMaterialCode, l.processStage);
+    const stored = change[label2];
+    used.add(label2);
+    const before = stored ? storedQuantity(stored.from) : { consumption: null, uom: null };
+    return {
+      rawMaterialCode: l.rawMaterialCode,
+      description: null,
+      processStage: importBomStage(l.processStage),
+      consumption: l.consumption,
+      uom: l.uom,
+      currentConsumption: before.consumption,
+      currentUom: before.uom,
+      state: !row2.existingMaterial || stored?.from === "\u2014" ? "ADDED" : stored ? "CHANGED" : "SAME"
+    };
+  });
+  const dropped = Object.entries(change).filter(([label2, c]) => label2.startsWith("BOM ") && c.to === "removed" && !used.has(label2)).map(([label2, c]) => {
+    const [, code, stage] = /^BOM (.*?)(?: \(([a-z]+)\))?$/.exec(label2);
+    const before = storedQuantity(c.from);
+    return { rawMaterialCode: code, description: null, processStage: importBomStage(stage), consumption: null, uom: null, currentConsumption: before.consumption, currentUom: before.uom, state: "REMOVED" };
+  });
+  return [...lines, ...dropped];
+}
+function buildImportRowReview(row2, current, descriptions, masterNumber, rawMaterials) {
+  const live = row2.status === "PENDING_APPROVAL";
+  const bomKept = row2.existingMaterial && row2.bom.length === 0;
+  const lines = bomKept ? [] : live ? liveBomOf(row2.bom, current?.bom ?? []) : storedBomOf(row2);
+  return {
+    rowId: row2.id,
+    live,
+    bomKept,
+    fields: fieldsOf(row2, live ? current : null, live),
+    bom: lines.map((l) => ({ ...l, description: descriptions.get(l.rawMaterialCode) ?? null })),
+    blockers: live ? importApprovalBlockers(row2, masterNumber !== void 0 ? masterNumber : current ? row2.materialNumber : null, rawMaterials).map((b) => `Cannot be approved: ${b}`) : []
+  };
+}
+
+// src/domain/cableLibrary/importSheetLayout.ts
+init_cableImport();
+init_importCells();
+var column = (i) => (i >= 26 ? column(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + i % 26);
+var address = (at2) => `${column(at2.c)}${at2.r + 1}`;
+function mergedCellProblems(table2, merges, columns, sheet) {
+  const { header, at: at2 } = headerOf(table2);
+  const known5 = new Set(columns.map(keyOf));
+  const template = header.flatMap((h, i) => known5.has(keyOf(cellText(h))) ? [i] : []);
+  const lastRow = table2.length - 1;
+  return merges.filter((m2) => {
+    const from = Math.max(m2.s.r, at2 + 1);
+    const to = Math.min(m2.e.r, lastRow);
+    const taken = template.filter((c) => c >= m2.s.c && c <= m2.e.c).length;
+    if (from > to || taken === 0) return false;
+    return (to - from + 1) * taken > 1 || m2.e.c > m2.s.c || m2.s.r <= at2;
+  }).map((m2) => `Sheet "${sheet}": the cells ${address(m2.s)}:${address(m2.e)} are merged. Unmerge them and write the value in each row.`);
+}
+function hiddenRowNotes(table2, hiddenRows, sheet) {
+  const { at: at2 } = headerOf(table2);
+  const n2 = hiddenRows.filter((r) => r > at2 && (table2[r] ?? []).some((c) => !isBlankCell(c))).length;
+  return n2 ? [`${n2} hidden row${n2 === 1 ? "" : "s"} on the "${sheet}" sheet ${n2 === 1 ? "was" : "were"} read and will be imported.`] : [];
+}
+
+// src/server/cableLibrary/cableImportWorkbook.ts
+var XLSX13 = __toESM(require("xlsx"), 1);
+init_domainError();
+init_cableImport();
+
+// src/domain/cableLibrary/importDrumSheets.ts
+init_cableImport();
+init_importCells();
+var IMPORT_DRUMS_SHEET = "Drums";
+var IMPORT_CABLE_DRUMS_SHEET = "Cable drums";
+var IMPORT_DRUM_COLUMNS = [...APPROVED_DRUM_TEMPLATE_HEADERS, ...OPTIONAL_DRUM_TEMPLATE_HEADERS];
+var IMPORT_CABLE_DRUM_COLUMNS = ["Material No.", "Drum Code", "Length per drum (m)", "Default"];
+var IMPORT_MAX_DRUMS = 2e3;
+var IMPORT_MAX_CABLE_DRUM_ROWS = 1e4;
+var TEXT_DRUM_COLUMNS = ["Drum Code", "Description"];
+var empty = () => ({ missingColumns: [], rows: [], problems: [], notes: [] });
+function headerFaults(table2, required, known5, sheet) {
+  const { header, at: at2 } = headerOf(table2);
+  if (table2.every((row2) => (row2 ?? []).every(isBlankCell))) return { at: at2, result: empty() };
+  const missing2 = missingColumns(header, required);
+  if (missing2.length) return { at: at2, result: { ...empty(), missingColumns: missing2 } };
+  const twice = duplicateColumnProblems(header, known5, sheet);
+  return { at: at2, result: twice.length ? { ...empty(), problems: twice } : null };
+}
+function readImportDrumRows(table2) {
+  const { at: headerAt, result } = headerFaults(table2, APPROVED_DRUM_TEMPLATE_HEADERS, IMPORT_DRUM_COLUMNS, IMPORT_DRUMS_SHEET);
+  if (result) return result;
+  const at2 = columnIndex(table2[headerAt]);
+  const columns = IMPORT_DRUM_COLUMNS.filter((c) => at2(c) >= 0);
+  const out = empty();
+  const seen = /* @__PURE__ */ new Map();
+  for (let r = headerAt + 1; r < table2.length; r += 1) {
+    const raw = table2[r] ?? [];
+    if (raw.every(isBlankCell)) continue;
+    const sheetRow = r + 1;
+    const faults = faultsOfRow(raw, columns, at2, IMPORT_DRUMS_SHEET, sheetRow);
+    if (faults.length) {
+      out.problems.push(...faults);
+      continue;
+    }
+    const values = Object.fromEntries(IMPORT_DRUM_COLUMNS.map((c) => [c, ""]));
+    let readable = true;
+    for (const column2 of columns) {
+      if (TEXT_DRUM_COLUMNS.includes(column2)) {
+        values[column2] = cellText(raw[at2(column2)]);
+        continue;
+      }
+      const n2 = cellNumber(raw[at2(column2)]);
+      if (n2.ok === false) {
+        out.problems.push(`Sheet "${IMPORT_DRUMS_SHEET}", row ${sheetRow}, column ${column2}: ${n2.reason}`);
+        readable = false;
+      } else values[column2] = n2.value === null ? "" : String(n2.value);
+    }
+    if (!readable) continue;
+    const drumCode = values["Drum Code"];
+    if (!drumCode) {
+      out.problems.push(`Sheet "${IMPORT_DRUMS_SHEET}", row ${sheetRow}: the Drum Code is empty.`);
+      continue;
+    }
+    const first = seen.get(drumCode.toUpperCase());
+    if (first !== void 0) {
+      out.problems.push(`Sheet "${IMPORT_DRUMS_SHEET}", row ${sheetRow}: Drum Code ${drumCode} is already on row ${first}.`);
+      continue;
+    }
+    seen.set(drumCode.toUpperCase(), sheetRow);
+    out.rows.push({ sheetRow, drumCode, values });
+  }
+  if (out.rows.length > IMPORT_MAX_DRUMS) out.problems.push(`The "${IMPORT_DRUMS_SHEET}" sheet has ${out.rows.length} drums; at most ${IMPORT_MAX_DRUMS} are imported at once.`);
+  out.notes = unreadColumnNotes(table2, headerAt, IMPORT_DRUM_COLUMNS, `${IMPORT_DRUMS_SHEET} sheet: c`);
+  return out;
+}
+function drumExcelRow(values) {
+  return Object.fromEntries(
+    IMPORT_DRUM_COLUMNS.map((column2) => {
+      const stored = values[column2] ?? "";
+      return [column2, stored === "" || TEXT_DRUM_COLUMNS.includes(column2) ? stored : Number(stored)];
+    })
+  );
+}
+function classifyImportDrums(rows, existing, batchNumber) {
+  return classifyDrumExcelRows({ rows: rows.map((r) => drumExcelRow(r.values)), existing, batchNumber, nowIso: (/* @__PURE__ */ new Date()).toISOString() }).map((r, i) => ({ ...r, rowNumber: rows[i].sheetRow }));
+}
+var drumRowProblem = (r) => `Sheet "${IMPORT_DRUMS_SHEET}", row ${r.rowNumber}${r.drumCode ? ` (${r.drumCode})` : ""}: ${r.errors.map((e) => e.message).join(" ")}`;
+function groupByCable(rows) {
+  const out = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const key2 = r.materialNumber.toUpperCase();
+    const list = out.get(key2);
+    if (list) list.push(r);
+    else out.set(key2, [r]);
+  }
+  return out;
+}
+var listOfRows = (rows) => rows.length === 1 ? `row ${rows[0]}` : `rows ${rows.slice(0, -1).join(", ")} and ${rows[rows.length - 1]}`;
+function readImportCableDrumRows(table2) {
+  const { at: headerAt, result } = headerFaults(table2, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_CABLE_DRUMS_SHEET);
+  if (result) return result;
+  const at2 = columnIndex(table2[headerAt]);
+  const out = empty();
+  const seen = /* @__PURE__ */ new Map();
+  for (let r = headerAt + 1; r < table2.length; r += 1) {
+    const raw = table2[r] ?? [];
+    if (raw.every(isBlankCell)) continue;
+    const sheetRow = r + 1;
+    const where = `Sheet "${IMPORT_CABLE_DRUMS_SHEET}", row ${sheetRow}`;
+    const faults = faultsOfRow(raw, IMPORT_CABLE_DRUM_COLUMNS, at2, IMPORT_CABLE_DRUMS_SHEET, sheetRow);
+    if (faults.length) {
+      out.problems.push(...faults);
+      continue;
+    }
+    const materialNumber = cellText(raw[at2("Material No.")]);
+    const drumCode = cellText(raw[at2("Drum Code")]);
+    const length = cellNumber(raw[at2("Length per drum (m)")]);
+    const mark = cellText(raw[at2("Default")]);
+    if (!materialNumber || !drumCode) {
+      out.problems.push(`${where}: the Material No. and the Drum Code are both needed.`);
+      continue;
+    }
+    if (length.ok === false) {
+      out.problems.push(`${where}, column Length per drum (m): ${length.reason}`);
+      continue;
+    }
+    if (length.value === null || !(length.value > 0)) {
+      out.problems.push(`${where}, column Length per drum (m): the value must be a number above zero.`);
+      continue;
+    }
+    if (mark && mark.toLowerCase() !== "yes") {
+      out.problems.push(`${where}, column Default: write Yes or leave the cell empty.`);
+      continue;
+    }
+    const key2 = JSON.stringify([materialNumber.toUpperCase(), drumCode.toUpperCase(), length.value]);
+    const first = seen.get(key2);
+    if (first !== void 0) {
+      out.problems.push(`${where}: ${materialNumber} already has drum ${drumCode} with ${length.value} m on row ${first}.`);
+      continue;
+    }
+    seen.set(key2, sheetRow);
+    out.rows.push({ sheetRow, materialNumber, drumCode, lengthM: length.value, isDefault: mark !== "" });
+  }
+  if (out.problems.length === 0) {
+    for (const lines of groupByCable(out.rows).values()) {
+      if (lines.length === 1) {
+        lines[0].isDefault = true;
+        continue;
+      }
+      const marked = lines.filter((l) => l.isDefault);
+      const material = lines[0].materialNumber;
+      if (marked.length === 0) out.problems.push(`Sheet "${IMPORT_CABLE_DRUMS_SHEET}", ${listOfRows(lines.map((l) => l.sheetRow))}: ${material} has several drums and none is the default. Write Yes in the Default column of one of them.`);
+      if (marked.length > 1) out.problems.push(`Sheet "${IMPORT_CABLE_DRUMS_SHEET}", ${listOfRows(marked.map((l) => l.sheetRow))}: ${material} has more than one default. Only one drum is the default.`);
+    }
+  }
+  if (out.rows.length > IMPORT_MAX_CABLE_DRUM_ROWS) out.problems.push(`The "${IMPORT_CABLE_DRUMS_SHEET}" sheet has ${out.rows.length} rows; at most ${IMPORT_MAX_CABLE_DRUM_ROWS} are imported at once.`);
+  out.notes = unreadColumnNotes(table2, headerAt, IMPORT_CABLE_DRUM_COLUMNS, `${IMPORT_CABLE_DRUMS_SHEET} sheet: c`);
+  return out;
+}
+
+// src/server/cableLibrary/cableImportWorkbook.ts
+var IMPORT_READ_OPTIONS = { type: "buffer", sheetRows: IMPORT_MAX_SHEET_ROWS + 1, cellFormula: true, sheetStubs: true, cellHTML: false, cellNF: true, cellDates: true, cellStyles: true };
+var EMPTY = { value: null, text: "" };
+function importCellOf(cell4) {
+  const text19 = cell4.w ?? "";
+  if (cell4.t === "e") return { value: null, text: text19, error: true };
+  if (cell4.f !== void 0 && (cell4.t === "z" || cell4.v === void 0)) return { value: null, text: "", formulaWithoutValue: true };
+  if (cell4.t === "z" || cell4.v === void 0 || cell4.v === null) return null;
+  if (cell4.t === "d" || cell4.v instanceof Date) return { value: null, text: cell4.t === "d" && cell4.z !== "General" ? text19 : "", format: "date" };
+  const value = cell4.v;
+  const percent4 = typeof value === "number" && /%/.test(String(cell4.z ?? "").replace(/"[^"]*"|\\./g, ""));
+  const general = typeof value === "number" && (cell4.z === void 0 || cell4.z === "General");
+  return { value, text: text19 || String(value), ...general ? { general: true } : {}, ...percent4 ? { format: "percent" } : {} };
+}
+var sheetName = (wb, name) => wb.SheetNames.find((n2) => n2.trim().toLowerCase() === name.toLowerCase());
+function layoutOf(wb, name) {
+  const actual = sheetName(wb, name);
+  const sheet = actual ? wb.Sheets[actual] : void 0;
+  return { merges: sheet?.["!merges"] ?? [], hiddenRows: (sheet?.["!rows"] ?? []).flatMap((row2, i) => row2?.hidden ? [i] : []) };
+}
+var holdsValues = (sheet) => Object.keys(sheet).some((a) => !a.startsWith("!") && importCellOf(sheet[a]) !== null);
+function sheetTable(wb, name) {
+  const actual = sheetName(wb, name);
+  if (!actual) return null;
+  const sheet = wb.Sheets[actual];
+  if (!sheet) throw issue("VALIDATION_FAILED", `The "${name}" sheet could not be read. Open the file in Excel, save it again and upload it.`);
+  const filled = [];
+  let lastRow = -1;
+  for (const address2 of Object.keys(sheet)) {
+    if (address2.startsWith("!")) continue;
+    const cell4 = importCellOf(sheet[address2]);
+    if (!cell4) continue;
+    const at2 = XLSX13.utils.decode_cell(address2);
+    filled.push({ ...at2, cell: cell4 });
+    lastRow = Math.max(lastRow, at2.r);
+  }
+  const full = sheet["!fullref"] ?? sheet["!ref"];
+  const extent = Math.max(lastRow, full ? XLSX13.utils.decode_range(full).e.r : -1);
+  if (extent >= IMPORT_MAX_SHEET_ROWS) {
+    const limit = name === IMPORT_DRUMS_SHEET || name === IMPORT_CABLE_DRUMS_SHEET ? `A sheet is read to row ${IMPORT_MAX_SHEET_ROWS}` : `At most ${IMPORT_MAX_ROWS} cables and ${IMPORT_BOM_MAX_LINES} BOM lines are imported at once`;
+    throw issue("VALIDATION_FAILED", `The "${name}" sheet goes down to row ${extent + 1}. ${limit}: split the file, or delete the rows below your data, and upload it again.`);
+  }
+  const table2 = Array.from({ length: lastRow + 1 }, () => []);
+  for (const { r, c, cell: cell4 } of filled) table2[r][c] = cell4;
+  return table2.map((row2) => Array.from(row2, (cell4) => cell4 ?? EMPTY));
+}
+function readCableImportWorkbook(bytes) {
   let wb;
   try {
-    wb = XLSX13.read(bytes, XLSX_READ_OPTIONS);
+    wb = XLSX13.read(bytes, IMPORT_READ_OPTIONS);
   } catch {
     throw issue("VALIDATION_FAILED", "The file could not be read as an Excel workbook.");
   }
-  const cablesTable = sheetTable(wb, IMPORT_CABLES_SHEET);
-  if (!cablesTable) throw issue("VALIDATION_FAILED", `The workbook has no "${IMPORT_CABLES_SHEET}" sheet. Start from the template.`);
-  const cables = readImportCableRows(cablesTable);
-  if (cables.missingColumns.length) {
-    throw issue("VALIDATION_FAILED", `The "${IMPORT_CABLES_SHEET}" sheet is missing the column${cables.missingColumns.length > 1 ? "s" : ""}: ${cables.missingColumns.join(", ")}.`, { missingColumns: cables.missingColumns });
-  }
-  const bomTable = sheetTable(wb, IMPORT_BOM_SHEET);
-  const bom = bomTable ? readImportBomLines(bomTable) : { missingColumns: [], lines: [], problems: [] };
-  if (bom.missingColumns.length) {
-    throw issue("VALIDATION_FAILED", `The "${IMPORT_BOM_SHEET}" sheet is missing the column${bom.missingColumns.length > 1 ? "s" : ""}: ${bom.missingColumns.join(", ")}.`, { missingColumns: bom.missingColumns });
-  }
-  const problems = [...cables.problems, ...bom.problems];
-  if (cables.rows.length === 0 && problems.length === 0) throw issue("VALIDATION_FAILED", "The cable sheet has no cables.");
-  const prisma5 = db12();
-  const numbers = new Set(cables.rows.map((r) => r.materialNumber.toUpperCase()));
-  for (const line of bom.lines) if (!numbers.has(line.materialNumber.toUpperCase())) problems.push(`BOM row ${line.sheetRow}: material ${line.materialNumber} is not on the cable sheet.`);
-  const seenBomLines = /* @__PURE__ */ new Map();
-  for (const line of bom.lines) {
-    const key2 = `${line.materialNumber.toUpperCase()}|${line.rawMaterialCode.toUpperCase()}|${String(line.processStage ?? "").toUpperCase()}`;
-    const first = seenBomLines.get(key2);
-    if (first !== void 0) problems.push(`BOM row ${line.sheetRow}: ${line.rawMaterialCode} is repeated for ${line.materialNumber}${line.processStage ? ` in the ${line.processStage.toLowerCase()} stage` : ""} (first on row ${first}). Give each raw material once per stage.`);
-    else seenBomLines.set(key2, line.sheetRow);
-  }
-  const codes = [...new Set(bom.lines.map((l) => l.rawMaterialCode))];
-  const known5 = codes.length ? new Set((await prisma5.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code)) : /* @__PURE__ */ new Set();
-  for (const line of bom.lines) if (!known5.has(line.rawMaterialCode)) problems.push(`BOM row ${line.sheetRow}: raw material ${line.rawMaterialCode} is not in the raw material master.`);
-  if (problems.length) throw issue("VALIDATION_FAILED", `The workbook was not staged. ${problems.slice(0, 8).join(" ")}${problems.length > 8 ? ` (and ${problems.length - 8} more)` : ""}`, { problems });
-  const existing = await prisma5.cableMaster.findMany({
-    where: { materialNumber: { in: cables.rows.map((r) => r.materialNumber) } },
-    select: { materialNumber: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true }
-  });
-  const existingByNumber = new Map(existing.map((e) => [e.materialNumber.toUpperCase(), e]));
-  const other = await prisma5.cableMaster.findMany({ where: { OR: cables.rows.map((r) => ({ materialNumber: { equals: r.materialNumber, mode: "insensitive" } })) }, select: { materialNumber: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true } });
-  for (const e of other) existingByNumber.set(e.materialNumber.toUpperCase(), e);
-  const bomByNumber = /* @__PURE__ */ new Map();
-  for (const l of bom.lines) bomByNumber.set(l.materialNumber.toUpperCase(), [...bomByNumber.get(l.materialNumber.toUpperCase()) ?? [], l]);
-  const currentBom = await currentBomLinesOf(prisma5, [...existingByNumber.values()].map((e) => e.materialNumber).filter((m2) => bomByNumber.has(m2.toUpperCase())));
-  const batch = await prisma5.$transaction(async (tx) => {
-    const created = await tx.cableImportBatch.create({
-      data: {
-        fileName,
-        fileHash: (0, import_node_crypto23.createHash)("sha256").update(bytes).digest("hex"),
-        uploadedByUserId: actor.id,
-        uploadedByName: actor.name || actor.email || null,
-        rowCount: cables.rows.length,
-        rows: {
-          create: cables.rows.map((r) => {
-            const found = existingByNumber.get(r.materialNumber.toUpperCase());
-            const cableChange = found ? proposedChangeOf(r, found) : {};
-            const bomChange = found ? proposedBomChangeOf(bomByNumber.get(r.materialNumber.toUpperCase()) ?? [], currentBom.get(found.materialNumber.toUpperCase()) ?? []) : {};
-            const change = found ? { ...cableChange, ...bomChange } : null;
-            return {
-              sheetRow: r.sheetRow,
-              c2No: r.c2No,
-              materialNumber: r.materialNumber,
-              designation: r.designation,
-              params: r.values,
-              bom: bomByNumber.get(r.materialNumber.toUpperCase()) ?? [],
-              existingMaterial: Boolean(found),
-              proposedChange: change ? change : import_client31.Prisma.JsonNull
-            };
-          })
-        }
-      }
-    });
-    await appendServerAuditTx(tx, {
-      actorId: actor.id,
-      actorName: actor.name || actor.email,
-      entity: "CableImportBatch",
-      entityId: created.id,
-      action: "CABLE_IMPORT_UPLOADED",
-      newValue: { fileName, rows: cables.rows.length, existingMaterials: existingByNumber.size }
-    });
-    return created;
-  });
-  const managers = await activeManagers(actor.id);
-  for (const m2 of managers) {
-    await createUserNotification({
-      userAccountId: m2.id,
-      title: "Cable import waiting for approval",
-      message: `${actor.name || "A Technical Office user"} uploaded ${fileName} with ${cables.rows.length} cable${cables.rows.length === 1 ? "" : "s"}. Open the cable import queue to approve or reject it.`,
-      eventCode: "CABLE_IMPORT_PENDING",
-      entityType: "CableImportBatch",
-      entityId: batch.id,
-      link: "/internal/technical-office?tab=cable-import"
-    });
-  }
-  return { batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length };
+  const cables = sheetTable(wb, IMPORT_CABLES_SHEET);
+  if (!cables) throw issue("VALIDATION_FAILED", `The workbook has no "${IMPORT_CABLES_SHEET}" sheet. Start from the template.`);
+  const read6 = [IMPORT_CABLES_SHEET, IMPORT_BOM_SHEET, IMPORT_DRUMS_SHEET, IMPORT_CABLE_DRUMS_SHEET].map((n2) => sheetName(wb, n2));
+  return {
+    cables,
+    bom: sheetTable(wb, IMPORT_BOM_SHEET),
+    drums: sheetTable(wb, IMPORT_DRUMS_SHEET),
+    cableDrums: sheetTable(wb, IMPORT_CABLE_DRUMS_SHEET),
+    layout: { cables: layoutOf(wb, IMPORT_CABLES_SHEET), bom: layoutOf(wb, IMPORT_BOM_SHEET), drums: layoutOf(wb, IMPORT_DRUMS_SHEET), cableDrums: layoutOf(wb, IMPORT_CABLE_DRUMS_SHEET) },
+    otherSheets: wb.SheetNames.filter((n2) => !read6.includes(n2) && wb.Sheets[n2] && holdsValues(wb.Sheets[n2])),
+    unreadableSheets: wb.SheetNames.filter((n2) => !read6.includes(n2) && !wb.Sheets[n2])
+  };
 }
-async function listCableImports(actor) {
-  assertSignedIn(actor);
-  if (!canSeeCableImports(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
-  const batches = await db12().cableImportBatch.findMany({ orderBy: { createdAt: "desc" }, take: 50, include: { rows: { orderBy: { sheetRow: "asc" } } } });
-  const views = batches.map((b) => {
-    const gate = cableImportDecisionGate({ roleCodes: rolesOf2(actor), userId: actor.id, uploadedByUserId: b.uploadedByUserId });
-    const rows = b.rows.map((r) => ({
-      id: r.id,
-      sheetRow: r.sheetRow,
-      materialNumber: r.materialNumber,
-      c2No: r.c2No,
-      designation: r.designation,
-      existingMaterial: r.existingMaterial,
-      proposedChange: r.proposedChange && typeof r.proposedChange === "object" ? r.proposedChange : null,
-      bomLines: Array.isArray(r.bom) ? r.bom.length : 0,
-      status: r.status,
-      appliedMaterialNumber: r.appliedMaterialNumber,
-      decisionReason: r.decisionReason
-    }));
-    const pending = rows.filter((r) => r.status === "PENDING_APPROVAL").length;
-    return {
-      id: b.id,
-      fileName: b.fileName,
-      uploadedByName: b.uploadedByName,
-      uploadedByYou: b.uploadedByUserId === actor.id,
-      createdAt: b.createdAt.toISOString(),
-      status: b.status,
-      decidedByName: b.decidedByName,
-      decidedAt: b.decidedAt ? b.decidedAt.toISOString() : null,
-      decisionReason: b.decisionReason,
-      canDecide: gate.allowed && pending > 0,
-      // The reason is only worth saying to someone who holds the manager role; for others the buttons are not there at all.
-      cannotDecideBecause: !gate.allowed && rolesOf2(actor).includes(TO_MANAGER_ROLE) ? gate.reason : null,
-      pendingRows: pending,
-      rows
-    };
-  });
-  return { batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === "APPROVED_NOT_APPLIED") };
+
+// src/server/cableLibrary/cableImportService.ts
+init_cableProposalService();
+init_cableImportApply();
+
+// src/server/cableLibrary/cableImportLive.ts
+var import_node_crypto23 = require("node:crypto");
+var stagedBomOf = (value) => Array.isArray(value) ? value : [];
+var stagedValuesOf = (value) => value ?? {};
+async function masterNumbersOf(db14, numbers) {
+  const out = /* @__PURE__ */ new Map();
+  if (numbers.length === 0) return out;
+  const exact = new Set((await db14.cableMaster.findMany({ where: { materialNumber: { in: [...numbers] } }, select: { materialNumber: true } })).map((c) => c.materialNumber));
+  const rest = numbers.filter((n2) => !exact.has(n2));
+  const other = rest.length ? await db14.cableMaster.findMany({ where: { materialNumber: { in: rest, mode: "insensitive" } }, select: { materialNumber: true } }) : [];
+  const byCase = /* @__PURE__ */ new Map();
+  for (const c of other) byCase.set(c.materialNumber.toUpperCase(), [...byCase.get(c.materialNumber.toUpperCase()) ?? [], c.materialNumber]);
+  for (const n2 of numbers) {
+    const found = exact.has(n2) ? [n2] : byCase.get(n2.toUpperCase()) ?? [];
+    if (found.length === 1) out.set(n2.toUpperCase(), found[0]);
+  }
+  return out;
 }
-function reasonText3(value) {
-  const checked = validateEnglishOnlyText(value, "Reason");
-  if (checked.ok === false) throw issue("VALIDATION_FAILED", checked.message);
-  const text18 = checked.value.trim();
-  if (text18.length > 500) throw issue("VALIDATION_FAILED", "Reason can have at most 500 characters.");
-  return text18;
-}
-async function decideCableImport(batchId, body2, actor, opts = {}) {
-  assertSignedIn(actor);
-  const prisma5 = db12();
-  const batch = await prisma5.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, fileName: true } });
-  if (!batch) throw issue("NOT_FOUND", "That import was not found.");
-  const gate = cableImportDecisionGate({ roleCodes: rolesOf2(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
-  if (!gate.allowed) throw issue("UNAUTHORIZED", gate.reason);
-  const decision = String(body2.decision ?? "").toUpperCase();
-  if (decision !== "APPROVE" && decision !== "REJECT") throw issue("VALIDATION_FAILED", "Choose Approve or Reject.");
-  const reason = decision === "REJECT" ? reasonText3(body2.reason) : body2.reason ? reasonText3(body2.reason) : "";
-  if (decision === "REJECT" && !reason) throw issue("VALIDATION_FAILED", "Say why you reject it: a reason is needed.");
-  const wanted = Array.isArray(body2.rowIds) ? new Set(body2.rowIds.map(String)) : null;
-  const result = await prisma5.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CableImportBatch" WHERE id = ${batchId} FOR UPDATE`;
-    const rows = await tx.cableImportRow.findMany({ where: { batchId, status: "PENDING_APPROVAL", ...wanted ? { id: { in: [...wanted] } } : {} }, orderBy: { sheetRow: "asc" } });
-    if (rows.length === 0) throw issue("INVALID_STATE", wanted ? "None of those rows is waiting for a decision." : "Nothing in this import is waiting for a decision.");
-    const out = { batchId, status: "PENDING_APPROVAL", approved: 0, rejected: 0, createdCables: [], notApplied: [], versioned: [] };
-    const now = /* @__PURE__ */ new Date();
-    for (const row2 of rows) {
-      const stamp2 = { decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null };
-      if (decision === "REJECT") {
-        await tx.cableImportRow.update({ where: { id: row2.id }, data: { status: "REJECTED", ...stamp2 } });
-        out.rejected += 1;
-        continue;
-      }
-      if (row2.existingMaterial) {
-        const applied = await applyImportRowToExistingCable(tx, row2, { id: actor.id ?? null, name: actor.name || actor.email || null }, { fileName: batch.fileName });
-        await tx.cableImportRow.update({ where: { id: row2.id }, data: { status: "APPROVED_APPLIED", appliedMaterialNumber: row2.materialNumber, ...stamp2 } });
-        out.versioned.push({ materialNumber: row2.materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields });
-      } else {
-        await setCableVersionContext(tx, { by: actor.name || actor.email || null, reason: `Cable import ${batch.fileName} approved`, batch: `${IMPORT_BATCH_PREFIX}${row2.batchId}` });
-        const created = await applyNewCable(tx, row2, actor);
-        await tx.cableImportRow.update({ where: { id: row2.id }, data: { status: "APPROVED_APPLIED", appliedMaterialNumber: created, ...stamp2 } });
-        out.createdCables.push(created);
-      }
-      out.approved += 1;
-    }
-    const pending = await tx.cableImportRow.count({ where: { batchId, status: "PENDING_APPROVAL" } });
-    if (pending === 0) {
-      const approvedAny = await tx.cableImportRow.count({ where: { batchId, status: { in: ["APPROVED_APPLIED", "APPROVED_NOT_APPLIED"] } } });
-      out.status = approvedAny > 0 ? "APPROVED" : "REJECTED";
-      await tx.cableImportBatch.update({ where: { id: batchId }, data: { status: approvedAny > 0 ? "APPROVED" : "REJECTED", decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null } });
-    }
-    await appendServerAuditTx(tx, {
-      actorId: actor.id,
-      actorName: actor.name || actor.email,
-      entity: "CableImportBatch",
-      entityId: batchId,
-      action: decision === "APPROVE" ? "CABLE_IMPORT_APPROVED" : "CABLE_IMPORT_REJECTED",
-      newValue: { fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, newVersions: out.versioned }
-    });
-    return out;
-  });
-  await createUserNotification({
-    userAccountId: batch.uploadedByUserId,
-    title: decision === "APPROVE" ? "Cable import approved" : "Cable import rejected",
-    message: `${batch.fileName}: ${result.approved} approved, ${result.rejected} rejected${reason ? `. Reason: ${reason}` : ""}.`,
-    eventCode: decision === "APPROVE" ? "CABLE_IMPORT_APPROVED" : "CABLE_IMPORT_REJECTED",
-    entityType: "CableImportBatch",
-    entityId: batchId,
-    link: "/internal/technical-office?tab=cable-import"
-  });
-  if (result.createdCables.length || result.versioned.some((v) => v.versionNo != null)) scheduleRematchAfterImport(actor, opts.rematchInquiryIds ? { inquiryIds: opts.rematchInquiryIds } : {});
-  return result;
-}
-async function currentBomLinesOf(prisma5, materials) {
+async function currentBomLinesOf(db14, materials) {
   const out = /* @__PURE__ */ new Map();
   if (materials.length === 0) return out;
-  const versions = await prisma5.bomVersion.findMany({ where: { cableMaterialNumber: { in: materials }, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { cableMaterialNumber: true, versionNo: true } });
+  const versions = await db14.bomVersion.findMany({ where: { cableMaterialNumber: { in: materials }, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { cableMaterialNumber: true, versionNo: true } });
   const inForce = /* @__PURE__ */ new Map();
   for (const v of versions) if (!inForce.has(v.cableMaterialNumber)) inForce.set(v.cableMaterialNumber, v.versionNo);
-  const lines = await prisma5.cableBomLine.findMany({ where: { cableMaterialNumber: { in: materials }, status: "ACTIVE" }, select: { cableMaterialNumber: true, rawMaterialCode: true, processStage: true, consumption: true, uom: true, bomVersion: true } });
+  const lines = await db14.cableBomLine.findMany({ where: { cableMaterialNumber: { in: materials }, status: "ACTIVE" }, select: { cableMaterialNumber: true, rawMaterialCode: true, processStage: true, consumption: true, uom: true, bomVersion: true } });
   for (const l of lines) {
     if (l.bomVersion !== (inForce.get(l.cableMaterialNumber) ?? 1)) continue;
     const key2 = l.cableMaterialNumber.toUpperCase();
@@ -108601,16 +109982,58 @@ async function currentBomLinesOf(prisma5, materials) {
   }
   return out;
 }
-async function applyNewCable(tx, row2, actor) {
-  const clash = await tx.cableMaster.findFirst({ where: { materialNumber: { equals: row2.materialNumber, mode: "insensitive" } }, select: { materialNumber: true } });
-  if (clash) throw issue("CONFLICT", `Material number ${clash.materialNumber} entered the Cable Master after the file was uploaded. Upload the file again.`);
-  const v = row2.params ?? {};
-  const num22 = (s2) => {
-    const n2 = Number(String(s2 ?? "").replace(",", "."));
-    return Number.isFinite(n2) && n2 > 0 ? n2 : 0;
+var bomSignature2 = (lines) => JSON.stringify((lines ?? []).map((l) => `${l.rawMaterialCode}|${l.processStage}|${l.consumption}|${l.uom}`).sort());
+async function comparedCablesOf(db14, materials) {
+  const cables = materials.length ? await db14.cableMaster.findMany({
+    where: { materialNumber: { in: materials } },
+    select: { materialNumber: true, itemCode: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true }
+  }) : [];
+  return new Map(cables.map((c) => [c.materialNumber.toUpperCase(), c]));
+}
+async function rawMaterialsOf(db14, codes) {
+  const wanted = [...new Set(codes)];
+  const materials = wanted.length ? await db14.rawMaterial.findMany({ where: { code: { in: wanted } }, select: { code: true, description: true } }) : [];
+  return new Map(materials.map((m2) => [m2.code, m2.description]));
+}
+async function batchLiveState(db14, rows) {
+  const waiting = rows.filter((r) => r.status === "PENDING_APPROVAL");
+  const masters = await masterNumbersOf(db14, waiting.map((r) => r.materialNumber));
+  const present2 = waiting.filter((r) => r.existingMaterial).map((r) => masters.get(r.materialNumber.toUpperCase())).filter((m2) => Boolean(m2));
+  const cables = await comparedCablesOf(db14, present2);
+  const currentBom = await currentBomLinesOf(db14, present2);
+  const tds = waiting.length ? await db14.cableImportTds.findMany({ where: { rowId: { in: waiting.map((r) => r.id) }, status: "PENDING_APPROVAL" }, select: { id: true, rowId: true, fileName: true, matchedBy: true, uploadedByUserId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) : [];
+  const tdsByRow = /* @__PURE__ */ new Map();
+  for (const t of tds) tdsByRow.set(t.rowId, [...tdsByRow.get(t.rowId) ?? [], t]);
+  const tdsOf = (rowId) => (tdsByRow.get(rowId) ?? []).map((t) => t.id).sort();
+  const seen = [...rows].sort((a, b) => a.id.localeCompare(b.id)).map((r) => {
+    if (r.status !== "PENDING_APPROVAL") return [r.id, r.status];
+    const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
+    if (!r.existingMaterial || !master) return [r.id, r.status, master, tdsOf(r.id)];
+    return [r.id, r.status, master, cables.get(master.toUpperCase()), bomSignature2(currentBom.get(master.toUpperCase())), tdsOf(r.id)];
+  });
+  return { masters, cables, currentBom, tdsByRow, fingerprint: (0, import_node_crypto23.createHash)("sha256").update(JSON.stringify(seen)).digest("hex") };
+}
+
+// src/server/cableLibrary/cableImportNewCables.ts
+var import_client31 = require("@prisma/client");
+init_customCableBom();
+init_cableImport();
+init_cableVersionContext();
+init_cableImportApply();
+var CHUNK2 = 1e3;
+var chunks = (list) => Array.from({ length: Math.ceil(list.length / CHUNK2) }, (_, i) => list.slice(i * CHUNK2, (i + 1) * CHUNK2));
+async function createImportedCables(tx, rows, actor, fileName) {
+  if (rows.length === 0) return;
+  const by = actor.name || actor.email || null;
+  const source = `${IMPORT_BATCH_PREFIX}${rows[0].batchId}`;
+  await setCableVersionContext(tx, { by, reason: `Cable import ${fileName} approved`, batch: source });
+  const number2 = (stored) => {
+    const n2 = storedImportNumber(stored);
+    return new import_client31.Prisma.Decimal(n2.ok && n2.value !== null ? n2.value : 0);
   };
-  await tx.cableMaster.create({
-    data: {
+  const cables = rows.map((row2) => {
+    const v = stagedValuesOf(row2.params);
+    return {
       materialNumber: row2.materialNumber,
       itemCode: row2.c2No || row2.materialNumber,
       customerCode: "GLOBAL",
@@ -108625,32 +110048,1169 @@ async function applyNewCable(tx, row2, actor) {
       armour: v.Armour || null,
       sheath: v.Sheath || null,
       standard: v.Standard || null,
-      diameter: new import_client31.Prisma.Decimal(num22(v["Outer Diameter mm"])),
-      weight: new import_client31.Prisma.Decimal(num22(v["Weight kg/km"])),
+      diameter: number2(v["Outer Diameter mm"]),
+      weight: number2(v["Weight kg/km"]),
       uom: "M",
       approvalStatus: "APPROVED",
       visibilityScope: "GLOBAL",
-      sourceBatch: `CABLE_IMPORT:${row2.batchId}`,
-      createdBy: actor.name || actor.email || null,
-      updatedBy: actor.name || actor.email || null
-    }
+      sourceBatch: source,
+      createdBy: by,
+      updatedBy: by
+    };
   });
-  const lines = Array.isArray(row2.bom) ? row2.bom : [];
-  if (lines.length) {
-    await tx.cableBomLine.createMany({
-      data: lines.map((l) => ({
-        cableMaterialNumber: row2.materialNumber,
-        rawMaterialCode: l.rawMaterialCode,
-        consumption: new import_client31.Prisma.Decimal(l.consumption),
-        uom: String(l.uom).toLowerCase(),
-        bomVersion: 1,
-        processStage: normalizeBomStage(l.processStage),
-        sourceBatch: `CABLE_IMPORT:${row2.batchId}`
-      }))
+  for (const data of chunks(cables)) await tx.cableMaster.createMany({ data });
+  const lines = rows.flatMap(
+    (row2) => stagedBomOf(row2.bom).map((l) => ({
+      cableMaterialNumber: row2.materialNumber,
+      rawMaterialCode: l.rawMaterialCode,
+      consumption: new import_client31.Prisma.Decimal(l.consumption),
+      uom: String(l.uom).toLowerCase(),
+      bomVersion: 1,
+      processStage: normalizeBomStage(l.processStage),
+      sourceBatch: source
+    }))
+  );
+  if (lines.length === 0) return;
+  for (const data of chunks(lines)) await tx.cableBomLine.createMany({ data });
+  const withBom = rows.filter((row2) => stagedBomOf(row2.bom).length > 0).map((row2) => row2.materialNumber);
+  for (const part of chunks(withBom)) {
+    await tx.bomVersion.createMany({
+      data: part.map((cableMaterialNumber) => ({ cableMaterialNumber, versionNo: 1, label: "Version 1 (written down when the next BOM was added)", status: "APPROVED", source: "R13_10A_BACKFILL", approvedAt: /* @__PURE__ */ new Date() }))
     });
-    await recordFirstBomVersionOfNewCable(tx, row2.materialNumber);
+    await tx.$executeRaw`UPDATE "CableVersion" v SET "bomVersionId" = b."id" FROM "BomVersion" b
+      WHERE b."cableMaterialNumber" = v."cableMaterialNumber" AND b."versionNo" = 1 AND v."bomVersionId" IS NULL AND v."cableMaterialNumber" IN (${import_client31.Prisma.join(part)})`;
   }
-  return row2.materialNumber;
+}
+
+// src/server/cableLibrary/cableImportTdsApproval.ts
+async function waitingTdsByRow(tx, rowIds) {
+  const out = /* @__PURE__ */ new Map();
+  if (rowIds.length === 0) return out;
+  const files = await tx.cableImportTds.findMany({ where: { rowId: { in: [...rowIds] }, status: "PENDING_APPROVAL" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  for (const f of files) out.set(f.rowId, [...out.get(f.rowId) ?? [], f]);
+  return out;
+}
+function tdsBlockers(files, approverId) {
+  const out = [];
+  if (files.length > 1) out.push(`It has ${files.length} TDS files (${files.map((f) => f.fileName).join(", ")}). Remove all but one.`);
+  if (approverId && files.some((f) => f.uploadedByUserId === approverId)) out.push("You uploaded its TDS, so another Technical Office manager has to approve it.");
+  return out;
+}
+async function approveRowTds(tx, items, stamp2) {
+  if (items.length === 0) return;
+  const versions = await tx.cableVersion.findMany({ where: { cableMaterialNumber: { in: items.map((i) => i.materialNumber) }, validTo: null }, select: { id: true, cableMaterialNumber: true } });
+  const versionOf = new Map(versions.map((v) => [v.cableMaterialNumber, v.id]));
+  await tx.cableTds.updateMany({ where: { cableVersionId: { in: versions.map((v) => v.id) }, status: "CURRENT" }, data: { status: "SUPERSEDED", supersededAt: stamp2.decidedAt } });
+  await tx.cableTds.createMany({
+    data: items.map(({ file, materialNumber }) => ({
+      cableMaterialNumber: materialNumber,
+      cableVersionId: versionOf.get(materialNumber),
+      storedFileId: file.storedFileId,
+      fileName: file.fileName,
+      uploadedByUserId: file.uploadedByUserId,
+      uploadedByName: file.uploadedByName,
+      approvedById: stamp2.decidedByUserId ?? null,
+      approvedByName: stamp2.decidedByName,
+      approvedAt: stamp2.decidedAt,
+      sourceBatchId: file.batchId
+    }))
+  });
+  await tx.cableImportTds.updateMany({ where: { id: { in: items.map((i) => i.file.id) } }, data: { status: "APPROVED", ...stamp2 } });
+}
+async function rejectRowTds(tx, rowIds, stamp2) {
+  const { count: count3 } = await tx.cableImportTds.updateMany({ where: { rowId: { in: [...rowIds] }, status: "PENDING_APPROVAL" }, data: { status: "REJECTED", ...stamp2 } });
+  return count3;
+}
+
+// src/server/cableLibrary/cableImportTdsViews.ts
+async function tdsViewsOf(db14, batches) {
+  const ids = batches.map((b) => b.id);
+  const [files, approved] = await Promise.all([
+    db14.cableImportTds.findMany({ where: { batchId: { in: ids }, status: { not: "REMOVED" } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+    db14.cableTds.findMany({ where: { sourceBatchId: { in: ids } }, include: { cableVersion: { select: { versionNo: true } } } })
+  ]);
+  const approvedKey = (batchId, storedFileId, materialNumber) => JSON.stringify([batchId, storedFileId, materialNumber]);
+  const approvedBy = new Map(approved.map((a) => [approvedKey(a.sourceBatchId, a.storedFileId, a.cableMaterialNumber), a]));
+  const appliedTo = new Map(batches.flatMap((b) => b.rows.map((r) => [r.id, r.appliedMaterialNumber])));
+  const byRow = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    if (!f.rowId) continue;
+    const done = f.status === "APPROVED" ? approvedBy.get(approvedKey(f.batchId, f.storedFileId, appliedTo.get(f.rowId) ?? "")) : void 0;
+    byRow.set(f.rowId, [...byRow.get(f.rowId) ?? [], {
+      id: f.id,
+      fileName: f.fileName,
+      status: f.status,
+      uploadedByName: f.uploadedByName,
+      ...done ? { approved: { byName: done.approvedByName, at: done.approvedAt.toISOString(), versionNo: done.cableVersion.versionNo } } : {}
+    }]);
+  }
+  return {
+    ofRow: (rowId) => byRow.get(rowId) ?? [],
+    // The reason was worked out when the file was added: no name is matched again on a list.
+    unmatchedOf: (batch) => files.filter((f) => f.batchId === batch.id && !f.rowId).map((f) => ({ id: f.id, fileName: f.fileName, why: f.unmatchedReason ?? "No cable has been chosen for it." }))
+  };
+}
+
+// src/server/cableLibrary/cableImportDrumApproval.ts
+var import_client32 = require("@prisma/client");
+init_domainError();
+
+// src/domain/cableLibrary/importDrumReview.ts
+init_drumOptimizationService();
+var KEY_OF = {
+  "Drum Code": "drumCode",
+  Flange: "flange",
+  Barrel: "barrel",
+  "Inner Width": "innerWidth",
+  "Outer Width": "outerWidth",
+  Capacity: "capacity",
+  "Clearance Mm": "clearanceMm",
+  "Max Load Kg": "maxWeight",
+  "Empty Drum Net Weight Kg": "emptyDrumNetWeightKg",
+  Description: "description",
+  "Lagged Empty Drum Net Weight Kg": "laggedEmptyDrumNetWeightKg",
+  "Lagged Outer Diameter Mm": "laggedOuterDiameterMm",
+  "Lagged Outer Width Mm": "laggedOuterWidthMm"
+};
+var shown2 = (v) => v === null || v === void 0 ? "" : String(v);
+var same2 = (a, b) => a === b || a !== "" && b !== "" && Number.isFinite(Number(a)) && Math.abs(Number(a) - Number(b)) < 1e-9;
+function compareImportDrum(values, current) {
+  const [classified] = classifyImportDrums([{ sheetRow: 0, values }], current ? [current] : []);
+  const written = classified.uploaded;
+  const fields = IMPORT_DRUM_COLUMNS.map((label2) => {
+    const file = values[label2] ?? "";
+    const now = current ? shown2(current[KEY_OF[label2]]) : null;
+    const after = written ? shown2(written[KEY_OF[label2]]) : "";
+    if (label2 === "Drum Code") return { label: label2, file, current: now, filled: null, state: current ? "SAME" : "NEW" };
+    if (file !== "") return { label: label2, file, current: now, filled: null, state: !current ? "NEW" : same2(after || file, now ?? "") ? "SAME" : "CHANGED" };
+    const filled = after !== "" && (!current || !same2(after, now ?? "")) ? after : null;
+    return { label: label2, file, current: now, filled, state: filled === null ? "NOT_GIVEN" : "FILLED" };
+  });
+  return { classified, fields };
+}
+var drumEnteredLaterMessage = (drumCode) => `Drum ${drumCode} entered the Drum Master after the file was uploaded. Upload the file again.`;
+var drumGoneMessage = (drumCode) => `Drum ${drumCode} is no longer in the Drum Master.`;
+function drumRowBlockers(row2, current) {
+  if (!row2.existingDrum && current) return [drumEnteredLaterMessage(current.drumCode)];
+  if (row2.existingDrum && !current) return [drumGoneMessage(row2.drumCode)];
+  const { classified } = compareImportDrum(row2.values, current);
+  return classified.status === "ERROR" ? [classified.errors.map((e) => e.message).join(" ")] : [];
+}
+function drumChangeOf(fields) {
+  const out = {};
+  for (const f of fields) {
+    if (f.current === null || f.state !== "CHANGED" && f.state !== "FILLED") continue;
+    out[f.label] = { from: f.current, to: f.state === "FILLED" ? `${f.filled} (filled in by the system)` : f.file };
+  }
+  return out;
+}
+var pairKey = (e) => JSON.stringify([e.drumCode.toUpperCase(), Math.round(e.lengthM * 1e6)]);
+function pairCableDrums(file, current) {
+  const now = new Map(current.map((c) => [pairKey(c), c]));
+  const lines = file.map((f) => {
+    const held = now.get(pairKey(f));
+    now.delete(pairKey(f));
+    return { drumCode: f.drumCode, lengthM: f.lengthM, isDefault: f.isDefault, currentDefault: held ? held.isDefault : null, state: !held ? "ADDED" : held.isDefault === f.isDefault ? "SAME" : "CHANGED", warnings: [] };
+  });
+  return [...lines, ...[...now.values()].map((c) => ({ drumCode: c.drumCode, lengthM: c.lengthM, isDefault: null, currentDefault: c.isDefault, state: "REMOVED", warnings: [] }))];
+}
+var cableNotYetMessage = (materialNumber) => `Cable ${materialNumber} is not in the Cable Master yet. Approve its cable row first, or together with this.`;
+var drumNotYetMessage = (drumCode) => `Drum ${drumCode} is not in the Drum Master yet. Approve its drum row first, or together with this.`;
+var figuresKnown = (cable) => Number(cable.diameterMm) > 0 && Number(cable.weightKgKm) > 0;
+var checkLength = (drum, cable, lengthM) => evaluateDrumForCutting({ drum, cable: { cableDiameterMm: Number(cable.diameterMm), approxWeightKgKm: Number(cable.weightKgKm) }, cuttingLengthM: lengthM, cableTolerancePercent: 0 });
+var drumHolds = (drum, cable, lengthM) => figuresKnown(cable) && checkLength(drum, cable, lengthM).evaluationStatus === "SUITABLE";
+function drumLengthWarnings(drum, cable, lengthM) {
+  if (!drum) return [];
+  const out = drum.status === "INACTIVE" ? [`Drum ${drum.drumCode} is inactive, so it will not be suggested on a quotation.`] : [];
+  if (!figuresKnown(cable)) return [...out, "The length was not checked: the cable has no outer diameter or weight."];
+  const checked = checkLength(drum, cable, lengthM);
+  if (checked.evaluationStatus === "SUITABLE") return out;
+  const why = checked.rejectionReasons.join(" ") || checked.decision;
+  return [...out, checked.evaluationStatus === "INCOMPLETE_ENGINEERING_DATA" ? `The length was not checked. ${why}` : why];
+}
+
+// src/server/cableLibrary/cableImportDrumApproval.ts
+init_cableImportApply();
+
+// src/server/cableLibrary/cableImportDrumState.ts
+var import_node_crypto24 = require("node:crypto");
+init_cableImport();
+init_masterDataDto();
+var PENDING = "PENDING_APPROVAL";
+var listEntryOf = (r) => ({ drumCode: r.drumCode, lengthM: Number(r.lengthM), isDefault: r.isDefault });
+async function drumMasterOf(db14) {
+  const records = (await db14.drumMaster.findMany({ orderBy: { drumCode: "asc" } })).map(drumFromRow);
+  const exact = new Map(records.map((d) => [d.drumCode, d]));
+  const byCase = /* @__PURE__ */ new Map();
+  for (const d of records) if (!byCase.has(d.drumCode.toUpperCase())) byCase.set(d.drumCode.toUpperCase(), d);
+  return { records, get: (code) => exact.get(code) ?? byCase.get(code.toUpperCase()) ?? null };
+}
+async function approvedListsOf(db14, materials) {
+  const out = /* @__PURE__ */ new Map();
+  if (materials.length === 0) return out;
+  const rows = await db14.cableDrum.findMany({ where: { materialNumber: { in: [...materials] }, status: "CURRENT" }, orderBy: [{ isDefault: "desc" }, { drumCode: "asc" }, { lengthM: "asc" }] });
+  for (const r of rows) out.set(r.materialNumber.toUpperCase(), [...out.get(r.materialNumber.toUpperCase()) ?? [], listEntryOf(r)]);
+  return out;
+}
+async function drumLiveState(db14, batches) {
+  const all = batches.flatMap((b) => [...b.drumRows, ...b.cableDrumRows]);
+  const listMaterials = batches.flatMap((b) => b.cableDrumRows.filter((r) => r.status === PENDING).map((r) => r.materialNumber));
+  const master = all.some((r) => r.status === PENDING) ? await drumMasterOf(db14) : { records: [], get: () => null };
+  const cableNumbers = await masterNumbersOf(db14, [...new Set(listMaterials)]);
+  const present2 = [...cableNumbers.values()];
+  const cables = present2.length ? await db14.cableMaster.findMany({ where: { materialNumber: { in: present2 } }, select: { materialNumber: true, diameter: true, weight: true } }) : [];
+  const figures2 = new Map(cables.map((c) => [c.materialNumber.toUpperCase(), { diameterMm: Number(c.diameter), weightKgKm: Number(c.weight) }]));
+  const lists = await approvedListsOf(db14, present2);
+  return { master, cableNumbers, figures: figures2, lists };
+}
+var notInForce = (status) => status === PENDING || status === "REJECTED";
+function batchMaps(batch, live) {
+  const waitingCables = /* @__PURE__ */ new Set();
+  const waitingDrums = /* @__PURE__ */ new Set();
+  const fileCables = /* @__PURE__ */ new Map();
+  const fileDrums = /* @__PURE__ */ new Map();
+  for (const r of batch.rows) {
+    if (r.status === PENDING) waitingCables.add(r.materialNumber.toUpperCase());
+    if (notInForce(r.status)) fileCables.set(r.materialNumber.toUpperCase(), r);
+  }
+  for (const r of batch.drumRows) {
+    if (r.status === PENDING) waitingDrums.add(r.drumCode.toUpperCase());
+    if (notInForce(r.status)) fileDrums.set(r.drumCode.toUpperCase(), r);
+  }
+  const written = /* @__PURE__ */ new Map();
+  const drumOfFile = (code) => {
+    const key2 = code.toUpperCase();
+    const row2 = fileDrums.get(key2);
+    if (!row2) return void 0;
+    if (!written.has(key2)) {
+      const now = live.master.get(code);
+      written.set(key2, classifyImportDrums([{ sheetRow: row2.sheetRow, values: stagedValuesOf(row2.params) }], now ? [now] : [])[0].uploaded);
+    }
+    return written.get(key2) ?? void 0;
+  };
+  const figuresOfFile = (materialNumber) => {
+    const row2 = fileCables.get(materialNumber.toUpperCase());
+    if (!row2) return void 0;
+    const now = live.figures.get(materialNumber.toUpperCase());
+    const given2 = (column2) => {
+      const n2 = storedImportNumber(stagedValuesOf(row2.params)[column2]);
+      return n2.ok ? n2.value : null;
+    };
+    return { diameterMm: given2("Outer Diameter mm") ?? now?.diameterMm ?? null, weightKgKm: given2("Weight kg/km") ?? now?.weightKgKm ?? null };
+  };
+  return { waitingCables, waitingDrums, drumOfFile, figuresOfFile };
+}
+var NOTHING_APPROVED = { cable: false, drum: () => false };
+function listDependencies(maps, live, materialNumber, rows, approving) {
+  const key2 = materialNumber.toUpperCase();
+  const cableOfFile = maps.figuresOfFile(materialNumber);
+  const out = [];
+  for (const row2 of rows) {
+    const lengthM = Number(row2.lengthM);
+    const drumOfFile = maps.drumOfFile(row2.drumCode);
+    const drumToday = live.master.get(row2.drumCode) ?? drumOfFile ?? null;
+    const cableToday = live.figures.get(key2) ?? cableOfFile;
+    if (!drumToday || !cableToday) continue;
+    const drumThen = drumOfFile ?? drumToday;
+    const cableThen = cableOfFile ?? cableToday;
+    const holds = (drum, cable) => drumHolds(drum, cable, lengthM);
+    if (holds(drumToday, cableToday) || !holds(drumThen, cableThen)) continue;
+    const drumApproved = approving.drum(row2.drumCode);
+    if (holds(drumApproved ? drumThen : drumToday, approving.cable ? cableThen : cableToday)) continue;
+    const needsDrum = !drumApproved && !holds(drumToday, cableThen);
+    const needsCable = !approving.cable && !holds(drumThen, cableToday);
+    const drumWaits = maps.waitingDrums.has(row2.drumCode.toUpperCase());
+    const cableWaits = maps.waitingCables.has(key2);
+    const change = needsDrum && needsCable ? "drum and cable changes" : needsDrum ? "drum change" : needsCable ? "cable change" : "drum or cable change";
+    out.push({
+      words: `Drum ${row2.drumCode} holds this only with the ${change} in this file (${lengthM} m).`,
+      possible: needsDrum || needsCable ? (!needsDrum || drumWaits) && (!needsCable || cableWaits) : drumWaits || cableWaits
+    });
+  }
+  return out;
+}
+function listNeeds(maps, live, materialNumber, rows) {
+  const blockers = [];
+  const notes = [];
+  if (!live.cableNumbers.has(materialNumber.toUpperCase())) {
+    if (maps.waitingCables.has(materialNumber.toUpperCase())) notes.push(cableNotYetMessage(materialNumber));
+    else blockers.push(`Cable ${materialNumber} is not in the Cable Master.`);
+  }
+  for (const code of new Set(rows.map((r) => r.drumCode))) {
+    if (live.master.get(code)) continue;
+    if (maps.waitingDrums.has(code.toUpperCase())) notes.push(drumNotYetMessage(code));
+    else blockers.push(`Drum ${code} is not in the Drum Master.`);
+  }
+  for (const d of listDependencies(maps, live, materialNumber, rows, NOTHING_APPROVED)) (d.possible ? notes : blockers).push(d.words);
+  return { blockers, notes };
+}
+var rowsOfLists = (rows) => [...groupByCable([...rows].sort((a, b) => a.sheetRow - b.sheetRow)).values()];
+function listDependencyRefusals(batch, live, listRows, cableRows, drumCodes) {
+  const maps = batchMaps(batch, live);
+  const cables = new Set(cableRows.map((m2) => m2.toUpperCase()));
+  const drums = new Set(drumCodes.map((c) => c.toUpperCase()));
+  return rowsOfLists(listRows).flatMap((rows) => {
+    const material = rows[0].materialNumber;
+    const approving = { cable: cables.has(material.toUpperCase()), drum: (code) => drums.has(code.toUpperCase()) };
+    return listDependencies(maps, live, material, rows, approving).map((d) => `The drum list of ${material} cannot be approved: ${d.words}`);
+  });
+}
+function drumViewsOf(batch, live) {
+  const drums = [...batch.drumRows].sort((a, b) => a.sheetRow - b.sheetRow).map((r) => {
+    const values = stagedValuesOf(r.params);
+    const pending = r.status === PENDING;
+    const current = pending ? live.master.get(r.drumCode) : null;
+    const fields = pending ? compareImportDrum(values, current).fields : r.reviewAtUpload;
+    const change = drumChangeOf(fields);
+    const cannotApprove = pending ? drumRowBlockers({ drumCode: r.drumCode, existingDrum: r.existingDrum, values }, current) : [];
+    return {
+      id: r.id,
+      sheetRow: r.sheetRow,
+      drumCode: r.drumCode,
+      isNew: !r.existingDrum,
+      status: r.status,
+      decisionReason: r.decisionReason,
+      proposedChange: r.existingDrum ? change : null,
+      ...cannotApprove.length ? { cannotApprove } : {}
+    };
+  });
+  const maps = batchMaps(batch, live);
+  const cableDrums = rowsOfLists(batch.cableDrumRows).map((rows) => {
+    const [first] = rows;
+    const cannotApprove = first.status === PENDING ? listNeeds(maps, live, first.materialNumber, rows).blockers : [];
+    return {
+      id: first.id,
+      materialNumber: first.materialNumber,
+      sheetRows: rows.map((r) => r.sheetRow),
+      drums: rows.map(listEntryOf),
+      status: first.status,
+      decisionReason: first.decisionReason,
+      ...cannotApprove.length ? { cannotApprove } : {}
+    };
+  });
+  return { drums, cableDrums };
+}
+function drumReviewsOf(batch, live) {
+  const drums = [...batch.drumRows].sort((a, b) => a.sheetRow - b.sheetRow).map((r) => {
+    const values = stagedValuesOf(r.params);
+    const pending = r.status === PENDING;
+    const current = pending ? live.master.get(r.drumCode) : null;
+    return {
+      rowId: r.id,
+      sheetRow: r.sheetRow,
+      drumCode: r.drumCode,
+      live: pending,
+      isNew: !r.existingDrum,
+      fields: pending ? compareImportDrum(values, current).fields : r.reviewAtUpload,
+      blockers: pending ? drumRowBlockers({ drumCode: r.drumCode, existingDrum: r.existingDrum, values }, current).map((b) => `Cannot be approved: ${b}`) : [],
+      notes: current?.status === "INACTIVE" ? ["This drum is inactive in the Drum Master and stays inactive."] : []
+    };
+  });
+  const maps = batchMaps(batch, live);
+  const drumAfter = (code) => (maps.waitingDrums.has(code.toUpperCase()) ? maps.drumOfFile(code) : void 0) ?? live.master.get(code);
+  const figuresAfter = (materialNumber) => (maps.waitingCables.has(materialNumber.toUpperCase()) ? maps.figuresOfFile(materialNumber) : void 0) ?? live.figures.get(materialNumber.toUpperCase()) ?? { diameterMm: null, weightKgKm: null };
+  const cableDrums = rowsOfLists(batch.cableDrumRows).map((rows) => {
+    const [first] = rows;
+    const pending = first.status === PENDING;
+    const file = rows.map(listEntryOf);
+    if (!pending) {
+      return { id: first.id, materialNumber: first.materialNumber, live: false, lines: pairCableDrums(file, first.listAtUpload), blockers: [], notes: [] };
+    }
+    const needs = listNeeds(maps, live, first.materialNumber, rows);
+    const figures2 = figuresAfter(first.materialNumber);
+    const lines = pairCableDrums(file, live.lists.get(first.materialNumber.toUpperCase()) ?? []).map((l) => l.state === "REMOVED" ? l : { ...l, warnings: drumLengthWarnings(drumAfter(l.drumCode), figures2, l.lengthM) });
+    return { id: first.id, materialNumber: first.materialNumber, live: true, lines, blockers: needs.blockers.map((b) => `Cannot be approved: ${b}`), notes: needs.notes };
+  });
+  return { drums, cableDrums };
+}
+function drumFingerprint(batch, live) {
+  if (batch.drumRows.length === 0 && batch.cableDrumRows.length === 0) return null;
+  const figuresOfDrum = (code) => {
+    const d = live.master.get(code);
+    return d ? [d.drumCode, d.description ?? null, d.flange, d.barrel, d.innerWidth, d.outerWidth, d.capacity, d.clearanceMm ?? null, d.maxWeight ?? null, d.emptyDrumNetWeightKg ?? null, d.laggedEmptyDrumNetWeightKg ?? null, d.laggedOuterDiameterMm ?? null, d.laggedOuterWidthMm ?? null, d.status] : null;
+  };
+  const byId = (rows) => [...rows].sort((a, b) => a.id.localeCompare(b.id));
+  const seen = [
+    byId(batch.drumRows).map((r) => r.status === PENDING ? [r.id, r.status, figuresOfDrum(r.drumCode)] : [r.id, r.status]),
+    byId(batch.cableDrumRows).map((r) => {
+      if (r.status !== PENDING) return [r.id, r.status];
+      const key2 = r.materialNumber.toUpperCase();
+      return [r.id, r.status, live.cableNumbers.get(key2) ?? null, live.figures.get(key2) ?? null, live.lists.get(key2) ?? [], figuresOfDrum(r.drumCode)];
+    })
+  ];
+  return (0, import_node_crypto24.createHash)("sha256").update(JSON.stringify(seen)).digest("hex");
+}
+
+// src/server/cableLibrary/cableImportDrumApproval.ts
+async function lockDrums(tx, codes) {
+  const wanted = [...new Set(codes.map((c) => c.toUpperCase()))];
+  if (wanted.length === 0) return;
+  await tx.$queryRaw`SELECT "drumCode" FROM "DrumMaster" WHERE upper("drumCode") IN (${import_client32.Prisma.join(wanted)}) ORDER BY "drumCode" FOR NO KEY UPDATE`;
+}
+async function drumApprovalRefusals(tx, batch, drumRows, listRows, cableRows) {
+  if (drumRows.length === 0 && listRows.length === 0) return [];
+  const live = await drumLiveState(tx, [batch]);
+  const master = live.master;
+  const refused = drumRows.flatMap(
+    (r) => drumRowBlockers({ drumCode: r.drumCode, existingDrum: r.existingDrum, values: stagedValuesOf(r.params) }, master.get(r.drumCode)).map((why) => `Drum row ${r.sheetRow} (${r.drumCode}) cannot be approved: ${why}`)
+  );
+  const cables = await masterNumbersOf(tx, [...new Set(listRows.map((r) => r.materialNumber))]);
+  const brought = new Set(cableRows.map((m2) => m2.toUpperCase()));
+  const drums = new Set(drumRows.map((r) => r.drumCode.toUpperCase()));
+  for (const rows of groupByCable(listRows).values()) {
+    const material = rows[0].materialNumber;
+    const why = [
+      ...cables.has(material.toUpperCase()) || brought.has(material.toUpperCase()) ? [] : [cableNotYetMessage(material)],
+      ...[...new Set(rows.map((r) => r.drumCode))].filter((code) => !master.get(code) && !drums.has(code.toUpperCase())).map(drumNotYetMessage)
+    ];
+    refused.push(...why.map((w) => `The drum list of ${material} cannot be approved: ${w}`));
+  }
+  return [...refused, ...listDependencyRefusals(batch, live, listRows, cableRows, drumRows.map((r) => r.drumCode))];
+}
+async function approveDrumRows(tx, rows, batch, approver) {
+  const out = { created: [], updated: [], records: [] };
+  if (rows.length === 0) return out;
+  const before = await tx.drumMaster.findMany();
+  const master = await drumMasterOf(tx);
+  for (const staged of [...rows].sort((a, b) => a.sheetRow - b.sheetRow)) {
+    const current = master.get(staged.drumCode);
+    const [row2] = classifyImportDrums([{ sheetRow: staged.sheetRow, values: stagedValuesOf(staged.params) }], current ? [current] : [], `${IMPORT_BATCH_PREFIX}${batch.id}`);
+    if (row2.status === "ERROR") throw issue("CONFLICT", `Nothing was approved. Drum row ${row2.rowNumber} (${row2.drumCode}) cannot be approved: ${row2.errors.map((e) => e.message).join(" ")}`);
+    if (row2.status === "UNCHANGED") continue;
+    const written = await writeDrumExcelRowTx(tx, row2, before.find((d) => d.drumCode === row2.uploaded.drumCode), approver, `from the cable import ${batch.fileName}, approved by ${approver.name ?? "a Technical Office manager"}`);
+    (row2.status === "NEW" ? out.created : out.updated).push(written.drumCode);
+    out.records.push({ action: row2.status === "NEW" ? "CREATE" : "UPDATE", drum: written, drumCode: written.drumCode });
+  }
+  return out;
+}
+async function approveCableDrumLists(tx, rows, batch, approver, at2) {
+  if (rows.length === 0) return [];
+  const cables = await masterNumbersOf(tx, [...new Set(rows.map((r) => r.materialNumber))]);
+  const master = await drumMasterOf(tx);
+  const lists = [...groupByCable([...rows].sort((a, b) => a.sheetRow - b.sheetRow)).values()].map((list) => {
+    const materialNumber = cables.get(list[0].materialNumber.toUpperCase());
+    if (!materialNumber) throw issue("CONFLICT", `Nothing was approved. ${cableNotYetMessage(list[0].materialNumber)}`);
+    return { materialNumber, list };
+  });
+  await tx.cableDrum.updateMany({ where: { materialNumber: { in: lists.map((l) => l.materialNumber) }, status: "CURRENT" }, data: { status: "SUPERSEDED", supersededAt: at2 } });
+  await tx.cableDrum.createMany({
+    data: lists.flatMap(
+      ({ materialNumber, list }) => list.map((r) => {
+        const drum = master.get(r.drumCode);
+        if (!drum) throw issue("CONFLICT", `Nothing was approved. ${drumNotYetMessage(r.drumCode)}`);
+        return {
+          materialNumber,
+          drumCode: drum.drumCode,
+          lengthM: r.lengthM,
+          isDefault: r.isDefault,
+          uploadedByUserId: batch.uploadedByUserId,
+          uploadedByName: batch.uploadedByName,
+          approvedById: approver.id,
+          approvedByName: approver.name,
+          approvedAt: at2,
+          sourceBatchId: batch.id
+        };
+      })
+    )
+  });
+  return lists.map((l) => l.materialNumber);
+}
+
+// src/server/cableLibrary/cableImportDrumStaging.ts
+var import_client33 = require("@prisma/client");
+init_domainError();
+function readDrumSheets(workbook) {
+  const drums = readImportDrumRows(workbook.drums ?? []);
+  const lists = readImportCableDrumRows(workbook.cableDrums ?? []);
+  for (const [sheet, missing2] of [[IMPORT_DRUMS_SHEET, drums.missingColumns], [IMPORT_CABLE_DRUMS_SHEET, lists.missingColumns]]) {
+    if (missing2.length) throw issue("VALIDATION_FAILED", `The "${sheet}" sheet is missing the column${missing2.length > 1 ? "s" : ""}: ${missing2.join(", ")}.`, { missingColumns: missing2 });
+  }
+  return {
+    /** Whether the workbook holds either drum sheet at all. */
+    present: workbook.drums !== null || workbook.cableDrums !== null,
+    drumRows: drums.rows,
+    listRows: lists.rows,
+    problems: [
+      ...workbook.drums ? mergedCellProblems(workbook.drums, workbook.layout.drums.merges, IMPORT_DRUM_COLUMNS, IMPORT_DRUMS_SHEET) : [],
+      ...workbook.cableDrums ? mergedCellProblems(workbook.cableDrums, workbook.layout.cableDrums.merges, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_CABLE_DRUMS_SHEET) : [],
+      ...drums.problems,
+      ...lists.problems
+    ],
+    notes: [
+      ...drums.notes,
+      ...lists.notes,
+      ...workbook.drums ? hiddenRowNotes(workbook.drums, workbook.layout.drums.hiddenRows, IMPORT_DRUMS_SHEET) : [],
+      ...workbook.cableDrums ? hiddenRowNotes(workbook.cableDrums, workbook.layout.cableDrums.hiddenRows, IMPORT_CABLE_DRUMS_SHEET) : []
+    ]
+  };
+}
+async function stagedDrumRows(db14, read6, fileMaterials) {
+  const problems = [];
+  if (read6.drumRows.length === 0 && read6.listRows.length === 0) return { drums: [], lists: [], problems };
+  const master = await drumMasterOf(db14);
+  const drums = read6.drumRows.map((row2) => {
+    const current = master.get(row2.drumCode);
+    const { classified, fields } = compareImportDrum(row2.values, current);
+    if (classified.status === "ERROR") problems.push(drumRowProblem({ ...classified, rowNumber: row2.sheetRow }));
+    return {
+      sheetRow: row2.sheetRow,
+      drumCode: current?.drumCode ?? row2.drumCode,
+      params: row2.values,
+      existingDrum: current !== null,
+      reviewAtUpload: fields
+    };
+  });
+  const inMaster = await masterNumbersOf(db14, [...new Set(read6.listRows.map((r) => r.materialNumber))]);
+  const inFile = new Map(fileMaterials.map((m2) => [m2.toUpperCase(), m2]));
+  const fileDrums = new Map(drums.map((d) => [d.drumCode.toUpperCase(), d.drumCode]));
+  const known5 = [];
+  for (const row2 of read6.listRows) {
+    const where = `Sheet "${IMPORT_CABLE_DRUMS_SHEET}", row ${row2.sheetRow}`;
+    const materialNumber = inMaster.get(row2.materialNumber.toUpperCase()) ?? inFile.get(row2.materialNumber.toUpperCase());
+    const drumCode = master.get(row2.drumCode)?.drumCode ?? fileDrums.get(row2.drumCode.toUpperCase());
+    if (!materialNumber) problems.push(`${where}: Material No. ${row2.materialNumber} is not on the cable sheet or in the Cable Master.`);
+    if (!drumCode) problems.push(`${where}: Drum Code ${row2.drumCode} is not on the "${IMPORT_DRUMS_SHEET}" sheet or in the Drum Master.`);
+    if (materialNumber && drumCode) known5.push({ ...row2, materialNumber, drumCode });
+  }
+  const before = await approvedListsOf(db14, [...inMaster.values()]);
+  const lists = known5.map(
+    (row2) => ({
+      sheetRow: row2.sheetRow,
+      materialNumber: row2.materialNumber,
+      drumCode: row2.drumCode,
+      lengthM: new import_client33.Prisma.Decimal(row2.lengthM),
+      isDefault: row2.isDefault,
+      listAtUpload: before.get(row2.materialNumber.toUpperCase()) ?? []
+    })
+  );
+  return { drums, lists, problems };
+}
+
+// src/server/cableLibrary/cableImportService.ts
+init_auditLogService();
+var MAX_BYTES = 8 * 1024 * 1024;
+var CABLE_IMPORT_APPROVAL_TRANSACTION = { maxWait: 15e3, timeout: 10 * 6e4 };
+var CHANGED_SINCE_SEEN_MESSAGE = "The cable changed since you opened this. Look at it again.";
+var DRUMS_CHANGED_SINCE_SEEN_MESSAGE = "A drum, or a cable or its drum list, changed since you opened this. Look at it again.";
+var OLD_READING_NOTE = "Uploaded before the reading was corrected: compare the figures with the file, or reject and upload it again.";
+function db12() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return prisma5;
+}
+var rolesOf2 = (actor) => [...actor.roles ?? [], ...actor.role ? [actor.role] : []];
+function assertSignedIn(actor) {
+  if (!actor.id) throw issue("UNAUTHORIZED", "Sign in is required.");
+  if (actor.userType === "customer") throw issue("UNAUTHORIZED", "The cable import is for the Technical Office.");
+}
+function importTemplateWorkbook() {
+  const wb = XLSX14.utils.book_new();
+  const cables = XLSX14.utils.aoa_to_sheet([[...IMPORT_CABLE_COLUMNS]]);
+  cables["!cols"] = IMPORT_CABLE_COLUMNS.map((c) => ({ wch: Math.max(14, c.length + 2) }));
+  XLSX14.utils.book_append_sheet(wb, cables, IMPORT_CABLES_SHEET);
+  const bom = XLSX14.utils.aoa_to_sheet([[...IMPORT_BOM_COLUMNS]]);
+  bom["!cols"] = IMPORT_BOM_COLUMNS.map((c) => ({ wch: Math.max(16, c.length + 2) }));
+  XLSX14.utils.book_append_sheet(wb, bom, IMPORT_BOM_SHEET);
+  for (const [name, columns] of [[IMPORT_DRUMS_SHEET, IMPORT_DRUM_COLUMNS], [IMPORT_CABLE_DRUMS_SHEET, IMPORT_CABLE_DRUM_COLUMNS]]) {
+    const sheet = XLSX14.utils.aoa_to_sheet([[...columns]]);
+    sheet["!cols"] = columns.map((c) => ({ wch: Math.max(16, c.length + 2) }));
+    XLSX14.utils.book_append_sheet(wb, sheet, name);
+  }
+  return XLSX14.write(wb, { type: "buffer", bookType: "xlsx" });
+}
+function assertCanDownloadTemplate(actor) {
+  assertSignedIn(actor);
+  if (!canSeeCableImports(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
+}
+async function activeManagers(exceptUserId) {
+  return db12().userAccount.findMany({
+    where: { isActive: true, isLocked: false, status: "ACTIVE", userType: "internal", roles: { some: { role: { code: TO_MANAGER_ROLE } } }, ...exceptUserId ? { id: { not: exceptUserId } } : {} },
+    select: { id: true }
+  });
+}
+async function uploadCableImport(body2, actor) {
+  assertSignedIn(actor);
+  if (!canUploadCableImport(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only Technical Office engineers and managers upload a cable import.");
+  const fileName = String(body2.fileName ?? "").trim().slice(0, 200);
+  if (!fileName) throw issue("VALIDATION_FAILED", "Choose the template file.");
+  const bytes = Buffer.from(String(body2.contentBase64 ?? "").replace(/^data:[^;]+;base64,/, ""), "base64");
+  if (bytes.length === 0) throw issue("VALIDATION_FAILED", "The file is empty.");
+  if (bytes.length > MAX_BYTES) throw issue("VALIDATION_FAILED", "The file is larger than 8 MB.");
+  if (!/\.(xlsx|xlsm|xls)$/i.test(fileName)) throw issue("VALIDATION_FAILED", "Upload the Excel template (.xlsx).");
+  const workbook = readCableImportWorkbook(bytes);
+  const cables = readImportCableRows(workbook.cables);
+  if (cables.missingColumns.length) {
+    throw issue("VALIDATION_FAILED", `The "${IMPORT_CABLES_SHEET}" sheet is missing the column${cables.missingColumns.length > 1 ? "s" : ""}: ${cables.missingColumns.join(", ")}.`, { missingColumns: cables.missingColumns });
+  }
+  const bom = workbook.bom ? readImportBomLines(workbook.bom) : { missingColumns: [], lines: [], problems: [], notes: [] };
+  if (bom.missingColumns.length) {
+    throw issue("VALIDATION_FAILED", `The "${IMPORT_BOM_SHEET}" sheet is missing the column${bom.missingColumns.length > 1 ? "s" : ""}: ${bom.missingColumns.join(", ")}.`, { missingColumns: bom.missingColumns });
+  }
+  const drumSheets = readDrumSheets(workbook);
+  const problems = [
+    ...mergedCellProblems(workbook.cables, workbook.layout.cables.merges, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET),
+    ...workbook.bom ? mergedCellProblems(workbook.bom, workbook.layout.bom.merges, IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET) : [],
+    ...cables.problems,
+    ...bom.problems,
+    ...drumSheets.problems
+  ];
+  if (cables.rows.length === 0 && drumSheets.drumRows.length === 0 && drumSheets.listRows.length === 0 && problems.length === 0) {
+    throw issue("VALIDATION_FAILED", drumSheets.present ? "The workbook has no cables and no drums." : "The cable sheet has no cables.");
+  }
+  const prisma5 = db12();
+  const numbers = new Set(cables.rows.map((r) => r.materialNumber.toUpperCase()));
+  for (const line of bom.lines) if (!numbers.has(line.materialNumber.toUpperCase())) problems.push(`BOM row ${line.sheetRow}: material ${line.materialNumber} is not on the cable sheet.`);
+  problems.push(...repeatedBomLineProblems(bom.lines));
+  const codes = [...new Set(bom.lines.map((l) => l.rawMaterialCode))];
+  const known5 = codes.length ? new Set((await prisma5.rawMaterial.findMany({ where: { code: { in: codes } }, select: { code: true } })).map((r) => r.code)) : /* @__PURE__ */ new Set();
+  for (const line of bom.lines) if (!known5.has(line.rawMaterialCode)) problems.push(`BOM row ${line.sheetRow}: raw material ${line.rawMaterialCode} is not in the raw material master.`);
+  const stagedDrums = await stagedDrumRows(prisma5, drumSheets.problems.length ? { ...drumSheets, drumRows: [], listRows: [] } : drumSheets, cables.rows.map((r) => r.materialNumber));
+  problems.push(...stagedDrums.problems);
+  if (problems.length) throw issue("VALIDATION_FAILED", `The workbook was not staged. ${problems.slice(0, 8).join(" ")}${problems.length > 8 ? ` (and ${problems.length - 8} more)` : ""}`, { problems });
+  const existing = await prisma5.cableMaster.findMany({
+    where: { materialNumber: { in: cables.rows.map((r) => r.materialNumber) } },
+    select: { materialNumber: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true }
+  });
+  const existingByNumber = new Map(existing.map((e) => [e.materialNumber.toUpperCase(), e]));
+  const other = await prisma5.cableMaster.findMany({ where: { OR: cables.rows.map((r) => ({ materialNumber: { equals: r.materialNumber, mode: "insensitive" } })) }, select: { materialNumber: true, description: true, family: true, voltage: true, conductor: true, conductorSize: true, cores: true, insulation: true, screen: true, armour: true, sheath: true, standard: true, diameter: true, weight: true } });
+  for (const e of other) existingByNumber.set(e.materialNumber.toUpperCase(), e);
+  const bomByNumber = /* @__PURE__ */ new Map();
+  for (const l of bom.lines) bomByNumber.set(l.materialNumber.toUpperCase(), [...bomByNumber.get(l.materialNumber.toUpperCase()) ?? [], l]);
+  const currentBom = await currentBomLinesOf(prisma5, [...existingByNumber.values()].map((e) => e.materialNumber).filter((m2) => bomByNumber.has(m2.toUpperCase())));
+  const readNotes = [
+    ...cables.notes,
+    ...bom.notes,
+    ...drumSheets.notes,
+    ...workbook.otherSheets.map((name) => `Sheet "${name}" holds values and was not read.`),
+    ...workbook.unreadableSheets.map((name) => `Sheet "${name}" could not be read and was not read.`),
+    ...hiddenRowNotes(workbook.cables, workbook.layout.cables.hiddenRows, IMPORT_CABLES_SHEET),
+    ...workbook.bom ? hiddenRowNotes(workbook.bom, workbook.layout.bom.hiddenRows, IMPORT_BOM_SHEET) : []
+  ];
+  const batch = await prisma5.$transaction(async (tx) => {
+    const created = await tx.cableImportBatch.create({
+      data: {
+        fileName,
+        fileHash: (0, import_node_crypto25.createHash)("sha256").update(bytes).digest("hex"),
+        uploadedByUserId: actor.id,
+        uploadedByName: actor.name || actor.email || null,
+        rowCount: cables.rows.length,
+        readNotes,
+        // In bulk: a full file of drums and lists must stay inside the transaction's time.
+        drumRows: { createMany: { data: stagedDrums.drums } },
+        cableDrumRows: { createMany: { data: stagedDrums.lists } },
+        rows: {
+          create: cables.rows.map((r) => {
+            const found = existingByNumber.get(r.materialNumber.toUpperCase());
+            const cableChange = found ? proposedChangeOf(r, found) : {};
+            const bomChange = found ? proposedBomChangeOf(bomByNumber.get(r.materialNumber.toUpperCase()) ?? [], currentBom.get(found.materialNumber.toUpperCase()) ?? []) : {};
+            const change = found ? { ...cableChange, ...bomChange } : null;
+            return {
+              sheetRow: r.sheetRow,
+              c2No: r.c2No,
+              materialNumber: r.materialNumber,
+              designation: r.designation,
+              params: r.values,
+              bom: bomByNumber.get(r.materialNumber.toUpperCase()) ?? [],
+              existingMaterial: Boolean(found),
+              proposedChange: change ? change : import_client34.Prisma.JsonNull
+            };
+          })
+        }
+      }
+    });
+    await appendServerAuditTx(tx, {
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: "CableImportBatch",
+      entityId: created.id,
+      action: "CABLE_IMPORT_UPLOADED",
+      newValue: { fileName, rows: cables.rows.length, existingMaterials: existingByNumber.size, ...stagedDrums.drums.length || stagedDrums.lists.length ? { drums: stagedDrums.drums.length, cableDrumRows: stagedDrums.lists.length } : {} }
+    });
+    return created;
+  });
+  const managers = await activeManagers(actor.id);
+  const listCount = groupByCable(stagedDrums.lists).size;
+  const counted = (n2, one, many) => n2 ? [`${n2} ${n2 === 1 ? one : many}`] : [];
+  const contents = [
+    ...cables.rows.length || !stagedDrums.drums.length && !listCount ? [`${cables.rows.length} cable${cables.rows.length === 1 ? "" : "s"}`] : [],
+    ...counted(stagedDrums.drums.length, "drum", "drums"),
+    ...counted(listCount, "cable drum list", "cable drum lists")
+  ].join(", ");
+  for (const m2 of managers) {
+    await createUserNotification({
+      userAccountId: m2.id,
+      title: "Cable import waiting for approval",
+      message: `${actor.name || "A Technical Office user"} uploaded ${fileName} with ${contents}. Open the cable import queue to approve or reject it.`,
+      eventCode: "CABLE_IMPORT_PENDING",
+      entityType: "CableImportBatch",
+      entityId: batch.id,
+      link: "/internal/technical-office?tab=cable-import"
+    });
+  }
+  return {
+    batchId: batch.id,
+    fileName,
+    rows: cables.rows.length,
+    existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length,
+    managersNotified: managers.length,
+    readNotes,
+    ...stagedDrums.drums.length ? { drums: stagedDrums.drums.length } : {},
+    ...listCount ? { cableDrumLists: listCount } : {}
+  };
+}
+var readNotesOf = (value, pending) => Array.isArray(value) ? value.map(String) : pending ? [OLD_READING_NOTE] : [];
+async function listCableImports(actor) {
+  assertSignedIn(actor);
+  if (!canSeeCableImports(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
+  const prisma5 = db12();
+  const batches = await prisma5.cableImportBatch.findMany({ orderBy: { createdAt: "desc" }, take: 50, include: { rows: { orderBy: { sheetRow: "asc" } }, drumRows: true, cableDrumRows: true } });
+  const waiting = batches.flatMap((b) => b.rows.filter((r) => r.status === "PENDING_APPROVAL"));
+  const masters = await masterNumbersOf(prisma5, waiting.map((r) => r.materialNumber));
+  const present2 = waiting.filter((r) => r.existingMaterial).map((r) => masters.get(r.materialNumber.toUpperCase())).filter((m2) => Boolean(m2));
+  const cables = await comparedCablesOf(prisma5, present2);
+  const currentBom = await currentBomLinesOf(prisma5, present2);
+  const rawMaterials = new Set((await rawMaterialsOf(prisma5, waiting.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)))).keys());
+  const tds = await tdsViewsOf(prisma5, batches);
+  const drumState = await drumLiveState(prisma5, batches);
+  const waitingTds = await waitingTdsByRow(prisma5, waiting.map((r) => r.id));
+  const stateNow = (r, approverId) => {
+    const stored = r.proposedChange && typeof r.proposedChange === "object" ? r.proposedChange : null;
+    if (r.status !== "PENDING_APPROVAL") return { proposedChange: stored };
+    const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
+    const cable = master ? cables.get(master.toUpperCase()) : void 0;
+    const bom = stagedBomOf(r.bom);
+    const cannotApprove = [
+      ...importApprovalBlockers({ materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, values: stagedValuesOf(r.params), bom }, master, rawMaterials),
+      ...tdsBlockers(waitingTds.get(r.id) ?? [], approverId)
+    ];
+    const change = r.existingMaterial && cable ? liveImportChange(stagedValuesOf(r.params), bom, { cable, bom: currentBom.get(master.toUpperCase()) ?? [] }) : null;
+    return { proposedChange: change, cannotApprove };
+  };
+  const views = batches.map((b) => {
+    const gate = cableImportDecisionGate({ roleCodes: rolesOf2(actor), userId: actor.id, uploadedByUserId: b.uploadedByUserId });
+    const rows = b.rows.map((r) => ({
+      id: r.id,
+      sheetRow: r.sheetRow,
+      materialNumber: r.materialNumber,
+      c2No: r.c2No,
+      designation: r.designation,
+      existingMaterial: r.existingMaterial,
+      ...stateNow(r, gate.allowed ? actor.id ?? null : null),
+      tds: tds.ofRow(r.id),
+      bomLines: Array.isArray(r.bom) ? r.bom.length : 0,
+      status: r.status,
+      appliedMaterialNumber: r.appliedMaterialNumber,
+      decisionReason: r.decisionReason
+    }));
+    const pending = rows.filter((r) => r.status === "PENDING_APPROVAL").length;
+    const { drums, cableDrums } = drumViewsOf(b, drumState);
+    const waitingItems = pending + [...drums, ...cableDrums].filter((x) => x.status === "PENDING_APPROVAL").length;
+    return {
+      id: b.id,
+      fileName: b.fileName,
+      uploadedByName: b.uploadedByName,
+      uploadedByYou: b.uploadedByUserId === actor.id,
+      createdAt: b.createdAt.toISOString(),
+      status: b.status,
+      decidedByName: b.decidedByName,
+      decidedAt: b.decidedAt ? b.decidedAt.toISOString() : null,
+      decisionReason: b.decisionReason,
+      canDecide: gate.allowed && waitingItems > 0,
+      // The reason is only worth saying to someone who holds the manager role; for others the buttons are not there at all.
+      cannotDecideBecause: !gate.allowed && rolesOf2(actor).includes(TO_MANAGER_ROLE) ? gate.reason : null,
+      pendingRows: pending,
+      readNotes: readNotesOf(b.readNotes, waitingItems),
+      rows,
+      ...drums.length ? { drums } : {},
+      ...cableDrums.length ? { cableDrums } : {},
+      unmatchedTds: tds.unmatchedOf(b),
+      canChangeTds: pending > 0 && (b.uploadedByUserId === actor.id || canUploadCableImport(rolesOf2(actor)))
+    };
+  });
+  return { batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === "APPROVED_NOT_APPLIED") };
+}
+async function reviewCableImport(batchId, actor) {
+  assertSignedIn(actor);
+  if (!canSeeCableImports(rolesOf2(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
+  const prisma5 = db12();
+  const batch = await prisma5.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, rows: { orderBy: { sheetRow: "asc" } }, drumRows: true, cableDrumRows: true } });
+  if (!batch) throw issue("NOT_FOUND", "That import was not found.");
+  const { masters, cables, currentBom, tdsByRow, fingerprint } = await batchLiveState(prisma5, batch.rows);
+  const descriptions = await rawMaterialsOf(prisma5, [...batch.rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)]);
+  const rawMaterials = new Set(descriptions.keys());
+  const gate = cableImportDecisionGate({ roleCodes: rolesOf2(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
+  const drumState = await drumLiveState(prisma5, [batch]);
+  const { drums, cableDrums } = drumReviewsOf(batch, drumState);
+  return {
+    batchId: batch.id,
+    fingerprint: joinFingerprints(fingerprint, drumFingerprint(batch, drumState)),
+    ...drums.length ? { drums } : {},
+    ...cableDrums.length ? { cableDrums } : {},
+    rows: batch.rows.map((r) => {
+      const master = masters.get(r.materialNumber.toUpperCase()) ?? null;
+      const cable = r.existingMaterial && master ? cables.get(master.toUpperCase()) : void 0;
+      const row2 = buildImportRowReview(
+        {
+          id: r.id,
+          materialNumber: r.materialNumber,
+          existingMaterial: r.existingMaterial,
+          status: r.status,
+          values: stagedValuesOf(r.params),
+          bom: stagedBomOf(r.bom),
+          proposedChange: r.proposedChange && typeof r.proposedChange === "object" ? r.proposedChange : null
+        },
+        cable ? { cable, bom: currentBom.get(master.toUpperCase()) ?? [] } : null,
+        descriptions,
+        master,
+        rawMaterials
+      );
+      const files = tdsByRow.get(r.id) ?? [];
+      const tdsWhy = tdsBlockers(files, gate.allowed ? actor.id : null).map((why) => `Cannot be approved: ${why}`);
+      return {
+        ...row2,
+        ...tdsWhy.length ? { blockers: [...row2.blockers ?? [], ...tdsWhy] } : {},
+        ...r.status === "PENDING_APPROVAL" ? { tds: files.map((f) => ({ id: f.id, fileName: f.fileName, matchedBy: f.matchedBy })) } : {}
+      };
+    })
+  };
+}
+var joinFingerprints = (cables, drums) => drums ? `${cables}.${drums}` : cables;
+function reasonText3(value) {
+  const checked = validateEnglishOnlyText(value, "Reason");
+  if (checked.ok === false) throw issue("VALIDATION_FAILED", checked.message);
+  const text19 = checked.value.trim();
+  if (text19.length > 500) throw issue("VALIDATION_FAILED", "Reason can have at most 500 characters.");
+  return text19;
+}
+async function decideCableImport(batchId, body2, actor, opts = {}) {
+  assertSignedIn(actor);
+  const prisma5 = db12();
+  const batch = await prisma5.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, uploadedByName: true, fileName: true } });
+  if (!batch) throw issue("NOT_FOUND", "That import was not found.");
+  const gate = cableImportDecisionGate({ roleCodes: rolesOf2(actor), userId: actor.id, uploadedByUserId: batch.uploadedByUserId });
+  if (!gate.allowed) throw issue("UNAUTHORIZED", gate.reason);
+  const decision = String(body2.decision ?? "").toUpperCase();
+  if (decision !== "APPROVE" && decision !== "REJECT") throw issue("VALIDATION_FAILED", "Choose Approve or Reject.");
+  const reason = decision === "REJECT" ? reasonText3(body2.reason) : body2.reason ? reasonText3(body2.reason) : "";
+  if (decision === "REJECT" && !reason) throw issue("VALIDATION_FAILED", "Say why you reject it: a reason is needed.");
+  const wanted = Array.isArray(body2.rowIds) ? new Set(body2.rowIds.map(String)) : null;
+  let drumRecords = [];
+  const result = await prisma5.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CableImportBatch" WHERE id = ${batchId} FOR UPDATE`;
+    const rows = await tx.cableImportRow.findMany({ where: { batchId, status: "PENDING_APPROVAL", ...wanted ? { id: { in: [...wanted] } } : {} }, orderBy: { sheetRow: "asc" } });
+    const drumRows = await tx.cableImportDrumRow.findMany({ where: { batchId, status: "PENDING_APPROVAL", ...wanted ? { id: { in: [...wanted] } } : {} }, orderBy: { sheetRow: "asc" } });
+    const allListRows = await tx.cableImportCableDrumRow.findMany({ where: { batchId, status: "PENDING_APPROVAL" }, orderBy: { sheetRow: "asc" } });
+    const listRows = wanted ? [...groupByCable(allListRows).values()].filter((list) => list.some((r) => wanted.has(r.id))).flat() : allListRows;
+    if (rows.length === 0 && drumRows.length === 0 && listRows.length === 0) throw issue("INVALID_STATE", wanted ? "None of those rows is waiting for a decision." : "Nothing in this import is waiting for a decision.");
+    const out = { batchId, status: "PENDING_APPROVAL", approved: 0, rejected: 0, createdCables: [], notApplied: [], versioned: [], tdsFiles: 0 };
+    const now = /* @__PURE__ */ new Date();
+    const stamp2 = { decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null };
+    const approver = { id: actor.id ?? null, name: actor.name || actor.email || null };
+    const listCount = groupByCable(listRows).size;
+    if (decision === "REJECT") {
+      await tx.cableImportRow.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { status: "REJECTED", ...stamp2 } });
+      out.rejected = rows.length;
+      out.tdsFiles = await rejectRowTds(tx, rows.map((r) => r.id), stamp2);
+      if (drumRows.length) {
+        await tx.cableImportDrumRow.updateMany({ where: { id: { in: drumRows.map((r) => r.id) } }, data: { status: "REJECTED", ...stamp2 } });
+        out.rejectedDrumRows = drumRows.length;
+      }
+      if (listRows.length) {
+        await tx.cableImportCableDrumRow.updateMany({ where: { id: { in: listRows.map((r) => r.id) } }, data: { status: "REJECTED", ...stamp2 } });
+        out.rejectedCableDrumLists = listCount;
+      }
+    } else {
+      const held = [...new Set((await masterNumbersOf(tx, [...rows.filter((r) => r.existingMaterial), ...listRows].map((r) => r.materialNumber))).values())];
+      if (held.length) await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" IN (${import_client34.Prisma.join(held)}) ORDER BY "materialNumber" FOR NO KEY UPDATE`;
+      await lockDrums(tx, [...drumRows, ...listRows].map((r) => r.drumCode));
+      let seenBom = null;
+      const all = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, status: true, materialNumber: true, existingMaterial: true, params: true } });
+      const whole = { rows: all, drumRows: await tx.cableImportDrumRow.findMany({ where: { batchId } }), cableDrumRows: await tx.cableImportCableDrumRow.findMany({ where: { batchId } }) };
+      if (opts.fingerprint !== void 0) {
+        const live = await batchLiveState(tx, all);
+        const [seenCables] = opts.fingerprint.split(".");
+        if (live.fingerprint !== seenCables) throw issue("CONFLICT", CHANGED_SINCE_SEEN_MESSAGE);
+        if (joinFingerprints(live.fingerprint, drumFingerprint(whole, await drumLiveState(tx, [whole]))) !== opts.fingerprint) throw issue("CONFLICT", DRUMS_CHANGED_SINCE_SEEN_MESSAGE);
+        seenBom = live.currentBom;
+      }
+      const masters = await masterNumbersOf(tx, rows.map((r) => r.materialNumber));
+      const rawMaterials = new Set((await rawMaterialsOf(tx, rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)))).keys());
+      const tds = await waitingTdsByRow(tx, rows.map((r) => r.id));
+      const refused = rows.flatMap((row2) => {
+        const master = masters.get(row2.materialNumber.toUpperCase()) ?? null;
+        return [
+          ...importApprovalBlockers({ materialNumber: row2.materialNumber, existingMaterial: row2.existingMaterial, values: stagedValuesOf(row2.params), bom: stagedBomOf(row2.bom) }, master, rawMaterials),
+          ...tdsBlockers(tds.get(row2.id) ?? [], actor.id)
+        ].map((why) => `Row ${row2.sheetRow} (${row2.materialNumber}) cannot be approved: ${why}`);
+      });
+      refused.push(...await drumApprovalRefusals(tx, whole, drumRows, listRows, rows.map((r) => r.materialNumber)));
+      if (refused.length) throw issue("CONFLICT", `Nothing was approved. ${refused.slice(0, 5).join(" ")}${refused.length > 5 ? ` (and ${refused.length - 5} more)` : ""}`, { problems: refused });
+      for (const row2 of rows.filter((r) => r.existingMaterial)) {
+        const materialNumber = masters.get(row2.materialNumber.toUpperCase());
+        if (seenBom) {
+          const key2 = materialNumber.toUpperCase();
+          const nowBom = (await currentBomLinesOf(tx, [materialNumber])).get(key2);
+          if (bomSignature2(nowBom) !== bomSignature2(seenBom.get(key2))) throw issue("CONFLICT", CHANGED_SINCE_SEEN_MESSAGE);
+        }
+        const applied = await applyImportRowToExistingCable(tx, { ...row2, materialNumber }, approver, { fileName: batch.fileName });
+        await tx.cableImportRow.update({ where: { id: row2.id }, data: { status: "APPROVED_APPLIED", appliedMaterialNumber: materialNumber, ...stamp2 } });
+        const files = (tds.get(row2.id) ?? []).map((file) => ({ file, materialNumber }));
+        await approveRowTds(tx, files, stamp2);
+        out.tdsFiles += files.length;
+        out.versioned.push({ materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields });
+      }
+      const fresh = rows.filter((r) => !r.existingMaterial);
+      await createImportedCables(tx, fresh, actor, batch.fileName);
+      if (fresh.length) {
+        const ids = fresh.map((r) => r.id);
+        await tx.cableImportRow.updateMany({ where: { id: { in: ids } }, data: { status: "APPROVED_APPLIED", ...stamp2 } });
+        await tx.$executeRaw`UPDATE "CableImportRow" SET "appliedMaterialNumber" = "materialNumber" WHERE "id" IN (${import_client34.Prisma.join(ids)})`;
+      }
+      const freshFiles = fresh.flatMap((r) => (tds.get(r.id) ?? []).map((file) => ({ file, materialNumber: r.materialNumber })));
+      await approveRowTds(tx, freshFiles, stamp2);
+      out.tdsFiles += freshFiles.length;
+      out.createdCables = fresh.map((r) => r.materialNumber);
+      out.approved = rows.length;
+      if (drumRows.length) {
+        const written = await approveDrumRows(tx, drumRows, batch, approver);
+        drumRecords = written.records;
+        await tx.cableImportDrumRow.updateMany({ where: { id: { in: drumRows.map((r) => r.id) } }, data: { status: "APPROVED_APPLIED", ...stamp2 } });
+        Object.assign(out, { drumRows: drumRows.length, drumsCreated: written.created, drumsUpdated: written.updated });
+      }
+      if (listRows.length) {
+        out.cableDrumLists = await approveCableDrumLists(tx, listRows, batch, approver, now);
+        await tx.cableImportCableDrumRow.updateMany({ where: { id: { in: listRows.map((r) => r.id) } }, data: { status: "APPROVED_APPLIED", ...stamp2 } });
+      }
+    }
+    const countOf = async (status) => await tx.cableImportRow.count({ where: { batchId, status: { in: status } } }) + await tx.cableImportDrumRow.count({ where: { batchId, status: { in: status } } }) + await tx.cableImportCableDrumRow.count({ where: { batchId, status: { in: status } } });
+    if (await countOf(["PENDING_APPROVAL"]) === 0) {
+      const approvedAny = await countOf(["APPROVED_APPLIED", "APPROVED_NOT_APPLIED"]);
+      out.status = approvedAny > 0 ? "APPROVED" : "REJECTED";
+      await tx.cableImportBatch.update({ where: { id: batchId }, data: { status: approvedAny > 0 ? "APPROVED" : "REJECTED", decidedByUserId: actor.id, decidedByName: actor.name || actor.email || null, decidedAt: now, decisionReason: reason || null } });
+    }
+    await appendServerAuditTx(tx, {
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: "CableImportBatch",
+      entityId: batchId,
+      action: decision === "APPROVE" ? "CABLE_IMPORT_APPROVED" : "CABLE_IMPORT_REJECTED",
+      newValue: {
+        fileName: batch.fileName,
+        rows: rows.map((r) => r.materialNumber),
+        reason: reason || null,
+        createdCables: out.createdCables,
+        newVersions: out.versioned,
+        tdsFiles: out.tdsFiles,
+        ...drumRows.length ? { drums: drumRows.map((r) => r.drumCode), drumsCreated: out.drumsCreated, drumsUpdated: out.drumsUpdated } : {},
+        ...listRows.length ? { cableDrumLists: [...groupByCable(listRows).values()].map((l) => ({ materialNumber: l[0].materialNumber, drums: l.map((r) => ({ drumCode: r.drumCode, lengthM: Number(r.lengthM), isDefault: r.isDefault })) })) } : {}
+      }
+    });
+    return out;
+  }, CABLE_IMPORT_APPROVAL_TRANSACTION);
+  for (const r of drumRecords) appendAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: "DrumMaster", entityId: r.drumCode, action: r.action, newValue: r.drum });
+  const drumCount = result.drumRows ?? result.rejectedDrumRows ?? 0;
+  const listsDecided = result.cableDrumLists?.length ?? result.rejectedCableDrumLists ?? 0;
+  const drumWords = `${drumCount ? `, ${drumCount} drum${drumCount === 1 ? "" : "s"}` : ""}${listsDecided ? `, ${listsDecided} cable drum list${listsDecided === 1 ? "" : "s"}` : ""}`;
+  await createUserNotification({
+    userAccountId: batch.uploadedByUserId,
+    title: decision === "APPROVE" ? "Cable import approved" : "Cable import rejected",
+    message: `${batch.fileName}: ${result.approved} approved, ${result.rejected} rejected, ${result.tdsFiles} TDS file${result.tdsFiles === 1 ? "" : "s"}${drumWords}${reason ? `. Reason: ${reason}` : ""}.`,
+    eventCode: decision === "APPROVE" ? "CABLE_IMPORT_APPROVED" : "CABLE_IMPORT_REJECTED",
+    entityType: "CableImportBatch",
+    entityId: batchId,
+    link: "/internal/technical-office?tab=cable-import"
+  });
+  if (result.createdCables.length || result.versioned.some((v) => v.versionNo != null)) scheduleRematchAfterImport(actor, opts.rematchInquiryIds ? { inquiryIds: opts.rematchInquiryIds } : {});
+  return result;
+}
+
+// src/server/cableLibrary/cableImportTdsService.ts
+var import_node_crypto26 = require("node:crypto");
+init_domainError();
+init_db();
+init_serverAudit();
+init_fileStorage();
+init_cableImport();
+
+// src/domain/cableLibrary/tdsFileMatch.ts
+var TDS_MAX_BYTES = 10 * 1024 * 1024;
+var DASHES = /[\p{Pd}\u2212]/gu;
+var withoutInvisible = (text19) => text19.replace(/\p{Cf}/gu, "");
+var upper2 = (text19) => withoutInvisible(text19).toUpperCase().replace(DASHES, "-");
+var COPY_MARK = /(?:\s*[-_]?\s*COPY)?\s*\((?:[1-9]\d?)\)$/;
+var DATE = /^(19|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
+var tdsSquash = (text19) => upper2(text19).replace(/[\s_\-]+/g, " ").trim();
+var escaped = (text19) => text19.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function occurrences(name, squashed, number2) {
+  const text19 = tdsSquash(number2);
+  if (!text19 || !squashed.includes(text19)) return [];
+  const parts = text19.split(" ").map(escaped);
+  const word4 = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${parts.join("[\\s_\\-]+")}(?![\\p{L}\\p{N}\\p{M}])`, "gu");
+  return [...name.matchAll(word4)].map((m2) => {
+    const before = name.slice(0, m2.index);
+    const after = name.slice(m2.index + m2[0].length);
+    return {
+      from: m2.index,
+      to: m2.index + m2[0].length,
+      continued: /\p{N}\s*[-_.,+~&\u00B7]+\s*$/u.test(before) || /^\s*[-_.,+~&\u00B7]+\s*\p{N}/u.test(after) || /(?<![\p{L}\p{N}])\p{L}\s*-\s*$/u.test(before) || /^\s*-\s*\p{L}(?![\p{L}\p{N}])/u.test(after),
+      revision: /(?<!\p{L})(REV|REVISION|VER|VERSION|V|ISSUE)[\s_.\-]*$/u.test(before)
+    };
+  });
+}
+var distinctive = (number2) => tdsSquash(number2).length >= 6 && /\p{N}/u.test(number2);
+var numbersOf = (r) => [r.materialNumber, r.c2No ?? ""].filter(Boolean);
+var no = (why) => ({ rowId: null, why });
+function matchTdsFile(fileName, rows, master = []) {
+  const full = upper2(fileName).trim().replace(/\.PDF$/, "").trim();
+  const waiting = (r) => (r.status ?? "PENDING_APPROVAL") === "PENDING_APPROVAL";
+  const one = (r) => waiting(r) ? { rowId: r.id, why: null } : no(`The file name is of ${r.materialNumber}, which is already decided in this import.`);
+  const several = (found) => no(`The file name fits more than one cable: ${found.map((r) => r.materialNumber).join(", ")}.`);
+  const wholly = (text19) => rows.filter((r) => numbersOf(r).some((n2) => tdsSquash(n2) === tdsSquash(text19)));
+  const asItIs = wholly(full);
+  const name = asItIs.length ? full : full.replace(COPY_MARK, "").trim();
+  const squashed = tdsSquash(name);
+  const exact = asItIs.length ? asItIs : wholly(name);
+  if (exact.length === 1) return one(exact[0]);
+  if (exact.length > 1) return several(exact);
+  const inName = rows.map((row3) => ({ row: row3, hits: numbersOf(row3).flatMap((n2) => occurrences(name, squashed, n2).map((at2) => ({ ...at2, n: n2 }))) })).filter((x) => x.hits.length > 0);
+  const fitting = inName.filter((x) => x.hits.some((h) => distinctive(h.n) && !h.continued));
+  if (fitting.length > 1) return several(fitting.map((x) => x.row));
+  if (fitting.length === 0) {
+    if (inName.length) return no(`A number of ${inName[0].row.materialNumber} is in the file name, but it is too short or part of a longer number to be sure.`);
+    return no("No Material No. or C2 No. of a cable of this import is in the file name.");
+  }
+  const [{ row: row2, hits }] = fitting;
+  if (hits.some((h) => distinctive(h.n) && h.continued)) return no(`The number of ${row2.materialNumber} also stands in the file name as part of a longer number.`);
+  const itsOwn = (m2) => m2.materialNumber.toUpperCase() === row2.materialNumber.toUpperCase();
+  const own = [...hits, ...master.filter(itsOwn).flatMap((m2) => occurrences(name, squashed, m2.itemCode ?? ""))].filter((h) => !h.continued);
+  const within3 = (from, to) => own.some((o) => from >= o.from && to <= o.to);
+  const elsewhere = (number2) => occurrences(name, squashed, number2).some((at2) => !(at2.revision && !distinctive(number2)) && !within3(at2.from, at2.to));
+  const other = rows.find((r) => r.id !== row2.id && numbersOf(r).some(elsewhere))?.materialNumber ?? master.find((m2) => !itsOwn(m2) && [m2.materialNumber, m2.itemCode ?? ""].filter(Boolean).some(elsewhere))?.materialNumber;
+  if (other) return no(`The file name also holds a number of another cable (${other}).`);
+  const long = [...name.matchAll(/\p{N}{6,}/gu)].find((m2) => !DATE.test(m2[0]) && !within3(m2.index, m2.index + m2[0].length));
+  if (long) return no(`The file name also holds another long number (${long[0]}).`);
+  return one(row2);
+}
+
+// src/server/cableLibrary/cableImportTdsService.ts
+init_urgentRequest();
+var TDS_MAX_PER_BATCH = 2e3;
+function db13() {
+  const prisma5 = getPrisma();
+  if (!prisma5) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return prisma5;
+}
+var rolesOf3 = (actor) => [...actor.roles ?? [], ...actor.role ? [actor.role] : []];
+var nameOf2 = (actor) => actor.name || actor.email || null;
+function assertInternal(actor) {
+  if (!actor.id) throw issue("UNAUTHORIZED", "Sign in is required.");
+  if (actor.userType === "customer") throw issue("UNAUTHORIZED", "The cable import is for the Technical Office.");
+}
+async function batchToChange(batchId, actor) {
+  assertInternal(actor);
+  const batch = await db13().cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, fileName: true, uploadedByUserId: true } });
+  if (!batch) throw issue("NOT_FOUND", "That import was not found.");
+  if (batch.uploadedByUserId !== actor.id && !canUploadCableImport(rolesOf3(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office changes the TDS files of an import.");
+  return batch;
+}
+async function lockedWaitingRows(tx, batchId) {
+  await tx.$queryRaw`SELECT id FROM "CableImportBatch" WHERE id = ${batchId} FOR UPDATE`;
+  const rows = await tx.cableImportRow.findMany({ where: { batchId, status: "PENDING_APPROVAL" }, select: { id: true }, orderBy: { sheetRow: "asc" } });
+  if (rows.length === 0) throw issue("INVALID_STATE", "Nothing in this import is waiting for a decision, so its TDS files are not changed.");
+  return rows;
+}
+async function audit2(tx, actor, batchId, action, value) {
+  const tdsFiles = await tx.cableImportTds.count({ where: { batchId, status: { not: "REMOVED" } } });
+  await appendServerAuditTx(tx, { actorId: actor.id, actorName: actor.name || actor.email, entity: "CableImportBatch", entityId: batchId, action, newValue: { ...value, tdsFiles } });
+}
+var NAME_BYTES = 180;
+function cleanFileName(value) {
+  return withoutInvisible(String(value ?? "")).replace(/\p{Surrogate}/gu, "_").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/\.{2,}/g, ".").trim();
+}
+function cutFileName(name) {
+  if (Buffer.byteLength(name) <= NAME_BYTES) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot).slice(0, 10) : "";
+  const kept = [...name.slice(0, name.length - ext.length)];
+  while (Buffer.byteLength(kept.join("") + ext) > NAME_BYTES) kept.pop();
+  return (kept.join("").replace(/\.+$/, "") + ext).replace(/\.{2,}/g, ".");
+}
+async function masterNumbersInName(tx, fileName) {
+  const name = tdsSquash(fileName);
+  return tx.$queryRaw`SELECT "materialNumber", "itemCode" FROM "CableMaster"
+    WHERE strpos(${name}, nullif(btrim(regexp_replace(upper("materialNumber"), '[[:space:]_-]+', ' ', 'g')), '')) > 0
+       OR strpos(${name}, nullif(btrim(regexp_replace(upper("itemCode"), '[[:space:]_-]+', ' ', 'g')), '')) > 0`;
+}
+async function addImportTds(batchId, body2, actor) {
+  await batchToChange(batchId, actor);
+  const fullName = cleanFileName(body2.fileName);
+  if (!fullName) throw issue("VALIDATION_FAILED", "Choose a PDF file.");
+  const fileName = cutFileName(fullName);
+  const bytes = Buffer.from(String(body2.contentBase64 ?? "").replace(/^data:[^;]+;base64,/, ""), "base64");
+  if (bytes.length > TDS_MAX_BYTES) throw issue("VALIDATION_FAILED", `${fileName} is larger than 10 MB.`);
+  if (!isPdf(bytes)) throw issue("VALIDATION_FAILED", `${fileName} is not a PDF file.`);
+  const sha256 = (0, import_node_crypto26.createHash)("sha256").update(bytes).digest("hex");
+  const stored = await writeStoredFile(actor, { fileName, mimeType: "application/pdf", content: bytes });
+  let kept = false;
+  try {
+    const result = await db13().$transaction(async (tx) => {
+      await lockedWaitingRows(tx, batchId);
+      const rows = await tx.cableImportRow.findMany({ where: { batchId }, select: { id: true, materialNumber: true, c2No: true, status: true }, orderBy: { sheetRow: "asc" } });
+      const match = matchTdsFile(fullName, rows, await masterNumbersInName(tx, fullName));
+      const same3 = await tx.cableImportTds.findFirst({ where: { batchId, sha256, status: "PENDING_APPROVAL", ...match.rowId ? { rowId: match.rowId } : { fileName } } });
+      if (same3) return { id: same3.id, fileName: same3.fileName, rowId: same3.rowId, why: same3.rowId ? null : match.why, unchanged: true };
+      if (await tx.cableImportTds.count({ where: { batchId, status: { not: "REMOVED" } } }) >= TDS_MAX_PER_BATCH) {
+        throw issue("VALIDATION_FAILED", `An import takes at most ${TDS_MAX_PER_BATCH} TDS files.`);
+      }
+      const made = await tx.cableImportTds.create({
+        data: { batchId, storedFileId: stored.id, fileName, sha256, rowId: match.rowId, matchedBy: match.rowId ? "FILE_NAME" : null, unmatchedReason: match.why, uploadedByUserId: actor.id, uploadedByName: nameOf2(actor) }
+      });
+      await audit2(tx, actor, batchId, "CABLE_IMPORT_TDS_ADDED", { fileName, rowId: match.rowId });
+      return { id: made.id, fileName, rowId: match.rowId, why: match.why, unchanged: false };
+    }, { maxWait: 15e3, timeout: 3e4 });
+    kept = !result.unchanged;
+    return result;
+  } finally {
+    if (!kept) await deleteUnusedStoredFile(stored.id);
+  }
+}
+async function waitingFile(tx, batchId, tdsId) {
+  const file = await tx.cableImportTds.findFirst({ where: { id: tdsId, batchId, status: "PENDING_APPROVAL" } });
+  if (!file) throw issue("NOT_FOUND", "That TDS file is not waiting in this import.");
+  return file;
+}
+async function matchImportTds(batchId, tdsId, body2, actor) {
+  await batchToChange(batchId, actor);
+  const rowId = String(body2.rowId ?? "");
+  return db13().$transaction(async (tx) => {
+    const rows = await lockedWaitingRows(tx, batchId);
+    if (!rows.some((r) => r.id === rowId)) throw issue("VALIDATION_FAILED", "Choose a waiting cable of this import.");
+    const file = await waitingFile(tx, batchId, tdsId);
+    if (await tx.cableImportTds.findFirst({ where: { batchId, rowId, sha256: file.sha256, status: "PENDING_APPROVAL", id: { not: tdsId } } })) {
+      throw issue("CONFLICT", "That cable already has this file.");
+    }
+    await tx.cableImportTds.update({ where: { id: tdsId }, data: { rowId, matchedBy: "PERSON", unmatchedReason: null } });
+    await audit2(tx, actor, batchId, "CABLE_IMPORT_TDS_MATCHED", { fileName: file.fileName, rowId });
+    return { id: tdsId, rowId };
+  });
+}
+async function removeImportTds(batchId, tdsId, actor) {
+  await batchToChange(batchId, actor);
+  return db13().$transaction(async (tx) => {
+    await lockedWaitingRows(tx, batchId);
+    const file = await waitingFile(tx, batchId, tdsId);
+    await tx.cableImportTds.update({ where: { id: tdsId }, data: { status: "REMOVED", decidedByUserId: actor.id, decidedByName: nameOf2(actor), decidedAt: /* @__PURE__ */ new Date() } });
+    await audit2(tx, actor, batchId, "CABLE_IMPORT_TDS_REMOVED", { fileName: file.fileName, rowId: file.rowId });
+    return { id: tdsId };
+  });
+}
+async function readImportTds(batchId, tdsId, actor) {
+  assertInternal(actor);
+  if (!canSeeCableImports(rolesOf3(actor))) throw issue("UNAUTHORIZED", "Only the Technical Office uses the cable import.");
+  const file = await db13().cableImportTds.findFirst({ where: { id: tdsId, batchId, status: { not: "REMOVED" } }, select: { fileName: true, storedFileId: true } });
+  if (!file) throw issue("NOT_FOUND", "That TDS file was not found.");
+  const { content } = await readStoredFile(actor, file.storedFileId);
+  return { fileName: file.fileName, content };
 }
 
 // src/server/cableLibrary/cableImportRoutes.ts
@@ -108685,9 +111245,54 @@ cableImportRouter.post("/imports", async (req, res) => {
     fail25(res, err);
   }
 });
+cableImportRouter.post("/imports/:id/tds", async (req, res) => {
+  try {
+    res.status(201).json(await addImportTds(req.params.id, req.body || {}, await actorOf6(req)));
+  } catch (err) {
+    fail25(res, err);
+  }
+});
+cableImportRouter.post("/imports/:id/tds/:tdsId/match", async (req, res) => {
+  try {
+    res.json(await matchImportTds(req.params.id, req.params.tdsId, req.body || {}, await actorOf6(req)));
+  } catch (err) {
+    fail25(res, err);
+  }
+});
+cableImportRouter.delete("/imports/:id/tds/:tdsId", async (req, res) => {
+  try {
+    res.json(await removeImportTds(req.params.id, req.params.tdsId, await actorOf6(req)));
+  } catch (err) {
+    fail25(res, err);
+  }
+});
+cableImportRouter.get("/imports/:id/tds/:tdsId/file", async (req, res) => {
+  try {
+    const { fileName, content } = await readImportTds(req.params.id, req.params.tdsId, await actorOf6(req));
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Length", String(content.byteLength));
+    res.setHeader("Content-Disposition", `inline; filename="${fileName.replace(/[^ -~]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(content);
+  } catch (err) {
+    fail25(res, err);
+  }
+});
+cableImportRouter.get("/imports/:id/review", async (req, res) => {
+  try {
+    res.json(await reviewCableImport(req.params.id, await actorOf6(req)));
+  } catch (err) {
+    fail25(res, err);
+  }
+});
 cableImportRouter.post("/imports/:id/decision", async (req, res) => {
   try {
-    res.json(await decideCableImport(req.params.id, req.body || {}, await actorOf6(req)));
+    const actor = await actorOf6(req);
+    const seen = String(req.headers["if-match"] ?? "").replace(/"/g, "").trim();
+    const approving = String(req.body?.decision ?? "").toUpperCase() === "APPROVE";
+    if (approving && !seen) throw issue("VALIDATION_FAILED", "Open the cables of this import and look at them before approving: the approval does not say what you saw.");
+    res.json(await decideCableImport(req.params.id, req.body || {}, actor, approving ? { fingerprint: seen } : {}));
   } catch (err) {
     fail25(res, err);
   }
@@ -109157,7 +111762,7 @@ var FINANCE_COLUMNS = {
   paymentTerms: ["payment terms", "paymentterms", "terms"],
   note: ["note", "notes", "remark", "remarks"]
 };
-function pick2(row2, names) {
+function pick3(row2, names) {
   const keys = Object.keys(row2);
   for (const n2 of names) {
     const k = keys.find((key2) => key2.toLowerCase().replace(/[\s_]+/g, " ").trim() === n2);
@@ -109185,23 +111790,23 @@ function parseMoney(v) {
 }
 function validateFinanceRow(input, fallbackDate = /* @__PURE__ */ new Date()) {
   const errors = [];
-  const code = String(pick2(input, FINANCE_COLUMNS.customerCode) ?? "").trim();
+  const code = String(pick3(input, FINANCE_COLUMNS.customerCode) ?? "").trim();
   if (!code) errors.push("Customer code is missing.");
-  const rawDate = pick2(input, FINANCE_COLUMNS.asOfDate);
+  const rawDate = pick3(input, FINANCE_COLUMNS.asOfDate);
   const asOf = rawDate == null || rawDate === "" ? fallbackDate : parseDate(rawDate);
   if (!asOf) errors.push("As of date is not a valid date.");
-  const currency = String(pick2(input, FINANCE_COLUMNS.currency) ?? "USD").trim().toUpperCase() || "USD";
+  const currency = String(pick3(input, FINANCE_COLUMNS.currency) ?? "USD").trim().toUpperCase() || "USD";
   if (!/^[A-Z]{3}$/.test(currency)) errors.push("Currency must be a 3-letter code.");
   const money2 = {};
   for (const k of ["creditLimit", "creditUsed", "openInvoices", "overdueAmount"]) {
-    const v = parseMoney(pick2(input, FINANCE_COLUMNS[k]));
+    const v = parseMoney(pick3(input, FINANCE_COLUMNS[k]));
     if (v === "invalid") errors.push(`${k === "overdueAmount" ? "Overdue" : k.replace(/([A-Z])/g, " $1").toLowerCase()} must be a number of zero or more.`);
     else money2[k] = v;
   }
   if (Object.values(money2).every((v) => v == null)) errors.push("Give at least one amount (credit limit, credit used, open invoices or overdue).");
   if (errors.length) return { errors };
-  const terms = pick2(input, FINANCE_COLUMNS.paymentTerms);
-  const note = pick2(input, FINANCE_COLUMNS.note);
+  const terms = pick3(input, FINANCE_COLUMNS.paymentTerms);
+  const note = pick3(input, FINANCE_COLUMNS.note);
   return {
     errors,
     row: {
@@ -111145,7 +113750,7 @@ customerPortalRouter.get("/inquiries/:id", async (req, res) => {
       res.status(403).json({ error: "Access denied." });
       return;
     }
-    res.json({ inquiry: projectInquiryForActor(inquiry, actor) });
+    res.json({ inquiry: projectInquiryForActor2(inquiry, actor) });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Failed to load inquiry." });
   }
@@ -111671,19 +114276,19 @@ function createTechnicalClarificationRouter(deps = defaultDeps6) {
         const scope = await salesScope.denialForInquiry(actor, binding.inquiryId, null);
         if (scope) return sendDenial(res, scope);
       }
-      const text18 = typeof message === "string" ? message.trim() : "";
+      const text19 = typeof message === "string" ? message.trim() : "";
       const thread = await prisma5.technicalClarificationThread.create({
         data: {
           ...binding,
           topic: topic.trim(),
           status: "OPEN",
           createdByUserId: actor.id,
-          messages: text18 ? {
+          messages: text19 ? {
             create: [
               {
                 authorUserId: actor.id,
                 authorRole: messageAuthorRole(actor),
-                content: text18
+                content: text19
               }
             ]
           } : void 0
@@ -111812,7 +114417,7 @@ init_packingAccess();
 
 // src/domain/packing/packingInputValidation.ts
 init_packingTypes();
-function text17(raw) {
+function text18(raw) {
   const v = typeof raw === "string" ? raw.trim() : "";
   return v === "" ? null : v;
 }
@@ -111840,11 +114445,11 @@ function validatePackingRule(raw) {
   const errors = [];
   if (!isPackingKind(raw.packingKind)) errors.push("Packing type must be DRUM or COIL.");
   const packingKind = isPackingKind(raw.packingKind) ? raw.packingKind : "DRUM";
-  const coilRaw = text17(raw.coilType);
+  const coilRaw = text18(raw.coilType);
   if (coilRaw && !isCoilType(coilRaw)) errors.push(`Coil type must be one of ${COIL_TYPES.join(", ")}.`);
   const coilType = coilRaw && isCoilType(coilRaw) ? coilRaw : null;
-  const drumCode = text17(raw.drumCode);
-  const itemCode = text17(raw.itemCode);
+  const drumCode = text18(raw.drumCode);
+  const itemCode = text18(raw.itemCode);
   if (packingKind === "COIL") {
     if (!coilType) errors.push("A coil packing needs its coil type.");
     if (!itemCode) errors.push("A coil packing needs its spool or coil code.");
@@ -111854,11 +114459,11 @@ function validatePackingRule(raw) {
     if (coilType) errors.push("A drum packing has no coil type.");
     if (itemCode) errors.push("A drum packing has no spool or coil code.");
   }
-  const sizeLabel = text17(raw.sizeLabel);
+  const sizeLabel = text18(raw.sizeLabel);
   if (sizeLabel && !SIZE_LABEL.test(sizeLabel)) errors.push("Size must be written cores x conductor size, for example 1x2.5.");
   const data = {
-    family: text17(raw.family),
-    construction: text17(raw.construction),
+    family: text18(raw.family),
+    construction: text18(raw.construction),
     sizeLabel,
     minConductorSizeMm2: num21(raw.minConductorSizeMm2, "Smallest conductor size", errors),
     maxConductorSizeMm2: num21(raw.maxConductorSizeMm2, "Largest conductor size", errors),
@@ -111873,7 +114478,7 @@ function validatePackingRule(raw) {
     maxLengthM: num21(raw.maxLengthM, "Maximum length", errors),
     maxWeightKg: num21(raw.maxWeightKg, "Maximum weight", errors),
     isDefault: raw.isDefault === true,
-    note: text17(raw.note),
+    note: text18(raw.note),
     validFrom: date(raw.validFrom, "Valid from", errors),
     validTo: date(raw.validTo, "Valid to", errors)
   };
@@ -111887,9 +114492,9 @@ function validatePackingRule(raw) {
 }
 function validatePackingItem(raw) {
   const errors = [];
-  const code = text17(raw.code);
+  const code = text18(raw.code);
   if (!code) errors.push("The code is required.");
-  const itemType = text17(raw.itemType);
+  const itemType = text18(raw.itemType);
   if (!itemType || !isCoilType(itemType)) errors.push(`Type must be one of ${COIL_TYPES.join(", ")}.`);
   const outerDiameterMm = num21(raw.outerDiameterMm, "Outer diameter", errors);
   const heightMm = num21(raw.heightMm, "Height", errors);
@@ -111900,7 +114505,7 @@ function validatePackingItem(raw) {
   if (barrelMm !== null && outerDiameterMm !== null && barrelMm >= outerDiameterMm) errors.push("The barrel must be smaller than the outer diameter.");
   const emptyWeightKg = num21(raw.emptyWeightKg, "Empty weight", errors, { allowZero: true });
   if (errors.length || !code || !itemType || outerDiameterMm === null || heightMm === null) return { ok: false, errors };
-  const label2 = text17(raw.label) ?? code;
+  const label2 = text18(raw.label) ?? code;
   return { ok: true, value: { code, itemType, label: label2, outerDiameterMm, barrelMm, heightMm, emptyWeightKg } };
 }
 function validatePalletSetting(raw) {
@@ -111918,7 +114523,7 @@ function validatePalletSetting(raw) {
     maxPayloadKg: num21(raw.maxPayloadKg, "Pallet payload", errors)
   };
   if (errors.length || maxStackHeightMm === null) return { ok: false, errors };
-  return { ok: true, value: { maxStackHeightMm, footprintLengthMm, footprintWidthMm, footprintStatus: status, footprintNote: text17(raw.footprintNote), ...data } };
+  return { ok: true, value: { maxStackHeightMm, footprintLengthMm, footprintWidthMm, footprintStatus: status, footprintNote: text18(raw.footprintNote), ...data } };
 }
 
 // src/server/packing/packingMasterService.ts
@@ -112318,24 +114923,24 @@ app.use("/api/admin", adminCustomerRouter);
 app.use("/api/master", masterReferenceRouter);
 app.post("/api/ai/assistant", postAiAssistant);
 app.get(["/health", "/api/health", "/api/platform/health"], async (_req, res) => {
-  const db13 = await checkDatabase();
+  const db14 = await checkDatabase();
   res.status(200).json({
     ok: true,
     service: "energya-connect",
     architecture: "modular-monolith",
-    database: db13
+    database: db14
   });
 });
 app.get("/api/platform/status", async (_req, res) => {
-  const db13 = await checkDatabase();
+  const db14 = await checkDatabase();
   res.json({
-    persistence: db13.ok ? "POSTGRESQL_SOT_WITH_LOCALSTORAGE_COMPAT" : "BROWSER_LOCAL_AND_PROCESS_MEMORY",
-    postgresql: db13.ok,
+    persistence: db14.ok ? "POSTGRESQL_SOT_WITH_LOCALSTORAGE_COMPAT" : "BROWSER_LOCAL_AND_PROCESS_MEMORY",
+    postgresql: db14.ok,
     nestjs: false,
     prisma: Boolean(process.env.DATABASE_URL),
     d365DomainAdapters: "NOT_IMPLEMENTED",
     note: "GET /api/d365/sync-status remains a prototype stub and must not be treated as live ERP connectivity. localStorage remains until each domain is fully cut over.",
-    database: db13
+    database: db14
   });
 });
 app.use("/api/platform", platformDbRouter);

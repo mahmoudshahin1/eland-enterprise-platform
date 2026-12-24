@@ -580,6 +580,27 @@ var init_domainError = __esm({
   }
 });
 
+// src/domain/cableVersions/cableVersionDiff.ts
+var init_cableVersionDiff = __esm({
+  "src/domain/cableVersions/cableVersionDiff.ts"() {
+  }
+});
+
+// src/server/cableVersions/cableVersionService.ts
+async function followPublishedDraft(tx, materialNumber, fromVersionId) {
+  const current = await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } });
+  if (!current || current.id === fromVersionId) return;
+  await tx.commercialInquiryLine.updateMany({ where: { materialNumber, cableVersionId: fromVersionId }, data: { cableVersionId: current.id } });
+  await tx.commercialQuotationLine.updateMany({ where: { materialNumber, cableVersionId: fromVersionId }, data: { cableVersionId: current.id } });
+}
+var init_cableVersionService = __esm({
+  "src/server/cableVersions/cableVersionService.ts"() {
+    init_db();
+    init_domainError();
+    init_cableVersionDiff();
+  }
+});
+
 // src/platform/audit/auditLogService.ts
 function readStore() {
   if (typeof window === "undefined") return memoryStore;
@@ -625,6 +646,44 @@ var init_auditLogService = __esm({
   }
 });
 
+// src/server/serverAudit.ts
+function auditEventData(input) {
+  return {
+    actorId: input.actorId ?? null,
+    actorName: input.actorName ?? null,
+    entity: input.entity,
+    entityId: input.entityId,
+    action: input.action,
+    oldValue: input.oldValue === void 0 ? void 0 : input.oldValue,
+    newValue: input.newValue === void 0 ? void 0 : input.newValue,
+    message: input.message ?? null
+  };
+}
+async function appendServerAuditTx(tx, input) {
+  if (!tx?.auditEvent?.create) {
+    throw new Error("appendServerAuditTx requires a Prisma client or transaction.");
+  }
+  await tx.auditEvent.create({ data: auditEventData(input) });
+}
+var AUDIT_MIGRATION_NOTE;
+var init_serverAudit = __esm({
+  "src/server/serverAudit.ts"() {
+    init_db();
+    init_auditLogService();
+    AUDIT_MIGRATION_NOTE = {
+      authoritative: "AuditEvent (PostgreSQL) \u2014 AUTHORITATIVE_SERVER_AUDIT",
+      compatibility: `${AUDIT_STORAGE_KEY} (${AUDIT_LS_CLASS})`,
+      localIsAuthoritative: AUDIT_LOCAL_IS_AUTHORITATIVE,
+      migratePath: [
+        "1. All server mutations call appendServerAudit / appendServerAuditTx (same AuditEvent construction)",
+        "2. Admin/UI reads use /api/v2/audit/events or domain audit APIs \u2014 never LS as authority",
+        "3. Empty PostgreSQL audit history does not resurrect legacy telemetry",
+        "4. Retire client appendAudit for domain events only after explicit cleanup decision"
+      ]
+    };
+  }
+});
+
 // src/domain/v2AdvancedCableSearch.ts
 var init_v2AdvancedCableSearch = __esm({
   "src/domain/v2AdvancedCableSearch.ts"() {
@@ -633,15 +692,8 @@ var init_v2AdvancedCableSearch = __esm({
 
 // src/server/cableVersions/cableVersionContext.ts
 async function setCableVersionContext(tx, ctx) {
-  const settings = [
-    ["app.cable_version_by", ctx.by?.trim() ?? ""],
-    ["app.cable_version_reason", ctx.reason?.trim().slice(0, 500) ?? ""],
-    ["app.cable_version_batch", ctx.batch?.trim() ?? ""],
-    ["app.cable_version_bom", ctx.bomVersionId?.trim() ?? ""]
-  ];
-  for (const [name, value] of settings) {
-    await tx.$queryRaw`SELECT set_config(${name}, ${value}, true)`;
-  }
+  await tx.$queryRaw`SELECT set_config('app.cable_version_by', ${ctx.by?.trim() ?? ""}, true), set_config('app.cable_version_reason', ${ctx.reason?.trim().slice(0, 500) ?? ""}, true),
+    set_config('app.cable_version_batch', ${ctx.batch?.trim() ?? ""}, true), set_config('app.cable_version_bom', ${ctx.bomVersionId?.trim() ?? ""}, true)`;
 }
 var init_cableVersionContext = __esm({
   "src/server/cableVersions/cableVersionContext.ts"() {
@@ -661,6 +713,12 @@ async function bomVersionIsUsed(tx, materialNumber, bomVersionNo) {
   }
   const named = await tx.commercialInquiryLine.count({ where: { materialNumber } }) + await tx.commercialQuotationLine.count({ where: { materialNumber } });
   return named > 0;
+}
+async function usedBomSpansVersions(tx, materialNumber, versionNos) {
+  const numbers = [...new Set(versionNos)];
+  if (numbers.length < 2) return false;
+  for (const versionNo of numbers) if (await bomVersionIsUsed(tx, materialNumber, versionNo)) return true;
+  return false;
 }
 var init_bomUseGuard = __esm({
   "src/server/cableVersions/bomUseGuard.ts"() {
@@ -721,6 +779,46 @@ var init_bomVersionEnsure = __esm({
   }
 });
 
+// src/server/bomVersionRepository.ts
+function prismaOrThrow2() {
+  const prisma2 = getPrisma();
+  if (!prisma2) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
+  return prisma2;
+}
+async function bomVersionsInForce(materialNumbers, date = startOfToday(), db = prismaOrThrow2()) {
+  const rows = await db.bomVersion.findMany({
+    where: { ...materialNumbers ? { cableMaterialNumber: { in: materialNumbers } } : {}, ...inForceOn(date) },
+    orderBy: { versionNo: "desc" },
+    select: { cableMaterialNumber: true, versionNo: true }
+  });
+  const highest = /* @__PURE__ */ new Map();
+  for (const row of rows) if (!highest.has(row.cableMaterialNumber)) highest.set(row.cableMaterialNumber, row.versionNo);
+  return (materialNumber) => highest.get(materialNumber) ?? null;
+}
+async function bomLinesCostingReads(lines, materialNumbers, db) {
+  if (lines.length === 0) return [];
+  const versionOf = await bomVersionsInForce(materialNumbers, void 0, db);
+  const numbers = /* @__PURE__ */ new Map();
+  for (const line of lines) if (versionOf(line.cableMaterialNumber) === null) numbers.set(line.cableMaterialNumber, (numbers.get(line.cableMaterialNumber) ?? /* @__PURE__ */ new Set()).add(line.bomVersion));
+  const written = numbers.size ? await (db ?? prismaOrThrow2()).bomVersion.findMany({ where: { cableMaterialNumber: { in: [...numbers.keys()] } }, distinct: ["cableMaterialNumber"], select: { cableMaterialNumber: true } }) : [];
+  const marked = /* @__PURE__ */ new Set([...written.map((row) => row.cableMaterialNumber), ...[...numbers].filter(([, versions]) => versions.size > 1).map(([material]) => material)]);
+  return lines.map((line) => ({ ...line, versionInForce: versionOf(line.cableMaterialNumber), noVersionInForce: marked.has(line.cableMaterialNumber) })).filter((line) => line.versionInForce === null || line.bomVersion === line.versionInForce);
+}
+var inForceOn, startOfToday;
+var init_bomVersionRepository = __esm({
+  "src/server/bomVersionRepository.ts"() {
+    init_db();
+    init_serverAudit();
+    init_domainError();
+    inForceOn = (date) => ({
+      status: { in: ["APPROVED", "PUBLISHED"] },
+      OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: date } }],
+      AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: date } }] }]
+    });
+    startOfToday = () => new Date((/* @__PURE__ */ new Date()).toISOString().slice(0, 10));
+  }
+});
+
 // src/domain/importedCableCalculationAuthority.ts
 function isOfficialEnergyaCableMasterSource(sourceFile) {
   const n = String(sourceFile || "").toLowerCase();
@@ -747,7 +845,7 @@ async function bomVersionForEdit(tx, material, requestedVersionNo, ctx) {
   const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${material} FOR UPDATE`;
   if (locked.length === 0) return { bomVersionNo: requestedVersionNo, wroteNext: false };
   await ensureFirstBomVersion(tx, material);
-  const bomVersionNo = await newestBomVersionNo(tx, material, requestedVersionNo);
+  const bomVersionNo = ctx.exactVersion ? requestedVersionNo : await newestBomVersionNo(tx, material, requestedVersionNo);
   if (!await bomVersionIsUsed(tx, material, bomVersionNo)) return { bomVersionNo, wroteNext: false };
   const next = await nextBomVersionNo(tx, material);
   const today = /* @__PURE__ */ new Date();
@@ -2620,62 +2718,63 @@ ${autoComment}` : autoComment,
   });
   return { status: "READY", mappingId: current.id, autoApproved: true, created };
 }
-async function upsertGovernedBomFromSource(materialNumber, actorName2, decisionReference) {
+async function upsertGovernedBomFromSource(materialNumber, actorName2, decisionReference, options = {}) {
   const prisma2 = requirePrisma6();
   const unresolved = await prisma2.bomDuplicateObservation.count({
     where: { cableMaterialNumber: materialNumber, investigationStatus: { not: "APPROVED" } }
   });
   if (unresolved > 0) return 0;
-  const bomLines = await prisma2.cableBomLine.findMany({
-    where: { cableMaterialNumber: materialNumber, status: "ACTIVE" }
-  });
-  await prisma2.$transaction(async (tx) => {
-    const atVersion = /* @__PURE__ */ new Map();
-    for (const line of bomLines) {
-      let at = atVersion.get(line.bomVersion);
-      if (at == null) {
-        const target = await newestBomVersionNo(tx, materialNumber, line.bomVersion);
-        const existingGoverned = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: target } });
-        const changes = bomLines.filter((l) => l.bomVersion === line.bomVersion).some((l) => {
-          const g = existingGoverned.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
-          return g != null && (Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== "APPROVED");
-        });
-        at = changes ? (await bomVersionForEdit(tx, materialNumber, line.bomVersion, { by: actorName2, reason: `BOM published as governed lines (${decisionReference})`, source: "BOM_GOVERNANCE" })).bomVersionNo : target;
-        atVersion.set(line.bomVersion, at);
-      }
-      await tx.governedBomLine.upsert({
-        where: {
-          cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+  return prisma2.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${materialNumber} FOR UPDATE`;
+    const bomLines = await bomLinesCostingReads(await tx.cableBomLine.findMany({ where: { cableMaterialNumber: materialNumber, status: "ACTIVE" } }), [materialNumber], tx);
+    const versions = [...new Set(bomLines.map((l) => l.bomVersion))];
+    if (await usedBomSpansVersions(tx, materialNumber, versions)) return 0;
+    const draft = options.publishingDraft ? await tx.cableVersion.findFirst({ where: { cableMaterialNumber: materialNumber, validTo: null }, select: { id: true } }) : null;
+    for (const version of versions) {
+      const governed = await tx.governedBomLine.findMany({ where: { cableMaterialNumber: materialNumber, bomVersion: version } });
+      const pending = bomLines.filter((l) => {
+        if (l.bomVersion !== version) return false;
+        const g = governed.find((x) => x.rawMaterialCode === l.rawMaterialCode && x.processStage === l.processStage);
+        return !g || Number(g.consumption) !== Number(l.consumption) || g.uom !== l.uom || g.status !== "APPROVED";
+      });
+      if (pending.length === 0) continue;
+      const at = await bomVersionIsUsed(tx, materialNumber, version) ? (await bomVersionForEdit(tx, materialNumber, version, { by: actorName2, reason: `BOM published as governed lines (${decisionReference})`, source: "BOM_GOVERNANCE", exactVersion: true })).bomVersionNo : version;
+      for (const line of pending) {
+        await tx.governedBomLine.upsert({
+          where: {
+            cableMaterialNumber_rawMaterialCode_bomVersion_processStage: {
+              cableMaterialNumber: line.cableMaterialNumber,
+              rawMaterialCode: line.rawMaterialCode,
+              bomVersion: at,
+              processStage: line.processStage
+            }
+          },
+          create: {
             cableMaterialNumber: line.cableMaterialNumber,
             rawMaterialCode: line.rawMaterialCode,
+            consumption: line.consumption,
+            uom: line.uom,
             bomVersion: at,
-            processStage: line.processStage
+            processStage: line.processStage,
+            status: "APPROVED",
+            approvedBy: actorName2,
+            decisionReference
+          },
+          update: {
+            consumption: line.consumption,
+            uom: line.uom,
+            status: "APPROVED"
           }
-        },
-        create: {
-          cableMaterialNumber: line.cableMaterialNumber,
-          rawMaterialCode: line.rawMaterialCode,
-          consumption: line.consumption,
-          uom: line.uom,
-          bomVersion: at,
-          processStage: line.processStage,
-          status: "APPROVED",
-          approvedBy: actorName2,
-          decisionReference
-        },
-        update: {
-          consumption: line.consumption,
-          uom: line.uom,
-          status: "APPROVED"
-        }
-      });
+        });
+      }
     }
+    if (draft) await followPublishedDraft(tx, materialNumber, draft.id);
+    return bomLines.length;
   }, { timeout: 3e4 });
-  return bomLines.length;
 }
 async function approveCustomCableForCosting(materialNumber, actor, requestNumber) {
   const mapping = await ensureEngineeringMappingApprovedForCosting(materialNumber, actor);
-  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel2(actor), `Custom cable request ${requestNumber}`);
+  const governedBomLines = await upsertGovernedBomFromSource(materialNumber, actorLabel2(actor), `Custom cable request ${requestNumber}`, { publishingDraft: true });
   return { mappingStatus: mapping.status, governedBomLines };
 }
 function attrMap(attributes) {
@@ -3768,7 +3867,10 @@ var import_node_crypto, PENDING_PRICE_APPROVAL_STATUSES;
 var init_governanceRepository = __esm({
   "src/server/governanceRepository.ts"() {
     import_node_crypto = require("node:crypto");
+    init_bomVersionRepository();
     init_nextBomVersionForEdit();
+    init_bomUseGuard();
+    init_cableVersionService();
     init_engineeringMapping();
     init_auditLogService();
     init_db();
@@ -5333,44 +5435,15 @@ init_db();
 // src/server/quotationFlowReleaseSummary.ts
 init_db();
 
+// src/server/technicalContainerStamp.ts
+init_cableVersionService();
+
 // src/services/drumMasterService.ts
 var XLSX = __toESM(require("xlsx"), 1);
 
 // src/server/packing/containerSafetyService.ts
 init_domainError();
-
-// src/server/serverAudit.ts
-init_db();
-init_auditLogService();
-function auditEventData(input) {
-  return {
-    actorId: input.actorId ?? null,
-    actorName: input.actorName ?? null,
-    entity: input.entity,
-    entityId: input.entityId,
-    action: input.action,
-    oldValue: input.oldValue === void 0 ? void 0 : input.oldValue,
-    newValue: input.newValue === void 0 ? void 0 : input.newValue,
-    message: input.message ?? null
-  };
-}
-async function appendServerAuditTx(tx, input) {
-  if (!tx?.auditEvent?.create) {
-    throw new Error("appendServerAuditTx requires a Prisma client or transaction.");
-  }
-  await tx.auditEvent.create({ data: auditEventData(input) });
-}
-var AUDIT_MIGRATION_NOTE = {
-  authoritative: "AuditEvent (PostgreSQL) \u2014 AUTHORITATIVE_SERVER_AUDIT",
-  compatibility: `${AUDIT_STORAGE_KEY} (${AUDIT_LS_CLASS})`,
-  localIsAuthoritative: AUDIT_LOCAL_IS_AUTHORITATIVE,
-  migratePath: [
-    "1. All server mutations call appendServerAudit / appendServerAuditTx (same AuditEvent construction)",
-    "2. Admin/UI reads use /api/v2/audit/events or domain audit APIs \u2014 never LS as authority",
-    "3. Empty PostgreSQL audit history does not resurrect legacy telemetry",
-    "4. Retire client appendAudit for domain events only after explicit cleanup decision"
-  ]
-};
+init_serverAudit();
 
 // src/server/packing/packingAuth.ts
 init_db();
@@ -5388,9 +5461,8 @@ var NO_PALLET_SETTING = {
   maxPayloadKg: null
 };
 
-// src/server/cableVersions/cableVersionService.ts
-init_db();
-init_domainError();
+// src/server/packing/linePackingResolve.ts
+init_cableVersionService();
 
 // src/domain/customerCableCatalog.ts
 init_v2AdvancedCableSearch();
@@ -6235,7 +6307,82 @@ init_domainError();
 init_customCableBom();
 
 // src/domain/cableLibrary/cableImport.ts
-var cell = (v) => v === null || v === void 0 ? "" : String(v).replace(/\s+/g, " ").trim();
+init_customCableBom();
+
+// src/domain/cableLibrary/importCells.ts
+var collapse = (s) => s.replace(/\s+/g, " ").trim();
+function asImportCell(v) {
+  if (v === null || v === void 0) return { value: null, text: "" };
+  if (typeof v === "object" && "value" in v && "text" in v) return v;
+  const value = typeof v === "number" || typeof v === "boolean" ? v : String(v);
+  return { value, text: String(v) };
+}
+var realNumber = (n) => Number(n.toPrecision(15));
+function cellText(raw) {
+  const cell2 = asImportCell(raw);
+  if (cell2.error || cell2.formulaWithoutValue || cell2.format === "date" || cell2.value === null) return "";
+  if (typeof cell2.value === "number") {
+    const shown = cell2.text.trim();
+    if (/^0\d+$/.test(shown) && Number(shown) === cell2.value) return shown;
+    return String(realNumber(cell2.value));
+  }
+  if (typeof cell2.value === "boolean") return collapse(cell2.text);
+  return collapse(cell2.value);
+}
+function cellFault(raw) {
+  const cell2 = asImportCell(raw);
+  if (cell2.error) return `the cell holds the Excel error ${cell2.text || "#VALUE!"}.`;
+  if (cell2.formulaWithoutValue) return "the formula has no saved result. Open the file in Excel, save it and upload it again.";
+  if (cell2.format === "date") return `the cell holds a date or a time${cell2.text ? ` (shown as ${cell2.text})` : ""}. Format the cell as Text and type the value again.`;
+  return null;
+}
+function parseNumberText(s) {
+  const sign = s.startsWith("-") ? -1 : 1;
+  const body = s.replace(/^[+-]/, "");
+  const comma = body.lastIndexOf(",");
+  const dot = body.lastIndexOf(".");
+  let plain = null;
+  if (comma >= 0 && dot >= 0) {
+    if (comma < dot) plain = /^\d{1,3}(,\d{3})+\.\d+$/.test(body) ? body.replace(/,/g, "") : null;
+    else plain = /^\d{1,3}(\.\d{3})+,\d+$/.test(body) ? body.replace(/\./g, "").replace(",", ".") : null;
+  } else if (comma >= 0) {
+    if (body.indexOf(",") !== comma) plain = /^\d{1,3}(,\d{3})+$/.test(body) ? body.replace(/,/g, "") : null;
+    else plain = /^\d*,\d+$/.test(body) ? body.replace(",", ".") : null;
+  } else {
+    plain = /^(\d+|\d*\.\d+)$/.test(body) ? body : null;
+  }
+  return plain === null ? null : sign * Number(plain);
+}
+function cellNumber(raw) {
+  const cell2 = asImportCell(raw);
+  const fault = cellFault(cell2);
+  if (fault) return { ok: false, reason: fault };
+  if (cell2.format === "percent") return { ok: false, ambiguous: true, reason: `the cell is formatted as a percentage (shown as ${cell2.text}). Format it as a number and type the value again.` };
+  if (typeof cell2.value === "number") return Number.isFinite(cell2.value) ? { ok: true, value: realNumber(cell2.value) } : { ok: false, reason: `"${cell2.text}" is not a number.` };
+  const s = cellText(cell2);
+  if (!s) return { ok: true, value: null };
+  const two = /^[+-]?(\d{1,3}),(\d{3})$/.exec(s);
+  if (two && Number(two[1]) !== 0) {
+    return { ok: false, ambiguous: true, reason: `"${s}" can be read two ways (${two[1]}${two[2]} or ${two[1]}.${two[2]}). Type it as a number in Excel.` };
+  }
+  const n = parseNumberText(s);
+  return n === null || !Number.isFinite(n) ? { ok: false, reason: `"${s}" is not a number.` } : { ok: true, value: n };
+}
+
+// src/domain/cableLibrary/cableImport.ts
+var IMPORT_BOM_MAX_LINES = 2e4;
+var IMPORT_MAX_SHEET_ROWS = IMPORT_BOM_MAX_LINES + 1;
+var IMPORT_NUMBER_COLUMNS = ["Outer Diameter mm", "Weight kg/km"];
+var cell = cellText;
+function storedImportNumber(stored) {
+  const t = cellText(stored);
+  if (!t) return { ok: true, value: null };
+  const plain = Number(t);
+  const read2 = Number.isFinite(plain) && String(plain) === t ? { ok: true, value: plain } : cellNumber(t);
+  if (read2.ok && read2.value !== null && !(read2.value > 0)) return { ok: false, reason: `"${t}" is not a number above zero.` };
+  return read2;
+}
+var importBomStage = (stage) => normalizeBomStage(String(stage ?? "").trim());
 var IMPORT_COMPARED_FIELDS = [
   { column: "Designation", field: "description" },
   { column: "Family", field: "family" },
@@ -6262,8 +6409,16 @@ var same = (a, b) => {
 function proposedChangeOf(row, existing) {
   const out = {};
   for (const { column, field: field2 } of IMPORT_COMPARED_FIELDS) {
-    const to = row.values[column];
+    let to = row.values[column];
     if (!to) continue;
+    if (IMPORT_NUMBER_COLUMNS.includes(column)) {
+      const n = storedImportNumber(to);
+      if (n.ok && n.value !== null) to = String(n.value);
+      else {
+        out[field2] = { from: cell(existing[field2]), to };
+        continue;
+      }
+    }
     if (!same(existing[field2], to)) out[field2] = { from: cell(existing[field2]), to };
   }
   return out;
@@ -6274,8 +6429,8 @@ function importChangeForExistingCable(values, existing) {
   const data = {};
   for (const [field2, { to }] of Object.entries(diff)) {
     if (field2 === "diameter" || field2 === "weight") {
-      const n = Number(String(to).replace(",", "."));
-      if (Number.isFinite(n) && n > 0) data[field2] = n;
+      const n = storedImportNumber(to);
+      if (n.ok && n.value !== null) data[field2] = n.value;
     } else {
       data[field2] = to;
     }
@@ -6283,7 +6438,7 @@ function importChangeForExistingCable(values, existing) {
   return { data, changedFields: Object.keys(data) };
 }
 function sameImportBom(a, b) {
-  const key = (l) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${String(l.processStage ?? "").trim().toUpperCase()}`;
+  const key = (l) => `${String(l.rawMaterialCode).trim().toUpperCase()}|${(Math.round(Number(l.consumption) * 1e6) / 1e6).toString()}|${String(l.uom).trim().toLowerCase()}|${importBomStage(l.processStage)}`;
   const x = a.map(key).sort();
   const y = b.map(key).sort();
   return x.length === y.length && x.every((k, i) => k === y[i]);
@@ -6294,7 +6449,7 @@ init_cableVersionContext();
 init_bomVersionEnsure();
 var IMPORT_BATCH_PREFIX = "CABLE_IMPORT:";
 async function applyImportRowToExistingCable(tx, row, approver, note) {
-  const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR UPDATE`;
+  const locked = await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR NO KEY UPDATE`;
   if (locked.length === 0) throw issue("CONFLICT", `Cable ${row.materialNumber} is no longer in the Cable Master.`);
   const existing = await tx.cableMaster.findUniqueOrThrow({ where: { materialNumber: row.materialNumber } });
   const values = row.params ?? {};
@@ -6303,7 +6458,7 @@ async function applyImportRowToExistingCable(tx, row, approver, note) {
   let newBomVersion = null;
   if (fileLines.length > 0) {
     const first = await ensureFirstBomVersion(tx, row.materialNumber);
-    const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: row.materialNumber, status: { in: ["APPROVED", "PUBLISHED"] } }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+    const currentNo = first?.versionNo ?? null;
     const currentLines = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: row.materialNumber, ...currentNo != null ? { bomVersion: currentNo } : {} } });
     const differs = !sameImportBom(
       currentLines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom, processStage: String(l.processStage ?? "") })),
@@ -6393,6 +6548,7 @@ async function applyLegacyBomToExistingCable(tx, material, fileLines, batch, app
 }
 
 // src/server/masterDataRepository.ts
+init_bomVersionRepository();
 init_importedCableCalculationAuthority();
 
 // src/server/cableDerivedFields.ts
@@ -7690,12 +7846,13 @@ var import_node_fs = require("node:fs");
 var import_node_crypto3 = __toESM(require("node:crypto"), 1);
 init_db();
 init_domainError();
-var STORAGE_ROOT = import_node_path.default.resolve(process.env.STORAGE_ROOT || import_node_path.default.join(process.cwd(), ".storage"));
+var storageRoot = () => import_node_path.default.resolve(process.env.STORAGE_ROOT || import_node_path.default.join(process.cwd(), ".storage"));
 function safeStoragePath(storageKey) {
   const key = String(storageKey || "").trim();
   if (!key || key.includes("\\") || key.includes("..") || import_node_path.default.isAbsolute(key)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
-  const resolved = import_node_path.default.resolve(STORAGE_ROOT, key);
-  if (!resolved.startsWith(`${STORAGE_ROOT}${import_node_path.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
+  const root = storageRoot();
+  const resolved = import_node_path.default.resolve(root, key);
+  if (!resolved.startsWith(`${root}${import_node_path.default.sep}`)) throw issue("VALIDATION_FAILED", "Invalid storage key.");
   return resolved;
 }
 function assertMagicBytes(mimeType, content) {
@@ -9193,6 +9350,7 @@ async function buildRelations(batchId) {
 
 // src/server/importCenter/jobs.ts
 init_jobQueue();
+init_serverAudit();
 
 // src/server/importCenter/batchService.ts
 var import_node_crypto5 = __toESM(require("node:crypto"), 1);
@@ -9319,6 +9477,10 @@ var TYPE_SIGNATURES = {
 // src/server/importCenter/profileRepository.ts
 init_db();
 init_domainError();
+init_serverAudit();
+
+// src/server/importCenter/batchService.ts
+init_serverAudit();
 
 // src/server/importCenter/promotion.ts
 var import_node_crypto4 = __toESM(require("node:crypto"), 1);
@@ -9427,7 +9589,7 @@ var DRUM_DIFF_FIELDS = [
 var NUMERIC_TOLERANCE = 5e-3;
 var numEq = (a, b) => Math.abs(a - b) < NUMERIC_TOLERANCE;
 var normText = (v) => v.replace(/\s+/g, " ").trim().toLowerCase();
-var collapse = (v) => v.replace(/\s+/g, " ").trim();
+var collapse2 = (v) => v.replace(/\s+/g, " ").trim();
 function differences(n, master, fields) {
   const out = [];
   for (const spec of fields) {
@@ -9453,9 +9615,9 @@ function differences(n, master, fields) {
         out.push({ field: spec.field, source: a, master: b, kind: "VALUE" });
       }
     } else {
-      const a = collapse(String(sv));
+      const a = collapse2(String(sv));
       if (a === "") continue;
-      const b = mv === null ? null : collapse(String(mv));
+      const b = mv === null ? null : collapse2(String(mv));
       if (b === null || b === "") {
         out.push({ field: spec.field, source: a, master: null, kind: "MASTER_EMPTY" });
       } else if (a === String(mv).trim()) {
@@ -10357,6 +10519,7 @@ async function computeStagedFingerprint(batchId) {
 // src/server/importCenter/rollback.ts
 init_db();
 init_domainError();
+init_serverAudit();
 async function rollbackBatch(batchId, actor) {
   const prisma2 = getPrisma();
   if (!prisma2) throw issue("DATA_REQUIRED", "PostgreSQL is not configured or not reachable.");
