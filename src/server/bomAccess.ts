@@ -7,6 +7,7 @@
  *  - Nobody else: Sales keeps the cost totals, a customer keeps the status of the calculation.
  */
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
+import { BOM_ROW_LABEL } from '../domain/nearestCable';
 import { flowActorRoles } from '../domain/quotationFlow';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import type { RequestActor } from './auth';
@@ -27,6 +28,25 @@ export function canReadBom(actor: RequestActor): boolean {
   if (actor.userType === 'customer') return false;
   const roles = flowActorRoles(actor);
   return roles.technicalOffice || roles.costing || hasForNowRole(actor);
+}
+
+/**
+ * Owner decision, 24 Dec 2026: the BOM list and everything that names a cable's materials is closed to Sales. Planning, Finance and the other
+ * roles that never needed it are not part of that decision; to close it to them too, answer `!canReadBom(actor)` here.
+ */
+export function bomClosedToSales(actor: RequestActor): boolean {
+  return flowActorRoles(actor).sales && !canReadBom(actor);
+}
+
+/** The detail of a custom cable request for this reader: Sales keeps the cable and its values, without the materials. The cable's own record is not touched. */
+export function customCableDetailFor<T extends { bom: unknown[]; bomVersion: unknown }>(actor: RequestActor, detail: T): T & { bomHidden?: true } {
+  return bomClosedToSales(actor) ? { ...detail, bom: [], bomVersion: null, bomHidden: true } : detail;
+}
+
+/** The comparison with the nearest released cable for this reader: Sales keeps every row but the one that names materials. */
+export function nearestCableFor<T extends { nearest: { bomOverlapPercent: number | null } | null; rows: Array<{ label: string }> }>(actor: RequestActor, view: T): T {
+  if (!bomClosedToSales(actor)) return view;
+  return { ...view, nearest: view.nearest && { ...view.nearest, bomOverlapPercent: null }, rows: view.rows.filter((row) => row.label !== BOM_ROW_LABEL) };
 }
 
 /** The reader may read the BOM inside this quotation: Costing only after the Technical Office released it (now or in an earlier round). */

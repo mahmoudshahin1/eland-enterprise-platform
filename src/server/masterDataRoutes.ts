@@ -61,7 +61,7 @@ import {
   listCableMasterAttachments,
   upsertCableMasterAttachment,
 } from './attachmentRepository';
-import { mayOpenCableFile } from './bomAccess';
+import { BOM_REFUSED_MESSAGE, bomClosedToSales, mayOpenCableFile } from './bomAccess';
 import {
   commitKind,
   memoryImportStores,
@@ -154,6 +154,20 @@ async function requireMasterReadAuth(
       return null;
     }
     throw err;
+  }
+  return actor;
+}
+
+/** Master data that names the materials of a cable: as the catalog, and closed to Sales (bomAccess.ts). */
+async function requireBomReadAuth(
+  req: { headers: { authorization?: string } },
+  res: { status: (n: number) => { json: (b: unknown) => unknown } }
+) {
+  const actor = await requireMasterReadAuth(req, res);
+  if (!actor) return null;
+  if (bomClosedToSales(actor)) {
+    res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
+    return null;
   }
   return actor;
 }
@@ -420,7 +434,7 @@ masterDataRouter.delete('/cables/:materialNumber/attachments/:attachmentId', asy
 });
 
 masterDataRouter.get('/boms', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     res.json({ boms: await listBomsInForce() });
@@ -1379,7 +1393,8 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
 });
 
 /** Official source workbooks: internal users only, fixed allow-list, never a public static file. */
-const OFFICIAL_SOURCE_FILES = ['Raw Material List.xlsx', 'Drum List.xlsx', 'Energya Cable Master Data.xlsx'] as const;
+const CABLE_SOURCE_FILE = 'Energya Cable Master Data.xlsx';
+const OFFICIAL_SOURCE_FILES = ['Raw Material List.xlsx', 'Drum List.xlsx', CABLE_SOURCE_FILE] as const;
 
 masterDataRouter.get('/source-files/:name', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res, 'Sign in is required to download source files.');
@@ -1387,11 +1402,13 @@ masterDataRouter.get('/source-files/:name', async (req, res) => {
   if (actor.userType === 'customer') return res.status(403).json({ error: 'Customer users cannot download source files.', code: 'UNAUTHORIZED' });
   const name = OFFICIAL_SOURCE_FILES.find((n) => n === req.params.name);
   if (!name) return res.status(404).json({ error: 'Source file not found.', code: 'NOT_FOUND' });
+  // The cable workbook holds the Cable Materials sheet: every official cable's BOM.
+  if (name === CABLE_SOURCE_FILE && bomClosedToSales(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   res.download(path.resolve('data/official-source', name), name);
 });
 
 masterDataRouter.get('/bom-identical-pairs', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     res.json({ pairs: await listIdenticalBomPairs() });
@@ -1403,6 +1420,7 @@ masterDataRouter.get('/bom-identical-pairs', async (req, res) => {
 masterDataRouter.get('/bom-conflicts', async (req, res) => {
   const actor = await requireGovernanceReadAuth(req, res);
   if (!actor) return;
+  if (bomClosedToSales(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   try {
     const investigationStatus = typeof req.query.investigationStatus === 'string' ? req.query.investigationStatus : undefined;
     const classification = typeof req.query.classification === 'string' ? req.query.classification : undefined;
@@ -1537,7 +1555,7 @@ masterDataRouter.post('/bom-conflicts/:conflictId/actions', async (req, res) => 
 });
 
 masterDataRouter.get('/costing-readiness', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     const materialNumber = typeof req.query.materialNumber === 'string' ? req.query.materialNumber : undefined;
@@ -1599,7 +1617,7 @@ masterDataRouter.get('/uniqueness', async (req, res) => {
 });
 
 masterDataRouter.get('/bom-duplicate-observations', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     res.json({ observations: await listBomDuplicateObservations() });
@@ -1612,14 +1630,16 @@ masterDataRouter.get('/imports', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res);
   if (!actor) return;
   try {
-    res.json({ imports: await listImportHistory() });
+    const imports = await listImportHistory();
+    // The row notes of an import may name a cable's material.
+    res.json({ imports: bomClosedToSales(actor) ? imports.map((batch) => ({ ...batch, rows: [] })) : imports });
   } catch (err) {
     pgError(res, err);
   }
 });
 
 masterDataRouter.get('/imports/:batchNumber/report', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     const report = await getImportReport(req.params.batchNumber);
@@ -1640,7 +1660,7 @@ masterDataRouter.get('/imports/:batchNumber/report', async (req, res) => {
 });
 
 masterDataRouter.get('/quality', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     const [cables, boms, drums, rawMaterials] = await Promise.all([

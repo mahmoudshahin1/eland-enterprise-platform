@@ -43,6 +43,7 @@ src/components/costing/v3/costingV3Nav.test.ts
 src/components/costing/v3/panels/pricingRulesPanel.test.tsx
 src/components/costing/v3/pricingRulesUi.test.ts
 src/components/crm/module/CrmFinanceView.dom.test.tsx
+src/components/custom-cable/CustomCableDrawerWithoutBom.dom.test.tsx
 src/components/customer/CustomerFinancialOfferPanel.dom.test.tsx
 src/components/customer/CustomerHomeHero.test.tsx
 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
@@ -465,6 +466,7 @@ src/server/approvedMasterDataImport.test.ts
 src/server/attachmentDisposition.test.ts
 src/server/bomAccess.routes.db.test.ts
 src/server/bomAccess.test.ts
+src/server/bomHiddenFromSales.routes.db.test.ts
 src/server/bomImportLines.test.ts
 src/server/bomVersionReaders.db.test.ts
 src/server/cableAuthority.persistence.test.ts

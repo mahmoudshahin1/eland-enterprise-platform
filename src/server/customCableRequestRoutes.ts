@@ -12,6 +12,7 @@ import {
   transitionCustomCableRequest,
 } from './customCableRequestRepository';
 import type { CustomCableAction } from '../domain/customCableWorkflow';
+import { customCableDetailFor, nearestCableFor } from './bomAccess';
 import { getCustomCableDetail } from './customCableDetailRepository';
 import { getNearestCable } from './nearestCableRepository';
 import { countByStatusPill } from '../domain/customCableStatusGroups';
@@ -212,7 +213,7 @@ customCableRouter.get('/:id/detail', async (req, res) => {
   const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
   if (!actor) return;
   try {
-    res.json({ detail: await getCustomCableDetail(req.params.id, actor) });
+    res.json({ detail: customCableDetailFor(actor, await getCustomCableDetail(req.params.id, actor)) });
   } catch (err) {
     sendError(res, err);
   }
@@ -223,7 +224,7 @@ customCableRouter.get('/:id/nearest', async (req, res) => {
   const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
   if (!actor) return;
   try {
-    res.json(await getNearestCable(req.params.id, actor));
+    res.json(nearestCableFor(actor, await getNearestCable(req.params.id, actor)));
   } catch (err) {
     sendError(res, err);
   }
