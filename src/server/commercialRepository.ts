@@ -118,7 +118,7 @@ import {
 } from './workflowRuntimeRepository';
 import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
-import { removedTdsWords, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
+import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
 import { issuedOfferNumber, realQuotationNumber } from '../domain/quotationDraftNumber';
 import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
@@ -1819,11 +1819,7 @@ export async function updateInquiryLine(
     action: 'UPDATE',
     message: `Updated line #${updated.lineNumber} on inquiry ${inquiry.inquiryNumber}`,
   });
-  if (removedTds.length > 0) {
-    // Read by the engineer in the quotation's Activity tab. (Loaded when needed: that module reads this one.)
-    const { recordTechnicalActivity } = await import('./quotationFlowTechnicalRepository');
-    await recordTechnicalActivity(inquiry.id, actor, 'TDS_REMOVED', `Line ${updated.lineNumber}: the cable changed.${removedTdsWords(removedTds)}`);
-  }
+  await recordRemovedTds(updated.id, removedTds, actor);
 
   return updated;
 }

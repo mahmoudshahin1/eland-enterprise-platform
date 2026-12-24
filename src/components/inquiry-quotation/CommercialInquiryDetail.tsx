@@ -2657,7 +2657,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         <CustomerOfferDecisionBar
           quotation={v2Quotation}
           grandTotalLabel={
-            !commercialFiguresPending && commercialTotals.grandTotal != null
+            freightHiddenHere
+              ? null
+              : !commercialFiguresPending && commercialTotals.grandTotal != null
               ? formatCommercialMoney(commercialTotals.grandTotal)
               : v2Quotation.sellingPrice != null
                 ? `${Number(v2Quotation.sellingPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`

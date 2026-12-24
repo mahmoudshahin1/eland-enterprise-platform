@@ -10,11 +10,13 @@ import { useLatestCableVersionOnLine } from './cableVersions/cableVersionLineSer
 import { followPublishedDraft } from './cableVersions/cableVersionService';
 import { updateInquiryLine } from './commercialRepository';
 import { quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
+import { transitionCustomCableRequest } from './customCableRequestRepository';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { linesMissingEngineerTechnicalOffer, runQuotationFlowAction } from './quotationFlowService';
 import { listTechnicalActivity, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
+import { persistV2ConfigurationSnapshot } from './v2InquiryConfigurationRepository';
 
 dotenv.config();
 
@@ -23,6 +25,7 @@ describe('The TDS of a line whose cable changes', { skip: !process.env.DATABASE_
   const stamp = `TC${Date.now().toString(36)}`.toUpperCase();
   let sales: RequestActor;
   let engineer: RequestActor;
+  let manager: RequestActor;
   let masters: CostableMasters;
   let storageRoot = '';
   const previousRoot = process.env.STORAGE_ROOT;
@@ -33,6 +36,7 @@ describe('The TDS of a line whose cable changes', { skip: !process.env.DATABASE_
     await ensureIdentitySeed();
     sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
     engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
+    manager = await testPerson(stamp, 'mgr', 'TECHNICAL_OFFICE_MANAGER');
     masters = await seedCostableMasters(stamp);
   });
 
@@ -89,6 +93,50 @@ describe('The TDS of a line whose cable changes', { skip: !process.env.DATABASE_
     const after = await getPrisma()!.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
     assert.notEqual(after.cableVersionId, before.cableVersionId, 'the line follows the published draft');
     assert.deepEqual(await filesOf(lineIds[0]), ['line-1.pdf']);
+  });
+
+  it('a line with no Cable Master number: "Use this" with other specs removes the file, the same specs again keep it', async () => {
+    const earlier = await withTds('SOURCE');
+    const { inquiryId, lineIds } = await withTds('CUSTOM');
+    const prisma = getPrisma()!;
+    await prisma.commercialInquiryLine.update({ where: { id: earlier.lineIds[0] }, data: { cableDescription: '4x240 mm2 Al/XLPE/PVC 0.6/1 kV' } });
+    await prisma.commercialInquiryLine.update({ where: { id: lineIds[0] }, data: { materialNumber: null } });
+    const useThis = () => useCableMatchOnLine(inquiryId, lineIds[0], { source: 'QUOTATION', id: earlier.lineIds[0] }, engineer);
+    await useThis();
+    assert.deepEqual(await filesOf(lineIds[0]), []);
+    assert.match((await told(inquiryId)).join(), /specs taken from.*\(line-1\.pdf\)/);
+    await upload(inquiryId, lineIds[0], 'of-the-new-specs');
+    await useThis();
+    assert.deepEqual(await filesOf(lineIds[0]), ['of-the-new-specs.pdf']);
+  });
+
+  it('a custom cable approved over another cable: that cable\'s file goes; approved on its own line: the file stays', async () => {
+    const { inquiryId, lineIds } = await withTds('APPROVE');
+    const prisma = getPrisma()!;
+    await prisma.commercialInquiryLine.update({ where: { id: lineIds[1] }, data: { materialNumber: null } });
+    for (const [i, inquiryLineId] of lineIds.entries()) {
+      const request = await prisma.technicalOfficeRequest.create({
+        data: {
+          requestNumber: `TCR-${stamp}-${i}`, canonicalStatus: 'SUBMITTED', displayStatus: 'Submitted', configuration: {}, reason: 'test',
+          inquiryId, inquiryLineId, customCableState: 'CABLE_CREATED', createdMaterialNumber: masters.altMaterial, assignedToUserId: engineer.id,
+        },
+      });
+      await transitionCustomCableRequest(request.id, 'approve', {}, manager);
+    }
+    const lines = await prisma.commercialInquiryLine.findMany({ where: { inquiryId }, orderBy: { lineNumber: 'asc' } });
+    assert.deepEqual(lines.map((l) => l.materialNumber), [masters.altMaterial, masters.altMaterial]);
+    assert.deepEqual([await filesOf(lineIds[0]), await filesOf(lineIds[1])], [[], ['line-2.pdf']]);
+    assert.match((await told(inquiryId)).join(), /^Line 1: the cable changed\..*\(line-1\.pdf\)/);
+  });
+
+  it('the configurator: another cable removes the file and says so, the same cable keeps it', async () => {
+    const { inquiryId, lineIds } = await withTds('CONFIG');
+    const save = (materialNumber: string) => persistV2ConfigurationSnapshot(inquiryId, lineIds[0], { selections: { selectionMode: 'CUSTOMER', materialNumber } as never, catalogSource: 'POSTGRESQL', catalogAuthoritative: true }, engineer);
+    await save(masters.material);
+    assert.deepEqual(await filesOf(lineIds[0]), ['line-1.pdf']);
+    await save(masters.altMaterial);
+    assert.deepEqual([await filesOf(lineIds[0]), await filesOf(lineIds[1])], [[], ['line-2.pdf']]);
+    assert.equal((await told(inquiryId)).length, 1);
   });
 
   it('a new version of the quotation takes the file of the version before only for the same version of the cable', async () => {

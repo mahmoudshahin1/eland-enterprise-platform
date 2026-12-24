@@ -3,6 +3,7 @@
  * the specs of a custom cable, "Use this" from a rematch, and adding many cables at once from an uploaded file.
  * The version lock and the roles are the quotation page's own (only the engineer holding it changes it).
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
@@ -28,6 +29,7 @@ import { recomputeCableMatch } from './matchRecompute';
 import { assertCanUseCableLibrary } from './cableLibraryAccess';
 import { CABLE_DOCUMENT_MAX_FILES } from './cableDocumentReader';
 import { CABLE_UPLOAD_MAX_CABLES, tooManyCablesMessage } from '../../domain/cableLibrary/cableDocumentSplit';
+import { removedTdsWords, removeTdsOfPreviousCable } from '../lineTdsOnCableChange';
 
 function db() {
   const prisma = getPrisma();
@@ -195,7 +197,11 @@ export async function useCableMatchOnLine(inquiryId: string, lineId: string, bod
       updatedBy: actor.name || actor.email || null,
     });
     await updateInquiryLine(line.inquiryId, lineId, { configurationPayload: payload as never }, actor);
-    await recordTechnicalActivity(line.inquiryId, actor, 'CABLE_MATCHED', `Line ${line.lineNumber}: specs taken from ${CABLE_SOURCE_LABEL[source].toLowerCase()} ${picked.reference ?? ''}.`.replace(' .', '.'));
+    // A line without a Cable Master number is the cable its specs describe: other specs are another cable.
+    const sameSpecs = isDeepStrictEqual(readLineCableSpec(payload)?.params, readLineCableSpec(line.configurationPayload)?.params);
+    const removedTds = line.materialNumber || sameSpecs ? [] : await db().$transaction((tx) => removeTdsOfPreviousCable(tx, lineId));
+    const words = `Line ${line.lineNumber}: specs taken from ${CABLE_SOURCE_LABEL[source].toLowerCase()} ${picked.reference ?? ''}.`.replace(' .', '.');
+    await recordTechnicalActivity(line.inquiryId, actor, 'CABLE_MATCHED', `${words}${removedTdsWords(removedTds)}`);
   }
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }

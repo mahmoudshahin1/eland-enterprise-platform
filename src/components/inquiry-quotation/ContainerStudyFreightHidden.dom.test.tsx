@@ -23,6 +23,10 @@ const shipment = {
   groups: [{ shipmentGroupId: 'g', destination: 'ROTTERDAM', incoterm: 'CIF', containers: [{ containerType: '40HQ', quantity: 1, rate: null, total: null }], shipmentTotal: '3321', currency: 'USD', hasPersistedShipmentSnapshot: true, governedStatus: 'CONFIRMED', presentationLabel: 'CALCULATED', information: null, missingChargeCount: 0 }],
 };
 
+/** An issued offer that waits for the customer's answer: the "Offer ready" bar shows on every tab. */
+const offer = { id: 'q-1', quotationNumber: 'QT26-1', versionNo: 1, status: 'ISSUED', issuedAt: '2026-12-02T00:00:00.000Z', validUntil: '2099-01-01T00:00:00.000Z', sellingPrice: 15821, currency: 'USD', lines: [{ id: 'ql-1', lineNumber: 1, itemDescription: 'Cable', plannedLengthM: 1000, sellingPrice: 12500 }] };
+const quoted = { status: 'QUOTED', commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW', workflowChannel: 'V2_CONFIGURATION', portalLifecycle: 'SUBMITTED', preferredContainerType: '40HQ', destinationPortCode: 'ROTTERDAM' } };
+
 describe('Container study page of a customer: freight figures (jsdom)', { skip }, () => {
   let restore: (() => void) | null = null;
   afterEach(() => {
@@ -34,6 +38,7 @@ describe('Container study page of a customer: freight figures (jsdom)', { skip }
     restore = installDom(buyer, (call: FetchCall) => {
       const path = call.url.split('?')[0];
       if (path === '/api/inquiries/inq-1' && call.method === 'GET') return { body: { inquiry: inquiry(over) } };
+      if (path === '/api/v2/inquiries/inq-1/quotation') return { body: { quotation: offer } };
       return path.endsWith('/customer-container-study') ? { body: shipment } : undefined;
     }).restore;
     const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab={tab} onBack={() => undefined} portalMode="customer" />, '/');
@@ -54,6 +59,16 @@ describe('Container study page of a customer: freight figures (jsdom)', { skip }
   it('a VIP customer: the freight per container, and under the page the freight and the grand total', async () => {
     const shown = await open({}, 'container_study');
     for (const words of [/Freight \/ Unit:/, /Estimated Sea Freight:/, /Sea Freight \(\w+\)/, /All Inclusive: Products \+ Freight/, /Total contract value/, /Shipment total 3321 USD/]) assert.match(shown, words);
+  });
+
+  it('with an offer to answer: its bar gives no grand total here (products + freight), and gives it on the other tabs and to a VIP customer', async () => {
+    const shown = await open({ ...quoted, freightHidden: true }, 'container_study');
+    assert.match(shown, /Offer ready/i);
+    assert.doesNotMatch(shown, /grand total|15,?821/i);
+    restore?.();
+    assert.match(await open({ ...quoted, freightHidden: true }, 'lines'), /Offer ready.*Grand total \d/is);
+    restore?.();
+    assert.match(await open(quoted, 'container_study'), /Offer ready.*Grand total \d/is);
   });
 
   it('the other tabs of an ordinary customer are not part of the decision', async () => {
