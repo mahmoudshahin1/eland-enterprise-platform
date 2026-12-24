@@ -11,6 +11,7 @@ scripts/migrateLocalToSupabaseAuth.test.ts
 scripts/migrateLocalToSupabaseLib.test.ts
 scripts/users/usersCsv.test.ts
 scripts/writeManifest.test.ts
+scripts/cleanup/boundaries.test.ts
 src/api/cableAuthorityApi.test.ts
 src/api/drumPlanApi.test.ts
 src/api/httpClient.test.ts
