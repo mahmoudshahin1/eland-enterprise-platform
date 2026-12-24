@@ -150,6 +150,40 @@ export function costingTotalsOnly<T>(result: T): T {
   return copy as T;
 }
 
+/** A stored costing run (or a list row of one): Sales keeps the run and its cost, without the material lines behind it. */
+export function costingRunFor<T extends { costingLines?: unknown[] }>(actor: RequestActor, run: T): T {
+  return bomClosedToSales(actor) ? { ...run, costingLines: [] } : run;
+}
+
+/** A V2 costing run and where its cost came from: Sales keeps the cost and the plans; the BOM lines and the material prices it used go. */
+export function v2CostingRunFor<T extends { blockingReasons?: unknown; lineage?: unknown }>(actor: RequestActor, run: T): T {
+  if (!bomClosedToSales(actor)) return run;
+  const { governedBomLineIds: _lines, rawMaterialPriceIds: _prices, ...lineage } = objectOf(run.lineage) ?? {};
+  return { ...run, lineage, ...('blockingReasons' in run ? { blockingReasons: messagesWithoutMaterials(run.blockingReasons) } : {}) };
+}
+
+/** The costing behind an offer's lines: Sales keeps the totals of each calculation. */
+export function quotationCostingFor<T extends { lines: Array<{ calculation: { outputSnapshot: unknown; referenceSnapshot: unknown } | null }> }>(actor: RequestActor, costing: T): T {
+  if (!bomClosedToSales(actor)) return costing;
+  return {
+    ...costing,
+    lines: costing.lines.map((line) => ({
+      ...line,
+      calculation: line.calculation && { ...line.calculation, outputSnapshot: costingTotalsOnly(line.calculation.outputSnapshot), referenceSnapshot: null },
+    })),
+  };
+}
+
+/** The new cable the Technical Office is building on a quotation line: Sales reads the cable, not what it is made of. */
+export function pendingCableFor<T extends { bomLines: unknown[] }>(actor: RequestActor, cable: T): T {
+  return bomClosedToSales(actor) ? { ...cable, bomLines: [] } : cable;
+}
+
+/** One row of the import history: Sales reads that the import was made and its counts, not its notes, which may name a cable's materials. */
+export function importBatchFor<T extends { rows: unknown[]; errorsJson: unknown; warningsJson: unknown }>(actor: RequestActor, batch: T): T {
+  return bomClosedToSales(actor) ? { ...batch, rows: [], errorsJson: [], warningsJson: [] } : batch;
+}
+
 const CUSTOMER_COSTING_FIELDS = ['status', 'costingStatus', 'errorCode', 'materialNumber', 'costingDate', 'currency', 'quantity', 'lengthMeters', 'persisted', 'incotermChargeStatus'] as const;
 
 /** A costing result for a customer: whether their line is calculated, and why not. No material, cost, margin or internal id. */

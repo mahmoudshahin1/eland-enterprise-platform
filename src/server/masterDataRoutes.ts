@@ -61,7 +61,7 @@ import {
   listCableMasterAttachments,
   upsertCableMasterAttachment,
 } from './attachmentRepository';
-import { BOM_REFUSED_MESSAGE, bomClosedToSales, mayOpenCableFile } from './bomAccess';
+import { BOM_REFUSED_MESSAGE, bomClosedToSales, importBatchFor, mayOpenCableFile } from './bomAccess';
 import {
   commitKind,
   memoryImportStores,
@@ -1631,8 +1631,7 @@ masterDataRouter.get('/imports', async (req, res) => {
   if (!actor) return;
   try {
     const imports = await listImportHistory();
-    // The row notes of an import may name a cable's material.
-    res.json({ imports: bomClosedToSales(actor) ? imports.map((batch) => ({ ...batch, rows: [] })) : imports });
+    res.json({ imports: imports.map((batch) => importBatchFor(actor, batch)) });
   } catch (err) {
     pgError(res, err);
   }

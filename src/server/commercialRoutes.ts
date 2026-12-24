@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
-import { canReadBomOfQuotation, messagesWithoutMaterials } from './bomAccess';
+import { canReadBomOfQuotation, messagesWithoutMaterials, quotationCostingFor } from './bomAccess';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
 import { listApprovedShipmentMasters, resolveShipmentCustomerMasterId } from './shippingCostRepository';
@@ -1263,7 +1263,7 @@ quotationsRouter.get('/:id/costing', async (req, res) => {
 
   try {
     const costing = await getQuotationCosting(req.params.id, actor);
-    res.json({ costing });
+    res.json({ costing: quotationCostingFor(actor, costing) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });

@@ -70,6 +70,7 @@ import {
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { pendingCableFor } from './bomAccess';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
 import { drumFactsFromMasterRows, laggingForQuotation } from '../domain/lagging/quotationLagging';
 import { readQuotationLaggingMode } from '../domain/lagging/laggingStorage';
@@ -404,7 +405,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         notes: l.notes,
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
-        newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables),
+        newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables, actor),
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
         approvedTds: approvedTdsView(approvedTds.get(l.id)),
         /** R13-14.6: the cable's approved default drum and length per drum, offered when nothing is entered; or null. */
@@ -483,9 +484,10 @@ async function loadPendingNewCables(
   );
 }
 
-function lineNewCableView(lineId: string, record: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>) {
+function lineNewCableView(lineId: string, record: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>, actor: RequestActor) {
   if (!record) return null;
-  return { ...record, cable: record.status === 'PENDING_APPROVAL' ? pending.get(lineId) ?? null : null };
+  const cable = record.status === 'PENDING_APPROVAL' ? pending.get(lineId) : undefined;
+  return { ...record, cable: cable ? pendingCableFor(actor, cable) : null };
 }
 
 export async function assertLineOfInquiry(inquiryId: string, lineId: string) {

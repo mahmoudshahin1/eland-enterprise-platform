@@ -16,6 +16,7 @@ import {
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
 import { isInternalActor, isVipCustomer, projectV2QuotationForCustomer } from './commercialProjection';
+import { v2CostingRunFor } from './bomAccess';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
@@ -516,7 +517,7 @@ v2InquiryConfigurationRouter.post('/:id/lines/:lineId/costing-runs/preview', asy
     assertCanRunV2Costing(actor);
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const result = await previewV2CostingRun(req.params.id, req.params.lineId, actor);
-    res.json(result);
+    res.json(v2CostingRunFor(actor, result));
   } catch (err) {
     handleErr(err, res);
   }
@@ -533,7 +534,7 @@ v2InquiryConfigurationRouter.post('/:id/lines/:lineId/costing-runs/calculate', a
     const result = await calculateV2CostingRun(req.params.id, req.params.lineId, actor, {
       containerStudyResultId: requestedResultId,
     });
-    res.json(result);
+    res.json(v2CostingRunFor(actor, result));
   } catch (err) {
     handleErr(err, res);
   }
@@ -546,7 +547,7 @@ v2InquiryConfigurationRouter.get('/:id/lines/:lineId/costing-runs/current', asyn
     assertCanRunV2Costing(actor);
     await assertMayViewLineCostBreakdown(actor, req.params.id);
     const result = await getV2CurrentCostingRun(req.params.id, req.params.lineId, actor);
-    res.json(result);
+    res.json({ run: result.run && v2CostingRunFor(actor, result.run) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -566,7 +567,7 @@ v2InquiryConfigurationRouter.get(
         req.params.calculationId,
         actor
       );
-      res.json(result);
+      res.json(v2CostingRunFor(actor, result));
     } catch (err) {
       handleErr(err, res);
     }

@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { doorsOf, readableAnswer, type Door } from '../testSupport/routeDoors';
 import { signTestToken } from './auth';
+import { quotationCableBatch, writeLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { seedCostableMasters, type CostableMasters } from './costingDoneTestFixture';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
@@ -74,10 +75,51 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
       },
     });
     const batch = await prisma.importBatch.create({
-      data: { batchNumber: `IMP-${up}`, dataType: 'boms', status: 'COMMITTED', sourceFile: 'bom.xlsx', importedBy: 'test', rowCount: 1, successCount: 1, errorCount: 0, warningCount: 1, errorsJson: [], warningsJson: [], rows: { create: [{ rowNumber: 2, severity: 'WARNING', code: 'DUPLICATE', message: `${masters.rawMaterials[0]} twice` }] } } as never,
+      data: { batchNumber: `IMP-${up}`, dataType: 'boms', status: 'COMMITTED', sourceFile: 'bom.xlsx', importedBy: 'test', rowCount: 1, successCount: 1, errorCount: 1, warningCount: 1, errorsJson: [{ row: 3, message: `${masters.rawMaterials[1]} has no unit` }], warningsJson: [{ row: 2, message: `${masters.rawMaterials[0]} twice` }], rows: { create: [{ rowNumber: 2, severity: 'WARNING', code: 'DUPLICATE', message: `${masters.rawMaterials[0]} twice` }] } } as never,
     });
     // The BOM of the cable was looked at by the governance pages too: two sources that disagree on a weight.
     await prisma.bomDuplicateObservation.create({ data: { cableMaterialNumber: masters.material, rawMaterialCode: masters.rawMaterials[0], weightA: 1, weightB: 2, occurrenceCount: 2 } });
+    // A quotation with everything stored on it: a new cable the engineer is building, a costing run with its lines, the calculation and an offer.
+    const up2 = `INQ2-${up}`;
+    const full = await prisma.commercialInquiry.create({
+      data: {
+        inquiryNumber: up2, inquiryGroupKey: up2, customerId: customer.id, customerMasterId: customer.id, customerName: customer.name, projectName: stamp, currency: 'USD', status: 'SUBMITTED',
+        commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW', submittedToSales: true, workflowChannel: 'V2_CONFIGURATION' },
+        lines: { create: [
+          { lineNumber: 1, materialNumber: masters.material, cableDescription: 'NYY 4x70', requestedLengthMeters: 1000, requestedQuantity: 1 },
+          { lineNumber: 2, materialNumber: null, cableDescription: 'NYY 4x71', requestedLengthMeters: 1000, requestedQuantity: 1 },
+        ] },
+      },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
+    });
+    const [costed, building] = full.lines;
+    const pending = `NEW-${up}`;
+    await prisma.cableMaster.create({ data: { materialNumber: pending, itemCode: pending, customerCode: pending, description: `New cable ${stamp}`, diameter: 30, weight: 900, approvalStatus: 'PENDING_TO_APPROVAL', ownerCustomerId: customer.id, sourceBatch: quotationCableBatch(up2, building.id) } });
+    await prisma.cableBomLine.create({ data: { cableMaterialNumber: pending, rawMaterialCode: masters.rawMaterials[0], consumption: 2, uom: 'kg', processStage: 'CONDUCTOR', bomVersion: 1 } });
+    await prisma.commercialInquiryLine.update({ where: { id: building.id }, data: { configurationPayload: writeLineNewCable({}, { materialNumber: pending, status: 'PENDING_APPROVAL', builtBy: null, builtAt: null, approvedBy: null, approvedAt: null }) as never } });
+    const [copper] = masters.rawMaterials;
+    const row = { rawMaterialCode: copper, rawMaterialDesc: `Conductor core ${stamp}`, consumption: 2.69, price: 9.2 };
+    const run = await prisma.costingRun.create({
+      data: {
+        costingRunNumber: `CR-${up}`, materialNumber: masters.material, materialCost: 41, inquiryLineId: costed.id, costingDate: new Date(), blockingReasons: [`Missing price: ${copper}`],
+        costingLines: { create: [{ rawMaterialCode: copper, rawMaterialDesc: row.rawMaterialDesc, consumptionPerKm: 2.69, totalConsumption: 2.69, consumptionUom: 'kg', price: 9.2, priceCurrency: 'USD', priceUom: 'kg', lineCost: 24.7 }] },
+      },
+    });
+    const calculation = await prisma.costingCalculation.create({
+      data: {
+        calculationNumber: `CC-${up}`, costingDate: new Date(), inquiryId: full.id, inquiryLineId: costed.id, materialNumber: masters.material, status: 'LOCKED', workflowChannel: 'V2_CONFIGURATION',
+        referenceSnapshot: { bomVersion: 1, governedBomLineIds: ['b1'], rawMaterialPriceIds: { [copper]: 'p1' } },
+        outputSnapshot: { totals: { materialCost: '41', totalCost: 1234.5 }, materialBreakdown: [row], layers: [{ name: 'Conductor', materials: [row] }] },
+      },
+    });
+    await prisma.commercialInquiryLine.update({ where: { id: costed.id }, data: { costingCalculationId: calculation.id, costingRunId: run.id } });
+    const offer = await prisma.commercialQuotation.create({
+      data: {
+        quotationNumber: `QUO-${up}`, inquiryId: full.id, customerId: customer.id, customerMasterId: customer.id, customerName: customer.name, versionNo: 1,
+        lines: { create: [{ lineNumber: 1, itemDescription: 'NYY 4x70', materialNumber: masters.material, costingCalculationId: calculation.id, costingRunId: run.id }] },
+      } as never,
+    });
+    Object.assign(ids, { full: full.id, fullLine: costed.id, run: run.id, calculation: calculation.id, offer: offer.id });
     Object.assign(ids, { material: masters.material, inquiry: inquiry.id, line: inquiry.lines[0].id, request: request.id, customer: customer.id, otherRequest: other.id, batch: batch.batchNumber });
     const { app } = await import('../../server');
     doors = doorsOf(app).filter((d) => d.method === 'GET' && !/stream|\*/.test(d.path));
@@ -105,6 +147,9 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
     if (name === 'materialNumber') return ids.material;
     if (name === 'rawMaterialCode') return `RM-CU-${up}`;
     if (name === 'lineId') return ids.line;
+    if (name === 'calculationId') return ids.calculation;
+    if (path.startsWith('/api/costing/:id')) return ids.run;
+    if (path.startsWith('/api/quotations/:')) return ids.offer;
     if (name === 'customerId') return ids.customer;
     if (name === 'entityType') return 'CommercialInquiry';
     if (name === 'kind') return 'boms';
@@ -116,10 +161,12 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
   }
 
   const pathOf = (path: string) => path.replace(/:(\w+)/g, (_all, name: string) => encodeURIComponent(valueOf(name, path)));
+  /** The same address on the quotation that has a new cable, a costing run, a calculation and an offer. */
+  const onFull = (path: string) => pathOf(path).replace(ids.inquiry, ids.full).replace(ids.line, ids.fullLine);
   /** A route with a kind of record in its path is tried with the kind that holds a BOM. */
   const triedAs = (path: string) => {
     if (path === '/api/master/export/:entity') return ['/api/master/export/cable-boms', '/api/master/export/cables'];
-    return /custom-cable-requests\/:id/.test(path) ? [ids.request, ids.otherRequest].map((id) => path.replace(':id', id)) : [pathOf(path)];
+    return /custom-cable-requests\/:id/.test(path) ? [ids.request, ids.otherRequest].map((id) => path.replace(':id', id)) : [...new Set([pathOf(path), onFull(path)])];
   };
 
   for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) {
@@ -179,7 +226,27 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
 
   it('the import history: Sales reads that an import was made, not its row notes', async () => {
     const batchOf = async (role: string) => JSON.parse((await get('/api/master/imports', role)).text).imports.find((b: { batchNumber: string }) => b.batchNumber === ids.batch);
-    assert.deepEqual((await batchOf('SALES_MANAGER')).rows, []);
+    const sales = await batchOf('SALES_MANAGER');
+    assert.deepEqual([sales.rows, sales.errorsJson, sales.warningsJson, sales.warningCount], [[], [], [], 1]);
     assert.equal((await batchOf('COSTING_USER')).rows.length, 1);
+  });
+
+  it('a quotation with a new cable, a costing run, a calculation and an offer: Sales keeps the cost, Costing its materials', async () => {
+    const json = async (path: string, role: string) => {
+      const answer = await get(path, role);
+      assert.equal(answer.status, 200, `${role} ${path}`);
+      return { body: JSON.parse(answer.text), named: MATERIAL.test(answer.text) };
+    };
+    const line = `/api/v2/inquiries/${ids.full}/lines/${ids.fullLine}/costing-runs`;
+    const paths = { technical: `/api/quotation-flow/quotations/${ids.full}/technical`, runs: `/api/costing?materialNumber=${ids.material}`, run: `/api/costing/${ids.run}`, offer: `/api/quotations/${ids.offer}/costing`, current: `${line}/current`, lineage: `${line}/${ids.calculation}/lineage` };
+    for (const [name, path] of Object.entries(paths)) {
+      assert.equal((await json(path, 'SYSTEM_ADMINISTRATOR')).named, true, `${name} really names a material to a reader of the BOM`);
+      for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) assert.equal((await json(path, role)).named, false, `${role} ${name}`);
+    }
+    const technical = (await json(paths.technical, 'SALES_MANAGER')).body;
+    assert.match(JSON.stringify(technical), new RegExp(`New cable ${stamp}`), 'the new cable itself is shown');
+    assert.equal((await json(paths.run, 'SALES_MANAGER')).body.costingRun.materialCost, 41);
+    assert.equal((await json(paths.current, 'SALES_MANAGER')).body.run.materialCost, 41);
+    assert.equal((await json(paths.offer, 'SALES_MANAGER')).body.costing.lines[0].calculation.outputSnapshot.totals.totalCost, 1234.5);
   });
 });
