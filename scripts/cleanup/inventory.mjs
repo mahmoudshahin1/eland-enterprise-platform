@@ -1,7 +1,10 @@
 // Inventory of what the built app offers: endpoints with their guards, page addresses, API addresses the screens
 // call, every text in the screens, the server and the worker, permission keys, database tables and registered tests.
-// It reads the built bundles, not the source files, so moving or splitting a file does not change it: only something
-// a user or a caller could miss does.
+// It reads the built bundles, not the source files, so moving or splitting a file does not change it. Texts, addresses
+// and numbers are counted with their repeats: losing one of two "Save" buttons shows.
+//
+// It does not see logic: two versions with the same texts and numbers can still behave differently (a condition turned
+// round, a guard called with another person). Tests and a second reader check that.
 //
 //   node scripts/cleanup/inventory.mjs take <tree> <out.json>       build <tree> and write its inventory
 //   node scripts/cleanup/inventory.mjs compare <before> <after>     list what was lost or added; exit 1 when lost
@@ -46,12 +49,25 @@ function walk(node, visit) {
   ts.forEachChild(node, (child) => walk(child, visit));
 }
 
-function propertyText(object, key) {
-  const property = object.properties.find((item) => ts.isPropertyAssignment(item) && item.name.getText() === key);
-  return property && ts.isStringLiteralLike(property.initializer) ? property.initializer.text : null;
+function propertyValue(object, key) {
+  return object.properties.find((item) => ts.isPropertyAssignment(item) && item.name.getText() === key)?.initializer ?? null;
 }
 
-/** "METHOD /path [guards]" for each route, and "use" for each router and guard mounted on a path. */
+/** Constants that hold a text, so a page address given by name is listed as the address. */
+function namedTexts(sources) {
+  const values = new Map();
+  for (const source of sources) {
+    walk(source, (node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isStringLiteralLike(node.initializer)) {
+        values.set(node.name.text, node.initializer.text);
+      }
+    });
+  }
+  return values;
+}
+
+/** "METHOD /path [guards]" for each route, and "use" for each router and guard mounted on a path. A path that is not
+ * written out is listed as its expression. */
 function serverEndpoints(source) {
   const found = [];
   walk(source, (node) => {
@@ -64,8 +80,10 @@ function serverEndpoints(source) {
       ? [first.text]
       : ts.isArrayLiteralExpression(first) && first.elements.every(ts.isStringLiteralLike)
         ? first.elements.map((element) => element.text)
-        : [];
-    if (!paths.length || !paths.every((path) => path.startsWith('/') || path === '*')) return;
+        : /router|^app\d*$/i.test(node.expression.expression.text) && rest.length
+          ? [`{${unnumbered(first.getText(source))}}`]
+          : [];
+    if (!paths.length || !paths.every((path) => /^[/{*]/.test(path))) return;
     const guards = rest
       .filter((argument) => !ts.isArrowFunction(argument) && !ts.isFunctionExpression(argument))
       .map((argument) => unnumbered(argument.getText(source)));
@@ -77,26 +95,36 @@ function serverEndpoints(source) {
 function clientFacts(sources) {
   const pages = [];
   const calls = [];
-  const texts = new Set();
+  const texts = [];
+  const numbers = [];
+  const constants = namedTexts(sources);
+  const addressOf = (value) => {
+    if (ts.isStringLiteralLike(value)) return value.text;
+    if (ts.isIdentifier(value)) return constants.get(value.text) ?? `{${unnumbered(value.text)}}`;
+    if (ts.isTemplateExpression(value)) return value.head.text + value.templateSpans.map((span) => addressOf(span.expression) + span.literal.text).join('');
+    return `{${unnumbered(value.getText()).slice(0, 80)}}`;
+  };
   for (const source of sources) {
     walk(source, (node) => {
-      if (ts.isObjectLiteralExpression(node) && node.parent && ts.isCallExpression(node.parent)) {
-        const path = propertyText(node, 'path');
-        if (path !== null) pages.push(path);
+      if (ts.isCallExpression(node) && node.arguments.length > 1 && ts.isObjectLiteralExpression(node.arguments[1])) {
+        const component = node.arguments[0].getText();
+        const path = propertyValue(node.arguments[1], 'path');
+        if (path && /^(Route|Navigate)\$?\d*$/.test(component)) pages.push(addressOf(path));
       }
+      if (ts.isNumericLiteral(node)) numbers.push(node.text);
       if (ts.isTemplateExpression(node)) {
         const shape = node.head.text + node.templateSpans.map((span) => `{}${span.literal.text}`).join('');
         if (shape.includes('/')) calls.push(shape);
         for (const part of [node.head.text, ...node.templateSpans.map((span) => span.literal.text)]) {
-          if (/[A-Za-z]{2}/.test(part)) texts.add(part.trim());
+          if (/[A-Za-z]{2}/.test(part)) texts.push(part.trim());
         }
       } else if (ts.isStringLiteralLike(node)) {
         if (/^\/[a-z]/i.test(node.text)) calls.push(node.text);
-        if (/[A-Za-z]{2}/.test(node.text) && !/^\.\/.*\.js$|^assets\//.test(node.text)) texts.add(node.text.trim());
+        if (/[A-Za-z]{2}/.test(node.text) && !/^\.\/.*\.js$|^assets\//.test(node.text)) texts.push(node.text.trim());
       }
     });
   }
-  return { pages, calls, texts: [...texts] };
+  return { pages, calls, texts, numbers };
 }
 
 const sortedUnique = (list) => [...new Set(list)].sort();
@@ -107,7 +135,15 @@ function textsOf(source) {
     if (ts.isTemplateExpression(node)) texts.push(node.head.text.trim(), ...node.templateSpans.map((span) => span.literal.text.trim()));
     else if (ts.isStringLiteralLike(node)) texts.push(node.text.trim());
   });
-  return sortedUnique(texts.filter((text) => /[A-Za-z]{2}/.test(text)));
+  return texts.filter((text) => /[A-Za-z]{2}/.test(text)).sort();
+}
+
+function numbersOf(source) {
+  const numbers = [];
+  walk(source, (node) => {
+    if (ts.isNumericLiteral(node)) numbers.push(node.text);
+  });
+  return numbers.sort();
 }
 
 function take(tree) {
@@ -121,17 +157,20 @@ function take(tree) {
     const serverText = readFileSync(join(out, 'server.cjs'), 'utf8');
     const workerText = readFileSync(join(out, 'worker.cjs'), 'utf8');
     const server = parse('server.cjs', serverText);
+    const worker = parse('worker.cjs', workerText);
     const serverTexts = textsOf(server);
     const schema = readFileSync(join(tree, 'prisma', 'schema.prisma'), 'utf8');
     const tests = join(tree, 'scripts', 'registered-tests.txt');
     return {
       endpoints: serverEndpoints(server).sort(),
-      pages: sortedUnique(client.pages),
-      addressesInScreens: sortedUnique(client.calls),
-      textsInScreens: sortedUnique(client.texts),
+      pages: client.pages.sort(),
+      addressesInScreens: client.calls.sort(),
+      textsInScreens: client.texts.sort(),
+      numbersInScreens: client.numbers.sort(),
       permissions: sortedUnique([...serverTexts, ...client.texts].filter((text) => /^[A-Z][A-Z_]+(?::[A-Z][A-Z_]+){1,3}$/.test(text))),
       textsInServer: serverTexts,
-      textsInWorker: textsOf(parse('worker.cjs', workerText)),
+      numbersInServer: numbersOf(server),
+      textsInWorker: textsOf(worker),
       tables: sortedUnique([...schema.matchAll(/^model (\w+)/gm)].map((match) => match[1])),
       tests: existsSync(tests) ? sortedUnique(readFileSync(tests, 'utf8').split(/\r?\n/).filter((line) => line && !line.startsWith('#'))) : [],
     };

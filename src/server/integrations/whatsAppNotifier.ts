@@ -22,6 +22,11 @@ export interface WhatsAppTransport {
 
 let transport: WhatsAppTransport | null = null;
 
+/** For the day a provider is chosen (and for tests). */
+export function setWhatsAppTransport(next: WhatsAppTransport | null): void {
+  transport = next;
+}
+
 export function whatsAppEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return String(env.WHATSAPP_NOTIFICATIONS || '').toLowerCase() === 'on' && transport !== null;
 }

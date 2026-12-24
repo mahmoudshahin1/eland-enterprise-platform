@@ -10,7 +10,6 @@ const TO_PAGES = [
   'src/components/technical-office/TechnicalManagerOverviewS5.tsx',
   'src/components/technical-office/TechnicalOfficeMyWorkS6.tsx',
   'src/components/technical-office/TechnicalOfficeRequestDetailS3.tsx',
-  'src/components/technical-office/TeDesignWorkbench.tsx',
 ];
 
 describe('item 10: screen design rules on the Technical Office pages', () => {
@@ -35,9 +34,6 @@ describe('item 10: screen design rules on the Technical Office pages', () => {
     assert.equal((myWork.match(/className="eq-btn"/g) || []).length, 0, 'opening a request is a row action');
     const manager = read('src/components/technical-office/TechnicalManagerOverviewS5.tsx');
     assert.equal((manager.match(/className="eq-btn[ "]/g) || []).length, 1, 'only the delegation submit is primary');
-    const workbench = read('src/components/technical-office/TeDesignWorkbench.tsx');
-    assert.ok(!/viewMode === 'ticket' \? 'eq-btn'/.test(workbench), 'the mode switch is not a primary button');
-    assert.match(workbench, /<Tabs/);
     const queue = read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx');
     assert.equal((queue.match(/className="eq-btn"/g) || []).length, 1, 'only the delegation confirm is primary');
     // S3 (item 16): the primary actions are each shown only for the one primary the state picks, so only

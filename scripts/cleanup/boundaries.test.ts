@@ -13,6 +13,16 @@ describe('boundaries between the parts of the app', () => {
     assert.equal(brokenRule('src/components/sales/A.tsx', 'src/domain/b.ts'), null);
   });
 
+  it('sees the parts outside the main folders', () => {
+    assert.equal(brokenRule('src/domain/a.ts', 'src/context/AuthContext.tsx'), 'rules imports screens');
+    assert.equal(brokenRule('src/domain/a.ts', 'src/auth/LoginPage.tsx'), 'rules imports screens');
+    assert.equal(brokenRule('src/domain/a.ts', 'server.ts'), 'rules imports server');
+    assert.equal(brokenRule('src/App.tsx', 'src/server/b.ts'), 'screens imports server');
+    assert.equal(brokenRule('src/utils/a.ts', 'src/server/b.ts'), 'common imports server');
+    assert.equal(brokenRule('src/domain/a.ts', 'src/types.ts'), null);
+    assert.equal(brokenRule('src/api/a.ts', 'src/auth/tokenStorage.ts'), null);
+  });
+
   it('keeps departments apart and lets them use shared parts', () => {
     assert.equal(brokenRule('src/components/sales/A.tsx', 'src/components/costing/B.tsx'), 'sales imports costing');
     assert.equal(brokenRule('src/components/sales/A.tsx', 'src/components/crm/B.tsx'), null);

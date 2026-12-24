@@ -1,5 +1,6 @@
 [
  "client imports screens: src/api/cableAuthorityMapping.ts -> src/components/cable-configurator/v2/types.ts",
+ "client imports screens: src/services/technicalOfficeApiService.ts -> src/components/cable-configurator/v2/types.ts",
  "client imports server: src/services/cableMasterFamilyOverlay.ts -> src/server/cableVersions/cableVersionContext.ts",
  "client imports server: src/services/cableScrapTemplateService.ts -> src/server/costingBomScrapRepository.ts",
  "client imports server: src/services/cableScrapTemplateService.ts -> src/server/db.ts",

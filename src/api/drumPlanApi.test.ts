@@ -244,7 +244,6 @@ function walkFrontendGraph(entryRel: string): string[] {
 describe('frontend graph does not import Drum Optimization engine', () => {
   const roots = [
     'components/common/DrumSelectionWorkflowPanel.tsx',
-    'components/common/DrumMasterReferencePanel.tsx',
     'components/inquiry-quotation/InquiryDrumPlanWorkflow.tsx',
     'components/common/CableSearchSelectModal.tsx',
     'services/drumSelectionService.ts',

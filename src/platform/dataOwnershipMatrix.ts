@@ -1,3 +1,7 @@
+/**
+ * Machine-readable data ownership matrix.
+ * Write ownership is exclusive to the owning module; others read via published APIs.
+ */
 export interface DataOwnershipRow {
   entity: string;
   ownerModuleId: string;

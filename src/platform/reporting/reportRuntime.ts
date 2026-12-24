@@ -1,3 +1,7 @@
+/**
+ * Phase 10 reporting MVP — whitelist aggregations only.
+ * No arbitrary SQL, no Power BI, no export engine, no customer cost fields.
+ */
 export type ReportWhitelistEntityCode =
   | 'CommercialInquiry'
   | 'CommercialQuotation'

@@ -1,3 +1,7 @@
+/**
+ * Drum planning helpers — capacity-based suggestions only.
+ * Does not fabricate drum costs; use governed pricing when available.
+ */
 export function validateCuttingLength(
   requestedLengthMeters: number,
   cuttingLengthMeters?: number | null
