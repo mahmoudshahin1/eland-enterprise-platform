@@ -721,3 +721,9 @@ scripts/e2eNpxTsx.test.ts
 src/server/cableVersions/cableVersionsSecondReview.db.test.ts
 src/domain/masterImportRollback.test.ts
 src/components/internal/MasterDataRollback.dom.test.tsx
+src/domain/vipPriceWarnings.test.ts
+src/domain/costing/costSheetQuoteRate.test.ts
+src/server/vipPriceWarnings.routes.test.ts
+src/server/vipPriceWarnings.db.test.ts
+src/components/inquiry-quotation/VipPriceWarnings.dom.test.tsx
+src/components/cable-configurator/v2/components/QuotationSectionV2.priceWarnings.dom.test.tsx

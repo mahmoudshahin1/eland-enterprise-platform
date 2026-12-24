@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { salesPricingApprovalFor } from './salesPricingApproval';
 import { buildPricingAlarmView } from '../domain/pricingAlarms';
+import { vipQuotationPriceWarnings } from '../domain/vipPriceWarnings';
 import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
@@ -652,8 +653,12 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
     try {
       await deps.authorizeView(actor);
       const quotation = await deps.getQuotation(req.params.id, actor);
+      // Owner decision 24 Dec: a VIP quotation priced with missing data says so, to the customer and to Sales. The
+      // field is sent only then: every other answer is as before.
+      const priceWarnings = vipQuotationPriceWarnings(quotation);
+      const warned = <T extends object>(view: T | null) => (view && priceWarnings.length > 0 ? { ...view, priceWarnings } : view);
       if (actor.userType === 'customer') {
-        return res.json({ quotation: projectCustomerQuotation(quotation as Record<string, unknown>) });
+        return res.json({ quotation: warned(projectCustomerQuotation(quotation as Record<string, unknown>)) });
       }
       // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
       const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
@@ -669,7 +674,7 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       const offerOwner = await deps.offerOwnerFor(req.params.id, actor);
       // Staff only: the freight at cost the Price step recorded in each line's price, so Sales sees why it is higher.
       const view = quotation ? withLinesFreightAtCost(quotation) : quotation;
-      res.json({ quotation: view, pricingApproval, pricingAlarm, offerOwner });
+      res.json({ quotation: warned(view), pricingApproval, pricingAlarm, offerOwner });
     } catch (err) {
       handleErr(err, res);
     }

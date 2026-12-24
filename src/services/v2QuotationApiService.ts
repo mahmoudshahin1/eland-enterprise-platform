@@ -53,6 +53,8 @@ export interface V2QuotationDto {
   customerDecision?: string | null;
   customerDecisionReason?: string | null;
   customerDecisionAt?: string | null;
+  /** VIP (Eland) quotations only, when the price was worked out with missing data: the sentences to show. */
+  priceWarnings?: string[];
   lines: Array<{
     id: string;
     lineNumber: number;
