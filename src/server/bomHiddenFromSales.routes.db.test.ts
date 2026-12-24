@@ -6,11 +6,14 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { doorsOf, readableAnswer, type Door } from '../testSupport/routeDoors';
-import { signTestToken } from './auth';
+import { signTestToken, type RequestActor } from './auth';
+import { calculateAnswerFor, MATERIAL_DATA_NOT_READY } from './bomAccess';
 import { quotationCableBatch, writeLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { withBomScrapChoice } from '../domain/costing/costSheetBomScrap';
 import { seedCostableMasters, type CostableMasters } from './costingDoneTestFixture';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
+import type { VipCalculateResult } from './vipCalculateService';
 
 dotenv.config();
 
@@ -99,6 +102,10 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
     await prisma.commercialInquiryLine.update({ where: { id: building.id }, data: { configurationPayload: writeLineNewCable({}, { materialNumber: pending, status: 'PENDING_APPROVAL', builtBy: null, builtAt: null, approvedBy: null, approvedAt: null }) as never } });
     const [copper] = masters.rawMaterials;
     const row = { rawMaterialCode: copper, rawMaterialDesc: `Conductor core ${stamp}`, consumption: 2.69, price: 9.2 };
+    const metadata = full.commercialMetadata as Record<string, unknown>;
+    await prisma.commercialInquiry.update({ where: { id: full.id }, data: { commercialMetadata: withBomScrapChoice(metadata, costed.id, copper, { rule: null, drum: true }) as never } });
+    const missing = `Missing price: ${copper}. Costed at 0`;
+    await prisma.auditEvent.create({ data: { entity: 'CommercialInquiry', entityId: up2, action: 'VIP_CALCULATE_BLOCKED', message: 'VIP calculate blocked', newValue: { gates: [{ code: 'COSTING', message: missing }], blockingReasons: [missing] } } });
     const run = await prisma.costingRun.create({
       data: {
         costingRunNumber: `CR-${up}`, materialNumber: masters.material, materialCost: 41, inquiryLineId: costed.id, costingDate: new Date(), blockingReasons: [`Missing price: ${copper}`],
@@ -238,7 +245,7 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
       return { body: JSON.parse(answer.text), named: MATERIAL.test(answer.text) };
     };
     const line = `/api/v2/inquiries/${ids.full}/lines/${ids.fullLine}/costing-runs`;
-    const paths = { technical: `/api/quotation-flow/quotations/${ids.full}/technical`, runs: `/api/costing?materialNumber=${ids.material}`, run: `/api/costing/${ids.run}`, offer: `/api/quotations/${ids.offer}/costing`, current: `${line}/current`, lineage: `${line}/${ids.calculation}/lineage` };
+    const paths = { record: `/api/inquiries/${ids.full}`, activity: `/api/inquiries/${ids.full}/activity`, technical: `/api/quotation-flow/quotations/${ids.full}/technical`, runs: `/api/costing?materialNumber=${ids.material}`, run: `/api/costing/${ids.run}`, offer: `/api/quotations/${ids.offer}/costing`, current: `${line}/current`, lineage: `${line}/${ids.calculation}/lineage` };
     for (const [name, path] of Object.entries(paths)) {
       assert.equal((await json(path, 'SYSTEM_ADMINISTRATOR')).named, true, `${name} really names a material to a reader of the BOM`);
       for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) assert.equal((await json(path, role)).named, false, `${role} ${name}`);
@@ -248,5 +255,22 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
     assert.equal((await json(paths.run, 'SALES_MANAGER')).body.costingRun.materialCost, 41);
     assert.equal((await json(paths.current, 'SALES_MANAGER')).body.run.materialCost, 41);
     assert.equal((await json(paths.offer, 'SALES_MANAGER')).body.costing.lines[0].calculation.outputSnapshot.totals.totalCost, 1234.5);
+  });
+
+  it('the answer of "calculate the whole inquiry": Sales keeps the result and the price warnings, without a material', () => {
+    const reason = `Missing price: RM-CU-${up}. Costed at 0`;
+    const result = {
+      status: 'PARTIAL', inquiryId: 'i', inquiryNumber: 'INQ', gates: [{ code: 'COSTING', message: reason }], blockingReasons: [reason, 'Copper price is missing.'], optionalComponents: [], optionalWarnings: [reason],
+      lines: [{ lineId: 'l', lineNumber: 1, costingStatus: 'READY', persisted: true, blockingReasons: [reason], calculationId: 'c' }], decision5Status: '', idempotent: false,
+      unpricedMaterials: [{ rawMaterialCode: `RM-CU-${up}`, message: reason, lineNumber: 1 }], priceWarnings: ['No approved pricing rule.'],
+    } as unknown as VipCalculateResult;
+    const as = (role: string) => calculateAnswerFor({ id: 'x', userType: 'internal', role, roles: [role] } as RequestActor, result);
+    for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) {
+      const sales = as(role);
+      assert.doesNotMatch(JSON.stringify(sales), MATERIAL, role);
+      assert.equal('unpricedMaterials' in sales, false);
+      assert.deepEqual([sales.priceWarnings, sales.lines[0].calculationId, sales.blockingReasons], [['No approved pricing rule.'], 'c', [MATERIAL_DATA_NOT_READY, 'Copper price is missing.']]);
+    }
+    for (const role of ['COSTING_USER', 'TECHNICAL_OFFICE_MANAGER', 'SYSTEM_ADMINISTRATOR']) assert.equal(as(role), result, role);
   });
 });

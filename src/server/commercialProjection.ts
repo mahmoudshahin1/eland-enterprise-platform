@@ -2,7 +2,7 @@ import { withoutLaggingState } from '../domain/lagging/laggingStorage';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
-import { costingForCustomer, costingTotalsOnly } from './bomAccess';
+import { activityEventFor, commercialRecordFor, costingForCustomer, costingTotalsOnly } from './bomAccess';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
 import * as vipView from './vipCustomerProjection';
@@ -276,9 +276,10 @@ function customerRelease(release: Row): Row {
   return out;
 }
 
-/** The record as it is for an internal reader and for a VIP customer (who always received it whole here), the customer view for everyone else. */
+/** The record as it is for an internal reader (Sales: without Costing's scrap choices, which name materials) and for a VIP customer (who always received it whole here), the customer view for everyone else. */
 function forActor<T>(record: T, actor: RequestActor, project: (row: Row) => Row): T {
-  if (isInternalActor(actor) || isVipCustomer(actor) || !isRow(record)) return record;
+  if (isInternalActor(actor)) return commercialRecordFor(actor, record);
+  if (isVipCustomer(actor) || !isRow(record)) return record;
   return project(record) as T;
 }
 
@@ -316,7 +317,7 @@ export function projectAgreementReleaseForActor<T>(release: T, actor: RequestAct
 
 /** An event of an inquiry's activity: a customer reads what happened, not the stored values before and after it. */
 export function projectActivityEventForActor<T>(event: T, actor: RequestActor): T {
-  return forActor(event, actor, (row) => pick(row, CUSTOMER_ACTIVITY_FIELDS));
+  return forActor(activityEventFor(actor, event), actor, (row) => pick(row, CUSTOMER_ACTIVITY_FIELDS));
 }
 
 /** An approved custom cable: a customer reads their cable and its design, never its bill of materials. */
@@ -366,7 +367,7 @@ export function projectInquiryForActor<T extends InquiryRecord>(
   actor: RequestActor
 ): T {
   if (canViewInternalInquiryCosts(actor)) {
-    return withVisibleLineAttachments(actor, inquiry);
+    return withVisibleLineAttachments(actor, commercialRecordFor(actor, inquiry));
   }
 
   if (isVipCustomer(actor)) return vipView.projectInquiryForActor(inquiry, actor);

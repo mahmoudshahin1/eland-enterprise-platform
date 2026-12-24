@@ -16,7 +16,7 @@ import {
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
 import { isInternalActor, isVipCustomer, projectV2QuotationForCustomer } from './commercialProjection';
-import { v2CostingRunFor } from './bomAccess';
+import { calculateAnswerFor, v2CostingRunFor } from './bomAccess';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
@@ -675,10 +675,8 @@ v2InquiryConfigurationRouter.post('/:id/calculate', async (req, res) => {
   try {
     assertCanCalculateVipInquiry(actor);
     const body = (req.body || {}) as { recalculate?: boolean };
-    const result = projectCalculateResultForActor(
-      await calculateInquiry(req.params.id, actor, { recalculate: body.recalculate === true }),
-      actor
-    );
+    const calculated = await calculateInquiry(req.params.id, actor, { recalculate: body.recalculate === true });
+    const result = calculateAnswerFor(actor, projectCalculateResultForActor(calculated, actor));
     const status = result.status === 'COMPLETED' ? 200 : 409;
     res.status(status).json({ result });
   } catch (err) {
