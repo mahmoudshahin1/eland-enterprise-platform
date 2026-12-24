@@ -277,8 +277,6 @@ export function customerLineUnitLabel(line: CommercialInquiryLineDto): string {
   return uom;
 }
 
-export const CUSTOMER_PRICE_BASIS_OPTIONS = ['LME'] as const;
-
 export interface InquiryCompletenessResult {
   percentage: number;
   filledCount: number;

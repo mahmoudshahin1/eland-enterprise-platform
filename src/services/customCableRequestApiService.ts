@@ -73,14 +73,6 @@ export async function listCustomCableWorkbench(
   );
 }
 
-export async function listCustomCableRequests(
-  token: string,
-  stage: CustomCableStage = 'all',
-  coworkerUserId?: string
-): Promise<CustomCableRequestDto[]> {
-  return (await listCustomCableWorkbench(token, stage, coworkerUserId)).requests;
-}
-
 export interface CustomCableDetailDto {
   request: CustomCableRequestDto & { vip: boolean };
   cable: {
@@ -211,32 +203,6 @@ export async function assignCustomCableRequestApi(token: string | null, requestI
     { token }
   );
   return data.request;
-}
-
-export interface KpiDto {
-  hours: 'business' | 'calendar';
-  from: string;
-  to: string;
-  users: Record<string, string>;
-  perTicket: Array<{ requestId: string; openToCloseMs: number | null; engineerMs: number; managerMs: number }>;
-  perUser: Array<{ userId: string; engineerMs: number; tickets: number }>;
-  closedPerDay: Array<{ day: string; count: number }>;
-  averages: { engineerMs: number; managerMs: number; openToCloseMs: number | null };
-}
-
-export function fetchTechnicalOfficeKpi(token: string | null, q: { from: string; to: string; hours: 'business' | 'calendar' }): Promise<KpiDto> {
-  return httpClient.get<KpiDto>(`${BASE}/kpi?from=${q.from}&to=${q.to}&hours=${q.hours}`, { token });
-}
-
-export interface NearestCableDto {
-  design: { materialNumber: string; description: string } | null;
-  nearest: { materialNumber: string; description: string; approvalStatus: string; score: number } | null;
-  rows: Array<{ label: string; design: string; nearest: string; same: boolean }>;
-}
-
-/** The released cable closest to this request's new design, row by row. */
-export function fetchNearestCableApi(token: string, requestId: string): Promise<NearestCableDto> {
-  return httpClient.get<NearestCableDto>(`${BASE}/${encodeURIComponent(requestId)}/nearest`, { token });
 }
 
 /**

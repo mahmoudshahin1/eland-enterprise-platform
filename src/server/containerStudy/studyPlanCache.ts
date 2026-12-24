@@ -33,7 +33,3 @@ export function clearStudyPlanCache(): void {
   studyPlanCacheStats.hits = 0;
   studyPlanCacheStats.misses = 0;
 }
-
-export function studyPlanCacheSize(): number {
-  return entries.size;
-}

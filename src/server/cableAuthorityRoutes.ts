@@ -4,10 +4,9 @@ import { listAssignableEngineers } from './orgStructureAdminRepository';
 import { technicalOfficeRequestWhere } from './technicalOfficeVisibilityWhere';
 import { assertLegacyTcrEditable } from './legacyTcrGuard';
 import { DomainError } from '../platform/errors/domainError';
-import { resolveRequestActor, RequestActor } from './auth';
-import { assertCanApproveCustomCable, assertCanProcessTechnicalOffice, assertCanWriteCableMaster } from './rbac';
+import { resolveRequestActor } from './auth';
+import { assertCanApproveCustomCable, assertCanProcessTechnicalOffice } from './rbac';
 import { notifyWorkflowTransition } from './workflowNotificationService';
-import { evaluateCableAuthority } from '../domain/cableAuthority';
 import { validateCableParameters } from '../domain/cableParameterRules';
 import { evaluateConfiguratorSelections } from './configuratorEvaluationService';
 import { countConfiguratorCatalog, findConfiguratorCatalogMatches, loadConfiguratorCatalogSnapshots } from './configuratorCatalogRepository';
@@ -469,11 +468,3 @@ technicalOfficeRouter.post('/delegations/:id/revoke', async (req, res) => {
     sendHttpError(res, err, { fallbackMessage: 'Failed to revoke delegation.', authenticated: true });
   }
 });
-
-export function evaluateOffline(config: Parameters<typeof evaluateCableAuthority>[0], ctx: Parameters<typeof evaluateCableAuthority>[1]) {
-  return evaluateCableAuthority(config, ctx);
-}
-
-export function enforceCableMasterWrite(actor: RequestActor) {
-  assertCanWriteCableMaster(actor);
-}

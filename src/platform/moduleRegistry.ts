@@ -768,8 +768,3 @@ export function listNavigableModules(): PlatformModuleDefinition[] {
     (m) => m.navDefault && NAV_VISIBLE_STATUSES.has(m.status) && Boolean(m.workspaceEntry)
   ).sort((a, b) => a.catalogNumber - b.catalogNumber);
 }
-
-export function moduleOwnsEntity(moduleId: string, entity: string): boolean {
-  const mod = getModuleById(moduleId);
-  return Boolean(mod?.ownedEntities.includes(entity));
-}

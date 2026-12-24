@@ -185,24 +185,6 @@ function stripItem(
   };
 }
 
-export function summarizeCableReadiness(
-  list: Array<{ overallStatus?: string }>
-): {
-  totalCables: number;
-  readyForCosting: number;
-  dataIssue: number;
-  underReview: number;
-  notReady: number;
-} {
-  return {
-    totalCables: list.length,
-    readyForCosting: list.filter((c) => c.overallStatus === 'READY_FOR_COSTING').length,
-    dataIssue: list.filter((c) => c.overallStatus === 'DATA_ISSUE').length,
-    underReview: list.filter((c) => c.overallStatus === 'UNDER_REVIEW').length,
-    notReady: list.filter((c) => c.overallStatus === 'NOT_READY').length,
-  };
-}
-
 /** Live governance KPIs. Blank RM prices stay PRICE_NOT_CONFIGURED (never counted as priced). */
 export async function loadCostingWorkspaceKpis(
   cables?: Array<{ bomStatus?: string }>

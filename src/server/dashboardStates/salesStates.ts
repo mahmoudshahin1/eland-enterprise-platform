@@ -68,4 +68,3 @@ export async function getSalesStates(actor: RequestActor, now = new Date()) {
     states: { finished, pending: open - late.length, late: late.length, open, onHold },
   };
 }
-export type SalesStates = Awaited<ReturnType<typeof getSalesStates>>;

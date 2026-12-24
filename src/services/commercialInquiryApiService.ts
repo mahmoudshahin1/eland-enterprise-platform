@@ -494,42 +494,6 @@ export async function addCommercialInquiryLine(
   return fetchCommercialInquiry(token, inquiryId);
 }
 
-/**
- * One-click drum optimization for an inquiry line: the server runs the drum engine for the typed
- * total length and persists + CONFIRMS the resulting schedule. Rejects (HTTP 422) with the engine's
- * reason when no valid plan exists.
- */
-export async function autoOptimizeCommercialDrumSchedule(
-  token: string,
-  inquiryId: string,
-  lineId: string,
-  input: { totalLengthM: number }
-): Promise<{
-  lifecycleStatus: 'CONFIRMED';
-  line: CommercialInquiryLineDto;
-  schedule: NonNullable<CommercialInquiryLineDto['drumSchedule']>;
-  summary: { drumCount: number; totalLengthM: number; expression: string };
-  warnings: string[];
-}> {
-  const data = await httpClient.post<{
-    line: CommercialInquiryLineDto;
-    schedule: NonNullable<CommercialInquiryLineDto['drumSchedule']>;
-    summary: { drumCount: number; totalLengthM: number; expression: string };
-    warnings?: string[];
-  }>(
-    `/api/inquiries/${encodeURIComponent(inquiryId)}/lines/${encodeURIComponent(lineId)}/drum-schedule/auto-optimize`,
-    input,
-    { token }
-  );
-  return {
-    lifecycleStatus: 'CONFIRMED',
-    line: data.line,
-    schedule: data.schedule,
-    summary: data.summary,
-    warnings: data.warnings ?? [],
-  };
-}
-
 export async function confirmCommercialDrumSchedule(
   token: string,
   inquiryId: string,
@@ -810,21 +774,6 @@ export function inquiryLinePreview(inquiry: CommercialInquiryDto): {
   };
 }
 
-export function inquiryHasCalculatedCost(inquiry: CommercialInquiryDto): boolean {
-  const lines = inquiry.lines || [];
-  if (!lines.length) return false;
-  return lines.some((line) => line.materialNumber && line.materialCost != null);
-}
-
-export function inquiryCalculationStatus(inquiry: CommercialInquiryDto): 'none' | 'partial' | 'complete' {
-  const mapped = (inquiry.lines || []).filter((l) => l.materialNumber);
-  if (!mapped.length) return 'none';
-  const calculated = mapped.filter((l) => l.materialCost != null);
-  if (!calculated.length) return 'none';
-  if (calculated.length < mapped.length) return 'partial';
-  return 'complete';
-}
-
 /** Persisted line Value (material + other configured costing params). Null/blank → em dash, never invented 0. */
 export function formatInquiryLineValue(
   line: Pick<CommercialInquiryLineDto, 'materialCost'>
@@ -1003,39 +952,6 @@ export async function downloadInquiryLineAttachment(
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-}
-
-export function mapCommercialInquiryToErpHeader(
-  inquiry: CommercialInquiryDto,
-  currentUser?: { fullName?: string; companyName?: string; email?: string }
-) {
-  return {
-    id: inquiry.id,
-    transactionType: 'Customer Request' as const,
-    trxDate: inquiry.inquiryDate?.slice(0, 10) || new Date().toISOString().slice(0, 10),
-    refNo: inquiry.customerReference || inquiry.inquiryNumber,
-    customerName: inquiry.customerName,
-    organization: inquiry.customerName,
-    contactPerson: inquiry.contactPerson || currentUser?.fullName || '',
-    salesAgent: inquiry.salesAgent || '',
-    projectName: inquiry.projectName || '',
-    currency: inquiry.currency,
-    status: formatInquiryStatus(inquiry.status) as 'Opened',
-    versionNo: inquiry.versionNo || 1,
-    remarks: inquiry.notes || '',
-    quotationOwner: inquiry.quotationOwner || inquiry.createdBy || '',
-    items: (inquiry.lines || []).map((line, index) => ({
-      id: line.id,
-      serialNo: line.lineNumber || index + 1,
-      itemCode: line.itemCode || '',
-      cableCode: line.materialNumber || '',
-      customerCode: line.customerCode || '',
-      description: line.cableDescription,
-      uom: line.quantityUom || 'KM',
-      quantity: Number(line.requestedQuantity) || 0,
-      drumRequired: line.drumType || '',
-    })),
-  };
 }
 
 export async function exportInquiryExcel(token: string, inquiryId: string): Promise<void> {

@@ -21,7 +21,6 @@ import { isEngineAlgorithmParameter } from './containerStudySnapshotPins';
 
 const PARITY_40_HQ = '40 HQ';
 const PARITY_40_STD = '40 STD';
-const PARITY_20_STD = '20 STD';
 const PARITY_40_OT = '40 Open Top';
 
 type WorkingContainer = {

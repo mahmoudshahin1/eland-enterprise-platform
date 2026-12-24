@@ -171,7 +171,7 @@ import {
 } from '../../services/v2InquiryConfigurationApiService';
 import { CableSearchSelectModal } from '../common/CableSearchSelectModal';
 import { autoConfirmPersistedCommercialDrumSchedule } from '../../services/confirmInquiryDrumPlanFromSchedule';
-import { InquiryLineAttachmentsCell, inquiryLinesMissingTechnicalOffer } from './InquiryLineAttachmentsCell';
+import { InquiryLineAttachmentsCell } from './InquiryLineAttachmentsCell';
 import { countInquiryWorkspaceDocuments } from '../../domain/inquiryDocuments';
 import { VipContainerStudyPlanner } from './VipContainerStudyPlanner';
 import { VipContractStep } from './VipContractStep';

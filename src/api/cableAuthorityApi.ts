@@ -73,8 +73,6 @@ export type EvaluateCableAuthorityResponse = {
   customerScopeApplied?: string | null;
 };
 
-export type CableEvaluateHttpStatus = 400 | 401 | 403 | 409 | 500;
-
 export function evaluateCableViaApi(
   body: EvaluateCableAuthorityRequest,
   options?: { token?: string | null }

@@ -14,7 +14,7 @@ import {
   type SurfaceAvailability,
   NAV_VISIBLE_STATUSES,
 } from './moduleRegistry';
-import { entitiesOwnedBy, ownershipForEntity, type DataOwnershipRow } from './dataOwnershipMatrix';
+import { entitiesOwnedBy, type DataOwnershipRow } from './dataOwnershipMatrix';
 
 export type { ModuleSurfaceKind, ModuleCategory, ModuleStatus, SurfaceAvailability };
 export const MODULE_SURFACE_ORDER: ModuleSurfaceKind[] = [
@@ -626,10 +626,6 @@ export function ownershipSurfaceRows(): Array<
         permissions: link?.permissions || mod?.permissions || [],
       };
     });
-}
-
-export function resolveEntityOwnership(entityCode: string): DataOwnershipRow | undefined {
-  return ownershipForEntity(entityCode);
 }
 
 export { v2ModulePath };

@@ -152,14 +152,6 @@ export function saveCableCatalog(
   }
 }
 
-export function resetCableCatalog(): MasterCableCatalogItem[] {
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem(STORAGE_KEY);
-    window.dispatchEvent(new CustomEvent('cableCatalogUpdated', { detail: MASTER_CABLE_CATALOG }));
-  }
-  return MASTER_CABLE_CATALOG;
-}
-
 /**
  * Downloads the official Excel template (.xlsx) with the requested header
  */

@@ -15,7 +15,6 @@ import {
 import { UserAccount, PlatformMode, InternalPortalTab } from '../../types';
 import { LOGIN_PORTAL_CONFIG, LoginPortalKind } from '../../auth/loginRoutes';
 import { isPostLoginBlocked, resolvePostLoginDestination } from '../../app/shellRoutes';
-import { JwtClaimsInspector } from './JwtClaimsInspector';
 import { RegisterForm } from './RegisterForm';
 import { ForgotPasswordForm } from './ForgotPasswordForm';
 import { RoleManagementView } from './RoleManagementView';

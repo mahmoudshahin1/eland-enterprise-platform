@@ -28,10 +28,6 @@ export type AdverseLookup = { status: 'not_connected' } | { status: 'found'; rec
 
 let client: AdverseCableClient | null = null;
 
-export function setAdverseCableClient(next: AdverseCableClient | null): void {
-  client = next;
-}
-
 export function adverseCableSourceEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return String(env.ADVERSE_CABLE_SOURCE || '').toLowerCase() === 'on' && client !== null;
 }

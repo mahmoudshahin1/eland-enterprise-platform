@@ -492,9 +492,3 @@ export function resolveQuotationVersionIdentity(input: {
   const taken = new Set((input.takenVersionNos || []).map((n) => Math.trunc(Number(n))));
   return { versionNo, reuseNumber: taken.has(versionNo) ? null : previous };
 }
-
-/** The version a quotation shows: the stored version, which equals its inquiry version for new quotations. */
-export function quotationVersionLabelNo(quotation: { versionNo?: number | null }): number {
-  const n = Number(quotation.versionNo);
-  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 1;
-}

@@ -1,17 +1,3 @@
-/**
- * Cable Technical Parameter rules — engineering validation and construction description.
- *
- * Ported (logic only) from the legacy CostSheet cablecfg.js (validate / describe), mapped onto the
- * Eland V2 28-parameter selection model. Pure functions: no React, no I/O.
- *
- * Differences from legacy, on purpose:
- * - Eland option values are accepted as-is (conductorMaterial CU/AL, "IEC 60502-1 (0.6/1 kV …)" etc.).
- * - Per-core colours are opt-in (`requireCoreColors`) because the Eland grid has no per-core colour input.
- * - Voltage class comes from the selected class only; it is never re-derived from the rating text.
- */
-
-export type VoltageClass = 'LV' | 'MV' | 'HV' | 'EHV';
-
 export interface CableParameterSelections {
   family?: string;
   voltageClass?: string;

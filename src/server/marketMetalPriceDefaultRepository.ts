@@ -5,7 +5,6 @@ import {
   readMetalPriceDate,
   selectLatestPublishedCableQuotes,
   selectPublishedCableQuotes,
-  selectPublishedCableQuotesForDate,
   type PublishedCableMetalQuotes,
 } from '../domain/cableMetalPriceResolution';
 import { requiredMetalsForLines, type RequiredInquiryMetals } from '../domain/inquiryRequiredMetals';
@@ -185,35 +184,6 @@ export async function getPublishedCableMetalQuotesOnOrBefore(quoteDate: string):
     orderBy: [{ quoteDate: 'desc' }, { publishedAt: 'desc' }],
   });
   return selectLatestPublishedCableQuotes(
-    rows.map((row) => ({
-      id: row.id,
-      code: row.instrument.code,
-      costingUsage: row.instrument.costingUsage,
-      status: row.status,
-      isCurrent: row.isCurrent,
-      quoteDate: row.quoteDate.toISOString().slice(0, 10),
-      cashAsk: row.cashAsk == null ? null : Number(row.cashAsk),
-      threeMonthAsk: row.threeMonthAsk == null ? null : Number(row.threeMonthAsk),
-    })),
-    day
-  );
-}
-
-/** Published cash ask for one quote date. Does not fall back to the current row. */
-export async function getPublishedCableMetalQuotesForDate(quoteDate: string): Promise<PublishedCableMetalQuotes> {
-  const day = quoteDate.trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { copper: null, aluminium: null };
-  const prisma = requirePrisma();
-  const rows = await prisma.marketMetalPrice.findMany({
-    where: {
-      status: 'PUBLISHED',
-      quoteDate: utcQuoteDate(day),
-      instrument: { costingUsage: { in: ['CABLE_COPPER', 'CABLE_ALUMINIUM'] } },
-    },
-    include: { instrument: { select: { code: true, costingUsage: true } } },
-    orderBy: { publishedAt: 'desc' },
-  });
-  return selectPublishedCableQuotesForDate(
     rows.map((row) => ({
       id: row.id,
       code: row.instrument.code,

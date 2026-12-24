@@ -3,19 +3,6 @@
  */
 import type { CostSheetGateError, CostSheetShippingInput } from './costSheetTypes';
 
-/** Default insurance map (OneFlow DEF_INS, version 2). */
-export const COST_SHEET_DEFAULT_INSURANCE_MAP: Readonly<Record<string, boolean>> = {
-  EXW: false,
-  'EX WORK': false,
-  FOB: false,
-  FCA: false,
-  CFR: false,
-  CIF: true,
-  CIP: true,
-  DAP: true,
-  DDP: true,
-};
-
 /** Longest matching incoterm key wins (exact or followed by a space); unknown incoterm = charged. */
 export function csInsCharged(map: Readonly<Record<string, boolean>>, term: string | null | undefined): boolean {
   const t = String(term || '').trim().toUpperCase();

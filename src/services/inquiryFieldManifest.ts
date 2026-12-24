@@ -1,5 +1,3 @@
-export type FieldVisibilityMode = 'VISIBLE' | 'HIDDEN' | 'READ_ONLY' | 'REQUIRED';
-
 export interface InquiryFieldDefinition {
   id: string;
   label: string;

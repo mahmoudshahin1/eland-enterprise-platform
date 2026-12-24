@@ -10,7 +10,6 @@ import { MasterCableCatalogItem } from '../../../../types';
 import { getStoredCableCatalog } from '../../../../services/cableCatalogService';
 import { createCableViaApi, loadAuthoritativeCableCatalog, persistCableCatalogRowsViaApi } from '../../../../services/masterDataApiService';
 import {
-  approveTechnicalOfficeRequestViaApi,
   updateTechnicalOfficeRequestStatusViaApi,
 } from '../../../../services/technicalOfficeApiService';
 import {
@@ -40,18 +39,6 @@ export async function updateTechnicalRequestStatus(
     comments,
     assignedToUserId,
   });
-}
-
-/**
- * Technical Office approves a TCR. TEST PHASE: recorded on the request only,
- * nothing is written to Cable Master.
- */
-export async function approveTechnicalCableRequest(
-  requestId: string,
-  comments: string | undefined,
-  jwtToken?: string | null
-): Promise<TechnicalCableRequest> {
-  return approveTechnicalOfficeRequestViaApi(jwtToken, requestId, { comments });
 }
 
 /**

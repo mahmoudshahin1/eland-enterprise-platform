@@ -439,14 +439,6 @@ export function CostingOptionBBanner({ className = '' }: { className?: string })
   );
 }
 
-export function CostingScrapCallout({ className = '' }: { className?: string }) {
-  return (
-    <p className={`text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-none px-3 py-2 ${className}`}>
-      Scrap rules affect consumption quantities only — they do <strong>not</strong> change Direct RM Cost (Option B).
-    </p>
-  );
-}
-
 export function CostingKpiCard({
   label,
   value,

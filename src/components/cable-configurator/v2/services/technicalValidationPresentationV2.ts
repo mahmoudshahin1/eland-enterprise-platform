@@ -49,18 +49,3 @@ export function presentCableAuthorityDecision(
 
   return { status: 'VALID_NEW_CABLE', isValid: true, errors: [], warnings, summaryDescription: summaryDesc, ...noCable };
 }
-
-/** IEC notes only — used before the first evaluate API response. Not an authority result. */
-export function presentPendingCableValidation(selections: SelectionStateV2): TechnicalValidationResultV2 {
-  return {
-    status: 'CONFIGURATION_REQUIRED',
-    isValid: false,
-    errors: [],
-    warnings: prototypeWarnings(selections),
-    matchingCable: null,
-    similarCables: [],
-    summaryDescription: describeCableConstruction(selections),
-    estimatedDiameterMm: null,
-    estimatedWeightKgKm: null,
-  };
-}

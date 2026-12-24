@@ -85,56 +85,6 @@ export async function createCostingMetalRate(
   return row;
 }
 
-export async function updateCostingMetalRate(
-  id: string,
-  data: Partial<{
-    name: string;
-    description: string;
-    rate: number | null;
-    currency: string;
-    workflowStatus: string;
-    effectiveFrom: string | null;
-    effectiveTo: string | null;
-  }>,
-  actor: { id?: string; name?: string; email?: string }
-) {
-  const prisma = requirePrisma();
-  const existing = await prisma.costingMetalRate.findUnique({ where: { id } });
-  if (!existing) {
-    const err = new Error('Metal rate not found.');
-    (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
-  const updated = await prisma.costingMetalRate.update({
-    where: { id },
-    data: {
-      ...(data.name !== undefined ? { name: data.name } : {}),
-      ...(data.description !== undefined ? { description: data.description } : {}),
-      ...(data.rate !== undefined ? { rate: data.rate } : {}),
-      ...(data.currency !== undefined ? { currency: data.currency } : {}),
-      ...(data.workflowStatus !== undefined ? { workflowStatus: data.workflowStatus as never } : {}),
-      ...(data.effectiveFrom !== undefined
-        ? { effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null }
-        : {}),
-      ...(data.effectiveTo !== undefined
-        ? { effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null }
-        : {}),
-      updatedBy: actorLabel(actor),
-    },
-  });
-  await recordConfigurationAudit({
-    actorId: actor.id,
-    actorName: actorLabel(actor),
-    entity: 'CostingMetalRate',
-    entityId: updated.code,
-    action: 'UPDATE',
-    oldValue: { rate: existing.rate, workflowStatus: existing.workflowStatus },
-    newValue: { rate: updated.rate, workflowStatus: updated.workflowStatus },
-    message: `Metal rate updated: ${updated.code}`,
-  });
-  return updated;
-}
-
 // --- Logistics (incoterm + destination) ---
 
 export async function listCostingLogisticsRules() {

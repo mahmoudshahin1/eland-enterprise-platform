@@ -200,12 +200,6 @@ export function evaluateStandardCostingLineage(lines: StandardLineEvidence[]): S
   return gates;
 }
 
-export function evaluateStandardContainerStudyGate(
-  evidence: StandardContainerStudyWorkflowEvidence
-): ReturnType<typeof evaluateStandardContainerStudyWorkflowGate> {
-  return evaluateStandardContainerStudyWorkflowGate(evidence);
-}
-
 export function evaluateStandardPostSubmitReadiness(input: {
   lines: StandardLineEvidence[];
   containerStudyEvidence: StandardContainerStudyWorkflowEvidence;

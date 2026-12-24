@@ -39,12 +39,8 @@ export type { TabsProps, TabItem } from './Tabs';
 export { MobileBottomNav } from './MobileBottomNav';
 export type { MobileBottomNavProps, MobileNavItem } from './MobileBottomNav';
 
-export { icons } from './icons';
-export type { IconName, DsIcon } from './icons';
 export { CableCrossSectionIcon, WoodenDrumIcon } from './icons';
 
-export { responsive, breakpoints, MOBILE_NAV_MAX_BREAKPOINT } from './responsive';
-export type { Breakpoint } from './responsive';
 
 export { Stepper, resolveStepperState } from './Stepper';
 export type { StepperProps, StepperStep, StepperStageState } from './Stepper';

@@ -10,7 +10,7 @@ import { getPrisma } from './db';
 import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import type { RequestActor } from './auth';
 import { assertCanAccessInquiryOwnership } from './rbac';
-import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
+import { allocateNextNumberTx } from './numberSequenceService';
 import { SALES_QUOTATION_RENUMBER_META_KEYS, inquiryNumberSequenceFor, isSalesQuotationRecord, versionStoredNumber } from '../domain/salesQuotationNumber';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
@@ -55,13 +55,6 @@ function throwCode(message: string, code: string): never {
 function metadataOf(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return { ...(value as Record<string, unknown>) };
-}
-
-export async function allocatePortalInquiryNumber(actor?: RequestActor): Promise<string> {
-  // New portal inquiries share the canonical yearly sequence with Sales/V2 inquiries.
-  // Existing INQ_PORTAL values remain valid historical identifiers but are never allocated again.
-  const allocated = await allocateNextNumber('INQ_COMMERCIAL', actor);
-  return allocated.value;
 }
 
 export async function loadInquiry(inquiryId: string) {
@@ -255,20 +248,6 @@ export async function finishPortalCalculate(input: {
   });
 
   return { inquiryId: input.inquiryId, inquiryNumber: current?.inquiryNumber || '' };
-}
-
-async function familyInquiryIds(inquiryId: string, groupKey: string | null) {
-  const prisma = requirePrisma();
-  const rows = await prisma.commercialInquiry.findMany({
-    where: {
-      OR: [
-        { id: inquiryId },
-        ...(groupKey ? [{ inquiryGroupKey: groupKey }, { inquiryNumber: groupKey }] : []),
-      ],
-    },
-    select: { id: true },
-  });
-  return rows.map((row) => row.id);
 }
 
 export async function currentQuotation(inquiryId: string) {
@@ -1055,88 +1034,6 @@ export async function acceptPortalInquiry(
     });
   }
   return approved;
-}
-
-/**
- * Copies the current row as a non-current version and leaves the live row in place.
- * The copy keeps the status it had, so the list shows how the inquiry evolved.
- */
-export async function archiveInquirySnapshot(inquiryId: string) {
-  const current = await loadInquiry(inquiryId);
-  const prisma = requirePrisma();
-  const display = displayInquiryNumber(current);
-  const snapshotVersion = current.versionNo || 1;
-  const lifecycle = portalLifecycleFromInquiry(current);
-  let inquiryNumber = `${display}-V${snapshotVersion}`;
-  if (inquiryNumber === current.inquiryNumber) inquiryNumber = `${display}-V${snapshotVersion}-H`;
-  const taken = await prisma.commercialInquiry.findUnique({ where: { inquiryNumber } });
-  if (taken) inquiryNumber = `${display}-V${snapshotVersion}-H${Date.now().toString(36)}`;
-  const metadata = withPortalLifecycle(current.commercialMetadata, lifecycle, {
-    displayInquiryNumber: display,
-    portalSnapshot: true,
-  });
-  await prisma.commercialInquiry.create({
-    data: {
-      inquiryNumber,
-      customerId: current.customerId,
-      customerMasterId: current.customerMasterId,
-      customerName: current.customerName,
-      contactPerson: current.contactPerson,
-      customerReference: current.customerReference,
-      inquiryDate: current.inquiryDate,
-      requestedDeliveryDate: current.requestedDeliveryDate,
-      currency: current.currency,
-      incoterms: current.incoterms,
-      paymentTerms: current.paymentTerms,
-      deliveryTerms: current.deliveryTerms,
-      projectName: current.projectName,
-      status: current.status,
-      notes: current.notes,
-      salesAgent: current.salesAgent,
-      quotationOwner: current.quotationOwner,
-      commercialMetadata: metadata as Prisma.InputJsonValue,
-      inquiryGroupKey: current.inquiryGroupKey || current.inquiryNumber,
-      versionNo: snapshotVersion,
-      isCurrent: false,
-      createdBy: current.createdBy,
-      modifiedBy: current.modifiedBy,
-      lines: { create: lineCreates(current.lines) },
-    },
-  });
-  await prisma.commercialInquiry.update({
-    where: { id: current.id },
-    data: {
-      versionNo: snapshotVersion + 1,
-      inquiryGroupKey: current.inquiryGroupKey || current.inquiryNumber,
-      commercialMetadata: withPortalLifecycle(current.commercialMetadata, lifecycle, {
-        displayInquiryNumber: display,
-      }) as Prisma.InputJsonValue,
-    },
-  });
-}
-
-/** Writes the four display statuses onto test rows that do not have one yet. */
-export async function backfillPortalLifecycles() {
-  const prisma = requirePrisma();
-  const rows = await prisma.commercialInquiry.findMany({
-    select: { id: true, status: true, commercialMetadata: true, inquiryNumber: true },
-  });
-  let updated = 0;
-  for (const row of rows) {
-    const meta = metadataOf(row.commercialMetadata);
-    if (typeof meta.portalLifecycle === 'string') continue;
-    const lifecycle = portalLifecycleFromInquiry(row);
-    await prisma.commercialInquiry.update({
-      where: { id: row.id },
-      data: {
-        commercialMetadata: withPortalLifecycle(row.commercialMetadata, lifecycle, {
-          displayInquiryNumber: displayInquiryNumber(row),
-        }) as Prisma.InputJsonValue,
-      },
-    });
-    updated += 1;
-  }
-  return { scanned: rows.length, updated };
 }
 
 export async function markInquiryCanceledMetadata(

@@ -88,10 +88,6 @@ export function platformModeForUser(user: Pick<UserAccount, 'userType'>): Platfo
   return user.userType === 'customer' ? 'customer' : 'internal';
 }
 
-export function isAdminUser(user: UserAccount): boolean {
-  return user.userType === 'internal' && Boolean(user.permissions?.userManagement);
-}
-
 export function canAccessPlatformMode(user: Pick<UserAccount, 'userType'>, mode: PlatformMode): boolean {
   return platformModeForUser(user) === mode;
 }

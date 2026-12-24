@@ -1,10 +1,3 @@
-/**
- * Phase 10 reporting MVP — whitelist aggregations only.
- * No arbitrary SQL, no Power BI, no export engine, no customer cost fields.
- */
-
-export const REPORT_RUNTIME_MODE = 'WHITELIST_AGGREGATION_MVP' as const;
-
 export type ReportWhitelistEntityCode =
   | 'CommercialInquiry'
   | 'CommercialQuotation'

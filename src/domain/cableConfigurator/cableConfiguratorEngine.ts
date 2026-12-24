@@ -95,11 +95,6 @@ export function validateConfiguration(sel: ConfiguratorSelections | null | undef
   return { ...result, clean };
 }
 
-const isNoneValue = (value: unknown) => {
-  const v = str(value);
-  return v === '' || v === 'None';
-};
-
 export function fieldApplicability(key: ConfiguratorFieldKey, sel: ConfiguratorSelections): FieldApplicability {
   if (CONFIGURATOR_FIELD_BY_KEY[key]?.required) return 'required';
   const highVoltage = HIGH_VOLTAGE_CLASSES.includes(str(sel.voltageClass));

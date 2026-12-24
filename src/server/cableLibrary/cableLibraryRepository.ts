@@ -262,18 +262,6 @@ const vipRequestSource: CableLibrarySource = {
 
 const sources: CableLibrarySource[] = [cableMasterSource, c2LibrarySource, quotationSource, vipRequestSource];
 
-/**
- * The hook for the live C2 link: a source registered here is read with the others (kind C2_LIBRARY), so its
- * cables show in every Rematch and nothing changes for the engineer.
- */
-export function registerCableLibrarySource(source: CableLibrarySource): () => void {
-  sources.push(source);
-  return () => {
-    const i = sources.indexOf(source);
-    if (i >= 0) sources.splice(i, 1);
-  };
-}
-
 /** One cable of the library, looked up by id in each source of that kind (not the whole library). */
 export async function findLibraryCable(kind: CableLibrarySourceKind, id: string, ctx: CableLibraryContext): Promise<LibraryCable | null> {
   for (const source of sources.filter((s) => s.kind === kind)) {

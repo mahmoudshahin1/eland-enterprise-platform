@@ -76,17 +76,3 @@ export function markCustomerTourSeen(
     /* ignore */
   }
 }
-
-export function clearCustomerTourSeen(
-  userId: string,
-  page: CustomerTourPageKey,
-  storage?: Storage | null,
-  version = CUSTOMER_TOUR_VERSION
-): void {
-  try {
-    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-    store?.removeItem(customerTourSeenKey(userId, page, version));
-  } catch {
-    /* ignore */
-  }
-}

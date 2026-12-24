@@ -13,13 +13,6 @@ const ACTION_LABEL: Record<string, string> = {
   mark_cable_created: 'Submitted for approval',
 };
 
-export const DrawerSection: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <section className="space-y-1.5 border-b border-slate-200 pb-3">
-    <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{title}</h3>
-    {children}
-  </section>
-);
-
 const Fact: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
   <div className="min-w-0">
     <dt className="text-[10px] text-slate-500">{label}</dt>

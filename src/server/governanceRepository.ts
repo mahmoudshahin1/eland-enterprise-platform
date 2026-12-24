@@ -6,7 +6,6 @@ import { followPublishedDraft } from './cableVersions/cableVersionService';
 import { Prisma, MappingWorkflowStatus } from '@prisma/client';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
-  BomConflictClassification,
   buildAttributesFromCable,
   ControlledEngineeringInput,
   EngineeringAttribute,
@@ -227,20 +226,6 @@ export async function stampOfficialImportedMasterValidation(input: {
   });
 
   return { stamped, skipped };
-}
-
-export async function stampExistingOfficialImportedCables(actor: { id?: string; name?: string; email?: string }) {
-  const prisma = requirePrisma();
-  const cables = await prisma.cableMaster.findMany({
-    where: { status: 'ACTIVE' },
-    select: { materialNumber: true },
-  });
-  return stampOfficialImportedMasterValidation({
-    materialNumbers: cables.map((c) => c.materialNumber),
-    actor,
-    sourceFile: 'Energya Cable Master Data.xlsx / Cable List',
-    batchNumber: 'EXISTING_OFFICIAL_IMPORT',
-  });
 }
 
 export async function listEngineeringMappings(filter?: {

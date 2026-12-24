@@ -29,16 +29,6 @@ const DISPLAY_TO_CANONICAL: Record<string, CanonicalTcrStatus> = {
   CANCELLED: 'CANCELLED',
 };
 
-const CANONICAL_TO_DISPLAY: Record<CanonicalTcrStatus, string> = {
-  DRAFT: 'Draft',
-  SUBMITTED: 'Submitted',
-  UNDER_REVIEW: 'Under Technical Review',
-  APPROVED: 'Approved',
-  REJECTED: 'Rejected',
-  IMPLEMENTED: 'Released',
-  CANCELLED: 'Closed',
-};
-
 export function toCanonicalTcrStatus(value: string): CanonicalTcrStatus {
   return DISPLAY_TO_CANONICAL[value] || 'SUBMITTED';
 }
@@ -46,9 +36,4 @@ export function toCanonicalTcrStatus(value: string): CanonicalTcrStatus {
 /** A TCR in one of these states can no longer be approved. */
 export function isClosedForApprovalTcrStatus(value: CanonicalTcrStatus | string): boolean {
   return value === 'APPROVED' || value === 'IMPLEMENTED' || value === 'REJECTED' || value === 'CANCELLED';
-}
-
-export function toDisplayTcrStatus(value: CanonicalTcrStatus | string): string {
-  if (value in CANONICAL_TO_DISPLAY) return CANONICAL_TO_DISPLAY[value as CanonicalTcrStatus];
-  return value;
 }

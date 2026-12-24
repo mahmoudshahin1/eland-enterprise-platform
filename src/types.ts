@@ -258,47 +258,6 @@ export interface MasterCableCatalogItem {
   };
 }
 
-export interface CableFamily {
-  id: string;
-  name: string;
-  code: string;
-  voltageClass: 'LV' | 'MV' | 'HV' | 'EHV' | 'Control';
-  description: string;
-  standards: string[];
-}
-
-export interface CableConfigOptions {
-  customerCode?: string;
-  family: string;
-  voltage: string;
-  conductorMaterial: 'Copper' | 'Aluminum';
-  conductorSize: string; // e.g., '240 mm²'
-  conductorClass?: string;
-  noOfCores: '1 Core' | '2 Core' | '3 Core' | '4 Core' | '5 Core' | 'Multi-Core' | 'Single Core' | string;
-  insulation: 'XLPE' | 'PVC' | 'EPR' | string;
-  screenType?: string;
-  innerSheath: 'PVC' | 'PE' | 'LSZH' | 'None' | string;
-  armour: 'SWA' | 'STA' | 'AWA' | 'Unarmoured' | 'No Armour' | 'Steel Wire Armour' | 'Steel Tape Armour' | 'Aluminum Wire Armour' | string;
-  outerSheath: 'PVC' | 'PE' | 'MDPE' | 'HDPE' | 'LSZH' | 'LSHF' | string;
-  standard: string;
-  color: string;
-  specialRequirement: string;
-}
-
-export interface CableSpecs {
-  cableCode: string;
-  shortDescription: string;
-  approxDiameterMm: number;
-  approxWeightKgKm: number;
-  maxConductorResistance20C: number; // Ohm/km
-  currentRatingGroundAmps: number;
-  currentRatingAirAmps: number;
-  voltageRating: string;
-  insulationThicknessMm: number;
-  outerSheathThicknessMm: number;
-  standardRef: string;
-}
-
 export interface ResolvedCableStructure {
   // 1-5: Commercial & Family Definition
   customerCode: string;
@@ -395,148 +354,7 @@ export interface CuttingLengthValidation {
   readyForInquiry: boolean;
 }
 
-export interface FinalCableProductionResult {
-  cableMaterial: string;
-  itemCode: string;
-  cableDescription: string;
-  cuttingLength: number;
-  cableDiameter: number;
-  cableWeight: number; // kg/km
-  totalWeightForLengthKg: number;
-  validationStatus: 'VALID' | 'WARNING' | 'INVALID';
-  statusDetails: string;
-  readyForInquiry: boolean;
-  resolvedStructure: ResolvedCableStructure;
-  validation: CuttingLengthValidation;
-}
-
-export interface DrumItem {
-  id: string;
-  drumType: string;
-  flangeDiameterMm: number;
-  barrelDiameterMm: number;
-  overallWidthMm: number;
-  maxCapacityLengthM: number;
-  maxWeightKg: number;
-  tareWeightKg: number;
-  material: 'Wooden' | 'Steel' | 'Reel';
-}
-
-export interface OptimizationResult {
-  drumNo: number;
-  cableLengthM: number;
-  noOfDrums?: number;
-  totalLengthM?: number;
-  drumType: string;
-  drumWeightKg: number;
-  cableWeightKg?: number;
-  totalWeightKg: number;
-}
-
-export interface MetalLmeRates {
-  copperLmeUsdMt: number;
-  aluminumLmeUsdMt: number;
-  exchangeRateUsdEgp: number;
-  xlpeUsdKg: number;
-  pvcUsdKg: number;
-  steelTapeUsdKg: number;
-  updatedAt: string;
-}
-
-export interface PriceEstimate {
-  id: string;
-  cableCode: string;
-  totalLengthM: number;
-  currency: 'USD' | 'EUR' | 'EGP';
-  copperCost: number;
-  aluminumCost: number;
-  insulationCost: number;
-  sheathCost: number;
-  armourCost: number;
-  drumsCost: number;
-  packingCost: number;
-  transportationCost: number;
-  marginCost: number;
-  unitPricePerKm: number;
-  totalEstimatedPrice: number;
-  estimatedDeliveryDays: number;
-  validityDays: number;
-  version: 'Estimate V1' | 'Estimate V2' | 'Estimate V3';
-  createdAt: string;
-}
-
-export interface CustomerTransaction {
-  id: string;
-  type: 'Invoice' | 'Payment' | 'Credit Note';
-  documentNo: string;
-  documentDate: string;
-  dueDate: string;
-  amountUsd: number;
-  balanceUsd: number;
-  status: 'Open' | 'Paid' | 'Overdue';
-}
-
-export interface CustomerStatementSummary {
-  customerName: string;
-  customerCode: string;
-  creditLimitUsd: number;
-  availableCreditUsd: number;
-  outstandingBalanceUsd: number;
-  overdueAmountUsd: number;
-  aging: {
-    currentUsd: number;
-    days1_30Usd: number;
-    days31_60Usd: number;
-    days61_90Usd: number;
-    days90PlusUsd: number;
-  };
-}
-
 export type SalesOrderStatus = 'Open' | 'Invoiced' | 'Delivered' | 'Closed' | 'Canceled';
-
-export interface SalesOrderItem {
-  serial: number;
-  itemCode: string;
-  cableCode: string;
-  description: string;
-  uom: 'KM' | 'M' | 'Reel' | 'PCS';
-  qty: number;
-  unitPriceUsd: number;
-  totalPriceUsd: number;
-}
-
-export interface SalesOrder {
-  id: string;
-  soNumber: string;
-  customerPoRef: string;
-  customerName: string;
-  customerCode?: string;
-  projectName: string;
-  salesAgent: string;
-  orderDate: string;
-  deliveryDate: string;
-  currency: 'USD' | 'EGP' | 'SAR' | 'EUR';
-  totalAmountUsd: number;
-  status: SalesOrderStatus;
-  invoiceRef?: string;
-  paymentStatus?: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
-  items: SalesOrderItem[];
-  remarks?: string;
-  deliveryAddress?: string;
-}
-
-export interface ProductionOrder {
-  id: string;
-  orderNo: string;
-  customerName: string;
-  cableCode: string;
-  orderQtyM: number;
-  producedQtyM: number;
-  progressPercent: number;
-  currentStage: 'Drawing' | 'Stranding' | 'Insulation' | 'Armoring' | 'Sheathing' | 'Testing' | 'Packing';
-  status: 'In Production' | 'Testing' | 'Completed' | 'Planned' | 'Delayed';
-  estimatedCompletionDate: string;
-}
 
 export type UserType = 'customer' | 'internal';
 
@@ -569,15 +387,6 @@ export interface JwtTokenClaims {
   nbf?: number; // Not before timestamp
 }
 
-export interface AuthJwtResponse {
-  accessToken: string;
-  tokenType: string;
-  expiresInSeconds: number;
-  refreshToken: string;
-  user: UserAccount;
-  claims: JwtTokenClaims;
-}
-
 export interface RoleDefinition {
   id: string;
   name: string; // e.g. "System Administrator", "Sales Representative", "Technical Office Manager", "Customer Portal Client"
@@ -586,13 +395,6 @@ export interface RoleDefinition {
   userType: UserType;
   defaultPermissions: ModulePermissions;
   isSystemRole?: boolean;
-}
-
-export interface PasswordResetToken {
-  email: string;
-  token: string;
-  expiresAt: string;
-  status: 'Pending' | 'Used' | 'Expired';
 }
 
 export interface UserAccount {
@@ -628,17 +430,6 @@ export interface UserAccount {
   mobile?: string;
   employeeNumber?: string;
   jobTitle?: string;
-}
-
-export interface AiChatMessage {
-  id: string;
-  sender: 'user' | 'ai';
-  text: string;
-  timestamp: string;
-  suggestedAction?: {
-    label: string;
-    payload?: any;
-  };
 }
 
 // ==========================================
@@ -680,16 +471,6 @@ export interface ConductorMaterialMaster extends BaseCableParameterMaster {
   conductivityIacs?: number;
 }
 
-export interface ConductorClassMaster extends BaseCableParameterMaster {
-  classNumber: 1 | 2 | 5 | 6 | number;
-  flexibilityType: 'Solid' | 'Stranded' | 'Compacted' | 'Flexible' | 'Extra Flexible' | string;
-}
-
-export interface CoreConfigurationMaster extends BaseCableParameterMaster {
-  coreCount: number | string;
-  coreType: 'Single' | 'Multi-Core' | 'Sector' | 'Triplex' | string;
-}
-
 export interface InsulationMaterialMaster extends BaseCableParameterMaster {
   shortCode: 'XLPE' | 'PVC' | 'EPR' | 'Other' | string;
   maxContinuousTempC?: number;
@@ -721,20 +502,6 @@ export interface SheathingColorMaster extends BaseCableParameterMaster {
 export interface CableStandardMaster extends BaseCableParameterMaster {
   organization: 'IEC' | 'BS' | 'DIN' | 'ASTM' | 'BASEC' | string;
   title: string;
-}
-
-export interface AllCableParameterMasters {
-  families: CableFamilyMaster[];
-  voltages: VoltageMaster[];
-  conductorMaterials: ConductorMaterialMaster[];
-  conductorClasses: ConductorClassMaster[];
-  cores: CoreConfigurationMaster[];
-  insulations: InsulationMaterialMaster[];
-  screenTypes: ScreenTypeMaster[];
-  armours: ArmourTypeMaster[];
-  sheathings: SheathingMaterialMaster[];
-  sheathingColors: SheathingColorMaster[];
-  standards: CableStandardMaster[];
 }
 
 export type MasterRecordStatus = 'ACTIVE' | 'INACTIVE' | 'SUPERSEDED';

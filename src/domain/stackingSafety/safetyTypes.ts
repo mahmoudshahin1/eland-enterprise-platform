@@ -23,7 +23,6 @@ export const STACK_ON_ANY_DRUM = '*';
 
 export const FLOOR_UNIFORM_UNIT = 'KG_PER_M2';
 export const FLOOR_CONCENTRATED_UNITS = ['KG_PER_CONTACT', 'KG_PER_M'] as const;
-export type FloorConcentratedUnit = (typeof FLOOR_CONCENTRATED_UNITS)[number];
 
 export interface SafetyVersionBase {
   versionNo: number;
