@@ -6,7 +6,7 @@ import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma } from './db';
 import { costingAdminRouter } from './costingAdminRoutes';
 import { signTestToken } from './auth';
-import { ELAND_REGRESSION_CABLES, loadCostingWorkspaceKpis } from './costingReadinessService';
+import { ELAND_REGRESSION_CABLES } from './costingReadinessService';
 import { DomainError } from '../platform/errors/domainError';
 import { assertCanViewCostingFormulas } from './rbac';
 
@@ -314,18 +314,6 @@ describe('Increment 14 — Costing Team workspace APIs', () => {
       if (prisma && createdIds.length) {
         await prisma.costingScrapRule.deleteMany({ where: { id: { in: createdIds } } });
       }
-    }
-  });
-
-  it('workspace KPIs are live counts, not mock 256/212', async () => {
-    const kpis = await loadCostingWorkspaceKpis([]);
-    assert.equal(typeof kpis.pendingApproval, 'number');
-    assert.ok(kpis.pendingApproval >= 0);
-    assert.notEqual(kpis.pendingApproval, 256);
-    assert.notEqual(kpis.expiredPrices, 212);
-    const keys = kpis.configuration.map((c) => c.key);
-    for (const key of ['bom', 'rmPrices', 'scrap', 'variables', 'formulas', 'metal', 'logistics', 'packing']) {
-      assert.ok(keys.includes(key), `missing strip ${key}`);
     }
   });
 

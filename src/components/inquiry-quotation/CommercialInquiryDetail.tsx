@@ -63,7 +63,7 @@ import {
   internationalMetalPriceNotice,
 } from '../../services/inquiryHeaderFormService';
 import { requiredMetalsForLines } from '../../domain/inquiryRequiredMetals';
-import { suggestDrumPlan, validateCuttingLength } from '../../domain/drumPlanService';
+import { validateCuttingLength } from '../../domain/drumPlanService';
 import { canEditLineTechnicalAttachments } from '../../domain/inquiryLineAttachments';
 import { SystemNotification } from '../../types';
 import { useDrumMasterList } from '../common/DrumMasterSelect';

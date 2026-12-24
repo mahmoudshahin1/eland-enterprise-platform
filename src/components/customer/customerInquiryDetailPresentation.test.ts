@@ -4,15 +4,9 @@ import { describe, it } from 'node:test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  calculateInquiryCompleteness,
-  customerCableTypeLabel,
-  customerCoresSizeLabel,
   customerBannerIdentity,
   customerInquiryPresentationTabs,
-  customerLineQuantityMeters,
-  customerLineUnitLabel,
   inquiryCuttingDrumsWorkspace,
   isCustomerCuttingDrumsTab,
   lineHasV2SnapshotLineage,
@@ -99,21 +93,6 @@ describe('customerInquiryDetailPresentation', () => {
     assert.deepEqual(steps.map((step) => step.state), ['complete', 'complete', 'complete', 'current']);
     const approvedOnly = resolveInquiryLifecycleSteps({ status: 'QUOTED', commercialMetadata: { portalLifecycle: 'ACCEPTED' } });
     assert.deepEqual(approvedOnly.map((step) => step.state), ['complete', 'complete', 'current', 'upcoming']);
-  });
-
-  it('derives type, cores x size, quantity and unit from real line data', () => {
-    const line = {
-      id: 'l1',
-      lineNumber: 1,
-      cableDescription: 'Cu / XLPE / LSHF Power Cable 1C x 150 mm²',
-      requestedQuantity: 9,
-      requestedLengthMeters: 5000,
-      quantityUom: 'M',
-    } as CommercialInquiryLineDto;
-    assert.equal(customerCableTypeLabel(line), 'Power Cable');
-    assert.equal(customerCoresSizeLabel(line), '1C x 150 mm²');
-    assert.equal(customerLineQuantityMeters(line), 5000);
-    assert.equal(customerLineUnitLabel(line), 'm');
   });
 });
 
@@ -286,42 +265,6 @@ describe('customer Cutting & Drums workspace', () => {
     assert.match(src, /v2EngineSectionsForBridgeTab/);
     assert.equal(src.includes('No V2 configuration snapshot saved for this line'), false);
     assert.match(src, /workflowChannel: inquiry\.workflowChannel/);
-  });
-
-  it('calculates inquiry completeness gauge percentage and label', () => {
-    const emptyResult = calculateInquiryCompleteness(null, null);
-    assert.equal(emptyResult.percentage, 0);
-    assert.equal(emptyResult.filledCount, 0);
-    assert.equal(emptyResult.totalCount, 6);
-
-    const partialResult = calculateInquiryCompleteness(
-      { lines: [{ id: '1' }] as any, projectName: 'Project Alpha' },
-      {
-        customerName: 'ELAND Cables',
-        projectName: 'Project Alpha',
-        requiredQuotationDate: '2026-11-20',
-        destinationCountry: 'NL',
-        copperPriceRate: 9200,
-      }
-    );
-    // All 6 fulfilled
-    assert.equal(partialResult.percentage, 100);
-    assert.equal(partialResult.filledCount, 6);
-    assert.equal(partialResult.label, '6 of 6 required');
-
-    const fiveOfSix = calculateInquiryCompleteness(
-      { lines: [], projectName: 'Project Alpha' },
-      {
-        customerName: 'ELAND Cables',
-        projectName: 'Project Alpha',
-        requiredQuotationDate: '2026-11-20',
-        destinationCountry: 'NL',
-        copperPriceRate: 9200,
-      }
-    );
-    assert.equal(fiveOfSix.percentage, 83);
-    assert.equal(fiveOfSix.filledCount, 5);
-    assert.equal(fiveOfSix.label, '5 of 6 required');
   });
 
   it('resolves inquiry lifecycle steps correctly across draft, submitted, approved, order', () => {

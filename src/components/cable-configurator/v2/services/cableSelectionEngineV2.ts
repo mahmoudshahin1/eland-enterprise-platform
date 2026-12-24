@@ -1,7 +1,7 @@
 import { MasterCableCatalogItem } from '../../../../types';
 import { getStoredCableCatalog } from '../../../../services/cableCatalogService';
 import { loadAuthoritativeCableCatalog, type ResolvedMasterList } from '../../../../services/masterDataApiService';
-import { CableRecordV2, SelectionStateV2, TriState } from '../types';
+import { CableRecordV2, TriState } from '../types';
 
 /**
  * Parses any MasterCableCatalogItem into normalized V2 Master Record
@@ -282,73 +282,4 @@ export function getAllMasterRecordsV2OfflineFallback(): ResolvedMasterList<Cable
     source: 'LOCALSTORAGE_FALLBACK',
     authoritative: false,
   };
-}
-
-/**
- * Core Cascading Filter Engine for V2:
- * Progressively reduces available master cable records based on user's active selections.
- */
-export function filterCableRecordsV2(
-  allRecords: CableRecordV2[],
-  selections: SelectionStateV2
-): CableRecordV2[] {
-  return allRecords.filter((record) => {
-    // Mode 1: Customer Code filter
-    if (selections.selectionMode === 'CUSTOMER' && selections.customerCode) {
-      if (record.customerCode !== selections.customerCode) return false;
-    }
-
-    // Cable Family
-    if (selections.family && record.family !== selections.family) return false;
-
-    // Voltage Class
-    if (selections.voltageClass && record.voltageClass !== selections.voltageClass) return false;
-
-    // Voltage
-    if (selections.voltage && record.voltage !== selections.voltage) return false;
-
-    // Applicable Standard
-    if (selections.standard && record.standard !== selections.standard) return false;
-
-    // Conductor Material
-    if (selections.conductorMaterial && record.conductorMaterial !== selections.conductorMaterial) return false;
-
-    // Conductor Class
-    if (selections.conductorClass && record.conductorClass !== selections.conductorClass) return false;
-
-    // Conductor Size
-    if (selections.conductorSize && record.conductorSize !== selections.conductorSize) return false;
-
-    // Cores
-    if (selections.cores && record.cores !== selections.cores) return false;
-
-    // Insulation
-    if (selections.insulation && record.insulation !== selections.insulation) return false;
-
-    // Outer Semi-Conductor
-    if (selections.outerSemiConductor && record.outerSemiConductor !== selections.outerSemiConductor) return false;
-
-    // Screen Type
-    if (selections.screenType && record.screenType !== selections.screenType) return false;
-
-    // Screen CSA
-    if (selections.screenCSA && record.screenCSA !== selections.screenCSA) return false;
-
-    // Screen Water Tight
-    if (selections.screenWaterTight && record.screenWaterTight !== selections.screenWaterTight) return false;
-
-    // Armour
-    if (selections.armour && record.armour !== selections.armour) return false;
-
-    // Armour Material
-    if (selections.armourMaterial && record.armourMaterial !== selections.armourMaterial) return false;
-
-    // Sheathing Material
-    if (selections.sheathing && record.sheathing !== selections.sheathing) return false;
-
-    // Sheathing Color
-    if (selections.sheathingColor && record.sheathingColor !== selections.sheathingColor) return false;
-
-    return true;
-  });
 }

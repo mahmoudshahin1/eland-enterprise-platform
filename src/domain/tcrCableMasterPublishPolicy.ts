@@ -9,10 +9,3 @@
  * and should become official Cable Master records.
  */
 export const TCR_CABLE_MASTER_PUBLISH_ENABLED = false;
-
-export const TCR_CABLE_MASTER_PUBLISH_DISABLED_MESSAGE =
-  'Cable Master publishing is disabled during the test phase. The approval is recorded on the request only; no Cable Master record is created.';
-
-export function isTcrCableMasterPublishEnabled(): boolean {
-  return TCR_CABLE_MASTER_PUBLISH_ENABLED;
-}

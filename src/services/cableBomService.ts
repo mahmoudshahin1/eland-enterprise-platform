@@ -13,7 +13,6 @@ export const BOM_LS_CLASS = 'NON_AUTHORITATIVE_MIRROR' as const;
  * |--------|----------------|
  * | mirrorMasterDataToLocalStorage | Mirror after PG read/write |
  * | defaultImportStores.saveBoms | Mirror after Import Center PG commit |
- * | ExcelBomUploadModal | BLOCKED — use persistCableBomsViaApi |
  * | TechnicalOffice onSuccess | Reload via loadAuthoritativeCableBoms |
  */
 

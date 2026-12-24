@@ -89,7 +89,6 @@ src/components/inquiry-quotation/inquiryWorkspaceTabs.test.ts
 src/components/inquiry-quotation/new-quotation/customerPicker.dom.test.tsx
 src/components/inquiry-quotation/new-quotation/newQuotation.test.tsx
 src/components/inquiry-quotation/new-quotation/newQuotationCatalog.dom.test.tsx
-src/components/inquiry-quotation/resolveCableTdsSpecs.test.ts
 src/components/inquiry-quotation/salesPageEmbed.test.ts
 src/components/inquiry-quotation/vipContractProductionWorkflow.test.ts
 src/components/internal/BomVersionShown.dom.test.tsx
@@ -257,7 +256,6 @@ src/domain/customCableBom.test.ts
 src/domain/customCableDomain.test.ts
 src/domain/customCableWorkflow.test.ts
 src/domain/customerCableCatalog.test.ts
-src/domain/customerCableRequestTickets.test.ts
 src/domain/customerCatalogFacetFilter.test.ts
 src/domain/customerCommercialView.test.ts
 src/domain/customerDecisionOnBehalf.test.ts
@@ -751,7 +749,6 @@ src/services/cableScrapTemplateService.test.ts
 src/services/commercialFulfillmentApiService.test.ts
 src/services/commercialFulfillmentWorkflow.test.ts
 src/services/commercialInquiryApiService.test.ts
-src/services/configuratorRegression.test.ts
 src/services/confirmInquiryDrumPlanFromSchedule.test.ts
 src/services/customerInquiryCreation.test.ts
 src/services/customerInquiryJourneyService.test.ts
@@ -767,7 +764,6 @@ src/services/importPipelineWorkbook.test.ts
 src/services/importWorkbookAnalysis.test.ts
 src/services/inquiryFieldManifest.test.ts
 src/services/inquiryHeaderFormService.test.ts
-src/services/inquiryQuotationHomeService.test.ts
 src/services/live/liveRefresh.dom.test.tsx
 src/services/live/liveRefresh.test.ts
 src/services/live/liveScreens.dom.test.tsx

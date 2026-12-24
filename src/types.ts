@@ -39,15 +39,6 @@ export type InternalPortalTab =
   | 'planning_box'
   | 'sales_dashboard';
 
-export interface ErpAttachment {
-  id: string;
-  fileName: string;
-  fileSizeKb: number;
-  uploadedBy: string;
-  uploadedAt: string;
-  fileUrl?: string;
-}
-
 export interface DrumScheduleEntry {
   drumNo: number;
   drumType: string;
@@ -92,78 +83,6 @@ export interface ErpRequestItem {
     sheathType: string;
     grossWeightKgKm: number;
   };
-}
-
-export interface ErpStatusLog {
-  id: string;
-  date: string;
-  previousStatus: string;
-  newStatus: string;
-  changedBy: string;
-  notes: string;
-}
-
-export interface ErpComment {
-  id: string;
-  date: string;
-  author: string;
-  text: string;
-}
-
-/** Immutable snapshot of a prior inquiry revision (V1, V2, …). */
-export interface InquiryVersionSnapshot {
-  versionNo: number;
-  status: 'Opened' | 'Approved' | 'In Progress' | 'Submitted' | 'Closed';
-  quotationStatus: 'Sent To Technical' | 'Pricing Done' | 'Offered' | 'Under Review' | 'Approved' | 'Draft';
-  modifiedDate: string;
-  modifiedBy: string;
-  items: ErpRequestItem[];
-  remarks: string;
-  projectName: string;
-  deliveryDate: string;
-  salesComments: string;
-  technicalComments: string;
-  submittedAt?: string;
-}
-
-export interface ErpRequestHeader {
-  id: string;
-  transactionType: 'Customer Request' | 'Sales Quotation' | 'Tender Inquiry';
-  trxDate: string; // e.g. 22/06/2026
-  refNo: string; // e.g. 26/002594
-  organization: string; // e.g. 1 - Energya Cables
-  customerName: string; // e.g. Madkour
-  contactPerson: string;
-  salesAgent: string; // e.g. Osama Hassanien
-  projectName: string; // e.g. ABO QIR Project - 220/3
-  currency: 'LE' | 'USD' | 'EUR' | 'SAR';
-  exchangeRate: number; // e.g. 1
-  rawMaterialCurrency: 'USD' | 'EUR' | 'EGP';
-  rawMaterialExchangeRate: number; // e.g. 56
-  copperPriceRate: number; // e.g. 14500
-  aluminiumPriceRate: number; // e.g. 240000
-  aluminiumAlloyPriceRate: number; // e.g. 3600
-  deliveryDate: string;
-  deliveryTerms?: string;
-  versionNo: number; // e.g. 1
-  status: 'Opened' | 'Approved' | 'In Progress' | 'Submitted' | 'Closed';
-  quoteNo?: string; // e.g. QUO-2026-8841
-  quotationRefNo?: string;
-  creationDate?: string;
-  modifiedDate?: string; // e.g. 22/06/2026 11:30 AM
-  modifiedBy?: string; // e.g. Salah Mohamed
-  quotationOwner: string; // e.g. Salah Mohamed
-  quotationStatus: 'Sent To Technical' | 'Pricing Done' | 'Offered' | 'Under Review' | 'Approved' | 'Draft';
-  remarks: string;
-  technicalComments: string;
-  salesComments: string;
-  hasAttachments: boolean;
-  attachments: ErpAttachment[];
-  items: ErpRequestItem[];
-  statusLogs: ErpStatusLog[];
-  comments: ErpComment[];
-  /** Prior submitted revisions preserved when customer clicks Update after submit. */
-  versionHistory?: InquiryVersionSnapshot[];
 }
 
 export interface SystemNotification {

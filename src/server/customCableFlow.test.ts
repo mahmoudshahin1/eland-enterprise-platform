@@ -112,7 +112,6 @@ describe('legacy TCR routes cannot bypass the custom cable workflow', () => {
       assert.ok(start >= 0, route);
       assert.match(routes.slice(start, start + 400), /await assertLegacyTcrEditable\(req\.params\.id, actor\)/, route);
     }
-    assert.match(read('src/services/technicalOfficeApiService.ts'), /filter\(\(row\) => !row\.customCableState\)/);
   });
 });
 

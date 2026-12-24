@@ -222,57 +222,6 @@ export interface TechnicalValidationResultV2 {
   estimatedWeightKgKm: number | null;
 }
 
-export type TechnicalRequestStatus =
-  | 'Draft'
-  | 'Submitted'
-  | 'Under Technical Review'
-  | 'Need More Information'
-  | 'Technical Design'
-  | 'Pending Approval'
-  | 'Approved'
-  | 'Released'
-  | 'Rejected'
-  | 'Returned'
-  | 'Cable Created'
-  | 'Closed';
-
-export interface AuditTrailEntry {
-  id: string;
-  timestamp: string;
-  author: string;
-  action: string;
-  oldStatus?: TechnicalRequestStatus | string;
-  newStatus?: TechnicalRequestStatus | string;
-  comments?: string;
-}
-
-export interface TechnicalCableRequest {
-  id: string; // e.g. TCR-2026-000001
-  requestNumber: string; // TCR-2026-000001
-  requestDate: string;
-  requesterName: string;
-  requesterEmail: string;
-  companyName: string;
-  customerCode: string;
-  status: TechnicalRequestStatus;
-  assignedEngineer?: string;
-  selections: SelectionStateV2;
-  generatedDescription: string;
-  estimatedDiameterMm: number | null;
-  estimatedWeightKgKm: number | null;
-  technicalNotes?: string;
-  manufacturingNotes?: string;
-  customerRequirements?: string;
-  applicableStandards?: string;
-  revision: number;
-  approvalDate?: string;
-  approvedBy?: string;
-  rejectionReason?: string;
-  temporaryTechnicalId?: string; // TC-2026-000001
-  erpMaterialNumber?: string;
-  auditTrail: AuditTrailEntry[];
-}
-
 export interface ExcelRowValidationResult {
   rowNumber: number;
   itemCode?: string;
