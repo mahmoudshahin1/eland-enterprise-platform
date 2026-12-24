@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
+import { commercialRecordFor } from './bomAccess';
 import {
   assertCanApprovePricingRules,
   assertCanManagePricingRules,
@@ -327,7 +328,7 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
       );
 
       res.json({
-        quotation: outcome.quotation,
+        quotation: commercialRecordFor(actor, outcome.quotation),
         pricedLines: outcome.pricedLines,
         totalSellingPrice: outcome.totalSellingPrice,
         commercialPricingStatus: outcome.commercialPricingStatus,
@@ -352,7 +353,7 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
 
     try {
       const updated = await submitQuotationForApproval(req.params.id, actor);
-      res.json({ quotation: updated, message: 'Quotation submitted for management pricing approval.' });
+      res.json({ quotation: commercialRecordFor(actor, updated), message: 'Quotation submitted for management pricing approval.' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -370,7 +371,7 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
     try {
       // Sales quotation: approveQuotationPricing applies the same rule as the V2 Approve pricing (D2).
       const approved = await approveQuotationPricing(req.params.id, req.body || {}, actor);
-      res.json({ quotation: approved, message: 'Quotation commercial pricing approved successfully.' });
+      res.json({ quotation: commercialRecordFor(actor, approved), message: 'Quotation commercial pricing approved successfully.' });
     } catch (err: any) {
       if (err instanceof SalesPricingApprovalError) return res.status(403).json({ error: err.message, code: 'FORBIDDEN' });
       if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });

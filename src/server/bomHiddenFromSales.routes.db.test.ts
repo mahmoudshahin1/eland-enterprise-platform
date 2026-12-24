@@ -122,11 +122,12 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
     await prisma.commercialInquiryLine.update({ where: { id: costed.id }, data: { costingCalculationId: calculation.id, costingRunId: run.id } });
     const offer = await prisma.commercialQuotation.create({
       data: {
-        quotationNumber: `QUO-${up}`, inquiryId: full.id, customerId: customer.id, customerMasterId: customer.id, customerName: customer.name, versionNo: 1,
+        quotationNumber: `QUO-${up}`, inquiryId: full.id, customerId: customer.id, customerMasterId: customer.id, customerName: customer.name, versionNo: 1, workflowChannel: 'V2_CONFIGURATION',
         lines: { create: [{ lineNumber: 1, itemDescription: 'NYY 4x70', materialNumber: masters.material, costingCalculationId: calculation.id, costingRunId: run.id }] },
       } as never,
     });
-    Object.assign(ids, { full: full.id, fullLine: costed.id, run: run.id, calculation: calculation.id, offer: offer.id });
+    const group = await prisma.containerShipmentGroup.create({ data: { inquiryId: full.id, groupCode: 'G1' } });
+    Object.assign(ids, { group: group.id, full: full.id, fullLine: costed.id, run: run.id, calculation: calculation.id, offer: offer.id });
     Object.assign(ids, { material: masters.material, inquiry: inquiry.id, line: inquiry.lines[0].id, request: request.id, customer: customer.id, otherRequest: other.id, batch: batch.batchNumber });
     const { app } = await import('../../server');
     doors = doorsOf(app).filter((d) => d.method === 'GET' && !/stream|\*/.test(d.path));
@@ -156,6 +157,7 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
     if (name === 'lineId') return ids.line;
     if (name === 'calculationId') return ids.calculation;
     if (path.startsWith('/api/costing/:id')) return ids.run;
+    if (/shipment-groups\/:/.test(path)) return ids.group;
     if (path.startsWith('/api/quotations/:')) return ids.offer;
     if (name === 'customerId') return ids.customer;
     if (name === 'entityType') return 'CommercialInquiry';
@@ -245,7 +247,7 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
       return { body: JSON.parse(answer.text), named: MATERIAL.test(answer.text) };
     };
     const line = `/api/v2/inquiries/${ids.full}/lines/${ids.fullLine}/costing-runs`;
-    const paths = { record: `/api/inquiries/${ids.full}`, activity: `/api/inquiries/${ids.full}/activity`, technical: `/api/quotation-flow/quotations/${ids.full}/technical`, runs: `/api/costing?materialNumber=${ids.material}`, run: `/api/costing/${ids.run}`, offer: `/api/quotations/${ids.offer}/costing`, current: `${line}/current`, lineage: `${line}/${ids.calculation}/lineage` };
+    const paths = { group: `/api/v2/shipment-groups/${ids.group}`, quotation: `/api/v2/inquiries/${ids.full}/quotation`, record: `/api/inquiries/${ids.full}`, activity: `/api/inquiries/${ids.full}/activity`, technical: `/api/quotation-flow/quotations/${ids.full}/technical`, runs: `/api/costing?materialNumber=${ids.material}`, run: `/api/costing/${ids.run}`, offer: `/api/quotations/${ids.offer}/costing`, current: `${line}/current`, lineage: `${line}/${ids.calculation}/lineage` };
     for (const [name, path] of Object.entries(paths)) {
       assert.equal((await json(path, 'SYSTEM_ADMINISTRATOR')).named, true, `${name} really names a material to a reader of the BOM`);
       for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) assert.equal((await json(path, role)).named, false, `${role} ${name}`);
@@ -255,6 +257,14 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
     assert.equal((await json(paths.run, 'SALES_MANAGER')).body.costingRun.materialCost, 41);
     assert.equal((await json(paths.current, 'SALES_MANAGER')).body.run.materialCost, 41);
     assert.equal((await json(paths.offer, 'SALES_MANAGER')).body.costing.lines[0].calculation.outputSnapshot.totals.totalCost, 1234.5);
+  });
+
+  it('a new version of the offer: its answer holds the quotation, without the scrap choice of Costing', async () => {
+    const res = await fetch(`${base}/api/quotations/QUO-${up}/versions`, { method: 'POST', headers: { Authorization: `Bearer ${tokens.SALES_MANAGER}`, 'Content-Type': 'application/json' }, body: '{}' });
+    const text = await res.text();
+    assert.equal(res.status, 201, text.slice(0, 200));
+    assert.equal(JSON.parse(text).quotation.inquiry.commercialMetadata.workflowChannel, 'V2_CONFIGURATION', 'the quotation is in the answer');
+    assert.doesNotMatch(text, MATERIAL);
   });
 
   it('the answer of "calculate the whole inquiry": Sales keeps the result and the price warnings, without a material', () => {

@@ -16,7 +16,7 @@ import {
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
 import { isInternalActor, isVipCustomer, projectV2QuotationForCustomer } from './commercialProjection';
-import { calculateAnswerFor, v2CostingRunFor } from './bomAccess';
+import { calculateAnswerFor, commercialRecordFor, v2CostingRunFor } from './bomAccess';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
@@ -647,7 +647,7 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       // B3: who may press Create draft, Price, Issue and Create Sales Order (the server checks again on each step).
       const offerOwner = await deps.offerOwnerFor(req.params.id, actor);
       // Staff only: the freight at cost the Price step recorded in each line's price, so Sales sees why it is higher.
-      const view = quotation ? withLinesFreightAtCost(quotation) : quotation;
+      const view = quotation ? commercialRecordFor(actor, withLinesFreightAtCost(quotation)) : quotation;
       res.json({ quotation: warned(view), pricingApproval, pricingAlarm, offerOwner });
     } catch (err) {
       handleErr(err, res);
@@ -691,7 +691,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation', async (req, res) => {
     assertCanMutateV2Quotation(actor);
     const body = (req.body || {}) as { validityDays?: number };
     const quotation = await createV2QuotationDraft(req.params.id, actor, body);
-    res.status(201).json({ quotation });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -704,7 +704,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/price', async (req, res) => {
     assertCanMutateV2Quotation(actor);
     const body = (req.body || {}) as { requestedDiscountPercentage?: number };
     const quotation = await persistV2QuotationPricing(req.params.id, actor, body);
-    res.json({ quotation });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -717,7 +717,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/approve', async (req, res) => 
     assertCanMutateV2Quotation(actor);
     const body = (req.body || {}) as { alarmApprovalReason?: string };
     const quotation = await approveV2Quotation(req.params.id, actor, { alarmApprovalReason: body.alarmApprovalReason });
-    res.json({ quotation });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -730,7 +730,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/return', async (req, res) => {
     assertCanMutateV2Quotation(actor);
     const body = (req.body || {}) as { reason?: string };
     const quotation = await returnV2Quotation(req.params.id, actor, String(body.reason || ''));
-    res.json({ quotation });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -749,7 +749,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/customer-decision', async (req
       decision,
       reason: body.reason,
     });
-    res.json({ quotation: isInternalActor(actor) ? quotation : projectV2QuotationForCustomer(quotation as unknown as Record<string, unknown>) });
+    res.json({ quotation: isInternalActor(actor) ? commercialRecordFor(actor, quotation) : projectV2QuotationForCustomer(quotation as unknown as Record<string, unknown>) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -794,7 +794,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/issue', async (req, res) => {
   try {
     assertCanMutateV2Quotation(actor);
     const quotation = await issueV2Quotation(req.params.id, actor);
-    res.json({ quotation });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -806,7 +806,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/revise', async (req, res) => {
   try {
     assertCanMutateV2Quotation(actor);
     const quotation = await reviseV2Quotation(req.params.id, actor);
-    res.status(201).json({ quotation });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }

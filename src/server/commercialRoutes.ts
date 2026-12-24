@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
-import { canReadBomOfQuotation, messagesWithoutMaterials, quotationCostingFor } from './bomAccess';
+import { canReadBomOfQuotation, commercialRecordFor, messagesWithoutMaterials, quotationCostingFor } from './bomAccess';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
 import { listApprovedShipmentMasters, resolveShipmentCustomerMasterId } from './shippingCostRepository';
@@ -1078,7 +1078,7 @@ inquiriesRouter.post('/:id/quotation', async (req, res) => {
   if (!actor) return;
   try {
     const quotation = await createQuotationFromInquiry({ ...offerInputFromBody(req.body), inquiryId: req.params.id }, actor);
-    res.status(201).json({ quotation, message: 'Quotation generated from inquiry successfully.' });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation), message: 'Quotation generated from inquiry successfully.' });
   } catch (err: any) {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
@@ -1228,7 +1228,7 @@ quotationsRouter.post('/', async (req, res) => {
 
   try {
     const quotation = await createQuotationFromInquiry(body as CreateQuotationInput, actor);
-    res.status(201).json({ quotation, message: 'Commercial quotation Version 1 created successfully.' });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation), message: 'Commercial quotation Version 1 created successfully.' });
   } catch (err: any) {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
@@ -1246,7 +1246,7 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
 
   try {
     const revised = await createQuotationRevision(req.params.id, req.body || {}, actor);
-    res.status(201).json({ quotation: revised, message: `Quotation Version ${revised.versionNo} created (previous version preserved as immutable).` });
+    res.status(201).json({ quotation: commercialRecordFor(actor, revised), message: `Quotation Version ${revised.versionNo} created (previous version preserved as immutable).` });
   } catch (err: any) {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
