@@ -3,6 +3,7 @@
  * with approved prices), drums, people, and a quotation walked from Sales to Costing. Every row carries the
  * stamp so a test cleans up only its own data. Used by DB tests only.
  */
+import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { buildPricingScopeKey } from '../domain/commercialPricingEngine';
 import type { RequestActor } from './auth';
@@ -323,6 +324,17 @@ export async function quotationWithCosting(
   for (const line of inquiry.lines) {
     await uploadTechnicalOffer(inquiry.id, line.id, { fileName: `tds-${line.lineNumber}.pdf`, mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') }, people.engineer);
   }
+  // A line given with no cable or no drums stands for a quotation released before Release asked for them (24 December).
+  const before = inquiry.lines.filter((line, i) => !options.versionA && (!lines[i].materialNumber || !lines[i].drums?.length));
+  if (before.length) {
+    const anyCable = lines.find((l) => l.materialNumber)?.materialNumber ?? 'ANY';
+    for (const line of before) {
+      await prisma.commercialInquiryLine.update({ where: { id: line.id }, data: { materialNumber: line.materialNumber ?? anyCable, drumSchedule: drumSchedule([{ drumCode: 'ANY', noOfDrums: 1, cuttingLengthM: 1 }]) } });
+    }
+  }
   await runQuotationFlowAction(inquiry.id, { action: 'release' }, people.engineer);
+  for (const line of before) {
+    await prisma.commercialInquiryLine.update({ where: { id: line.id }, data: { materialNumber: line.materialNumber, drumSchedule: (line.drumSchedule as object | null) ?? Prisma.DbNull } });
+  }
   return { inquiryId: inquiry.id, lineIds: inquiry.lines.map((l) => l.id) };
 }
