@@ -4,6 +4,7 @@ import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCa
 import { InquiryStatus, Prisma } from '@prisma/client';
 import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
+import { removeTdsOfPreviousCable } from './lineTdsOnCableChange';
 import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
@@ -864,6 +865,7 @@ export async function persistV2ConfigurationSnapshot(
               : 'CONFIGURATION_REQUIRED',
       },
     });
+    if ((snapshot.cableMaterialNumber ?? null) !== (storedMaterialNumber ?? null)) await removeTdsOfPreviousCable(tx, line.id);
 
     const meta = commercialMetadataRecord(inquiry.commercialMetadata);
     const snapshotCount =

@@ -628,6 +628,7 @@ src/server/market/marketPriceJobs.test.ts
 src/server/market/marketPriceRoutes.test.ts
 src/server/market/marketPriceService.test.ts
 src/server/market/marketPriceStore.db.test.ts
+src/server/lineTdsOnCableChange.db.test.ts
 src/server/marketMetalPriceDefaults.test.ts
 src/server/masterData.persistence.test.ts
 src/server/masterImportSequence.db.test.ts

@@ -118,6 +118,7 @@ import {
 } from './workflowRuntimeRepository';
 import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
+import { removedTdsWords, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
 import { issuedOfferNumber, realQuotationNumber } from '../domain/quotationDraftNumber';
 import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
@@ -1679,7 +1680,7 @@ export async function updateInquiryLine(
   // The quotation row is locked (the same lock Release, the new-cable build and its approval take) and the line
   // read again under it: the material number and the new-cable record written back come from the line as it is
   // now, so an edit that raced an approval or a build does not put back what was read before.
-  const { line, updated } = await prisma.$transaction(async (tx) => {
+  const { line, updated, removedTds } = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
     const line = await tx.commercialInquiryLine.findFirst({ where: { id: target.id, inquiryId: inquiry.id } });
     if (!line) throw lineNotFound();
@@ -1795,11 +1796,12 @@ export async function updateInquiryLine(
       },
     });
 
+    const removedTds = cableIdentityChanged ? await removeTdsOfPreviousCable(tx, line.id) : [];
     await tx.commercialInquiry.update({
       where: { id: inquiry.id },
       data: { modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
     });
-    return { line, updated };
+    return { line, updated, removedTds };
   });
 
   // The line left its new cable (it now uses another cable): a cable built on this quotation that no line names
@@ -1817,6 +1819,11 @@ export async function updateInquiryLine(
     action: 'UPDATE',
     message: `Updated line #${updated.lineNumber} on inquiry ${inquiry.inquiryNumber}`,
   });
+  if (removedTds.length > 0) {
+    // Read by the engineer in the quotation's Activity tab. (Loaded when needed: that module reads this one.)
+    const { recordTechnicalActivity } = await import('./quotationFlowTechnicalRepository');
+    await recordTechnicalActivity(inquiry.id, actor, 'TDS_REMOVED', `Line ${updated.lineNumber}: the cable changed.${removedTdsWords(removedTds)}`);
+  }
 
   return updated;
 }

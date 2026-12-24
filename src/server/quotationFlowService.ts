@@ -418,6 +418,8 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
     // same cable version (a missing version counts as different).
     if (line.attachments.some((a) => a.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS)) continue;
     const match = pairs.get(line.id);
+    // 3F question 2: the file of another version of the cable is not the TDS of this line.
+    if (match?.cableVersionId && line.cableVersionId && match.cableVersionId !== line.cableVersionId) continue;
     const fileId = match?.attachments[0]?.id;
     if (!fileId) continue;
     if (line.attachments.length > 0 && !(line.cableVersionId && match.cableVersionId === line.cableVersionId)) continue;
