@@ -339,11 +339,12 @@ export function projectSalesOrderListForActor<T extends { lines?: unknown }>(ord
 }
 
 /**
- * A line's costing result as this reader may see it (bomAccess.ts): a customer the status only, a reader of the BOM everything, and every
+ * A line's costing result as this reader may see it (bomAccess.ts): a customer the status only (a VIP customer their cost figures), a reader of the BOM everything, and every
  * other internal user (Sales) the totals without a material line. `bomReadable` is canReadBomOfQuotation for the record it belongs to.
  */
 export function projectLineCostingForActor<T>(payload: T, actor: RequestActor, bomReadable: boolean): T {
   if (!payload || typeof payload !== 'object') return payload;
+  if (isVipCustomer(actor)) return vipView.projectLineCostingForActor(payload, actor, bomReadable);
   if (!isInternalActor(actor)) return costingForCustomer(payload) as T;
   return bomReadable ? payload : costingTotalsOnly(payload);
 }

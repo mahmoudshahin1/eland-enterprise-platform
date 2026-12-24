@@ -735,6 +735,7 @@ src/server/vipDraftQuotationNumber.db.test.ts
 src/server/vipInquiryNumbering.db.test.ts
 src/server/vipPhase2And3Workflow.test.ts
 src/server/vipPhase4AfterOffer.test.ts
+src/server/vipLineCosting.routes.db.test.ts
 src/server/vipPriceWarnings.db.test.ts
 src/server/vipPriceWarnings.routes.test.ts
 src/server/workflowNotificationService.test.ts

@@ -2,7 +2,7 @@ import { withoutLaggingState } from '../domain/lagging/laggingStorage';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
-import { costingForCustomer, costingTotalsOnly } from './bomAccess';
+import { costingTotalsOnly } from './bomAccess';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
 import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
 
@@ -177,13 +177,12 @@ export function projectSalesOrderListForActor<T extends { lines?: unknown }>(ord
 }
 
 /**
- * A line's costing result as this reader may see it (bomAccess.ts): a customer the status only, a reader of the BOM everything, and every
- * other internal user (Sales) the totals without a material line. `bomReadable` is canReadBomOfQuotation for the record it belongs to.
+ * A line's costing result (bomAccess.ts). Owner decision, 24 Dec 2026 (3F question 3): a VIP customer reads their own cost figures again: every
+ * total, the margin and the price, without a material line. `bomReadable` is canReadBomOfQuotation for the record it belongs to.
  */
 export function projectLineCostingForActor<T>(payload: T, actor: RequestActor, bomReadable: boolean): T {
   if (!payload || typeof payload !== 'object') return payload;
-  if (actor.userType === 'customer') return costingForCustomer(payload) as T;
-  return bomReadable ? payload : costingTotalsOnly(payload);
+  return bomReadable && actor.userType !== 'customer' ? payload : costingTotalsOnly(payload);
 }
 
 /** The stored calculation of a line: for whoever does not read the BOM, without the engine's own copies of its input (materials and prices). */
