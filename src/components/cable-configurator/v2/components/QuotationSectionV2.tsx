@@ -214,7 +214,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
               )}
               {pricingAlarm.approvalRequiredLines.length > 0 && (
                 <div>
-                  <span className="font-medium">Needs a Sales manager or Admin's approval before issue: </span>
+                  <span className="font-medium">{pricingAlarm.approved ? 'Approved with a reason: ' : "Needs a Sales manager or Admin's approval before issue: "}</span>
                   {pricingAlarm.approvalRequiredLines
                     .map((l) => `Line ${l.lineNumber}: ${l.codes.map((c) => pricingAlarmText(c, quotation?.currency)).join(' ')}`)
                     .join(' · ')}
