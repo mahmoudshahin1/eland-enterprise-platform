@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { AlertTriangle, FileSpreadsheet, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { DrumMasterRecord } from '../../types';
-import { APPROVED_DRUM_TEMPLATE_HEADERS } from '../../domain/drumMasterExcelImport';
+import { APPROVED_DRUM_TEMPLATE_HEADERS, OPTIONAL_DRUM_TEMPLATE_HEADERS } from '../../domain/drumMasterExcelImport';
 import { buildDrumDescription, resolveDrumDescription } from '../../services/drumMasterService';
 import {
   commitDrumExcelViaApi,
@@ -26,6 +26,10 @@ type DrumFormState = {
   clearanceMm: string;
   maxWeight: string;
   emptyDrumNetWeightKg: string;
+  /** R13-7B: the drum with its lagging; empty = not entered (nothing is estimated). */
+  laggedEmptyDrumNetWeightKg: string;
+  laggedOuterDiameterMm: string;
+  laggedOuterWidthMm: string;
   description: string;
 };
 
@@ -39,6 +43,9 @@ const EMPTY_FORM: DrumFormState = {
   clearanceMm: '',
   maxWeight: '',
   emptyDrumNetWeightKg: '',
+  laggedEmptyDrumNetWeightKg: '',
+  laggedOuterDiameterMm: '',
+  laggedOuterWidthMm: '',
   description: '',
 };
 
@@ -57,6 +64,9 @@ function drumToForm(drum: DrumMasterRecord): DrumFormState {
     clearanceMm: numToField(drum.clearanceMm),
     maxWeight: numToField(drum.maxWeight),
     emptyDrumNetWeightKg: numToField(drum.emptyDrumNetWeightKg),
+    laggedEmptyDrumNetWeightKg: numToField(drum.laggedEmptyDrumNetWeightKg),
+    laggedOuterDiameterMm: numToField(drum.laggedOuterDiameterMm),
+    laggedOuterWidthMm: numToField(drum.laggedOuterWidthMm),
     description: drum.description || '',
   };
 }
@@ -67,6 +77,15 @@ function parseRequiredPositive(raw: string, label: string): { ok: true; value: n
   const n = Number(trimmed.replace(/,/g, ''));
   if (!Number.isFinite(n)) return { ok: false, message: `${label} must be a valid number.` };
   if (n <= 0) return { ok: false, message: `${label} must be greater than zero.` };
+  return { ok: true, value: n };
+}
+
+/** A lagged value is optional: empty stays "not entered"; when typed it is a number above zero. */
+function parseOptionalPositive(raw: string, label: string): { ok: true; value: number | null } | { ok: false; message: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const n = Number(trimmed.replace(/,/g, ''));
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, message: `${label} must be a number above zero, or left empty.` };
   return { ok: true, value: n };
 }
 
@@ -154,7 +173,10 @@ export function DrumMasterAdminPanel({
     const clearanceMm = parseRequiredPositive(form.clearanceMm, 'Clearance Mm');
     const maxWeight = parseRequiredPositive(form.maxWeight, 'Max Load Kg');
     const emptyDrumNetWeightKg = parseRequiredNonNegative(form.emptyDrumNetWeightKg, 'Empty Drum Net Weight Kg');
-    const firstError = [flange, barrel, innerWidth, outerWidth, capacity, clearanceMm, maxWeight, emptyDrumNetWeightKg].find(
+    const laggedWeight = parseOptionalPositive(form.laggedEmptyDrumNetWeightKg, 'Lagged empty weight');
+    const laggedDiameter = parseOptionalPositive(form.laggedOuterDiameterMm, 'Lagged outer diameter');
+    const laggedWidth = parseOptionalPositive(form.laggedOuterWidthMm, 'Lagged outer width');
+    const firstError = [flange, barrel, innerWidth, outerWidth, capacity, clearanceMm, maxWeight, emptyDrumNetWeightKg, laggedWeight, laggedDiameter, laggedWidth].find(
       (item) => item.ok === false
     );
     if (firstError && firstError.ok === false) {
@@ -169,7 +191,10 @@ export function DrumMasterAdminPanel({
       capacity.ok &&
       clearanceMm.ok &&
       maxWeight.ok &&
-      emptyDrumNetWeightKg.ok
+      emptyDrumNetWeightKg.ok &&
+      laggedWeight.ok &&
+      laggedDiameter.ok &&
+      laggedWidth.ok
     ) {
       if (innerWidth.value > outerWidth.value) {
         setFormError('Inner Width cannot be greater than Outer Width.');
@@ -194,6 +219,9 @@ export function DrumMasterAdminPanel({
         clearanceMm: clearanceMm.value,
         maxWeight: maxWeight.value,
         emptyDrumNetWeightKg: emptyDrumNetWeightKg.value,
+        laggedEmptyDrumNetWeightKg: laggedWeight.value,
+        laggedOuterDiameterMm: laggedDiameter.value,
+        laggedOuterWidthMm: laggedWidth.value,
         dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
         capacityUom: 'CONFIGURATION_REQUIRED',
         status: 'ACTIVE',
@@ -379,7 +407,7 @@ export function DrumMasterAdminPanel({
         <p className="text-[11px] text-slate-500 flex items-center gap-1">
           <AlertTriangle className="h-3.5 w-3.5" />
           Complete Drum Master list. Suitability for a cable does not hide records. Excel uses the 10 approved template
-          columns only.
+          columns, and optionally the three lagged columns.
         </p>
 
         {mode !== 'idle' && (
@@ -402,6 +430,9 @@ export function DrumMasterAdminPanel({
               {field('clearanceMm', 'Clearance Mm')}
               {field('maxWeight', 'Max Load Kg')}
               {field('emptyDrumNetWeightKg', 'Empty Drum Net Weight Kg')}
+              {field('laggedEmptyDrumNetWeightKg', 'Lagged Empty Drum Net Weight Kg', false)}
+              {field('laggedOuterDiameterMm', 'Lagged Outer Diameter Mm', false)}
+              {field('laggedOuterWidthMm', 'Lagged Outer Width Mm', false)}
               {field('description', 'Description', false)}
             </div>
             {formError ? <p className="text-xs font-bold text-red-600">{formError}</p> : null}
@@ -461,6 +492,7 @@ export function DrumMasterAdminPanel({
                 <th className="p-2 text-right">Clearance</th>
                 <th className="p-2 text-right">Max Load</th>
                 <th className="p-2 text-right">Empty Drum Net Weight</th>
+                <th className="p-2 text-right" title="The drum with its lagging; empty = not entered">Lagged: weight / Ø / width</th>
                 <th className="p-2 text-left">Status</th>
                 <th className="p-2 text-left">Last updated</th>
                 <th className="p-2 text-left">Actions</th>
@@ -479,6 +511,9 @@ export function DrumMasterAdminPanel({
                   <td className="p-2 text-right font-mono">{drum.clearanceMm ?? '—'}</td>
                   <td className="p-2 text-right font-mono">{drum.maxWeight ?? '—'}</td>
                   <td className="p-2 text-right font-mono">{drum.emptyDrumNetWeightKg ?? '—'}</td>
+                  <td className="p-2 text-right font-mono" data-testid="drum-lagged-values">
+                    {drum.laggedEmptyDrumNetWeightKg ?? '—'} / {drum.laggedOuterDiameterMm ?? '—'} / {drum.laggedOuterWidthMm ?? '—'}
+                  </td>
                   <td className="p-2">{drum.status}</td>
                   <td className="p-2 whitespace-nowrap">{formatWhen(drum.updatedAt)}</td>
                   <td className="p-2 whitespace-nowrap">
@@ -519,7 +554,7 @@ export function DrumMasterAdminPanel({
           Excel import — approved 10-column template
         </h3>
         <p className="text-[11px] text-slate-500">
-          Columns: {APPROVED_DRUM_TEMPLATE_HEADERS.join(', ')}. Preview classifies NEW / UPDATE / UNCHANGED / ERROR.
+          Columns: {APPROVED_DRUM_TEMPLATE_HEADERS.join(', ')}. Optional, for the drum with its lagging: {OPTIONAL_DRUM_TEMPLATE_HEADERS.join(', ')} (a blank cell leaves what is stored). Preview classifies NEW / UPDATE / UNCHANGED / ERROR.
           Nothing is written until you approve. ERROR rows are skipped. Existing Drum Codes are updated, never
           duplicated.
         </p>

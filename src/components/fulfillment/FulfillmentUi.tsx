@@ -78,7 +78,17 @@ export function TraceabilityRail({ steps, title = 'Traceability' }: { steps: Tra
         {steps.map((step) => (
           <li key={step.key} className="flex flex-wrap items-baseline gap-2 text-xs">
             <span className="text-slate-500 min-w-[7.5rem]">{step.label}</span>
-            <span className={`font-mono ${step.muted ? 'text-slate-400' : 'text-slate-800'}`}>{step.value}</span>
+            {step.href ? (
+              <a
+                href={step.href}
+                data-testid={`trace-link-${step.key}`}
+                className={`font-mono underline decoration-[#ccdcec] underline-offset-2 hover:text-[#003d7c] ${step.muted ? 'text-slate-400' : 'text-[#0050a2]'}`}
+              >
+                {step.value}
+              </a>
+            ) : (
+              <span className={`font-mono ${step.muted ? 'text-slate-400' : 'text-slate-800'}`}>{step.value}</span>
+            )}
           </li>
         ))}
       </ol>

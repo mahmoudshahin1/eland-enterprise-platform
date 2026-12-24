@@ -1,7 +1,7 @@
 /**
  * rc7: Order release hand-offs notify the NEXT owner only (bell + e-mail), never a fixed team list:
  *   PO validated            → Finance (FINANCE_USER, FINANCE_MANAGER)
- *   Finance released        → Production planning (PROCUREMENT_USER, PROCUREMENT_MANAGER)
+ *   Finance released        → Production planning (PLANNING_USER, PROCUREMENT_MANAGER: the roles with Order Release)
  *   Released to production  → Sales managers + the internal order creator + the customer's portal users
  *   Returned                → the owner of the previous step (Sales for PO review)
  * Delivery failures are logged and never undo the release step.
@@ -9,13 +9,31 @@
 import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
+import { notificationPaths } from '../domain/notificationTargets';
 
 const FINANCE_ROLES = ['FINANCE_USER', 'FINANCE_MANAGER'];
-const PLANNING_ROLES = ['PROCUREMENT_USER', 'PROCUREMENT_MANAGER'];
+// Every recipient role must have Order Release in its menu (the link opens /internal/order-release); the
+// Procurement user works only in the Procurement box, so the production release goes to Planning.
+const PLANNING_ROLES = ['PLANNING_USER', 'PROCUREMENT_MANAGER'];
 const SALES_ROLES = ['SALES_MANAGER'];
 
 export type ReleaseHandoff = 'PO_VALIDATED' | 'FINANCE_RELEASED' | 'RELEASED_TO_PRODUCTION' | 'RETURNED';
+
+/** The roles a hand-off is addressed to (pure; RELEASED_TO_PRODUCTION also reaches the Sales managers and the order's creator). */
+export function orderReleaseRecipientRoles(handoff: ReleaseHandoff, toStage: string): string[] {
+  switch (handoff) {
+    case 'PO_VALIDATED':
+      return FINANCE_ROLES;
+    case 'FINANCE_RELEASED':
+      return PLANNING_ROLES;
+    case 'RELEASED_TO_PRODUCTION':
+      return SALES_ROLES;
+    case 'RETURNED':
+      return toStage === 'FINANCIAL_RELEASE' ? FINANCE_ROLES : SALES_ROLES;
+  }
+}
 
 export async function notifyOrderReleaseHandoff(input: {
   handoff: ReleaseHandoff;
@@ -30,19 +48,19 @@ export async function notifyOrderReleaseHandoff(input: {
   const prisma = getPrisma();
   if (!prisma) return;
   try {
-    const link = `/internal/order-release?order=${encodeURIComponent(input.salesOrderId)}`;
+    const link = notificationPaths.orderRelease(input.salesOrderId);
     let roles: string[] = [];
     let title = '';
     let message = '';
     let notifyCustomer = false;
     switch (input.handoff) {
       case 'PO_VALIDATED':
-        roles = FINANCE_ROLES;
+        roles = orderReleaseRecipientRoles(input.handoff, input.toStage);
         title = `Finance release needed: ${input.salesOrderNumber}`;
         message = `PO validated for ${input.customerName || 'the customer'}. Check credit and payment terms, then release.`;
         break;
       case 'FINANCE_RELEASED':
-        roles = PLANNING_ROLES;
+        roles = orderReleaseRecipientRoles(input.handoff, input.toStage);
         title = `Production release needed: ${input.salesOrderNumber}`;
         message = 'Finance released the order. Confirm work orders and planned finish dates.';
         break;
@@ -53,7 +71,7 @@ export async function notifyOrderReleaseHandoff(input: {
         notifyCustomer = true;
         break;
       case 'RETURNED':
-        roles = input.toStage === 'FINANCIAL_RELEASE' ? FINANCE_ROLES : SALES_ROLES;
+        roles = orderReleaseRecipientRoles(input.handoff, input.toStage);
         title = `Order returned: ${input.salesOrderNumber}`;
         message = `Returned to ${input.toStage === 'FINANCIAL_RELEASE' ? 'Finance' : 'PO review'}${input.reason ? `: ${input.reason}` : ''}.`;
         break;
@@ -99,7 +117,8 @@ export async function notifyOrderReleaseHandoff(input: {
     }
     if (notifyCustomer && input.customerMasterId) {
       const links = await prisma.customerUser.findMany({
-        where: { customerId: input.customerMasterId, status: 'ACTIVE', userAccount: { isActive: true } },
+        // A6: no customer notice for an INACTIVE company.
+        where: { customerId: input.customerMasterId, ...ACTIVE_COMPANY_LINK, userAccount: { isActive: true } },
         select: { userAccountId: true, userAccount: { select: { email: true } } },
       });
       for (const l of links) {
@@ -110,7 +129,8 @@ export async function notifyOrderReleaseHandoff(input: {
           eventCode: 'ORDER_RELEASED_CUSTOMER',
           entityType: 'EpcSalesOrder',
           entityId: input.salesOrderId,
-          link: '/customer/sales-orders',
+          // The order itself, on its Production tab (feedback item 5).
+          link: notificationPaths.customerOrder(input.salesOrderId, 'prod'),
         });
         if (l.userAccount?.email) {
           await enqueueEmail({

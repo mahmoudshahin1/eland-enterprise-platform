@@ -3,6 +3,7 @@
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { deriveSalesState, salesActionsFor, type SalesActionFlags, type SalesActor, type SalesWorkbenchState } from '../domain/salesWorkbench';
 import type { SalesInquiryRow } from './salesWorkbenchRepository';
+import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
 
 export interface SalesRequestRow {
   id: string;
@@ -19,6 +20,10 @@ export interface SalesRequestRow {
   assigneeUserId: string | null;
   assigneeName: string | null;
   state: SalesWorkbenchState;
+  /** The customer's reason when the state is "Cancelled by the customer". */
+  customerCancelReason: string | null;
+  /** The customer asked to cancel after the sales order was created and Sales has not answered yet. */
+  cancelRequestPending: boolean;
   hasTechnicalOfficeLines: boolean;
   /** When the inquiry reached Sales (falls back to the last update for older data). */
   receivedAt: string;
@@ -66,6 +71,8 @@ export function toSalesRequestRow(row: SalesInquiryRow, names: Map<string, strin
     assigneeUserId: row.salesAssigneeUserId,
     assigneeName: row.salesAssigneeUserId ? names.get(row.salesAssigneeUserId) ?? null : null,
     state,
+    customerCancelReason: state === 'CANCELLED_BY_CUSTOMER' ? row.salesOutcomeReason ?? null : null,
+    cancelRequestPending: row.status !== 'CANCELLED' && isCancelRequestPending(row.commercialMetadata),
     hasTechnicalOfficeLines: hasTcr,
     receivedAt: (row.salesReceivedAt ?? row.updatedAt).toISOString(),
     updatedAt: row.updatedAt.toISOString(),

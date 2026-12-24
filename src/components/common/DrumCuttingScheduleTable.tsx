@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import { Plus, Trash2, AlertCircle, AlertTriangle, Info, Calculator } from 'lucide-react';
 import { DrumMasterRecord } from '../../types';
 import { computeDrumScheduleRowMetrics, computeCableOrderLengthRange } from '../../domain/inquiryDrumSchedule';
@@ -12,6 +12,7 @@ import {
 import { maxFeasibleSingleDrumLength } from '../../domain/drumFeasibleLength';
 import { DrumMasterSelect } from './DrumMasterSelect';
 import { DrumDimensionTable, drumMaterialLabel } from './DrumDimensionTable';
+import { AuthContext } from '../../context/AuthContext';
 
 export interface DrumScheduleRow {
   id: string;
@@ -28,6 +29,8 @@ export interface DrumScheduleSelectOption {
   label: string;
 }
 
+export const LOCKED_DRUM_TOLERANCE_TITLE = 'Set by the line tolerance. Change it in the Cables & Requirements table.';
+
 interface DrumCuttingScheduleTableProps {
   rows: DrumScheduleRow[];
   drums: DrumMasterRecord[];
@@ -36,6 +39,8 @@ interface DrumCuttingScheduleTableProps {
   onCableToleranceChange: (value: string) => void;
   showCableTolerance?: boolean;
   asymmetricDrumTolerance?: boolean;
+  /** Phase 6: the drum tolerance comes from the line tolerance set outside, so the inputs are read-only. */
+  drumToleranceLocked?: boolean;
   showCableDescription?: boolean;
   cableDescription?: string;
   /** Outside diameter (mm) — enables native length/load utilization metrics. */
@@ -67,6 +72,7 @@ export function DrumCuttingScheduleTable({
   onCableToleranceChange,
   showCableTolerance = true,
   asymmetricDrumTolerance = false,
+  drumToleranceLocked = false,
   showCableDescription = false,
   cableDescription = '',
   cableDiameterMm,
@@ -82,6 +88,8 @@ export function DrumCuttingScheduleTable({
   onAddRow,
   onRemoveRow,
 }: DrumCuttingScheduleTableProps) {
+  // The customer (Eland / VIP) view keeps its wording unchanged; staff read the plain footnote.
+  const customerView = useContext(AuthContext)?.currentUser?.userType === 'customer';
   const totalNominalM = rows.reduce((acc, row) => {
     const drumsCount = Number(row.noOfDrums);
     const cuttingM = Number(row.cuttingLengthM);
@@ -413,6 +421,8 @@ export function DrumCuttingScheduleTable({
                           aria-label={`Drum tolerance for row ${index + 1}`}
                           value={row.drumTolerancePercent}
                           disabled={disabled}
+                          readOnly={drumToleranceLocked}
+                          title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                           onChange={(e) => onUpdateRow(row.id, { drumTolerancePercent: e.target.value })}
                           className="w-full bg-white border border-slate-300 rounded-none pl-3 pr-7 py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           placeholder="0"
@@ -439,13 +449,15 @@ export function DrumCuttingScheduleTable({
                             aria-label={`Positive drum tolerance for row ${index + 1}`}
                             value={row.drumTolerancePositivePercent ?? row.drumTolerancePercent}
                             disabled={disabled}
+                            readOnly={drumToleranceLocked}
+                            title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                             onChange={(e) =>
                               onUpdateRow(row.id, {
                                 drumTolerancePositivePercent: e.target.value,
                                 drumTolerancePercent: e.target.value,
                               })
                             }
-                            className={`w-full bg-white border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (
@@ -467,8 +479,10 @@ export function DrumCuttingScheduleTable({
                             aria-label={`Negative drum tolerance for row ${index + 1}`}
                             value={row.drumToleranceNegativePercent ?? row.drumTolerancePercent}
                             disabled={disabled}
+                            readOnly={drumToleranceLocked}
+                            title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                             onChange={(e) => onUpdateRow(row.id, { drumToleranceNegativePercent: e.target.value })}
-                            className={`w-full bg-white border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (
@@ -542,7 +556,9 @@ export function DrumCuttingScheduleTable({
       {approxWeightKgKm > 0 ? (
         <p className="text-[10px] text-slate-400">
           Cable weight = cutting length (m) × approx weight ({approxWeightKgKm.toLocaleString()} kg/km) ÷ 1000.
-          Length / load utilization use native drum capacity (geo + MaxLoad), not Excel Capacity UOM.{' '}
+          {customerView
+            ? 'Length / load utilization use native drum capacity (geo + MaxLoad), not Excel Capacity UOM.'
+            : "Length and load use the drum's own capacity (its size and maximum load)."}{' '}
           {asymmetricDrumTolerance
             ? 'Drum Tolerance + raises the maximum line length. Drum Tolerance − lowers the minimum line length.'
             : 'Drum tolerance applies to nominal line length; cable tolerance applies to the full order length.'}

@@ -1,9 +1,15 @@
-import { CustomerAssignmentStatus, CustomerStatus, CustomerType, Prisma } from '@prisma/client';
+import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, InquiryProcessCode, Prisma, PrismaClient, QuotationMarketRegion } from '@prisma/client';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
 import { requirePrisma, writeAudit, toSafeUser } from './identityService';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
+import {
+  assertCustomerPortalPermissionCode,
+  ensureDefaultCustomerPortalPermissions,
+} from './customerPortalPermissions';
+import { normalizeCustomerPolicy } from './customerPolicies';
+import { parseCustomerRegion } from '../domain/customerRegion';
 
 function denyCustomerActors(actor: RequestActor) {
   if (actor.userType === 'customer') {
@@ -33,6 +39,20 @@ function bool(value: unknown, fallback = false): boolean {
   return fallback;
 }
 
+function normalizeInquiryProcess(value: unknown, fallback: InquiryProcessCode = InquiryProcessCode.STANDARD_WORKFLOW): InquiryProcessCode {
+  const code = String(value || '').trim().toUpperCase();
+  if (!code) return fallback;
+  if (code === InquiryProcessCode.VIP_FAST_TRACK || code === InquiryProcessCode.STANDARD_WORKFLOW) return code;
+  throw issue('VALIDATION_FAILED', 'Customer tier must be VIP_FAST_TRACK or STANDARD_WORKFLOW.');
+}
+
+/** A customer's default region from a form or an import; empty clears it. */
+function normalizeCustomerRegion(value: unknown): QuotationMarketRegion | null {
+  const parsed = parseCustomerRegion(value);
+  if (parsed.error) throw issue('VALIDATION_FAILED', parsed.error);
+  return parsed.region;
+}
+
 const CUSTOMER_DETAIL_INCLUDE = {
   customerGroup: true,
   classification: true,
@@ -59,6 +79,8 @@ export function toPublicCustomer(row: {
   legalName?: string | null;
   countryCode?: string | null;
   type: CustomerType;
+  defaultInquiryProcessCode?: InquiryProcessCode | null;
+  defaultMarketRegion?: QuotationMarketRegion | null;
   status: CustomerStatus;
   defaultCurrency: string;
   defaultIncoterm?: string | null;
@@ -68,6 +90,17 @@ export function toPublicCustomer(row: {
   remarks?: string | null;
   companyLogoUrl?: string | null;
   companyTagline?: string | null;
+  registrationNumber?: string | null;
+  contractStartDate?: Date | null;
+  contractEndDate?: Date | null;
+  brandPrimaryColor?: string | null;
+  brandSecondaryColor?: string | null;
+  commercialConditions?: string | null;
+  catalogPolicy?: string | null;
+  drumPolicy?: string | null;
+  shippingPolicy?: string | null;
+  accessoryPolicy?: string | null;
+  ownersCanManageUsers?: boolean;
   allowedQuotationCurrencies: unknown;
   customerGroupId?: string | null;
   classificationId?: string | null;
@@ -87,6 +120,8 @@ export function toPublicCustomer(row: {
     legalName: row.legalName ?? null,
     countryCode: row.countryCode ?? null,
     type: row.type,
+    defaultInquiryProcessCode: row.defaultInquiryProcessCode ?? InquiryProcessCode.STANDARD_WORKFLOW,
+    defaultMarketRegion: row.defaultMarketRegion ?? null,
     status: row.status,
     defaultCurrency: row.defaultCurrency,
     defaultIncoterm: row.defaultIncoterm ?? null,
@@ -96,6 +131,17 @@ export function toPublicCustomer(row: {
     remarks: row.remarks ?? null,
     companyLogoUrl: row.companyLogoUrl ?? null,
     companyTagline: row.companyTagline ?? null,
+    registrationNumber: row.registrationNumber ?? null,
+    contractStartDate: row.contractStartDate ?? null,
+    contractEndDate: row.contractEndDate ?? null,
+    brandPrimaryColor: row.brandPrimaryColor ?? null,
+    brandSecondaryColor: row.brandSecondaryColor ?? null,
+    commercialConditions: row.commercialConditions ?? null,
+    catalogPolicy: row.catalogPolicy ?? 'OPEN',
+    drumPolicy: row.drumPolicy ?? 'STANDARD',
+    shippingPolicy: row.shippingPolicy ?? 'STANDARD',
+    accessoryPolicy: row.accessoryPolicy ?? 'STANDARD',
+  ownersCanManageUsers: row.ownersCanManageUsers ?? false,
     allowedQuotationCurrencies: row.allowedQuotationCurrencies,
     customerGroupId: row.customerGroupId ?? null,
     classificationId: row.classificationId ?? null,
@@ -158,7 +204,7 @@ export function toCustomerDetail(row: CustomerDetailRow) {
   };
 }
 
-function customerWhere(filter: { q?: string; status?: string; type?: string }) {
+function customerWhere(filter: { q?: string; status?: string; type?: string; region?: string }) {
   const where: Prisma.CustomerWhereInput = {};
   if (filter.q) {
     where.OR = [
@@ -169,6 +215,8 @@ function customerWhere(filter: { q?: string; status?: string; type?: string }) {
   }
   if (filter.status && filter.status !== 'all') where.status = filter.status as CustomerStatus;
   if (filter.type && filter.type !== 'all') where.type = filter.type as CustomerType;
+  if (filter.region === 'none') where.defaultMarketRegion = null;
+  else if (filter.region && filter.region !== 'all') where.defaultMarketRegion = normalizeCustomerRegion(filter.region);
   return where;
 }
 
@@ -176,6 +224,7 @@ export async function listCustomers(filter: {
   q?: string;
   status?: string;
   type?: string;
+  region?: string;
   skip?: number;
   take?: number;
 }) {
@@ -196,7 +245,7 @@ export async function listCustomers(filter: {
   return { customers: customers.map(toPublicCustomer), total };
 }
 
-export async function listCustomersMatching(filter: { q?: string; status?: string; type?: string }) {
+export async function listCustomersMatching(filter: { q?: string; status?: string; type?: string; region?: string }) {
   const prisma = requirePrisma();
   const where = customerWhere(filter);
   return prisma.customer.findMany({
@@ -244,12 +293,25 @@ type CustomerWriteInput = {
   remarks?: string | null;
   companyLogoUrl?: string | null;
   companyTagline?: string | null;
+  registrationNumber?: string | null;
+  contractStartDate?: string | null;
+  contractEndDate?: string | null;
+  brandPrimaryColor?: string | null;
+  brandSecondaryColor?: string | null;
+  commercialConditions?: string | null;
+  catalogPolicy?: string;
+  drumPolicy?: string;
+  shippingPolicy?: string;
+  accessoryPolicy?: string;
+  ownersCanManageUsers?: boolean;
   allowedQuotationCurrencies?: unknown;
   customerGroupId?: string | null;
   classificationId?: string | null;
   segmentId?: string | null;
   paymentTermId?: string | null;
   paymentMethodId?: string | null;
+  defaultInquiryProcessCode?: InquiryProcessCode | string | null;
+  defaultMarketRegion?: QuotationMarketRegion | string | null;
   addresses?: unknown;
   contacts?: unknown;
   deliveryPreferences?: unknown;
@@ -262,6 +324,10 @@ function coreCustomerData(input: CustomerWriteInput, previous?: { defaultCurrenc
     legalName: input.legalName !== undefined ? text(input.legalName) : undefined,
     countryCode: input.countryCode !== undefined ? text(input.countryCode)?.toUpperCase() || null : undefined,
     type: input.type !== undefined ? input.type : previous?.type,
+    defaultInquiryProcessCode: input.defaultInquiryProcessCode !== undefined
+      ? normalizeInquiryProcess(input.defaultInquiryProcessCode)
+      : undefined,
+    defaultMarketRegion: input.defaultMarketRegion !== undefined ? normalizeCustomerRegion(input.defaultMarketRegion) : undefined,
     defaultCurrency:
       input.defaultCurrency !== undefined
         ? String(input.defaultCurrency || previous?.defaultCurrency || 'USD').trim().toUpperCase()
@@ -273,6 +339,17 @@ function coreCustomerData(input: CustomerWriteInput, previous?: { defaultCurrenc
     remarks: input.remarks !== undefined ? text(input.remarks) : undefined,
     companyLogoUrl: input.companyLogoUrl !== undefined ? text(input.companyLogoUrl) : undefined,
     companyTagline: input.companyTagline !== undefined ? text(input.companyTagline) : undefined,
+    registrationNumber: input.registrationNumber !== undefined ? text(input.registrationNumber) : undefined,
+    contractStartDate: input.contractStartDate !== undefined ? (input.contractStartDate ? new Date(input.contractStartDate) : null) : undefined,
+    contractEndDate: input.contractEndDate !== undefined ? (input.contractEndDate ? new Date(input.contractEndDate) : null) : undefined,
+    brandPrimaryColor: input.brandPrimaryColor !== undefined ? text(input.brandPrimaryColor) : undefined,
+    brandSecondaryColor: input.brandSecondaryColor !== undefined ? text(input.brandSecondaryColor) : undefined,
+    commercialConditions: input.commercialConditions !== undefined ? text(input.commercialConditions) : undefined,
+    catalogPolicy: input.catalogPolicy !== undefined ? normalizeCustomerPolicy('catalog', input.catalogPolicy, 'OPEN') : undefined,
+    drumPolicy: input.drumPolicy !== undefined ? normalizeCustomerPolicy('drum', input.drumPolicy, 'STANDARD') : undefined,
+    shippingPolicy: input.shippingPolicy !== undefined ? normalizeCustomerPolicy('shipping', input.shippingPolicy, 'STANDARD') : undefined,
+    accessoryPolicy: input.accessoryPolicy !== undefined ? normalizeCustomerPolicy('accessory', input.accessoryPolicy, 'STANDARD') : undefined,
+    ownersCanManageUsers: input.ownersCanManageUsers !== undefined ? bool(input.ownersCanManageUsers, true) : undefined,
     allowedQuotationCurrencies:
       input.allowedQuotationCurrencies !== undefined ? parseCurrencies(input.allowedQuotationCurrencies) : undefined,
     customerGroupId: input.customerGroupId !== undefined ? text(input.customerGroupId) : undefined,
@@ -421,16 +498,6 @@ async function syncDeliveryPreferences(
 ) {
   if (!Array.isArray(items)) return;
   const existing = await tx.customerDeliveryCombination.findMany({ where: { customerId } });
-  const keep = new Set(items.map((item) => (item as { id?: string }).id).filter(Boolean) as string[]);
-  for (const row of existing) {
-    if (!keep.has(row.id)) {
-      await tx.customerDeliveryCombination.update({
-        where: { id: row.id },
-        data: { active: false, isDefault: false },
-      });
-    }
-  }
-  let defaultAssigned = false;
   for (const raw of items) {
     const item = (raw || {}) as Record<string, unknown>;
     const countryCode = text(item.countryCode)?.toUpperCase();
@@ -444,14 +511,19 @@ async function syncDeliveryPreferences(
     if (!incoterm) throw issue('VALIDATION_FAILED', `Incoterm ${incotermCode} was not found in the global master.`);
     const port = await tx.destinationPort.findUnique({ where: { code: destinationPortCode } });
     if (!port) throw issue('VALIDATION_FAILED', `Destination port ${destinationPortCode} was not found.`);
-    const isDefault = !defaultAssigned && bool(item.isDefault);
-    if (isDefault) defaultAssigned = true;
+    const wantsDefault = item.isDefault !== undefined && bool(item.isDefault);
+    if (wantsDefault) {
+      await tx.customerDeliveryCombination.updateMany({
+        where: { customerId, isDefault: true, ...(text(item.id) ? { id: { not: text(item.id) } } : {}) },
+        data: { isDefault: false },
+      });
+    }
     const data = {
       countryCode,
       countryLabel,
       incotermCode,
       destinationPortCode,
-      isDefault,
+      ...(item.isDefault !== undefined ? { isDefault: bool(item.isDefault) } : {}),
       active: item.active === undefined ? true : bool(item.active, true),
       updatedBy: actor.id || actor.email,
     };
@@ -494,6 +566,8 @@ export async function createCustomer(actor: RequestActor, input: CustomerWriteIn
         legalName: text(input.legalName),
         countryCode: text(input.countryCode)?.toUpperCase() || null,
         type: input.type || 'OTHER',
+        defaultInquiryProcessCode: normalizeInquiryProcess(input.defaultInquiryProcessCode),
+        defaultMarketRegion: normalizeCustomerRegion(input.defaultMarketRegion),
         defaultCurrency: String(input.defaultCurrency || 'USD').trim().toUpperCase(),
         defaultIncoterm: text(input.defaultIncoterm)?.toUpperCase() || null,
         paymentTerms: text(input.paymentTerms),
@@ -502,6 +576,17 @@ export async function createCustomer(actor: RequestActor, input: CustomerWriteIn
         remarks: text(input.remarks),
         companyLogoUrl: text(input.companyLogoUrl),
         companyTagline: text(input.companyTagline),
+        registrationNumber: text(input.registrationNumber),
+        contractStartDate: input.contractStartDate ? new Date(input.contractStartDate) : null,
+        contractEndDate: input.contractEndDate ? new Date(input.contractEndDate) : null,
+        brandPrimaryColor: text(input.brandPrimaryColor),
+        brandSecondaryColor: text(input.brandSecondaryColor),
+        commercialConditions: text(input.commercialConditions),
+        catalogPolicy: normalizeCustomerPolicy('catalog', input.catalogPolicy, 'OPEN'),
+        drumPolicy: normalizeCustomerPolicy('drum', input.drumPolicy, 'STANDARD'),
+        shippingPolicy: normalizeCustomerPolicy('shipping', input.shippingPolicy, 'STANDARD'),
+        accessoryPolicy: normalizeCustomerPolicy('accessory', input.accessoryPolicy, 'STANDARD'),
+        ownersCanManageUsers: input.ownersCanManageUsers === undefined ? false : bool(input.ownersCanManageUsers, false),
         allowedQuotationCurrencies: parseCurrencies(input.allowedQuotationCurrencies),
         customerGroupId: text(input.customerGroupId),
         classificationId: text(input.classificationId),
@@ -556,16 +641,32 @@ export async function updateCustomer(actor: RequestActor, id: string, input: Cus
   return detail.customer;
 }
 
-export async function setCustomerActive(actor: RequestActor, id: string, active: boolean) {
+/**
+ * What activation and deactivation touch: the Customer row (read and status update) and the audit log. Nothing else,
+ * so neither can delete a customer, its users' links, their permissions or any related record. Tests pass a fake.
+ */
+export type CustomerStatusDeps = {
+  db: Pick<PrismaClient, 'customer'>;
+  audit: typeof writeAudit;
+};
+
+const liveCustomerStatusDeps = (): CustomerStatusDeps => ({ db: requirePrisma(), audit: writeAudit });
+
+export async function setCustomerActive(
+  actor: RequestActor,
+  id: string,
+  active: boolean,
+  deps?: CustomerStatusDeps
+) {
   denyCustomerActors(actor);
-  const prisma = requirePrisma();
-  const previous = await prisma.customer.findFirst({ where: { OR: [{ id }, { code: id }] } });
+  const { db, audit } = deps ?? liveCustomerStatusDeps();
+  const previous = await db.customer.findFirst({ where: { OR: [{ id }, { code: id }] } });
   if (!previous) throw issue('NOT_FOUND', 'Customer not found.');
-  const customer = await prisma.customer.update({
+  const customer = await db.customer.update({
     where: { id: previous.id },
     data: { status: active ? 'ACTIVE' : 'INACTIVE', updatedBy: actor.id || actor.email },
   });
-  await writeAudit({
+  await audit({
     actor,
     entity: 'Customer',
     entityId: customer.id,
@@ -577,65 +678,27 @@ export async function setCustomerActive(actor: RequestActor, id: string, active:
   return toPublicCustomer(customer);
 }
 
-export async function deleteOrDeactivateCustomer(actor: RequestActor, id: string) {
-  denyCustomerActors(actor);
-  const prisma = requirePrisma();
-  const previous = await prisma.customer.findFirst({
-    where: { OR: [{ id }, { code: id }] },
-    include: {
-      _count: {
-        select: {
-          inquiries: true,
-          quotations: true,
-          containerStudies: true,
-          users: true,
-          deliveryCombinations: true,
-        },
-      },
-    },
-  });
-  if (!previous) throw issue('NOT_FOUND', 'Customer not found.');
-  const historicalKeys = [previous.id, previous.code];
-  const [commitmentCount, salesOrderCount] = await Promise.all([
-    prisma.commercialCommitment.count({
-      where: { OR: [{ customerMasterId: previous.id }, { customerId: { in: historicalKeys } }] },
-    }),
-    prisma.epcSalesOrder.count({
-      where: { OR: [{ customerMasterId: previous.id }, { customerId: { in: historicalKeys } }] },
-    }),
-  ]);
-  const referenced =
-    previous._count.inquiries +
-      previous._count.quotations +
-      previous._count.containerStudies +
-      commitmentCount +
-      salesOrderCount >
-    0;
-  if (referenced) {
-    const customer = await setCustomerActive(actor, previous.id, false);
-    return {
-      action: 'deactivated' as const,
-      reason: 'Customer is referenced by historical commercial transactions and cannot be hard-deleted.',
-      customer,
-    };
-  }
-  await prisma.$transaction(async (tx) => {
-    await tx.customerDeliveryCombination.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerAddress.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerContact.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerExternalMapping.deleteMany({ where: { customerId: previous.id } });
-    await tx.customerUser.deleteMany({ where: { customerId: previous.id } });
-    await tx.customer.delete({ where: { id: previous.id } });
-  });
-  await writeAudit({
-    actor,
-    entity: 'Customer',
-    entityId: previous.id,
-    action: 'DELETE_CUSTOMER',
-    oldValue: toPublicCustomer(previous),
-    message: `Deleted unreferenced customer ${previous.code}`,
-  });
-  return { action: 'deleted' as const, reason: null, customer: toPublicCustomer(previous) };
+export const CUSTOMER_DEACTIVATED_NOTHING_DELETED =
+  'Customer deactivated. Nothing is deleted; activate it again to restore its users\' portal access.';
+
+/**
+ * DELETE /api/admin/customers/:id ("Deactivate" in Customer Master). A6 (Ehab, 19 Dec): deactivating a company never
+ * deletes its record or its user links, whether it has historical data or not. So this always deactivates (status
+ * INACTIVE, audited as DEACTIVATE_CUSTOMER) and never hard-deletes the customer, its CustomerUser links and their
+ * permissions, addresses, contacts, external mappings or delivery combinations. Activate restores access.
+ */
+export async function deleteOrDeactivateCustomer(
+  actor: RequestActor,
+  id: string,
+  deps?: CustomerStatusDeps
+) {
+  const customer = await setCustomerActive(actor, id, false, deps);
+  return {
+    action: 'deactivated' as const,
+    deactivated: true as const,
+    reason: CUSTOMER_DEACTIVATED_NOTHING_DELETED,
+    customer,
+  };
 }
 
 export async function listCustomerReferenceMasters() {
@@ -728,15 +791,25 @@ export async function assignUserToCustomer(actor: RequestActor, input: { custome
       );
     }
   }
-  const link = await prisma.customerUser.upsert({
-    where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
-    create: {
-      customerId: customer.id,
-      userAccountId: user.id,
-      status: 'ACTIVE',
-      assignedBy: actor.id || actor.email,
-    },
-    update: { status: 'ACTIVE', assignedBy: actor.id || actor.email, assignedAt: new Date() },
+  const link = await prisma.$transaction(async (tx) => {
+    const existing = await tx.customerUser.findUnique({
+      where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
+      select: { id: true },
+    });
+    const upserted = await tx.customerUser.upsert({
+      where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
+      create: {
+        customerId: customer.id,
+        userAccountId: user.id,
+        status: 'ACTIVE',
+        assignedBy: actor.id || actor.email,
+      },
+      update: { status: 'ACTIVE', assignedBy: actor.id || actor.email, assignedAt: new Date() },
+    });
+    if (!existing) {
+      await ensureDefaultCustomerPortalPermissions(tx, upserted.id, actor.id || actor.email || 'admin');
+    }
+    return upserted;
   });
   await writeAudit({
     actor,
@@ -749,7 +822,12 @@ export async function assignUserToCustomer(actor: RequestActor, input: { custome
   return { id: link.id, status: link.status, customer: toPublicCustomer(customer), user: toSafeUser({ ...user, permissionCodes: [] }) };
 }
 
-export async function updateCustomerUser(actor: RequestActor, id: string, status: CustomerAssignmentStatus) {
+export async function updateCustomerUser(
+  actor: RequestActor,
+  id: string,
+  status: CustomerAssignmentStatus,
+  customerRole?: CustomerUserRole,
+) {
   denyCustomerActors(actor);
   const prisma = requirePrisma();
   const previous = await prisma.customerUser.findUnique({
@@ -757,17 +835,59 @@ export async function updateCustomerUser(actor: RequestActor, id: string, status
     include: { customer: true, userAccount: true },
   });
   if (!previous) throw issue('NOT_FOUND', 'Customer-user assignment not found.');
-  const link = await prisma.customerUser.update({ where: { id }, data: { status } });
+  const link = await prisma.customerUser.update({
+    where: { id },
+    data: { status, ...(customerRole ? { customerRole } : {}) },
+  });
   await writeAudit({
     actor,
     entity: 'CustomerUser',
     entityId: link.id,
     action: status === 'ACTIVE' ? 'ASSIGN_CUSTOMER_USER' : 'UNASSIGN_CUSTOMER_USER',
     oldValue: { status: previous.status, customerId: previous.customerId, userAccountId: previous.userAccountId },
-    newValue: { status: link.status },
+    newValue: { status: link.status, ...(customerRole ? { customerRole } : {}) },
     message: `Updated assignment ${previous.userAccount.email} / ${previous.customer.code} to ${status}`,
   });
   return link;
+}
+
+export async function updateCustomerUserPermissions(actor: RequestActor, id: string, permissionCodes: string[]) {
+  denyCustomerActors(actor);
+  const prisma = requirePrisma();
+  const link = await prisma.customerUser.findUnique({
+    where: { id },
+    include: { customer: true, permissions: true },
+  });
+  if (!link) throw issue('NOT_FOUND', 'Customer-user assignment not found.');
+
+  const next = [...new Set(permissionCodes.map((code) => String(code).trim()).filter(Boolean))];
+  next.forEach(assertCustomerPortalPermissionCode);
+  const previous = link.permissions.filter((permission) => permission.active).map((permission) => permission.permissionCode);
+
+  await prisma.$transaction([
+    prisma.customerUserPermission.deleteMany({ where: { customerUserId: id } }),
+    ...(next.length
+      ? [
+          prisma.customerUserPermission.createMany({
+            data: next.map((permissionCode) => ({
+              customerUserId: id,
+              permissionCode,
+              createdBy: actor.id || actor.email,
+            })),
+          }),
+        ]
+      : []),
+  ]);
+  await writeAudit({
+    actor,
+    entity: 'CustomerUserPermission',
+    entityId: id,
+    action: 'UPDATE_CUSTOMER_PORTAL_PERMISSIONS',
+    oldValue: { customerId: link.customerId, permissionCodes: previous },
+    newValue: { customerId: link.customerId, permissionCodes: next },
+    message: `Updated customer portal permissions for ${link.customer.code}`,
+  });
+  return prisma.customerUser.findUnique({ where: { id }, include: { permissions: true, customer: true, userAccount: true } });
 }
 
 export async function listCustomerAudit(customerId: string) {

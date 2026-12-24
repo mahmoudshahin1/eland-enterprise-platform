@@ -5,6 +5,7 @@
 
 import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
+  NOT_SET,
   firstNameFromContact,
   presentNumeric,
   presentText,
@@ -13,6 +14,9 @@ import {
   type OfferSalesContactBlock,
   type CommercialOfferTemplate,
 } from './commercialOfferTemplate';
+import { resolveLineTolerance } from './drumScheduleSummary';
+import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from './financialOfferCustomerProjection';
+import { DRAFT_OFFER_NOT_ISSUED_LABEL, DRAFT_OFFER_NUMBER_LABEL, issuedOfferNumber } from './quotationDraftNumber';
 
 
 export const PRICE_ADJUSTMENT_FORMULA ='F.P. = U.P. + ((LME2 - LME1) * C.W. / 1000)';
@@ -105,6 +109,11 @@ export interface IssuedCommercialOfferDocument {
   financialOfferSnapshotId: string | null;
   productsTotal: number | null;
   shipmentTotal: number | null;
+  /**
+   * Every shipment group's freight is inside the cable prices (costed at cost): the freight row reads
+   * CUSTOMER_FREIGHT_IN_CABLE_PRICES instead of a 0.00 amount. Set only when true (older snapshots omit it).
+   */
+  freightIncludedInPrices?: boolean;
   grandTotal: number | null;
   productsTotalLabel?: string;
   grandTotalLabel: string;
@@ -147,6 +156,20 @@ function num(value: unknown): number | null {
   if (value == null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * The freight an offer document shows when no screen figure is given: the financial offer's shipment total whenever
+ * an offer exists, even 0 (freight costed into the cable prices is not added again), else the inquiry header's freight
+ * or shipping cost, else 0.
+ */
+export function offerDocumentShipmentTotal(
+  offerShipmentTotal: unknown,
+  meta: { freightCost?: unknown; shippingCost?: unknown } | null | undefined
+): number {
+  const offer = num(offerShipmentTotal);
+  if (offer != null) return offer;
+  return num(meta?.freightCost) ?? num(meta?.shippingCost) ?? 0;
 }
 
 function text(value: unknown): string {
@@ -226,11 +249,35 @@ export function cleanDeliveryDestination(destination?: string | null): string {
     .map((part) => part.trim())
     .filter((part) => part && !INCOTERM_CODES.has(part.toUpperCase()))
     .join(' / ');
-  return dest || 'Doncaster';
+  return dest;
+}
+
+export function resolveOfferIncotermAndDestination(input: {
+  quotationIncoterms?: string | null;
+  inquiryIncoterms?: string | null;
+  metaIncoterms?: string | null;
+  quotationShipTo?: string | null;
+  metaDestination?: string | null;
+  inquiryDeliveryTerms?: string | null;
+}): { incoterms: string | null; destination: string | null } {
+  const incoterms =
+    text(input.quotationIncoterms) ||
+    text(input.inquiryIncoterms) ||
+    text(input.metaIncoterms) ||
+    null;
+  const rawDest =
+    text(input.quotationShipTo) ||
+    text(input.metaDestination) ||
+    text(input.inquiryDeliveryTerms);
+  const cleaned = rawDest ? cleanDeliveryDestination(rawDest) : '';
+  return {
+    incoterms,
+    destination: cleaned || null,
+  };
 }
 
 export function grandTotalLabel(incoterm?: string | null, destination?: string | null): string {
-  const inc = text(incoterm) || 'DAP';
+  const inc = text(incoterm);
   const dest = cleanDeliveryDestination(destination);
   if (inc && dest) return `Grand Total ${inc} ${dest}`;
   if (inc) return `Grand Total ${inc}`;
@@ -239,7 +286,7 @@ export function grandTotalLabel(incoterm?: string | null, destination?: string |
 }
 
 export function shippingLabel(incoterm?: string | null, destination?: string | null): string {
-  const inc = text(incoterm) || 'DAP';
+  const inc = text(incoterm);
   const dest = cleanDeliveryDestination(destination);
   if (inc && dest) return `Shipping (${inc} ${dest})`;
   if (inc) return `Shipping (${inc})`;
@@ -248,10 +295,10 @@ export function shippingLabel(incoterm?: string | null, destination?: string | n
 }
 
 export function offerValidityLabel(issuedAt: Date, validUntil: Date | null): string {
-  if (!validUntil) return '48 Hours';
-  const hours = (validUntil.getTime() - issuedAt.getTime()) / 3_600_000;
-  if (!Number.isFinite(hours) || hours <= 0) return '48 Hours';
-  if (hours <= 72) return '48 Hours';
+  if (!validUntil) return NOT_SET;
+  const hours = Math.round((validUntil.getTime() - issuedAt.getTime()) / 3_600_000);
+  if (!Number.isFinite(hours) || hours <= 0) return NOT_SET;
+  if (hours <= 72) return `${hours} Hours`;
   const days = Math.round(hours / 24);
   return `${days} day${days === 1 ? '' : 's'}`;
 }
@@ -328,12 +375,14 @@ export function buildCommercialTerms(input: {
   incoterm?: string | null;
   destination?: string | null;
   tolerancePercent?: number | null;
+  /** The whole Tolerance clause (offerToleranceClauseText); wins over tolerancePercent when set. */
+  toleranceText?: string | null;
   validityLabel: string;
   packingText?: string | null;
   template?: CommercialOfferTemplate;
 }): CommercialTermSnapshot[] {
   const template = input.template || ENERGYA_COMMERCIAL_OFFER_TEMPLATE;
-  const inc = text(input.incoterm) || 'DAP';
+  const inc = text(input.incoterm);
   const dest = cleanDeliveryDestination(input.destination);
   const deliveryPlace = [inc, dest].filter(Boolean).join(' ');
   const copper = moneyClause(
@@ -348,8 +397,9 @@ export function buildCommercialTerms(input: {
     input.priceAdjustment.unitBasis,
     'Aluminium'
   );
-  const tolerance =
-    input.tolerancePercent != null && Number.isFinite(input.tolerancePercent)
+  const tolerance = input.toleranceText
+    ? input.toleranceText
+    : input.tolerancePercent != null && Number.isFinite(input.tolerancePercent)
       ? `+/- ${input.tolerancePercent}% per drum.`
       : '+/- 5% per drum.';
 
@@ -369,7 +419,12 @@ export function buildCommercialTerms(input: {
     ['PAYMENT', text(input.paymentTerms) || template.paymentDefault],
     ['MANUFACTURER', template.manufacturerDefault],
     ['COUNTRY_OF_ORIGIN', template.countryOfOriginDefault],
-    ['OFFER_VALIDITY', 'Our offer is valid for 48 hours from its date.'],
+    [
+      'OFFER_VALIDITY',
+      input.validityLabel && input.validityLabel !== NOT_SET
+        ? `Our offer is valid for ${input.validityLabel.toLowerCase()} from its date.`
+        : `Offer validity: ${NOT_SET}.`,
+    ],
     ['VAT', template.vatDefault],
     ['ACCEPTANCE', template.acceptanceDefault],
     ['WARRANTY', template.warrantyDefault],
@@ -391,6 +446,7 @@ export function buildIssuedCommercialOfferDocument(input: {
   deliveryTerms?: string | null;
   packingText?: string | null;
   tolerancePercent?: number | null;
+  toleranceText?: string | null;
   copperBase?: unknown;
   aluminiumBase?: unknown;
   metalCurrency?: string | null;
@@ -398,6 +454,8 @@ export function buildIssuedCommercialOfferDocument(input: {
   financialOfferSnapshotId?: string | null;
   productsTotal?: unknown;
   shipmentTotal?: unknown;
+  /** Every group's freight is inside the cable prices (the freight row then names it instead of 0.00). */
+  freightIncludedInPrices?: boolean;
   grandTotal?: unknown;
   customerName: string;
   customerCountry?: string | null;
@@ -450,6 +508,9 @@ export function buildIssuedCommercialOfferDocument(input: {
     financialOfferSnapshotId: input.financialOfferSnapshotId ?? null,
     productsTotal: num(input.productsTotal),
     shipmentTotal: num(input.shipmentTotal),
+    ...(offerFreightInCablePrices({ shipmentTotal: num(input.shipmentTotal), freightIncludedInPrices: input.freightIncludedInPrices })
+      ? { freightIncludedInPrices: true }
+      : {}),
     grandTotal: num(input.grandTotal),
     productsTotalLabel: 'Grand Total (Products)',
     grandTotalLabel: grandTotalLabel(incoterms, destination),
@@ -462,6 +523,7 @@ export function buildIssuedCommercialOfferDocument(input: {
       incoterm: incoterms,
       destination,
       tolerancePercent: input.tolerancePercent ?? null,
+      toleranceText: input.toleranceText ?? null,
       validityLabel,
       packingText: input.packingText,
       template,
@@ -538,6 +600,335 @@ export function draftOfferDisclaimer(): string {
   return 'This draft is not an official issued quotation. It cannot be accepted as the customer offer.';
 }
 
+/** The marking printed on every draft offer, ahead of the disclaimer. */
+export function draftOfferMarking(): string {
+  return `${DRAFT_OFFER_NOT_ISSUED_LABEL}.`;
+}
+
+/**
+ * "Quotation No." of an offer document: the number and revision, or "Draft" when the document carries no
+ * number (a VIP offer before Sales issues it).
+ */
+export function offerQuotationNumberText(offer: { quotationNumber?: string | null; versionNo?: number | null }): string {
+  const value = String(offer.quotationNumber || '').trim();
+  if (!value || value === NOT_SET) return DRAFT_OFFER_NUMBER_LABEL;
+  return `${value} REV.${offer.versionNo ?? 1}`;
+}
+
+export interface CommercialOfferDisplayInput {
+  inquiry: {
+    id: string;
+    inquiryNumber?: string | null;
+    inquiryDate?: string | null;
+    customerName?: string | null;
+    contactPerson?: string | null;
+    customerReference?: string | null;
+    currency?: string | null;
+    incoterms?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    salesAgent?: string | null;
+    quotationOwner?: string | null;
+    commercialMetadata?: Record<string, unknown> | null;
+    /** The current financial offer's shipment total; when set (an offer exists) it is used, even 0. */
+    commercialOfferShipmentTotal?: number | string | null;
+    lines?: Array<{
+      id?: string;
+      lineNumber: number;
+      materialNumber?: string | null;
+      cableDescription?: string | null;
+      conductorMaterial?: string | null;
+      requestedQuantity?: number | string | null;
+      requestedLengthMeters?: number | string | null;
+      cuttingLengthMeters?: number | string | null;
+      cableTolerancePercent?: number | string | null;
+      commercialLineTotal?: number | string | null;
+      sellingPrice?: number | string | null;
+      drumSchedule?: {
+        rows?: Array<{ noOfDrums?: number; cuttingLengthM?: number }>;
+      } | null;
+    }> | null;
+  };
+  quotation?: {
+    id?: string;
+    quotationNumber?: string | null;
+    versionNo?: number | null;
+    createdAt?: string | null;
+    issuedAt?: string | null;
+    validUntil?: string | null;
+    validityDays?: number | null;
+    incoterms?: string | null;
+    shipTo?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    quotationOwner?: string | null;
+    commercialOfferSnapshot?: unknown;
+    lines?: Array<{
+      id?: string;
+      inquiryLineId?: string | null;
+      lineNumber: number;
+      materialNumber?: string | null;
+      itemDescription?: string | null;
+      plannedLengthM?: number | null;
+      sellingPrice?: number | null;
+    }> | null;
+  } | null;
+  freightTotal?: number | null;
+  /** The screen's totals say every group's freight is inside the cable prices. */
+  freightIncludedInPrices?: boolean;
+}
+
+export interface CommercialOfferDisplayResolution {
+  source: 'ISSUED_SNAPSHOT' | 'LIVE_DRAFT';
+  document: HydratedCommercialOfferDocument;
+  unpricedLineNumbers: number[];
+}
+
+export interface AuthoritativeQuotationTotalsResult {
+  productsTotal: number;
+  linesSum: number;
+  approvedSellingPrice: number | null;
+  unpricedLineNumbers: number[];
+  validForIssue: boolean;
+  blockingMessage: string | null;
+}
+
+/**
+ * Single authoritative products-total rule shared by issue validation (`issueV2Quotation`)
+ * and commercial-offer document generation (`buildIssuedOfferForQuotation`).
+ *
+ * Operates strictly on the quotation's included `quotation.lines` (so in Mixed Inquiry V1,
+ * pending custom lines excluded from `quotation.lines` do not block V1 issuance).
+ */
+export function resolveAuthoritativeOfferTotals(input: {
+  quotationSellingPrice?: unknown;
+  lines: ReadonlyArray<{
+    lineNumber: number;
+    lineTotal?: unknown;
+  }>;
+}): AuthoritativeQuotationTotalsResult {
+  const approvedRaw = num(input.quotationSellingPrice);
+  const approvedSellingPrice =
+    approvedRaw != null && approvedRaw > 0
+      ? Math.round(approvedRaw * 100) / 100
+      : null;
+
+  const lineEntries = input.lines.map((l) => {
+    const val = num(l.lineTotal);
+    return {
+      lineNumber: l.lineNumber,
+      lineTotal: val != null && val > 0 ? Math.round(val * 100) / 100 : null,
+    };
+  });
+
+  const unpricedLineNumbers = lineEntries
+    .filter((l) => l.lineTotal == null)
+    .map((l) => l.lineNumber);
+  const linesSum =
+    Math.round(lineEntries.reduce((sum, l) => sum + (l.lineTotal ?? 0), 0) * 100) / 100;
+
+  let blockingMessage: string | null = null;
+  if (unpricedLineNumbers.length > 0 && approvedSellingPrice != null && linesSum <= 0) {
+    blockingMessage = `Quotation has an approved total of ${approvedSellingPrice.toFixed(2)}, but line(s) ${unpricedLineNumbers.join(', ')} are missing per-line selling prices; price every included line before issuing.`;
+  } else if (unpricedLineNumbers.length > 0) {
+    blockingMessage = `Line(s) ${unpricedLineNumbers.join(', ')} are missing selling prices (included lines sum ${linesSum.toFixed(2)}${approvedSellingPrice != null ? ` vs approved total ${approvedSellingPrice.toFixed(2)}` : ''}); price every included cable before issuing.`;
+  } else if (!(linesSum > 0)) {
+    blockingMessage = 'The offer total is 0.00: price every cable (Costing) before issuing it to the customer.';
+  } else if (approvedSellingPrice != null && Math.abs(linesSum - approvedSellingPrice) > 0.01) {
+    blockingMessage = `Approved quotation total (${approvedSellingPrice.toFixed(2)}) does not match the sum of priced line totals (${linesSum.toFixed(2)}); reconcile pricing before issuing.`;
+  }
+
+  const productsTotal =
+    blockingMessage == null && approvedSellingPrice != null
+      ? approvedSellingPrice
+      : linesSum;
+
+  return {
+    productsTotal,
+    linesSum,
+    approvedSellingPrice,
+    unpricedLineNumbers,
+    validForIssue: blockingMessage == null,
+    blockingMessage,
+  };
+}
+
+function parseOfferDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+
+/**
+ * Single client/shared resolution rule for Commercial Offer header & document body:
+ * - Issued quotation -> reads exclusively from the frozen `commercialOfferSnapshot`.
+ * - Draft quotation -> reads live from inquiry + quotation with zero invented defaults
+ *   and zero pro-rata redistribution of unpriced lines.
+ */
+export function resolveCommercialOfferDisplayDocument(
+  input: CommercialOfferDisplayInput
+): CommercialOfferDisplayResolution {
+  const { inquiry, quotation, freightTotal, freightIncludedInPrices } = input;
+  const snapshot = quotation?.commercialOfferSnapshot as IssuedCommercialOfferDocument | null | undefined;
+  if (quotation?.issuedAt && snapshot && typeof snapshot === 'object' && Array.isArray(snapshot.lines)) {
+    const hydrated = hydrateCommercialOfferDocument({ ...snapshot, draft: false });
+    return {
+      source: 'ISSUED_SNAPSHOT',
+      document: hydrated,
+      unpricedLineNumbers: hydrated.lines
+        .filter((l) => l.lineTotal == null)
+        .map((l) => l.lineNumber),
+    };
+  }
+
+  const meta = (inquiry.commercialMetadata || {}) as Record<string, unknown>;
+  const { incoterms, destination } = resolveOfferIncotermAndDestination({
+    quotationIncoterms: quotation?.incoterms,
+    inquiryIncoterms: inquiry.incoterms,
+    metaIncoterms: typeof meta.incoterms === 'string' ? meta.incoterms : null,
+    quotationShipTo: quotation?.shipTo,
+    metaDestination: typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null,
+    inquiryDeliveryTerms: inquiry.deliveryTerms,
+  });
+
+  const documentDate =
+    parseOfferDate(quotation?.createdAt) ??
+    parseOfferDate(inquiry.inquiryDate) ??
+    new Date();
+  const validUntilDate = parseOfferDate(quotation?.validUntil);
+  const currency = text(inquiry.currency) || NOT_SET;
+
+  const toleranceLines = (inquiry.lines || []) as OfferToleranceLine[];
+  const perLineTolerance = offerTolerancesDiffer(toleranceLines);
+  const lines: IssuedCommercialOfferLine[] = (inquiry.lines || []).map((l, idx) => {
+    const scheduleTotalM = Array.isArray(l.drumSchedule?.rows)
+      ? l.drumSchedule!.rows.reduce(
+          (sum, r) => sum + (Number(r.noOfDrums) || 0) * (Number(r.cuttingLengthM) || 0),
+          0
+        )
+      : 0;
+    const totalM =
+      scheduleTotalM > 0
+        ? scheduleTotalM
+        : Number(l.requestedLengthMeters) > 0
+          ? Number(l.requestedLengthMeters)
+          : 0;
+    const moqKm = totalM > 0 ? Math.round((totalM / 1000) * 1000) / 1000 : null;
+    const drumsCount = Array.isArray(l.drumSchedule?.rows)
+      ? l.drumSchedule!.rows.reduce((sum, r) => sum + (Number(r.noOfDrums) || 0), 0)
+      : Number(l.requestedQuantity) > 0
+        ? Number(l.requestedQuantity)
+        : 0;
+    const cuttingM =
+      Array.isArray(l.drumSchedule?.rows) && Number(l.drumSchedule!.rows[0]?.cuttingLengthM) > 0
+        ? Number(l.drumSchedule!.rows[0].cuttingLengthM)
+        : Number(l.cuttingLengthMeters) > 0
+          ? Number(l.cuttingLengthMeters)
+          : 0;
+
+    const qLine =
+      quotation?.lines?.find((ql) => (l.id && ql.inquiryLineId === l.id) || ql.lineNumber === l.lineNumber) ??
+      quotation?.lines?.[idx];
+
+    const explicitTotal =
+      num(qLine?.sellingPrice) ??
+      num(l.commercialLineTotal) ??
+      num(l.sellingPrice);
+    const lineTotal = explicitTotal != null && explicitTotal > 0 ? explicitTotal : null;
+    const unitSellingPrice =
+      lineTotal != null && moqKm != null && moqKm > 0
+        ? Math.round((lineTotal / moqKm) * 100) / 100
+        : null;
+
+    const weights = extractConductorWeightFromDescription(l.cableDescription || '');
+    const matCode = text(l.materialNumber);
+    const descBase = text(l.cableDescription);
+    const subParts = [
+      matCode ? `Code: ${matCode}` : null,
+      drumsCount > 0 && cuttingM > 0 ? `${drumsCount} Drums x ${cuttingM} m` : null,
+    ].filter(Boolean);
+    const itemDescription = withOfferLineTolerance(
+      descBase && subParts.length > 0 ? `${descBase}\n${subParts.join(' · ')}` : descBase || NOT_SET,
+      perLineTolerance ? offerLineToleranceLabel(l as OfferToleranceLine) : null
+    );
+
+    return {
+      lineNumber: l.lineNumber,
+      itemDescription,
+      moqKm,
+      quantityUom: 'KM',
+      cuWeightKgPerKm: weights.cuWeightKgPerKm > 0 ? weights.cuWeightKgPerKm : null,
+      alWeightKgPerKm: weights.alWeightKgPerKm > 0 ? weights.alWeightKgPerKm : null,
+      unitSellingPrice,
+      lineTotal,
+      materialNumber: matCode || null,
+    };
+  });
+
+  const pricedTotal =
+    Math.round(lines.reduce((sum, line) => sum + (line.lineTotal ?? 0), 0) * 100) / 100;
+  // The freight shown on screen first; else the offer's shipment total whenever an offer exists (0 stays 0: costed
+  // freight is inside the cable prices); the header's freight cost only without an offer.
+  const shipmentNum =
+    freightTotal != null && Number.isFinite(Number(freightTotal))
+      ? Number(freightTotal)
+      : offerDocumentShipmentTotal(inquiry.commercialOfferShipmentTotal, meta);
+  const grandTotal = Math.round((pricedTotal + (shipmentNum ?? 0)) * 100) / 100;
+
+  const customerCountry =
+    text(meta.customerCountry) ||
+    text(meta.destinationCountryName) ||
+    null;
+  const customerRef =
+    text(inquiry.customerReference) ||
+    text(meta.customerReference) ||
+    text(inquiry.inquiryNumber) ||
+    null;
+  const ownerName =
+    text(quotation?.quotationOwner) ||
+    text(inquiry.quotationOwner) ||
+    text(inquiry.salesAgent) ||
+    null;
+
+  const built = buildIssuedCommercialOfferDocument({
+    // A live draft has no quotation number: the number appears once Sales issues the offer.
+    quotationNumber: issuedOfferNumber(quotation) ?? '',
+    versionNo: quotation?.versionNo ?? 1,
+    currency,
+    validUntil: validUntilDate,
+    validityDays: quotation?.validityDays ?? null,
+    issuedAt: documentDate,
+    incoterms,
+    destination,
+    paymentTerms: text(quotation?.paymentTerms) || text(inquiry.paymentTerms) || null,
+    deliveryTerms: text(quotation?.deliveryTerms) || text(inquiry.deliveryTerms) || null,
+    // Same Tolerance clause as the issued offer (lines with no tolerance count as 0%).
+    toleranceText: offerToleranceClauseText(toleranceLines),
+    copperBase: meta.copperPriceRate,
+    aluminiumBase: meta.aluminiumPriceRate,
+    metalCurrency: text(meta.copperPriceCurrency) || currency,
+    metalUnitBasis: text(meta.copperPriceUom) || null,
+    productsTotal: pricedTotal,
+    shipmentTotal: shipmentNum,
+    freightIncludedInPrices,
+    grandTotal,
+    customerName: text(inquiry.customerName) || NOT_SET,
+    customerCountry,
+    contactPerson: text(inquiry.contactPerson) || null,
+    customerReference: customerRef,
+    quotationOwner: ownerName,
+    lines,
+    draft: true,
+  });
+
+  const hydrated = hydrateCommercialOfferDocument(built);
+  return {
+    source: 'LIVE_DRAFT',
+    document: hydrated,
+    unpricedLineNumbers: lines.filter((l) => l.lineTotal == null).map((l) => l.lineNumber),
+  };
+}
+
 export function readIssuedCommercialOffer(value: unknown): IssuedCommercialOfferDocument | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Partial<IssuedCommercialOfferDocument>;
@@ -584,8 +975,110 @@ export function formatDocumentNumber(value: unknown, fractionDigits = 0): string
   return n.toLocaleString(undefined, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
 }
 
+/**
+ * The freight row names the freight as inside the cable prices (instead of 0.00) when every group's freight is in
+ * them and no freight amount is added on top. A freight amount above 0 is always shown as an amount.
+ */
+export function offerFreightInCablePrices(
+  doc: { shipmentTotal?: number | null; freightIncludedInPrices?: boolean | null },
+  screenSaysIncluded = false
+): boolean {
+  if (!(doc.freightIncludedInPrices || screenSaysIncluded)) return false;
+  const amount = Number(doc.shipmentTotal ?? 0);
+  return !(Number.isFinite(amount) && amount > 0);
+}
+
+/** The freight row's value: CUSTOMER_FREIGHT_IN_CABLE_PRICES when offerFreightInCablePrices, else the amount. */
+export function offerShipmentValueText(doc: { shipmentTotal?: number | null; currency?: string | null; freightIncludedInPrices?: boolean | null }): string {
+  return offerFreightInCablePrices(doc) ? CUSTOMER_FREIGHT_IN_CABLE_PRICES : formatDocumentMoney(doc.shipmentTotal, doc.currency);
+}
+
 export function formatDocumentMoney(value: unknown, currency?: string | null): string {
   const amount = formatDocumentNumber(value, 2);
   const code = text(currency);
   return code ? `${code} ${amount}` : amount;
+}
+
+/**
+ * The single tolerance value of a set of lines (a line with no tolerance counts as 0%), or null when they
+ * disagree. Offers now use offerToleranceClauseText, which prints each line's own value when lines differ;
+ * this helper is kept for its tests only.
+ */
+export function offerTolerancePercent(lines: Array<{ cableTolerancePercent?: unknown }>): number | null {
+  if (!lines.length) return null;
+  const values = lines.map((line) => {
+    if (line.cableTolerancePercent == null || line.cableTolerancePercent === '') return 0;
+    const n = Number(line.cableTolerancePercent);
+    return Number.isFinite(n) ? n : 0;
+  });
+  const first = values[0];
+  return values.every((value) => Math.abs(value - first) < 0.0001) ? first : null;
+}
+
+/** A line as the offer's tolerance reads it: + from cableTolerancePercent, − from configurationPayload. */
+export interface OfferToleranceLine {
+  cableTolerancePercent?: unknown;
+  configurationPayload?: unknown;
+}
+
+/** The Tolerance clause when the lines' tolerances differ: each line states its own in the table. */
+export const OFFER_TOLERANCE_PER_LINE_TEXT = 'As stated for each line in the Commercial Offer table.';
+
+/** A line's + and − tolerance for the offer; a side with no value counts as 0% (owner decision, 16 Dec 2026). */
+export function offerLineTolerance(line: OfferToleranceLine): { plus: number; minus: number } {
+  const payload =
+    line.configurationPayload && typeof line.configurationPayload === 'object' && !Array.isArray(line.configurationPayload)
+      ? (line.configurationPayload as Record<string, unknown>)
+      : null;
+  const raw = line.cableTolerancePercent;
+  const t = resolveLineTolerance({
+    cableTolerancePercent: typeof raw === 'number' || typeof raw === 'string' ? raw : raw == null ? null : Number(raw),
+    configurationPayload: payload,
+  });
+  return { plus: t.plusPercent ?? 0, minus: t.minusPercent ?? 0 };
+}
+
+/** "+/- 2% per drum" when both sides match, "+2% / -1% per drum" otherwise. */
+export function formatOfferTolerance(t: { plus: number; minus: number }): string {
+  return Math.abs(t.plus - t.minus) < 0.0001 ? `+/- ${t.plus}% per drum` : `+${t.plus}% / -${t.minus}% per drum`;
+}
+
+/** True when the lines do not all share one + and − tolerance (then each line prints its own). */
+export function offerTolerancesDiffer(lines: OfferToleranceLine[]): boolean {
+  if (lines.length < 2) return false;
+  const first = offerLineTolerance(lines[0]);
+  return lines.some((line) => {
+    const t = offerLineTolerance(line);
+    return Math.abs(t.plus - first.plus) >= 0.0001 || Math.abs(t.minus - first.minus) >= 0.0001;
+  });
+}
+
+/**
+ * The Tolerance clause (owner decisions, 16 Dec 2026): one value for every line ("+/- 0% per drum." when no
+ * line has a tolerance); when the lines differ, each line states its own tolerance in the offer table and
+ * the clause points there. Null for an offer with no lines (the template text then applies).
+ */
+export function offerToleranceClauseText(lines: OfferToleranceLine[]): string | null {
+  if (!lines.length) return null;
+  if (offerTolerancesDiffer(lines)) return OFFER_TOLERANCE_PER_LINE_TEXT;
+  return `${formatOfferTolerance(offerLineTolerance(lines[0]))}.`;
+}
+
+/** The text a line shows in the offer table when the lines' tolerances differ. */
+export function offerLineToleranceLabel(line: OfferToleranceLine): string {
+  return `Tolerance ${formatOfferTolerance(offerLineTolerance(line))}`;
+}
+
+/**
+ * Adds a line's tolerance to its offer description: on the code sub-line ("Code: … · 6 Drums x 1000 m")
+ * when the description ends with one, otherwise as a sub-line of its own (both print muted).
+ */
+export function withOfferLineTolerance(description: string, label: string | null): string {
+  if (!label) return description;
+  const parts = description.split('\n');
+  if (parts.length > 1 && /^\s*Code:/i.test(parts[parts.length - 1])) {
+    parts[parts.length - 1] = `${parts[parts.length - 1]} · ${label}`;
+    return parts.join('\n');
+  }
+  return `${description}\n${label}`;
 }

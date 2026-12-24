@@ -9,14 +9,27 @@ import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
   commercialOfferHeading,
   draftOfferDisclaimer,
+  draftOfferMarking,
   formatDocumentMoney,
+  offerShipmentValueText,
   formatDocumentNumber,
   hydrateCommercialOfferDocument,
+  offerQuotationNumberText,
   presentText,
   type IssuedCommercialOfferDocument,
 } from '../domain/commercialOfferDocument';
 import { FORMULA_DEFINITIONS } from '../domain/commercialOfferTemplate';
-import { layoutCableRow, layoutPartyCards, layoutTerms, layoutTotals, pdfKitMetrics } from './commercialOfferPdfLayout';
+import {
+  TERM_CARD_PAD,
+  TERM_DEFS_STYLE,
+  TERM_TEXT_STYLE,
+  TERM_TITLE_STYLE,
+  layoutCableRow,
+  layoutPartyCards,
+  layoutTerms,
+  layoutTotals,
+  pdfKitMetrics,
+} from './commercialOfferPdfLayout';
 
 const NAVY = '#0B3D6E';
 const NAVY_DEEP = '#072A4C';
@@ -182,8 +195,8 @@ function drawTableHeader(doc: PDFKit.PDFDocument, y: number, currency: string) {
 export interface CommercialOfferPdfGeometry {
   pdf: Buffer;
   pageCount: number;
-  /** One entry per Terms & Conditions clause: 0-based page index and top / bottom y in points. */
-  terms: Array<{ page: number; top: number; bottom: number }>;
+  /** One card per Terms & Conditions clause: 0-based page index, top / bottom y and left / right x in points. */
+  terms: Array<{ page: number; top: number; bottom: number; left: number; right: number }>;
 }
 
 export async function renderCommercialOfferPdf(offerInput: IssuedCommercialOfferDocument): Promise<Buffer> {
@@ -214,18 +227,19 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
       doc.fillColor(RED).fillOpacity(0.08).font('Helvetica-Bold').fontSize(72).text('DRAFT', 80, 360, { width: 500 });
       doc.restore();
       doc.fillOpacity(1);
-      doc.fillColor(RED).font('Helvetica-Bold').fontSize(8).text(draftOfferDisclaimer(), LEFT, y + 34, { width: 300 });
+      doc
+        .fillColor(RED)
+        .font('Helvetica-Bold')
+        .fontSize(8)
+        .text(`${draftOfferMarking()} `, LEFT, y + 34, { width: 300, continued: true })
+        .text(draftOfferDisclaimer());
     }
 
     const boxY = y;
     const boxW = 78;
-    const isVip = Boolean(
-      offer.validityLabel === '48 Hours' ||
-      (offer.customer?.customerName || '').toLowerCase().includes('eland')
-    );
-    const validityText = isVip ? '48 Hours' : presentText(offer.validityLabel || '48 Hours');
+    const validityText = presentText(offer.validityLabel);
     const boxes = [
-      ['Quotation No.', `${presentText(offer.quotationNumber)} REV.${offer.versionNo}`, false],
+      ['Quotation No.', offerQuotationNumberText(offer), false],
       ['Date', offerDateLabel(offer.generatedAt), false],
       ['Validity', validityText, true],
     ];
@@ -354,7 +368,7 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
 
     const totals = [
       [offer.productsTotalLabel, formatDocumentMoney(offer.productsTotal, offer.currency), false],
-      [presentText(offer.shippingLabel), formatDocumentMoney(offer.shipmentTotal, offer.currency), false],
+      [presentText(offer.shippingLabel), offerShipmentValueText(offer), false],
       [presentText(offer.grandTotalLabel), formatDocumentMoney(offer.grandTotal, offer.currency), true],
     ] as const;
     const totalsBlock = { x: 300, width: 267 };
@@ -382,13 +396,16 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
     });
     y += 8;
 
-    // Terms & Conditions: one full-width stack that stays together (see layoutTerms).
-    const termsLayout = layoutTerms(metrics, offer.terms, {
+    // Terms & Conditions: clause cards on a two-column grid that stays together (see layoutTerms).
+    const defsText = FORMULA_DEFINITIONS.map((row) => `${row.code} ${row.meaning}`).join('   ');
+    const termInputs = offer.terms.map((term, index) => ({ code: term.code, text: term.text, title: `2.${index + 1} ${term.title}` }));
+    const termsLayout = layoutTerms(metrics, termInputs, {
       startY: y,
       pageTop: COMPACT_PAGE_TOP,
       pageBottom: PAGE_BOTTOM,
       width: WIDTH,
-      defsText: FORMULA_DEFINITIONS.map((row) => `${row.code} ${row.meaning}`).join('   '),
+      left: LEFT,
+      defsText,
     });
     const firstTermsPage = doc.bufferedPageRange().count - 1;
     let termsPage = 0;
@@ -401,30 +418,48 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
     };
     goToPage(termsLayout.headingPage);
     doc.rect(LEFT, termsLayout.headingTop, WIDTH, 16).fill(NAVY);
-    doc.fillColor('white').font('Helvetica-Bold').fontSize(8).text('2. TERMS & CONDITIONS', LEFT + 10, termsLayout.headingTop + 4);
+    doc.rect(LEFT, termsLayout.headingTop, 4, 16).fill(RED);
+    doc.fillColor('white').font('Helvetica-Bold').fontSize(8).text('2. TERMS & CONDITIONS', LEFT + 12, termsLayout.headingTop + 4);
 
     offer.terms.forEach((term, index) => {
       const slot = termsLayout.placements[index];
       goToPage(slot.page);
-      drawCircleIcon(doc, LEFT, slot.top, String(index + 1), TEAL);
-      doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(7.5).text(`2.${index + 1} ${term.title}`, LEFT + 16, slot.titleTop, {
-        width: slot.textWidth,
+      const h = slot.bottom - slot.top;
+      const tinted = Boolean(slot.adjustment);
+      doc.roundedRect(slot.x, slot.top, slot.width, h, 5).fill(tinted ? '#EEF5FA' : '#FFFFFF');
+      doc.save();
+      doc.roundedRect(slot.x, slot.top, slot.width, h, 5).clip();
+      doc.rect(slot.x, slot.top, 3, h).fill(tinted ? NAVY : TEAL);
+      doc.restore();
+      doc.roundedRect(slot.x, slot.top, slot.width, h, 5).lineWidth(0.7).strokeColor(tinted ? '#B9D3E6' : RULE).stroke();
+      const innerX = slot.x + TERM_CARD_PAD;
+      drawCircleIcon(doc, innerX, slot.titleTop - 2, String(index + 1), tinted ? NAVY : TEAL);
+      doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(TERM_TITLE_STYLE.size).text(termInputs[index].title, innerX + 18, slot.titleTop, {
+        width: slot.textWidth - 18,
       });
-      doc.fillColor(MUTED).font('Helvetica').fontSize(6.5).text(term.text, LEFT + 16, slot.textTop, { width: slot.textWidth });
+      doc
+        .fillColor('#3E4C5C')
+        .font(TERM_TEXT_STYLE.font)
+        .fontSize(TERM_TEXT_STYLE.size)
+        .text(term.text, innerX, slot.textTop, { width: slot.textWidth, lineGap: TERM_TEXT_STYLE.lineGap });
       if (slot.adjustment) {
-        doc.roundedRect(LEFT + 16, slot.adjustment.boxTop, slot.textWidth - 6, slot.adjustment.boxHeight, 3).fill('#EAF3F6');
-        doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(7).text(offer.priceAdjustment.formula, LEFT + 20, slot.adjustment.boxTop + 4, {
-          width: slot.textWidth - 14,
+        doc.roundedRect(innerX, slot.adjustment.boxTop, slot.textWidth, slot.adjustment.boxHeight, 3).fill('#FFFFFF');
+        doc.roundedRect(innerX, slot.adjustment.boxTop, slot.textWidth, slot.adjustment.boxHeight, 3).lineWidth(0.6).strokeColor('#B9D3E6').stroke();
+        doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(8).text(offer.priceAdjustment.formula, innerX + 8, slot.adjustment.boxTop + 7, {
+          width: slot.textWidth - 16,
         });
-        doc.fillColor(MUTED).font('Helvetica').fontSize(5.8).text(
-          FORMULA_DEFINITIONS.map((row) => `${row.code} ${row.meaning}`).join('   '),
-          LEFT + 16,
-          slot.adjustment.defsTop,
-          { width: slot.adjustment.defsWidth }
-        );
+        doc.fillColor(MUTED).font(TERM_DEFS_STYLE.font).fontSize(TERM_DEFS_STYLE.size).text(defsText, innerX, slot.adjustment.defsTop, {
+          width: slot.adjustment.defsWidth,
+        });
       }
     });
-    terms = termsLayout.placements.map((slot) => ({ page: firstTermsPage + slot.page, top: slot.top, bottom: slot.bottom }));
+    terms = termsLayout.placements.map((slot) => ({
+      page: firstTermsPage + slot.page,
+      top: slot.top,
+      bottom: slot.bottom,
+      left: slot.x,
+      right: slot.x + slot.width,
+    }));
 
     const range = doc.bufferedPageRange();
     pageCount = range.count;

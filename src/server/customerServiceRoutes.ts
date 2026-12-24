@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { isCustomerScopeForbidden } from './customerScopeGuard';
 import {
   assertCanCreateServiceCase,
   assertCanUpdateServiceCase,
@@ -27,6 +28,7 @@ import {
   summarizeCustomerServiceCases,
 } from './customerServiceRepository';
 import { getOrCreateSupportChatSession, postSupportChatMessage, requestEngineerSupport } from './supportChatRepository';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 
 export const customerServiceRouter = Router();
 
@@ -41,10 +43,20 @@ async function requireServiceAuth(
     return null;
   }
   try {
-    if (mode === 'create') assertCanCreateServiceCase(actor);
-    else if (mode === 'update') assertCanUpdateServiceCase(actor);
-    else assertCanViewServiceCase(actor);
-    assertCustomerBusinessScope(actor);
+    if (actor.userType === 'customer') {
+      const permission = mode === 'create'
+        ? 'CUSTOMER_PORTAL:SERVICE_CASE:CREATE'
+        : mode === 'update'
+          ? 'CUSTOMER_PORTAL:SERVICE_CASE:UPDATE'
+          : 'CUSTOMER_PORTAL:SERVICE_CASE:VIEW';
+      await assertCustomerPortalPermission(actor, permission);
+      assertCustomerBusinessScope(actor);
+    } else {
+      if (mode === 'create') assertCanCreateServiceCase(actor);
+      else if (mode === 'update') assertCanUpdateServiceCase(actor);
+      else assertCanViewServiceCase(actor);
+      assertCustomerBusinessScope(actor);
+    }
   } catch (err) {
     if (err instanceof DomainError) {
       if (err.code === 'CONFIGURATION_REQUIRED') {
@@ -61,11 +73,23 @@ async function requireServiceAuth(
 function sendDomainError(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
   if (err instanceof DomainError) {
     const status =
-      err.code === 'NOT_FOUND' ? 404 : err.code === 'UNAUTHORIZED' ? 403 : err.code === 'VALIDATION_FAILED' ? 400 : 409;
+      err.code === 'NOT_FOUND'
+        ? 404
+        : err.code === 'UNAUTHORIZED' || isCustomerScopeForbidden(err)
+          ? 403
+          : err.code === 'VALIDATION_FAILED'
+            ? 400
+            : 409;
     res.status(status).json({ error: err.message, code: err.code, details: err.details });
     return true;
   }
   return false;
+}
+
+/** An unexpected failure in the support chat: log it, and show the customer a plain message, never the database's. */
+function sendChatFailure(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
+  console.error('Support chat request failed', err);
+  res.status(500).json({ error: 'Something went wrong in the support chat. Please try again.' });
 }
 
 customerServiceRouter.get('/categories', async (req, res) => {
@@ -156,7 +180,7 @@ customerServiceRouter.get('/chat', async (req, res) => {
     res.json({ session });
   } catch (err: any) {
     if (sendDomainError(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 
@@ -168,7 +192,7 @@ customerServiceRouter.post('/chat/messages', async (req, res) => {
     res.status(201).json({ session });
   } catch (err: any) {
     if (sendDomainError(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 
@@ -180,7 +204,7 @@ customerServiceRouter.post('/chat/request-engineer', async (req, res) => {
     res.status(201).json({ session });
   } catch (err: any) {
     if (sendDomainError(res, err)) return;
-    res.status(500).json({ error: err.message });
+    sendChatFailure(res, err);
   }
 });
 

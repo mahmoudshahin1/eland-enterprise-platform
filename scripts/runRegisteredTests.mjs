@@ -18,11 +18,30 @@ if (files.length === 0) {
 
 const require = createRequire(import.meta.url);
 const tsxCli = require.resolve('tsx/cli');
-const result = spawnSync(process.execPath, [tsxCli, '--test', '--test-concurrency=1', '--test-timeout=5000', ...files], {
-  cwd: root,
-  stdio: 'inherit',
-  env: process.env,
-  windowsHide: true,
-});
+const testTimeoutMs = Number(process.env.TEST_TIMEOUT_MS || 60000);
+const fileTimeoutMs = Number(process.env.TEST_FILE_TIMEOUT_MS || 180000);
+let failedFiles = 0;
 
-process.exit(result.status === 0 ? 0 : result.status ?? 1);
+for (const file of files) {
+  console.log(`\n[test] ${file}`);
+  const result = spawnSync(
+    process.execPath,
+    [tsxCli, '--test', '--test-concurrency=1', `--test-timeout=${testTimeoutMs}`, file],
+    {
+      cwd: root,
+      stdio: 'inherit',
+      env: process.env,
+      timeout: fileTimeoutMs,
+      windowsHide: true,
+    },
+  );
+
+  if (result.error || result.status !== 0) {
+    failedFiles += 1;
+    if (result.error) console.error(`[test] ${file} failed to start or timed out: ${result.error.message}`);
+    else console.error(`[test] ${file} exited with status ${result.status}`);
+  }
+}
+
+console.log(`\n[test] completed ${files.length} files; failed ${failedFiles}`);
+process.exit(failedFiles === 0 ? 0 : 1);

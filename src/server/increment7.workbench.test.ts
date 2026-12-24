@@ -248,10 +248,10 @@ describe('Increment 7 — Technical Office Engineering Workbench & Batch Approva
   });
 
   // Test 8: Unauthorized bulk approval
-  it('Test 8: Customer attempting bulk approval is blocked with 403 UNAUTHORIZED', () => {
+  it('Test 8: Customer attempting bulk approval is blocked with 403 FORBIDDEN', () => {
     assert.throws(
       () => assertCanApproveEngineeringMapping(actorCustomer),
-      (err: unknown) => err instanceof DomainError && err.code === 'UNAUTHORIZED'
+      (err: unknown) => err instanceof DomainError && err.code === 'FORBIDDEN'
     );
   });
 

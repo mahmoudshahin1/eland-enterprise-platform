@@ -9,7 +9,6 @@ import {
   Gem,
   Upload,
   ClipboardCheck,
-  History,
   Settings,
   Component,
   Plus,
@@ -20,6 +19,7 @@ import {
   ShieldCheck,
   BadgeCheck,
   SlidersHorizontal,
+  Inbox,
   LucideIcon,
 } from 'lucide-react';
 import { PanelIntent } from './panels/types';
@@ -50,8 +50,10 @@ export type CostingNavItem = {
   label: string;
   icon: LucideIcon;
   intent?: PanelIntent;
-  /** Opens another module of the app instead of a costing page (e.g. the global Audit Trail). */
+  /** Opens another view of the app instead of a costing page (e.g. the Costing box). */
   href?: string;
+  /** Shown only to users who work the Costing box (Costing users and administrators). */
+  requiresQuotationBox?: boolean;
 };
 
 export type CostingNavGroup = {
@@ -65,12 +67,32 @@ export type CostingTabNavigation = {
   intent?: PanelIntent;
 };
 
+/** Route of the Costing box (the quotations waiting for Costing); see CostingHub. */
+export const COSTING_BOX_HREF = '/internal/costing?tab=quotation_box';
+export const COSTING_BOX_NAV_KEY = 'costing_box';
+
 /**
  * rc6 consolidated Costing navigation: 18 sidebar entries became 6 clean sections.
+ * The first section, Work, opens the Costing box. The Audit Trail is reached from the
+ * main menu under this navigation (it used to be listed twice).
  * Pages that used to have their own entry now open as tabs inside their section
  * (see COSTING_SECTION_TABS), so every existing deep link (?tab=<page>) keeps working.
  */
 export const COSTING_NAV_GROUPS: CostingNavGroup[] = [
+  {
+    title: 'WORK',
+    defaultOpen: true,
+    items: [
+      {
+        navKey: COSTING_BOX_NAV_KEY,
+        id: 'dashboard',
+        label: 'Costing box',
+        icon: Inbox,
+        href: COSTING_BOX_HREF,
+        requiresQuotationBox: true,
+      },
+    ],
+  },
   {
     title: 'OVERVIEW',
     defaultOpen: true,
@@ -101,11 +123,6 @@ export const COSTING_NAV_GROUPS: CostingNavGroup[] = [
     title: 'COMMERCIAL PRICING',
     defaultOpen: true,
     items: [{ navKey: 'pricing_rules', id: 'pricing_rules', label: 'Pricing Rules', icon: Percent }],
-  },
-  {
-    title: 'AUDIT',
-    defaultOpen: true,
-    items: [{ navKey: 'audit', id: 'audit', label: 'Audit Trail', icon: History, href: '/internal/audit?entity=Costing' }],
   },
 ];
 
@@ -150,7 +167,7 @@ export function costingSectionTabsFor(page: CostingV3Page) {
 export function costingNavKeyFor(page: CostingV3Page): string | null {
   const section = costingSectionTabsFor(page);
   if (section) return section.section;
-  return COSTING_NAV.find((item) => item.id === page)?.navKey ?? null;
+  return COSTING_NAV.find((item) => item.id === page && !item.href)?.navKey ?? null;
 }
 
 /** Pages retired in rc6 that now live elsewhere: Scrap Rules is a tab of CostSheet Parameters. */

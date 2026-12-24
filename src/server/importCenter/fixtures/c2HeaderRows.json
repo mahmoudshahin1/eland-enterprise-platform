@@ -1,0 +1,169 @@
+{
+ "_note": "Header rows only, read from data/c2-source/*.xlsx (no data rows).",
+ "files": {
+  "Energya_C2_Data_1_Cables_Drums.xlsx": [
+   {
+    "sheetName": "Cables",
+    "headers": [
+     "Material No.",
+     "C2 No.",
+     "Designation",
+     "Designation 2",
+     "Kind",
+     "Type",
+     "Status",
+     "Blocked",
+     "Customer Group",
+     "Put-up",
+     "Family",
+     "Cores",
+     "Outer Diameter mm",
+     "Weight kg/km",
+     "Created",
+     "Changed"
+    ]
+   },
+   {
+    "sheetName": "Drums",
+    "headers": [
+     "Drum No.",
+     "Designation",
+     "Class",
+     "Category",
+     "Flange Diameter mm",
+     "Core Diameter mm",
+     "Total Width mm",
+     "Usable Width mm",
+     "Edge mm",
+     "Drum Weight kg",
+     "Max Load kg",
+     "Property",
+     "Extra Info",
+     "Material Status",
+     "Blocked"
+    ]
+   },
+   {
+    "sheetName": "Put-up to Drums",
+    "headers": [
+     "Put-up",
+     "Cables / Materials with it",
+     "Drum No.",
+     "Drum Class",
+     "Drum Category",
+     "Flange Diameter mm",
+     "Usable Width mm",
+     "Max Load kg"
+    ]
+   },
+   {
+    "sheetName": "Drums Used per Cable",
+    "headers": [
+     "Material No.",
+     "Designation",
+     "Drum / LC Type",
+     "LC Type Name",
+     "Class",
+     "Times Used",
+     "Total Quantity",
+     "Last Used"
+    ]
+   },
+   {
+    "sheetName": "Customer Groups",
+    "headers": [
+     "Customer Group",
+     "Cables",
+     "All Materials",
+     "Put-up Types Used"
+    ]
+   },
+   {
+    "sheetName": "All Materials",
+    "headers": [
+     "Material No.",
+     "C2 No.",
+     "Designation",
+     "Designation 2",
+     "Kind",
+     "Type",
+     "Status",
+     "Blocked",
+     "Customer Group",
+     "Put-up",
+     "Family",
+     "Cores",
+     "Outer Diameter mm",
+     "Weight kg/km",
+     "Created",
+     "Changed"
+    ]
+   }
+  ],
+  "Energya_C2_Data_2_DBOM_Routing.xlsx": [
+   {
+    "sheetName": "DBOM",
+    "headers": [
+     "DBOM / Material No.",
+     "C2 No.",
+     "Variant",
+     "Designation",
+     "Type",
+     "Status",
+     "Items",
+     "Created",
+     "Changed"
+    ]
+   },
+   {
+    "sheetName": "DBOM Items",
+    "headers": [
+     "DBOM / Material No.",
+     "Variant",
+     "Pos.",
+     "Component No.",
+     "Component Designation",
+     "Component Type",
+     "Layer / Part",
+     "No. of Elements",
+     "No. of Drums/Spools",
+     "Material Type"
+    ]
+   },
+   {
+    "sheetName": "Routings",
+    "headers": [
+     "Material No.",
+     "C2 No.",
+     "Variant",
+     "Preferred",
+     "Status",
+     "Lot Size",
+     "Operations",
+     "Created",
+     "Changed"
+    ]
+   }
+  ],
+  "Energya_C2_Data_3_MBOM.xlsx": [
+   {
+    "sheetName": "MBOM (Preferred Routing)",
+    "headers": [
+     "Material No.",
+     "Routing Variant",
+     "Op. No.",
+     "Machine",
+     "Operation Type",
+     "Item",
+     "Component No.",
+     "Component Designation",
+     "Component Type",
+     "Quantity",
+     "Quantity incl. Scrap",
+     "Scrap %",
+     "For Quantity"
+    ]
+   }
+  ]
+ }
+}

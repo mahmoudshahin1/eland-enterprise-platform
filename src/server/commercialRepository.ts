@@ -1,8 +1,15 @@
+import { resolveInquiryProcess } from './inquiryProcessRepository';
+import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@prisma/client';
+import { lineToleranceLocksDrumTolerance, resolveLineTolerance } from '../domain/drumScheduleSummary';
 import { applyCostingOverrides, type CostingInputOverrides } from './costing/costingInputOverrides';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
-import { allocateVipInquiryNumber } from './numberSequenceService';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
+import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
+import { inquiryNumberSequenceFor, isSalesQuotationRecord, legacyInquiryNumbers, recordNoun } from '../domain/salesQuotationNumber';
+import { lockSalesOfferNumberTx, nextOfferVersionNo, salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
+import { legacyNumberWhere } from './legacyInquiryNumber';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { evaluatePersistedCable, listDrums } from './masterDataRepository';
 import { sendToTechnicalOffice } from './customCableRequestService';
@@ -40,11 +47,44 @@ import { notifyStandardWorkflowEvent } from './standardWorkflowNotifications';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { issue } from '../platform/errors/domainError';
 import { RequestActor } from './auth';
-import { portalInquiryEditable, portalLifecycleFromInquiry, withPortalLifecycle } from '../domain/inquiryPortalLifecycle';
+import { readStoredFile, writeStoredFile } from './fileStorage';
+import {
+  isInquirySentOrSubmitted,
+  CUSTOMER_NEVER_WRITES_METADATA_KEYS,
+  CUSTOMER_V2_EDITABLE_METADATA_KEYS,
+  STAFF_PRICED_METADATA_KEYS,
+  lockedHeaderFieldChanged,
+  portalInquiryHeaderLocked,
+  isRevisionWorthyHeaderPatch,
+  keepServerOwnedPortalMetadata,
+  portalInquiryEditable,
+  portalLifecycleFromInquiry,
+} from '../domain/inquiryPortalLifecycle';
+import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
+import { assertInquiryVersionWritable, assertVersionPriceable, quotationFlowLockedReason } from './inquiryVersionGuard';
+import {
+  DEFAULT_INQUIRY_FILE_VISIBILITY,
+  inquiryFileDepartmentOf,
+  inquiryFileViewerOf,
+  inquiryFileVisibleTo,
+  type InquiryFileViewer,
+  isInquiryFileVisibilityValue,
+  mayChooseFileVisibility,
+  mayRemoveInquiryFile,
+  type InquiryFileVisibilityValue,
+} from '../domain/inquiryFileVisibility';
+import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
+import { INQUIRY_LOCKED_LINE, inquiryEditBlockedReason } from '../domain/inquiryVersioning';
 import { lookupCustomerMasterId, resolveCustomerMasterIdForActor, assertCustomerBusinessScope } from './customerScope';
+import { customerOwnershipKeys } from './customerScopeGuard';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { applyMarketMetalSourceOnUpdate, applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { assertInquiryMetalOverridePatchAllowed } from '../domain/inquiryMetalOverridePolicy';
-import { requiredMetalsForStoredInquiry, snapshotMissingInquiryMetalPrices } from './marketMetalPriceDefaultRepository';
+import {
+  getEffectiveCreateTimeMarketMetalDefaults,
+  requiredMetalsForStoredInquiry,
+  snapshotMissingInquiryMetalPrices,
+} from './marketMetalPriceDefaultRepository';
 import {
   AddInquiryLineInput,
   CreateInquiryInput,
@@ -56,11 +96,17 @@ import {
   applyInquiryProcessToMetadata,
   commercialMetadataRecord,
   preserveImmutableInquiryProcess,
-  resolveInquiryProcess,
+  inquiryProcessForCreator,
   stripClientInquiryProcessOverrides,
 } from '../domain/inquiryProcessResolver';
 import { appendServerAudit } from './serverAudit';
-import { assertStandardSubmitAllowed, getInquiryProcessCode } from '../domain/inquiryProcessCommands';
+import {
+  cancelReasonProblem,
+  isCancelRequestPending,
+  normalizeCancelReason,
+  salesOrderExistsForCancel,
+} from '../domain/inquiryCancelRequest';
+import { assertStandardSubmitAllowed, canSubmitInquiry, getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import {
   inquiryLineCableIdentityChanged,
@@ -72,6 +118,17 @@ import {
 } from './workflowRuntimeRepository';
 import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
+import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
+import { issuedOfferNumber, realQuotationNumber } from '../domain/quotationDraftNumber';
+import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
+import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
+import { allowedDrumCodesForLine } from './packing/linePackingResolve';
+
+/** A JSON column value: a missing or null payload is stored as JSON null. */
+function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  return value === null || value === undefined ? Prisma.JsonNull : (value as Prisma.InputJsonValue);
+}
 
 const inquiryLineAttachmentSelect = {
   id: true,
@@ -227,35 +284,27 @@ export async function createInquiry(
     customerMasterId = (await lookupCustomerMasterId(customerId)) || (await resolveCustomerMasterIdForActor(actor));
     customerName = input.customerName || null;
   }
+  // A6: no new inquiry / RFQ / quotation for an INACTIVE company (409 "Activate customer before quoting").
+  await assertCustomerActiveForQuoting(prisma, customerMasterId);
 
   const strippedInputMetadata = stripClientInquiryProcessOverrides(
     commercialMetadataRecord(input.commercialMetadata)
   );
-  const baseMetadata = applySystemMarketMetalDefaultsOnCreate(strippedInputMetadata, {
-    copper: null,
-    aluminium: null,
-  });
-  const resolvedProcess = await resolveInquiryProcess(customerMasterId);
+  const systemMetalDefaults = await getEffectiveCreateTimeMarketMetalDefaults();
+  const baseMetadata = applySystemMarketMetalDefaultsOnCreate(strippedInputMetadata, systemMetalDefaults);
+  // Item 15: a sales-created inquiry runs the Standard path for every customer; a customer's own inquiry
+  // keeps the customer's process. The configuration channel below still follows the customer, as before.
+  const customerProcess = await resolveInquiryProcess(customerMasterId);
+  const resolvedProcess = inquiryProcessForCreator(actor.userType, customerProcess);
 
-  // Number is allocated once the process is known.
-  // VIP Fast Track: INQ-YY-MM-000001 (monthly, lock-safe, no fallback).
-  // Standard: unchanged — portal sequence with the existing fallback.
-  let inquiryNumber: string;
-  if (resolvedProcess.processCode === 'VIP_FAST_TRACK') {
-    inquiryNumber = await allocateVipInquiryNumber(actor);
-  } else {
-    const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-    try {
-      const { allocatePortalInquiryNumber } = await import('./inquiryPortalLifecycleRepository');
-      inquiryNumber = await allocatePortalInquiryNumber(actor);
-    } catch {
-      inquiryNumber = `INQ-${stamp}-${rand}`;
-    }
-  }
-  const groupKey = input.customerReference || inquiryNumber;
+  // Every inquiry tier shares the canonical yearly sequence and allocates inside
+  // the same transaction as the document insert.
+  let inquiryNumber = '';
+  let groupKey = input.customerReference || inquiryNumber;
 
   const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
+  // Owner rules match the creator by id (item 0).
+  commercialMetadata[CREATED_BY_USER_ID_KEY] = actor.id ?? null;
   if (actor.userType !== 'customer' && input.customerMasterId) {
     commercialMetadata.originChannel = 'SALES_RFQ';
     commercialMetadata.createdOnBehalfBy = actor.name || actor.email || actor.id || 'user';
@@ -263,8 +312,8 @@ export async function createInquiry(
   // VIP Fast Track and explicit Standard assignments enter the V2 configuration path.
   // SYSTEM_DEFAULT Version A creates stay off that channel and keep the existing submit contract.
   if (
-    resolvedProcess.processCode === 'VIP_FAST_TRACK' ||
-    (resolvedProcess.processCode === 'STANDARD_WORKFLOW' && resolvedProcess.source !== 'SYSTEM_DEFAULT')
+    customerProcess.processCode === 'VIP_FAST_TRACK' ||
+    (customerProcess.processCode === 'STANDARD_WORKFLOW' && customerProcess.source !== 'SYSTEM_DEFAULT')
   ) {
     commercialMetadata.workflowChannel = 'V2_CONFIGURATION';
   }
@@ -294,7 +343,6 @@ export async function createInquiry(
       if (contactPhone) commercialMetadata.contactPhone = contactPhone;
     }
   }
-  commercialMetadata.displayInquiryNumber = inquiryNumber;
   commercialMetadata.portalLifecycle = 'OPEN';
   if (!customerName) customerName = actor.userType === 'customer' ? actor.name || 'Customer' : 'Energya Client';
   const incoterms = defaultNewInquiryIncoterm({
@@ -303,8 +351,14 @@ export async function createInquiry(
     activeMaster: activeIncoterms,
   });
 
-  const inquiry = await prisma.commercialInquiry.create({
-    data: {
+  const inquiry = await prisma.$transaction(async (tx) => {
+    // Item 6: a Sales quotation is numbered QUO…, a customer's inquiry INQ….
+    inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(commercialMetadata), new Date())).value;
+    // The inquiry number is the stable parent key; a shared customer reference must not merge two inquiries.
+    groupKey = inquiryNumber;
+    commercialMetadata.displayInquiryNumber = inquiryNumber;
+    return tx.commercialInquiry.create({
+      data: {
       inquiryNumber,
       customerId,
       customerMasterId,
@@ -328,8 +382,9 @@ export async function createInquiry(
       isCurrent: true,
       createdBy: actor.name || actor.email || 'user',
       modifiedBy: actor.name || actor.email || 'user',
-    },
-    include: { lines: true, quotations: true },
+      },
+      include: { lines: true, quotations: true },
+    });
   });
 
   appendAudit({
@@ -454,10 +509,12 @@ export type InquiryListFilter = {
 export function inquiryListWhere(filter?: InquiryListFilter): Prisma.CommercialInquiryWhereInput {
   const andList: Prisma.CommercialInquiryWhereInput[] = [];
 
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer filter that was asked for but is empty is denied (403), never dropped.
+  const owned = customerOwnershipKeys(filter);
+  if (owned) {
     const or: Prisma.CommercialInquiryWhereInput[] = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     andList.push({ OR: or });
   } else if (filter?.customerId) {
     andList.push({ customerId: filter.customerId });
@@ -482,12 +539,15 @@ export function inquiryListWhere(filter?: InquiryListFilter): Prisma.CommercialI
     }
   }
   if (filter?.q) {
+    const legacy = legacyNumberWhere(filter.q);
     andList.push({
       OR: [
         { inquiryNumber: { contains: filter.q, mode: 'insensitive' } },
         { customerName: { contains: filter.q, mode: 'insensitive' } },
         { customerReference: { contains: filter.q, mode: 'insensitive' } },
         { projectName: { contains: filter.q, mode: 'insensitive' } },
+        // Item 6: the old INQ number of a renumbered Sales quotation still finds it.
+        ...(legacy ? [legacy] : []),
       ],
     });
   }
@@ -531,7 +591,11 @@ export async function listInquiries(filter?: InquiryListFilter) {
   return { total, page, pageSize, inquiries: rows };
 }
 
-export async function getInquiryById(id: string) {
+/**
+ * One inquiry with its cables, quotations and files. `viewer` is who the reply is for (inquiryFileViewerOf(actor)): the
+ * file list follows the same rule as the file list endpoint. A caller that gives no viewer gets no files at all.
+ */
+export async function getInquiryById(id: string, viewer?: InquiryFileViewer) {
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id }, { inquiryNumber: id }] },
@@ -541,10 +605,15 @@ export async function getInquiryById(id: string) {
         include: inquiryLineAttachmentsInclude,
       },
       quotations: { orderBy: [{ quotationNumber: 'asc' }, { versionNo: 'desc' }] },
-      attachments: { orderBy: { createdAt: 'desc' }, select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true } },
+      attachments: { orderBy: { createdAt: 'desc' }, select: inquiryFileListSelect },
     },
   });
   if (!inquiry) return inquiry;
+  inquiry.attachments = viewer ? await inquiryFilesVisibleTo(inquiry.id, inquiry.attachments, viewer) : [];
+  // A calculated draft whose cables, drums or priced header changed goes back to Draft before anyone reads it.
+  const { settleStaleInquiryCalculation } = await import('./inquiryPortalLifecycleRepository');
+  const settled = await settleStaleInquiryCalculation(inquiry);
+  if (settled !== inquiry) inquiry.commercialMetadata = settled.commercialMetadata;
   const materialNumbers = inquiry.lines
     .map((line) => line.materialNumber)
     .filter((value): value is string => Boolean(value));
@@ -578,24 +647,10 @@ export async function addInquiryLine(
   actor: { id?: string; name?: string; email?: string; userType?: string; customerId?: string; customerMasterIds?: string[] }
 ) {
   const prisma = requirePrisma();
-  const inquiry = await prisma.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+  const { inquiry } = await resolveMutableInquiryForEdit(inquiryId, actor as RequestActor, {
+    isLineWrite: true,
+    reason: 'Inquiry line added after calculation/submission',
   });
-
-  if (!inquiry) {
-    const err = new Error(`Inquiry ${inquiryId} not found.`);
-    (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
-
-  assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-
-  if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be in DRAFT to add lines.`);
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
 
   const nextLineNumber = inquiry.lines.length > 0 ? Math.max(...inquiry.lines.map((l) => l.lineNumber)) + 1 : 1;
   const requestedQuantity = positiveNumber(input.requestedQuantity) ?? 1;
@@ -687,7 +742,8 @@ export async function addInquiryLine(
       drumSchedule: input.drumSchedule
         ? (input.drumSchedule as unknown as Prisma.InputJsonValue)
         : null,
-      configurationPayload: (input.configurationPayload as unknown as Prisma.InputJsonValue) || null,
+      // A new line never carries a new-cable record from the client: only the Technical Office build writes one.
+      configurationPayload: (withoutLineNewCable(input.configurationPayload) as unknown as Prisma.InputJsonValue) || null,
       cableAuthorityStatus,
       technicalOfficeRequestId,
       costingReadinessStatus,
@@ -752,13 +808,15 @@ export async function submitInquiry(
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   assertStandardSubmitAllowed(inquiry);
+  // Technical Office path: a version on the path is submitted or priced only after release.
+  assertVersionPriceable(inquiry);
 
   // V2 configuration inquiries cannot fall through to the Version A submit contract.
   // Version A inquiries (workflowChannel is not V2_CONFIGURATION) keep that contract.
   if (isV2InquiryMetadata(inquiry.commercialMetadata)) {
     const { submitV2Inquiry } = await import('./v2InquiryConfigurationRepository');
     await submitV2Inquiry(inquiry.id, actor as RequestActor);
-    return getInquiryById(inquiry.id);
+    return getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
   }
 
   if (inquiry.lines.length === 0) {
@@ -900,34 +958,79 @@ export async function sendInquiryToSales(
   const fulfillmentType = input.fulfillmentType === 'SALES_AGREEMENT' ? 'SALES_AGREEMENT' : 'DIRECT_ORDER';
   const existingMeta = (found.commercialMetadata || {}) as Record<string, unknown>;
   if (existingMeta.submittedToSales === true) {
-    return { inquiry: await getInquiryById(found.id), alreadySent: true };
+    return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: true };
   }
   if (found.lines.length === 0) {
     const err = new Error('Add at least one cable line before sending the inquiry to Sales.') as Error & { code: string };
     err.code = 'EMPTY_INQUIRY';
     throw err;
   }
+  if (getInquiryProcessCode(found) === 'VIP_FAST_TRACK') {
+    // The customer approves what Calculate priced: the current version, calculated, with nothing changed since.
+    const { settleStaleInquiryCalculation } = await import('./inquiryPortalLifecycleRepository');
+    const settled = await settleStaleInquiryCalculation(found);
+    if (found.isCurrent === false || portalLifecycleFromInquiry(settled) !== 'NOT_SUBMITTED') {
+      const err = new Error(
+        found.isCurrent === false
+          ? 'This is an earlier version. Open the current version to send it to Sales.'
+          : 'Calculate the inquiry first: the cables, drums or terms changed after the last Calculate.'
+      ) as Error & { code: string };
+      err.code = 'INVALID_STATE';
+      throw err;
+    }
+  }
 
-  if (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW') {
-    // Every existing submit rule applies (calculation done, technical offer, header). Errors propagate.
+  if (canSubmitInquiry(found) && (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW')) {
+    // Only Standard Workflow inquiries submit here (calculation done, technical offer, header).
+    // VIP Fast Track inquiries stay DRAFT until quotation Issue (D-A) and proceed directly to Sales hand-off.
     await submitInquiry(found.id, actor);
   }
 
-  const current = await prisma.commercialInquiry.findUnique({ where: { id: found.id } });
   const sentAt = new Date().toISOString();
-  await prisma.commercialInquiry.update({
-    where: { id: found.id },
-    data: {
-      commercialMetadata: {
-        ...(((current?.commercialMetadata || existingMeta) as Record<string, unknown>) || {}),
-        requestedFulfillmentType: fulfillmentType,
-        submittedToSales: true,
-        submittedToSalesAt: sentAt,
-        productionStatus: 'AWAITING_SALES_SIGN_OFF',
-      } as Prisma.InputJsonValue,
-      modifiedBy: actor.name || actor.email || found.modifiedBy,
-    },
+  const isVip = getInquiryProcessCode(found) === 'VIP_FAST_TRACK';
+  const { reserveVipQuotationNumberTx } = await import('./v2QuotationRepository');
+  // One transaction: the hand-off and, for VIP, the quotation number reserved on the draft offer
+  // (the number shows on the offer once Sales issues it). Re-sending keeps the reserved number.
+  const reservedQuotation = await prisma.$transaction(async (tx) => {
+    const current = await tx.commercialInquiry.findUnique({ where: { id: found.id } });
+    const reserved = isVip
+      ? await reserveVipQuotationNumberTx(tx, {
+          id: found.id,
+          versionNo: found.versionNo || 1,
+          supersedesInquiryId: found.supersedesInquiryId,
+        })
+      : null;
+    await tx.commercialInquiry.update({
+      where: { id: found.id },
+      data: {
+        commercialMetadata: {
+          ...(((current?.commercialMetadata || existingMeta) as Record<string, unknown>) || {}),
+          requestedFulfillmentType: fulfillmentType,
+          submittedToSales: true,
+          submittedToSalesAt: sentAt,
+          productionStatus: 'AWAITING_SALES_SIGN_OFF',
+        } as Prisma.InputJsonValue,
+        modifiedBy: actor.name || actor.email || found.modifiedBy,
+      },
+    });
+    return reserved;
   });
+  if (reservedQuotation?.reserved) {
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialQuotation',
+      entityId: `${reservedQuotation.quotationNumber}-V${reservedQuotation.versionNo}`,
+      action: 'QUOTATION_NUMBER_RESERVED',
+      newValue: {
+        quotationId: reservedQuotation.quotationId,
+        quotationNumber: reservedQuotation.quotationNumber,
+        versionNo: reservedQuotation.versionNo,
+        inquiryNumber: found.inquiryNumber,
+      },
+      message: `Reserved quotation number ${reservedQuotation.quotationNumber} V${reservedQuotation.versionNo} for ${found.inquiryNumber} (not issued yet)`,
+    });
+  }
 
   await stampSalesReceived(found.id);
 
@@ -949,12 +1052,12 @@ export async function sendInquiryToSales(
     customerMasterId: found.customerMasterId,
   });
 
-  return { inquiry: await getInquiryById(found.id), alreadySent: false, notification };
+  return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: false, notification };
 }
 
 async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
   const prisma = requirePrisma();
-  let inquiry = await prisma.commercialInquiry.findFirst({
+  const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
     include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
@@ -965,66 +1068,75 @@ async function loadMutableInquiry(inquiryId: string, actor: RequestActor) {
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
   if (inquiry.status === 'CANCELLED' || inquiry.status === 'CLOSED') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} is ${inquiry.status} and cannot be modified.`);
+    const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} is ${inquiry.status} and cannot be modified.`);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   if (!inquiry.isCurrent) {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} is not the current version.`);
+    const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} is not the current version.`);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   if (portalLifecycleFromInquiry(inquiry) === 'ACCEPTED') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} is approved and cannot be edited. Create a revision instead.`);
+    const err = new Error(INQUIRY_LOCKED_LINE);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
-
-  // Automatic Version Rollover:
-  // If the inquiry was calculated (QUOTED / NOT_SUBMITTED) and is now modified,
-  // roll it over to a new version (e.g. V1 -> V2) and reset to DRAFT / OPEN.
-  const lifecycle = portalLifecycleFromInquiry(inquiry);
-  if (inquiry.status === 'QUOTED' || lifecycle === 'NOT_SUBMITTED') {
-    const nextVersionNo = (inquiry.versionNo || 1) + 1;
-    const currentMeta = (inquiry.commercialMetadata && typeof inquiry.commercialMetadata === 'object' && !Array.isArray(inquiry.commercialMetadata))
-      ? (inquiry.commercialMetadata as Record<string, unknown>)
-      : {};
-    const updatedMeta = withPortalLifecycle(currentMeta, 'OPEN', {
-      commercialValueState: 'RECALCULATION_REQUIRED',
-      calculatedLineFingerprint: null,
-      calculatedSnapshot: null,
-      previousCalculatedVersion: inquiry.versionNo || 1,
-    });
-
-    inquiry = await prisma.commercialInquiry.update({
-      where: { id: inquiry.id },
-      data: {
-        versionNo: nextVersionNo,
-        status: 'DRAFT',
-        commercialMetadata: updatedMeta as Prisma.InputJsonValue,
-        modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
-      },
-      include: { lines: { orderBy: { lineNumber: 'asc' } } },
-    });
-
-    appendAudit({
-      actorId: actor.id,
-      actorName: actor.name || actor.email,
-      entity: 'CommercialInquiry',
-      entityId: inquiry.inquiryNumber,
-      action: 'SUPERSEDE',
-      oldValue: { versionNo: (inquiry.versionNo || 1) - 1, status: 'QUOTED' },
-      newValue: { versionNo: inquiry.versionNo, status: 'DRAFT' },
-      message: `Inquiry ${inquiry.inquiryNumber} modified after calculation; advanced to V${inquiry.versionNo} in DRAFT.`,
-    });
-  }
-
-  if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
-    const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
+  const flowLock = quotationFlowLockedReason(inquiry, actor);
+  if (flowLock) {
+    const err = new Error(flowLock);
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   return inquiry;
+}
+
+async function resolveMutableInquiryForEdit(
+  inquiryId: string,
+  actor: RequestActor,
+  options: { isLineWrite: boolean; headerPatch?: UpdateInquiryInput; reason: string }
+) {
+  const inquiry = await loadMutableInquiry(inquiryId, actor);
+  if (!isInquirySentOrSubmitted(inquiry)) {
+    if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
+      const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
+      (err as Error & { code: string }).code = 'INVALID_STATE';
+      throw err;
+    }
+    return {
+      inquiry,
+      revised: false,
+      priorLines: inquiry.lines,
+      allowInPlaceCosmeticOnly: false,
+    };
+  }
+  if (!options.isLineWrite && !isRevisionWorthyHeaderPatch(inquiry, (options.headerPatch || {}) as Record<string, unknown>)) {
+    return {
+      inquiry,
+      revised: false,
+      priorLines: inquiry.lines,
+      allowInPlaceCosmeticOnly: true,
+    };
+  }
+  // An edit never creates a version. A calculated or submitted version is refused instead;
+  // Copy to new version (copyInquiryToNewVersion) is the only way to change it.
+  const err = new Error(
+    inquiryEditBlockedReason(inquiry) ||
+      `${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} is calculated or submitted. Copy it to a new version to change anything.`
+  );
+  (err as Error & { code: string }).code = 'INVALID_STATE';
+  throw err;
+}
+
+function findTargetLineAfterRevision<T extends { id: string; lineNumber: number }>(
+  inquiryLines: T[],
+  priorLines: Array<{ id: string; lineNumber: number }>,
+  lineId: string,
+  revised: boolean
+): T | undefined {
+  if (!revised) return inquiryLines.find((l) => l.id === lineId);
+  const prior = priorLines.find((l) => l.id === lineId);
+  return prior ? inquiryLines.find((l) => l.lineNumber === prior.lineNumber) : undefined;
 }
 
 export async function updateInquiry(
@@ -1033,12 +1145,67 @@ export async function updateInquiry(
   actor: RequestActor
 ) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
+  const { inquiry, allowInPlaceCosmeticOnly } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: false,
+    headerPatch: input,
+    reason: 'Inquiry header edited after calculation/submission',
+  });
+
+  // A VIP version sent to Sales keeps what was priced: an in-place save there may change notes or the PO
+  // reference, never the port, the container or other priced terms kept in the metadata.
+  if (allowInPlaceCosmeticOnly && getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK') {
+    // The customer's header is fixed whole; staff may still correct contact details and notes in place,
+    // but not the priced terms kept in the metadata.
+    const priced =
+      actor.userType === 'customer'
+        ? lockedHeaderFieldChanged(
+            inquiry as unknown as Record<string, unknown>,
+            input as unknown as Record<string, unknown>
+          )
+        : lockedHeaderFieldChanged(
+            inquiry as unknown as Record<string, unknown>,
+            { commercialMetadata: input.commercialMetadata } as unknown as Record<string, unknown>,
+            STAFF_PRICED_METADATA_KEYS
+          );
+    const before = commercialMetadataRecord(inquiry.commercialMetadata);
+    const after = input.commercialMetadata !== undefined ? commercialMetadataRecord(input.commercialMetadata) : null;
+    const containerChanged =
+      after != null &&
+      (['preferredContainerType', 'preferredContainerCount'] as const).some(
+        (key) => key in after && String(after[key] ?? '') !== String(before[key] ?? '')
+      );
+    if (priced || containerChanged) {
+      const err = new Error(
+        `V${inquiry.versionNo || 1} was approved and sent to Sales. Press Edit to make a new version for any change.`
+      ) as Error & { code: string };
+      err.code = 'INVALID_STATE';
+      throw err;
+    }
+  }
+
+  if (actor.userType === 'customer' && portalInquiryHeaderLocked(inquiry)) {
+    const changed = lockedHeaderFieldChanged(
+      inquiry as unknown as Record<string, unknown>,
+      input as unknown as Record<string, unknown>
+    );
+    if (changed) {
+      const err = new Error(
+        'The header was fixed when this inquiry was approved and sent to Sales. Only the cable lines can change in this version.'
+      ) as Error & { code: string; field?: string };
+      err.code = 'INVALID_STATE';
+      err.field = changed;
+      throw err;
+    }
+  }
 
   let baseCommercialMetadata: Record<string, unknown> | undefined;
   if (input.commercialMetadata !== undefined) {
     const existingMeta = commercialMetadataRecord(inquiry.commercialMetadata);
-    const incomingMeta = stripClientInquiryProcessOverrides(commercialMetadataRecord(input.commercialMetadata));
+    // The screen's copy of server-owned keys (lifecycle, calculation, acceptance…) may be stale: keep the stored ones.
+    const incomingMeta = keepServerOwnedPortalMetadata(
+      existingMeta,
+      stripClientInquiryProcessOverrides(commercialMetadataRecord(input.commercialMetadata))
+    );
     const currentQuote = await prisma.commercialQuotation.findFirst({
       where: { inquiryId: inquiry.id, isCurrent: true },
       select: { issuedAt: true },
@@ -1053,48 +1220,105 @@ export async function updateInquiry(
       existingMeta,
       applyMarketMetalSourceOnUpdate(existingMeta, incomingMeta)
     );
+    if (actor.userType === 'customer') {
+      // A customer save keeps what the server priced; on a fixed header it keeps the header as approved.
+      const customerSentVip = allowInPlaceCosmeticOnly && getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK';
+      if (customerSentVip || portalInquiryHeaderLocked(inquiry)) {
+        // A fixed header keeps the stored metadata whole. On the new version the customer may still pick the
+        // container; on a version sent to Sales nothing in the metadata changes in place.
+        const merged: Record<string, unknown> = { ...existingMeta };
+        if (!customerSentVip) {
+          for (const key of CUSTOMER_V2_EDITABLE_METADATA_KEYS) {
+            if (key in incomingMeta) merged[key] = incomingMeta[key];
+          }
+        }
+        baseCommercialMetadata = merged;
+      } else {
+        const merged: Record<string, unknown> = { ...baseCommercialMetadata };
+        for (const key of CUSTOMER_NEVER_WRITES_METADATA_KEYS) {
+          if (key in existingMeta) merged[key] = existingMeta[key];
+          else delete merged[key];
+        }
+        baseCommercialMetadata = merged;
+      }
+    }
   }
 
-  const nextCommercialMetadata =
-    baseCommercialMetadata !== undefined
-      ? inquiry.status === 'DRAFT'
-        ? withPortalLifecycle(baseCommercialMetadata, 'OPEN', {
-            commercialValueState: 'RECALCULATION_REQUIRED',
-            calculatedLineFingerprint: null,
-            calculatedSnapshot: null,
-          })
-        : baseCommercialMetadata
-      : undefined;
+  // A draft keeps its lifecycle here. When the save changes what Calculate priced (currency, Incoterms,
+  // terms, port, metal prices, freight), the calculation reads as stale and getInquiryById moves the
+  // draft back to Draft until the customer recalculates (settleStaleInquiryCalculation).
+  const nextCommercialMetadata = baseCommercialMetadata;
 
-  const updated = await prisma.commercialInquiry.update({
+  // On the customer's new version made after Approve & Send to Sales, the header stays as approved.
+  const customerHeaderFixed = actor.userType === 'customer' && portalInquiryHeaderLocked(inquiry);
+  // Technical Office path: a Take, Return or Release may have committed while this save was in flight.
+  // Lock the row, check the path lock as it is now, and keep the stored lock (the source of truth).
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+    const fresh = await tx.commercialInquiry.findUnique({ where: { id: inquiry.id }, select: { id: true, commercialMetadata: true } });
+    // With no metadata in the save, write back what is stored now, not the copy read at the start.
+    const storedMetadata = fresh ? fresh.commercialMetadata : inquiry.commercialMetadata;
+    if (fresh) {
+      const flowReason = quotationFlowLockedReason(fresh, actor);
+      if (flowReason) {
+        const err = new Error(flowReason) as Error & { code: string };
+        err.code = 'INVALID_STATE';
+        throw err;
+      }
+      if (nextCommercialMetadata) {
+        const freshMeta = commercialMetadataRecord(fresh.commercialMetadata);
+        if (FLOW_LOCK_META_KEY in freshMeta) nextCommercialMetadata[FLOW_LOCK_META_KEY] = freshMeta[FLOW_LOCK_META_KEY];
+        else delete nextCommercialMetadata[FLOW_LOCK_META_KEY];
+      }
+    }
+    return tx.commercialInquiry.update({
     where: { id: inquiry.id },
-    data: {
-      ...(input.customerName !== undefined && actor.userType !== 'customer'
-        ? { customerName: input.customerName }
-        : {}),
-      contactPerson: input.contactPerson ?? inquiry.contactPerson,
-      customerReference: input.customerReference ?? inquiry.customerReference,
-      inquiryDate: input.inquiryDate ? new Date(input.inquiryDate) : inquiry.inquiryDate,
-      requestedDeliveryDate: input.requestedDeliveryDate
-        ? new Date(input.requestedDeliveryDate)
-        : inquiry.requestedDeliveryDate,
-      currency: input.currency ? input.currency.toUpperCase() : inquiry.currency,
-      incoterms: input.incoterms ?? inquiry.incoterms,
-      paymentTerms: input.paymentTerms ?? inquiry.paymentTerms,
-      deliveryTerms: input.deliveryTerms ?? inquiry.deliveryTerms,
-      projectName: input.projectName ?? inquiry.projectName,
-      notes: input.notes ?? inquiry.notes,
-      salesAgent: input.salesAgent ?? inquiry.salesAgent,
-      quotationOwner: input.quotationOwner ?? inquiry.quotationOwner,
-      commercialMetadata:
-        nextCommercialMetadata !== undefined
-          ? (nextCommercialMetadata as Prisma.InputJsonValue)
-          : inquiry.commercialMetadata === null
-            ? Prisma.JsonNull
-            : inquiry.commercialMetadata,
-      modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
-    },
+    data: allowInPlaceCosmeticOnly
+      ? {
+          contactPerson:
+            actor.userType === 'customer' ? inquiry.contactPerson : input.contactPerson ?? inquiry.contactPerson,
+          customerReference: input.customerReference ?? inquiry.customerReference,
+          notes: input.notes ?? inquiry.notes,
+          salesAgent: actor.userType === 'customer' ? inquiry.salesAgent : input.salesAgent ?? inquiry.salesAgent,
+          quotationOwner:
+            actor.userType === 'customer' ? inquiry.quotationOwner : input.quotationOwner ?? inquiry.quotationOwner,
+          commercialMetadata:
+            nextCommercialMetadata !== undefined
+              ? (nextCommercialMetadata as Prisma.InputJsonValue)
+              : storedMetadata === null
+                ? Prisma.JsonNull
+                : storedMetadata,
+          modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
+        }
+      : {
+          ...(input.customerName !== undefined && actor.userType !== 'customer'
+            ? { customerName: input.customerName }
+            : {}),
+          contactPerson: input.contactPerson ?? inquiry.contactPerson,
+          customerReference: input.customerReference ?? inquiry.customerReference,
+          inquiryDate:
+            input.inquiryDate && !customerHeaderFixed ? new Date(input.inquiryDate) : inquiry.inquiryDate,
+          requestedDeliveryDate: input.requestedDeliveryDate
+            ? new Date(input.requestedDeliveryDate)
+            : inquiry.requestedDeliveryDate,
+          currency: input.currency ? input.currency.toUpperCase() : inquiry.currency,
+          incoterms: input.incoterms ?? inquiry.incoterms,
+          paymentTerms: input.paymentTerms ?? inquiry.paymentTerms,
+          deliveryTerms: input.deliveryTerms ?? inquiry.deliveryTerms,
+          projectName: input.projectName ?? inquiry.projectName,
+          notes: input.notes ?? inquiry.notes,
+          salesAgent: customerHeaderFixed ? inquiry.salesAgent : input.salesAgent ?? inquiry.salesAgent,
+          quotationOwner: customerHeaderFixed ? inquiry.quotationOwner : input.quotationOwner ?? inquiry.quotationOwner,
+          commercialMetadata:
+            nextCommercialMetadata !== undefined
+              ? (nextCommercialMetadata as Prisma.InputJsonValue)
+              : storedMetadata === null
+                ? Prisma.JsonNull
+                : storedMetadata,
+          modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
+        },
     include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
+    });
   });
 
   if (input.incoterms !== undefined) {
@@ -1109,14 +1333,16 @@ export async function updateInquiry(
   if (nextCommercialMetadata) {
     const meta = nextCommercialMetadata as Record<string, any>;
     const prevMeta = commercialMetadataRecord(inquiry.commercialMetadata);
-    const quoteNo = updated.quotations?.[0]?.quotationNumber || inquiry.inquiryNumber;
+    const quoteNo = realQuotationNumber(updated.quotations?.[0]) || inquiry.inquiryNumber;
+    // What the customer reads: the offer's number once it is issued, the inquiry's before.
+    const customerNo = issuedOfferNumber(updated.quotations?.[0]) || inquiry.inquiryNumber;
 
     // 1. Customer submitted contract to Sales
     if (meta.submittedToSales === true && (!prevMeta.submittedToSales || meta.submittedToSalesAt !== prevMeta.submittedToSalesAt)) {
       const fType =
         meta.requestedFulfillmentType === 'SALES_AGREEMENT'
-          ? 'Sales Agreement (اتفاقية توريد)'
-          : 'Direct Sales Order (أمر بيع مباشر)';
+          ? 'Sales Agreement'
+          : 'Direct Sales Order';
 
       try {
         const { createUserNotification } = await import('./userNotificationService');
@@ -1133,8 +1359,8 @@ export async function updateInquiry(
           const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
-            title: `Order Transmitted to Sales: ${quoteNo}`,
-            message: `Your contract request (${fType}) has been transmitted to Sales. You will receive an instant notification as soon as it is released to the Production Floor (صالة الإنتاج).`,
+            title: `Order Transmitted to Sales: ${customerNo}`,
+            message: `Your contract request (${fType}) has been transmitted to Sales. You will receive an instant notification as soon as it is released to the Production Floor.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
             customerMasterId: inquiry.customerMasterId,
@@ -1156,8 +1382,8 @@ export async function updateInquiry(
           const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
           await notifyStandardWorkflowEvent({
             eventCode: 'COMMERCIAL_ORDER_APPROVED',
-            title: '🎉 Contract Approved & Released to Production Floor!',
-            message: `Sales approved quotation ${quoteNo}! Your order has officially been released to the Production Floor (صالة الإنتاج) for cable manufacturing.`,
+            title: 'Contract Approved & Released to Production Floor',
+            message: `Sales approved quotation ${customerNo}! Your order has officially been released to the Production Floor for cable manufacturing.`,
             inquiryId: inquiry.id,
             inquiryNumber: inquiry.inquiryNumber,
             customerMasterId: inquiry.customerMasterId,
@@ -1183,33 +1409,65 @@ export async function updateInquiry(
   return updated;
 }
 
-export async function cancelInquiry(inquiryId: string, actor: RequestActor) {
-  const prisma = requirePrisma();
-  const inquiry = await prisma.commercialInquiry.findFirst({
-    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-  });
-  if (!inquiry) {
-    const err = new Error(`Inquiry ${inquiryId} not found.`);
-    (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
-  assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  if (inquiry.status === 'CANCELLED') {
-    return prisma.commercialInquiry.findFirst({
-      where: { id: inquiry.id },
-      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
-    });
-  }
+type CancelInquiryRow = NonNullable<Awaited<ReturnType<ReturnType<typeof requirePrisma>['commercialInquiry']['findFirst']>>>;
 
+function cancelCodedError(message: string, code: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+/** A CONFIRMED (not cancelled) sales order is linked to the inquiry or to one of its quotations. */
+async function hasConfirmedSalesOrder(inquiryId: string, quotationIds: string[]): Promise<boolean> {
+  const prisma = requirePrisma();
+  const found = await prisma.epcSalesOrder.findFirst({
+    where: {
+      status: 'CONFIRMED',
+      OR: [{ inquiryId }, ...(quotationIds.length > 0 ? [{ quotationId: { in: quotationIds } }] : [])],
+    },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
+/**
+ * Cancels the inquiry and its sales orders (the cancel logic used both by a direct cancel and by Sales confirming a
+ * customer's cancel request). `reason` is kept on commercialMetadata.cancelNote. When the inquiry had reached Sales and
+ * the customer asked for it, the Sales request closes as "Cancelled by the customer" with that reason and stays visible.
+ */
+export async function applyInquiryCancellation(
+  inquiry: CancelInquiryRow,
+  actor: RequestActor,
+  options: { reason: string | null; byCustomer: boolean; cancelRequest?: Record<string, unknown> | null }
+) {
+  const prisma = requirePrisma();
   const quotations = await prisma.commercialQuotation.findMany({
     where: { inquiryId: inquiry.id },
     select: { id: true },
   });
   const quotationIds = quotations.map((row) => row.id);
+  const closesSalesRequest = options.byCustomer && Boolean(inquiry.salesReceivedAt);
+  const now = new Date();
   const updated = await prisma.$transaction(async (tx) => {
+    const meta =
+      inquiry.commercialMetadata && typeof inquiry.commercialMetadata === 'object' && !Array.isArray(inquiry.commercialMetadata)
+        ? (inquiry.commercialMetadata as Record<string, unknown>)
+        : {};
+    const nextMeta: Record<string, unknown> = { ...meta };
+    if (options.reason) nextMeta.cancelNote = options.reason;
+    if (options.cancelRequest !== undefined) nextMeta.cancelRequest = options.cancelRequest;
     const next = await tx.commercialInquiry.update({
       where: { id: inquiry.id },
-      data: { status: 'CANCELLED', modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
+      data: {
+        status: 'CANCELLED',
+        modifiedBy: actor.name || actor.email || inquiry.modifiedBy,
+        commercialMetadata: nextMeta as Prisma.InputJsonValue,
+        ...(closesSalesRequest
+          ? {
+              salesOutcome: 'CANCELLED_BY_CUSTOMER',
+              salesOutcomeReason: options.reason,
+              salesClosedAt: now,
+            }
+          : {}),
+      },
       include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
     });
     await tx.epcSalesOrder.updateMany({
@@ -1232,9 +1490,19 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor) {
     entityId: inquiry.inquiryNumber,
     action: 'CANCEL',
     oldValue: { status: inquiry.status },
-    newValue: { status: 'CANCELLED' },
-    message: `Cancelled commercial inquiry ${inquiry.inquiryNumber}`,
+    newValue: { status: 'CANCELLED', reason: options.reason },
+    message: `Cancelled commercial inquiry ${inquiry.inquiryNumber}${options.reason ? `. Reason: ${options.reason}` : ''}`,
   });
+  await appendServerAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: 'CommercialInquiry',
+    entityId: inquiry.inquiryNumber,
+    action: 'CANCEL',
+    oldValue: { status: inquiry.status },
+    newValue: { status: 'CANCELLED', cancelNote: options.reason, salesRequestClosed: closesSalesRequest },
+    message: `Cancelled ${inquiry.inquiryNumber}${options.reason ? `. Reason: ${options.reason}` : ''}`,
+  }).catch((err) => console.warn('[cancel] audit failed', inquiry.inquiryNumber, err));
 
   try {
     const { markInquiryCanceledMetadata } = await import('./inquiryPortalLifecycleRepository');
@@ -1246,110 +1514,116 @@ export async function cancelInquiry(inquiryId: string, actor: RequestActor) {
   return updated;
 }
 
-export async function createInquiryRevision(inquiryId: string, actor: RequestActor) {
+/**
+ * Cancel an inquiry. Customers must give a reason (at least CANCEL_REASON_MIN_LENGTH characters).
+ * Before a sales order exists the inquiry is cancelled at once. Once one exists a customer can only ask: the request
+ * waits for Sales on commercialMetadata.cancelRequest (status PENDING) and the inquiry is not cancelled yet.
+ */
+export async function cancelInquiry(inquiryId: string, actor: RequestActor, input: { reason?: unknown } = {}) {
   const prisma = requirePrisma();
-  const current = await prisma.commercialInquiry.findFirst({
+  const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
-  if (!current) {
+  if (!inquiry) {
     const err = new Error(`Inquiry ${inquiryId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
-  assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
-  if (current.status !== 'SUBMITTED') {
-    const err = new Error('Only submitted inquiries can be revised.');
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
-  if (!current.isCurrent) {
-    const err = new Error('Only the current inquiry version can be revised.');
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
+  assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  if (inquiry.status === 'CANCELLED') {
+    return prisma.commercialInquiry.findFirst({
+      where: { id: inquiry.id },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
+    });
   }
 
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const inquiryNumber = `INQ-${stamp}-${rand}`;
-  const nextVersion = (current.versionNo || 1) + 1;
+  const byCustomer = actor.userType === 'customer';
+  // Owner decision (16 Dec): an older version is read-only history for everyone; the newest version is cancelled.
+  if (inquiry.isCurrent === false) {
+    throw cancelCodedError('Only the current version can be cancelled. Open the latest version to cancel it.', 'INVALID_STATE');
+  }
+  const reason = normalizeCancelReason(input.reason) || null;
+  if (byCustomer) {
+    const problem = cancelReasonProblem(input.reason);
+    if (problem) throw cancelCodedError(problem, 'VALIDATION_FAILED');
+  }
+  if (isCancelRequestPending(inquiry.commercialMetadata)) {
+    throw cancelCodedError('A cancel request is already waiting for Sales.', 'INVALID_STATE');
+  }
 
-  const created = await prisma.$transaction(async (tx) => {
-    await tx.commercialInquiry.update({
-      where: { id: current.id },
-      data: { isCurrent: false },
+  const quotationIds = (
+    await prisma.commercialQuotation.findMany({ where: { inquiryId: inquiry.id }, select: { id: true } })
+  ).map((row) => row.id);
+  const orderExists = salesOrderExistsForCancel(inquiry.commercialMetadata, await hasConfirmedSalesOrder(inquiry.id, quotationIds));
+
+  if (byCustomer && orderExists) {
+    const requestedAt = new Date().toISOString();
+    const cancelRequest = {
+      requestedAt,
+      requestedBy: actor.name || actor.email || 'customer',
+      requestedById: actor.id ?? null,
+      reason: reason as string,
+      status: 'PENDING',
+      decidedAt: null,
+      decidedBy: null,
+      replyReason: null,
+    };
+    const updated = await prisma.$transaction(async (tx) => {
+      const locked = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
+      if (locked.status === 'CANCELLED') throw cancelCodedError('This inquiry is already cancelled.', 'INVALID_STATE');
+      if (isCancelRequestPending(locked.commercialMetadata)) {
+        throw cancelCodedError('A cancel request is already waiting for Sales.', 'INVALID_STATE');
+      }
+      const meta =
+        locked.commercialMetadata && typeof locked.commercialMetadata === 'object' && !Array.isArray(locked.commercialMetadata)
+          ? (locked.commercialMetadata as Record<string, unknown>)
+          : {};
+      return tx.commercialInquiry.update({
+        where: { id: inquiry.id },
+        data: { commercialMetadata: { ...meta, cancelRequest } as Prisma.InputJsonValue },
+        include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: { where: { isCurrent: true } } },
+      });
     });
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialInquiry',
+      entityId: inquiry.inquiryNumber,
+      action: 'CANCEL_REQUESTED',
+      newValue: { cancelRequest },
+      message: `Customer asked to cancel ${inquiry.inquiryNumber} after its sales order was created. Reason: ${reason}`,
+    }).catch((err) => console.warn('[cancel-request] audit failed', inquiry.inquiryNumber, err));
+    await notifyWorkflowTransition('CUSTOMER_CANCEL_REQUESTED', {
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      customerName: inquiry.customerName,
+      customerMasterId: inquiry.customerMasterId,
+      reason,
+    }).catch((err) => console.warn('[cancel-request] Sales notification failed', inquiry.inquiryNumber, err));
+    return updated;
+  }
 
-    const next = await tx.commercialInquiry.create({
-      data: {
-        inquiryNumber,
-        customerId: current.customerId,
-        customerMasterId: current.customerMasterId,
-        customerName: current.customerName,
-        contactPerson: current.contactPerson,
-        customerReference: current.customerReference,
-        inquiryDate: current.inquiryDate,
-        requestedDeliveryDate: current.requestedDeliveryDate,
-        currency: current.currency,
-        incoterms: current.incoterms,
-        paymentTerms: current.paymentTerms,
-        deliveryTerms: current.deliveryTerms,
-        projectName: current.projectName,
-        status: 'DRAFT',
-        notes: current.notes,
-        salesAgent: current.salesAgent,
-        quotationOwner: current.quotationOwner || actor.name || actor.email,
-        commercialMetadata: current.commercialMetadata ?? Prisma.JsonNull,
-        inquiryGroupKey: current.inquiryGroupKey || current.customerReference || current.inquiryNumber,
-        versionNo: nextVersion,
-        isCurrent: true,
-        supersedesInquiryId: current.id,
-        createdBy: actor.name || actor.email || current.createdBy,
-        modifiedBy: actor.name || actor.email || current.modifiedBy,
-        lines: {
-          create: current.lines.map((line) => ({
-            lineNumber: line.lineNumber,
-            materialNumber: line.materialNumber,
-            customerCode: line.customerCode,
-            itemCode: line.itemCode,
-            cableDescription: line.cableDescription,
-            requestedQuantity: line.requestedQuantity,
-            quantityUom: line.quantityUom,
-            requestedLengthMeters: line.requestedLengthMeters,
-            cuttingLengthMeters: line.cuttingLengthMeters,
-            drumType: line.drumType,
-            cableTolerancePercent: line.cableTolerancePercent,
-            drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,
-            configurationPayload:
-              line.configurationPayload === null ? Prisma.JsonNull : line.configurationPayload,
-            cableAuthorityStatus: line.cableAuthorityStatus,
-            technicalOfficeRequestId: line.technicalOfficeRequestId,
-            costingReadinessStatus: line.costingReadinessStatus,
-            costingRunId: line.costingRunId,
-            materialCost: line.materialCost,
-            materialCostCurrency: line.materialCostCurrency,
-            status: 'DRAFT',
-            notes: line.notes,
-          })),
-        },
-      },
-      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: true },
-    });
-    return next;
-  });
+  const updated = await applyInquiryCancellation(inquiry, actor, { reason, byCustomer });
+  if (byCustomer && inquiry.salesReceivedAt) {
+    await notifyWorkflowTransition('CUSTOMER_CANCELLED_INQUIRY', {
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      customerName: inquiry.customerName,
+      customerMasterId: inquiry.customerMasterId,
+      reason,
+    }).catch((err) => console.warn('[cancel] Sales notification failed', inquiry.inquiryNumber, err));
+  }
+  return updated;
+}
 
-  appendAudit({
-    actorId: actor.id,
-    actorName: actor.name || actor.email,
-    entity: 'CommercialInquiry',
-    entityId: created.inquiryNumber,
-    action: 'SUPERSEDE',
-    oldValue: { inquiryNumber: current.inquiryNumber, versionNo: current.versionNo },
-    newValue: { inquiryNumber: created.inquiryNumber, versionNo: created.versionNo },
-    message: `Created inquiry revision V${created.versionNo} from ${current.inquiryNumber} V${current.versionNo}`,
-  });
-
-  return created;
+/**
+ * Staff "Copy to new version" (POST /api/inquiries/:id/new-version). It runs through the same
+ * copyInquiryToNewVersion path as the customer revision, so there is one way a version is created.
+ * A new version gets a new inquiry number, as before, except on the Technical Office path, where every
+ * version keeps the quotation's first number with -Vn.
+ */
+export async function createInquiryRevision(inquiryId: string, actor: RequestActor, reason?: string) {
+  return copyInquiryToNewVersion(inquiryId, actor, { mode: 'STAFF', reason, numbering: 'ALLOCATE' });
 }
 
 export async function listInquiryVersions(inquiryId: string, actor: RequestActor) {
@@ -1363,11 +1637,24 @@ export async function listInquiryVersions(inquiryId: string, actor: RequestActor
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  const groupKey = inquiry.inquiryGroupKey || inquiry.customerReference || inquiry.inquiryNumber;
-  return prisma.commercialInquiry.findMany({
-    where: { inquiryGroupKey: groupKey },
+  // The customer reference is free text shared by unrelated inquiries, so it never names an inquiry.
+  const groupKey = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
+  const rows = await prisma.commercialInquiry.findMany({
+    // Versions of one inquiry always belong to its customer; a row of another customer that
+    // happens to share an old key is never part of this inquiry.
+    where: { inquiryGroupKey: groupKey, customerId: inquiry.customerId },
     include: { lines: { orderBy: { lineNumber: 'asc' } } },
-    orderBy: [{ versionNo: 'asc' }, { createdAt: 'asc' }],
+    // Newest first: every version list reads this order.
+    orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
+  });
+  return rows.filter((row) => {
+    if (row.id === inquiry.id) return true;
+    try {
+      assertCanAccessInquiryOwnership(actor, row.customerId, row.customerMasterId);
+      return true;
+    } catch {
+      return false;
+    }
   });
 }
 
@@ -1378,126 +1665,151 @@ export async function updateInquiryLine(
   actor: RequestActor
 ) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
-  const line = inquiry.lines.find((l) => l.id === lineId);
-  if (!line) {
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry line updated after calculation/submission',
+  });
+  const target = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
+  const lineNotFound = () => {
     const err = new Error(`Inquiry line ${lineId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
+    return err;
+  };
+  if (!target) throw lineNotFound();
 
-  const existingSchedule = parseInquiryDrumSchedule(line.drumSchedule);
-  // UX-1b: never clear a MANUAL customer drum plan via length/header PATCH.
-  const clearingSchedule = input.drumSchedule !== undefined && input.drumSchedule == null;
-  const preserveManualSchedule =
-    clearingSchedule && inquiryDrumSchedulePlanSource(existingSchedule) === 'MANUAL';
-  if (
-    !canEditInquiryDrumScheduleInPlace(existingSchedule) &&
-    input.drumSchedule !== undefined &&
-    !preserveManualSchedule
-  ) {
-    const nextSchedule = parseInquiryDrumSchedule(input.drumSchedule);
-    const scheduleChanged =
-      !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
-      nextSchedule?.lifecycleStatus !== 'CONFIRMED';
-    if (scheduleChanged && !portalInquiryEditable(inquiry)) {
-      const err = new Error(
-        'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
-      );
-      (err as Error & { code: string }).code = 'INVALID_STATE';
-      throw err;
+  // The quotation row is locked (the same lock Release, the new-cable build and its approval take) and the line
+  // read again under it: the material number and the new-cable record written back come from the line as it is
+  // now, so an edit that raced an approval or a build does not put back what was read before.
+  const { line, updated, removedTds } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+    const line = await tx.commercialInquiryLine.findFirst({ where: { id: target.id, inquiryId: inquiry.id } });
+    if (!line) throw lineNotFound();
+
+    const existingSchedule = parseInquiryDrumSchedule(line.drumSchedule);
+    // UX-1b: never clear a MANUAL customer drum plan via length/header PATCH.
+    const clearingSchedule = input.drumSchedule !== undefined && input.drumSchedule == null;
+    const preserveManualSchedule =
+      clearingSchedule && inquiryDrumSchedulePlanSource(existingSchedule) === 'MANUAL';
+    if (
+      !canEditInquiryDrumScheduleInPlace(existingSchedule) &&
+      input.drumSchedule !== undefined &&
+      !preserveManualSchedule
+    ) {
+      const nextSchedule = parseInquiryDrumSchedule(input.drumSchedule);
+      const scheduleChanged =
+        !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
+        nextSchedule?.lifecycleStatus !== 'CONFIRMED';
+      if (scheduleChanged) assertInquiryVersionWritable(inquiry, actor);
+      if (scheduleChanged && !portalInquiryEditable(inquiry)) {
+        const err = new Error(
+          'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
+        );
+        (err as Error & { code: string }).code = 'INVALID_STATE';
+        throw err;
+      }
     }
-  }
 
-  const costingFieldsChanged =
-    input.materialNumber !== undefined ||
-    input.requestedQuantity !== undefined ||
-    input.requestedLengthMeters !== undefined ||
-    input.cuttingLengthMeters !== undefined ||
-    input.drumType !== undefined ||
-    input.cableTolerancePercent !== undefined ||
-    input.drumSchedule !== undefined;
-  const nextMaterialNumber = nextInquiryLineMaterialNumber(input.materialNumber, line.materialNumber);
-  const cableIdentityChanged = inquiryLineCableIdentityChanged(line.materialNumber, nextMaterialNumber);
-  const scheduleMetrics =
-    input.drumSchedule !== undefined ? metricsFromDrumSchedule(parseInquiryDrumSchedule(input.drumSchedule)) : null;
-  const requestedQuantity = scheduleMetrics?.requestedQuantity ?? input.requestedQuantity ?? line.requestedQuantity;
-  const cuttingLengthMeters = scheduleMetrics?.cuttingLengthMeters ?? input.cuttingLengthMeters ?? line.cuttingLengthMeters;
-  const requestedLengthMeters = resolveRequestedLengthMeters(
-    {
-      requestedQuantity,
-      requestedLengthMeters: input.requestedLengthMeters ?? line.requestedLengthMeters,
-      cuttingLengthMeters,
-      drumSchedule: input.drumSchedule !== undefined ? input.drumSchedule : line.drumSchedule,
-    },
-    line.requestedLengthMeters
-  );
+    const costingFieldsChanged =
+      input.materialNumber !== undefined ||
+      input.requestedQuantity !== undefined ||
+      input.requestedLengthMeters !== undefined ||
+      input.cuttingLengthMeters !== undefined ||
+      input.drumType !== undefined ||
+      input.cableTolerancePercent !== undefined ||
+      input.drumSchedule !== undefined;
+    const nextMaterialNumber = nextInquiryLineMaterialNumber(input.materialNumber, line.materialNumber);
+    const cableIdentityChanged = inquiryLineCableIdentityChanged(line.materialNumber, nextMaterialNumber);
+    const scheduleMetrics =
+      input.drumSchedule !== undefined ? metricsFromDrumSchedule(parseInquiryDrumSchedule(input.drumSchedule)) : null;
+    const requestedQuantity = scheduleMetrics?.requestedQuantity ?? input.requestedQuantity ?? line.requestedQuantity;
+    const cuttingLengthMeters = scheduleMetrics?.cuttingLengthMeters ?? input.cuttingLengthMeters ?? line.cuttingLengthMeters;
+    const requestedLengthMeters = resolveRequestedLengthMeters(
+      {
+        requestedQuantity,
+        requestedLengthMeters: input.requestedLengthMeters ?? line.requestedLengthMeters,
+        cuttingLengthMeters,
+        drumSchedule: input.drumSchedule !== undefined ? input.drumSchedule : line.drumSchedule,
+      },
+      line.requestedLengthMeters
+    );
 
-  const updated = await prisma.commercialInquiryLine.update({
-    where: { id: line.id },
-    data: {
-      materialNumber: nextMaterialNumber,
-      customerCode: cableIdentityChanged && input.customerCode === undefined ? null : input.customerCode ?? line.customerCode,
-      itemCode: cableIdentityChanged && input.itemCode === undefined ? null : input.itemCode ?? line.itemCode,
-      cableDescription: input.cableDescription ?? line.cableDescription,
-      requestedQuantity,
-      quantityUom: input.quantityUom ?? line.quantityUom,
-      requestedLengthMeters,
-      cuttingLengthMeters,
-      drumType:
-        scheduleMetrics?.drumType ??
-        (cableIdentityChanged && input.drumType === undefined ? null : input.drumType ?? line.drumType),
-      cableTolerancePercent:
-        input.cableTolerancePercent !== undefined
-          ? input.cableTolerancePercent
-          : line.cableTolerancePercent,
-      drumSchedule:
-        preserveManualSchedule
-          ? line.drumSchedule === null
-            ? Prisma.JsonNull
-            : line.drumSchedule
-          : input.drumSchedule !== undefined
-            ? input.drumSchedule
-              ? (input.drumSchedule as unknown as Prisma.InputJsonValue)
-              : Prisma.JsonNull
+    const updated = await tx.commercialInquiryLine.update({
+      where: { id: line.id },
+      data: {
+        materialNumber: nextMaterialNumber,
+        customerCode: cableIdentityChanged && input.customerCode === undefined ? null : input.customerCode ?? line.customerCode,
+        itemCode: cableIdentityChanged && input.itemCode === undefined ? null : input.itemCode ?? line.itemCode,
+        cableDescription: input.cableDescription ?? line.cableDescription,
+        requestedQuantity,
+        quantityUom: input.quantityUom ?? line.quantityUom,
+        requestedLengthMeters,
+        cuttingLengthMeters,
+        drumType:
+          scheduleMetrics?.drumType ??
+          (cableIdentityChanged && input.drumType === undefined ? null : input.drumType ?? line.drumType),
+        cableTolerancePercent:
+          input.cableTolerancePercent !== undefined
+            ? input.cableTolerancePercent
+            : line.cableTolerancePercent,
+        drumSchedule:
+          preserveManualSchedule
+            ? line.drumSchedule === null
+              ? Prisma.JsonNull
+              : line.drumSchedule
+            : input.drumSchedule !== undefined
+              ? input.drumSchedule
+                ? (input.drumSchedule as unknown as Prisma.InputJsonValue)
+                : Prisma.JsonNull
+              : cableIdentityChanged
+                ? Prisma.JsonNull
+                : line.drumSchedule === null
+                  ? Prisma.JsonNull
+                  : line.drumSchedule,
+        configurationPayload:
+          input.configurationPayload !== undefined
+            ? // The new-cable record (toNewCable) is the server's: a sent payload neither sets nor erases it, and it
+              // goes only when the line's cable changes.
+              jsonOrNull(withServerLineNewCable(input.configurationPayload, line.configurationPayload, !cableIdentityChanged))
             : cableIdentityChanged
               ? Prisma.JsonNull
-              : line.drumSchedule === null
+              : line.configurationPayload === null
                 ? Prisma.JsonNull
-                : line.drumSchedule,
-      configurationPayload:
-        input.configurationPayload !== undefined
-          ? (input.configurationPayload as Prisma.InputJsonValue)
-          : cableIdentityChanged
-            ? Prisma.JsonNull
-            : line.configurationPayload === null
-              ? Prisma.JsonNull
-              : line.configurationPayload,
-      notes: input.notes ?? line.notes,
-      lineNumber: input.lineNumber ?? line.lineNumber,
-      ...(cableIdentityChanged
-        ? {
-            cableAuthorityStatus: 'CONFIGURATION_REQUIRED',
-            v2CurrentSnapshotId: null,
-            v2CurrentCuttingPlanId: null,
-            v2CurrentDrumPlanId: null,
-          }
-        : {}),
-      ...(costingFieldsChanged && inquiry.status === 'DRAFT'
-        ? {
-            costingReadinessStatus: 'STALE',
-            materialCost: null,
-            costingCalculationId: null,
-            costingRunId: null,
-          }
-        : {}),
-    },
+                : line.configurationPayload,
+        notes: input.notes ?? line.notes,
+        lineNumber: input.lineNumber ?? line.lineNumber,
+        ...(cableIdentityChanged
+          ? {
+              cableAuthorityStatus: 'CONFIGURATION_REQUIRED',
+              v2CurrentSnapshotId: null,
+              v2CurrentCuttingPlanId: null,
+              v2CurrentDrumPlanId: null,
+            }
+          : {}),
+        ...(costingFieldsChanged && inquiry.status === 'DRAFT'
+          ? {
+              costingReadinessStatus: 'STALE',
+              materialCost: null,
+              costingCalculationId: null,
+              costingRunId: null,
+            }
+          : {}),
+      },
+    });
+
+    const removedTds = cableIdentityChanged ? await removeTdsOfPreviousCable(tx, line.id) : [];
+    await tx.commercialInquiry.update({
+      where: { id: inquiry.id },
+      data: { modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
+    });
+    return { line, updated, removedTds };
   });
 
-  await prisma.commercialInquiry.update({
-    where: { id: inquiry.id },
-    data: { modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
-  });
+  // The line left its new cable (it now uses another cable): a cable built on this quotation that no line names
+  // any more is taken out again while it still waits for approval.
+  const leftNewCable = readLineNewCable(line.configurationPayload);
+  if (leftNewCable && !readLineNewCable(updated.configurationPayload)) {
+    await removeOrphanQuotationCableQuietly(prisma, inquiry.id, leftNewCable.materialNumber);
+  }
 
   appendAudit({
     actorId: actor.id,
@@ -1507,6 +1819,7 @@ export async function updateInquiryLine(
     action: 'UPDATE',
     message: `Updated line #${updated.lineNumber} on inquiry ${inquiry.inquiryNumber}`,
   });
+  await recordRemovedTds(updated.id, removedTds, actor);
 
   return updated;
 }
@@ -1540,7 +1853,14 @@ export async function confirmInquiryDrumSchedule(
   }
 
   const stored = parseInquiryDrumSchedule(line.drumSchedule);
-  const incomingRows = Array.isArray(input.rows)
+  // Phase 6: when the line has a tolerance set, it is every drum line's +/− tolerance, whichever path
+  // (the modal, Auto-optimize or VIP Calculate) sends the rows.
+  const lineTolerance = resolveLineTolerance({
+    cableTolerancePercent: line.cableTolerancePercent == null ? null : Number(line.cableTolerancePercent),
+    configurationPayload: (line.configurationPayload as Record<string, unknown> | null) ?? null,
+  });
+  const lineToleranceLocked = lineToleranceLocksDrumTolerance(lineTolerance);
+  const rawIncomingRows = Array.isArray(input.rows)
     ? input.rows.map((row) => ({
         drumCode: String(row.drumCode || '').trim(),
         noOfDrums: Math.floor(Number(row.numberOfDrums ?? row.noOfDrums)),
@@ -1558,6 +1878,13 @@ export async function confirmInquiryDrumSchedule(
           : {}),
       }))
     : stored?.rows || [];
+  const incomingRows = lineToleranceLocked
+    ? rawIncomingRows.map((row) => {
+        const plus = lineTolerance.plusPercent ?? 0;
+        const minus = lineTolerance.minusPercent ?? plus;
+        return { ...row, drumTolerancePercent: plus, drumTolerancePositivePercent: plus, drumToleranceNegativePercent: minus };
+      })
+    : rawIncomingRows;
   const cableTolerancePercent =
     input.cableTolerancePercent != null && Number.isFinite(Number(input.cableTolerancePercent))
       ? Number(input.cableTolerancePercent)
@@ -1575,6 +1902,7 @@ export async function confirmInquiryDrumSchedule(
   if (stored?.lifecycleStatus === 'CONFIRMED' && rowsUnchanged) {
     return { line, schedule: stored, inquiry };
   }
+  assertInquiryVersionWritable(inquiry, actor);
   if (!portalInquiryEditable(inquiry)) {
     const err = new Error('Confirmed drum plan cannot be edited in place. Create a new version to supersede it.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -1615,7 +1943,9 @@ export async function confirmInquiryDrumSchedule(
     data: {
       drumSchedule: confirmed as unknown as Prisma.InputJsonValue,
       // Persist schedule cable tolerance on the line for this plan; Cable Master is never written.
-      cableTolerancePercent,
+      // Phase 6: the line tolerance belongs to the Cables & Requirements table. Confirming a drum
+      // plan never writes it (the plan keeps its own value in the schedule JSON), so a line with a
+      // tolerance keeps it and a line without one stays without one.
       ...(metrics.requestedQuantity != null ? { requestedQuantity: metrics.requestedQuantity } : {}),
       ...(metrics.requestedLengthMeters != null ? { requestedLengthMeters: metrics.requestedLengthMeters } : {}),
       ...(metrics.cuttingLengthMeters != null ? { cuttingLengthMeters: metrics.cuttingLengthMeters } : {}),
@@ -1651,6 +1981,37 @@ export async function confirmInquiryDrumSchedule(
   });
 
   return { line: updated, schedule: confirmed, inquiry };
+}
+
+/**
+ * The drums the engine proposes for one cable: the same rule for the Technical Office's Suggest (a dry run)
+ * and for Auto-optimize / Recalculate (which then confirms it). The tolerance typed for this call wins;
+ * otherwise the line's confirmed schedule, then the line, then 1 %.
+ */
+export function buildAutoDrumProposal(input: {
+  drums: Awaited<ReturnType<typeof listDrums>>;
+  /** R13-7A: when the cable's packing rules name the reels allowed, only those drums are proposed. Null/absent = every drum. */
+  allowedDrumCodes?: readonly string[] | null;
+  diameterMm: number;
+  weightKgKm: number;
+  totalLengthM: number;
+  toleranceOverride: unknown;
+  storedTolerancePercent: number | null | undefined;
+  lineTolerancePercent: unknown;
+}) {
+  const raw = input.toleranceOverride;
+  const override = raw != null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
+  const lineTolerance = input.lineTolerancePercent != null && input.lineTolerancePercent !== '' && Number.isFinite(Number(input.lineTolerancePercent)) ? Number(input.lineTolerancePercent) : null;
+  const cableTolerancePercent = override ?? input.storedTolerancePercent ?? lineTolerance ?? 1;
+  const allowed = input.allowedDrumCodes && input.allowedDrumCodes.length ? new Set(input.allowedDrumCodes) : null;
+  const plan = optimizeDrumPlan({
+    drums: allowed ? input.drums.filter((d) => allowed.has(d.drumCode)) : input.drums,
+    cable: { cableDiameterMm: input.diameterMm, approxWeightKgKm: input.weightKgKm },
+    totalOrderLengthM: input.totalLengthM,
+    cableTolerancePercent,
+    assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+  });
+  return { cableTolerancePercent, built: autoDrumScheduleFromPlan(plan, input.totalLengthM) };
 }
 
 /**
@@ -1704,22 +2065,16 @@ export async function autoOptimizeInquiryLineDrumSchedule(
     );
   }
 
-  const overrideTolerance =
-    input.cableTolerancePercent != null && Number.isFinite(Number(input.cableTolerancePercent))
-      ? Number(input.cableTolerancePercent)
-      : null;
-  const cableTolerancePercent =
-    overrideTolerance != null && overrideTolerance >= 0
-      ? overrideTolerance
-      : stored?.cableTolerancePercent ?? (line.cableTolerancePercent != null ? Number(line.cableTolerancePercent) : 1);
-  const plan = optimizeDrumPlan({
+  const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
-    cable: { cableDiameterMm: diameter, approxWeightKgKm: weight },
-    totalOrderLengthM: totalLengthM,
-    cableTolerancePercent,
-    assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+    allowedDrumCodes: await allowedDrumCodesForLine(prisma, line.id),
+    diameterMm: diameter,
+    weightKgKm: weight,
+    totalLengthM,
+    toleranceOverride: input.cableTolerancePercent,
+    storedTolerancePercent: stored?.cableTolerancePercent,
+    lineTolerancePercent: line.cableTolerancePercent,
   });
-  const built = autoDrumScheduleFromPlan(plan, totalLengthM);
   if (built.ok === false) return fail('VALIDATION_FAILED', built.reason);
 
   const confirmed = await confirmInquiryDrumSchedule(
@@ -1739,8 +2094,11 @@ function inquiryLineDeleteBlocked(lineNumber: number, detail: string): Error & {
 
 export async function deleteInquiryLine(inquiryId: string, lineId: string, actor: RequestActor) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
-  const line = inquiry.lines.find((l) => l.id === lineId);
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry line deleted after calculation/submission',
+  });
+  const line = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
   if (!line) {
     const err = new Error(`Inquiry line ${lineId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
@@ -1831,6 +2189,9 @@ export async function deleteInquiryLine(inquiryId: string, lineId: string, actor
     throw err;
   }
 
+  // A new cable built on the deleted line and still waiting for approval goes with it, once no line names it.
+  await removeOrphanQuotationCableQuietly(prisma, inquiry.id, readLineNewCable(line.configurationPayload)?.materialNumber);
+
   appendAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -1840,13 +2201,16 @@ export async function deleteInquiryLine(inquiryId: string, lineId: string, actor
     message: `Deleted line #${line.lineNumber} from inquiry ${inquiry.inquiryNumber}`,
   });
 
-  return { deleted: true, lineId: line.id };
+  return { deleted: true, lineId: line.id, inquiryId: inquiry.id, revised };
 }
 
 export async function duplicateInquiryLine(inquiryId: string, lineId: string, actor: RequestActor) {
   const prisma = requirePrisma();
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
-  const line = inquiry.lines.find((l) => l.id === lineId);
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry line duplicated after calculation/submission',
+  });
+  const line = findTargetLineAfterRevision(inquiry.lines, priorLines, lineId, revised);
   if (!line) {
     const err = new Error(`Inquiry line ${lineId} not found.`);
     (err as Error & { code: string }).code = 'NOT_FOUND';
@@ -1858,6 +2222,8 @@ export async function duplicateInquiryLine(inquiryId: string, lineId: string, ac
       inquiryId: inquiry.id,
       lineNumber: nextLineNumber,
       materialNumber: line.materialNumber,
+      // R13-10A: a copied line keeps the cable version of the line it was copied from.
+      cableVersionId: line.cableVersionId,
       customerCode: line.customerCode,
       itemCode: line.itemCode,
       cableDescription: line.cableDescription,
@@ -1868,7 +2234,8 @@ export async function duplicateInquiryLine(inquiryId: string, lineId: string, ac
       drumType: line.drumType,
       cableTolerancePercent: line.cableTolerancePercent,
       drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,
-      configurationPayload: line.configurationPayload === null ? Prisma.JsonNull : line.configurationPayload,
+      // The copy is a line of its own: the new cable built on the original line stays the original's.
+      configurationPayload: line.configurationPayload === null ? Prisma.JsonNull : (withoutLineNewCable(line.configurationPayload) as Prisma.InputJsonValue),
       cableAuthorityStatus: line.cableAuthorityStatus,
       technicalOfficeRequestId: line.technicalOfficeRequestId,
       costingReadinessStatus: line.costingReadinessStatus,
@@ -1900,24 +2267,37 @@ export async function reorderInquiryLines(
   lineIdsInOrder: string[],
   actor: RequestActor
 ) {
-  const inquiry = await loadMutableInquiry(inquiryId, actor);
+  const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
+    isLineWrite: true,
+    reason: 'Inquiry lines reordered after calculation/submission',
+  });
+  const mappedOrder = revised
+    ? lineIdsInOrder.map((oldId) => {
+        const prior = priorLines.find((l) => l.id === oldId);
+        return prior ? inquiry.lines.find((l) => l.lineNumber === prior.lineNumber)?.id || oldId : oldId;
+      })
+    : lineIdsInOrder;
   const existingIds = inquiry.lines.map((l) => l.id).sort().join(',');
-  const requestedIds = [...lineIdsInOrder].sort().join(',');
+  const requestedIds = [...mappedOrder].sort().join(',');
   if (existingIds !== requestedIds) {
     const err = new Error('Line order payload must include all inquiry lines exactly once.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   const prisma = requirePrisma();
+  // The rows are written in id order, not in the new order: two reorders of the same lines at the same
+  // moment then lock the rows in the same order and one waits for the other instead of deadlocking.
+  // The line numbers saved are the same either way.
+  const updates = mappedOrder.map((id, index) => ({ id, lineNumber: index + 1 })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   await prisma.$transaction(
-    lineIdsInOrder.map((id, index) =>
+    updates.map(({ id, lineNumber }) =>
       prisma.commercialInquiryLine.update({
         where: { id },
-        data: { lineNumber: index + 1 },
+        data: { lineNumber },
       })
     )
   );
-  return getInquiryById(inquiry.id);
+  return getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
 }
 
 // ==========================================
@@ -1926,7 +2306,7 @@ export async function reorderInquiryLines(
 
 export async function createQuotationFromInquiry(
   input: CreateQuotationInput,
-  actor: { id?: string; name?: string; email?: string; userType?: string; customerId?: string }
+  actor: { id?: string; name?: string; email?: string; userType?: string; customerId?: string; roles?: string[]; role?: string }
 ) {
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
@@ -1941,6 +2321,16 @@ export async function createQuotationFromInquiry(
   }
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  // A6: no new quotation for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId);
+  // Technical Office path: a version on the path is submitted or priced only after release.
+  assertVersionPriceable(inquiry);
+  // Owner decision (16 Dec): an older version is read-only; a quotation is made from the newest version.
+  if (inquiry.isCurrent === false) {
+    const err = new Error(inquiryEditBlockedReason(inquiry) || `V${inquiry.versionNo} is an earlier version and is read-only.`);
+    (err as Error & { code: string }).code = 'INVALID_STATE';
+    throw err;
+  }
 
   if (isV2InquiryMetadata(inquiry.commercialMetadata)) {
     const err = new Error(
@@ -1949,16 +2339,14 @@ export async function createQuotationFromInquiry(
     (err as Error & { code: string }).code = 'CONFIGURATION_REQUIRED';
     throw err;
   }
+  // B3: as the V2 Create draft, a Sales quotation's offer is made by its Sales owner (or a Sales manager / administrator).
+  await assertSalesOfferOwner(inquiry, actor, 'CREATE_DRAFT');
 
   if (inquiry.lines.length === 0) {
     const err = new Error('Cannot quote an inquiry with zero lines.');
     (err as Error & { code: string }).code = 'EMPTY_INQUIRY';
     throw err;
   }
-
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const quotationNumber = input.quotationNumber || `QUO-${stamp}-${rand}`;
 
   // Aggregate Material Cost from valid lines
   let totalMaterialCost = 0;
@@ -1968,15 +2356,14 @@ export async function createQuotationFromInquiry(
     }
   });
 
-  const quotation = await prisma.commercialQuotation.create({
-    data: {
+  const offerData = (quotationNumber: string, offerVersionNo: number): Prisma.CommercialQuotationUncheckedCreateInput => ({
       quotationNumber,
       inquiryId: inquiry.id,
       customerId: inquiry.customerId,
       customerMasterId: inquiry.customerMasterId,
       customerName: inquiry.customerName,
       contactPerson: inquiry.contactPerson,
-      versionNo: 1,
+      versionNo: offerVersionNo,
       isCurrent: true,
       status: 'OPEN',
       currency: (input.currency || inquiry.currency || 'USD').toUpperCase(),
@@ -1995,6 +2382,7 @@ export async function createQuotationFromInquiry(
           lineNumber: l.lineNumber,
           inquiryLineId: l.id || null,
           materialNumber: l.materialNumber,
+          cableVersionId: l.cableVersionId,
           itemDescription: l.cableDescription,
           quantity: l.requestedQuantity,
           quantityUom: l.quantityUom,
@@ -2011,9 +2399,42 @@ export async function createQuotationFromInquiry(
           notes: l.notes,
         })),
       },
-    },
-    include: { lines: true, inquiry: true },
   });
+  // Item 6: a Sales quotation's offer carries the quotation's own number (salesQuotationOfferNumber.ts);
+  // a customer's (Eland / VIP) inquiry keeps the next QUO_COMMERCIAL number, offer version 1.
+  // A Sales quotation's offer number is held while its free version is read and taken, so two offers made
+  // at once never pick the same (number, version) and fail on the unique key.
+  const quotation =
+    (!isSalesQuotationRecord(inquiry.commercialMetadata)
+      ? null
+      : await prisma.$transaction(async (tx) => {
+          const salesOffer = await salesQuotationOfferIdentity(tx, inquiry, { lockIn: tx });
+          if (!salesOffer) return null;
+          // One current offer per inquiry version: a second Create (a double click) made while the number
+          // was held finds the first one's offer here and is refused, not made a second current offer.
+          const offerNow = await tx.commercialQuotation.findFirst({
+            where: { inquiryId: inquiry.id, isCurrent: true, status: { not: 'SUPERSEDED' } },
+            select: { quotationNumber: true, versionNo: true },
+          });
+          if (offerNow) {
+            // The same words whether the offer was made a moment ago (a double click) or long before.
+            const err = new Error(
+              `This version already has a quotation (${offerNow.quotationNumber}-V${offerNow.versionNo}). Open it, or copy to a new version to quote again.`
+            );
+            (err as Error & { code: string }).code = 'CONFLICT';
+            throw err;
+          }
+          return tx.commercialQuotation.create({
+            data: offerData(salesOffer.quotationNumber, salesOffer.versionNo),
+            include: { lines: true, inquiry: true },
+          });
+        })) ??
+    (await prisma.commercialQuotation.create({
+      data: offerData((await allocateNextNumber('QUO_COMMERCIAL', actor)).value, 1),
+      include: { lines: true, inquiry: true },
+    }));
+  const quotationNumber = quotation.quotationNumber;
+  const offerVersionNo = quotation.versionNo;
 
   // Update inquiry status
   await prisma.commercialInquiry.update({
@@ -2025,10 +2446,10 @@ export async function createQuotationFromInquiry(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V1`,
+    entityId: `${quotation.quotationNumber}-V${offerVersionNo}`,
     action: 'CREATE',
-    newValue: { quotationNumber, versionNo: 1, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
-    message: `Created Quotation ${quotationNumber} V1 from Inquiry ${inquiry.inquiryNumber}`,
+    newValue: { quotationNumber, versionNo: offerVersionNo, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
+    message: `Created Quotation ${quotationNumber} V${offerVersionNo} from ${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber}`,
   });
 
   const prismaAudit = getPrisma();
@@ -2038,10 +2459,10 @@ export async function createQuotationFromInquiry(
         actorId: actor.id,
         actorName: actor.name || actor.email,
         entity: 'CommercialQuotation',
-        entityId: `${quotation.quotationNumber}-V1`,
+        entityId: `${quotation.quotationNumber}-V${offerVersionNo}`,
         action: 'CREATE',
-        newValue: { quotationNumber, versionNo: 1, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
-        message: `Created Quotation ${quotationNumber} V1 from Inquiry ${inquiry.inquiryNumber}`,
+        newValue: { quotationNumber, versionNo: offerVersionNo, inquiryNumber: inquiry.inquiryNumber, totalMaterialCost },
+        message: `Created Quotation ${quotationNumber} V${offerVersionNo} from ${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber}`,
       },
     });
   }
@@ -2049,15 +2470,23 @@ export async function createQuotationFromInquiry(
   return quotation;
 }
 
+function quotationJustRevisedError(): Error {
+  const err = new Error('This quotation was just revised. Reload to see it.');
+  (err as Error & { code: string }).code = 'CONFLICT';
+  return err;
+}
+
 export async function createQuotationRevision(
   quotationNumber: string,
   updates: Partial<CreateQuotationInput> & { lines?: Array<any> },
-  actor: { id?: string; name?: string; email?: string }
+  actor: { id?: string; name?: string; email?: string; roles?: readonly string[]; role?: string | null }
 ) {
   const prisma = requirePrisma();
   const current = await prisma.commercialQuotation.findFirst({
     where: { quotationNumber, isCurrent: true },
     include: { lines: true, inquiry: true },
+    // Item 6: the versions of a Sales quotation share one offer number; the newest version's offer comes first.
+    orderBy: [{ inquiry: { isCurrent: 'desc' } }, { versionNo: 'desc' }],
   });
 
   if (!current) {
@@ -2065,15 +2494,45 @@ export async function createQuotationRevision(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  // B3: a new version is a new offer draft (the Create draft step): on a Sales quotation its Sales owner (or a Sales
+  // manager / administrator) only, before anything is written. A quotation with no inquiry is no Sales quotation.
+  if (current.inquiry) await assertSalesOfferOwner(current.inquiry, actor, 'CREATE_DRAFT');
+  // A6: no new quotation version for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, current.customerMasterId);
+  assertVersionPriceable(current.inquiry);
+  // Owner decision (16 Dec): the quotation of an older inquiry version is history; revise the newest version's.
+  if (current.inquiry && current.inquiry.isCurrent === false) {
+    const err = new Error(inquiryEditBlockedReason(current.inquiry) || `V${current.inquiry.versionNo} is an earlier version and is read-only.`);
+    (err as Error & { code: string }).code = 'INVALID_STATE';
+    throw err;
+  }
 
-  const nextVersionNo = current.versionNo + 1;
+  // Item 6: under a Sales quotation's number another inquiry version may already hold current + 1, so a
+  // Sales offer revision takes the next free version. Customer (Eland / VIP) offers keep current + 1.
+  // The number is held while the free version is read and taken (lockSalesOfferNumberTx), as an offer create does.
+  const salesOfferRevision = isSalesQuotationRecord(current.inquiry?.commercialMetadata);
+  let nextVersionNo = current.versionNo + 1;
 
   const revised = await prisma.$transaction(async (tx) => {
-    // 1. Mark existing version as SUPERSEDED and isCurrent = false (Immutable historical snapshot)
-    await tx.commercialQuotation.update({
-      where: { id: current.id },
+    if (salesOfferRevision) {
+      await lockSalesOfferNumberTx(tx, current.quotationNumber);
+    }
+
+    // 1. Mark existing version as SUPERSEDED and isCurrent = false (Immutable historical snapshot).
+    // `current` was read before the transaction: only the revision that still finds it current retires it.
+    // Two revisions at once then never leave two current offers; the one that lost answers CONFLICT.
+    const retired = await tx.commercialQuotation.updateMany({
+      where: { id: current.id, isCurrent: true },
       data: { isCurrent: false, status: 'SUPERSEDED' },
     });
+    if (retired.count !== 1) throw quotationJustRevisedError();
+
+    if (salesOfferRevision) {
+      nextVersionNo = nextOfferVersionNo(
+        current.versionNo + 1,
+        (await tx.commercialQuotation.findMany({ where: { quotationNumber: current.quotationNumber }, select: { versionNo: true } })).map((row) => row.versionNo)
+      );
+    }
 
     // 2. Create new Version V(N+1)
     const newQuotation = await tx.commercialQuotation.create({
@@ -2111,6 +2570,7 @@ export async function createQuotationRevision(
             lineNumber: l.lineNumber,
             inquiryLineId: l.inquiryLineId || null,
             materialNumber: l.materialNumber,
+            cableVersionId: l.cableVersionId,
             itemDescription: l.itemDescription,
             quantity: l.quantity,
             quantityUom: l.quantityUom,
@@ -2141,6 +2601,11 @@ export async function createQuotationRevision(
     });
 
     return newQuotation;
+  }).catch((err: unknown) => {
+    // A customer (Eland / VIP) revision is not held by the offer lock: if another revision took V(N+1)
+    // first, the (number, version) key refuses this one. That is the same conflict, not a server error.
+    if ((err as { code?: string })?.code === 'P2002') throw quotationJustRevisedError();
+    throw err;
   });
 
   appendAudit({
@@ -2194,15 +2659,17 @@ export async function listQuotations(filter?: {
   const andList: Prisma.CommercialQuotationWhereInput[] = [];
 
   if (filter?.isCurrent !== undefined) andList.push({ isCurrent: filter.isCurrent });
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer filter that was asked for but is empty is denied (403), never dropped.
+  const owned = customerOwnershipKeys(filter);
+  if (owned) {
     const or: Prisma.CommercialQuotationWhereInput[] = [];
-    if (filter.customerIds?.length) {
-      or.push({ customerId: { in: filter.customerIds } });
-      or.push({ inquiry: { customerId: { in: filter.customerIds } } });
+    if (owned.customerIds.length) {
+      or.push({ customerId: { in: owned.customerIds } });
+      or.push({ inquiry: { customerId: { in: owned.customerIds } } });
     }
-    if (filter.customerMasterIds?.length) {
-      or.push({ customerMasterId: { in: filter.customerMasterIds } });
-      or.push({ inquiry: { customerMasterId: { in: filter.customerMasterIds } } });
+    if (owned.customerMasterIds.length) {
+      or.push({ customerMasterId: { in: owned.customerMasterIds } });
+      or.push({ inquiry: { customerMasterId: { in: owned.customerMasterIds } } });
     }
     andList.push({ OR: or });
   } else if (filter?.customerId) {
@@ -2338,6 +2805,7 @@ export async function calculateInquiryLineCost(
       where: { inquiryId: inquiry.id, inquiryLineId: lineId, customCableState: 'COSTING_IN_PROGRESS' },
     })) > 0;
 
+  if (!options?.allowSubmitted && !inCostingQueue) assertInquiryVersionWritable(inquiry, actor);
   if (
     !options?.allowSubmitted &&
     !inCostingQueue &&
@@ -2361,6 +2829,7 @@ export async function calculateInquiryLineCost(
   const built = buildCostingRequestFromInquiryLine(
     {
       materialNumber: line.materialNumber,
+      cableVersionId: line.cableVersionId,
       requestedQuantity: Number(line.requestedQuantity),
       requestedLengthMeters: Number(line.requestedLengthMeters),
       cuttingLengthMeters: line.cuttingLengthMeters != null ? Number(line.cuttingLengthMeters) : null,
@@ -2471,6 +2940,7 @@ export async function calculateInquiryCost(
 
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
 
+  if (!options?.allowSubmitted) assertInquiryVersionWritable(inquiry, actor);
   if (
     !options?.allowSubmitted &&
     inquiry.status !== 'DRAFT' &&
@@ -2510,7 +2980,7 @@ export async function calculateInquiryCost(
     }
   }
 
-  const refreshed = await getInquiryById(inquiry.id);
+  const refreshed = await getInquiryById(inquiry.id, inquiryFileViewerOf(actor));
 
   if (getInquiryProcessCode(inquiry) === 'VIP_FAST_TRACK') {
     await noteVipFastTrackWorkflowBoundary(
@@ -2590,6 +3060,8 @@ export async function getQuotationCosting(quotationId: string, actor: RequestAct
     (err as Error & { code: string }).code = 'UNAUTHORIZED';
     throw err;
   }
+  // Every line's cost breakdown: not for a Sales representative on a Sales quotation (the Costing workbench rule).
+  await assertMayViewLineCostBreakdown(actor, quotation.inquiryId);
 
   return {
     quotationId: quotation.id,
@@ -2632,9 +3104,14 @@ export async function listInquiryActivity(inquiryId: string, actor: RequestActor
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
 
   const groupKey = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
+  // The activity of the other versions is the same customer's only (same scope as listInquiryVersions).
   const family = await prisma.commercialInquiry.findMany({
     where: {
-      OR: [{ id: inquiry.id }, { inquiryGroupKey: groupKey }, { inquiryNumber: groupKey }],
+      OR: [
+        { id: inquiry.id },
+        { inquiryGroupKey: groupKey, customerId: inquiry.customerId },
+        { inquiryNumber: groupKey, customerId: inquiry.customerId },
+      ],
     },
     select: {
       id: true,
@@ -2658,7 +3135,8 @@ export async function listInquiryActivity(inquiryId: string, actor: RequestActor
   const audits = await prisma.auditEvent.findMany({
     where: {
       OR: [
-        { entity: 'CommercialInquiry', entityId: { in: family.flatMap((row) => [row.id, row.inquiryNumber]) } },
+        // Item 6: a renumbered quotation's audit rows written under an old INQ number still show.
+        { entity: 'CommercialInquiry', entityId: { in: family.flatMap((row) => [row.id, row.inquiryNumber, ...legacyInquiryNumbers(row.commercialMetadata)]) } },
         ...(lineIds.length ? [{ entity: 'CommercialInquiryLine', entityId: { in: lineIds } }] : []),
       ],
     },
@@ -2683,6 +3161,32 @@ export async function listInquiryActivity(inquiryId: string, actor: RequestActor
 
 const MAX_INQUIRY_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
+/** The columns of a file in a file list; the inquiry reply carries the same ones, so the two lists match. */
+const inquiryFileListSelect = {
+  id: true,
+  fileName: true,
+  mimeType: true,
+  byteSize: true,
+  uploadedBy: true,
+  createdAt: true,
+  visibility: true,
+  uploadedByDepartment: true,
+} as const;
+
+/**
+ * R13-5: the one rule for which files a reader sees (INTERNAL files stay on the technical path; a customer sees
+ * Technical Office and Costing files after Sales issued). The file list and every inquiry reply use this one function.
+ */
+async function inquiryFilesVisibleTo<T extends { visibility: string | null; uploadedByDepartment: string | null }>(
+  inquiryId: string,
+  rows: readonly T[],
+  viewer: InquiryFileViewer
+): Promise<T[]> {
+  if (viewer === 'STAFF') return [...rows];
+  const context = { salesIssued: await inquiryIssuedBySales(inquiryId) };
+  return rows.filter((row) => inquiryFileVisibleTo(row, viewer, context));
+}
+
 export async function listInquiryAttachments(inquiryId: string, actor: RequestActor) {
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
@@ -2694,16 +3198,21 @@ export async function listInquiryAttachments(inquiryId: string, actor: RequestAc
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  return prisma.commercialInquiryAttachment.findMany({
+  const rows = await prisma.commercialInquiryAttachment.findMany({
     where: { inquiryId: inquiry.id },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, fileName: true, mimeType: true, byteSize: true, uploadedBy: true, createdAt: true },
+    select: inquiryFileListSelect,
   });
+  return inquiryFilesVisibleTo(inquiry.id, rows, inquiryFileViewerOf(actor));
+}
+
+async function inquiryIssuedBySales(inquiryId: string): Promise<boolean> {
+  return (await requirePrisma().commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } })) > 0;
 }
 
 export async function addInquiryAttachment(
   inquiryId: string,
-  input: { fileName: string; mimeType?: string; contentBase64: string },
+  input: { fileName: string; mimeType?: string; contentBase64: string; visibility?: unknown },
   actor: RequestActor
 ) {
   const prisma = requirePrisma();
@@ -2716,11 +3225,28 @@ export async function addInquiryAttachment(
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+  assertInquiryVersionWritable(inquiry, actor);
   const fileName = (input.fileName || '').trim();
   if (!fileName) {
     const err = new Error('fileName is required.');
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
+  }
+  // R13-5: the Technical Office and Costing choose who sees a file; Sales and the customer's files are visible as before.
+  const department = inquiryFileDepartmentOf(actor);
+  let visibility: InquiryFileVisibilityValue = DEFAULT_INQUIRY_FILE_VISIBILITY;
+  if (input.visibility !== undefined && input.visibility !== null && input.visibility !== '') {
+    if (!isInquiryFileVisibilityValue(input.visibility)) {
+      const err = new Error('Visibility must be INTERNAL or SALES_AND_CUSTOMER.');
+      (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
+      throw err;
+    }
+    if (!mayChooseFileVisibility(department) && input.visibility !== DEFAULT_INQUIRY_FILE_VISIBILITY) {
+      const err = new Error('Only the Technical Office and Costing choose who sees a file.');
+      (err as Error & { code: string }).code = 'UNAUTHORIZED';
+      throw err;
+    }
+    visibility = input.visibility;
   }
   const raw = (input.contentBase64 || '').replace(/^data:[^;]+;base64,/, '');
   const content = Buffer.from(raw, 'base64');
@@ -2734,14 +3260,23 @@ export async function addInquiryAttachment(
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
+  const stored = await writeStoredFile(actor, {
+    fileName,
+    mimeType: input.mimeType?.trim() || 'application/octet-stream',
+    content,
+    ownerCustomerId: inquiry.customerMasterId || inquiry.customerId,
+  });
   const row = await prisma.commercialInquiryAttachment.create({
     data: {
       inquiryId: inquiry.id,
       fileName,
       mimeType: input.mimeType?.trim() || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       uploadedBy: actor.name || actor.email || actor.id,
+      visibility,
+      uploadedByDepartment: department,
     },
   });
   appendAudit({
@@ -2752,6 +3287,11 @@ export async function addInquiryAttachment(
     action: 'CREATE',
     message: `Attached ${fileName} to ${inquiry.inquiryNumber}`,
   });
+  // R13-9: an item list Sales attached (Excel, CSV, text PDF) gets its cable proposals in the background; nothing is bound and the upload
+  // never waits for it. (Loaded when needed: the proposals read the cable library, which reads this module.)
+  if (department === 'SALES') {
+    void import('./cableLibrary/cableProposalService').then((m) => m.scheduleItemListProposals(inquiry.id, row.id, row.fileName, row.uploadedByDepartment, actor));
+  }
   return {
     id: row.id,
     fileName: row.fileName,
@@ -2759,6 +3299,8 @@ export async function addInquiryAttachment(
     byteSize: row.byteSize,
     uploadedBy: row.uploadedBy,
     createdAt: row.createdAt,
+    visibility: row.visibility,
+    uploadedByDepartment: row.uploadedByDepartment,
   };
 }
 
@@ -2776,11 +3318,14 @@ export async function getInquiryAttachmentContent(inquiryId: string, attachmentI
   const row = await prisma.commercialInquiryAttachment.findFirst({
     where: { id: attachmentId, inquiryId: inquiry.id },
   });
-  if (!row) {
+  // A file this actor may not see answers exactly like a file that is not there.
+  const viewer = inquiryFileViewerOf(actor);
+  if (!row || (viewer !== 'STAFF' && !inquiryFileVisibleTo(row, viewer, { salesIssued: await inquiryIssuedBySales(inquiry.id) }))) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  if (row.storedFileId) return { ...row, content: (await readStoredFile(actor, row.storedFileId)).content };
   return row;
 }
 
@@ -2795,17 +3340,33 @@ export async function deleteInquiryAttachment(inquiryId: string, attachmentId: s
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
-    const err = new Error('Attachments can only be deleted while the inquiry is editable.');
-    (err as Error & { code: string }).code = 'INVALID_STATE';
-    throw err;
-  }
+  assertInquiryVersionWritable(inquiry, actor);
   const existing = await prisma.commercialInquiryAttachment.findFirst({
     where: { id: attachmentId, inquiryId: inquiry.id },
   });
   if (!existing) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
+    throw err;
+  }
+  const viewer = inquiryFileViewerOf(actor);
+  if (viewer !== 'STAFF' && !inquiryFileVisibleTo(existing, viewer, { salesIssued: await inquiryIssuedBySales(inquiry.id) })) {
+    const err = new Error('Attachment not found.');
+    (err as Error & { code: string }).code = 'NOT_FOUND';
+    throw err;
+  }
+  const department = inquiryFileDepartmentOf(actor);
+  const staffFile = existing.uploadedByDepartment === 'TECHNICAL_OFFICE' || existing.uploadedByDepartment === 'COSTING' || existing.uploadedByDepartment === 'ADMIN';
+  if (!mayRemoveInquiryFile(existing, department)) {
+    const err = new Error('Only the department that uploaded this file can remove it.');
+    (err as Error & { code: string }).code = 'UNAUTHORIZED';
+    throw err;
+  }
+  // A file the Technical Office or Costing added is taken down while that department owns the quotation (the ownership
+  // check above); Sales and customer files keep the rule that they go while the inquiry is still editable.
+  if (!staffFile && inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
+    const err = new Error('Attachments can only be deleted while the inquiry is editable.');
+    (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   await prisma.commercialInquiryAttachment.delete({ where: { id: attachmentId } });

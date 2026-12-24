@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { seedAuthDatabases } from './seed-auth.mjs';
+import { ensureParityPassword } from './parityEnv.mjs';
 
 const legacyBase = process.env.LEGACY_URL || 'http://127.0.0.1:3847';
 const targetBase = process.env.TARGET_URL || 'http://127.0.0.1:3000';
@@ -262,6 +263,8 @@ export async function runParity(phaseFilter = null) {
   console.log(`\n======================================================`);
   console.log(` 🔄 Automated Seed Reset: Synchronizing databases...`);
   console.log(`======================================================`);
+  // Parity personas get PARITY_PASSWORD, or a random password for this run (no password in the repository).
+  const parityPassword = ensureParityPassword();
   await seedAuthDatabases();
 
   console.log(`\n======================================================`);
@@ -269,7 +272,7 @@ export async function runParity(phaseFilter = null) {
   
   const usersToLogin = ['admin@parity.test', 'limited@parity.test', 'custA@parity.test', 'custB@parity.test'];
   for (const u of usersToLogin) {
-    const loginBody = JSON.stringify({ email: u, password: 'Password123!' });
+    const loginBody = JSON.stringify({ email: u, password: parityPassword });
     const legacyTokenRes = await fetch(`${legacyBase}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

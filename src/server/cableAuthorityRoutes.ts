@@ -3,7 +3,6 @@ import { resolveActorVisibility } from './orgStructureRepository';
 import { listAssignableEngineers } from './orgStructureAdminRepository';
 import { technicalOfficeRequestWhere } from './technicalOfficeVisibilityWhere';
 import { assertLegacyTcrEditable } from './legacyTcrGuard';
-import { customCableActorFrom } from '../domain/customCableWorkflow';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, RequestActor } from './auth';
 import { assertCanApproveCustomCable, assertCanProcessTechnicalOffice, assertCanWriteCableMaster } from './rbac';
@@ -17,7 +16,21 @@ import { resolveTechnicalOfficeRequestScope } from './technicalOfficeRequestScop
 import { prismaTechnicalOfficeRequestScopeLookups } from './technicalOfficeRequestScopeDeps';
 import { isClosedForApprovalTcrStatus, toCanonicalTcrStatus } from '../domain/tcrStatus';
 import { TCR_CABLE_MASTER_PUBLISH_ENABLED } from '../domain/tcrCableMasterPublishPolicy';
-import { resolveCustomerScope } from './customerScope';
+import { customerCompanyGateDenial, resolveCustomerScope } from './customerScope';
+import { assertCustomerScopeStatus, isCustomerScopeForbidden } from './customerScopeGuard';
+import { applyLegacyRequestAssignment } from './customCableRequestRepository';
+import { sendHttpError } from './httpErrorMapper';
+import { getPrisma } from './db';
+import { createCableSearchHandler } from './cableSearchRoute';
+import { createApprovedCustomCablesHandler } from './approvedCustomCablesRoute';
+import { customerCatalogScopeFor } from './customerCatalogScope';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
+import {
+  getEngineerMyWork,
+  getManagerOverviewDashboard,
+  getSectionHeadDashboard,
+} from './technicalOfficeMetricsRepository';
+import { createDelegation, listDelegations, revokeDelegation } from './delegationRepository';
 import {
   createTechnicalOfficeRequest,
   evaluatePersistedCable,
@@ -37,7 +50,9 @@ function sendDomain(res: { status: (n: number) => { json: (b: unknown) => unknow
     return res.status(503).json({ error: 'Cable Master is temporarily unavailable.', code: 'DATA_REQUIRED' });
   }
   if (err instanceof DomainError) {
-    return res.status(err.code === 'UNAUTHORIZED' ? 403 : 400).json({ error: err.message, code: err.code, details: err.details });
+    return res
+      .status(err.code === 'UNAUTHORIZED' || isCustomerScopeForbidden(err) ? 403 : 400)
+      .json({ error: err.message, code: err.code, details: err.details });
   }
   const coded = err as { code?: string; message?: string };
   if (coded?.code === 'NOT_FOUND') return res.status(404).json({ error: coded.message, code: 'NOT_FOUND' });
@@ -45,36 +60,18 @@ function sendDomain(res: { status: (n: number) => { json: (b: unknown) => unknow
   return res.status(500).json({ error: 'A Cable Master request failed.', code: 'VALIDATION_FAILED' });
 }
 
-cableAuthorityRouter.get('/search', async (req, res) => {
-  try {
-    const actor = await resolveRequestActor(req.headers.authorization);
-    let customerCode = typeof req.query.customerCode === 'string' ? req.query.customerCode : undefined;
-    if (actor.userType === 'customer' && actor.id) {
-      const scope = await resolveCustomerScope(actor);
-      customerCode = scope.primaryCode || actor.customerCode || customerCode;
-    }
-    const result = await searchCables({
-      q: typeof req.query.q === 'string' ? req.query.q : undefined,
-      customerCode,
-      itemCode: typeof req.query.itemCode === 'string' ? req.query.itemCode : undefined,
-      materialNumber: typeof req.query.materialNumber === 'string' ? req.query.materialNumber : undefined,
-      family: typeof req.query.family === 'string' ? req.query.family : undefined,
-      voltage: typeof req.query.voltage === 'string' ? req.query.voltage : undefined,
-      conductor: typeof req.query.conductor === 'string' ? req.query.conductor : undefined,
-      cores: typeof req.query.cores === 'string' ? req.query.cores : undefined,
-      diameter: typeof req.query.diameter === 'string' ? req.query.diameter : undefined,
-      page: req.query.page ? Number(req.query.page) : 1,
-      pageSize: req.query.pageSize ? Number(req.query.pageSize) : 25,
-      excludeTestCables: actor.userType === 'customer',
-    });
-    res.json({
-      ...result,
-      customerScopeApplied: actor.userType === 'customer' ? customerCode || null : null,
-    });
-  } catch (err) {
-    sendDomain(res, err);
-  }
-});
+// Q2: customers are held to the customer catalog rules (GLOBAL + own CUSTOMER_ONLY by company id, catalog policy).
+cableAuthorityRouter.get(
+  '/search',
+  createCableSearchHandler({
+    resolveActor: resolveRequestActor,
+    assertCatalogPermission: (actor) => assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW'),
+    resolveCustomerScope,
+    catalogScopeFor: (ids) => customerCatalogScopeFor(ids),
+    searchCables,
+    sendError: sendDomain,
+  })
+);
 
 cableAuthorityRouter.get('/compatibility', async (_req, res) => {
   try {
@@ -87,6 +84,8 @@ cableAuthorityRouter.get('/compatibility', async (_req, res) => {
 cableAuthorityRouter.post('/evaluate', async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
+    // P4: a customer with no or several companies is denied before any customer-scoped evaluation.
+    assertCustomerScopeStatus(actor);
     // Configurator: legacy validation (per-core colours required) + verdict + exact catalog matches, per field.
     if (req.body?.selections && typeof req.body.selections === 'object') {
       const evaluation = await evaluateConfiguratorSelections(
@@ -132,6 +131,9 @@ technicalOfficeRouter.post('/requests', async (req, res) => {
     return res.status(401).json({ error: 'Sign in is required to submit a Technical Office request.', code: 'UNAUTHORIZED' });
   }
   try {
+    // P4 second guard: a customer with no or several companies (or no company id) cannot file a request with no company.
+    const denied = await customerCompanyGateDenial(actor);
+    if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
     const body = req.body || {};
     const { customerId, inquiryId, inquiryLineId, assignedToUserId } = await resolveTechnicalOfficeRequestScope(
       actor,
@@ -168,7 +170,8 @@ technicalOfficeRouter.post('/requests', async (req, res) => {
     // from active Technical Office role members, never from addresses written in code.
     await notifyWorkflowTransition('CUSTOMER_TO_TO', {
       inquiryId,
-      inquiryNumber: requestNumber,
+      requestId: row.id,
+      requestNumber,
       customerName: body.customer || actor.name,
       customerMasterId: customerId,
     });
@@ -282,28 +285,18 @@ technicalOfficeRouter.post('/requests/:id/approve-custom', async (req, res) => {
   }
 });
 
-technicalOfficeRouter.get('/approved-custom-cables', async (req, res) => {
-  const actor = await resolveRequestActor(req.headers.authorization);
-  try {
-    const { getPrisma } = await import('./db');
-    const prisma = getPrisma();
-    if (!prisma) return res.json({ cables: [] });
-
-    const customerId = actor.userType === 'customer' ? actor.customerId : (req.query.customerId as string | undefined);
-    const scope =
-      actor.userType === 'customer' || !customCableActorFrom(actor).canWorkTechnicalOffice
-        ? {}
-        : { technicalOfficeRequest: technicalOfficeRequestWhere(await resolveActorVisibility(actor)) };
-    const cables = await prisma.approvedCustomCable.findMany({
-      where: { ...(customerId ? { customerId } : {}), ...scope },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
-    res.json({ cables });
-  } catch (err) {
-    sendDomain(res, err);
-  }
-});
+// Q2: sign-in required; customers their own company only; staff need Technical Office rights (fails closed).
+technicalOfficeRouter.get(
+  '/approved-custom-cables',
+  createApprovedCustomCablesHandler({
+    resolveActor: resolveRequestActor,
+    assertCatalogPermission: (actor) => assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW'),
+    companyGateDenial: customerCompanyGateDenial,
+    resolveVisibility: resolveActorVisibility,
+    getPrisma: () => getPrisma(),
+    sendError: sendDomain,
+  })
+);
 
 technicalOfficeRouter.patch('/requests/:id/status', async (req, res) => {
   const actor = await resolveRequestActor(req.headers.authorization);
@@ -352,11 +345,18 @@ technicalOfficeRouter.patch('/requests/:id/status', async (req, res) => {
       configurationPatch: Object.keys(configurationPatch).length ? configurationPatch : undefined,
     });
     if (!row) return res.status(404).json({ error: 'Technical Office request not found.', code: 'NOT_FOUND' });
-    if (assigneeId) {
-      const { getPrisma } = await import('./db');
-      await getPrisma()?.technicalOfficeRequest.update({ where: { id: row.id }, data: { assignedToUserId: assigneeId } });
-    }
-    res.json({ request: row });
+    // T7: Route assignment through customCableRequestRepository's shared event + notification path
+    // rather than writing assignedToUserId silently (legacy TCRs have customCableState == null so they
+    // cannot go through transitionCustomCableRequest directly).
+    const updated = assigneeId
+      ? await applyLegacyRequestAssignment({
+          requestId: row.id,
+          assigneeUserId: assigneeId,
+          actor,
+          notes: typeof body.comments === 'string' && body.comments.trim() ? body.comments.trim() : null,
+        })
+      : row;
+    res.json({ request: updated ?? row });
   } catch (err) {
     sendDomain(res, err);
   }
@@ -398,6 +398,75 @@ technicalOfficeRouter.post('/requests/:id/approve', async (req, res) => {
     res.json({ request: row, cableMasterPublishEnabled: TCR_CABLE_MASTER_PUBLISH_ENABLED });
   } catch (err) {
     sendDomain(res, err);
+  }
+});
+
+/** S1 Section Head Dashboard (managers, supervisors, admins). */
+technicalOfficeRouter.get('/dashboard/section-head', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    res.json(await getSectionHeadDashboard(actor, { scope: req.query.scope === 'all' ? 'all' : 'open' }));
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load Section Head Dashboard.', authenticated: true });
+  }
+});
+
+/** S5 Technical Manager View (confirmed Department Head or System Administrator only). */
+technicalOfficeRouter.get('/dashboard/manager', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    res.json(await getManagerOverviewDashboard(actor));
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load Technical Manager View.', authenticated: true });
+  }
+});
+
+/** S6 Engineer My Work (assigned + active delegated requests only). */
+technicalOfficeRouter.get('/my-work', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    res.json(await getEngineerMyWork(actor));
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load My Work.', authenticated: true });
+  }
+});
+
+/** Delegations list / create / revoke. */
+technicalOfficeRouter.get('/delegations', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    const activeOnly = req.query.activeOnly === 'true';
+    const workOwnerUserId = typeof req.query.workOwnerUserId === 'string' ? req.query.workOwnerUserId : undefined;
+    res.json({ delegations: await listDelegations(actor, { workOwnerUserId, activeOnly }) });
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to load delegations.', authenticated: true });
+  }
+});
+
+technicalOfficeRouter.post('/delegations', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    const delegation = await createDelegation(actor, req.body || {});
+    res.status(201).json({ delegation });
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to create delegation.', authenticated: true });
+  }
+});
+
+technicalOfficeRouter.post('/delegations/:id/revoke', async (req, res) => {
+  const actor = await resolveRequestActor(req.headers.authorization);
+  if (!actor.id) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  try {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
+    const delegation = await revokeDelegation(actor, req.params.id, reason);
+    res.json({ delegation });
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: 'Failed to revoke delegation.', authenticated: true });
   }
 });
 

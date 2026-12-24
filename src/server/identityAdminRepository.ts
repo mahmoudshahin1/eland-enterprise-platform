@@ -1,7 +1,15 @@
 import { IdentityStatus, IdentityUserType } from '@prisma/client';
+import { lastRegionManagerRefusal } from './salesRegionCoverage';
 import { hashPassword, hashOpaqueToken, randomOpaqueToken } from '../domain/passwordService';
 import { requirePermission } from '../domain/rbacEngine';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
+import { assertEnglishOnlyText } from '../domain/englishOnlyValidation';
+import {
+  acquireDepartmentHierarchyLock,
+  assertNoReportingCycleTx,
+  lockUsersOrderedTx,
+} from './orgHierarchyConcurrency';
+import { rerouteOpenEscalationsOnDeactivationTx } from './escalationRepository';
 import { RequestActor } from './auth';
 import {
   requirePrisma,
@@ -170,34 +178,94 @@ export async function updateUser(
     employeeNumber?: string;
     jobTitle?: string;
     department?: string;
+    section?: string | null;
+    company?: string | null;
+    reportToUserId?: string | null;
+    isTechnicalOfficeDepartmentHead?: boolean;
+    /** D8: Admin-only, audited below. The Head of Sales dashboard scope is Admin or this flag; no other heuristic. */
+    isHeadOfSales?: boolean;
+    /** R13-9 (D6): Admin-only label, audited below; it carries no permission (import approval is the TECHNICAL_OFFICE_MANAGER role). */
+    isTechnicalOfficeSectionHead?: boolean;
     customerId?: string | null;
   },
   actor: RequestActor
 ) {
   requirePermission(actor, 'ADMIN', 'USER', 'UPDATE');
+  if (input.fullName !== undefined) assertEnglishOnlyText(input.fullName, 'Full Name');
+  if (input.jobTitle !== undefined && input.jobTitle !== null) assertEnglishOnlyText(input.jobTitle, 'Job Title');
+  if (input.department !== undefined) assertEnglishOnlyText(input.department, 'Department');
+  if (input.section !== undefined && input.section !== null) assertEnglishOnlyText(input.section, 'Section');
+  if (input.company !== undefined && input.company !== null) assertEnglishOnlyText(input.company, 'Company');
+
   const prisma = requirePrisma();
-  const previous = await prisma.userAccount.findUnique({ where: { id } });
-  if (!previous) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
-  const updated = await prisma.userAccount.update({
-    where: { id },
-    data: {
-      fullName: input.fullName ?? previous.fullName,
-      mobile: input.mobile !== undefined ? input.mobile : previous.mobile,
-      employeeNumber: input.employeeNumber !== undefined ? input.employeeNumber : previous.employeeNumber,
-      jobTitle: input.jobTitle !== undefined ? input.jobTitle : previous.jobTitle,
-      department: input.department !== undefined ? input.department : previous.department,
-      customerId: input.customerId !== undefined ? input.customerId : previous.customerId,
-    },
+  const { previous, updated } = await prisma.$transaction(async (tx) => {
+    const prev = await tx.userAccount.findUnique({ where: { id } });
+    if (!prev) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
+
+    const nextReportTo = input.reportToUserId !== undefined ? (input.reportToUserId || null) : prev.reportToUserId;
+    await acquireDepartmentHierarchyLock(tx, [prev.department, input.department], 'EXCLUSIVE');
+    await lockUsersOrderedTx(tx, [id, prev.reportToUserId, nextReportTo]);
+    if (input.reportToUserId !== undefined) {
+      await assertNoReportingCycleTx(tx, id, nextReportTo);
+    }
+
+    const next = await tx.userAccount.update({
+      where: { id },
+      data: {
+        fullName: input.fullName ?? prev.fullName,
+        mobile: input.mobile !== undefined ? input.mobile : prev.mobile,
+        employeeNumber: input.employeeNumber !== undefined ? input.employeeNumber : prev.employeeNumber,
+        jobTitle: input.jobTitle !== undefined ? input.jobTitle : prev.jobTitle,
+        department: input.department !== undefined ? input.department : prev.department,
+        section: input.section !== undefined ? input.section : prev.section,
+        company: input.company !== undefined ? input.company : prev.company,
+        reportToUserId: nextReportTo,
+        isTechnicalOfficeDepartmentHead:
+          input.isTechnicalOfficeDepartmentHead !== undefined
+            ? Boolean(input.isTechnicalOfficeDepartmentHead)
+            : prev.isTechnicalOfficeDepartmentHead,
+        isHeadOfSales: input.isHeadOfSales !== undefined ? Boolean(input.isHeadOfSales) : prev.isHeadOfSales,
+        isTechnicalOfficeSectionHead:
+          input.isTechnicalOfficeSectionHead !== undefined ? Boolean(input.isTechnicalOfficeSectionHead) : prev.isTechnicalOfficeSectionHead,
+        customerId: input.customerId !== undefined ? input.customerId : prev.customerId,
+      },
+    });
+    return { previous: prev, updated: next };
   });
+
   await writeAudit({
     actor,
     entity: 'UserAccount',
     entityId: id,
     action: 'UPDATE_USER',
-    oldValue: { fullName: previous.fullName, department: previous.department },
-    newValue: { fullName: updated.fullName, department: updated.department },
+    oldValue: {
+      fullName: previous.fullName,
+      department: previous.department,
+      section: previous.section,
+      company: previous.company,
+      reportToUserId: previous.reportToUserId,
+      isTechnicalOfficeDepartmentHead: previous.isTechnicalOfficeDepartmentHead,
+      isHeadOfSales: previous.isHeadOfSales,
+      isTechnicalOfficeSectionHead: previous.isTechnicalOfficeSectionHead,
+    },
+    newValue: {
+      fullName: updated.fullName,
+      department: updated.department,
+      section: updated.section,
+      company: updated.company,
+      reportToUserId: updated.reportToUserId,
+      isTechnicalOfficeDepartmentHead: updated.isTechnicalOfficeDepartmentHead,
+      isHeadOfSales: updated.isHeadOfSales,
+      isTechnicalOfficeSectionHead: updated.isTechnicalOfficeSectionHead,
+    },
   });
   return getUserById(id);
+}
+
+/** R13-5: the last active Sales Manager of a region stays (the server refuses; see salesRegionCoverage). */
+async function protectLastRegionManager(userId: string, kind: 'DEACTIVATE' | 'LOCK' | 'REMOVE_MANAGER_ROLE') {
+  const reason = await lastRegionManagerRefusal(userId, { kind });
+  if (reason) throw Object.assign(new Error(reason), { code: 'CONFLICT', http: 409 });
 }
 
 async function protectLastAdmin(userId: string) {
@@ -217,16 +285,36 @@ async function protectLastAdmin(userId: string) {
 
 export async function setUserActive(id: string, active: boolean, actor: RequestActor) {
   requirePermission(actor, 'ADMIN', 'USER', 'DEACTIVATE');
-  if (!active) await protectLastAdmin(id);
+  if (!active) {
+    await protectLastAdmin(id);
+    await protectLastRegionManager(id, 'DEACTIVATE');
+  }
   const prisma = requirePrisma();
-  const previous = await prisma.userAccount.findUnique({ where: { id } });
-  if (!previous) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
-  await prisma.userAccount.update({
-    where: { id },
-    data: {
-      isActive: active,
-      status: active ? (previous.isLocked ? IdentityStatus.LOCKED : IdentityStatus.ACTIVE) : IdentityStatus.INACTIVE,
-    },
+  const previous = await prisma.$transaction(async (tx) => {
+    const prev = await tx.userAccount.findUnique({ where: { id } });
+    if (!prev) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
+    await acquireDepartmentHierarchyLock(tx, [prev.department, 'Technical Office', 'Administration'], 'EXCLUSIVE');
+    await lockUsersOrderedTx(tx, [id]);
+    if (!active) {
+      await rerouteOpenEscalationsOnDeactivationTx(tx, id, actor);
+      await tx.userDelegation.updateMany({
+        where: { isActive: true, OR: [{ workOwnerUserId: id }, { delegateUserId: id }] },
+        data: {
+          isActive: false,
+          revokedAt: new Date(),
+          revokedByUserId: actor.id ?? null,
+          revokeReason: 'Automatically deactivated because participant account was deactivated.',
+        },
+      });
+    }
+    await tx.userAccount.update({
+      where: { id },
+      data: {
+        isActive: active,
+        status: active ? (prev.isLocked ? IdentityStatus.LOCKED : IdentityStatus.ACTIVE) : IdentityStatus.INACTIVE,
+      },
+    });
+    return prev;
   });
   if (!active) await revokeAllSessionsForUser(id);
   await writeAudit({
@@ -242,7 +330,10 @@ export async function setUserActive(id: string, active: boolean, actor: RequestA
 
 export async function setUserLocked(id: string, locked: boolean, actor: RequestActor) {
   requirePermission(actor, 'ADMIN', 'USER', 'LOCK');
-  if (locked) await protectLastAdmin(id);
+  if (locked) {
+    await protectLastAdmin(id);
+    await protectLastRegionManager(id, 'LOCK');
+  }
   const prisma = requirePrisma();
   const previous = await prisma.userAccount.findUnique({ where: { id } });
   if (!previous) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
@@ -363,6 +454,7 @@ export async function removeRole(userId: string, roleCode: string, actor: Reques
     });
   }
   if (roleCode === SYSTEM_ADMIN_ROLE_CODE) await protectLastAdmin(userId);
+  if (roleCode === 'SALES_MANAGER') await protectLastRegionManager(userId, 'REMOVE_MANAGER_ROLE');
   const prisma = requirePrisma();
   const role = await prisma.role.findUnique({ where: { code: roleCode } });
   if (!role) throw Object.assign(new Error('Role not found.'), { code: 'NOT_FOUND', http: 404 });

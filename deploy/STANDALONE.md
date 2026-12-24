@@ -43,7 +43,7 @@ Open `http://<server>:3860`.
 Start-up sequence (`docker/entrypoint.sh`), visible in the log:
 
 1. Wait for PostgreSQL.
-2. `prisma migrate deploy` — all 77 migrations (skip with `SKIP_MIGRATE=1`).
+2. `prisma migrate deploy` — all 91 migrations (skip with `SKIP_MIGRATE=1`).
 3. Base seed (`RUN_SEED=1`): cable parameters, number sequences, roles and permissions, incoterms; creates `admin` / `admin@energya.com` with `ADMIN_SEED_PASSWORD` once.
 4. Master data (`IMPORT_MASTERS=1`): only when `CableMaster` is empty, imports `data/source`:
    **432 cables, 4,822 BOM lines, 74 raw materials, 103 drums**. Re-running changes nothing.
@@ -54,17 +54,33 @@ Start-up sequence (`docker/entrypoint.sh`), visible in the log:
    NL CIF Rotterdam, PT CIF Sines, PT CIF Lisbon) for customer C-ELAND; idempotent, skipped when the customer is missing.
 7. Test accounts (`SEED_TEST_ACCOUNTS=1`): see section 4. rc6 creates the demo Technical Office team `DEMO-TO`
    when it is missing, so `to.manager` can assign `to.engineer`.
-8. Web server on port 3860. The log then says `[email] ON …` or `[email] OFF …` (see section 5 of `deploy/env.standalone.example`).
+8. Customer portal permissions backfill (`scripts/backfillCustomerPortalPermissions.ts`): idempotent, grants default
+   portal permissions only to `ACTIVE` `CustomerUser` links that currently have zero permission rows (never touches
+   users whose permissions were narrowed). Dry-run / manual check:
+   `npx tsx scripts/backfillCustomerPortalPermissions.ts --dry-run`
+9. Web server on port 3860. The log then says `[email] ON …` or `[email] OFF …` (see section 5 of `deploy/env.standalone.example`).
 
 The database volume is `energya-quotation-rc4_energya_quotation_pg18` (the rc4 volume). rc3's volume (`energya_quotation_pgdata`, PostgreSQL 16) is not used.
 
-**Upgrading a server that runs rc4–rc7:** stop it first, then start rc8. rc8 adds one data migration (`20261210090000_to_line_length_semantics`, 77 in total) that fixes Technical-Office lines whose km value sat in the drums column. Test data is kept; rc6 adds no migration (rc5 added one). On an existing database the costing seed is skipped when costing settings already exist.
+**Upgrading a server that runs rc4–rc7:** stop it first, then start this branch. The current branch applies additive customer, catalog, BOM, workflow, import-provenance, and file-storage migrations. Test data is kept; never delete the PostgreSQL volume during an upgrade. On an existing database the costing seed is skipped when costing settings already exist.
 
 ```bash
 cd energya-quotation-1.0.0-rc4 && docker compose -f docker-compose.standalone.yml down     # keeps the volume
 cd ../energya-quotation-1.0.0-rc8 && cp ../energya-quotation-1.0.0-rc4/.env .env
 docker compose -f docker-compose.standalone.yml up -d --build
 ```
+
+**Before upgrading to a build with the password cleanup (S1), check `ADMIN_SEED_PASSWORD` in `.env` on every host.**
+The container runs the base seed at every start (`RUN_SEED=1`, `NODE_ENV=production`, `set -e`), and the seed checks
+`ADMIN_SEED_PASSWORD` before it looks for the existing administrator. A value the new check refuses therefore stops
+the container at start-up, also on a server whose administrator already exists. Refused: a trivial value, a value
+containing "super secret" / "dev secret" (any length), and, when shorter than 20 characters, a word followed by a year
+or by a 1-3 digit number (with at most one symbol between and up to two after). If yours is one of these, put a new
+random value of 20+ characters in `.env` before `up -d` (or set `RUN_SEED=0` for that start). Changing the variable
+does **not** change the existing administrator's password (the seed never overwrites it): if the old value was ever
+used as that password, change it in the app as well (the administrator's Profile page, Change password; or
+Administration > Users > Reset password). A value that was one of the repository's former fixed defaults is public:
+rotate it in the app whatever the check says (`docs/handoff/HANDOVER_REPORT.md`, "Password cleanup (S1)", Credential rotation).
 
 ## 4. Login accounts
 
@@ -110,7 +126,10 @@ docker compose -f docker-compose.standalone.yml ps
 docker compose -f docker-compose.standalone.yml restart app
 docker compose -f docker-compose.standalone.yml down          # keeps the data volume
 docker compose -f docker-compose.standalone.yml exec db pg_dump -U energya -d energya_quotation -Fc -f /backups/backup.dump
+docker compose -f docker-compose.standalone.yml exec db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f "/backups/backup-$(date +%Y%m%d-%H%M%S).dump"'
 ```
+
+Uploaded files are persisted in `docker/storage` and database dumps in `docker/backups`; back up both directories together.
 
 Server without internet: on a connected PC run `docker compose -f docker-compose.standalone.yml build`, then
 `docker save energya-quotation:1.0.0-rc5 postgres:18-alpine -o images.tar`; on the server `docker load -i images.tar`

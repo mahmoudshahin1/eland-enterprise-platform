@@ -13,6 +13,7 @@ import {
   classifyCustomerInquiryError,
 } from './v2CustomerInquiryPresentation';
 
+/** Wrapper (item 10): loads the data; V2CustomerDashboardView renders the shared header, ActionBar and states. */
 export function V2CustomerDashboardPage() {
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();

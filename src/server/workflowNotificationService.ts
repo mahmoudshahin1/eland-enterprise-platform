@@ -9,10 +9,14 @@
 import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
+import { ACTIVE_COMPANY_LINK, CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
+import { disabledChannelsFor } from './notificationEventChannels';
 import {
+  customerNeverNotifiedOf,
   distinctEmailAddresses,
   planWorkflowNotification,
+  planWorkflowNotifications,
   type WorkflowNotificationContext,
   type WorkflowNotificationEvent,
   type WorkflowNotificationPlan,
@@ -52,7 +56,8 @@ async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'
 
   if (plan.audience.kind === 'roles') {
     const rows = await prisma.userRole.findMany({
-      where: { role: { code: { in: [...plan.audience.roleCodes] } }, user: { isActive: true } },
+      // A6: a customer user of an INACTIVE company gets no notice, even through a role.
+      where: { role: { code: { in: [...plan.audience.roleCodes] } }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
       select: { userId: true, user: { select: { email: true } } },
     });
     return {
@@ -65,7 +70,8 @@ async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'
     const ids = [...new Set(plan.audience.userIds)];
     if (ids.length === 0) return { userIds: [], emails: [] };
     const users = await prisma.userAccount.findMany({
-      where: { id: { in: ids }, isActive: true },
+      // A6: a customer user of an INACTIVE company gets no notice.
+      where: { id: { in: ids }, isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY },
       select: { id: true, email: true },
     });
     return { userIds: users.map((u) => u.id), emails: distinctEmailAddresses(users.map((u) => u.email)) };
@@ -73,7 +79,8 @@ async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'
 
   if (!plan.audience.customerMasterId) return { userIds: [], emails: [] };
   const links = await prisma.customerUser.findMany({
-    where: { customerId: plan.audience.customerMasterId, status: 'ACTIVE', userAccount: { isActive: true } },
+    // A6: no customer notice (in-app or e-mail) for an INACTIVE company.
+    where: { customerId: plan.audience.customerMasterId, ...ACTIVE_COMPANY_LINK, userAccount: { isActive: true } },
     select: { userAccountId: true, userAccount: { select: { email: true } } },
   });
   return {
@@ -90,9 +97,9 @@ export async function notifyWorkflowTransition(
   const deps: WorkflowNotificationDeps = { ...defaultDeps, ...overrides };
   const result: WorkflowNotificationResult = { eventCode: event, inAppCreated: 0, emailsQueued: 0, warnings: [] };
 
-  let plan: WorkflowNotificationPlan;
+  let plans: WorkflowNotificationPlan[];
   try {
-    plan = planWorkflowNotification(event, {
+    plans = planWorkflowNotifications(event, {
       ...context,
       baseUrl: context.baseUrl ?? process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null,
     });
@@ -101,7 +108,62 @@ export async function notifyWorkflowTransition(
     console.warn('[workflow-notification] plan failed (business not rolled back)', event, err);
     return result;
   }
-  return deliverPlan(event, plan, context, deps, result);
+  // A configured rule replaces the default audience: it applies to the first notice, and the department copies
+  // (each with its own page) go out only while the default audience stands.
+  const [first, ...copies] = plans;
+  const primary = await applyConfiguredNotificationRules(event, first, context, deps, result);
+  const toDeliver = primary.audience === first.audience ? [primary, ...copies] : [primary];
+  for (const plan of toDeliver) await deliverPlan(event, plan, context, deps, result);
+  return result;
+}
+
+function renderRuleTemplate(template: string | null | undefined, event: string, context: WorkflowNotificationContext, fallback: string) {
+  if (!template?.trim()) return fallback;
+  const values: Record<string, string> = {
+    eventCode: event,
+    inquiryNumber: context.inquiryNumber || context.inquiryId || '',
+    requestNumber: context.requestNumber || context.requestId || '',
+    customerName: context.customerName || '',
+    reason: context.reason || '',
+  };
+  return template.replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (_match, key: string) => values[key] ?? '');
+}
+
+function isCustomerRecipient(recipientType: unknown): boolean {
+  return ['CUSTOMER', 'CUSTOMER_USERS'].includes(String(recipientType).toUpperCase());
+}
+
+async function applyConfiguredNotificationRules(
+  event: WorkflowNotificationEvent,
+  plan: WorkflowNotificationPlan,
+  context: WorkflowNotificationContext,
+  deps: WorkflowNotificationDeps,
+  result: WorkflowNotificationResult,
+): Promise<WorkflowNotificationPlan> {
+  const prisma = deps.getPrisma() as (ReturnType<typeof getPrisma> & { notificationRule?: any }) | null;
+  if (!prisma?.notificationRule) return plan;
+  try {
+    const found = await prisma.notificationRule.findMany({ where: { eventCode: event, active: true, status: 'ACTIVE' }, orderBy: { code: 'asc' } });
+    // Engineer assignment and reassignment never reach the customer (D3): a rule addressed to the customer is ignored.
+    const rules = customerNeverNotifiedOf(event) ? found.filter((r: any) => !isCustomerRecipient(r.recipientType)) : found;
+    if (!rules.length) return plan;
+    const roleCodes = rules.filter((r: any) => ['ROLE', 'ROLE_CODE', 'ROLES'].includes(String(r.recipientType).toUpperCase())).map((r: any) => String(r.recipientValue).trim().toUpperCase()).filter(Boolean);
+    const userIds = rules.filter((r: any) => ['USER', 'USER_ID', 'USERS'].includes(String(r.recipientType).toUpperCase())).map((r: any) => String(r.recipientValue).trim()).filter(Boolean);
+    const customerUsers = rules.some((r: any) => isCustomerRecipient(r.recipientType));
+    const overrideAudience = roleCodes.length ? { kind: 'roles' as const, roleCodes } : userIds.length ? { kind: 'users' as const, userIds } : customerUsers ? { kind: 'customer' as const, customerMasterId: context.customerMasterId ?? null } : plan.audience;
+    const first = rules[0];
+    return {
+      ...plan,
+      audience: overrideAudience,
+      title: renderRuleTemplate(first.titleTemplate, event, context, plan.title),
+      message: renderRuleTemplate(first.bodyTemplate, event, context, plan.message),
+      emailSubject: renderRuleTemplate(first.subjectTemplate, event, context, plan.emailSubject),
+      emailBody: renderRuleTemplate(first.bodyTemplate, event, context, plan.emailBody),
+    };
+  } catch (err) {
+    result.warnings.push(`notification rule lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    return plan;
+  }
 }
 
 /**
@@ -136,6 +198,16 @@ async function deliverPlan(
   deps: WorkflowNotificationDeps,
   result: WorkflowNotificationResult
 ): Promise<WorkflowNotificationResult> {
+  // D3: whatever addressed it, an engineer (re)assignment is never delivered to the customer.
+  if (customerNeverNotifiedOf(event) && plan.audience.kind === 'customer') return result;
+
+  // R13-3 (rule 13): the Admin's per-event switches. A missing row keeps today's behaviour; a read failure never blocks.
+  let off = new Set<string>();
+  try {
+    off = await disabledChannelsFor(event);
+  } catch (err) {
+    console.warn('[workflow-notification] notification settings unreadable, sending as usual', event, err);
+  }
 
   let recipients: ResolvedRecipients = { userIds: [], emails: [] };
   try {
@@ -147,7 +219,9 @@ async function deliverPlan(
 
   // Channel 1 — in-app notification (bell)
   try {
-    if (recipients.userIds.length > 0) {
+    if (off.has('BELL')) {
+      // Switched off for this event: no bell notice.
+    } else if (recipients.userIds.length > 0) {
       for (const userAccountId of recipients.userIds) {
         await deps.createUserNotification({
           userAccountId,
@@ -183,7 +257,7 @@ async function deliverPlan(
   // Channel 2 — email (queued durably; a send failure is recorded on the outbox row, never rolled back)
   // rc7: the e-mail goes to exactly the people who got the bell (role members, the assignee or the customer's users),
   // plus the optional monitoring copy (NOTIFICATION_EMAIL_CC). No fixed team list.
-  const addresses = deps.teamEmails(recipients.emails);
+  const addresses = off.has('EMAIL') ? [] : deps.teamEmails(recipients.emails);
   for (const toAddress of addresses) {
     try {
       await deps.enqueueEmail({
@@ -201,11 +275,11 @@ async function deliverPlan(
       console.warn('[workflow-notification] email enqueue failed (business not rolled back)', event, err);
     }
   }
-  if (addresses.length === 0) {
+  if (addresses.length === 0 && !off.has('EMAIL')) {
     result.warnings.push('no email recipient resolved');
   }
 
-  if (plan.customerNotice) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);
+  if (plan.customerNotice && !customerNeverNotifiedOf(event)) await deliverCustomerNotice(event, context, plan.customerNotice, deps, result);
 
   return result;
 }

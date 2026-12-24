@@ -1,0 +1,245 @@
+/**
+ * R13-2 (D9): UI_PILOT_R13 pilot tokens and primitives, scoped entirely under [data-ui-pilot] so the rest of the
+ * app is untouched. Two accent options, picked with [data-ui-pilot-accent]: "energya" (the existing brand blue,
+ * the default) and "candidate" (a green accent) — both read the same token names, so a component never checks
+ * which accent is active.
+ */
+[data-ui-pilot] {
+  --pilot-surface: #ffffff;
+  --pilot-surface-sunken: var(--brand-surface, #f4f7fb);
+  --pilot-border: var(--brand-line, #ccdcec);
+  --pilot-fg: var(--brand-navy, #002f60);
+  --pilot-fg-muted: var(--brand-muted, #3373b5);
+  --pilot-fg-subtle: #64748b;
+  --pilot-radius: 10px;
+  --pilot-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.04);
+  --pilot-shadow-raised: 0 4px 16px rgba(15, 23, 42, 0.08);
+  --pilot-motion-fast: 160ms;
+  --pilot-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pilot-critical: #c93a20;
+  --pilot-warning: #b45309;
+  --pilot-success: #0f7a4d;
+  --pilot-info: var(--brand-muted, #3373b5);
+
+  font-family: var(--font-sans, 'Segoe UI', Arial, sans-serif);
+  color: var(--pilot-fg);
+}
+
+[data-ui-pilot][data-ui-pilot-accent='energya'] {
+  --pilot-accent: var(--brand-primary, #0050a2);
+  --pilot-accent-dark: var(--brand-deep, #003d7c);
+  --pilot-accent-tint: var(--brand-tint, #eef4fa);
+}
+
+[data-ui-pilot][data-ui-pilot-accent='candidate'] {
+  --pilot-accent: #0f7a4d;
+  --pilot-accent-dark: #0b5c3a;
+  --pilot-accent-tint: #ecf8f2;
+}
+
+[data-ui-pilot] .pilot-card {
+  background: var(--pilot-surface);
+  border: 1px solid var(--pilot-border);
+  border-radius: var(--pilot-radius);
+  box-shadow: var(--pilot-shadow);
+}
+
+[data-ui-pilot] .pilot-card--solid {
+  background: var(--pilot-accent-tint);
+  border-color: transparent;
+}
+
+[data-ui-pilot] .pilot-pressable {
+  transition: box-shadow var(--pilot-motion-fast) var(--pilot-motion-ease), transform var(--pilot-motion-fast) var(--pilot-motion-ease);
+}
+[data-ui-pilot] .pilot-pressable:hover {
+  box-shadow: var(--pilot-shadow-raised);
+  transform: translateY(-1px);
+}
+
+[data-ui-pilot] .pilot-accent-text {
+  color: var(--pilot-accent);
+}
+[data-ui-pilot] .pilot-accent-bg {
+  background: var(--pilot-accent);
+}
+[data-ui-pilot] .pilot-accent-tint-bg {
+  background: var(--pilot-accent-tint);
+}
+
+[data-ui-pilot] .pilot-status-neutral { background: var(--pilot-surface-sunken); color: var(--pilot-fg-subtle); }
+[data-ui-pilot] .pilot-status-info { background: var(--pilot-accent-tint); color: var(--pilot-info); }
+[data-ui-pilot] .pilot-status-success { background: #eafaf2; color: var(--pilot-success); }
+[data-ui-pilot] .pilot-status-warning { background: #fef6e7; color: var(--pilot-warning); }
+[data-ui-pilot] .pilot-status-critical { background: #fdecea; color: var(--pilot-critical); }
+
+[data-ui-pilot] .pilot-skeleton {
+  background: linear-gradient(90deg, var(--pilot-surface-sunken) 25%, var(--pilot-border) 37%, var(--pilot-surface-sunken) 63%);
+  background-size: 400% 100%;
+  animation: pilot-shimmer 1.4s ease infinite;
+  border-radius: var(--pilot-radius);
+}
+@keyframes pilot-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* R13-11: buttons and tabs of the pilot screens. One primary (accent fill), secondary (outline) and danger (outline in the critical tone). */
+[data-ui-pilot] .pilot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 1px solid var(--pilot-accent);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background var(--pilot-motion-fast) var(--pilot-motion-ease), box-shadow var(--pilot-motion-fast) var(--pilot-motion-ease);
+}
+[data-ui-pilot] .pilot-btn--primary { background: var(--pilot-accent); color: #ffffff; }
+[data-ui-pilot] .pilot-btn--primary:hover:not(:disabled) { background: var(--pilot-accent-dark); border-color: var(--pilot-accent-dark); }
+[data-ui-pilot] .pilot-btn--secondary { background: var(--pilot-surface); color: var(--pilot-accent); }
+[data-ui-pilot] .pilot-btn--secondary:hover:not(:disabled) { background: var(--pilot-accent-tint); }
+[data-ui-pilot] .pilot-btn--danger { background: var(--pilot-surface); color: var(--pilot-critical); border-color: var(--pilot-critical); }
+[data-ui-pilot] .pilot-btn--danger:hover:not(:disabled) { background: #fdecea; }
+[data-ui-pilot] .pilot-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+[data-ui-pilot] .pilot-btn:focus-visible,
+[data-ui-pilot] .pilot-tab:focus-visible { outline: 2px solid var(--pilot-accent); outline-offset: 2px; }
+
+[data-ui-pilot] .pilot-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--pilot-border);
+}
+[data-ui-pilot] .pilot-tab {
+  padding: 10px 14px;
+  margin-bottom: -1px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--pilot-fg-subtle);
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+[data-ui-pilot] .pilot-tab:hover { color: var(--pilot-accent); }
+[data-ui-pilot] .pilot-tab[aria-selected='true'] { color: var(--pilot-accent); border-bottom-color: var(--pilot-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-pilot] .pilot-pressable,
+  [data-ui-pilot] .pilot-btn,
+  [data-ui-pilot] .pilot-skeleton {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/*
+ * R13-15: the look of the four dashboards (Sales rep, Sales manager, Technical Office manager and engineer), and of nothing else: every
+ * rule sits under .dash-look. Energya blue, dark blue text, light panels; red is a small mark, never a button and never text.
+ * Finished, Pending and Late each have their colour, and always their word and their icon beside it.
+ */
+[data-ui-pilot] .dash-look {
+  --dl-blue: #0050a2;
+  --dl-blue-deep: #003d7c;
+  --dl-text: #15365e;
+  --dl-text-quiet: #4a6485;
+  --dl-line: #d5e2ef;
+  --dl-panel: #ffffff;
+  --dl-tint: #eef4fa;
+  --dl-tint-neutral: #f7f7f7;
+  --dl-accent: #f05335;
+  --dl-in: #0050a2;
+  --dl-out: #1b9a8a;
+  color: var(--dl-text);
+}
+[data-ui-pilot] .dl-finished { --dl-state-text: #3a4a5e; --dl-state-tint: #f1f4f8; --dl-state-mark: #8796a9; }
+[data-ui-pilot] .dl-pending { --dl-state-text: #0050a2; --dl-state-tint: #eef4fa; --dl-state-mark: #0050a2; }
+[data-ui-pilot] .dl-late { --dl-state-text: #9c3523; --dl-state-tint: #faeeeb; --dl-state-mark: #f05335; }
+
+[data-ui-pilot] .dl-panel {
+  background: var(--dl-panel);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--pilot-radius);
+  min-width: 0;
+}
+[data-ui-pilot] .dl-title { font-size: 14px; font-weight: 700; color: var(--dl-text); }
+[data-ui-pilot] .dl-quiet { font-size: 12px; color: var(--dl-text-quiet); }
+[data-ui-pilot] .dl-link { color: var(--dl-blue); font-weight: 600; text-align: left; }
+[data-ui-pilot] .dl-link:hover { color: var(--dl-blue-deep); text-decoration: underline; }
+
+[data-ui-pilot] .dl-state {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  text-align: left;
+  color: var(--dl-state-text);
+  background: var(--dl-state-tint);
+  border: 1px solid transparent;
+  border-left: 3px solid var(--dl-state-mark);
+  border-radius: var(--pilot-radius);
+  transition: box-shadow var(--pilot-motion-fast) var(--pilot-motion-ease);
+}
+[data-ui-pilot] button.dl-state:hover { box-shadow: var(--pilot-shadow-raised); }
+[data-ui-pilot] .dl-state-word { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+[data-ui-pilot] .dl-state-count { font-size: 26px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+[data-ui-pilot] .dl-state-how { font-size: 12px; }
+
+[data-ui-pilot] .dl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--dl-blue);
+  background: var(--dl-panel);
+  border: 1px solid var(--dl-line);
+  border-radius: 999px;
+}
+[data-ui-pilot] .dl-btn:hover:not(:disabled) { background: var(--dl-tint); border-color: var(--dl-blue); }
+[data-ui-pilot] .dl-btn:active:not(:disabled),
+[data-ui-pilot] .dl-btn[aria-pressed='true'] { color: #ffffff; background: var(--dl-blue-deep); border-color: var(--dl-blue-deep); }
+[data-ui-pilot] .dl-btn:disabled { opacity: 0.55; }
+
+[data-ui-pilot] .dl-row { padding: 7px 0; border-top: 1px solid var(--dl-line); font-size: 13px; }
+[data-ui-pilot] .dl-row-late { background: rgba(250, 238, 235, 0.5); }
+[data-ui-pilot] .dl-day { padding: 8px 10px; background: var(--dl-tint-neutral); border-top: 3px solid var(--dl-line); border-radius: 6px; min-width: 0; }
+[data-ui-pilot] .dl-day.dl-late { background: var(--dl-state-tint); border-top-color: var(--dl-state-mark); }
+[data-ui-pilot] .dl-part { padding: 10px 14px; background: var(--dl-tint); border-radius: 8px; }
+[data-ui-pilot] .dl-part-count { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+[data-ui-pilot] .dl-in { background: var(--dl-in); }
+[data-ui-pilot] .dl-out { background: var(--dl-out); }
+
+[data-ui-pilot] .dl-table { width: 100%; font-size: 13px; border-collapse: collapse; }
+[data-ui-pilot] .dl-table th { padding: 6px 8px; font-size: 12px; font-weight: 600; text-align: left; color: var(--dl-text-quiet); }
+[data-ui-pilot] .dl-table td { padding: 7px 8px; border-top: 1px solid var(--dl-line); }
+[data-ui-pilot] .dl-table .dl-num { text-align: right; font-variant-numeric: tabular-nums; }
+[data-ui-pilot] .dl-table .dl-total td { font-weight: 700; background: var(--dl-tint); }
+
+[data-ui-pilot] .dl-more > summary { padding: 10px 14px; font-size: 14px; font-weight: 700; color: var(--dl-blue); cursor: pointer; }
+[data-ui-pilot] .dl-more[open] > summary { border-bottom: 1px solid var(--dl-line); }
+
+[data-ui-pilot] .dash-look button:focus-visible,
+[data-ui-pilot] .dash-look summary:focus-visible { outline: 2px solid var(--dl-blue); outline-offset: 2px; }
+
+/* A phone: every day stays on the chart, which scrolls inside its own box, and a row with a button stacks (name and facts, then the button). */
+@media (max-width: 639px) {
+  [data-ui-pilot] .dash-look .dl-days { overflow-x: auto; padding-bottom: 6px; }
+  [data-ui-pilot] .dash-look .dl-days > * { flex: 1 0 2.75rem; }
+  [data-ui-pilot] .dash-look .dl-row-stack { flex-direction: column; align-items: stretch; gap: 6px; }
+  [data-ui-pilot] .dash-look .dl-row-stack .truncate { white-space: normal; overflow-wrap: anywhere; }
+  [data-ui-pilot] .dash-look .dl-row-stack .dl-age { text-align: left; }
+  [data-ui-pilot] .dash-look .dl-row-stack > .dl-btn { align-self: flex-start; min-height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-pilot] .dl-state { transition: none; }
+}

@@ -29,20 +29,35 @@ export interface V2QuotationDto {
   quotationNumber: string;
   versionNo: number;
   status: string;
+  createdAt?: string | null;
   issuedAt?: string | null;
   validUntil?: string | null;
   validityDays?: number | null;
+  incoterms?: string | null;
+  shipTo?: string | null;
+  paymentTerms?: string | null;
+  deliveryTerms?: string | null;
+  quotationOwner?: string | null;
+  commercialOfferSnapshot?: unknown;
+  /** The offer's currency (the server's default is USD). */
+  currency?: string | null;
   commercialPricingStatus: string;
   technicalOfferStatus: string;
   commercialOfferStatus: string;
   commercialApprovalStatus?: string | null;
   fulfillmentType?: 'DIRECT_ORDER' | 'SALES_AGREEMENT' | null;
-  sellingPrice?: number | null;
+  /** Grand total once priced. Sent as a decimal string by the server; read it with Number(). */
+  sellingPrice?: number | string | null;
   quotationApprovedAt?: string | null;
   quotationReturnReason?: string | null;
   customerDecision?: string | null;
   customerDecisionReason?: string | null;
   customerDecisionAt?: string | null;
+  /** The margin and discount Sales entered for every cable, percent; null = not entered. */
+  salesMarginPercent?: number | string | null;
+  salesDiscountPercent?: number | string | null;
+  /** VIP (Eland) quotations only, when the price was worked out with missing data: the sentences to show. */
+  priceWarnings?: string[];
   lines: Array<{
     id: string;
     lineNumber: number;
@@ -50,8 +65,30 @@ export interface V2QuotationDto {
     plannedLengthM?: number | null;
     v2DrumPlanId?: string | null;
     costingCalculationId?: string | null;
+    /** The line's total once priced (the server sends a decimal string; read it with Number()). */
     sellingPrice?: number | null;
+    /**
+     * Staff reads only: the freight at cost already inside this line's price (the costing included the container-study
+     * freight, added on top at cost). Null or absent when the price carries none. Never sent to customers.
+     */
+    freightAtCost?: number | string | null;
+    /** Staff reads only: what the discount took off this line's price (null when none). */
+    discountAmount?: number | string | null;
+    /** The margin and discount Sales entered for this cable, percent; null = the quotation's own. */
+    salesMarginPercent?: number | string | null;
+    salesDiscountPercent?: number | string | null;
+    /** D12 pricing-alarm codes of this line (src/domain/pricingAlarms.ts); plain-worded on screen with pricingAlarmLabel. */
+    alarmCodes?: string[] | null;
   }>;
+}
+
+/** D12: this quotation's pricing alarms, in plain words, and whether a stored approval still covers them. */
+export interface V2PricingAlarmDto {
+  /** False for an Eland (VIP) inquiry: D12 does not apply. */
+  applies: boolean;
+  hardBlockedLines: Array<{ lineNumber: number; codes: string[] }>;
+  approvalRequiredLines: Array<{ lineNumber: number; codes: string[] }>;
+  approved: boolean;
 }
 
 export async function fetchV2QuotationReadiness(
@@ -62,10 +99,28 @@ export async function fetchV2QuotationReadiness(
   return request(token, `/${inquiryId}/quotation/readiness?stage=${encodeURIComponent(stage)}`);
 }
 
+/** Whether the signed-in user may approve the pricing (Sales quotations: never the owner or whoever priced it). */
+export interface V2PricingApprovalDto {
+  /** False for an Eland (VIP) inquiry, which keeps its own approval. */
+  applies: boolean;
+  canApprove: boolean;
+  refusedReason: string | null;
+  /** NEEDS_PRICE: nobody knows who priced the draft; it is priced again before approval. */
+  refusedCode?: import('../domain/salesPricingApproval').SalesPricingRefusal | null;
+}
+
+/** B3: whether the signed-in user may create, price and issue the offer and create its Sales Order (Sales quotations). */
+export type V2OfferOwnerDto = import('../domain/salesOfferOwnerRule').SalesOfferOwnerView;
+
 export async function fetchV2Quotation(
   token: string,
   inquiryId: string
-): Promise<{ quotation: V2QuotationDto | null }> {
+): Promise<{
+  quotation: V2QuotationDto | null;
+  pricingApproval?: V2PricingApprovalDto | null;
+  pricingAlarm?: V2PricingAlarmDto | null;
+  offerOwner?: V2OfferOwnerDto | null;
+}> {
   return request(token, `/${inquiryId}/quotation`);
 }
 
@@ -83,7 +138,7 @@ export async function createV2QuotationDraft(
 export async function priceV2Quotation(
   token: string,
   inquiryId: string,
-  body?: { requestedDiscountPercentage?: number }
+  body?: { requestedDiscountPercentage?: number; terms?: import('../domain/salesPriceTerms').SalesPriceTerms }
 ): Promise<{ quotation: V2QuotationDto }> {
   return request(token, `/${inquiryId}/quotation/price`, {
     method: 'POST',
@@ -93,9 +148,10 @@ export async function priceV2Quotation(
 
 export async function approveV2Quotation(
   token: string,
-  inquiryId: string
+  inquiryId: string,
+  body?: { alarmApprovalReason?: string }
 ): Promise<{ quotation: V2QuotationDto }> {
-  return request(token, `/${inquiryId}/quotation/approve`, { method: 'POST', body: '{}' });
+  return request(token, `/${inquiryId}/quotation/approve`, { method: 'POST', body: JSON.stringify(body || {}) });
 }
 
 export async function issueV2Quotation(

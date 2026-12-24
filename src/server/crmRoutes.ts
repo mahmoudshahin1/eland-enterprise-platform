@@ -15,6 +15,7 @@ import { assertCanManageInquiry } from './rbac';
 import { getPrisma } from './db';
 import { appendServerAudit } from './serverAudit';
 import { loadCrmSettings, opportunityExtraFields } from './crmModuleRoutes';
+import { respondIfCustomerInactiveForQuoting } from './customerCompanyStatus';
 import {
   CRM_LOSS_REASONS,
   CRM_OPEN_STAGES,
@@ -42,6 +43,7 @@ async function requireInternal(req: { headers: { authorization?: string } }): Pr
 }
 
 function send(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
+  if (respondIfCustomerInactiveForQuoting(err, res)) return;
   if (err instanceof DomainError) {
     const status = err.code === 'UNAUTHORIZED' ? 403 : err.code === 'NOT_FOUND' ? 404 : err.code === 'DATA_REQUIRED' ? 503 : 400;
     return res.status(status).json({ error: err.message, code: err.code });

@@ -33,12 +33,14 @@ describe('customCableWorkflow', () => {
     assert.equal(submitted.event, 'CUSTOMER_TO_TO');
   });
 
-  it('happy path: Customer → TO engineer → TO manager approval → Costing → Sales → Customer', () => {
-    const taken = run(start, 'take', engineer);
-    assert.deepEqual(taken.next, { state: 'TO_IN_REVIEW', holderUserId: 'eng-1' });
-    assert.equal(taken.event, null);
+  it('happy path: Customer → TO manager assign → TO engineer → TO manager approval → Costing → Sales → Customer', () => {
+    const assigned = transitionCustomCable(start, 'assign', manager, { assigneeUserId: 'eng-1' });
+    assert.equal(assigned.ok, true);
+    if (!assigned.ok) return;
+    assert.deepEqual(assigned.next, { state: 'TO_IN_REVIEW', holderUserId: 'eng-1' });
+    assert.equal(assigned.event, 'TO_ASSIGNED_TO_ENGINEER');
 
-    const created = run(taken.next, 'mark_cable_created', engineer);
+    const created = run(assigned.next, 'mark_cable_created', engineer);
     assert.equal(created.next.state, 'CABLE_CREATED');
 
     const approved = run(created.next, 'approve', manager);
@@ -80,16 +82,18 @@ describe('customCableWorkflow', () => {
     const release = transitionCustomCable(inReview, 'release', otherEngineer);
     assert.equal(release.ok, false);
     assert.equal(transitionCustomCable(inReview, 'release', engineer).ok, false, 'engineers cannot release');
-    assert.equal(transitionCustomCable(start, 'take', engineer).ok, true, 'engineers take from the pool (rc7)');
-    assert.equal(transitionCustomCable(start, 'take', manager).ok, false, 'managers never take (rc7)');
+    const takeDenied = transitionCustomCable(start, 'take', engineer);
+    assert.equal(takeDenied.ok, false, 'Option A: engineers cannot self-claim from the pool');
+    if (!takeDenied.ok) assert.equal(takeDenied.code, 'FORBIDDEN');
+    assert.equal(transitionCustomCable(start, 'take', manager).ok, false, 'managers never take');
     assert.deepEqual(run(start, 'mark_cable_created', manager).next, { state: 'CABLE_CREATED', holderUserId: 'mgr-1' }, 'manager works directly');
     assert.deepEqual(run(inReview, 'release', manager).next, { state: 'SUBMITTED_TO_TO', holderUserId: null });
   });
 
-  it('a request that is already taken cannot be taken again', () => {
+  it('engineer take is always forbidden under Option A regardless of state', () => {
     const r = transitionCustomCable({ state: 'TO_IN_REVIEW', holderUserId: 'eng-1' }, 'take', otherEngineer);
     assert.equal(r.ok, false);
-    if (!r.ok) assert.equal(r.code, 'INVALID_STATE');
+    if (!r.ok) assert.equal(r.code, 'FORBIDDEN');
   });
 
   it('rejecting is Tech Lead (manager) or administrator only, needs a reason and notifies the customer', () => {
@@ -133,14 +137,16 @@ describe('customCableWorkflow', () => {
     if (!noHolder.ok) assert.equal(noHolder.code, 'ASSIGNEE_REQUIRED');
   });
 
-  it('Costing can return the cable to the Technical Office with a reason; it can then be taken again', () => {
+  it('Costing can return the cable to the Technical Office with a reason; it can then be reassigned', () => {
     const inCosting: CustomCableSnapshot = { state: 'COSTING_IN_PROGRESS', holderUserId: null };
     const noReason = transitionCustomCable(inCosting, 'return_to_to', costing);
     assert.equal(noReason.ok, false);
     const returned = run(inCosting, 'return_to_to', costing, 'BOM line missing');
     assert.equal(returned.next.state, 'RETURNED_TO_TO');
     assert.equal(returned.event, 'COSTING_RETURNED_TO_TO');
-    assert.deepEqual(run(returned.next, 'take', engineer).next, { state: 'TO_IN_REVIEW', holderUserId: 'eng-1' });
+    const reassigned = transitionCustomCable(returned.next, 'assign', manager, { assigneeUserId: 'eng-1' });
+    assert.equal(reassigned.ok, true);
+    if (reassigned.ok) assert.deepEqual(reassigned.next, { state: 'TO_IN_REVIEW', holderUserId: 'eng-1' });
   });
 
   it('role separation: each stage is only available to its own department', () => {
@@ -163,7 +169,7 @@ describe('customCableWorkflow', () => {
   it('customer-facing labels and drum-optimization gate', () => {
     assert.equal(customCableCustomerStatusLabel('SUBMITTED_TO_TO'), 'Pending Technical Office');
     assert.equal(customCableCustomerStatusLabel('COSTING_IN_PROGRESS'), 'In pricing');
-    assert.equal(customCableCustomerStatusLabel('CUSTOMER_NOTIFIED'), 'Ready');
+    assert.equal(customCableCustomerStatusLabel('CUSTOMER_NOTIFIED'), 'Ready — awaiting your approval');
     assert.equal(customCableIsApprovedForUse('CABLE_CREATED'), false);
     assert.equal(customCableIsApprovedForUse('COSTING_IN_PROGRESS'), true);
     assert.equal(customCableIsApprovedForUse('REJECTED'), false);

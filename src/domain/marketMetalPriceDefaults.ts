@@ -1,4 +1,5 @@
 import { periodsOverlap, parseDateOnly } from './metalCostComponents';
+import type { PublishedCableMetalQuote, PublishedCableMetalQuotes } from './cableMetalPriceResolution';
 
 export const MARKET_METAL_PRICE_UOM = 'USD/MT';
 export const MARKET_METAL_TYPES = ['COPPER', 'ALUMINIUM'] as const;
@@ -183,6 +184,37 @@ function applyOneMetalOnCreate(
     return;
   }
   // Leave missing — costing readiness still reports INQUIRY_*_PRICE_REQUIRED
+}
+
+export function resolveCreateTimeMarketMetalDefaults(
+  activeDefaults: { copper: ActiveMarketMetalDefault | null; aluminium: ActiveMarketMetalDefault | null },
+  publishedQuotes?: PublishedCableMetalQuotes | null
+): { copper: ActiveMarketMetalDefault | null; aluminium: ActiveMarketMetalDefault | null } {
+  const fromPublished = (
+    metalType: MarketMetalType,
+    quote: PublishedCableMetalQuote | null | undefined
+  ): ActiveMarketMetalDefault | null => {
+    if (!quote || quote.cashAsk == null || !Number.isFinite(quote.cashAsk) || quote.cashAsk <= 0) {
+      return null;
+    }
+    const day = quote.quoteDate.trim().slice(0, 10);
+    const validDay = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+    return {
+      id: quote.id,
+      metalType,
+      priceRate: quote.cashAsk,
+      priceUom: MARKET_METAL_PRICE_UOM,
+      effectiveFrom: validDay ? new Date(`${validDay}T00:00:00.000Z`) : new Date(),
+      effectiveTo: null,
+      publishedPriceId: quote.id,
+      quoteDate: validDay,
+    };
+  };
+
+  return {
+    copper: activeDefaults.copper ?? fromPublished('COPPER', publishedQuotes?.copper),
+    aluminium: activeDefaults.aluminium ?? fromPublished('ALUMINIUM', publishedQuotes?.aluminium),
+  };
 }
 
 /** Copy active system defaults onto a new inquiry header. Never invents rates when no ACTIVE default exists. */

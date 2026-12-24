@@ -18,6 +18,8 @@ interface CableResultPanelV2Props {
   onSendToTechnicalOffice?: (requestAnyway: boolean) => void;
   /** When set, replaces "Send to Technical Office" with "Add to Queue" (batch mode). */
   onAddToQueue?: (requestAnyway: boolean) => void;
+  /** Labels for the onAddToQueue buttons; default "Add to Queue" / "Add to queue anyway". */
+  queueLabels?: { add: string; anyway: string };
 }
 
 const panel = 'p-4 rounded-none border bg-white';
@@ -38,10 +40,10 @@ const NoInquiryNote = () => (
   <p className="text-[12px] text-slate-500">Open the configurator from an inquiry line to send this cable to the Technical Office.</p>
 );
 
-export const CableResultPanelV2: React.FC<CableResultPanelV2Props> = ({ state, onSelectMatch, onSendToTechnicalOffice, onAddToQueue }) => {
+export const CableResultPanelV2: React.FC<CableResultPanelV2Props> = ({ state, onSelectMatch, onSendToTechnicalOffice, onAddToQueue, queueLabels }) => {
   const queueAction = onAddToQueue ?? onSendToTechnicalOffice;
-  const sendLabel = onAddToQueue ? 'Add to Queue' : 'Send to Technical Office';
-  const sendAnywayLabel = onAddToQueue ? 'Add to queue anyway' : 'Request custom cable anyway';
+  const sendLabel = onAddToQueue ? queueLabels?.add ?? 'Add to Queue' : 'Send to Technical Office';
+  const sendAnywayLabel = onAddToQueue ? queueLabels?.anyway ?? 'Add to queue anyway' : 'Request custom cable anyway';
   const { verdict, evaluation, selections } = state;
 
   if (verdict === 'INCOMPLETE' || verdict === 'INVALID') {

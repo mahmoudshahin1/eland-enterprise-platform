@@ -10,6 +10,7 @@ import {
   formatDuration,
   nextStage,
   previousStage,
+  resolveInitialPoPrefill,
   stageAge,
 } from './salesOrderRelease';
 
@@ -93,5 +94,37 @@ describe('sales order release — stage rules', () => {
     assert.equal(stageAge('TECHNICAL_RELEASE', new Date('2026-12-08T00:00:00Z'), now).late, false);
     assert.equal(formatDuration(90061), '1 d 1 h');
     assert.equal(formatDuration(3720), '1 h 2 min');
+  });
+});
+
+describe('sales order release — T10 one-way PO number pre-fill', () => {
+  it('pre-fills poNumber on first open from inquiry customerPoTenderNo with audit provenance', () => {
+    const prefill = resolveInitialPoPrefill(null, [{ action: 'STARTED' }], {
+      inquiryId: 'inq_10',
+      inquiryNumber: 'INQ26-00010',
+      commercialMetadata: { customerPoTenderNo: '  PO-TENDER-77  ' },
+    });
+    assert.ok(prefill);
+    assert.equal(prefill.poNumber, 'PO-TENDER-77');
+    assert.match(prefill.note, /INQ26-00010/);
+    assert.match(prefill.note, /Customer PO\/Tender No\./);
+    assert.equal(prefill.payload.source, 'CommercialInquiry.commercialMetadata.customerPoTenderNo');
+  });
+
+  it('editing the inquiry PO/Tender field after a SalesOrderRelease.poNumber already exists does not change the release record', () => {
+    const prefill = resolveInitialPoPrefill('PO-CONFIRMED-999', [{ action: 'STARTED' }], {
+      inquiryId: 'inq_10',
+      inquiryNumber: 'INQ26-00010',
+      commercialMetadata: { customerPoTenderNo: 'PO-EDITED-INQUIRY-NEW' },
+    });
+    assert.equal(prefill, null);
+
+    // Also never re-prefills once PREFILL_PO or SAVE_PO has been recorded, even if user cleared poNumber manually
+    const afterPrefill = resolveInitialPoPrefill(null, [{ action: 'STARTED' }, { action: 'PREFILL_PO' }], {
+      inquiryId: 'inq_10',
+      inquiryNumber: 'INQ26-00010',
+      commercialMetadata: { customerPoTenderNo: 'PO-EDITED-INQUIRY-NEW' },
+    });
+    assert.equal(afterPrefill, null);
   });
 });

@@ -44,6 +44,9 @@ import { deleteV2LineageForInquiries } from './containerStudyTestCleanup';
 import { deleteCostingArtifactsForInquiryLines } from '../server/costingArtifactCleanup';
 import { DomainError } from '../platform/errors/domainError';
 import { auditCostingContainerStudyPin, resolveCostingContainerStudyPin } from '../server/costingContainerStudyPinService';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_DFFTEST = randomTestPassword('DffTest');
 
 dotenv.config();
 
@@ -451,7 +454,7 @@ describe('Task 05I-DF-F — persisted hardening', () => {
         email: `dff-int-${suffix}@test.local`,
         fullName: 'DFF Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('DffTest@2026!'),
+        passwordHash: await hashPassword(PW_DFFTEST),
         status: 'ACTIVE',
       },
     });
@@ -461,7 +464,7 @@ describe('Task 05I-DF-F — persisted hardening', () => {
         email: `dff-a-${suffix}@test.local`,
         fullName: 'DFF A',
         userType: 'customer',
-        passwordHash: await hashPassword('DffTest@2026!'),
+        passwordHash: await hashPassword(PW_DFFTEST),
         status: 'ACTIVE',
       },
     });
@@ -491,12 +494,12 @@ describe('Task 05I-DF-F — persisted hardening', () => {
     const loginInt = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'DffTest@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_DFFTEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'DffTest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_DFFTEST }),
     });
     tokenInternal = loginInt.body.accessToken;
     tokenA = loginA.body.accessToken;

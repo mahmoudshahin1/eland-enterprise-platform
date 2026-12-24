@@ -23,10 +23,12 @@ export type GradientPaint =
 export type Paint = string | GradientPaint;
 
 export type DiagramShape =
-  | { kind: 'circle'; cx: number; cy: number; r: number; fill: Paint; stroke?: string; strokeWidth?: number; strokeOpacity?: number }
+  | { kind: 'circle'; cx: number; cy: number; r: number; fill: Paint; stroke?: string; strokeWidth?: number; strokeOpacity?: number; opacity?: number }
   | { kind: 'ring'; cx: number; cy: number; rInner: number; rOuter: number; fill: string }
   | { kind: 'rect'; x: number; y: number; width: number; height: number; rx: number; fill: Paint }
-  | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number; fill: Paint; stroke?: string; strokeWidth?: number; strokeOpacity?: number }
+  | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number; fill: Paint; stroke?: string; strokeWidth?: number; strokeOpacity?: number; opacity?: number }
+  /** Polyline through `points` (closed and filled when `closed`), stroked with round caps and joins. */
+  | { kind: 'path'; points: Array<[number, number]>; closed?: boolean; fill?: Paint; stroke?: string; strokeWidth?: number; strokeOpacity?: number }
   | { kind: 'line'; x1: number; y1: number; x2: number; y2: number; stroke: string; strokeWidth: number; strokeOpacity?: number }
   | { kind: 'text'; x: number; y: number; text: string; fill: string; size: number; weight: number; anchor: 'start' | 'middle'; letterSpacing?: number };
 
@@ -231,6 +233,12 @@ export function transformShapes(shapes: DiagramShape[], tx: number, ty: number, 
         return { ...shape, x1: shape.x1 * scale + tx, y1: shape.y1 * scale + ty, x2: shape.x2 * scale + tx, y2: shape.y2 * scale + ty, strokeWidth: shape.strokeWidth * scale };
       case 'text':
         return { ...shape, x: shape.x * scale + tx, y: shape.y * scale + ty, size: shape.size * scale };
+      case 'path':
+        return {
+          ...shape,
+          points: shape.points.map(([x, y]) => [x * scale + tx, y * scale + ty] as [number, number]),
+          strokeWidth: shape.strokeWidth === undefined ? undefined : shape.strokeWidth * scale,
+        };
     }
   });
 }
@@ -246,42 +254,121 @@ function shade(hex: string, k: number): string {
   return `#${ch.map((c) => Math.max(0, Math.min(255, c)).toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** Vertical gradient that makes a flat band read as a lit cylinder (highlight above the axis, shadow below). */
-const cylinderPaint = (id: string, base: string, metal = false): GradientPaint => ({
+const idOf = (prefix: string, base: string) => `${prefix}${base.replace('#', '')}`;
+
+/** Vertical gradient that makes a band read as a lit cylinder (light from above, shadow underneath). */
+const cylinderPaint = (base: string, metal: boolean): GradientPaint => ({
   kind: 'linear-v',
-  id: `cyl${id}${base.replace('#', '')}${metal ? 'm' : ''}`,
+  id: idOf(metal ? 'cym' : 'cyl', base),
   stops: metal
     ? [
-        { offset: 0, color: shade(base, -0.35) },
-        { offset: 0.18, color: shade(base, 0.55) },
-        { offset: 0.32, color: shade(base, 0.2) },
-        { offset: 0.7, color: shade(base, -0.25) },
-        { offset: 1, color: shade(base, -0.55) },
+        { offset: 0, color: shade(base, -0.3) },
+        { offset: 0.12, color: shade(base, 0.35) },
+        { offset: 0.24, color: shade(base, 0.7) },
+        { offset: 0.38, color: shade(base, 0.15) },
+        { offset: 0.72, color: shade(base, -0.28) },
+        { offset: 0.9, color: shade(base, -0.5) },
+        { offset: 1, color: shade(base, -0.3) },
       ]
     : [
-        { offset: 0, color: shade(base, -0.2) },
-        { offset: 0.22, color: shade(base, 0.35) },
-        { offset: 0.4, color: shade(base, 0.08) },
-        { offset: 0.78, color: shade(base, -0.3) },
-        { offset: 1, color: shade(base, -0.5) },
+        { offset: 0, color: shade(base, -0.25) },
+        { offset: 0.16, color: shade(base, 0.22) },
+        { offset: 0.42, color: shade(base, 0.04) },
+        { offset: 0.8, color: shade(base, -0.32) },
+        { offset: 0.93, color: shade(base, -0.5) },
+        { offset: 1, color: shade(base, -0.36) },
       ],
 });
 
-const facePaint = (id: string, base: string): GradientPaint => radial(`face${id}${base.replace('#', '')}`, [[0, shade(base, 0.35)], [0.7, shade(base, 0.05)], [1, shade(base, -0.25)]], 0.4, 0.35, 0.8);
+/** Specular streak and soft lower shadow laid over a layer's body (white and black with opacity). */
+const sheenPaint = (strength: number): GradientPaint => ({
+  kind: 'linear-v',
+  id: `sheen${Math.round(strength * 100)}`,
+  stops: [
+    { offset: 0, color: '#ffffff', opacity: 0 },
+    { offset: 0.13, color: '#ffffff', opacity: 0 },
+    { offset: 0.21, color: '#ffffff', opacity: 0.55 * strength },
+    { offset: 0.3, color: '#ffffff', opacity: 0 },
+    { offset: 0.62, color: '#000000', opacity: 0 },
+    { offset: 0.92, color: '#000000', opacity: 0.3 * strength + 0.05 },
+    { offset: 1, color: '#000000', opacity: 0.12 },
+  ],
+});
 
-interface HeroLayer {
+/** Cut face of a layer: lighter, matte, lit from the upper left. */
+const cutFacePaint = (base: string): GradientPaint =>
+  radial(idOf('cut', base), [[0, shade(base, 0.42)], [0.65, shade(base, 0.12)], [1, shade(base, -0.22)]], 0.35, 0.3, 0.85);
+
+type HeroTexture = 'plain' | 'matte' | 'strands' | 'armourWires' | 'screenWires' | 'openTape' | 'tape';
+
+interface HeroStep {
+  n: number[];
   key: string;
   colour: string;
-  metal?: boolean;
-  half: number;
-  /** Vertical offset of the layer's axis (cores sit off-centre). */
-  dy?: number;
+  metal: boolean;
+  texture: HeroTexture;
+  /** Real outer radius in mm, from the physical model. */
+  radius: number;
+  /** Drawn radius (view units). */
+  drawn: number;
+}
+
+/** Points of the visible (front) half of a cross-section circle at axial position `x`, from angle `t0` to `t1`. */
+function frontArc(x: number, cy: number, r: number, rx: number, t0: number, t1: number, steps = 12): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = t0 + ((t1 - t0) * i) / steps;
+    pts.push([x - rx * Math.sin(t), cy - r * Math.cos(t)]);
+  }
+  return pts;
 }
 
 /**
- * Longitudinal cut-away drawn as a lit 3D cylinder (rc8) with the face-on cross-section on the right and numbered
- * call-outs matching the legend (1 = innermost). Each layer is stripped back a little further than the one above it
- * and shows its elliptical cut face, as in a factory catalogue photo. Proportions come from the cable's own build-up.
+ * Helical elements (wires, strands or tape edges) on the visible half of a cylinder between axial positions xs and
+ * xe. Angle t runs over the front half (0 = top, π/2 = facing the viewer, π = bottom); a point at axial position a
+ * projects to (a − rx·sin t, cy − r·cos t), so the elements curve with the surface and end on the cut faces.
+ */
+function helices(xs: number, xe: number, cy: number, r: number, rx: number, pitch: number, count: number, phase = 0): Array<Array<[number, number]>> {
+  const out: Array<Array<[number, number]>> = [];
+  const spacing = pitch / count;
+  for (let a0 = xs - pitch / 2 + (phase % 1) * spacing; a0 < xe; a0 += spacing) {
+    const t0 = Math.max(0, ((xs - a0) * 2 * Math.PI) / pitch);
+    const t1 = Math.min(Math.PI, ((xe - a0) * 2 * Math.PI) / pitch);
+    if (t1 - t0 < 0.05) continue;
+    const pts: Array<[number, number]> = [];
+    const steps = Math.max(4, Math.ceil((t1 - t0) * 4.5));
+    for (let i = 0; i <= steps; i++) {
+      const t = t0 + ((t1 - t0) * i) / steps;
+      const ax = a0 + (pitch * t) / (2 * Math.PI);
+      pts.push([ax - rx * Math.sin(t), cy - r * Math.cos(t)]);
+    }
+    out.push(pts);
+  }
+  return out;
+}
+
+const KEY_COLOURS: Record<string, string> = {
+  mica: '#d9cfa8',
+  conductorScreen: '#1d2024',
+  insulationScreen: '#1d2024',
+  coreWater: '#2f3236',
+  screenWater: '#dedbd0',
+  filler: '#50565c',
+  assemblyWater: '#d9d6cb',
+  assemblyTape: '#d7dad6',
+  leadSheath: '#8d949a',
+  bedding: '#2a2e33',
+  tapeAfterArmour: '#d9dcd8',
+  laminatedTape: '#cfd5da',
+  underSheath: '#d8d6cc',
+};
+
+/**
+ * Longitudinal cut-away drawn as a lit 3D cable with the face-on cross-section on the right and numbered call-outs
+ * matching the legend (1 = innermost). Every legend layer is its own step: stripped back a little further than the
+ * layer above it, with its cut face, its texture (stranded conductor, screen wires and open-helix tape, armour
+ * wires, tapes) and a specular sheen. Multi-core cables fan out up to three cores from the laid-up assembly.
+ * Proportions come from the cable's own build-up (thin layers are widened just enough to be seen).
  */
 export function buildCableHeroScene(sheet: TdsSheet): DiagramScene {
   const p = sheet.payload;
@@ -289,130 +376,271 @@ export function buildCableHeroScene(sheet: TdsSheet): DiagramScene {
   const sheathColour = TDS_SHEATH_SWATCH[String(p.sheath_color || 'Black')] || TDS_SHEATH_SWATCH.Black;
   const lv = String(p.voltage_class) === 'L.V';
   const phases = Array.isArray(p.phase_colors) && p.phase_colors.length ? p.phase_colors : DEFAULT_PHASES;
-  const has = (key: string) => sheet.layers.some((l) => l.key === key);
   const copper = String(p.conductor_material) !== 'Aluminium';
+  const solid = String(p.conductor_class) === 'Solid';
   const cores = Math.max(1, Math.trunc(Number(p.cores) || 1));
+  const area = Number(p.cross_section) || 1;
+  const screenMat = String(p.metal_screen || '');
+  const armourMat = String(p.armour || '');
   const outR = Math.max(1, pm.outer_diameter / 2);
-  const H = 70; // drawn outer radius
-  const k = H / outR;
-  const coreR = Math.max(4, Math.min(H * 0.62, (pm.core_radius || outR * 0.4) * k));
-  const insHalf = coreR;
-  const condHalf = Math.max(2.5, Math.min(insHalf * 0.78, (pm.conductor_radius || coreR * 0.6) * k));
+  const cl = pm.core_layers;
   const L = pm.collective_layers || {};
-  const t = (v: number | undefined) => Math.max(0, (v || 0) * k);
 
-  // Collective layers outer → inner with drawn radii from the physical model.
-  const collective: HeroLayer[] = [];
-  let r = H;
-  collective.push({ key: 'sheath', colour: sheathColour, half: r });
-  r -= Math.max(3, t(pm.outer_diameter / 2 - (pm.assembly_radius || 0) - (L.armour || 0) - (L.bedding || 0) - (L.metal_screen || 0)) * 0.35);
-  if (has('armour')) {
-    collective.push({ key: 'armour', colour: '#9aa3aa', metal: true, half: r });
-    r -= Math.max(3, t(L.armour));
-  }
-  if (has('bedding')) {
-    collective.push({ key: 'bedding', colour: '#2a2e33', half: r });
-    r -= Math.max(2.5, t(L.bedding));
-  }
-  if (has('screen') && cores > 1) {
-    collective.push({ key: 'screen', colour: String(p.metal_screen) === 'Aluminium Tape' ? '#c5ccd2' : '#c8793a', metal: true, half: r });
-    r -= Math.max(2, t(L.metal_screen));
-  }
-  const innerHalf = Math.max(insHalf + 2, r);
-
-  // Cores fan out of the stripped cable: up to 3 drawn, back to front.
-  const shown = Math.min(cores, 3);
-  const spread = cores === 1 ? [0] : shown === 2 ? [-0.5, 0.5] : [-1, 0, 1];
-  const coreDy = spread.map((f) => f * Math.max(0, innerHalf - insHalf) * 0.92);
-  const coreSteps: HeroLayer[] = [];
-  if (has('screen') && cores === 1) coreSteps.push({ key: 'screen', colour: String(p.metal_screen) === 'Aluminium Tape' ? '#c5ccd2' : '#c8793a', metal: true, half: insHalf * 1.08 });
-  coreSteps.push({ key: 'insulation', colour: lv ? PHASE[phases[0]] || '#8f1d2c' : '#ece9df', half: insHalf });
-  coreSteps.push({ key: 'conductor', colour: copper ? '#d4834a' : '#c9ced3', metal: true, half: condHalf });
-
-  const x0 = 18;
-  const x1 = 690;
-  const cy = 104;
-  const steps = collective.length + coreSteps.length;
-  const span = (x1 - x0 - 40) / steps;
-  const endOf = (i: number) => x0 + 40 + span * (i + 1);
-  const ell = (half: number) => Math.max(2, half * 0.34);
-  const shapes: DiagramShape[] = [];
-
-  // Back end of the cable (left), then the bodies outer → inner, each with its cut face.
-  shapes.push({ kind: 'ellipse', cx: x0, cy, rx: ell(H), ry: H, fill: shade(sheathColour, -0.45) });
-  let xStart = x0;
-  collective.forEach((layer, i) => {
-    const xEnd = endOf(i);
-    shapes.push({ kind: 'rect', x: xStart, y: cy - layer.half, width: xEnd - xStart, height: 2 * layer.half, rx: 0, fill: cylinderPaint(layer.key, layer.colour, layer.metal) });
-    if (layer.key === 'armour') {
-      // Helical armour wires: short slanted strokes across the band.
-      for (let x = xStart + 4; x < xEnd - 2; x += 5.2) {
-        shapes.push({ kind: 'line', x1: x, y1: cy - layer.half + 1, x2: x + 7, y2: cy + layer.half - 1, stroke: '#5d666d', strokeWidth: 0.9, strokeOpacity: 0.55 });
-      }
-    }
-    if (layer.key === 'sheath') {
-      const room = xEnd - xStart - 56;
-      const size = Math.max(6, Math.min(11, room / Math.max(1, sheet.marking.brand.length * 0.8)));
-      shapes.push({ kind: 'text', x: xStart + 22, y: cy + size * 0.36, text: sheet.marking.brand, fill: shade(sheathColour, 0.75), size, weight: 700, anchor: 'start', letterSpacing: size * 0.1 });
-    }
-    shapes.push({ kind: 'ellipse', cx: xEnd, cy, rx: ell(layer.half), ry: layer.half, fill: facePaint(layer.key, layer.colour), stroke: shade(layer.colour, -0.5), strokeWidth: 0.6, strokeOpacity: 0.6 });
-    xStart = xEnd - ell(layer.half) * 0.2;
-  });
-  if (cores > 1) {
-    // Filler core bundle visible inside the last collective face.
-    shapes.push({ kind: 'ellipse', cx: xStart, cy, rx: ell(innerHalf), ry: innerHalf, fill: '#3a3f44' });
-  }
-  const coreStart = xStart;
-  // Draw the cores back (top) to front (bottom); each core is stripped in its own steps.
-  [...coreDy.keys()].forEach((ci) => {
-    const dy = coreDy[ci];
-    const colourName = phases[ci] || DEFAULT_PHASES[ci % DEFAULT_PHASES.length];
-    let xs = coreStart;
-    coreSteps.forEach((step, j) => {
-      const xEnd = endOf(collective.length + j) + (cores > 1 ? ci * 6 : 0);
-      const colour = step.key === 'insulation' && lv ? PHASE[colourName] || step.colour : step.colour;
-      const yc = cy + dy;
-      shapes.push({ kind: 'rect', x: xs, y: yc - step.half, width: Math.max(1, xEnd - xs), height: 2 * step.half, rx: 0, fill: cylinderPaint(`${step.key}${ci}`, colour, step.metal) });
-      if (step.key === 'conductor') {
-        for (let s2 = -2; s2 <= 2; s2++) {
-          const yy = yc + (s2 * step.half) / 2.6;
-          shapes.push({ kind: 'line', x1: xs + 2, y1: yy, x2: xEnd - 2, y2: yy, stroke: copper ? '#7a3a10' : '#6d757c', strokeWidth: 0.7, strokeOpacity: 0.45 });
-        }
-      }
-      shapes.push({ kind: 'ellipse', cx: xEnd, cy: yc, rx: ell(step.half), ry: step.half, fill: facePaint(`${step.key}${ci}`, colour), stroke: shade(colour, -0.5), strokeWidth: 0.5, strokeOpacity: 0.6 });
-      if (step.key === 'conductor') {
-        // Strand ends on the conductor face.
-        for (let a = 0; a < 7; a++) {
-          const ang = (a * Math.PI * 2) / 6;
-          const rr = a === 6 ? 0 : step.half * 0.55;
-          shapes.push({ kind: 'ellipse', cx: xEnd + Math.cos(ang) * rr * 0.34, cy: yc + Math.sin(ang) * rr, rx: ell(step.half) * 0.36, ry: step.half * 0.36, fill: shade(colour, 0.25), stroke: shade(colour, -0.45), strokeWidth: 0.4 });
-        }
-      }
-      xs = xEnd - ell(step.half) * 0.2;
-    });
-  });
-
-  // Call-outs: one per legend layer, at the middle of the layer's visible band.
-  const numberOf = (key: string): number | null => {
-    const last = [...sheet.legend].reverse().find((l) => l.key === key);
-    return last ? last.n : null;
+  // Real radii (mm) of the core build-up and of the collective layers.
+  const R0 = pm.conductor_radius;
+  const coreRadii: Record<string, number> = {};
+  coreRadii.conductor = R0;
+  coreRadii.conductorScreen = R0 + (cl.conductor_screen || 0);
+  coreRadii.mica = coreRadii.conductorScreen + (cl.mica_tape || 0);
+  coreRadii.insulation = coreRadii.mica + (cl.insulation || 0);
+  coreRadii.insulationScreen = coreRadii.insulation + (cl.insulation_screen || 0);
+  coreRadii.coreWater = pm.core_radius;
+  let rr = cores > 1 ? pm.assembly_radius || pm.core_radius : pm.core_radius;
+  const collectiveRadii: Record<string, number> = { filler: rr };
+  const grow = (key: string, t: number | undefined) => {
+    rr += t || 0;
+    collectiveRadii[key] = rr;
   };
-  const calloutAt: Array<{ key: string; x: number; yTop: number }> = [];
-  collective.forEach((layer, i) => calloutAt.push({ key: layer.key, x: (i === 0 ? x0 + 40 : endOf(i - 1)) + span / 2, yTop: cy + layer.half }));
-  coreSteps.forEach((step, j) => {
-    if (calloutAt.some((c) => c.key === step.key)) return;
-    const front = coreDy[coreDy.length - 1];
-    calloutAt.push({ key: step.key, x: endOf(collective.length + j - 1) + span / 2, yTop: cy + front + step.half });
+  grow('assemblyTape', L.assembly_tape);
+  grow('assemblyWater', L.assembly_water);
+  grow('screen', L.metal_screen);
+  grow('screenWater', L.screen_water);
+  grow('leadSheath', L.lead_sheath);
+  grow('bedding', L.bedding);
+  grow('armour', L.armour);
+  grow('tapeAfterArmour', L.tape_after_armour);
+  grow('laminatedTape', L.laminated_aluminium_tape);
+  grow('underSheath', L.under_sheath_water);
+  collectiveRadii.sheath = outR;
+
+  // Legend layers before "Laid-up Cores" belong to each core; the rest are collective.
+  const fillerIndex = sheet.legend.findIndex((l) => l.key === 'filler');
+  const coreLevel = (index: number) => cores > 1 && fillerIndex >= 0 && index < fillerIndex;
+  const styleOf = (key: string, label: string): Pick<HeroStep, 'colour' | 'metal' | 'texture'> => {
+    if (key === 'conductor') return { colour: copper ? '#c97a3d' : '#bfc5cb', metal: true, texture: solid ? 'plain' : 'strands' };
+    if (key === 'insulation') return { colour: lv ? PHASE[phases[0]] || '#8f1d2c' : '#ebe7dc', metal: false, texture: 'plain' };
+    if (key === 'sheath') return { colour: sheathColour, metal: false, texture: 'plain' };
+    if (key === 'screen') {
+      if (/helix/i.test(label)) return { colour: '#cf8a4c', metal: true, texture: 'openTape' };
+      if (screenMat === 'Copper Wire') return { colour: '#c8793a', metal: true, texture: 'screenWires' };
+      return { colour: screenMat === 'Aluminium Tape' ? '#c5ccd2' : '#cf8446', metal: true, texture: 'tape' };
+    }
+    if (key === 'armour') {
+      const alu = /alu/i.test(armourMat);
+      return { colour: alu ? '#cdd3d8' : '#a3abb2', metal: true, texture: /wire/i.test(armourMat) ? 'armourWires' : 'tape' };
+    }
+    if (key === 'filler') return { colour: KEY_COLOURS.filler, metal: false, texture: 'matte' };
+    if (key === 'leadSheath') return { colour: KEY_COLOURS.leadSheath, metal: true, texture: 'plain' };
+    const tape = ['assemblyTape', 'assemblyWater', 'screenWater', 'tapeAfterArmour', 'laminatedTape', 'underSheath', 'coreWater', 'mica'].includes(key);
+    return { colour: KEY_COLOURS[key] || '#9aa0a6', metal: key === 'laminatedTape', texture: tape ? 'tape' : 'plain' };
+  };
+
+  // Steps, outermost first; repeated keys (conductor water blocking, wires + open-helix tape) stay distinct layers
+  // except the conductor, whose water blocking is part of the same step.
+  const coreSteps: HeroStep[] = [];
+  const collectiveSteps: HeroStep[] = [];
+  sheet.legend.forEach((layer, index) => {
+    const list = cores === 1 ? (layer.key in coreRadii ? coreSteps : collectiveSteps) : coreLevel(index) ? coreSteps : collectiveSteps;
+    const prev = list[list.length - 1];
+    if (layer.key === 'conductor' && prev && prev.key === 'conductor') {
+      prev.n.push(layer.n);
+      return;
+    }
+    let radius = (layer.key in coreRadii && list === coreSteps ? coreRadii[layer.key] : collectiveRadii[layer.key]) ?? rr;
+    if (layer.key === 'screen' && list === coreSteps) radius = coreRadii.insulationScreen + (L.metal_screen || 0);
+    if (layer.key === 'screenWater' && list === coreSteps) radius = coreRadii.insulationScreen + (L.metal_screen || 0) + (L.screen_water || 0);
+    list.push({ n: [layer.n], key: layer.key, radius, drawn: 0, ...styleOf(layer.key, layer.label) });
   });
-  calloutAt.forEach(({ key, x, yTop }) => {
-    const n = numberOf(key);
-    if (n == null) return;
-    shapes.push({ kind: 'line', x1: x, y1: yTop + 1, x2: x, y2: cy + 104, stroke: '#9aa3ad', strokeWidth: 1 });
-    shapes.push({ kind: 'circle', cx: x, cy: cy + 112, r: 10, fill: TDS_PALETTE.blue });
-    shapes.push({ kind: 'text', x, y: cy + 116.5, text: String(n), fill: '#ffffff', size: 12, weight: 700, anchor: 'middle' });
+  // Copper wires sit under the open-helix tape: the tape is drawn as the outer of the two.
+  [coreSteps, collectiveSteps].forEach((list) => {
+    const tapeIdx = list.findIndex((s) => s.texture === 'openTape');
+    const wireIdx = list.findIndex((s) => s.texture === 'screenWires');
+    if (tapeIdx >= 0 && wireIdx >= 0) list[tapeIdx].radius = Math.max(list[tapeIdx].radius, list[wireIdx].radius) + 0.15;
+  });
+  coreSteps.reverse();
+  collectiveSteps.reverse();
+  // A single-core cable is one chain from the sheath to the conductor.
+  const chainA = cores === 1 ? [...collectiveSteps, ...coreSteps] : collectiveSteps;
+  const chainB = cores === 1 ? [] : coreSteps;
+
+  // Drawn radii: true proportions, with each layer at least `min` below the one around it.
+  const H = 70;
+  const k = H / outR;
+  const fit = (chain: HeroStep[], outer: number, min: number, floor: number) => {
+    let prev = outer + min;
+    chain.forEach((step, i) => {
+      const left = chain.length - 1 - i;
+      const real = Math.min(step.radius * k, outer);
+      step.drawn = Math.max(floor + left * min * 0.55, Math.min(real, prev - min));
+      prev = step.drawn;
+    });
+  };
+  fit(chainA, H, 3.4, cores === 1 ? 6 : 24);
+  const fillerDrawn = chainA.length ? chainA[chainA.length - 1].drawn : H;
+  const shown = Math.min(cores, 3);
+  const coreScale = cores > 1 ? Math.min(0.5, coreRadii.coreWater / Math.max(1e-6, pm.assembly_radius || outR)) : 1;
+  const coreOuter = Math.max(8, Math.min(fillerDrawn * (shown === 1 ? 0.7 : 0.48), fillerDrawn * coreScale * 1.05));
+  fit(chainB, coreOuter, 2.2, 3);
+
+  const shapes: DiagramShape[] = [];
+  const cy = 100;
+  const x0 = 24; // leaves room for the far-end curve of the outer sheath (H × ratio)
+  const x1 = 700;
+  const ratio = 0.3;
+  const total = chainA.length + chainB.length;
+  const markingRoom = 120;
+  const span = (x1 - x0 - markingRoom) / Math.max(1, total);
+  const stagger = cores > 1 ? 9 : 0;
+
+  // Floor shadow under the whole cable.
+  const shadowEnd = x1 + (shown - 1) * stagger;
+  for (let i = 0; i < 4; i++) {
+    shapes.push({ kind: 'ellipse', cx: (x0 + shadowEnd) / 2 + 6, cy: cy + H + 9, rx: (shadowEnd - x0) / 2 + 18 - i * 10, ry: 6 - i * 1.3, fill: '#0b1a2e', opacity: 0.035 });
+  }
+
+  const anchors: Array<{ n: number[]; x: number; y: number }> = [];
+
+  /** One layer: body (with the far end or emergence curve on its left), texture, sheen, cut face. */
+  const drawStep = (step: HeroStep, xs: number, xe: number, yc: number, isOuterEnd: boolean) => {
+    const r = step.drawn;
+    const rx = r * ratio;
+    const body: Array<[number, number]> = [[xs, yc - r], [xe, yc - r], [xe, yc + r], [xs, yc + r], ...frontArc(xs, yc, r, rx, Math.PI, 0, 16)];
+    shapes.push({ kind: 'path', points: body, closed: true, fill: cylinderPaint(step.colour, step.metal) });
+    const dark = shade(step.colour, -0.55);
+    const light = shade(step.colour, 0.6);
+    const wires = (pitch: number, width: number, gap: number, colour: string, phase = 0) => {
+      const beta = Math.atan((2 * Math.PI * r) / pitch);
+      const count = Math.max(6, Math.round((pitch * Math.sin(beta)) / (width * gap)));
+      // Wires sit on the surface: their centre line runs a little inside the outline so they only just bulge it.
+      const rw = Math.max(1, r - width * 0.4);
+      helices(xs, xe, yc, rw, rx * (rw / r), pitch, count, phase).forEach((pts) => {
+        shapes.push({ kind: 'path', points: pts, stroke: shade(colour, -0.5), strokeWidth: width * 1.08 });
+        shapes.push({ kind: 'path', points: pts, stroke: colour, strokeWidth: width * 0.82 });
+        shapes.push({ kind: 'path', points: pts.map(([x, y]) => [x - width * 0.12, y - width * 0.16] as [number, number]), stroke: shade(colour, 0.65), strokeWidth: width * 0.26, strokeOpacity: 0.9 });
+      });
+    };
+    switch (step.texture) {
+      case 'strands': {
+        const layersOfWire = area <= 6 ? 1 : area <= 25 ? 2 : area <= 95 ? 3 : area <= 300 ? 4 : 5;
+        const w = Math.max(1.4, (2 * r) / (2 * layersOfWire + 1) / 1.6);
+        wires(2 * Math.PI * r * 0.95, w, 1.02, step.colour);
+        break;
+      }
+      case 'armourWires':
+        wires(2 * Math.PI * r * 1.3, 3.4, 1.0, step.colour);
+        break;
+      case 'screenWires':
+        wires(2 * Math.PI * r * 1.7, 1.5, 1.9, step.colour);
+        break;
+      case 'openTape': {
+        wires(2 * Math.PI * r * 1.7, 1.5, 1.9, '#c8793a');
+        // Open-helix copper tape over the wires.
+        const tw = Math.min(6.4, 2 + r * 0.16);
+        const rt = Math.max(1, r - tw / 2);
+        const pitch = 2 * Math.PI * r * 0.62;
+        helices(xs, xe, yc, rt, rx * (rt / r), pitch, 2).forEach((pts) => {
+          shapes.push({ kind: 'path', points: pts, stroke: shade(step.colour, -0.45), strokeWidth: tw + 1 });
+          shapes.push({ kind: 'path', points: pts, stroke: step.colour, strokeWidth: tw });
+          shapes.push({ kind: 'path', points: pts.map(([x, y]) => [x - tw * 0.12, y - tw * 0.18] as [number, number]), stroke: shade(step.colour, 0.6), strokeWidth: tw * 0.25, strokeOpacity: 0.8 });
+        });
+        break;
+      }
+      case 'tape': {
+        // Overlapping helical tape: a dark edge and a bright lip on every turn.
+        const pitch = 2 * Math.PI * r * 0.8;
+        helices(xs, xe, yc, r, rx, pitch, Math.max(4, Math.round(pitch / 15))).forEach((pts) => {
+          shapes.push({ kind: 'path', points: pts, stroke: dark, strokeWidth: 0.9, strokeOpacity: 0.55 });
+          shapes.push({ kind: 'path', points: pts.map(([x, y]) => [x + 1.1, y] as [number, number]), stroke: light, strokeWidth: 0.7, strokeOpacity: 0.6 });
+        });
+        break;
+      }
+      default:
+        break;
+    }
+    const strength = step.texture === 'matte' ? 0.25 : step.metal ? 0.9 : 0.75;
+    shapes.push({ kind: 'path', points: body, closed: true, fill: sheenPaint(strength) });
+    if (isOuterEnd && step.key === 'sheath') {
+      const size = Math.max(6, Math.min(10, (xe - xs - 70) / Math.max(1, sheet.marking.brand.length * 0.78)));
+      shapes.push({ kind: 'text', x: xs + 30, y: yc - r * 0.28 + size * 0.36, text: sheet.marking.brand, fill: shade(sheathColour, 0.72), size, weight: 700, anchor: 'start', letterSpacing: size * 0.12 });
+    }
+    // Cut face, with wire ends or strand ends where the layer has them.
+    shapes.push({ kind: 'ellipse', cx: xe, cy: yc, rx, ry: r, fill: cutFacePaint(step.colour), stroke: shade(step.colour, -0.55), strokeWidth: 0.6, strokeOpacity: 0.7 });
+    const ringOfEnds = (dotR: number, count: number, rMid: number, colour: string) => {
+      for (let i = 0; i < count; i++) {
+        const t = (i * 2 * Math.PI) / count;
+        // Flat fills keep the file small: a dark rim and a lit centre read as a round wire end.
+        const ex = xe - rx * (rMid / r) * Math.sin(t);
+        const ey = yc - rMid * Math.cos(t);
+        shapes.push({ kind: 'ellipse', cx: ex, cy: ey, rx: dotR * ratio * 1.6, ry: dotR, fill: shade(colour, 0.15), stroke: shade(colour, -0.5), strokeWidth: dotR * 0.3 });
+        shapes.push({ kind: 'ellipse', cx: ex - dotR * 0.12, cy: ey - dotR * 0.25, rx: dotR * ratio * 0.7, ry: dotR * 0.4, fill: shade(colour, 0.65) });
+      }
+    };
+    if (step.texture === 'armourWires') ringOfEnds(1.7, Math.round((2 * Math.PI * (r - 1.8)) / 3.6), r - 1.8, step.colour);
+    if (step.texture === 'screenWires') ringOfEnds(0.75, Math.round((2 * Math.PI * (r - 0.8)) / 3.2), r - 0.8, step.colour);
+    if (step.texture === 'strands') {
+      const wp = wirePattern(r * 0.94, area, String(p.conductor_class || 'Stranded'), 1);
+      wp.pts.forEach(([dy, dz]) =>
+        shapes.push({ kind: 'ellipse', cx: xe + dz * ratio, cy: yc + dy, rx: wp.r * ratio * 1.25, ry: wp.r, fill: shade(step.colour, 0.28), stroke: shade(step.colour, -0.5), strokeWidth: 0.3 })
+      );
+    }
+  };
+
+  // Collective layers (or the whole single-core chain), outermost first.
+  let xs = x0;
+  chainA.forEach((step, i) => {
+    const xe = x0 + markingRoom + span * (i + 1);
+    drawStep(step, xs, xe, cy, i === 0);
+    anchors.push({ n: step.n, x: i === 0 ? xs + (xe - xs) * 0.82 : (xs + xe) / 2, y: cy + step.drawn * 0.62 });
+    xs = xe;
   });
 
+  // Cores fan out of the laid-up assembly, drawn back (top) to front (bottom).
+  if (chainB.length) {
+    const room = Math.max(0, fillerDrawn - chainB[0].drawn);
+    const spread = shown === 1 ? [0] : shown === 2 ? [-0.55, 0.55] : [-1, 0, 1];
+    const coreXs = xs;
+    spread.forEach((f, ci) => {
+      const yc = cy + f * room * 0.86;
+      const colourName = phases[ci] || DEFAULT_PHASES[ci % DEFAULT_PHASES.length];
+      let cx = coreXs;
+      chainB.forEach((step, j) => {
+        const xe = coreXs + span * (j + 1) + ci * stagger;
+        const own = step.key === 'insulation' && lv ? { ...step, colour: PHASE[colourName] || step.colour } : step;
+        drawStep(own, cx, xe, yc, false);
+        if (ci === spread.length - 1) anchors.push({ n: step.n, x: (cx + xe) / 2 + step.drawn * ratio * 0.2, y: yc + step.drawn * 0.6 });
+        cx = xe;
+      });
+    });
+  }
+
+  // Call-outs: a pin on the layer, a leader down to a numbered disc; discs are spread so they never touch.
+  const discY = cy + H + 34;
+  const items = anchors.flatMap((a) => a.n.map((n, i) => ({ n, ax: a.x + i * 6, ay: a.y }))).sort((a, b) => a.ax - b.ax);
+  const gapMin = 23;
+  const xsDisc = items.map((it) => it.ax);
+  for (let pass = 0; pass < 40; pass++) {
+    for (let i = 1; i < xsDisc.length; i++) {
+      const d = xsDisc[i] - xsDisc[i - 1];
+      if (d < gapMin) {
+        xsDisc[i - 1] -= (gapMin - d) / 2;
+        xsDisc[i] += (gapMin - d) / 2;
+      }
+    }
+  }
+  items.forEach((it, i) => {
+    const dx = xsDisc[i];
+    const bend = cy + H + 16;
+    shapes.push({ kind: 'line', x1: it.ax, y1: it.ay, x2: it.ax, y2: bend, stroke: '#7d8a99', strokeWidth: 0.9 });
+    shapes.push({ kind: 'line', x1: it.ax, y1: bend, x2: dx, y2: discY - 10, stroke: '#7d8a99', strokeWidth: 0.9 });
+    shapes.push({ kind: 'circle', cx: it.ax, cy: it.ay, r: 2.4, fill: '#ffffff', stroke: TDS_PALETTE.blue, strokeWidth: 1.2 });
+    shapes.push({ kind: 'circle', cx: dx, cy: discY, r: 10, fill: TDS_PALETTE.blue });
+    shapes.push({ kind: 'text', x: dx, y: discY + 4.5, text: String(it.n), fill: '#ffffff', size: 12, weight: 700, anchor: 'middle' });
+  });
+
+  // Face-on cross-section on the right, on a soft shadow.
   const cross = buildCrossSectionShapes(p, pm);
-  shapes.push(...transformShapes(cross.shapes, 838, cy, 80 / cross.viewRadius));
+  const csX = 838;
+  for (let i = 0; i < 2; i++) shapes.push({ kind: 'circle', cx: csX + 2.5, cy: cy + 3.5, r: 81.5 - i, fill: '#0b1a2e', opacity: 0.09 });
+  shapes.push(...transformShapes(cross.shapes, csX, cy, 80 / cross.viewRadius));
   return { viewBox: { ...HERO_VIEWBOX }, shapes };
 }

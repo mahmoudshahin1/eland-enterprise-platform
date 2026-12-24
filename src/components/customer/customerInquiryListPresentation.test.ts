@@ -55,6 +55,11 @@ describe('customer inquiry list presentation', () => {
     assert.equal(customerFacingInquiryStatusLabel('READY_FOR_COMMERCIAL'), 'Submitted');
     assert.equal(customerFacingInquiryStatusLabel('QUOTED'), 'Submitted');
     assert.equal(customerFacingInquiryStatusLabel('DRAFT'), 'Draft');
+    assert.equal(customerFacingInquiryStatusLabel('DRAFT', { portalLifecycle: 'NOT_SUBMITTED' }), 'Calculated');
+    assert.equal(
+      customerFacingInquiryStatusLabel('DRAFT', { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true }),
+      'Sent to Sales'
+    );
     assert.equal(customerFacingInquiryStatusLabel('CANCELLED'), 'Canceled');
     assert.equal(customerFacingInquiryStatusLabel('CLOSED'), 'Approved');
     assert.equal(customerFacingLineStatusLabel('COSTING_NOT_READY'), 'In Progress');
@@ -65,7 +70,7 @@ describe('customer inquiry list presentation', () => {
   it('builds the status dropdown of each tab from its KPI cards', () => {
     assert.deepEqual(
       CUSTOMER_INQUIRY_STATUS_FILTER_OPTIONS.map((option) => option.value),
-      ['', 'DRAFT', 'SUBMITTED', 'APPROVED', 'ORDERED', 'CANCELED', 'SUPERSEDED']
+      ['', 'DRAFT', 'SUBMITTED', 'APPROVED', 'ORDERED', 'CANCELED']
     );
     assert.deepEqual(
       CUSTOMER_QUOTATION_STATUS_FILTER_OPTIONS.map((option) => option.value),
@@ -179,7 +184,7 @@ describe('customer inquiry list presentation', () => {
     });
     assert.equal(row.quotationNumber, 'QUO-26-00015');
     assert.equal(row.statusLabel, 'Approved');
-    assert.equal(row.versionLabel, 'V2');
+    assert.equal(row.versionLabel, 'V2 · Approved');
     assert.match(row.totalLabel, /12,500/);
     assert.equal('materialCostTotal' in row, false);
   });

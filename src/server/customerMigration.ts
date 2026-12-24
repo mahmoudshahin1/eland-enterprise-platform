@@ -1,5 +1,6 @@
 import { getPrisma } from './db';
 import crypto from 'node:crypto';
+import { ensureDefaultCustomerPortalPermissions } from './customerPortalPermissions';
 
 /**
  * Link historical CommercialInquiry / CommercialQuotation.customerId strings to Customer
@@ -115,15 +116,18 @@ export async function seedGovernedElandCustomer(): Promise<void> {
     where: { OR: [{ email: 'david.smith@elandcables.com' }, { id: 'dev-cust-eland' }] },
   });
   if (!user) return;
-  await prisma.customerUser.upsert({
-    where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
-    create: {
-      customerId: customer.id,
-      userAccountId: user.id,
-      status: 'ACTIVE',
-      assignedBy: 'dev-seed',
-    },
-    update: { status: 'ACTIVE' },
+  await prisma.$transaction(async (tx) => {
+    const link = await tx.customerUser.upsert({
+      where: { customerId_userAccountId: { customerId: customer.id, userAccountId: user.id } },
+      create: {
+        customerId: customer.id,
+        userAccountId: user.id,
+        status: 'ACTIVE',
+        assignedBy: 'dev-seed',
+      },
+      update: { status: 'ACTIVE' },
+    });
+    await ensureDefaultCustomerPortalPermissions(tx, link.id, 'dev-seed');
   });
 }
 
@@ -330,15 +334,18 @@ export async function seedStandardTestCustomer(): Promise<{
   }
 
   if (userId) {
-    await prisma.customerUser.upsert({
-      where: { customerId_userAccountId: { customerId: customer.id, userAccountId: userId } },
-      create: {
-        customerId: customer.id,
-        userAccountId: userId,
-        status: 'ACTIVE',
-        assignedBy: 'dev-seed',
-      },
-      update: { status: 'ACTIVE' },
+    await prisma.$transaction(async (tx) => {
+      const link = await tx.customerUser.upsert({
+        where: { customerId_userAccountId: { customerId: customer.id, userAccountId: userId } },
+        create: {
+          customerId: customer.id,
+          userAccountId: userId,
+          status: 'ACTIVE',
+          assignedBy: 'dev-seed',
+        },
+        update: { status: 'ACTIVE' },
+      });
+      await ensureDefaultCustomerPortalPermissions(tx, link.id, 'dev-seed');
     });
   }
 

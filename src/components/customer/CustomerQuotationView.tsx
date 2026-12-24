@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../../domain/quotationDraftNumber';
 import { useAuth } from '../../context/AuthContext';
 import type { V2QuotationDto } from '../../services/v2QuotationApiService';
 import { fetchV2QuotationDocument, recordCustomerQuotationDecision } from '../../services/v2QuotationApiService';
@@ -11,19 +12,31 @@ import {
   type CustomerCommitmentDto,
 } from '../../services/customerPortalApiService';
 import { CustomerCommitmentPanel } from './CustomerCommitmentPanel';
-import { Card, Badge } from '../ui';
-import { Download, FileText, Printer } from 'lucide-react';
+import { Card, Badge, ErrorState, QuotationVersionLabel } from '../ui';
+import { CustomerActionBar } from './CustomerActionBar';
+import { Download, FileText } from 'lucide-react';
 
 interface CustomerQuotationViewProps {
   inquiryId: string;
   quotation: V2QuotationDto;
   onUpdated?: () => void;
+  /**
+   * False on the customer inquiry screen: there the offer decision is on the screen's ActionBar (Accept
+   * Offer is its one primary action), only while the offer waits for the decision.
+   */
+  showDecision?: boolean;
 }
 
+/**
+ * A section of the customer inquiry screen (its Quotation tab), not a page of its own: the page header
+ * is the inquiry screen's shared PageHeader. Item 10: the version reads from QuotationVersionLabel, the
+ * decision uses the shared ActionBar (Accept is its one primary action) and errors use ErrorState.
+ */
 export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
   inquiryId,
   quotation,
   onUpdated,
+  showDecision = true,
 }) => {
   const { jwtToken } = useAuth();
   const view = sanitizeCustomerQuotation(quotation);
@@ -32,6 +45,8 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
   const [commitment, setCommitment] = useState<CustomerCommitmentDto | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
 
   useEffect(() => {
@@ -71,20 +86,24 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
     };
   }, [jwtToken, inquiryId, quotation.id, issued]);
 
-  const openFinalOffer = async (mode: 'print' | 'download') => {
-    if (!jwtToken) return;
-    const blob = await fetchV2QuotationDocument(jwtToken, inquiryId);
-    const objectUrl = URL.createObjectURL(blob);
-    if (mode === 'download') {
+  const downloadFinalOffer = async () => {
+    if (!jwtToken || downloadBusy) return;
+    setDownloadBusy(true);
+    setDownloadError(null);
+    try {
+      const blob = await fetchV2QuotationDocument(jwtToken, inquiryId);
+      const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      anchor.download = `${view.quotationNumber || 'commercial-offer'}-REV${view.versionNo ?? 0}.pdf`;
+      const issuedNumber = issuedOfferNumber(view);
+      anchor.download = issuedNumber ? `${issuedNumber}-REV${view.versionNo ?? 0}.pdf` : `${offerFileStem(view, inquiryId)}.pdf`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      return;
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Unable to download commercial offer PDF.');
+    } finally {
+      setDownloadBusy(false);
     }
-    window.open(objectUrl, '_blank', 'noopener');
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   };
 
   return (
@@ -102,27 +121,26 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => void openFinalOffer('print')}
-                className="inline-flex items-center gap-1 rounded-none border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
+                disabled={downloadBusy}
+                onClick={() => void downloadFinalOffer()}
+                className="inline-flex items-center gap-1 rounded-none border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50"
               >
-                <Printer className="h-3.5 w-3.5" /> Print Final Commercial Offer
-              </button>
-              <button
-                type="button"
-                onClick={() => void openFinalOffer('download')}
-                className="inline-flex items-center gap-1 rounded-none border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
-              >
-                <Download className="h-3.5 w-3.5" /> Export Final Commercial Offer PDF
+                <Download className="h-3.5 w-3.5" /> {downloadBusy ? 'Preparing...' : 'Export Final Commercial Offer PDF'}
               </button>
             </div>
           )}
         </div>
+        {downloadError && (
+          <ErrorState title="The commercial offer PDF could not be downloaded" message={downloadError} next="Try again in a moment." />
+        )}
 
         <div className="grid sm:grid-cols-2 gap-3 text-sm">
           <div>
             <p className="text-xs text-slate-500">Quotation</p>
-            <p className="font-mono font-semibold">
-              {view.quotationNumber} V{view.versionNo}
+            {/* Item 10.3: the version reads from the shared label, not text built here. */}
+            <p className="font-mono font-semibold inline-flex flex-wrap items-center gap-2">
+              {customerOfferNumberLabel(view)}
+              <QuotationVersionLabel quotation={view} />
             </p>
           </div>
           <div>
@@ -197,7 +215,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
         </p>
       </Card>
 
-      {issued && !view.customerDecision && (
+      {showDecision && issued && !view.customerDecision && (
         <Card className="p-5 border border-slate-200 space-y-3">
           <h3 className="text-sm font-bold text-slate-900">Your decision</h3>
           <textarea
@@ -207,37 +225,31 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             className="w-full rounded-none border border-slate-200 px-3 py-2 text-sm"
             rows={2}
           />
-          {decisionError ? <p className="text-xs text-red-700">{decisionError}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            {(['ACCEPT', 'REJECT', 'CLARIFICATION'] as const).map((decision) => (
-              <button
-                key={decision}
-                type="button"
-                disabled={decisionBusy || !jwtToken}
-                onClick={() => {
-                  if (!jwtToken) return;
-                  setDecisionBusy(true);
-                  setDecisionError(null);
-                  void recordCustomerQuotationDecision(jwtToken, inquiryId, {
-                    decision,
-                    reason: decision === 'ACCEPT' ? undefined : reason,
-                  })
-                    .then(() => onUpdated?.())
-                    .catch((err) => setDecisionError(err instanceof Error ? err.message : 'Decision failed'))
-                    .finally(() => setDecisionBusy(false));
-                }}
-                className={`rounded-none px-3 py-1.5 text-xs font-semibold ${
-                  decision === 'ACCEPT'
-                    ? 'bg-emerald-600 text-white'
-                    : decision === 'REJECT'
-                      ? 'border border-red-200 bg-red-50 text-red-800'
-                      : 'border border-amber-200 bg-amber-50 text-amber-900'
-                }`}
-              >
-                {decision === 'ACCEPT' ? 'Accept' : decision === 'REJECT' ? 'Reject' : 'Request Clarification'}
-              </button>
-            ))}
-          </div>
+          {/* Item 10.2: Accept is the one primary action; Reject and Request Clarification sit in "More actions". */}
+          <CustomerActionBar
+            title="Offer decision"
+            testId="customer-quotation-decision"
+            error={decisionError}
+            actions={(['ACCEPT', 'REJECT', 'CLARIFICATION'] as const).map((decision) => ({
+              id: `decision-${decision.toLowerCase()}`,
+              label: decision === 'ACCEPT' ? 'Accept' : decision === 'REJECT' ? 'Reject' : 'Request Clarification',
+              kind: decision === 'ACCEPT' ? ('primary' as const) : decision === 'REJECT' ? ('danger' as const) : ('secondary' as const),
+              inMenu: decision !== 'ACCEPT',
+              disabled: decisionBusy || !jwtToken,
+              onClick: () => {
+                if (!jwtToken) return;
+                setDecisionBusy(true);
+                setDecisionError(null);
+                void recordCustomerQuotationDecision(jwtToken, inquiryId, {
+                  decision,
+                  reason: decision === 'ACCEPT' ? undefined : reason,
+                })
+                  .then(() => onUpdated?.())
+                  .catch((err) => setDecisionError(err instanceof Error ? err.message : 'Decision failed'))
+                  .finally(() => setDecisionBusy(false));
+              },
+            }))}
+          />
         </Card>
       )}
 

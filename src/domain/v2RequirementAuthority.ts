@@ -40,8 +40,8 @@ export function resolveAuthoritativeCurrentDrumPlanIds(input: {
 }
 
 /**
- * Guardrail: a selected set that is only the line-level last-touched pointer
- * is illegal when multiple requirements have current drum plans.
+ * Guardrail: the selected drum plans must be exactly the requirements' current drum plans; the line-level
+ * last-touched pointer alone is illegal when the requirements have other current drum plans.
  */
 export function assertLinePointerIsNotAuthoritativeMultiRequirementSource(input: {
   lineCurrentDrumPlanId: string | null;
@@ -60,15 +60,6 @@ export function assertLinePointerIsNotAuthoritativeMultiRequirementSource(input:
     );
   }
 
-  if (
-    requirementIds.length > 1 &&
-    input.lineCurrentDrumPlanId &&
-    selected.length === 1 &&
-    selected[0] === input.lineCurrentDrumPlanId
-  ) {
-    throw issue(
-      'VALIDATION_FAILED',
-      'Cannot treat CommercialInquiryLine.v2CurrentDrumPlanId as the sole drum-plan source for a multi-requirement line.'
-    );
-  }
+  // The selected set is exactly the requirements' current plans. One shared drum plan covering every requirement
+  // (as Costing done writes on a Technical Office quotation) is allowed, even when it is also the line pointer.
 }

@@ -1,3 +1,4 @@
+import { BOM_REFUSED_MESSAGE, canReadBom, costingRunFor } from './bomAccess';
 import { Router } from 'express';
 import { CostingRunStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
@@ -10,6 +11,7 @@ import {
   recalculateCostingRun,
 } from './costingRepository';
 import { evaluateCableCostingReadiness } from './governanceRepository';
+import { assertMayViewCostingRun, costingRunsVisibleTo } from './lineCostingAccess';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -58,6 +60,10 @@ async function requireInternalCostingReadAuth(
 export const costingRouter = Router();
 
 costingRouter.get('/readiness/:materialNumber', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  if (!actor.id && !actor.email && !actor.name) return res.status(401).json({ error: 'Sign in is required to view costing readiness.', code: 'UNAUTHORIZED' });
+  // Its messages name the materials of the cable.
+  if (!canReadBom(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   try {
     const list = await evaluateCableCostingReadiness(req.params.materialNumber);
     if (!list.length) return res.status(404).json({ error: 'Cable not found.' });
@@ -78,8 +84,9 @@ costingRouter.get('/', async (req, res) => {
       : undefined;
     const isCurrent = req.query.isCurrent !== undefined ? req.query.isCurrent === 'true' : undefined;
 
-    const runs = await listCostingRuns({ materialNumber, status, isCurrent });
-    res.json({ costingRuns: runs });
+    // A Sales representative gets only the runs of lines of records Sales did not make (the line costing rule).
+    const runs = await costingRunsVisibleTo(actor, await listCostingRuns({ materialNumber, status, isCurrent }));
+    res.json({ costingRuns: runs.map((run) => costingRunFor(actor, run)) });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -91,8 +98,11 @@ costingRouter.get('/:id', async (req, res) => {
   try {
     const run = await getCostingRunById(req.params.id);
     if (!run) return res.status(404).json({ error: 'Costing run not found.' });
-    res.json({ costingRun: run });
+    // Its raw materials, consumptions and prices: the line costing rule (a Sales representative is refused).
+    await assertMayViewCostingRun(actor, run);
+    res.json({ costingRun: costingRunFor(actor, run) });
   } catch (err: any) {
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message });
   }
 });

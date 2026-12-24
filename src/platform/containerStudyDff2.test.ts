@@ -24,6 +24,9 @@ import { VIP_SHIPMENT_NOT_CONFIGURED } from '../domain/financialOfferSnapshotAgg
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { CustomerFinancialOfferPanel } from '../components/customer/CustomerFinancialOfferPanel';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_DFF2TEST = randomTestPassword('DFF2Test');
 
 dotenv.config();
 
@@ -381,7 +384,7 @@ describe('Task 05I-DF-F2 — Financial Offer + customer visibility', () => {
         email: `dff2-admin-${suffix}@test.local`,
         fullName: 'DFF2 Admin',
         userType: 'internal',
-        passwordHash: await hashPassword('DFF2Test@2026!'),
+        passwordHash: await hashPassword(PW_DFF2TEST),
         status: 'ACTIVE',
       },
     });
@@ -391,7 +394,7 @@ describe('Task 05I-DF-F2 — Financial Offer + customer visibility', () => {
         email: `dff2-cust-${suffix}@test.local`,
         fullName: 'DFF2 Customer',
         userType: 'customer',
-        passwordHash: await hashPassword('DFF2Test@2026!'),
+        passwordHash: await hashPassword(PW_DFF2TEST),
         status: 'ACTIVE',
       },
     });
@@ -401,7 +404,7 @@ describe('Task 05I-DF-F2 — Financial Offer + customer visibility', () => {
         email: `dff2-other-${suffix}@test.local`,
         fullName: 'DFF2 Other',
         userType: 'customer',
-        passwordHash: await hashPassword('DFF2Test@2026!'),
+        passwordHash: await hashPassword(PW_DFF2TEST),
         status: 'ACTIVE',
       },
     });
@@ -434,7 +437,7 @@ describe('Task 05I-DF-F2 — Financial Offer + customer visibility', () => {
       const res = await json(base, '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: 'DFF2Test@2026!' }),
+        body: JSON.stringify({ email, password: PW_DFF2TEST }),
       });
       return res.body.accessToken as string;
     };

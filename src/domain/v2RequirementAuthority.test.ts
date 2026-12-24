@@ -99,4 +99,40 @@ describe('v2RequirementAuthority — line pointers are legacy only', () => {
       requirementCurrentDrumPlanIds: ['plan-a', 'plan-b', 'plan-last-touched'],
     });
   });
+  it('accepts one drum plan shared by every requirement of the line, even when it is the line pointer', () => {
+    // Costing done on a Technical Office quotation: one CONFIRMED plan per line, a plan line per cutting length.
+    assertLinePointerIsNotAuthoritativeMultiRequirementSource({
+      lineCurrentDrumPlanId: 'plan-shared',
+      selectedDrumPlanIds: ['plan-shared', 'plan-shared'],
+      requirementCurrentDrumPlanIds: ['plan-shared', 'plan-shared'],
+    });
+    const selected = selectEligibleConfirmedDrumPlans({
+      deliveryAllocationMode: 'ENTIRE_INQUIRY',
+      inquiryId: 'inq-1',
+      lines: [{ lineId: 'line-1', lineNumber: 1, inquiryId: 'inq-1', currentDrumPlanId: 'plan-shared', currentDrumPlanStatus: 'CONFIRMED' }],
+      requirements: [1, 2].map((n) => ({
+        lineId: 'line-1',
+        lineNumber: 1,
+        inquiryId: 'inq-1',
+        requirementId: `req-${n}`,
+        sequenceNo: n,
+        currentDrumPlanId: 'plan-shared',
+        currentDrumPlanStatus: 'CONFIRMED',
+      })),
+    });
+    assert.deepEqual(selected.currentDrumPlanIds, ['plan-shared'], 'the shared plan once, so its drums are counted once');
+    assert.deepEqual(selected.requirementIds, ['req-1', 'req-2']);
+  });
+
+  it('still refuses the line pointer alone when one requirement has its own plan', () => {
+    assert.throws(
+      () =>
+        assertLinePointerIsNotAuthoritativeMultiRequirementSource({
+          lineCurrentDrumPlanId: 'plan-shared',
+          selectedDrumPlanIds: ['plan-shared'],
+          requirementCurrentDrumPlanIds: ['plan-shared', 'plan-shared', 'plan-other'],
+        }),
+      (err: unknown) => err instanceof DomainError && /not authoritative/.test(err.message)
+    );
+  });
 });

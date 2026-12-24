@@ -11,18 +11,18 @@ export type CostingV3Tab =
   | 'bulk_import'
   | 'validation';
 
-export const COSTING_V3_TABS: Array<{ id: CostingV3Tab; en: string; ar: string }> = [
-  { id: 'overview', en: 'Overview', ar: 'نظرة عامة' },
-  { id: 'currencies', en: 'Currencies', ar: 'العملات' },
-  { id: 'exchange_rates', en: 'Exchange Rates', ar: 'أسعار الصرف' },
-  { id: 'raw_materials', en: 'Raw Materials', ar: 'المواد الخام' },
-  { id: 'raw_material_prices', en: 'Raw Material Prices', ar: 'أسعار المواد' },
-  { id: 'bom', en: 'BOM / Cable Materials', ar: 'قائمة مواد الكابل' },
-  { id: 'scrap_rules', en: 'Scrap Rules', ar: 'قواعد الهالك' },
-  { id: 'metal_classification', en: 'Metal Classification', ar: 'تصنيف المعادن' },
-  { id: 'metal_cost_components', en: 'Metal Cost Components', ar: 'مكونات تكلفة المعدن' },
-  { id: 'bulk_import', en: 'Bulk Import / Export', ar: 'استيراد جماعي' },
-  { id: 'validation', en: 'Costing Validation', ar: 'التحقق من التكلفة' },
+export const COSTING_V3_TABS: Array<{ id: CostingV3Tab; en: string }> = [
+  { id: 'overview', en: 'Overview' },
+  { id: 'currencies', en: 'Currencies' },
+  { id: 'exchange_rates', en: 'Exchange Rates' },
+  { id: 'raw_materials', en: 'Raw Materials' },
+  { id: 'raw_material_prices', en: 'Raw Material Prices' },
+  { id: 'bom', en: 'BOM / Cable Materials' },
+  { id: 'scrap_rules', en: 'Scrap Rules' },
+  { id: 'metal_classification', en: 'Metal Classification' },
+  { id: 'metal_cost_components', en: 'Metal Cost Components' },
+  { id: 'bulk_import', en: 'Bulk Import / Export' },
+  { id: 'validation', en: 'Costing Validation' },
 ];
 
 export function authHeaders(token: string | null) {

@@ -5,6 +5,7 @@ import {
   applySystemMarketMetalDefaultsOnCreate,
   MARKET_METAL_PRICE_UOM,
   parseMarketMetalPriceDefaultInput,
+  resolveCreateTimeMarketMetalDefaults,
 } from './marketMetalPriceDefaults';
 import {
   buildInquiryMetalPricingFromMetadata,
@@ -348,5 +349,53 @@ describe('Market metal price defaults — domain', () => {
     assert.equal(snapshot.copperPrice, 14600);
     assert.equal(snapshot.aluminiumPrice, 3300);
     assert.equal(snapshot.copperPriceUom, 'MT');
+  });
+
+  it('H-1b resolveCreateTimeMarketMetalDefaults prefers active default, falls back to published quote with quoteDate, else null', () => {
+    const activeCopper = {
+      id: 'def-cu',
+      metalType: 'COPPER' as const,
+      priceRate: 14800,
+      priceUom: MARKET_METAL_PRICE_UOM,
+      effectiveFrom: new Date('2026-12-01'),
+      effectiveTo: null,
+    };
+    const publishedQuotes = {
+      copper: { id: 'pub-cu', quoteDate: '2026-12-10', cashAsk: 14970, threeMonthAsk: 14920 },
+      aluminium: { id: 'pub-al', quoteDate: '2026-12-10', cashAsk: 3390, threeMonthAsk: 3350 },
+    };
+
+    // 1) Active default row present -> active default wins over published quote
+    const caseActive = applySystemMarketMetalDefaultsOnCreate(
+      {},
+      resolveCreateTimeMarketMetalDefaults({ copper: activeCopper, aluminium: null }, publishedQuotes)
+    );
+    assert.equal(caseActive.copperPriceRate, 14800);
+    assert.equal(caseActive.copperPriceSource, 'SYSTEM_DEFAULT');
+    assert.equal(caseActive.copperMarketPriceId, undefined);
+    // Aluminium had no active row, so it fell back to published quote with quoteDate
+    assert.equal(caseActive.aluminiumPriceRate, 3390);
+    assert.equal(caseActive.aluminiumPriceSource, 'SYSTEM_DEFAULT');
+    assert.equal(caseActive.aluminiumMarketPriceId, 'pub-al');
+    assert.equal(caseActive.aluminiumMarketQuoteDate, '2026-12-10');
+
+    // 2) No active defaults, only published quote -> used with quoteDate
+    const casePublished = applySystemMarketMetalDefaultsOnCreate(
+      {},
+      resolveCreateTimeMarketMetalDefaults({ copper: null, aluminium: null }, publishedQuotes)
+    );
+    assert.equal(casePublished.copperPriceRate, 14970);
+    assert.equal(casePublished.copperPriceSource, 'SYSTEM_DEFAULT');
+    assert.equal(casePublished.copperMarketPriceId, 'pub-cu');
+    assert.equal(casePublished.copperMarketQuoteDate, '2026-12-10');
+
+    // 3) Neither active default nor published quote -> null / unset
+    const caseNeither = applySystemMarketMetalDefaultsOnCreate(
+      {},
+      resolveCreateTimeMarketMetalDefaults({ copper: null, aluminium: null }, { copper: null, aluminium: null })
+    );
+    assert.equal(caseNeither.copperPriceRate, undefined);
+    assert.equal(caseNeither.aluminiumPriceRate, undefined);
+    assert.deepEqual(caseNeither.originalSystemDefault, { copper: null, aluminium: null });
   });
 });

@@ -17,7 +17,6 @@ import { calculateInquiryLineCost } from '../../services/commercialInquiryApiSer
 import { approveAndIssueQuotation } from '../../services/v2QuotationApiService';
 import { QuotationRevisionDiffPanel } from './QuotationRevisionDiffPanel';
 import { requiresCostingApproval, type CustomCableAction } from '../../domain/customCableWorkflow';
-import { TechnicalOfficeMappingQueue } from '../cable-configurator/v2/components/TechnicalOfficeMappingQueue';
 import { CustomCableBomForm } from './CustomCableBomForm';
 import { CustomCableFilterBar } from './CustomCableFilterBar';
 import { CustomCableRequestDrawer } from './CustomCableRequestDrawer';
@@ -38,6 +37,9 @@ import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { QueueViewToggle, useQueueView } from '../technical-office/QueueViewToggle';
 import { TicketCard } from '../technical-office/TicketCard';
 import { fetchTeamEngineers } from '../../services/orgStructureApiService';
+import { vipRequestBuildPath } from '../../domain/technicalOfficeTabs';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
 import { requestElementId, useFocusRequest } from './useFocusRequest';
 
 type Stage = Exclude<CustomCableStage, 'all'>;
@@ -88,11 +90,13 @@ function normalizeRole(value: string): string {
 export const CustomCableQueue: React.FC<{
   stage: Stage;
   focusRequestId?: string | null;
+  /** Opens the first request of this inquiry once the list is loaded (a notification that names only the inquiry). */
+  focusInquiryId?: string | null;
   /** Reports the pill counts of the loaded list (the workbench tab label shows them). */
   onStatusCounts?: (counts: CustomCableStatusCounts) => void;
   /** Opens the Design workbench on a request (Technical Office page); defaults to a deep link. */
   onOpenDesign?: (requestId: string) => void;
-}> = ({ stage, focusRequestId, onStatusCounts, onOpenDesign }) => {
+}> = ({ stage, focusRequestId, focusInquiryId, onStatusCounts, onOpenDesign }) => {
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [requests, setRequests] = useState<CustomCableRequestDto[]>([]);
@@ -105,7 +109,6 @@ export const CustomCableQueue: React.FC<{
   // Co-worker filter value the current list was loaded with (the deep-link focus waits for a matching list).
   const [loadedFilter, setLoadedFilter] = useState('');
   const [identicalWith, setIdenticalWith] = useState<string[]>([]);
-  const [attributesFor, setAttributesFor] = useState<string | null>(null);
   const [createFor, setCreateFor] = useState<string | null>(null);
   const [statusCounts, setStatusCounts] = useState<CustomCableStatusCounts | null>(null);
   const [pill, setPill] = useState<CustomCableStatusPill>('all');
@@ -139,9 +142,10 @@ export const CustomCableQueue: React.FC<{
     return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} d`;
   };
 
-  const load = useCallback(async () => {
+  /** Loads the queue; `quiet` (a live refresh) keeps the rows on screen instead of a loading state. */
+  const load = useCallback(async (quiet = false) => {
     if (!jwtToken) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const loaded = await listCustomCableWorkbench(jwtToken, stage, stage === 'technical_office' ? coworkerUserId : undefined);
       setRequests(loaded.requests);
@@ -161,6 +165,13 @@ export const CustomCableQueue: React.FC<{
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Live refresh (item 8): a request changed anywhere reloads the queue quietly, but never under an open drawer,
+  // reason box, cable form or comments, nor during an action.
+  useLiveRefresh([liveTopics.requests], () => void load(true), {
+    enabled: Boolean(jwtToken) && !forbidden,
+    paused: drawerId !== null || reasonFor !== null || createFor !== null || commentsFor !== null || busyId !== null,
+  });
 
   const clearCoworkerFilter = useCallback(() => setCoworkerUserId(''), []);
   const focus = useFocusRequest({
@@ -187,6 +198,13 @@ export const CustomCableQueue: React.FC<{
     openedFor.current = focusRequestId;
     setDrawerId(focusRequestId);
   }, [focusRequestId]);
+  useEffect(() => {
+    if (focusRequestId || !focusInquiryId || loading || openedFor.current === `inquiry:${focusInquiryId}`) return;
+    const first = requests.find((r) => r.inquiryId === focusInquiryId);
+    if (!first) return;
+    openedFor.current = `inquiry:${focusInquiryId}`;
+    setDrawerId(first.id);
+  }, [focusRequestId, focusInquiryId, loading, requests]);
 
   const visibleRequests = useMemo(
     () => requests.filter((r) => statusPillMatches(pill, r.state) && requestMatchesSearch([r.requestNumber, r.inquiryNumber, r.customerName, r.createdMaterialNumber, r.description], search)),
@@ -230,6 +248,9 @@ export const CustomCableQueue: React.FC<{
   const danger = BTN_DANGER;
 
   if (forbidden) return null;
+  if (stage === 'costing' && !loading && requests.length === 0 && !error && !notice && !drawerId && !focus.missing) {
+    return null;
+  }
 
   return (
     <section aria-label={STAGE_TITLE[stage]} className="space-y-3 rounded-none border border-slate-200 bg-white p-4 shadow-sm">
@@ -368,11 +389,6 @@ export const CustomCableQueue: React.FC<{
                 )}
                 {stage === 'technical_office' && (
                   <>
-                    {canOfferTakeOrAssign(request.state, request.holderUserId, { canDistribute }) && (
-                      <button type="button" className={primary} disabled={busy} onClick={() => void act(request, 'take', 'Request taken.')}>
-                        Take
-                      </button>
-                    )}
                     {request.state === 'TO_IN_REVIEW' && (isHolder || canApprove) && (
                       <>
                         <button type="button" className={primary} disabled={busy} onClick={() => openCreate(request)}>
@@ -386,9 +402,6 @@ export const CustomCableQueue: React.FC<{
                           onClick={() => void act(request, 'mark_cable_created', 'Submitted for manager approval.')}
                         >
                           Submit for approval
-                        </button>
-                        <button type="button" className={secondary} disabled={busy || !request.createdMaterialNumber} onClick={() => setAttributesFor(attributesFor === request.id ? null : request.id)}>
-                          Attributes
                         </button>
                       </>
                     )}
@@ -529,12 +542,6 @@ export const CustomCableQueue: React.FC<{
                 )}
               </div>
 
-              {attributesFor === request.id && request.createdMaterialNumber && (
-                <div className="rounded-none border border-slate-200 bg-white p-2">
-                  <TechnicalOfficeMappingQueue initialMaterialNumber={request.createdMaterialNumber} />
-                </div>
-              )}
-
               {commentsFor === request.id && <RequestCommentsPanel requestId={request.id} token={jwtToken} />}
 
               {reasonFor?.id === request.id && (
@@ -618,7 +625,7 @@ export const CustomCableQueue: React.FC<{
           onOpenDesign={(id) => {
             setDrawerId(null);
             if (onOpenDesign) onOpenDesign(id);
-            else navigate(`/internal/technical-office?tab=design&request=${encodeURIComponent(id)}`);
+            else navigate(vipRequestBuildPath(id));
           }}
           onReviseQuotation={async (inquiryId) => {
             await reviseQuotationIfOfferExistsApi(jwtToken!, inquiryId);

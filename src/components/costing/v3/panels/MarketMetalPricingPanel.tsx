@@ -230,7 +230,10 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
       />
       <p className="text-sm text-slate-600 -mt-2 mb-4">
         System defaults for Copper and Aluminium (USD/MT). Copied onto new inquiry headers only — existing
-        inquiries and costing never re-read these values.
+        inquiries and costing never re-read these values.{' '}
+        <span className="font-medium text-blue-700">
+          Live Westmetall LME imports &amp; published batches are managed in Master Data → LME Prices.
+        </span>
       </p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">

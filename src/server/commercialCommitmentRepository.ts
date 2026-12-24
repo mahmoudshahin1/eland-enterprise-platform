@@ -4,19 +4,38 @@
  * Commercial approval is separate from Increment 12 pricing approval.
  */
 
+import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
+import { alarmApprovalMatches, approvalRequiredLineSnapshot, asAlarmCodeArray, hasHardBlockAlarm, isPricingAlarmHardBlock, pricingAlarmLabel } from '../domain/pricingAlarms';
 import { getPrisma } from './db';
+import { assertNoOtherFamilyOrder, findFamilyLiveOrder } from './salesOrderRevisions/salesOrderFamily';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { isDemoFallbackAllowed } from './demoMode';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import type { RequestActor } from './auth';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { commercialMetadataRecord } from '../domain/inquiryProcessResolver';
 import { vipSalesReleaseAcceptsCalculatedPrice } from '../domain/vipCommercialRelease';
+import {
+  SalesPricingApprovalError,
+  assertCanApproveSalesPricing,
+  lockQuotationForApproval,
+  sameSellingPrice,
+  type SalesPricingQuotationFacts,
+} from './salesPricingApproval';
+import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
+import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
+import { resolveInquiryCommercialTotals, withoutEstimatedFreight } from '../domain/inquiryGrandTotal';
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
+import { assertSalesOfferOwnerOfInquiryDomain, assertSalesOfferOwnerOfInquiryDomainInTx } from './salesOfferOwnerGuard';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
+import { notifyWorkflowTransition } from './workflowNotificationService';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
+import { customerOwnershipKeys } from './customerScopeGuard';
 
 type Actor = { id?: string; name?: string; email?: string; userType?: string };
 
@@ -28,12 +47,6 @@ function requirePrisma() {
 
 function actorLabel(actor: Actor): string {
   return actor.name || actor.email || actor.id || 'user';
-}
-
-function stampId(prefix: string): string {
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 12);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `${prefix}-${stamp}-${rand}`;
 }
 
 function toNum(v: unknown): number {
@@ -220,6 +233,24 @@ export function mapQuotationLineToSoLine(
 }
 
 /**
+ * The Sales pricing rule (D2) for a commercial approval that accepts the calculated price, as a 403 issue. `tx`: the
+ * approval's transaction, so the re-check reads what it locked. Callers skip it for Eland (VIP): no query at all.
+ */
+async function assertSalesPricingRuleForCommercial(
+  inquiryId: string,
+  quotation: SalesPricingQuotationFacts,
+  actor: RequestActor,
+  tx?: Prisma.TransactionClient
+) {
+  try {
+    await assertCanApproveSalesPricing(inquiryId, quotation, actor, tx);
+  } catch (err) {
+    if (err instanceof SalesPricingApprovalError) throw issue('FORBIDDEN', err.message);
+    throw err;
+  }
+}
+
+/**
  * Commercial approval of a quotation revision with fulfillment choice (Spec §8).
  * Does NOT change commercialPricingStatus — pricing approval remains Increment 12.
  */
@@ -249,6 +280,7 @@ export async function approveCommercialQuotation(
   if (!current) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
 
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
+  await assertSalesQuotationPriced(current.id);
 
   if (current.commercialApprovalStatus === 'APPROVED') {
     throw issue('CONFLICT', `Quotation ${current.quotationNumber} V${current.versionNo} is already commercially approved.`);
@@ -270,47 +302,77 @@ export async function approveCommercialQuotation(
   if (!current.isCurrent) {
     throw issue('BUSINESS_RULE_REQUIRED', 'Only the current quotation revision can be commercially approved.');
   }
+  // Accepting a calculated price approves the pricing: a Sales quotation keeps the Sales pricing rule. Eland (VIP) is
+  // not covered, so it is not asked (decided on the inquiry loaded above, no extra query).
+  const salesPricingRule = Boolean(inquiry && salesPricingApprovalApplies(inquiry));
+  if (acceptCalculatedVipPrice && salesPricingRule) await assertSalesPricingRuleForCommercial(current.inquiryId, current, actor);
 
   const approvedAt = new Date();
   const approver = actorLabel(actor);
-  if (acceptCalculatedVipPrice) {
-    await prisma.commercialPricingSnapshot.updateMany({
-      where: { quotationId: current.id, pricingStatus: 'PRICING_CALCULATED' },
+  // One transaction on the locked quotation row: a Price that lands between the checks above and these writes either
+  // waits for the approval or is seen here, so the pricing rule is checked again on what is approved.
+  const updated = await prisma.$transaction(async (tx) => {
+    const locked = await lockQuotationForApproval(tx, current.id);
+    if (!locked) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
+    if (locked.commercialApprovalStatus === 'APPROVED') {
+      throw issue('CONFLICT', `Quotation ${current.quotationNumber} V${current.versionNo} is already commercially approved.`);
+    }
+    if (!locked.isCurrent) {
+      throw issue('BUSINESS_RULE_REQUIRED', 'Only the current quotation revision can be commercially approved.');
+    }
+    if (!sameSellingPrice(locked.sellingPrice, current.sellingPrice)) {
+      throw issue('CONFLICT', 'The pricing changed while you were approving. Reload and check the new price.');
+    }
+    const acceptLocked = vipSalesReleaseAcceptsCalculatedPrice({
+      commercialPricingStatus: locked.commercialPricingStatus,
+      inquiryMetadata: inquiry?.commercialMetadata,
+    });
+    if (!isPricingApproved(locked.commercialPricingStatus) && !acceptLocked) {
+      throw issue(
+        'BUSINESS_RULE_REQUIRED',
+        `Commercial approval requires pricing approval first (current commercialPricingStatus=${locked.commercialPricingStatus}).`
+      );
+    }
+    if (acceptLocked) {
+      if (salesPricingRule) await assertSalesPricingRuleForCommercial(locked.inquiryId, locked, actor, tx);
+      await tx.commercialPricingSnapshot.updateMany({
+        where: { quotationId: locked.id, pricingStatus: 'PRICING_CALCULATED' },
+        data: {
+          pricingStatus: 'PRICING_APPROVED',
+          approvalRequired: false,
+          approvedBy: approver,
+          approvedAt,
+        },
+      });
+      await tx.commercialQuotationLine.updateMany({
+        where: { quotationId: locked.id, commercialStatus: 'PRICING_CALCULATED' },
+        data: { commercialStatus: 'PRICING_APPROVED' },
+      });
+    }
+    return tx.commercialQuotation.update({
+      where: { id: locked.id },
       data: {
-        pricingStatus: 'PRICING_APPROVED',
-        approvalRequired: false,
-        approvedBy: approver,
-        approvedAt,
+        commercialApprovalStatus: 'APPROVED',
+        ...(acceptLocked
+          ? {
+              commercialPricingStatus: 'PRICING_APPROVED',
+              quotationApprovedBy: approver,
+              quotationApprovedAt: approvedAt,
+            }
+          : {}),
+        fulfillmentType: input.fulfillmentType,
+        commerciallyApprovedBy: approver,
+        commerciallyApprovedAt: approvedAt,
+        billTo: input.billTo ?? locked.billTo,
+        shipTo: input.shipTo ?? locked.shipTo,
+        requestedDeliveryDate: input.requestedDeliveryDate
+          ? new Date(input.requestedDeliveryDate)
+          : locked.requestedDeliveryDate,
+        // Keep QuotationStatus OPEN/ACCEPTED semantics intact for Increment 11 — do not overload ACCEPTED.
       },
+      include: { lines: true },
     });
-    await prisma.commercialQuotationLine.updateMany({
-      where: { quotationId: current.id, commercialStatus: 'PRICING_CALCULATED' },
-      data: { commercialStatus: 'PRICING_APPROVED' },
-    });
-  }
-  const updated = await prisma.commercialQuotation.update({
-    where: { id: current.id },
-    data: {
-      commercialApprovalStatus: 'APPROVED',
-      ...(acceptCalculatedVipPrice
-        ? {
-            commercialPricingStatus: 'PRICING_APPROVED',
-            quotationApprovedBy: approver,
-            quotationApprovedAt: approvedAt,
-          }
-        : {}),
-      fulfillmentType: input.fulfillmentType,
-      commerciallyApprovedBy: approver,
-      commerciallyApprovedAt: approvedAt,
-      billTo: input.billTo ?? current.billTo,
-      shipTo: input.shipTo ?? current.shipTo,
-      requestedDeliveryDate: input.requestedDeliveryDate
-        ? new Date(input.requestedDeliveryDate)
-        : current.requestedDeliveryDate,
-      // Keep QuotationStatus OPEN/ACCEPTED semantics intact for Increment 11 — do not overload ACCEPTED.
-    },
-    include: { lines: true },
-  });
+  }, { timeout: 20_000 });
 
   await writeAudit({
     actorId: actor.id,
@@ -365,10 +427,12 @@ async function notifyFulfillmentEvent(input: {
   inquiryNumber?: string;
   customerMasterId?: string | null;
   notifyCustomer?: boolean;
+  record?: { entityType: 'EpcSalesOrder'; entityId: string };
 }) {
   try {
     const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
     await notifyStandardWorkflowEvent({
+      record: input.record,
       eventCode: input.eventCode,
       title: input.title,
       message: input.message,
@@ -431,7 +495,7 @@ export async function createCommitmentFromQuotation(
     return sum + price * toNum(l.quantity);
   }, 0);
   const uom = quotation.lines[0]?.quantityUom || 'KM';
-  const commitmentNumber = stampId('CMT');
+  const commitmentNumber = (await allocateNextNumber('COMMERCIAL_COMMITMENT', actor)).value;
 
   const commitment = await prisma.commercialCommitment.create({
     data: {
@@ -506,11 +570,13 @@ export async function listCommitments(
   if (filter?.inquiryId) {
     where.quotation = { inquiryId: filter.inquiryId };
   }
-  if (actor.userType === 'customer' || filter?.customerIds || filter?.customerMasterIds) {
+  // P4: a customer actor or customer filter with no key is denied (403); it never lists every commitment.
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === 'customer' });
+  if (owned) {
     const or: object[] = [];
-    if (filter?.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter?.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
-    if (or.length) where.OR = or;
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
+    where.OR = or;
   }
   return prisma.commercialCommitment.findMany({
     where,
@@ -541,6 +607,11 @@ export async function createSalesOrderFromCommitment(
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
+  await assertSalesQuotationPriced(commitment.quotation.id);
+  // B3: a Sales quotation's Sales Order is created by its Sales owner (or a Sales manager / administrator) only.
+  await assertSalesOfferOwnerOfInquiryDomain(commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
+  // R13-10B: a later version never opens a second Sales Order for the inquiry family.
+  await assertNoOtherFamilyOrder(prisma, { inquiryId: commitment.quotation.inquiryId, quotationId: commitment.quotation.id });
 
   if (commitment.status !== 'ACTIVE' && commitment.status !== 'COMPLETED') {
     throw issue('BUSINESS_RULE_REQUIRED', `Commitment ${commitment.commitmentNumber} is not ACTIVE.`);
@@ -573,7 +644,7 @@ export async function createSalesOrderFromCommitment(
   const qLines = commitment.quotation.lines;
   const linePlan: Array<{ quotationLineId: string; quantity: number }> = input.lines?.length
     ? input.lines
-    : qLines.map((l) => ({ quotationLineId: l.id, quantity: 1 }));
+    : qLines.map((l) => ({ quotationLineId: l.id, quantity: toNum(l.quantity) }));
 
   let orderQty = 0;
   const soLineCreates = [];
@@ -617,6 +688,8 @@ export async function createSalesOrderFromCommitment(
 
   const salesOrderNumber = await allocateSalesOrderNumber(actor);
   const result = await prisma.$transaction(async (tx) => {
+    // B3: the Sales owner again, through this transaction (a Change owner that landed after the first check wins).
+    await assertSalesOfferOwnerOfInquiryDomainInTx(tx, commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
     const so = await tx.epcSalesOrder.create({
       data: {
         salesOrderNumber,
@@ -685,7 +758,68 @@ export async function getSalesOrderById(idOrNumber: string, actor: RequestActor)
   });
   if (!so) throw issue('NOT_FOUND', `Sales order ${idOrNumber} not found.`);
   assertCanAccessInquiryOwnership(actor, so.customerId, so.customerMasterId);
-  return so;
+  return attachSalesOrderTraceRefs(prisma, so);
+}
+
+type TraceRefPrisma = {
+  commercialInquiry: {
+    findUnique(args: unknown): Promise<{ id: string; inquiryNumber: string; versionNo: number | null; commercialMetadata: unknown } | null>;
+  };
+  costingRun: { findMany(args: unknown): Promise<Array<{ id: string; costingRunNumber: string }>> };
+  costingCalculation: { findMany(args: unknown): Promise<Array<{ id: string; calculationNumber: string }>> };
+};
+
+/**
+ * Traceability read model: the sales order stores only ids for its inquiry and costing snapshot,
+ * so resolve the readable references here (the inquiry's display number and version, the costing
+ * run / calculation numbers). A lookup failure keeps the order readable without them.
+ */
+export async function attachSalesOrderTraceRefs<
+  T extends {
+    inquiryId?: string | null;
+    quotation?: { inquiryId?: string | null } | null;
+    lines?: Array<{ costingRunId?: string | null; costingCalculationId?: string | null }>;
+  },
+>(
+  prisma: unknown,
+  so: T
+): Promise<
+  T & {
+    inquiry: { id: string; inquiryNumber: string; versionNo: number } | null;
+    lines: Array<NonNullable<T['lines']>[number] & { costingRunNumber: string | null; costingCalculationNumber: string | null }>;
+  }
+> {
+  const db = prisma as TraceRefPrisma;
+  const lines = so.lines || [];
+  const inquiryId = so.inquiryId || so.quotation?.inquiryId || null;
+  const runIds = [...new Set(lines.map((l) => l.costingRunId).filter((v): v is string => Boolean(v)))];
+  const calcIds = [...new Set(lines.map((l) => l.costingCalculationId).filter((v): v is string => Boolean(v)))];
+  const [inquiryRow, runs, calcs] = await Promise.all([
+    inquiryId
+      ? db.commercialInquiry
+          .findUnique({ where: { id: inquiryId }, select: { id: true, inquiryNumber: true, versionNo: true, commercialMetadata: true } })
+          .catch(() => null)
+      : Promise.resolve(null),
+    runIds.length
+      ? db.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costingRunNumber: true } }).catch(() => [])
+      : Promise.resolve([]),
+    calcIds.length
+      ? db.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  const runNumbers = new Map(runs.map((r) => [r.id, r.costingRunNumber]));
+  const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
+  return {
+    ...so,
+    inquiry: inquiryRow
+      ? { id: inquiryRow.id, inquiryNumber: displayInquiryNumber(inquiryRow), versionNo: inquiryRow.versionNo || 1 }
+      : null,
+    lines: lines.map((line) => ({
+      ...line,
+      costingRunNumber: line.costingRunId ? runNumbers.get(line.costingRunId) ?? null : null,
+      costingCalculationNumber: line.costingCalculationId ? calcNumbers.get(line.costingCalculationId) ?? null : null,
+    })),
+  };
 }
 
 export async function listSalesOrders(
@@ -707,10 +841,12 @@ export async function listSalesOrders(
       },
     ];
   }
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer actor or customer filter with no key is denied (403); it never lists every order.
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === 'customer' });
+  if (owned) {
     const or: object[] = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     where.AND = [...((where.AND as object[]) || []), { OR: or }];
   }
   const orders = await prisma.epcSalesOrder.findMany({
@@ -725,6 +861,16 @@ export async function listSalesOrders(
  * Project, sales rep, delivery date and Grand Total are not columns on EpcSalesOrder.
  * They are derived from the linked inquiry (and its quotation) for the list response only.
  */
+export function resolveOrderCustomerPoReference(
+  orderCustomerReference: string | null | undefined,
+  inquiryMetadata: Record<string, unknown>
+): string | null {
+  const explicitOrderRef = typeof orderCustomerReference === 'string' ? orderCustomerReference.trim() : '';
+  if (explicitOrderRef) return explicitOrderRef;
+  const poTender = typeof inquiryMetadata.customerPoTenderNo === 'string' ? inquiryMetadata.customerPoTenderNo.trim() : '';
+  return poTender || null;
+}
+
 async function decorateSalesOrdersForDisplay<
   T extends {
     inquiryId: string | null;
@@ -768,6 +914,48 @@ async function decorateSalesOrdersForDisplay<
       })
     : [];
   const inquiryById = new Map(inquiries.map((row) => [row.id, row]));
+  // Freight already inside the cable prices (costed with the container study) is not estimated: from the current
+  // offer, else from the order's quotation prices (the costing each price recorded).
+  const offers = inquiryIds.length
+    ? await prisma.financialOfferSnapshot.findMany({
+        where: { inquiryId: { in: inquiryIds }, isCurrent: true },
+        select: {
+          inquiryId: true,
+          shipmentTotal: true,
+          warningsJson: true,
+          shipmentLines: {
+            select: { shipmentGroupId: true, shipmentCostSnapshotId: true, groupTotal: true, typeLines: { select: { containerQuantity: true } } },
+          },
+        },
+      })
+    : [];
+  const offerByInquiry = new Map(offers.map((offer) => [offer.inquiryId, offer]));
+  const quotationIdByInquiry = new Map<string, string>();
+  for (const order of orders) {
+    const id = order.inquiryId || (order.quotationId ? inquiryIdByQuotation.get(order.quotationId) : null);
+    if (id && order.quotationId && !quotationIdByInquiry.has(id)) quotationIdByInquiry.set(id, order.quotationId);
+  }
+  const noOfferQuotationIds = inquiryIds.filter((id) => !offerByInquiry.has(id)).map((id) => quotationIdByInquiry.get(id)).filter((id): id is string => Boolean(id));
+  const [pricedQuotationLines, inquiryLines] = noOfferQuotationIds.length
+    ? await Promise.all([
+        prisma.commercialQuotationLine.findMany({
+          where: { quotationId: { in: noOfferQuotationIds } },
+          select: { quotationId: true, inquiryLineId: true, pricingSnapshot: { select: { v2CostingCalculationId: true } } },
+        }),
+        prisma.commercialInquiryLine.findMany({ where: { inquiryId: { in: inquiryIds } }, select: { id: true, inquiryId: true } }),
+      ])
+    : [[], []];
+  const freightCoverageByInquiry = await loadFreightCoverage(
+    prisma,
+    inquiryIds.map((id) => ({
+      id,
+      lineIds: inquiryLines.filter((line) => line.inquiryId === id).map((line) => line.id),
+      pricedLines: pricedQuotationLines
+        .filter((line) => line.quotationId === quotationIdByInquiry.get(id) && line.inquiryLineId)
+        .map((line) => ({ inquiryLineId: line.inquiryLineId as string, pricedCalculationId: line.pricingSnapshot?.v2CostingCalculationId ?? null })),
+      offer: offerByInquiry.get(id) ?? null,
+    }))
+  );
   return orders.map((order) => {
     const inquiryId = order.inquiryId || (order.quotationId ? inquiryIdByQuotation.get(order.quotationId) || null : null);
     const inquiry = inquiryId ? inquiryById.get(inquiryId) : undefined;
@@ -775,15 +963,18 @@ async function decorateSalesOrdersForDisplay<
     const products = order.lines.reduce((sum, line) => sum + toNum(line.lineAmount), 0);
     const destination = typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null;
     const containerType = typeof meta.preferredContainerType === 'string' ? meta.preferredContainerType : null;
-    const totals =
+    const estimated =
       products > 0
         ? resolveInquiryCommercialTotals({
             productsTotal: products,
             containerType,
             destination,
             containerCount: 1,
+            freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
           })
-        : { productsTotal: products, freightTotal: 0, grandTotal: products };
+        : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
+    // A quotation Sales made: the order is its offer's prices, with no estimated container freight on top.
+    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? withoutEstimatedFreight(estimated) : estimated;
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
     return {
       ...order,
@@ -799,10 +990,30 @@ async function decorateSalesOrdersForDisplay<
       productsTotal: totals.productsTotal,
       freightTotal: totals.freightTotal,
       grandTotal: totals.grandTotal,
-      customerReference: order.customerReference || inquiry?.customerReference || null,
+      customerReference: resolveOrderCustomerPoReference(order.customerReference, meta),
       requestedDeliveryDate: order.requestedDeliveryDate || inquiry?.requestedDeliveryDate || null,
     };
   });
+}
+
+/**
+ * Owner limit (24 December): on a quotation Sales made, no order, agreement or release while a cable has no price or no cost, and,
+ * as at Issue, none while an alarm waits for a Sales manager's approval. An issued offer passed this at Issue.
+ */
+async function assertSalesQuotationPriced(quotationId: string): Promise<void> {
+  const q = await requirePrisma().commercialQuotation.findUnique({
+    where: { id: quotationId },
+    select: { issuedAt: true, workflowChannel: true, pricingAlarmApprovedCodes: true, inquiry: { select: { id: true, commercialMetadata: true } }, lines: { select: { id: true, lineNumber: true, alarmCodes: true } } },
+  });
+  if (!q || q.issuedAt || !q.inquiry || !salesPricingApprovalApplies(q.inquiry)) return;
+  const blocked = q.lines.filter((l) => hasHardBlockAlarm(asAlarmCodeArray(l.alarmCodes)));
+  if (blocked.length) {
+    throw issue('BUSINESS_RULE_REQUIRED', `Fix line ${blocked.map((l) => l.lineNumber).join(', ')} first: ${blocked.flatMap((l) => asAlarmCodeArray(l.alarmCodes).filter(isPricingAlarmHardBlock)).filter((c, i, all) => all.indexOf(c) === i).map(pricingAlarmLabel).join(' ')}`);
+  }
+  const waiting = approvalRequiredLineSnapshot(q.lines);
+  if (q.workflowChannel === V2_QUOTATION_WORKFLOW_CHANNEL && waiting.length && !alarmApprovalMatches(q.pricingAlarmApprovedCodes, waiting)) {
+    throw issue('BUSINESS_RULE_REQUIRED', "The pricing has alarms that need a Sales manager's approval with a reason first.");
+  }
 }
 
 /** Create sales agreement from SALES_AGREEMENT commitment (Spec §8.2 / §9). */
@@ -818,6 +1029,7 @@ export async function createSalesAgreementFromCommitment(
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
+  await assertSalesQuotationPriced(commitment.quotation.id);
 
   if (commitment.status !== 'ACTIVE') {
     throw issue('BUSINESS_RULE_REQUIRED', `Commitment ${commitment.commitmentNumber} is not ACTIVE.`);
@@ -833,7 +1045,7 @@ export async function createSalesAgreementFromCommitment(
   }
 
   const totalQty = toNum(commitment.totalCommittedQuantity);
-  const agreementNumber = stampId('SA');
+  const agreementNumber = (await allocateNextNumber('SALES_AGREEMENT', actor)).value;
   const agreement = await prisma.salesAgreement.create({
     data: {
       agreementNumber,
@@ -926,10 +1138,12 @@ export async function listSalesAgreements(
   if (filter?.commitmentId) {
     where.OR = [{ commitmentId: filter.commitmentId }, { commitment: { commitmentNumber: filter.commitmentId } }];
   }
-  if (filter?.customerIds?.length || filter?.customerMasterIds?.length) {
+  // P4: a customer actor or customer filter with no key is denied (403); it never lists every agreement.
+  const owned = customerOwnershipKeys(filter, { customerActor: actor.userType === 'customer' });
+  if (owned) {
     const or: object[] = [];
-    if (filter.customerIds?.length) or.push({ customerId: { in: filter.customerIds } });
-    if (filter.customerMasterIds?.length) or.push({ customerMasterId: { in: filter.customerMasterIds } });
+    if (owned.customerIds.length) or.push({ customerId: { in: owned.customerIds } });
+    if (owned.customerMasterIds.length) or.push({ customerMasterId: { in: owned.customerMasterIds } });
     where.AND = [{ OR: or }];
   }
   return prisma.salesAgreement.findMany({
@@ -967,6 +1181,8 @@ export async function createAgreementRelease(
   });
   if (!agreement) throw issue('NOT_FOUND', `Sales agreement ${agreementId} not found.`);
   assertCanAccessInquiryOwnership(actor, agreement.customerId, agreement.customerMasterId);
+  // B3: a release creates a Sales Order of the agreement's quotation: its Sales owner (or a Sales manager) only.
+  await assertSalesOfferOwnerOfInquiryDomain(agreement.commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
 
   if (agreement.status !== 'ACTIVE' && agreement.status !== 'COMPLETED') {
     throw issue('BUSINESS_RULE_REQUIRED', `Sales agreement ${agreement.agreementNumber} is not ACTIVE.`);
@@ -1090,7 +1306,6 @@ export async function createAgreementRelease(
     );
   }
 
-  const releaseNumber = stampId('REL');
   const salesOrderNumber = await allocateSalesOrderNumber(actor);
   const commitment = agreement.commitment;
 
@@ -1106,9 +1321,12 @@ export async function createAgreementRelease(
   }));
 
   const result = await prisma.$transaction(async (tx) => {
+    // B3: the Sales owner again, through this transaction (a Change owner that landed after the first check wins).
+    await assertSalesOfferOwnerOfInquiryDomainInTx(tx, agreement.commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
+    const allocatedReleaseNumber = (await allocateNextNumberTx(tx, 'AGREEMENT_RELEASE')).value;
     const release = await tx.agreementRelease.create({
       data: {
-        releaseNumber,
+        releaseNumber: allocatedReleaseNumber,
         agreementId: agreement.id,
         status: 'CONFIRMED',
         requestedDeliveryDate: input.requestedDeliveryDate ? new Date(input.requestedDeliveryDate) : null,
@@ -1187,10 +1405,10 @@ export async function createAgreementRelease(
     actorId: actor.id,
     actorName: actorLabel(actor),
     entity: 'AgreementRelease',
-    entityId: releaseNumber,
+    entityId: result.release.releaseNumber,
     action: 'CREATE',
     newValue: {
-      releaseNumber,
+      releaseNumber: result.release.releaseNumber,
       agreementNumber: agreement.agreementNumber,
       salesOrderNumber,
       releaseQty,
@@ -1202,6 +1420,7 @@ export async function createAgreementRelease(
     eventCode: 'AGREEMENT_RELEASED',
     title: `Order released: ${salesOrderNumber}`,
     message: `Released ${releaseQty} ${agreement.quantityUom} from ${agreement.agreementNumber}.`,
+    record: result.salesOrder?.id ? { entityType: 'EpcSalesOrder', entityId: result.salesOrder.id } : undefined,
   });
 
   return result;
@@ -1234,6 +1453,9 @@ export async function createSalesOrderFromApprovedQuotation(
   });
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationRevisionId} not found.`);
   assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
+  await assertSalesQuotationPriced(quotation.id);
+  // B3: before the commitment is made, so a refused Sales Order leaves nothing behind.
+  await assertSalesOfferOwnerOfInquiryDomain(quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
 
   const { eligible, isV2Issued } = isCommitmentEligibleQuotation(quotation);
   if (!eligible) {
@@ -1252,6 +1474,29 @@ export async function createSalesOrderFromApprovedQuotation(
     );
   }
 
+  // R13-10B (D5): a later version released while an order already exists for the family opens NO new order and no new number: it prepares a
+  // Sales Order Amendment for the quotation's Sales owner to approve (the next revision of the same order).
+  const familyOrder = await findOrderToAmend(quotation);
+  if (!familyOrder) {
+    // The order of this very version (an amendment approved earlier, or a second release): the idempotent answer, never a second order.
+    const own = await findFamilyLiveOrder(prisma, quotation.inquiryId);
+    if (own && own.quotationId === quotation.id) return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: own.id }, include: { lines: true } });
+  }
+  if (familyOrder) {
+    const { prepareSalesOrderAmendment, notifyOwnersOfAmendment, applyRevisedVersionDirectly, notifyPlanningOfRevision, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    const revisedInquiry = await prisma.commercialInquiry.findUnique({ where: { id: quotation.inquiryId }, select: { commercialMetadata: true } });
+    if (revisedInquiry && revisedVersionUpdatesOrderDirectly(revisedInquiry)) {
+      // VIP (owner answer O52): the existing order follows the released revised offer directly; no approval step, no second number.
+      const done = await prisma.$transaction((tx) => applyRevisedVersionDirectly(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
+      if (done) await notifyPlanningOfRevision(done);
+      return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
+    }
+    const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
+    if (prepared) await notifyOwnersOfAmendment(prepared, quotation.inquiryId);
+    const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
+    return { ...order, amendment: prepared ? { id: prepared.amendmentId, alreadyPending: prepared.alreadyPending } : null };
+  }
+
   let commitment = await prisma.commercialCommitment.findFirst({
     where: { quotationId: quotation.id, status: { in: ['ACTIVE', 'COMPLETED', 'DRAFT'] } },
   });
@@ -1260,7 +1505,41 @@ export async function createSalesOrderFromApprovedQuotation(
   }
   const created = await createSalesOrderFromCommitment(commitment.id, input, actor);
   await supersedeEarlierSalesOrders(quotation, created.id, actor);
+  // R13-3 (rule 11): Planning (view-only) is told of every new Sales Order. A failure never undoes the order.
+  try {
+    const inquiry = await prisma.commercialInquiry.findUnique({
+      where: { id: quotation.inquiryId },
+      select: { id: true, inquiryNumber: true, versionNo: true, customerName: true, customerMasterId: true, commercialMetadata: true },
+    });
+    const order = {
+      inquiryId: quotation.inquiryId,
+      inquiryNumber: inquiry?.inquiryNumber ?? null,
+      inquiryVersion: inquiry?.versionNo ?? null,
+      customerName: inquiry?.customerName ?? null,
+      customerMasterId: inquiry?.customerMasterId ?? null,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersion: quotation.versionNo,
+      salesOrderNumber: created.salesOrderNumber,
+      salesOrderId: created.id,
+    };
+    await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_PLANNING', order);
+    // A quotation Sales made: the Technical Office that prepared it is told too (24 Dec).
+    if (isSalesQuotationRecord(inquiry?.commercialMetadata)) await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', order);
+  } catch (err) {
+    console.warn('[sales-order] order notices failed (order kept)', err);
+  }
   return created;
+}
+
+/**
+ * R13-10B: the order an approved later quotation version would amend: the newest not cancelled, not superseded order made from an EARLIER
+ * version of the same quotation, when this version has no order of its own yet (a second release of the same version is the idempotent create).
+ */
+async function findOrderToAmend(quotation: { id: string; quotationNumber: string; versionNo: number; inquiryId: string }) {
+  // The family is the inquiry's versions (their shared group key), not the quotation number (a revised version can change it).
+  const family = await findFamilyLiveOrder(requirePrisma(), quotation.inquiryId);
+  if (!family || family.quotationId === quotation.id) return null;
+  return { id: family.id, salesOrderNumber: family.salesOrderNumber };
 }
 
 /**
@@ -1326,6 +1605,7 @@ export async function createSalesAgreementFromApprovedQuotation(
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationRevisionId} not found.`);
   assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
 
+  await assertSalesQuotationPriced(quotation.id);
   const { eligible, isV2Issued } = isCommitmentEligibleQuotation(quotation);
   if (!eligible) {
     throw issue(
@@ -1384,6 +1664,9 @@ export async function approveAndReleaseQuotation(
   });
   if (!current) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
+  await assertSalesQuotationPriced(current.id);
+  // B3: a release as a direct order creates the Sales Order: checked before anything is approved.
+  if (input.fulfillmentType === 'DIRECT_ORDER') await assertSalesOfferOwnerOfInquiryDomain(current.inquiryId, actor, 'CREATE_SALES_ORDER');
   if (current.commercialApprovalStatus === 'APPROVED' && current.fulfillmentType && current.fulfillmentType !== input.fulfillmentType) {
     throw issue('CONFLICT', `Quotation ${current.quotationNumber} is already approved as ${current.fulfillmentType}. The fulfillment path is locked.`);
   }
@@ -1567,6 +1850,8 @@ export async function createDirectMtsSalesOrder(
     }
   }
   if (!customerName) customerName = input.customerId;
+  // A6: no new direct order for an INACTIVE company (the same refusal as a new quotation).
+  await assertCustomerActiveForQuoting(prisma, customerMasterId);
 
   const materialNumbers = [...new Set(input.lines.map((l) => String(l.materialNumber || '').trim()).filter(Boolean))];
   if (materialNumbers.length !== input.lines.length) {

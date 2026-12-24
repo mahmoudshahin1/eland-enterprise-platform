@@ -24,10 +24,10 @@ const LEGACY_TO_GRANULAR: Record<keyof LegacyModulePermissions, Array<{ module: 
     { module: 'ENGINEERING', resource: 'MAPPING', action: 'VIEW' },
     { module: 'ENGINEERING', resource: 'MAPPING', action: 'UPDATE' },
     { module: 'ENGINEERING', resource: 'MAPPING', action: 'APPROVE' },
-    { module: 'LOGISTICS', resource: 'CONTAINER_STUDY', action: 'VIEW' },
-    { module: 'LOGISTICS', resource: 'CONTAINER_STUDY', action: 'CREATE' },
-    { module: 'LOGISTICS', resource: 'CONTAINER_STUDY', action: 'VALIDATE' },
-    { module: 'LOGISTICS', resource: 'CONTAINER_STUDY', action: 'CALCULATE' },
+    // Container study permissions are shared with Sales (the Sales manager holds all of them), so they are not
+    // a Technical Office signal: holding them put "Technical Office" in the Sales menu (feedback item 25).
+    // Technical Office roles keep this flag through BOM / ENGINEERING, and container study routes check the
+    // granular LOGISTICS/CONTAINER_STUDY codes themselves, so their container study access is unchanged.
     { module: 'LOGISTICS', resource: 'PACKING_PROFILE', action: 'MANAGE' },
   ],
   costingPricing: [

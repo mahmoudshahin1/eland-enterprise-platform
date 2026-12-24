@@ -14,6 +14,11 @@ import {
   customerInquiryJourneySteps,
 } from './v2CustomerInquiryPresentation';
 
+/**
+ * Wrapper (item 10): once the inquiry loads, the customer inquiry screen is CommercialInquiryDetail in
+ * customer mode, whose header is the shared PageHeader and ActionBar (CustomerInquiryDetailChrome).
+ * Loading, not-found and error states come from V2CustomerInquiryDetailView's shared pieces.
+ */
 export function V2CustomerInquiryDetailPage() {
   const { jwtToken } = useAuth();
   const navigate = useNavigate();
@@ -55,7 +60,7 @@ export function V2CustomerInquiryDetailPage() {
   if (loadState === 'ready' && inquiry && id) {
     return (
       <div className="space-y-4">
-        <section aria-label="Inquiry journey" className="rounded-none border border-slate-200 bg-white p-4">
+        <section aria-label="Inquiry journey" className="eq-panel eq-panel-pad">
           <Stepper steps={customerInquiryJourneySteps(inquiry)} />
         </section>
         <CommercialInquiryDetail

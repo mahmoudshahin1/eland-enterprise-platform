@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
+import crypto from 'node:crypto';
 import { cableVisibilityWhere } from '../domain/cableVisibility';
+import { writeImportedBomLines } from './bomImportLines';
 import { appendAudit } from '../platform/audit/auditLogService';
 import {
   CableBomRawMaterial,
@@ -34,10 +36,26 @@ import {
   type CatalogFacetValues,
 } from '../domain/customerCatalogFacetFilter';
 import { getPrisma } from './db';
+import { setCableVersionContext, withCableVersionContext } from './cableVersions/cableVersionContext';
+import { assertUsedBomUnchanged, bomVersionIsUsed } from './cableVersions/bomUseGuard';
+import { applyLegacyBomToExistingCable } from './cableLibrary/cableImportApply';
 import { bomFromRow, cableFromRow, drumFromRow, rmFromRow } from './masterDataDto';
+import { bomLinesCostingReads } from './bomVersionRepository';
 import { isOfficialEnergyaCableMasterSource } from '../domain/importedCableCalculationAuthority';
 import { excludeTestCablesWhere } from '../domain/catalogTestCableExclusion';
 import { overlayApprovedMapping } from '../domain/cableApprovedMapping';
+import {
+  CABLE_CONSTRUCTION_FILL_KEYS,
+  cableConstructionFillFromDescription,
+  inferCableColoursFromSiblings,
+  isBlankCableValue,
+  rederiveCableConstruction,
+  withCableConstructionFill,
+  withoutDerivedCableValues,
+  type CableConstructionFillKey,
+  type CableDerivedKey,
+} from '../domain/cableConstructionFill';
+import { cableDerivedRecordWrite, readCableDerivedRecord, readCableDerivedRecords, writeCableDerivedRecord } from './cableDerivedFields';
 
 export class PersistenceUnavailableError extends Error {
   constructor() {
@@ -110,6 +128,8 @@ export interface CableSearchQuery {
   excludeTestCables?: boolean;
   /** Customer scope: GLOBAL cables + CUSTOMER_ONLY cables owned by these customers. Omit for internal users. */
   customerMasterIds?: string[] | null;
+  /** Customer catalog policy ASSIGNED_ONLY: only cables assigned (available and approved) to these customers. */
+  assignedOnlyCustomerIds?: string[] | null;
 }
 
 /** Catalog filter shared by the paged search and the full customer configurator catalog. */
@@ -120,6 +140,9 @@ export function cableSearchWhere(query: CableSearchQuery): Prisma.CableMasterWhe
   const and: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
   const visibility = cableVisibilityWhere(query.customerMasterIds);
   if (visibility) and.push(visibility as Prisma.CableMasterWhereInput);
+  if (query.assignedOnlyCustomerIds?.length) {
+    and.push({ customerAssignments: { some: { customerId: { in: query.assignedOnlyCustomerIds }, available: true, approved: true } } });
+  }
   // Exclude non-production test cables from catalog searches unless explicitly requested by materialNumber or disabled
   if (!query.materialNumber && query.excludeTestCables !== false) {
     and.push(excludeTestCablesWhere());
@@ -171,7 +194,7 @@ export async function searchCables(query: CableSearchQuery) {
 
 export async function advancedSearchCables(
   query: import('../domain/v2AdvancedCableSearch').V2AdvancedCableSearchQuery,
-  options: { excludeTestCables?: boolean; customerMasterIds?: string[] | null } = {}
+  options: { excludeTestCables?: boolean; customerMasterIds?: string[] | null; assignedOnlyCustomerIds?: string[] | null } = {}
 ) {
   const prisma = requirePrisma();
   const {
@@ -182,6 +205,9 @@ export async function advancedSearchCables(
   const and: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
   const advancedVisibility = cableVisibilityWhere(options.customerMasterIds);
   if (advancedVisibility) and.push(advancedVisibility as Prisma.CableMasterWhereInput);
+  if (options.assignedOnlyCustomerIds?.length) {
+    and.push({ customerAssignments: { some: { customerId: { in: options.assignedOnlyCustomerIds }, available: true, approved: true } } });
+  }
   if (options.excludeTestCables) and.push(excludeTestCablesWhere());
   const pushText = (field: keyof Prisma.CableMasterWhereInput, value?: string) => {
     const filter = prismaStringFilter(value, mode);
@@ -191,16 +217,23 @@ export async function advancedSearchCables(
   pushText('itemCode', query.itemCode);
   pushText('customerCode', query.customerCode);
   pushText('family', query.family);
-  pushText('voltage', query.voltage);
-  pushText('standard', query.standard);
-  pushText('conductor', query.conductor);
-  pushText('conductorSize', query.conductorSize);
-  pushText('cores', query.cores);
-  pushText('insulation', query.insulation);
-  pushText('screen', query.screen);
-  pushText('armour', query.armour);
-  pushText('sheath', query.sheath);
   pushText('description', query.description);
+  // Construction filters match the stored column, or — while a column is still blank — what the description states.
+  const constructionFilters: Array<[CableConstructionFillKey, string | undefined]> = [
+    ['voltage', query.voltage],
+    ['standard', query.standard],
+    ['conductor', query.conductor],
+    ['conductorSize', query.conductorSize],
+    ['cores', query.cores],
+    ['insulation', query.insulation],
+    ['screen', query.screen],
+    ['armour', query.armour],
+    ['sheath', query.sheath],
+  ];
+  for (const [field, value] of constructionFilters) {
+    const clause = await constructionFieldWhere(field, value, mode, [...and]);
+    if (clause) and.push(clause);
+  }
   if (query.voltageClass) and.push(cableFamilyFilterWhere(query.voltageClass));
   if (query.diameter && Number.isFinite(Number(query.diameter))) {
     and.push({ diameter: Number(query.diameter) });
@@ -261,17 +294,63 @@ export async function advancedSearchCables(
     matchMode: query.matchMode,
     sortBy: query.sortBy,
     sortDir: query.sortDir,
-    cables: rows.map(toCableSearchHit),
+    cables: rows.map((row) => toCableSearchHit(withCableConstructionFill(row))),
     searchKind: 'CABLE_MASTER_DISCOVERY' as const,
     compatibilityInferred: false,
   };
 }
 
-export async function listCableSearchFacets() {
+const FACET_FALLBACK_FIELDS = ['voltage', 'standard', 'conductor', 'cores', 'insulation', 'screen', 'armour', 'sheath'] as const;
+
+function matchesSearchMode(candidate: string, wanted: string, mode: import('../domain/v2AdvancedCableSearch').CableSearchMatchMode): boolean {
+  const c = candidate.toLowerCase();
+  const w = wanted.toLowerCase();
+  if (mode === 'exact') return c === w;
+  if (mode === 'startsWith') return c.startsWith(w);
+  return c.includes(w);
+}
+
+/**
+ * One construction filter: the stored column (conductor also under its other spellings, e.g. Aluminium /
+ * Aluminuim / Al) or, for cables whose column is still blank, the value their description states.
+ */
+async function constructionFieldWhere(
+  field: CableConstructionFillKey,
+  value: string | undefined,
+  mode: import('../domain/v2AdvancedCableSearch').CableSearchMatchMode,
+  scope: Prisma.CableMasterWhereInput[]
+): Promise<Prisma.CableMasterWhereInput | null> {
+  const { prismaStringFilter } = await import('../domain/v2AdvancedCableSearch');
+  const wanted = String(value ?? '').trim();
+  if (!wanted || !prismaStringFilter(wanted, mode)) return null;
+  const spellings = field === 'conductor' ? catalogFilterAliases('conductor', wanted) : [wanted];
+  const stored: Prisma.CableMasterWhereInput[] = spellings.map((v) => ({ [field]: prismaStringFilter(v, mode) }) as Prisma.CableMasterWhereInput);
+  const blank = await requirePrisma().cableMaster.findMany({
+    where: { AND: [...scope, { OR: [{ [field]: null }, { [field]: '' }] }] },
+    select: { materialNumber: true, description: true },
+  });
+  const fromDescription = blank
+    .filter((row) => {
+      const parsed = cableConstructionFillFromDescription(row)[field];
+      return Boolean(parsed) && spellings.some((v) => matchesSearchMode(parsed as string, v, mode));
+    })
+    .map((row) => row.materialNumber);
+  if (fromDescription.length) stored.push({ materialNumber: { in: fromDescription } });
+  return stored.length === 1 ? stored[0] : { OR: stored };
+}
+
+export async function listCableSearchFacets(options: { customerMasterIds?: string[] | null; assignedOnlyCustomerIds?: string[] | null; excludeTestCables?: boolean } = {}) {
   const prisma = requirePrisma();
+  const visibility = cableVisibilityWhere(options.customerMasterIds);
+  const baseWhere: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
+  if (visibility) baseWhere.push(visibility as Prisma.CableMasterWhereInput);
+  if (options.assignedOnlyCustomerIds?.length) {
+    baseWhere.push({ customerAssignments: { some: { customerId: { in: options.assignedOnlyCustomerIds }, available: true, approved: true } } });
+  }
+  if (options.excludeTestCables) baseWhere.push(excludeTestCablesWhere());
   const distinct = async (field: 'family' | 'voltage' | 'standard' | 'conductor' | 'cores' | 'insulation' | 'screen' | 'armour' | 'sheath') => {
     const rows = await prisma.cableMaster.findMany({
-      where: { status: 'ACTIVE', [field]: { not: null } },
+      where: { AND: [...baseWhere, { [field]: { not: null } }] },
       distinct: [field],
       select: { [field]: true },
       take: 200,
@@ -281,7 +360,7 @@ export async function listCableSearchFacets() {
       .map((r) => (r as unknown as Record<string, string | null>)[field])
       .filter((v): v is string => Boolean(v && String(v).trim()));
   };
-  const [family, voltage, standard, conductor, cores, insulation, screen, armour, sheath] = await Promise.all([
+  const [family, voltage, standard, conductor, cores, insulation, screen, armour, sheath, blankRows] = await Promise.all([
     distinct('family'),
     distinct('voltage'),
     distinct('standard'),
@@ -291,17 +370,32 @@ export async function listCableSearchFacets() {
     distinct('screen'),
     distinct('armour'),
     distinct('sheath'),
+    // Rows with a blank construction column still offer what their description states.
+    prisma.cableMaster.findMany({
+      where: { AND: [...baseWhere, { OR: FACET_FALLBACK_FIELDS.flatMap((f) => [{ [f]: null }, { [f]: '' }]) }] },
+      select: { description: true, ...Object.fromEntries(FACET_FALLBACK_FIELDS.map((f) => [f, true])) },
+    }),
   ]);
+  // Each blank row's description is read once, for every facet.
+  const blankFills = (blankRows as Array<Record<string, string | null>>).map((row) => cableConstructionFillFromDescription(row));
+  const withFallback = (field: (typeof FACET_FALLBACK_FIELDS)[number], stored: string[]) => {
+    const values = new Set(stored);
+    for (const fill of blankFills) {
+      const value = fill[field];
+      if (value) values.add(value);
+    }
+    return [...values].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).slice(0, 200);
+  };
   return {
     family,
-    voltage,
-    standard,
-    conductor,
-    cores,
-    insulation,
-    screen,
-    armour,
-    sheath,
+    voltage: withFallback('voltage', voltage),
+    standard: withFallback('standard', standard),
+    conductor: withFallback('conductor', conductor),
+    cores: withFallback('cores', cores),
+    insulation: withFallback('insulation', insulation),
+    screen: withFallback('screen', screen),
+    armour: withFallback('armour', armour),
+    sheath: withFallback('sheath', sheath),
     note: 'Distinct values from existing Cable Master rows. Not a compatibility matrix.',
   };
 }
@@ -330,6 +424,8 @@ export type CustomerCableProductQuery = {
   sortDir?: string;
   /** Customer scope (GLOBAL + own CUSTOMER_ONLY cables). Omit for internal users (GLOBAL-only shared catalog). */
   customerMasterIds?: string[] | null;
+  /** When set, only explicitly assigned and approved cables are visible. */
+  assignedOnlyCustomerIds?: string[] | null;
 };
 
 function catalogTextContains(value?: string): Prisma.StringFilter | undefined {
@@ -374,6 +470,13 @@ export function customerCatalogWhere(query: CustomerCableProductQuery): Prisma.C
     // Without a customer scope (internal users) the shared catalog stays GLOBAL-only.
     (cableVisibilityWhere(query.customerMasterIds) ?? { visibilityScope: 'GLOBAL' }) as Prisma.CableMasterWhereInput,
   ];
+  if (query.assignedOnlyCustomerIds?.length) {
+    and.push({
+      customerAssignments: {
+        some: { customerId: { in: query.assignedOnlyCustomerIds }, available: true, approved: true },
+      },
+    });
+  }
   const categoryWhere = customerCatalogCategoryWhere(query.category);
   if (categoryWhere) and.push(categoryWhere);
   // Voltage class and construction filters run on normalized values in memory
@@ -512,17 +615,20 @@ export async function listCustomerCableProductFacets(query: CustomerCableProduct
   );
 
   const noTest = excludeTestCablesWhere();
+  const visibility = cableVisibilityWhere(query.customerMasterIds);
+  const scopedBase: Prisma.CableMasterWhereInput[] = [noTest];
+  if (visibility) scopedBase.push(visibility as Prisma.CableMasterWhereInput);
   const [totalActive, mappedLv, mappedMv, mappedControl, mappedInstrument, mappedSpecial, mappedPower] =
     await Promise.all([
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('LV')!] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('MV')!] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('CONTROL')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: scopedBase } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('LV')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('MV')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('CONTROL')!] } }),
       prisma.cableMaster.count({
-        where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('INSTRUMENTATION')!] },
+        where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('INSTRUMENTATION')!] },
       }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('SPECIAL')!] } }),
-      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [noTest, customerCatalogCategoryWhere('POWER')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('SPECIAL')!] } }),
+      prisma.cableMaster.count({ where: { status: 'ACTIVE', AND: [...scopedBase, customerCatalogCategoryWhere('POWER')!] } }),
     ]);
 
   return {
@@ -592,10 +698,13 @@ export async function evaluatePersistedCable(
     prisma.cableEngineeringMapping.findMany({ where: { status: 'APPROVED', isCurrent: true } }),
   ]);
   const approvedMap = new Map(approvedMappings.map((m) => [m.materialNumber.toLowerCase(), m]));
+  // Values filled from the description are for display and search only: they never make an unmapped cable count as mapped.
+  const derivedRecords = await readCableDerivedRecords(prisma);
   const { evaluateCableAuthority } = await import('../domain/cableAuthority');
   return evaluateCableAuthority(config, {
-    cables: cables.map((row) => {
-      const approved = approvedMap.get(row.materialNumber.toLowerCase());
+    cables: cables.map((source) => {
+      const approved = approvedMap.get(source.materialNumber.toLowerCase());
+      const row = approved ? source : withoutDerivedCableValues(source, derivedRecords.get(source.materialNumber));
       return {
         id: row.id,
         materialNumber: row.materialNumber,
@@ -604,6 +713,7 @@ export async function evaluatePersistedCable(
         description: row.description,
         ...overlayApprovedMapping(row, approved),
         diameter: row.diameter != null ? Number(row.diameter) : null,
+        approxWeightKgKm: row.weight != null ? Number(row.weight) : null,
         status: row.status,
         approvalStatus: approved ? 'APPROVED_MAPPING' : row.approvalStatus,
       };
@@ -751,9 +861,14 @@ export async function transitionTechnicalOfficeRequest(input: {
   });
 }
 
-export async function getCable(materialNumber: string) {
+export async function getCable(materialNumber: string, options: { customerMasterIds?: string[] | null } = {}) {
   const prisma = requirePrisma();
-  const row = await prisma.cableMaster.findUnique({ where: { materialNumber } });
+  const visibility = cableVisibilityWhere(options.customerMasterIds);
+  const row = visibility
+    ? await prisma.cableMaster.findFirst({
+        where: { AND: [{ materialNumber }, visibility as Prisma.CableMasterWhereInput] },
+      })
+    : await prisma.cableMaster.findUnique({ where: { materialNumber } });
   return row ? cableFromRow(row) : null;
 }
 
@@ -776,11 +891,22 @@ export async function listBoms() {
 
   return rows.map((row) => {
     const key = `${row.cableMaterialNumber}|${row.rawMaterialCode}|${row.bomVersion}`;
-    return bomFromRow({
-      ...row,
-      scrapPercent: scrapByLine.get(key) ?? null,
-    });
+    return {
+      ...bomFromRow({
+        ...row,
+        scrapPercent: scrapByLine.get(key) ?? null,
+      }),
+      bomVersion: row.bomVersion,
+    };
   });
+}
+
+/**
+ * The Master Data BOM grid: the lines Costing reads for each cable (its BOM version in force; all its lines, marked, when it has none).
+ * `listBoms` (every version) stays for the import checks.
+ */
+export async function listBomsInForce() {
+  return (await bomLinesCostingReads(await listBoms())).map(({ versionInForce: _inForce, noVersionInForce, ...line }) => ({ ...line, noBomVersionInForce: noVersionInForce }));
 }
 
 export async function persistCableBomExcelCommit(args: {
@@ -848,6 +974,22 @@ export async function persistCableBomExcelCommit(args: {
 
   await prisma.$transaction(
     async (tx) => {
+      // R13-10A: a BOM that a quotation or an earlier cable version used is history: a file that would change or replace it is refused.
+      const byCable = new Map<string, Array<{ rawMaterialCode: string; consumption: number; uom: string }>>();
+      for (const line of args.lines) {
+        const list = byCable.get(line.cableMaterialNumber) ?? [];
+        list.push({ rawMaterialCode: line.rawMaterial, consumption: line.weight, uom: line.unitKm || 'kg' });
+        byCable.set(line.cableMaterialNumber, list);
+      }
+      for (const material of new Set([...replaceSet, ...byCable.keys()])) {
+        // Replacing deletes what the file does not list; adding to a cable without replacing it changes only the lines it names.
+        if (replaceSet.includes(material)) await assertUsedBomUnchanged(tx, material, 1, byCable.get(material) ?? null);
+        else if (await bomVersionIsUsed(tx, material, 1)) {
+          const stored = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: material, bomVersion: 1 }, select: { rawMaterialCode: true, consumption: true, uom: true } });
+          const same = (byCable.get(material) ?? []).every((l) => stored.some((s) => s.rawMaterialCode.toUpperCase() === l.rawMaterialCode.toUpperCase() && Math.abs(Number(s.consumption) - l.consumption) < 1e-9 && s.uom.toLowerCase() === l.uom.toLowerCase()));
+          if (!same) await assertUsedBomUnchanged(tx, material, 1, []);
+        }
+      }
       if (replaceSet.length) {
         await tx.cableBomLine.deleteMany({
           where: {
@@ -1000,6 +1142,96 @@ export async function listImportHistory() {
   });
 }
 
+export async function findImportByIdempotencyKey(idempotencyKey: string) {
+  const prisma = requirePrisma();
+  return prisma.importBatch.findUnique({ where: { idempotencyKey }, include: { rows: true } });
+}
+
+export async function findImportByBatchNumber(batchNumber: string) {
+  const prisma = requirePrisma();
+  return prisma.importBatch.findUnique({ where: { batchNumber }, include: { rows: true } });
+}
+
+export async function getImportReport(batchNumber: string) {
+  const prisma = requirePrisma();
+  const batch = await prisma.importBatch.findUnique({
+    where: { batchNumber },
+    include: { rows: { orderBy: { rowNumber: 'asc' } }, recordLinks: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!batch) return null;
+  return {
+    summary: {
+      batchNumber: batch.batchNumber,
+      sourceFile: batch.sourceFile,
+      dataType: batch.dataType,
+      status: batch.status,
+      importedBy: batch.importedBy,
+      importedDate: batch.importedDate,
+      executedAt: batch.executedAt,
+      approvedBy: batch.approvedBy,
+      approvedAt: batch.approvedAt,
+      workbookSha256: batch.workbookSha256,
+      rowCount: batch.rowCount,
+      successCount: batch.successCount,
+      errorCount: batch.errorCount,
+      warningCount: batch.warningCount,
+      skippedCount: batch.skippedCount,
+      rollbackSummary: batch.rollbackSummary,
+      rolledBackAt: batch.rolledBackAt,
+    },
+    issues: batch.rows,
+    applied: batch.recordLinks.map((link) => ({
+      entityType: link.entityType,
+      entityId: link.entityId,
+      sourceKey: link.sourceKey,
+      operation: link.operation,
+      afterSha256: link.afterSha256,
+      rolledBackAt: link.rolledBackAt,
+    })),
+    rollback: batch.recordLinks.map((link) => ({
+      entityType: link.entityType,
+      entityId: link.entityId,
+      sourceKey: link.sourceKey,
+      operation: link.operation,
+      beforeJson: link.beforeJson,
+      afterSha256: link.afterSha256,
+      rolledBackAt: link.rolledBackAt,
+    })),
+  };
+}
+
+export async function approveImportBatch(
+  batchNumber: string,
+  actor: { id?: string; name?: string },
+  reason?: string
+) {
+  const prisma = requirePrisma();
+  const existing = await prisma.importBatch.findUnique({ where: { batchNumber } });
+  if (!existing) return null;
+  if (existing.status !== 'PREVIEWED') throw Object.assign(new Error('Only a PREVIEWED import can be approved.'), { code: 'IMPORT_NOT_PREVIEWED' });
+  if (existing.errorCount > 0) throw Object.assign(new Error('An import with validation errors cannot be approved.'), { code: 'IMPORT_HAS_ERRORS' });
+  const updated = await prisma.importBatch.update({
+    where: { batchNumber },
+    data: {
+      approvedById: actor.id || null,
+      approvedBy: actor.name || actor.id || 'api-user',
+      approvedAt: new Date(),
+      approvalReason: reason || null,
+    },
+    include: { rows: true },
+  });
+  appendAudit({
+    actorId: actor.id,
+    actorName: actor.name,
+    entity: 'ImportBatch',
+    entityId: batchNumber,
+    action: 'IMPORT',
+    newValue: { status: 'APPROVED', reason: reason || null, workbookSha256: existing.workbookSha256 },
+    message: `Import ${batchNumber} approved for execution`,
+  });
+  return updated;
+}
+
 export async function createCable(input: MasterCableCatalogItem, actor: { id?: string; name?: string }) {
   const prisma = requirePrisma();
   const existing = await prisma.cableMaster.findUnique({ where: { materialNumber: input.cableCode } });
@@ -1008,9 +1240,12 @@ export async function createCable(input: MasterCableCatalogItem, actor: { id?: s
     (err as Error & { code: string }).code = 'DUPLICATE_MATERIAL_NUMBER';
     throw err;
   }
+  const sheet = cableSheetWriteData(input);
+  const { values, record } = rederiveCableConstruction(sheet, null);
   const created = await prisma.cableMaster.create({
-    data: cableWriteData(input),
+    data: { ...sheet, ...values },
   });
+  await writeCableDerivedRecord(prisma, created.materialNumber, record, null);
   await writeAudit({
     actorId: actor.id,
     actorName: actor.name,
@@ -1034,14 +1269,24 @@ export async function updateCable(
     ...cableFromRow(existing),
     ...input,
     cableCode: materialNumber,
+    authorityFields: cableUpdateAuthority(existing, input),
   };
-  const updated = await prisma.cableMaster.update({
-    where: { materialNumber },
-    data: {
-      ...cableWriteData(merged),
-      status: input.status === 'INACTIVE' ? 'INACTIVE' : input.status === 'ACTIVE' ? 'ACTIVE' : existing.status,
-    },
-  });
+  // Values filled from the old description follow a new one; values from a sheet or an edit stay.
+  const sheet = cableSheetWriteData(merged);
+  const previous = await readCableDerivedRecord(prisma, materialNumber);
+  const { values, record } = rederiveCableConstruction(sheet, previous, sentConstructionKeys(input));
+  // R13-10A: a change of the design or weight opens the next cable version (the database does it); who and why are handed to it here.
+  const updated = await withCableVersionContext(prisma, { by: actor.name || actor.id || null, reason: 'Edited in the Cable Master' }, (tx) =>
+    tx.cableMaster.update({
+      where: { materialNumber },
+      data: {
+        ...sheet,
+        ...values,
+        status: input.status === 'INACTIVE' ? 'INACTIVE' : input.status === 'ACTIVE' ? 'ACTIVE' : existing.status,
+      },
+    })
+  );
+  await writeCableDerivedRecord(prisma, materialNumber, record, previous);
   const action =
     existing.status !== updated.status
       ? updated.status === 'INACTIVE'
@@ -1060,7 +1305,162 @@ export async function updateCable(
   return cableFromRow(updated);
 }
 
-function cableWriteData(input: MasterCableCatalogItem) {
+/** The construction columns an edit sets itself: they are real values and are never re-derived. */
+function sentConstructionKeys(input: Partial<MasterCableCatalogItem>): Set<CableDerivedKey> {
+  const out = new Set<CableDerivedKey>();
+  const has = (o: object | undefined, k: string) => Boolean(o) && Object.prototype.hasOwnProperty.call(o, k);
+  const inputKey: Partial<Record<CableDerivedKey, keyof MasterCableCatalogItem>> = {
+    voltage: 'voltageClass', conductor: 'conductor', conductorSize: 'crossSectionMm2', cores: 'cores', insulation: 'insulation',
+    screen: 'screen', armour: 'armour', sheath: 'sheath', standard: 'standard', coreColour: 'coreColour', sheathColour: 'sheathColour',
+  };
+  for (const key of Object.keys(inputKey) as CableDerivedKey[]) {
+    if (has(input.authorityFields, key) || has(input, inputKey[key] as string)) out.add(key);
+  }
+  return out;
+}
+
+/**
+ * An edit changes only the construction fields it sends; every other stored column (insulation, screen,
+ * colours, a filled conductor or size …) is kept instead of being reset from the legacy item shape.
+ */
+function cableUpdateAuthority(
+  existing: Prisma.CableMasterGetPayload<object>,
+  input: Partial<MasterCableCatalogItem>
+): NonNullable<MasterCableCatalogItem['authorityFields']> {
+  const sent = (key: keyof MasterCableCatalogItem) => Object.prototype.hasOwnProperty.call(input, key);
+  const text = (value: unknown) => (value == null || String(value).trim() === '' ? null : String(value).trim());
+  const authority = input.authorityFields;
+  const pick = (key: Exclude<keyof NonNullable<MasterCableCatalogItem['authorityFields']>, 'uom'>, inputKey?: keyof MasterCableCatalogItem) => {
+    if (authority && Object.prototype.hasOwnProperty.call(authority, key)) return text(authority[key]);
+    if (inputKey && sent(inputKey)) return text(input[inputKey]);
+    return existing[key];
+  };
+  const size = sent('crossSectionMm2')
+    ? input.crossSectionMm2 != null && Number(input.crossSectionMm2) > 0
+      ? String(input.crossSectionMm2)
+      : null
+    : existing.conductorSize;
+  return {
+    family: pick('family', 'family'),
+    voltage: pick('voltage', 'voltageClass'),
+    conductor: pick('conductor', 'conductor'),
+    conductorSize: authority && 'conductorSize' in authority ? text(authority.conductorSize) : size,
+    cores: pick('cores', 'cores'),
+    insulation: pick('insulation', 'insulation'),
+    screen: pick('screen', 'screen'),
+    armour: pick('armour', 'armour'),
+    sheath: pick('sheath', 'sheath'),
+    sheathColour: pick('sheathColour', 'sheathColour'),
+    coreColour: pick('coreColour', 'coreColour'),
+    standard: pick('standard', 'standard'),
+    uom: text(authority?.uom) ?? (sent('uom') ? text(input.uom) : existing.uom),
+  };
+}
+
+export type CableConstructionBackfillResult = {
+  dryRun: boolean;
+  scanned: number;
+  updatedCables: number;
+  filled: Record<CableConstructionFillKey | 'coreColour' | 'sheathColour', number>;
+  before: Record<CableConstructionFillKey | 'coreColour' | 'sheathColour', number>;
+  after: Record<CableConstructionFillKey | 'coreColour' | 'sheathColour', number>;
+};
+
+const BACKFILL_FIELDS = [...CABLE_CONSTRUCTION_FILL_KEYS, 'coreColour', 'sheathColour'] as const;
+const DERIVED_FIELDS: readonly CableDerivedKey[] = BACKFILL_FIELDS;
+
+/**
+ * One-off, idempotent: fills blank construction columns of every cable from its description, then blank
+ * colour coding from same-construction siblings. Stored values are never changed; a second run changes nothing.
+ */
+export async function backfillCableConstructionFromDescriptions(
+  options: { dryRun?: boolean; actor?: { id?: string; name?: string } } = {}
+): Promise<CableConstructionBackfillResult> {
+  const prisma = requirePrisma();
+  const rows = await prisma.cableMaster.findMany({
+    select: {
+      materialNumber: true,
+      description: true,
+      family: true,
+      voltage: true,
+      conductor: true,
+      conductorSize: true,
+      cores: true,
+      insulation: true,
+      screen: true,
+      armour: true,
+      sheath: true,
+      standard: true,
+      coreColour: true,
+      sheathColour: true,
+    },
+    orderBy: { materialNumber: 'asc' },
+  });
+  const countFilled = (list: readonly Record<string, unknown>[]) => {
+    const out = {} as CableConstructionBackfillResult['before'];
+    for (const field of BACKFILL_FIELDS) out[field] = list.filter((r) => !isBlankCableValue(r[field])).length;
+    return out;
+  };
+  const before = countFilled(rows);
+  // Values filled earlier from a description that has since changed are read again; real values stay.
+  const previousRecords = await readCableDerivedRecords(prisma);
+  const patches = new Map<string, Record<string, string | null>>();
+  const records = new Map<string, ReturnType<typeof rederiveCableConstruction>['record']>();
+  const filledRows = rows.map((row) => {
+    const { values, record } = rederiveCableConstruction(row, previousRecords.get(row.materialNumber) ?? null);
+    if (Object.keys(values).length) patches.set(row.materialNumber, { ...values });
+    records.set(row.materialNumber, record);
+    return { ...row, ...values };
+  });
+  const colours = inferCableColoursFromSiblings(filledRows);
+  for (const [materialNumber, colour] of colours) {
+    patches.set(materialNumber, { ...(patches.get(materialNumber) ?? {}), ...colour });
+    const record = records.get(materialNumber);
+    if (record) record.fields = { ...record.fields, ...colour };
+  }
+  const filled = {} as CableConstructionBackfillResult['filled'];
+  for (const field of BACKFILL_FIELDS) filled[field] = 0;
+  for (const patch of patches.values()) for (const [key, value] of Object.entries(patch)) if (value !== null) filled[key as keyof typeof filled] += 1;
+
+  if (!options.dryRun) {
+    const entries = [...patches.entries()];
+    for (let i = 0; i < entries.length; i += 200) {
+      await prisma.$transaction(
+        async (tx) => {
+          await setCableVersionContext(tx, { by: 'System (construction backfill)', reason: 'Construction values filled from the cable description' });
+          for (const [materialNumber, data] of entries.slice(i, i + 200)) await tx.cableMaster.update({ where: { materialNumber }, data });
+        },
+        { timeout: 120_000 }
+      );
+    }
+    const recordWrites = [...records.entries()]
+      .map(([materialNumber, record]) => cableDerivedRecordWrite(prisma, materialNumber, record, previousRecords.get(materialNumber) ?? null))
+      .filter((w): w is NonNullable<typeof w> => w !== null);
+    for (let i = 0; i < recordWrites.length; i += 200) await prisma.$transaction(recordWrites.slice(i, i + 200));
+  }
+  if (!options.dryRun && patches.size) {
+    await writeAudit({
+      actorId: options.actor?.id,
+      actorName: options.actor?.name || 'cable-construction-backfill',
+      entity: 'CableMaster',
+      entityId: 'CONSTRUCTION_FROM_DESCRIPTION',
+      action: 'UPDATE',
+      newValue: { updatedCables: patches.size, filled },
+      message: `Filled blank construction columns of ${patches.size} cable(s) from their descriptions and sibling colour coding.`,
+    });
+  }
+  const after = options.dryRun
+    ? countFilled(rows.map((row) => ({ ...row, ...(patches.get(row.materialNumber) ?? {}) })))
+    : countFilled(
+        await prisma.cableMaster.findMany({
+          select: Object.fromEntries(BACKFILL_FIELDS.map((f) => [f, true])) as Record<(typeof BACKFILL_FIELDS)[number], true>,
+        })
+      );
+  return { dryRun: Boolean(options.dryRun), scanned: rows.length, updatedCables: patches.size, filled, before, after };
+}
+
+/** Only what the sheet (or the caller) provided; blanks stay null. */
+function cableSheetWriteData(input: MasterCableCatalogItem) {
   const authority = input.authorityFields;
   return {
     materialNumber: input.cableCode,
@@ -1074,7 +1474,7 @@ function cableWriteData(input: MasterCableCatalogItem) {
     cores: authority ? authority.cores ?? null : input.cores || null,
     conductorSize: authority
       ? authority.conductorSize ?? null
-      : input.crossSectionMm2 != null
+      : input.crossSectionMm2 != null && input.crossSectionMm2 > 0
         ? String(input.crossSectionMm2)
         : null,
     insulation: authority ? authority.insulation ?? null : input.insulation ?? null,
@@ -1091,6 +1491,16 @@ function cableWriteData(input: MasterCableCatalogItem) {
     sourceBatch: input.sourceBatch || null,
     updatedBy: undefined as string | undefined,
   } satisfies Prisma.CableMasterUncheckedCreateInput;
+}
+
+/** R13-10A: a cable with more than its first version, or named by an inquiry or quotation line, is never deleted. */
+async function cableHasHistoryOrUse(tx: Prisma.TransactionClient, materialNumber: string): Promise<boolean> {
+  const [versions, inquiryLines, quotationLines] = await Promise.all([
+    tx.cableVersion.count({ where: { cableMaterialNumber: materialNumber } }),
+    tx.commercialInquiryLine.count({ where: { materialNumber } }),
+    tx.commercialQuotationLine.count({ where: { materialNumber } }),
+  ]);
+  return versions > 1 || inquiryLines > 0 || quotationLines > 0;
 }
 
 export async function persistImportTransaction(args: {
@@ -1114,6 +1524,12 @@ export async function persistImportTransaction(args: {
   actor: { id?: string; name?: string };
 }): Promise<void> {
   const prisma = requirePrisma();
+  // A worker can crash after this transaction commits but before completeJob.
+  // On lease recovery, the same payload must be treated as already applied.
+  const existingCommit = args.batch.idempotencyKey
+    ? await prisma.importBatch.findUnique({ where: { idempotencyKey: args.batch.idempotencyKey }, select: { status: true } })
+    : await prisma.importBatch.findUnique({ where: { batchNumber: args.batch.batchNumber }, select: { status: true } });
+  if (existingCommit?.status === 'COMMITTED') return;
   if (args.batch.errorCount > 0 || args.batch.status === 'REJECTED') {
     await persistImportBatchOnly(args.batch, 'REJECTED');
     return;
@@ -1122,17 +1538,27 @@ export async function persistImportTransaction(args: {
   // Remote Postgres (Render) needs long interactive tx windows; BOM upserts ~4.8k rows.
   const txTimeoutMs = args.kind === 'boms' ? 900_000 : 180_000;
   await prisma.$transaction(async (tx) => {
+    const committedBatch = await tx.importBatch.create({
+      data: importBatchData(args.batch, 'COMMITTED'),
+    });
+    if (args.kind === 'cables') {
+      await setCableVersionContext(tx, { by: args.actor.name || args.actor.id || null, reason: `Import ${args.batch.batchNumber}`, batch: args.batch.batchNumber });
+    }
     if (args.kind === 'cables' && args.cables) {
+      const derivedRecords = await readCableDerivedRecords(tx, args.cables.map((c) => c.cableCode));
       for (const cable of args.cables) {
-        const write = cableWriteData(cable);
+        const write = cableSheetWriteData(cable);
         const existing = await tx.cableMaster.findUnique({ where: { materialNumber: cable.cableCode } });
+        let written;
+        // What the sheet gives is real data: never re-derived.
+        const given = new Set(DERIVED_FIELDS.filter((k) => !isBlankCableValue(write[k])));
         if (!existing) {
-          await tx.cableMaster.create({ data: write });
-          continue;
-        }
-        await tx.cableMaster.update({
-          where: { materialNumber: cable.cableCode },
-          data: {
+          const { values, record } = rederiveCableConstruction(write, null, given);
+          written = await tx.cableMaster.create({ data: { ...write, ...values } });
+          await writeCableDerivedRecord(tx, written.materialNumber, record, null);
+        } else {
+          // A sheet value wins, then what is already stored, then what the description states.
+          const kept = {
             ...write,
             family: write.family ?? existing.family,
             voltage: write.voltage ?? existing.voltage,
@@ -1146,8 +1572,17 @@ export async function persistImportTransaction(args: {
             sheathColour: write.sheathColour ?? existing.sheathColour,
             coreColour: write.coreColour ?? existing.coreColour,
             standard: write.standard ?? existing.standard,
-          },
-        });
+          };
+          // A changed description re-reads the values filled from the old one (not sheet values or edits).
+          const previous = derivedRecords.get(cable.cableCode) ?? null;
+          const { values, record } = rederiveCableConstruction(kept, previous, given);
+          written = await tx.cableMaster.update({
+            where: { materialNumber: cable.cableCode },
+            data: { ...kept, ...values },
+          });
+          await writeCableDerivedRecord(tx, written.materialNumber, record, previous);
+        }
+        await createImportRecordLink(tx, committedBatch.id, 'CableMaster', written.materialNumber, cable.cableCode, existing ? 'UPDATE' : 'CREATE', existing, written);
       }
     }
     if (args.kind === 'raw_materials' && args.rawMaterials) {
@@ -1162,7 +1597,8 @@ export async function persistImportTransaction(args: {
               isCurrent: true,
             },
           })) > 0;
-        await tx.rawMaterial.upsert({
+        const existing = await tx.rawMaterial.findUnique({ where: { code: rm.rawMaterialCode } });
+        const written = await tx.rawMaterial.upsert({
           where: { code: rm.rawMaterialCode },
           create: {
             code: rm.rawMaterialCode,
@@ -1198,6 +1634,7 @@ export async function persistImportTransaction(args: {
             sourceBatch: rm.sourceBatch || null,
           },
         });
+        await createImportRecordLink(tx, committedBatch.id, 'RawMaterial', written.code, rm.rawMaterialCode, existing ? 'UPDATE' : 'CREATE', existing, written);
         if (sourcePriceDraft) {
           const fromSource = rm.priceEffectiveFrom ? new Date(rm.priceEffectiveFrom) : null;
           const toSource = rm.priceEffectiveTo ? new Date(rm.priceEffectiveTo) : null;
@@ -1238,24 +1675,26 @@ export async function persistImportTransaction(args: {
       }
     }
     if (args.kind === 'boms' && args.boms) {
-      const chunkSize = 500;
-      for (let i = 0; i < args.boms.length; i += chunkSize) {
-        const chunk = args.boms.slice(i, i + chunkSize);
-        await tx.cableBomLine.createMany({
-          data: chunk.map((line) => ({
-            cableMaterialNumber: line.cableMaterialNumber,
-            rawMaterialCode: line.rawMaterial,
-            itemCode: line.itemCode || null,
-            customerCode: line.customerCode || null,
-            consumption: line.weight,
-            uom: line.unitKm,
-            bomVersion: 1,
-            status: line.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
-            sourceBatch: line.sourceBatch || null,
-          })),
-          skipDuplicates: true,
-        });
+      // A cable that already has a BOM is never edited in place: the same lines change nothing, different lines become the next BOM version.
+      const withBom = new Set((await tx.cableBomLine.findMany({ where: { cableMaterialNumber: { in: [...new Set(args.boms.map((b) => b.cableMaterialNumber))] } }, select: { cableMaterialNumber: true }, distinct: ['cableMaterialNumber'] })).map((l) => l.cableMaterialNumber));
+      const existingByCable = new Map<string, CableBomRawMaterial[]>();
+      for (const line of args.boms) if (withBom.has(line.cableMaterialNumber)) existingByCable.set(line.cableMaterialNumber, [...(existingByCable.get(line.cableMaterialNumber) ?? []), line]);
+      for (const [material, lines] of existingByCable) {
+        await applyLegacyBomToExistingCable(
+          tx,
+          material,
+          lines.filter((l) => l.status !== 'INACTIVE').map((l) => ({ rawMaterialCode: l.rawMaterial, consumption: l.weight, uom: l.unitKm })),
+          { id: committedBatch.id, fileName: args.batch.sourceFile || args.batch.batchNumber },
+          { name: args.actor.name ?? null, id: args.actor.id ?? null }
+        );
       }
+      await writeImportedBomLines({
+        boms: args.boms.filter((b) => !withBom.has(b.cableMaterialNumber)),
+        batchNumber: args.batch.batchNumber,
+        createChunk: (data) => tx.cableBomLine.createMany({ data, skipDuplicates: true }),
+        readBatchLines: (sourceBatch) => tx.cableBomLine.findMany({ where: { sourceBatch } }),
+        linkLine: (line, sourceKey) => createImportRecordLink(tx, committedBatch.id, 'CableBomLine', line.id, sourceKey, 'CREATE', null, line),
+      });
     }
     if (args.kind === 'boms' && args.duplicateObservations) {
       for (const obs of args.duplicateObservations) {
@@ -1299,7 +1738,8 @@ export async function persistImportTransaction(args: {
     }
     if (args.kind === 'drums' && args.drums) {
       for (const drum of args.drums) {
-        await tx.drumMaster.upsert({
+        const existing = await tx.drumMaster.findUnique({ where: { drumCode: drum.drumCode } });
+        const written = await tx.drumMaster.upsert({
           where: { drumCode: drum.drumCode },
           create: {
             drumCode: drum.drumCode,
@@ -1316,6 +1756,9 @@ export async function persistImportTransaction(args: {
             maxWeight: drum.maxWeight ?? null,
             clearanceMm: drum.clearanceMm ?? null,
             emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null,
+            laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg ?? null,
+            laggedOuterDiameterMm: drum.laggedOuterDiameterMm ?? null,
+            laggedOuterWidthMm: drum.laggedOuterWidthMm ?? null,
             capacityUom: 'CONFIGURATION_REQUIRED',
             dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
             status: drum.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -1334,16 +1777,17 @@ export async function persistImportTransaction(args: {
             ...(drum.maxWeight != null ? { maxWeight: drum.maxWeight } : {}),
             ...(drum.clearanceMm != null ? { clearanceMm: drum.clearanceMm } : {}),
             ...(drum.emptyDrumNetWeightKg != null ? { emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg } : {}),
+            // R13-7B: a blank lagged cell in the file leaves what is stored; a number replaces it.
+            ...(drum.laggedEmptyDrumNetWeightKg != null ? { laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg } : {}),
+            ...(drum.laggedOuterDiameterMm != null ? { laggedOuterDiameterMm: drum.laggedOuterDiameterMm } : {}),
+            ...(drum.laggedOuterWidthMm != null ? { laggedOuterWidthMm: drum.laggedOuterWidthMm } : {}),
             status: drum.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
             sourceBatch: drum.sourceBatch || null,
           },
         });
+        await createImportRecordLink(tx, committedBatch.id, 'DrumMaster', written.drumCode, drum.drumCode, existing ? 'UPDATE' : 'CREATE', existing, written);
       }
     }
-
-    await tx.importBatch.create({
-      data: importBatchData(args.batch, 'COMMITTED'),
-    });
   }, { timeout: txTimeoutMs });
 
   if (
@@ -1361,6 +1805,15 @@ export async function persistImportTransaction(args: {
       sourceFile: args.batch.sourceFile,
       batchNumber: args.batch.batchNumber,
     });
+  }
+
+  if (args.kind === 'cables') {
+    // Colour coding comes from sibling cables, so it can only be filled once the whole batch is stored.
+    try {
+      await backfillCableConstructionFromDescriptions({ actor: args.actor });
+    } catch (err) {
+      console.warn('[CableMaster] construction backfill after import failed; run scripts/backfillCableConstruction.ts', err);
+    }
   }
 
   const entity =
@@ -1390,7 +1843,7 @@ export async function persistImportBatchOnly(batch: ImportBatchRecord, status: '
   await prisma.importBatch.create({ data: importBatchData(batch, status) });
 }
 
-function importBatchData(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMITTED' | 'REJECTED') {
+function importBatchData(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMITTED' | 'ROLLED_BACK' | 'REJECTED') {
   return {
     batchNumber: batch.batchNumber,
     sourceFile: batch.sourceFile,
@@ -1403,6 +1856,14 @@ function importBatchData(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMIT
     warningCount: batch.warningCount,
     skippedCount: batch.skippedCount || 0,
     status,
+    workbookSha256: batch.workbookSha256 || null,
+    idempotencyKey: batch.idempotencyKey || null,
+    jobId: batch.jobId || null,
+    executedAt: batch.executedAt ? new Date(batch.executedAt) : null,
+    approvedById: batch.approvedById || null,
+    approvedBy: batch.approvedBy || null,
+    approvedAt: batch.approvedAt ? new Date(batch.approvedAt) : null,
+    approvalReason: batch.approvalReason || null,
     errorsJson: jsonSafe(batch.errors) ?? [],
     warningsJson: jsonSafe([...(batch.warnings || []), ...(batch.information || [])]) ?? [],
     rows: {
@@ -1470,6 +1931,128 @@ async function writeAudit(entry: {
 function jsonSafe(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined) return undefined;
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+}
+
+function recordSha256(value: unknown): string {
+  return crypto.createHash('sha256').update(JSON.stringify(value === undefined ? null : JSON.parse(JSON.stringify(value)))).digest('hex');
+}
+
+async function createImportRecordLink(
+  tx: any,
+  batchId: string,
+  entityType: string,
+  entityId: string,
+  sourceKey: string,
+  operation: 'CREATE' | 'UPDATE',
+  before: unknown,
+  after: unknown,
+) {
+  await tx.importRecordLink.create({
+    data: {
+      batchId,
+      entityType,
+      entityId,
+      sourceKey,
+      operation,
+      beforeJson: jsonSafe(before),
+      afterSha256: recordSha256(after),
+    },
+  });
+}
+
+export class ImportRollbackError extends Error {
+  constructor(public readonly code: 'IMPORT_ROLLBACK_UNAVAILABLE' | 'IMPORT_ROLLBACK_CONFLICT', message: string) {
+    super(message);
+    this.name = 'ImportRollbackError';
+  }
+}
+
+function rollbackData(value: Prisma.JsonValue): Record<string, unknown> {
+  const parsed = value as Record<string, unknown>;
+  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = parsed;
+  return data;
+}
+
+export async function rollbackImportBatch(batchNumber: string, actor: { id?: string; name?: string }) {
+  const prisma = requirePrisma();
+  const batch = await prisma.importBatch.findUnique({
+    where: { batchNumber },
+    include: { recordLinks: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!batch || batch.status !== 'COMMITTED' || batch.recordLinks.length === 0) {
+    throw new ImportRollbackError('IMPORT_ROLLBACK_UNAVAILABLE', `Import ${batchNumber} has no committed rollback record.`);
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    let restored = 0;
+    const conflicts: Array<{ entityType: string; entityId: string; reason: string }> = [];
+    await setCableVersionContext(tx, { by: 'Import rollback', reason: `Import ${batchNumber} rolled back`, batch: batchNumber });
+    for (const link of batch.recordLinks) {
+      const current = link.entityType === 'CableMaster'
+        ? await tx.cableMaster.findUnique({ where: { materialNumber: link.entityId } })
+        : link.entityType === 'RawMaterial'
+          ? await tx.rawMaterial.findUnique({ where: { code: link.entityId } })
+          : link.entityType === 'DrumMaster'
+            ? await tx.drumMaster.findUnique({ where: { drumCode: link.entityId } })
+            : await tx.cableBomLine.findUnique({ where: { id: link.entityId } });
+      if (!current || recordSha256(current) !== link.afterSha256) {
+        conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: 'Record changed after import or no longer exists.' });
+        continue;
+      }
+      if (link.operation === 'CREATE') {
+        if (link.entityType === 'CableBomLine' && (await bomVersionIsUsed(tx, (current as { cableMaterialNumber: string }).cableMaterialNumber, (current as { bomVersion: number }).bomVersion))) {
+          conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: 'The BOM is used by a quotation or an earlier cable version, so it is kept.' });
+          continue;
+        }
+        if (link.entityType === 'CableMaster' && (await cableHasHistoryOrUse(tx, link.entityId))) {
+          // R13-10A: a cable that has been changed or used (versions, lines, quotations) is history: it is never deleted.
+          conflicts.push({ entityType: link.entityType, entityId: link.entityId, reason: 'The cable has versions or is used on a quotation, so it is kept.' });
+          continue;
+        }
+        if (link.entityType === 'CableMaster') {
+          // O51 (23 Dec): the round has no deletes. A cable the rolled-back import created is set INACTIVE and keeps its version 1 (and its BOM link).
+          await tx.cableMaster.update({ where: { materialNumber: link.entityId }, data: { status: 'INACTIVE', updatedBy: actor.name || 'Import rollback' } });
+        } else if (link.entityType === 'RawMaterial') await tx.rawMaterial.delete({ where: { code: link.entityId } });
+        else if (link.entityType === 'DrumMaster') await tx.drumMaster.delete({ where: { drumCode: link.entityId } });
+        else await tx.cableBomLine.delete({ where: { id: link.entityId } });
+      } else if (link.beforeJson) {
+        const data = rollbackData(link.beforeJson);
+        if (link.entityType === 'CableMaster') await tx.cableMaster.update({ where: { materialNumber: link.entityId }, data: data as any });
+        else if (link.entityType === 'RawMaterial') await tx.rawMaterial.update({ where: { code: link.entityId }, data: data as any });
+        else if (link.entityType === 'DrumMaster') await tx.drumMaster.update({ where: { drumCode: link.entityId }, data: data as any });
+      }
+      await tx.importRecordLink.update({ where: { id: link.id }, data: { rolledBackAt: new Date() } });
+      restored += 1;
+    }
+    // R13-10A: a cable that already had a BOM got the next BOM version from this import (never an edit in place). No record link
+    // undoes that, so the rollback names those cables.
+    const keptBomVersions = (
+      await tx.bomVersion.findMany({
+        where: { source: 'CABLE_IMPORT', sourceJobId: batch.id },
+        orderBy: [{ cableMaterialNumber: 'asc' }, { versionNo: 'asc' }],
+        select: { cableMaterialNumber: true, versionNo: true },
+      })
+    ).map((v) => ({ materialNumber: v.cableMaterialNumber, bomVersionNo: v.versionNo }));
+    await tx.importBatch.update({
+      where: { id: batch.id },
+      data: {
+        status: 'ROLLED_BACK',
+        rolledBackAt: new Date(),
+        rollbackSummary: { restored, conflicts, keptBomVersions },
+      },
+    });
+    return { restored, conflicts, keptBomVersions };
+  });
+  await writeAudit({
+    actorId: actor.id,
+    actorName: actor.name,
+    entity: 'ImportBatch',
+    entityId: batchNumber,
+    action: 'IMPORT',
+    newValue: result,
+    message: `Import ${batchNumber} rollback completed`,
+  });
+  return result;
 }
 
 export async function createRawMaterial(

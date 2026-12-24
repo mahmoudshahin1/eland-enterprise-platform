@@ -1,4 +1,6 @@
 import { parseInquiryDrumSchedule } from './inquiryDrumSchedule';
+import { drumRowKey } from './lagging/laggingChoice';
+import type { LineLaggingView } from './lagging/lineLaggingView';
 
 /**
  * Drum schedule section of the customer commercial offer.
@@ -14,6 +16,8 @@ export interface DrumScheduleLineInput {
   cableDescription: string;
   /** Raw `CommercialInquiryLine.drumSchedule` JSON. */
   drumSchedule?: unknown;
+  /** R13-7B: the lagging resolved for this cable; a lagged row carries its lagged empty weight. */
+  lagging?: LineLaggingView | null;
 }
 
 export interface DrumScheduleSectionRow {
@@ -22,6 +26,10 @@ export interface DrumScheduleSectionRow {
   cuttingLengthM: number;
   totalLengthM: number;
   toleranceLabel: string;
+  /** R13-7B: the drum is lagged; `emptyWeightKg` is then the lagged empty weight (or the plain one when the lagged one is missing: `understated`). */
+  lagged?: boolean;
+  emptyWeightKg?: number | null;
+  understated?: boolean;
 }
 
 export interface DrumScheduleSection {
@@ -61,6 +69,11 @@ export function drumTypeLabelFromCode(drumCode: string, masterType?: string | nu
   return fallback || null;
 }
 
+function laggingOfRow(lagging: LineLaggingView | null | undefined, drumCode: string, cuttingLengthM: number): Pick<DrumScheduleSectionRow, 'lagged' | 'emptyWeightKg' | 'understated'> {
+  const found = lagging?.rows.find((r) => r.key === drumRowKey(drumCode, cuttingLengthM));
+  return found?.lagged ? { lagged: true, emptyWeightKg: found.emptyWeightKg, understated: found.understated } : {};
+}
+
 export function buildDrumScheduleSection(line: DrumScheduleLineInput): DrumScheduleSection {
   const schedule = parseInquiryDrumSchedule(line.drumSchedule);
   const rows: DrumScheduleSectionRow[] = (schedule?.rows ?? []).map((row) => {
@@ -72,6 +85,7 @@ export function buildDrumScheduleSection(line: DrumScheduleLineInput): DrumSched
       cuttingLengthM: cutting,
       totalLengthM: Math.round(drums * cutting * 100) / 100,
       toleranceLabel: toleranceLabel(row.drumTolerancePositivePercent, row.drumToleranceNegativePercent, row.drumTolerancePercent),
+      ...laggingOfRow(line.lagging, row.drumCode, cutting),
     };
   });
   const totalLengthM = Math.round(rows.reduce((sum, r) => sum + r.totalLengthM, 0) * 100) / 100;

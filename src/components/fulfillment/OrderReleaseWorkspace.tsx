@@ -1,4 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
+import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevisionMarks';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
 import { RefreshCw } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -30,6 +34,7 @@ const JOURNEY = [
 const JOURNEY_INDEX: Record<ReleaseStage, number> = { PO_VALIDATION: 5, FINANCIAL_RELEASE: 6, TECHNICAL_RELEASE: 7, RELEASED: 8 };
 const ACTION_LABEL: Record<string, string> = {
   STARTED: 'Release started',
+  PREFILL_PO: 'PO number pre-filled',
   SAVE_PO: 'PO details saved',
   VALIDATE_PO: 'PO validated',
   FINANCE_RELEASE: 'Financial release',
@@ -79,6 +84,23 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
       (e) => setError((e as Error).message)
     );
   }, [selected, token]);
+
+  // Live refresh (item 8): the queue follows every order change; the open order reloads in place (no blank panel,
+  // the stage tab stays where the user put it). A reply for an order no longer open is dropped.
+  const openOrder = useRef(selected);
+  openOrder.current = selected;
+  const reloadDetail = useCallback(async () => {
+    const id = openOrder.current;
+    if (!id || !token) return;
+    try {
+      const next = await fetchRelease(token, id);
+      if (openOrder.current === id) setDetail(next);
+    } catch {
+      /* the next change or the Refresh button tries again */
+    }
+  }, [token]);
+  useLiveRefresh([liveTopics.orders], () => void loadQueue(), { enabled: Boolean(token), paused: busy });
+  useLiveRefresh(selected ? [liveTopics.order(selected)] : [], () => void reloadDetail(), { enabled: Boolean(token && selected), paused: busy });
 
   const run = async (label: string, fn: () => Promise<ReleaseDetail>) => {
     setBusy(true);
@@ -145,7 +167,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
               ) : (
                 rows.map((r) => (
                   <tr key={r.salesOrderId}>
-                    <td className="font-semibold">{r.salesOrderNumber}{r.returnedReason ? <div className="eq-muted">Returned: {r.returnedReason}</div> : null}</td>
+                    <td className="font-semibold">{r.salesOrderNumber}<SalesOrderRevisionMarks salesOrderNumber={r.salesOrderNumber} revisionNo={r.revisionNo} amendmentPending={r.amendmentPending} />{r.returnedReason ? <div className="eq-muted">Returned: {r.returnedReason}</div> : null}</td>
                     <td>{r.customerName}</td>
                     <td className="tabular-nums">{money(r.totalValue, r.currency)}</td>
                     <td className="tabular-nums">{r.totalQuantityKm ?? '—'} km · {r.lineCount} lines</td>
@@ -182,6 +204,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
               {detail.release.targetHours ? ` of ${detail.release.targetHours} h target` : ''}
             </span>
           </div>
+          <SalesOrderRevisionsPanel token={token} salesOrder={detail.salesOrder.id} />
           <OrderJourneyBar
             steps={JOURNEY}
             current={JOURNEY_INDEX[detail.release.stage]}

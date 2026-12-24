@@ -1,3 +1,10 @@
+import { InquiryVersionExpander, InquiryVersionRows } from './InquiryVersionRows';
+import { quotationRef } from '../../domain/documentNumbers';
+import { DRAFT_OFFER_NUMBER_LABEL, isOfferIssued, realQuotationNumber } from '../../domain/quotationDraftNumber';
+import { shouldOpenOnRowClick } from '../ui/rowClick';
+import { inquiryRowStage } from './inquiryCardLead';
+import { inquiryVersionValue } from './inquiryVersionValue';
+import { inquiryHasEarlierVersions, inquiryVersionLabel } from '../../domain/inquiryVersioning';
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -15,12 +22,13 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import {
   CommercialInquiryDto,
   fetchCommercialInquiries,
   fetchInquiryFieldDefinitions,
   formatInquiryStatus,
-  inquiryEstimatedValue,
   InquiryListQuery,
 } from '../../services/commercialInquiryApiService';
 import {
@@ -32,6 +40,7 @@ import {
 } from '../../services/inquiryFieldManifest';
 import { StatCard } from '../ui/StatCard';
 import { StatusBadge } from '../ui/Badge';
+import { commercialListWording } from './commercialListWording';
 
 interface CommercialInquiryListProps {
   onOpen: (id: string) => void;
@@ -39,6 +48,13 @@ interface CommercialInquiryListProps {
   refreshKey?: number;
   initialStatus?: string;
   onInitialStatusConsumed?: () => void;
+}
+
+/** Item 9.5: figure columns are right-aligned in tabular digits. */
+function isFigureColumn(col: { id: string; dataType?: string }): boolean {
+  // The version column holds a label such as "V2 · Current", so it is text, not a figure.
+  if (col.id === 'versionNo') return false;
+  return col.dataType === 'number' || col.id === 'lineCount' || col.id === 'estimatedValue';
 }
 
 export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
@@ -50,6 +66,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
   const isCustomer = currentUser?.userType === 'customer';
+  const wording = commercialListWording(isCustomer);
+  const columnLabel = (col: { id: string; label: string }) => (col.id === 'inquiryNumber' && wording.numberColumn) || col.label;
   const canCreate = isCustomer || hasPermission('salesQuotations');
   const canExport = hasPermission('salesQuotations') || hasPermission('reportsAnalytics') || isCustomer;
 
@@ -61,6 +79,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showColumns, setShowColumns] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const [kpiCounts, setKpiCounts] = useState({
     open: 0,
     submitted: 0,
@@ -140,14 +166,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
     }
   }, [jwtToken]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     if (!jwtToken) {
       setError('Sign in to load commercial inquiries.');
       setRows([]);
       setTotal(0);
       return;
     }
-    setLoading(true);
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const result = await fetchCommercialInquiries(jwtToken, {
@@ -175,6 +201,12 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
     void loadKpis();
   }, [loadKpis, refreshKey]);
 
+  // Live refresh (item 8): the register follows quotations changed by others, quietly (rows stay on screen).
+  useLiveRefresh([liveTopics.quotations], () => {
+    void load(true);
+    void loadKpis();
+  }, { enabled: Boolean(jwtToken) });
+
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   const handleKpiFilter = (targetStatus: string) => {
@@ -190,7 +222,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       case 'inquiryNumber':
         return inquiry.inquiryNumber;
       case 'versionNo':
-        return `V${inquiry.versionNo || 1}`;
+        // Item 10.3: the version text comes from the one shared label.
+        return inquiryVersionLabel(inquiry).text;
       case 'inquiryDate':
         return new Date(inquiry.inquiryDate).toLocaleDateString('en-GB', {
           day: '2-digit',
@@ -210,7 +243,13 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       case 'offer': {
         // rc7: latest quotation version and its readable state (approved & issued, accepted, draft …).
         const latest = [...(inquiry.quotations || [])].sort((a, b) => (b.versionNo || 0) - (a.versionNo || 0))[0];
-        return latest ? `${latest.quotationNumber || 'Quotation'} V${latest.versionNo || 1} · ${offerStatusLabel(latest)}` : '—';
+        // Item 10.3: the number and version come from the shared document-number helper.
+        // Before issue the number is only reserved (or not given yet: "Draft").
+        if (!latest) return '—';
+        const reservedNumber = realQuotationNumber(latest);
+        const ref = quotationRef({ quotationNumber: reservedNumber || DRAFT_OFFER_NUMBER_LABEL, versionNo: latest.versionNo || 1 });
+        const note = reservedNumber && !isOfferIssued(latest) ? ' (reserved, not issued)' : '';
+        return `${ref}${note} · ${offerStatusLabel(latest)}`;
       }
       case 'currency':
         return inquiry.currency;
@@ -227,7 +266,9 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       case 'lineCount':
         return String(inquiry.lines?.length || 0);
       case 'estimatedValue': {
-        const value = inquiryEstimatedValue(inquiry);
+        // Item 9.1 / N-P2-17: the register's Value is the offer (selling) total, the same figure the
+        // nested version rows and the Versions tab show; no material-cost fallback.
+        const value = inquiryVersionValue(inquiry);
         return value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
       }
       case 'updatedAt':
@@ -267,10 +308,10 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-brand-800 tracking-tight font-display">
-            {isCustomer ? 'My Inquiries' : 'Commercial Inquiries'}
+            {wording.title}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Track and manage all your commercial inquiries
+            {wording.subtitle}
           </p>
         </div>
 
@@ -280,7 +321,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-none bg-[#0050a2] hover:bg-[#3373b5] text-white font-bold text-xs shadow-sm transition-colors"
           >
             <Plus className="h-4 w-4" />
-            <span>New Inquiry</span>
+            <span>{wording.newLabel}</span>
           </button>
         )}
       </div>
@@ -289,7 +330,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
         <StatCard
           icon={FileText}
-          label="Open Inquiries"
+          label={wording.openKpi}
           value={kpiCounts.open}
           onViewAll={() => handleKpiFilter('DRAFT')}
           viewAllLabel="View all"
@@ -322,7 +363,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       </div>
 
       {/* 3. Search & Filter Bar */}
-      <div className="bg-white border border-[#ccdcec] rounded-none p-3.5 space-y-3">
+      <div className="eq-panel eq-panel-pad space-y-3">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
           {/* Search Input */}
           <div className="relative flex-1">
@@ -333,7 +374,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 setPage(1);
                 setFilters((prev) => ({ ...prev, q: e.target.value }));
               }}
-              placeholder="Search by inquiry no., ref, project, customer…"
+              placeholder={wording.searchPlaceholder}
               className="w-full pl-9 pr-3 py-2 rounded-none border border-slate-200 text-xs placeholder-slate-400 focus:outline-none focus:border-[#0050a2] focus:ring-1 focus:ring-[#0050a2] transition-colors"
             />
           </div>
@@ -451,7 +492,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                     }}
                     className="rounded-none border-slate-300 text-[#0050a2] focus:ring-[#0050a2]"
                   />
-                  <span>{col.label}</span>
+                  <span>{columnLabel(col)}</span>
                 </label>
               ))}
             </div>
@@ -467,21 +508,22 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       )}
 
       {/* 4. Inquiry Register Data Table */}
-      <div className="bg-white border border-[#ccdcec] rounded-none overflow-hidden">
+      <div className="eq-panel overflow-hidden">
         {/* Desktop Table View */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#eef4fa] text-[#003d7c] font-semibold border-b border-[#ccdcec] text-[12px]">
+          {/* Item 9.5: the shared calm table (.eq-table); this register adds no table styling of its own. */}
+          <table className="eq-table">
+            <thead>
               <tr>
                 {visibleColumns.map((col) => (
-                  <th key={col.id} className="px-4 py-3.5 whitespace-nowrap">
-                    {col.label}
+                  <th key={col.id} scope="col" className={isFigureColumn(col) ? 'eq-num' : undefined}>
+                    {columnLabel(col)}
                   </th>
                 ))}
-                <th className="px-4 py-3.5 text-right">Actions</th>
+                <th scope="col" className="eq-num">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {loading ? (
                 <tr>
                   <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400">
@@ -494,28 +536,49 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
               ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-500">
-                    <p className="font-semibold text-slate-700">No inquiries found.</p>
+                    <p className="font-semibold text-slate-700">{wording.empty}</p>
                     <p className="text-slate-400 text-xs mt-1">
                       {filters.q || filters.status
                         ? 'Try clearing your search or status filters.'
-                        : 'Create your first commercial inquiry to get started.'}
+                        : wording.emptyHint}
                     </p>
                   </td>
                 </tr>
               ) : (
                 rows.map((row) => (
+                  <React.Fragment key={row.id}>
                   <tr
-                    key={row.id}
-                    onClick={() => onOpen(row.id)}
-                    className={`cursor-pointer transition-colors hover:bg-[#eef4fa] ${
+                    tabIndex={0}
+                    // Phase 6: the row opens the inquiry; its own controls (the version expander) keep their action.
+                    onClick={(event) => {
+                      if (shouldOpenOnRowClick(event)) onOpen(row.id);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && event.key === 'Enter') onOpen(row.id);
+                    }}
+                    className={`cursor-pointer hover:bg-[#eef4fa] ${
                       selectedId === row.id ? 'bg-[#eef4fa]' : ''
                     }`}
                   >
                     {visibleColumns.map((col) => (
-                      <td key={col.id} className="px-4 py-3.5 whitespace-nowrap">
+                      <td key={col.id} className={`whitespace-nowrap ${isFigureColumn(col) ? 'eq-num' : ''}`}>
                         {col.id === 'status' ? (
-                          <StatusBadge status={row.status} label={formatInquiryStatus(row.status)} />
+                          <StatusBadge
+                            status={row.status}
+                            label={formatInquiryStatus(row.status)}
+                            stage={inquiryRowStage(row)}
+                          />
                         ) : col.id === 'inquiryNumber' ? (
+                          <span className="inline-flex items-center gap-1">
+                          {inquiryHasEarlierVersions(row) ? (
+                            <InquiryVersionExpander
+                              expanded={expandedIds.has(row.id)}
+                              inquiryNumber={row.inquiryNumber}
+                              onToggle={() => toggleExpanded(row.id)}
+                            />
+                          ) : (
+                            <span className="inline-block h-6 w-6" aria-hidden="true" />
+                          )}
                           <button
                             type="button"
                             onClick={(event) => {
@@ -526,8 +589,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                             title={`Open ${row.inquiryNumber}`}
                           >
                             {row.inquiryNumber}
-                            {row.versionNo ? ` - V${row.versionNo}` : ''}
                           </button>
+                          </span>
                         ) : col.id === 'customerReference' ? (
                           <span className="font-mono font-medium text-slate-700">
                             {cellValue(row, col.id)}
@@ -537,7 +600,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                         )}
                       </td>
                     ))}
-                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    <td className="eq-num whitespace-nowrap">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -551,6 +614,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                       </button>
                     </td>
                   </tr>
+                  {expandedIds.has(row.id) && (
+                    <tr>
+                      <td colSpan={visibleColumns.length + 1} className="bg-slate-50/70 p-0 ps-10">
+                        <InquiryVersionRows token={jwtToken} inquiryId={row.id} onOpen={onOpen} />
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 ))
               )}
             </tbody>

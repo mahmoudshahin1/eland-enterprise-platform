@@ -64,7 +64,8 @@ describe('InquiryHeaderForm delivery masters', () => {
     assert.equal(uniqueIncotermsFromCombinations(elandCombinations).some((row) => row.code === 'FOB'), false);
     assert.match(html, /DONCASTER/);
     assert.match(html, /ROTTERDAM/);
-    assert.match(html, /Select approved delivery option/);
+    assert.match(html, /Select country/);
+    assert.match(html, /Select destination port/);
   });
 
   it('does not invent FOB when it is absent from the approved Incoterm Master', () => {
@@ -205,10 +206,11 @@ describe('InquiryHeaderForm delivery masters', () => {
         deliveryCombinations: elandCombinations,
       })
     );
-    assert.match(html, /Select approved delivery option/);
-    assert.match(html, /value="NL\|CIF\|ROTTERDAM"/);
-    assert.doesNotMatch(html, /value="NL\|CIF\|ROTTERDAM"[^>]*selected/);
-    assert.match(html, /option value="" selected="">Select approved delivery option/);
+    assert.match(html, /Select country/);
+    assert.match(html, /value="NL"/);
+    assert.match(html, /Select destination port/);
+    assert.match(html, /value="ROTTERDAM"/);
+    assert.doesNotMatch(html, /value="ROTTERDAM"[^>]*selected/);
   });
 });
 
@@ -244,5 +246,35 @@ describe('InquiryHeaderForm customer layout (phase 4)', () => {
     const agent = html.indexOf('Sales Agent');
     assert.notEqual(agent, -1, "Sales Agent field should be rendered");
     assert.ok(agent > customerStart && agent < projectStart, 'Sales Agent must sit between the Customer and Project cards');
+  });
+});
+
+describe('InquiryHeaderForm wording by record type (item 6)', () => {
+  function html(commercialMetadata: Record<string, unknown> | undefined, isCustomer: boolean) {
+    const record = { ...inquiry, commercialMetadata } as CommercialInquiryDto;
+    return renderToStaticMarkup(
+      React.createElement(InquiryHeaderForm, {
+        form: buildHeaderFormFromInquiry(record),
+        inquiry: record,
+        visibleFields: INQUIRY_HEADER_FIELDS,
+        isEditable: true,
+        isCustomer,
+        onChange: () => undefined,
+      })
+    );
+  }
+
+  it('a Sales quotation reads "Quotation Header"', () => {
+    const out = html({ inquiryProcessSource: 'CREATED_BY_SALES' }, false);
+    assert.match(out, /Quotation Header/);
+    assert.doesNotMatch(out, /Inquiry Header/);
+  });
+
+  it('a customer (VIP) inquiry keeps "Inquiry Header", on staff and customer screens', () => {
+    for (const isCustomer of [false, true]) {
+      const out = html({ inquiryProcessSource: 'CUSTOMER_OVERRIDE' }, isCustomer);
+      assert.match(out, /Inquiry Header/);
+      assert.doesNotMatch(out, /Quotation Header/);
+    }
   });
 });

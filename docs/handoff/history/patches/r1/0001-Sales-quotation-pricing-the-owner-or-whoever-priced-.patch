@@ -1,0 +1,816 @@
+From 0ffca5f83581f210748b6c68f246fc69e69c067b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 11:05:18 +0000
+Subject: [PATCH 1/2] Sales quotation pricing: the owner or whoever priced it
+ does not approve; a Sales manager does
+
+Server refuses (403) an Approve pricing on a Sales quotation by its owner, by whoever
+priced it, or by anyone who is not a Sales manager or an administrator; the legacy
+approve-pricing route follows the same rule. Eland (VIP) inquiries keep their approval.
+The quotation read carries pricingApproval so the panel shows the owner a waiting line
+instead of the button. Pricing a Sales quotation tells the region's Sales managers.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/registered-tests.txt                  |   2 +
+ ...tionSectionV2.pricingApproval.dom.test.tsx | 119 +++++++++++++
+ .../v2/components/QuotationSectionV2.tsx      |  16 +-
+ .../v2/components/quotationSectionSteps.ts    |  15 ++
+ src/domain/salesPricingApproval.ts            |  68 ++++++++
+ src/server/commercialPricingRoutes.ts         |  11 ++
+ .../quotationFlowCostingDone.db.test.ts       |  12 +-
+ src/server/salesPricingApproval.db.test.ts    | 125 ++++++++++++++
+ src/server/salesPricingApproval.ts            | 157 ++++++++++++++++++
+ src/server/v2InquiryConfigurationRoutes.ts    |   5 +-
+ src/server/v2QuotationRepository.ts           |  15 ++
+ src/services/v2QuotationApiService.ts         |  10 +-
+ 12 files changed, 546 insertions(+), 9 deletions(-)
+ create mode 100644 src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx
+ create mode 100644 src/domain/salesPricingApproval.ts
+ create mode 100644 src/server/salesPricingApproval.db.test.ts
+ create mode 100644 src/server/salesPricingApproval.ts
+
+diff --git a/scripts/registered-tests.txt b/scripts/registered-tests.txt
+index acd9798..50af65a 100644
+--- a/scripts/registered-tests.txt
++++ b/scripts/registered-tests.txt
+@@ -473,3 +473,5 @@ src/components/quotation-flow/DepartmentBoxOpen.dom.test.tsx
+ src/components/internal/administrationLabels.test.ts
+ src/components/layout/PageNotFoundNotice.test.tsx
+ src/components/internal/CostingHubHistory.dom.test.tsx
++src/server/salesPricingApproval.db.test.ts
++src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx
+diff --git a/src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx b/src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx
+new file mode 100644
+index 0000000..e2b3a07
+--- /dev/null
++++ b/src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx
+@@ -0,0 +1,119 @@
++/**
++ * Owner decision (18 Dec), pressed in a real DOM (jsdom) with a mocked server: on a Sales quotation the owner (or
++ * whoever priced it) sees "Waiting for a Sales manager to approve the pricing" and no Approve button; a Sales manager
++ * sees Approve pricing and presses it. An Eland (VIP) inquiry keeps its button. The rules themselves are pure.
++ */
++import { afterEach, describe, it } from 'node:test';
++import assert from 'node:assert/strict';
++import React from 'react';
++import { installDom, mount, skip, type FetchCall, type TestUser } from '../../../dashboard/domTestHarness';
++import { QuotationSectionV2 } from './QuotationSectionV2';
++import { approveStepView } from './quotationSectionSteps';
++import {
++  WAITING_FOR_SALES_MANAGER_TEXT,
++  decideSalesPricingApproval,
++  readSalesPricedBy,
++  salesPricingApprovalApplies,
++} from '../../../../domain/salesPricingApproval';
++
++const salesRep: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
++const salesManager: TestUser = { id: 'm1', fullName: 'Mona Manager', roles: ['SALES_MANAGER'], permissions: { salesQuotations: true } };
++const pathOf = (url: string) => url.split('?')[0];
++
++const priced = {
++  id: 'q1',
++  quotationNumber: 'QUO26-00002',
++  versionNo: 1,
++  status: 'DRAFT',
++  currency: 'USD',
++  commercialPricingStatus: 'PRICING_CALCULATED',
++  technicalOfferStatus: 'READY',
++  commercialOfferStatus: 'READY',
++  sellingPrice: '100',
++  lines: [{ id: 'l1', lineNumber: 1, itemDescription: 'CU/XLPE 3x95', sellingPrice: '100' }],
++};
++
++function serverWith(pricingApproval: Record<string, unknown> | null) {
++  return (call: FetchCall) => {
++    const p = pathOf(call.url);
++    if (p === '/api/v2/inquiries/inq1/quotation' && call.method === 'GET') return { body: { quotation: priced, pricingApproval } };
++    if (p === '/api/v2/inquiries/inq1/quotation/readiness')
++      return { body: { ready: true, stage: 'APPROVE', blockingReasons: [], warnings: [], decision5Status: 'SIGNED' } };
++    if (p === '/api/v2/inquiries/inq1/quotation/approve') return { body: { quotation: { ...priced, commercialPricingStatus: 'PRICING_APPROVED' } } };
++    return undefined;
++  };
++}
++
++const buttons = (ui: Awaited<ReturnType<typeof mount>>) => ui.all('button').map((b) => b.textContent?.trim());
++
++describe('Sales pricing approval rules (pure)', () => {
++  const owners = ['rep', 'mgrOwner'];
++  it('refuses the owner and whoever priced it; a Sales manager or an administrator approves', () => {
++    const rep = { id: 'rep', roles: ['SALES_REPRESENTATIVE'] };
++    assert.match(decideSalesPricingApproval({ actor: rep, ownerUserIds: owners, pricedByUserId: 'rep' }).refusedReason || '', /You own this quotation.*A Sales manager approves it/);
++    const mgrOwner = { id: 'mgrOwner', roles: ['SALES_MANAGER'] };
++    assert.match(decideSalesPricingApproval({ actor: mgrOwner, ownerUserIds: owners, pricedByUserId: null }).refusedReason || '', /You own this quotation.*Another Sales manager or an administrator/);
++    const mgr = { id: 'mgr', roles: ['Sales Manager'] };
++    assert.deepEqual(decideSalesPricingApproval({ actor: mgr, ownerUserIds: owners, pricedByUserId: 'rep' }), { canApprove: true, refusedReason: null });
++    assert.match(decideSalesPricingApproval({ actor: mgr, ownerUserIds: owners, pricedByUserId: 'mgr' }).refusedReason || '', /You priced this quotation/);
++    assert.equal(decideSalesPricingApproval({ actor: { id: 'adm', roles: ['SYSTEM_ADMINISTRATOR'] }, ownerUserIds: owners, pricedByUserId: 'rep' }).canApprove, true);
++    assert.match(decideSalesPricingApproval({ actor: { id: 'rep2', roles: ['SALES_REPRESENTATIVE'] }, ownerUserIds: owners, pricedByUserId: 'rep' }).refusedReason || '', /Only a Sales manager/);
++    assert.equal(decideSalesPricingApproval({ actor: { id: 'c', roles: ['COSTING_MANAGER'] }, ownerUserIds: owners, pricedByUserId: null }).canApprove, false);
++  });
++
++  it('applies to Sales quotations and versions sent on the Technical Office path, not to Eland (VIP) inquiries', () => {
++    assert.equal(salesPricingApprovalApplies({ id: 'a', commercialMetadata: { inquiryProcessSource: 'CREATED_BY_SALES' } }), true);
++    assert.equal(salesPricingApprovalApplies({ id: 'a', commercialMetadata: { quotationFlowLock: { inquiryId: 'a', stage: 'SALES', toStatus: 'RELEASED', sentOnce: true } } }), true);
++    assert.equal(salesPricingApprovalApplies({ id: 'a', commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' } }), false);
++    assert.equal(salesPricingApprovalApplies({ id: 'a', commercialMetadata: null }), false);
++  });
++
++  it('reads who priced the draft, and the step shows the button or the waiting line', () => {
++    assert.deepEqual(readSalesPricedBy({ salesPricedBy: { userId: 'u1', name: 'U', at: 'x' } }), { userId: 'u1', name: 'U', at: 'x' });
++    assert.equal(readSalesPricedBy({ quotationNumber: 'QUO' }), null);
++    assert.equal(approveStepView('APPROVE', { canApprove: false }), 'WAITING');
++    assert.equal(approveStepView('APPROVE', { canApprove: true }), 'BUTTON');
++    assert.equal(approveStepView('APPROVE', null), 'BUTTON');
++    assert.equal(approveStepView('ISSUE', { canApprove: false }), null);
++  });
++});
++
++describe('V2 quotation panel: who approves the pricing', { skip }, () => {
++  let restore: (() => void) | null = null;
++  afterEach(() => {
++    restore?.();
++    restore = null;
++  });
++
++  it('the owner sees the waiting line and no Approve pricing button', async () => {
++    const dom = installDom(salesRep, serverWith({ applies: true, canApprove: false, refusedReason: 'You own this quotation.' }));
++    restore = dom.restore;
++    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
++    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="v2-quotation-approve-waiting"]')), 'the waiting line');
++    assert.equal(ui.byTestId('v2-quotation-approve-waiting').textContent, WAITING_FOR_SALES_MANAGER_TEXT);
++    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-approve"]'), null);
++    assert.equal(buttons(ui).includes('Approve pricing'), false);
++    assert.equal(dom.calls.some((c) => pathOf(c.url).endsWith('/quotation/approve')), false);
++    await ui.unmount();
++  });
++
++  it('a Sales manager sees Approve pricing and presses it', async () => {
++    const dom = installDom(salesManager, serverWith({ applies: true, canApprove: true, refusedReason: null }));
++    restore = dom.restore;
++    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
++    await ui.waitFor(() => buttons(ui).includes('Approve pricing'), 'Approve pricing');
++    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-approve-waiting"]'), null);
++    await ui.click(ui.button('Approve pricing'));
++    await ui.waitFor(() => /Pricing approved\./.test(ui.text()), 'the done message');
++    assert.equal(dom.calls.filter((c) => pathOf(c.url).endsWith('/quotation/approve') && c.method === 'POST').length, 1);
++    await ui.unmount();
++  });
++
++  it('an Eland (VIP) inquiry keeps its Approve pricing button', async () => {
++    const dom = installDom(salesRep, serverWith({ applies: false, canApprove: true, refusedReason: null }));
++    restore = dom.restore;
++    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
++    await ui.waitFor(() => buttons(ui).includes('Approve pricing'), 'Approve pricing');
++    await ui.unmount();
++  });
++});
+diff --git a/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx b/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx
+index 5a81240..ca8a67a 100644
+--- a/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx
++++ b/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx
+@@ -11,13 +11,16 @@ import {
+   returnV2Quotation,
+   reviseV2Quotation,
+   fetchV2QuotationDocument,
++  type V2PricingApprovalDto,
+   type V2QuotationDto,
+   type V2QuotationReadinessDto,
+ } from '../../../../services/v2QuotationApiService';
++import { WAITING_FOR_SALES_MANAGER_TEXT } from '../../../../domain/salesPricingApproval';
+ import { Badge } from '../../../ui/Badge';
+ import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
+ import { flowCostingDone, readFlowLockMeta } from '../../../../domain/quotationFlow';
+ import {
++  approveStepView,
+   groupReasons,
+   limitReasonGroups,
+   moneyLabel,
+@@ -53,6 +56,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+   const waitingForCosting = Boolean(flowLock && !flowCostingDone(flowLock));
+   const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
+   const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
++  const [pricingApproval, setPricingApproval] = useState<V2PricingApprovalDto | null>(null);
+   const [loading, setLoading] = useState(false);
+   const [error, setError] = useState<string | null>(null);
+   const [message, setMessage] = useState<string | null>(null);
+@@ -90,9 +94,11 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+     setError(null);
+     try {
+       // The quotation first: readiness is asked for the next step only (no Issue reasons before a draft exists).
+-      const q = (await fetchV2Quotation(jwtToken, inquiryId)).quotation;
++      const loaded = await fetchV2Quotation(jwtToken, inquiryId);
++      const q = loaded.quotation;
+       // Shown at once, so a readiness failure does not hide an existing draft.
+       setQuotation(q);
++      setPricingApproval(loaded.pricingApproval ?? null);
+       const stage = readinessStageFor(quotationNextStep(q));
+       try {
+         setReadiness(stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null);
+@@ -139,6 +145,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+   }
+ 
+   const step = quotationNextStep(quotation);
++  const approveView = approveStepView(step, pricingApproval);
+   const badge = readiness ? readinessBadgeLabel(step, readiness.ready) : null;
+   const blockingGroups = groupReasons(readiness?.blockingReasons ?? []);
+   const warningGroups = groupReasons(readiness?.warnings ?? []);
+@@ -276,7 +283,12 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+                 Price
+               </button>
+             )}
+-            {step === 'APPROVE' && (
++            {approveView === 'WAITING' && (
++              <p className="text-xs text-slate-600" data-testid="v2-quotation-approve-waiting" title={pricingApproval?.refusedReason ?? undefined}>
++                {WAITING_FOR_SALES_MANAGER_TEXT}
++              </p>
++            )}
++            {approveView === 'BUTTON' && (
+               <button
+                 type="button"
+                 data-testid="v2-quotation-approve"
+diff --git a/src/components/cable-configurator/v2/components/quotationSectionSteps.ts b/src/components/cable-configurator/v2/components/quotationSectionSteps.ts
+index 6d8d8d3..4198901 100644
+--- a/src/components/cable-configurator/v2/components/quotationSectionSteps.ts
++++ b/src/components/cable-configurator/v2/components/quotationSectionSteps.ts
+@@ -5,6 +5,12 @@
+ 
+ export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
+ 
++/** The server's answer on who may approve the pricing (absent on older servers and for customers). */
++export interface PricingApprovalInput {
++  canApprove: boolean;
++  refusedReason?: string | null;
++}
++
+ export interface QuotationStepInput {
+   issuedAt?: string | null;
+   commercialPricingStatus?: string | null;
+@@ -22,6 +28,15 @@ export function quotationNextStep(quotation: QuotationStepInput | null | undefin
+   return 'PRICE';
+ }
+ 
++/**
++ * The Approve pricing step for this user: the button, or a waiting line when the server says someone else approves
++ * (a Sales quotation's owner, or whoever priced it, waits for a Sales manager). Null on any other step.
++ */
++export function approveStepView(step: QuotationNextStep, approval: PricingApprovalInput | null | undefined): 'BUTTON' | 'WAITING' | null {
++  if (step !== 'APPROVE') return null;
++  return approval && !approval.canApprove ? 'WAITING' : 'BUTTON';
++}
++
+ /**
+  * The readiness stage asked for the next step. Each is the stage the server checks for that step (Approve pricing
+  * checks APPROVE: technical offer and pricing on every line).
+diff --git a/src/domain/salesPricingApproval.ts b/src/domain/salesPricingApproval.ts
+new file mode 100644
+index 0000000..06d52f1
+--- /dev/null
++++ b/src/domain/salesPricingApproval.ts
+@@ -0,0 +1,68 @@
++/**
++ * Owner decision (18 Dec): on a Sales quotation nobody approves the pricing of an offer they own (the Sales owner)
++ * or priced themselves. A Sales manager approves; a Sales manager who owns the quotation (or priced it) asks another
++ * Sales manager or an administrator. Eland (VIP) inquiries keep their own approval and are not covered here.
++ * Pure rules: the server loads the facts and asks here, and the screen shows what the server answered.
++ */
++
++import { normalizeRoleCodes } from './internalNavPolicy';
++import { isSentOnTechnicalOfficePath } from './quotationFlow';
++import { isSalesQuotationRecord } from './salesQuotationNumber';
++
++/** commercialOfferSnapshot key: who pressed Price on the current draft. Replaced by the frozen offer at Issue. */
++export const SALES_PRICED_BY_KEY = 'salesPricedBy';
++
++export const WAITING_FOR_SALES_MANAGER_TEXT = 'Waiting for a Sales manager to approve the pricing';
++
++export interface SalesPricedBy {
++  userId: string;
++  name: string | null;
++  at: string;
++}
++
++export interface SalesPricingApprovalFacts {
++  actor: { id?: string | null; roles?: readonly string[]; role?: string | null };
++  ownerUserIds: readonly string[];
++  pricedByUserId: string | null;
++}
++
++export interface SalesPricingApprovalDecision {
++  canApprove: boolean;
++  /** Why this person cannot approve, in plain words; null when they can. */
++  refusedReason: string | null;
++}
++
++function record(value: unknown): Record<string, unknown> {
++  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
++}
++
++/**
++ * The rule applies to Sales quotations: records Sales created, and any version Sales has sent on the Technical
++ * Office path. A customer's Eland (VIP) inquiry is neither.
++ */
++export function salesPricingApprovalApplies(inquiry: { id?: string | null; commercialMetadata?: unknown }): boolean {
++  return isSalesQuotationRecord(inquiry.commercialMetadata) || isSentOnTechnicalOfficePath(inquiry);
++}
++
++export function readSalesPricedBy(commercialOfferSnapshot: unknown): SalesPricedBy | null {
++  const v = record(record(commercialOfferSnapshot)[SALES_PRICED_BY_KEY]);
++  if (typeof v.userId !== 'string' || !v.userId) return null;
++  return { userId: v.userId, name: typeof v.name === 'string' ? v.name : null, at: typeof v.at === 'string' ? v.at : '' };
++}
++
++export function decideSalesPricingApproval(facts: SalesPricingApprovalFacts): SalesPricingApprovalDecision {
++  const roles = new Set(normalizeRoleCodes([...(facts.actor.roles || []), facts.actor.role || '']));
++  const admin = roles.has('SYSTEM_ADMINISTRATOR');
++  const salesManager = roles.has('SALES_MANAGER');
++  const id = facts.actor.id || null;
++  const refuse = (refusedReason: string): SalesPricingApprovalDecision => ({ canApprove: false, refusedReason });
++  const who = salesManager || admin ? 'Another Sales manager or an administrator' : 'A Sales manager';
++  if (id && facts.ownerUserIds.includes(id)) {
++    return refuse(`You own this quotation, so you cannot approve its pricing. ${who} approves it.`);
++  }
++  if (id && facts.pricedByUserId === id) {
++    return refuse(`You priced this quotation, so you cannot approve its pricing. ${who} approves it.`);
++  }
++  if (!admin && !salesManager) return refuse('Only a Sales manager approves the pricing of a Sales quotation.');
++  return { canApprove: true, refusedReason: null };
++}
+diff --git a/src/server/commercialPricingRoutes.ts b/src/server/commercialPricingRoutes.ts
+index c52fa49..41fc6fd 100644
+--- a/src/server/commercialPricingRoutes.ts
++++ b/src/server/commercialPricingRoutes.ts
+@@ -24,6 +24,8 @@ import {
+   calculateCommercialSellingPrice,
+ } from '../domain/commercialPricingEngine';
+ import { getPrisma } from './db';
++import { salesPricingApprovalFor } from './salesPricingApproval';
++import { resolveCommercialQuotationId } from './commercialRepository';
+ 
+ async function actorFromRequest(req: { headers: { authorization?: string } }) {
+   return resolveRequestActor(req.headers.authorization);
+@@ -368,6 +370,15 @@ export async function attachQuotationPricingRoutes(quotationsRouter: Router) {
+     }
+ 
+     try {
++      // Sales quotation: the same rule as the V2 Approve pricing (never the owner or whoever priced it).
++      const targetId = await resolveCommercialQuotationId(req.params.id);
++      const target = targetId
++        ? await getPrisma()?.commercialQuotation.findUnique({ where: { id: targetId }, select: { inquiryId: true, commercialOfferSnapshot: true } })
++        : null;
++      if (target) {
++        const view = await salesPricingApprovalFor(target.inquiryId, target, actor);
++        if (!view.canApprove) return res.status(403).json({ error: view.refusedReason, code: 'FORBIDDEN' });
++      }
+       const approved = await approveQuotationPricing(req.params.id, req.body || {}, actor);
+       res.json({ quotation: approved, message: 'Quotation commercial pricing approved successfully.' });
+     } catch (err: any) {
+diff --git a/src/server/quotationFlowCostingDone.db.test.ts b/src/server/quotationFlowCostingDone.db.test.ts
+index 2d4a5d7..11287c3 100644
+--- a/src/server/quotationFlowCostingDone.db.test.ts
++++ b/src/server/quotationFlowCostingDone.db.test.ts
+@@ -43,6 +43,8 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
+     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
+     people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+     people.admin = await testPerson(stamp, 'admin', 'SYSTEM_ADMINISTRATOR');
++    // A Sales manager approves the pricing; the owner may not (owner decision 18 Dec).
++    people.salesManager = await testPerson(stamp, 'salesmgr', 'SALES_MANAGER');
+     masters = await seedCostableMasters(stamp);
+   });
+ 
+@@ -175,7 +177,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
+     await createV2QuotationDraft(inquiryId, people.sales, {});
+     const priced = await persistV2QuotationPricing(inquiryId, people.sales, {});
+     assert.ok(Number(priced.sellingPrice) > 0);
+-    const approved = await approveV2Quotation(inquiryId, people.sales);
++    const approved = await approveV2Quotation(inquiryId, people.salesManager);
+     assert.ok(approved.quotationApprovedAt);
+     const issued = await issueV2Quotation(inquiryId, people.sales);
+     assert.ok(issued.issuedAt);
+@@ -275,7 +277,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
+     assert.ok(Math.abs(ratio(0) - ratio(1)) < 1e-4);
+     assert.ok(Math.abs(Number(priced.sellingPrice) - total) < 0.01);
+ 
+-    await approveV2Quotation(inquiryId, people.sales);
++    await approveV2Quotation(inquiryId, people.salesManager);
+     const issued = await issueV2Quotation(inquiryId, people.sales);
+     assert.ok(issued.issuedAt);
+     const offer = await buildCurrentCommercialOfferDocument(issued.id, people.sales);
+@@ -356,7 +358,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
+     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+     await createV2QuotationDraft(inquiryId, people.sales, {});
+     await persistV2QuotationPricing(inquiryId, people.sales, {});
+-    await approveV2Quotation(inquiryId, people.sales);
++    await approveV2Quotation(inquiryId, people.salesManager);
+     const prisma = getPrisma()!;
+     await prisma.quotationFlow.update({ where: { inquiryId }, data: { stage: 'COSTING', toStatus: 'RELEASED', holderUserId: null } });
+     const row = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+@@ -367,14 +369,14 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
+     });
+     await assert.rejects(issueV2Quotation(inquiryId, people.sales), /Costing has not finished/);
+     await assert.rejects(persistV2QuotationPricing(inquiryId, people.sales, {}), /Costing has not finished/);
+-    await assert.rejects(approveV2Quotation(inquiryId, people.sales), /Costing has not finished/);
++    await assert.rejects(approveV2Quotation(inquiryId, people.salesManager), /Costing has not finished/);
+     assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).status, row.status, 'nothing moved');
+     assert.equal(await prisma.commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } }), 0);
+ 
+     // Costing done again: Sales prices and issues.
+     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+     await persistV2QuotationPricing(inquiryId, people.sales, {});
+-    await approveV2Quotation(inquiryId, people.sales);
++    await approveV2Quotation(inquiryId, people.salesManager);
+     assert.ok((await issueV2Quotation(inquiryId, people.sales)).issuedAt);
+   });
+ 
+diff --git a/src/server/salesPricingApproval.db.test.ts b/src/server/salesPricingApproval.db.test.ts
+new file mode 100644
+index 0000000..27ec8b6
+--- /dev/null
++++ b/src/server/salesPricingApproval.db.test.ts
+@@ -0,0 +1,125 @@
++import assert from 'node:assert/strict';
++import { after, before, describe, it } from 'node:test';
++import dotenv from 'dotenv';
++import { disconnectPrisma, getPrisma } from './db';
++import { ensureIdentitySeed } from './identityService';
++import { runQuotationFlowAction } from './quotationFlowService';
++import { approveV2Quotation, createV2QuotationDraft, persistV2QuotationPricing } from './v2QuotationRepository';
++import { salesPricingApprovalFor } from './salesPricingApproval';
++import type { RequestActor } from './auth';
++import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
++
++dotenv.config();
++
++const hasDb = Boolean(process.env.DATABASE_URL);
++
++/**
++ * Owner decision (18 Dec): nobody approves the pricing of a Sales quotation they own or priced themselves; a Sales
++ * manager approves. The region's Sales managers hear when a priced offer waits for them.
++ */
++describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
++  const stamp = `SPA${Date.now().toString(36)}`;
++  const people: Record<string, RequestActor> = {};
++  let masters: CostableMasters | null = null;
++  const teamIds: string[] = [];
++
++  async function joinTeam(user: RequestActor, region: 'LOCAL' | 'EXPORT_EUROPE') {
++    const prisma = getPrisma()!;
++    const department = await prisma.orgDepartment.upsert({ where: { code: 'SALES' }, update: {}, create: { code: 'SALES', name: 'Sales' } });
++    const team = await prisma.orgTeam.create({ data: { departmentId: department.id, code: `S-${region}-${stamp}`, name: `Sales ${region} ${stamp}`, marketRegion: region } });
++    teamIds.push(team.id);
++    await prisma.orgTeamMember.create({ data: { teamId: team.id, userId: user.id!, position: 'MANAGER' } });
++  }
++
++  before(async () => {
++    await ensureIdentitySeed();
++    people.rep = await testPerson(stamp, 'rep', 'SALES_REPRESENTATIVE');
++    people.managerLocal = await testPerson(stamp, 'mgrlocal', 'SALES_MANAGER');
++    people.managerOwner = await testPerson(stamp, 'mgrowner', 'SALES_MANAGER');
++    people.managerEurope = await testPerson(stamp, 'mgreurope', 'SALES_MANAGER');
++    people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
++    people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
++    people.admin = await testPerson(stamp, 'admin', 'SYSTEM_ADMINISTRATOR');
++    await joinTeam(people.managerLocal, 'LOCAL');
++    await joinTeam(people.managerEurope, 'EXPORT_EUROPE');
++    masters = await seedCostableMasters(stamp);
++  });
++
++  after(async () => {
++    const prisma = getPrisma()!;
++    await deleteTestInquiries(`INQ-${stamp}`);
++    await prisma.orgTeam.deleteMany({ where: { id: { in: teamIds } } });
++    const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
++    await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
++    await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
++    await cleanupCostableMasters(stamp, masters);
++    await disconnectPrisma();
++  });
++
++  /** A Sales quotation owned by `sales`, through Costing done, with a draft priced by `pricer`. */
++  async function pricedQuotation(name: string, sales: RequestActor, pricer: RequestActor) {
++    const m = masters!;
++    const { inquiryId } = await quotationWithCosting(
++      stamp,
++      name,
++      [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
++      { sales, engineer: people.engineer }
++    );
++    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
++    await createV2QuotationDraft(inquiryId, sales, {});
++    await persistV2QuotationPricing(inquiryId, pricer, {});
++    return inquiryId;
++  }
++
++  async function currentQuotation(inquiryId: string) {
++    return getPrisma()!.commercialQuotation.findFirstOrThrow({ where: { inquiryId, isCurrent: true }, orderBy: { versionNo: 'desc' } });
++  }
++
++  it('refuses the owner, lets a Sales manager approve, and tells the region manager', async () => {
++    const inquiryId = await pricedQuotation('OWNER', people.rep, people.rep);
++    await assert.rejects(approveV2Quotation(inquiryId, people.rep), (err: Error & { code?: string; statusCode?: number }) => {
++      assert.equal(err.code, 'FORBIDDEN');
++      assert.equal(err.statusCode, 403);
++      assert.match(err.message, /You own this quotation, so you cannot approve its pricing/);
++      return true;
++    });
++    assert.equal((await currentQuotation(inquiryId)).quotationApprovedAt, null, 'nothing approved');
++
++    const ownerView = await salesPricingApprovalFor(inquiryId, await currentQuotation(inquiryId), people.rep);
++    assert.deepEqual([ownerView.applies, ownerView.canApprove], [true, false]);
++    const managerView = await salesPricingApprovalFor(inquiryId, await currentQuotation(inquiryId), people.managerLocal);
++    assert.deepEqual([managerView.applies, managerView.canApprove, managerView.refusedReason], [true, true, null]);
++
++    // The LOCAL Sales manager heard; the Europe manager did not (the quotation is LOCAL), nor did the pricer.
++    const prisma = getPrisma()!;
++    const bells = await prisma.userNotification.findMany({ where: { eventCode: 'SALES_PRICING_APPROVAL_WAITING', entityId: inquiryId } });
++    assert.deepEqual(bells.map((b) => b.userAccountId), [people.managerLocal.id]);
++    assert.match(bells[0].title, /Pricing waits for your approval/);
++    assert.equal(bells[0].link, `/internal/quotations?inquiry=${inquiryId}`);
++
++    const approved = await approveV2Quotation(inquiryId, people.managerLocal);
++    assert.ok(approved.quotationApprovedAt);
++    assert.equal(approved.commercialPricingStatus, 'PRICING_APPROVED');
++  });
++
++  it('refuses a Sales manager who owns the quotation; another Sales manager approves', async () => {
++    const inquiryId = await pricedQuotation('MGROWNER', people.managerOwner, people.managerOwner);
++    await assert.rejects(approveV2Quotation(inquiryId, people.managerOwner), /You own this quotation/);
++    const approved = await approveV2Quotation(inquiryId, people.managerLocal);
++    assert.ok(approved.quotationApprovedAt);
++  });
++
++  it('refuses a Sales manager who priced it; an administrator approves', async () => {
++    const inquiryId = await pricedQuotation('PRICER', people.rep, people.managerLocal);
++    await assert.rejects(approveV2Quotation(inquiryId, people.managerLocal), /You priced this quotation/);
++    await assert.rejects(approveV2Quotation(inquiryId, people.rep), /You own this quotation/);
++    const approved = await approveV2Quotation(inquiryId, people.admin);
++    assert.ok(approved.quotationApprovedAt);
++  });
++
++  it('refuses a Sales representative who neither owns nor priced it', async () => {
++    const other = await testPerson(stamp, 'rep2', 'SALES_REPRESENTATIVE');
++    const inquiryId = await pricedQuotation('OTHERREP', people.rep, people.rep);
++    await assert.rejects(approveV2Quotation(inquiryId, other), /Only a Sales manager approves the pricing/);
++  });
++});
+diff --git a/src/server/salesPricingApproval.ts b/src/server/salesPricingApproval.ts
+new file mode 100644
+index 0000000..d6bb7af
+--- /dev/null
++++ b/src/server/salesPricingApproval.ts
+@@ -0,0 +1,157 @@
++/**
++ * Who may approve the pricing of a Sales quotation (rules in src/domain/salesPricingApproval.ts): the facts are
++ * loaded here (the quotation's Sales owners, who priced it), and the Sales managers of the quotation's region hear
++ * when a priced offer waits for their approval. Eland (VIP) inquiries are not covered and keep their approval.
++ */
++
++import type { QuotationMarketRegion } from '@prisma/client';
++import {
++  SALES_PRICED_BY_KEY,
++  decideSalesPricingApproval,
++  readSalesPricedBy,
++  salesPricingApprovalApplies,
++  type SalesPricedBy,
++} from '../domain/salesPricingApproval';
++import { REGION_LABEL } from '../domain/quotationFlow';
++import { notificationPaths } from '../domain/notificationTargets';
++import { absolute } from '../domain/workflowNotificationPlan';
++import type { RequestActor } from './auth';
++import { getPrisma } from './db';
++import { createUserNotification } from './userNotificationService';
++import { enqueueEmail } from './emailOutboxService';
++import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
++import { loadQuotationSalesOwners } from './quotationSalesOwnerRepository';
++
++export class SalesPricingApprovalError extends Error {
++  readonly code = 'FORBIDDEN';
++  readonly statusCode = 403;
++}
++
++export interface SalesPricingApprovalView {
++  /** False for an Eland (VIP) inquiry: the rule does not apply and the screen keeps its button. */
++  applies: boolean;
++  canApprove: boolean;
++  refusedReason: string | null;
++}
++
++const NOT_COVERED: SalesPricingApprovalView = { applies: false, canApprove: true, refusedReason: null };
++
++async function loadInquiry(inquiryId: string) {
++  const prisma = getPrisma();
++  if (!prisma) return null;
++  return prisma.commercialInquiry.findFirst({
++    where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
++    select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true },
++  });
++}
++
++/** Whether this actor may approve the pricing of the quotation on this inquiry version, with the reason if not. */
++export async function salesPricingApprovalFor(
++  inquiryId: string,
++  quotation: { commercialOfferSnapshot?: unknown } | null,
++  actor: RequestActor
++): Promise<SalesPricingApprovalView> {
++  const inquiry = await loadInquiry(inquiryId);
++  const prisma = getPrisma();
++  if (!inquiry || !prisma || !salesPricingApprovalApplies(inquiry)) return NOT_COVERED;
++  const group = inquiry.inquiryGroupKey || inquiry.inquiryNumber;
++  // Only this customer's rows: another customer's inquiry that shares an old key is not a version.
++  const family = await prisma.commercialInquiry.findMany({
++    where: { OR: [{ inquiryGroupKey: group, customerId: inquiry.customerId }, { id: inquiry.id }] },
++    select: { id: true, versionNo: true, salesAssigneeUserId: true, createdBy: true, commercialMetadata: true },
++  });
++  const owners = await loadQuotationSalesOwners(prisma, family);
++  const decision = decideSalesPricingApproval({
++    actor,
++    ownerUserIds: owners.ownerUserIds,
++    pricedByUserId: readSalesPricedBy(quotation?.commercialOfferSnapshot)?.userId ?? null,
++  });
++  return { applies: true, ...decision };
++}
++
++/** Refuses (403) an approval the rule does not allow. A no-op for Eland (VIP) inquiries. */
++export async function assertCanApproveSalesPricing(
++  inquiryId: string,
++  quotation: { commercialOfferSnapshot?: unknown } | null,
++  actor: RequestActor
++): Promise<void> {
++  const view = await salesPricingApprovalFor(inquiryId, quotation, actor);
++  if (!view.canApprove) throw new SalesPricingApprovalError(view.refusedReason || 'You cannot approve this pricing.');
++}
++
++/** The commercialOfferSnapshot with who priced the draft, for a Sales quotation; unchanged otherwise. */
++export function withSalesPricedBy(
++  inquiry: { id?: string | null; commercialMetadata?: unknown },
++  snapshot: unknown,
++  actor: RequestActor,
++  at = new Date()
++): Record<string, unknown> | null {
++  if (!salesPricingApprovalApplies(inquiry) || !actor.id) return null;
++  const base = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? (snapshot as Record<string, unknown>) : {};
++  const pricedBy: SalesPricedBy = { userId: actor.id, name: actor.name || actor.email || null, at: at.toISOString() };
++  return { ...base, [SALES_PRICED_BY_KEY]: pricedBy };
++}
++
++/**
++ * Sales managers who hear that a priced offer waits for approval: those in a Sales team of the quotation's region;
++ * when that region has none (or the quotation has no region), every active Sales manager.
++ */
++export async function salesManagersForRegion(region: QuotationMarketRegion | null): Promise<Array<{ id: string; email: string | null }>> {
++  const prisma = getPrisma();
++  if (!prisma) return [];
++  const base = { isActive: true, isLocked: false, roles: { some: { role: { code: 'SALES_MANAGER' } } } };
++  if (region) {
++    const inRegion = await prisma.userAccount.findMany({
++      where: {
++        ...base,
++        orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: region, department: { code: 'SALES' } } } },
++      },
++      select: { id: true, email: true },
++    });
++    if (inRegion.length) return inRegion;
++  }
++  return prisma.userAccount.findMany({ where: base, select: { id: true, email: true } });
++}
++
++/**
++ * Tells the region's Sales managers (never the one who priced it) that a Sales quotation was priced and waits for
++ * their approval: a bell and an email. A failure never undoes the pricing.
++ */
++export async function notifySalesPricingWaiting(input: {
++  inquiryId: string;
++  label: string;
++  customerName: string;
++  actor: RequestActor;
++}): Promise<void> {
++  const prisma = getPrisma();
++  if (!prisma) return;
++  try {
++    const inquiry = await prisma.commercialInquiry.findUnique({
++      where: { id: input.inquiryId },
++      select: { id: true, marketRegion: true, commercialMetadata: true },
++    });
++    if (!inquiry || !salesPricingApprovalApplies(inquiry)) return;
++    const managers = (await salesManagersForRegion(inquiry.marketRegion)).filter((u) => u.id !== input.actor.id);
++    const link = notificationPaths.salesQuotation(inquiry.id);
++    const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : '';
++    const title = `Pricing waits for your approval: ${input.label}`;
++    const message = `${input.actor.name || input.actor.email || 'Sales'} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves the pricing before the offer is issued.`;
++    const eventCode = 'SALES_PRICING_APPROVAL_WAITING';
++    for (const u of managers) {
++      await createUserNotification({ userAccountId: u.id, title, message, eventCode, entityType: 'CommercialInquiry', entityId: inquiry.id, link });
++    }
++    const emails = managers.map((u) => u.email).filter((e): e is string => Boolean(e));
++    for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
++      await enqueueEmail({
++        toAddress,
++        subject: title,
++        bodyText: `${message}\n\nOpen in Energya Quotation: ${absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
++        eventCode,
++        entityType: 'CommercialInquiry',
++        entityId: inquiry.id,
++      }).catch((err) => console.warn('[sales-pricing] email enqueue failed (pricing kept)', err));
++    }
++  } catch (err) {
++    console.warn('[sales-pricing] notification failed (pricing kept)', err);
++  }
++}
+diff --git a/src/server/v2InquiryConfigurationRoutes.ts b/src/server/v2InquiryConfigurationRoutes.ts
+index 3ff255b..144f893 100644
+--- a/src/server/v2InquiryConfigurationRoutes.ts
++++ b/src/server/v2InquiryConfigurationRoutes.ts
+@@ -1,4 +1,5 @@
+ import { Router } from 'express';
++import { salesPricingApprovalFor } from './salesPricingApproval';
+ import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
+ import { customerOfferNumberLabel, issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
+ import { InquiryStatus } from '@prisma/client';
+@@ -629,7 +630,9 @@ v2InquiryConfigurationRouter.get('/:id/quotation', async (req, res) => {
+     if (actor.userType === 'customer') {
+       return res.json({ quotation: projectCustomerQuotation(quotation as Record<string, unknown>) });
+     }
+-    res.json({ quotation });
++    // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
++    const pricingApproval = quotation ? await salesPricingApprovalFor(req.params.id, quotation, actor) : null;
++    res.json({ quotation, pricingApproval });
+   } catch (err) {
+     handleErr(err, res);
+   }
+diff --git a/src/server/v2QuotationRepository.ts b/src/server/v2QuotationRepository.ts
+index dae1362..60583e8 100644
+--- a/src/server/v2QuotationRepository.ts
++++ b/src/server/v2QuotationRepository.ts
+@@ -62,6 +62,7 @@ import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
+ import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+ import { assertVersionPriceable } from './inquiryVersionGuard';
+ import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
++import { assertCanApproveSalesPricing, notifySalesPricingWaiting, withSalesPricedBy } from './salesPricingApproval';
+ import {
+   draftQuotationPlaceholderNumber,
+   internalOfferNumberLabel,
+@@ -803,9 +804,12 @@ export async function persistV2QuotationPricing(
+     });
+   }
+ 
++  // A Sales quotation records who priced it: that person does not approve the pricing (owner decision 18 Dec).
++  const pricedBySnapshot = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, quotation.commercialOfferSnapshot, actor);
+   const updated = await prisma.commercialQuotation.update({
+     where: { id: quotation.id },
+     data: {
++      ...(pricedBySnapshot ? { commercialOfferSnapshot: asJson(pricedBySnapshot) } : {}),
+       currency: inquiry.currency,
+       incoterms: inquiry.incoterms,
+       paymentTerms: inquiry.paymentTerms,
+@@ -842,6 +846,15 @@ export async function persistV2QuotationPricing(
+     message: `Priced V2 quotation ${quotationLogRef(quotation)}`,
+   });
+ 
++  if (pricedBySnapshot) {
++    await notifySalesPricingWaiting({
++      inquiryId: inquiry.id,
++      label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`,
++      customerName: inquiry.customerName,
++      actor,
++    });
++  }
++
+   return updated;
+ }
+ 
+@@ -863,6 +876,8 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
+   const quotation = await getV2CurrentQuotation(inquiryId, actor);
+   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
+   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
++  // Sales quotation: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
++  await assertCanApproveSalesPricing(scoped.id, quotation, actor);
+ 
+   // rc7: a mapped line's Cable Master TDS is its technical offer — attach it before the readiness check.
+   await attachMissingLineTds(inquiryId, actor).catch(() => []);
+diff --git a/src/services/v2QuotationApiService.ts b/src/services/v2QuotationApiService.ts
+index a1e09e7..70c3601 100644
+--- a/src/services/v2QuotationApiService.ts
++++ b/src/services/v2QuotationApiService.ts
+@@ -73,10 +73,18 @@ export async function fetchV2QuotationReadiness(
+   return request(token, `/${inquiryId}/quotation/readiness?stage=${encodeURIComponent(stage)}`);
+ }
+ 
++/** Whether the signed-in user may approve the pricing (Sales quotations: never the owner or whoever priced it). */
++export interface V2PricingApprovalDto {
++  /** False for an Eland (VIP) inquiry, which keeps its own approval. */
++  applies: boolean;
++  canApprove: boolean;
++  refusedReason: string | null;
++}
++
+ export async function fetchV2Quotation(
+   token: string,
+   inquiryId: string
+-): Promise<{ quotation: V2QuotationDto | null }> {
++): Promise<{ quotation: V2QuotationDto | null; pricingApproval?: V2PricingApprovalDto | null }> {
+   return request(token, `/${inquiryId}/quotation`);
+ }
+ 
+-- 
+2.43.0
+

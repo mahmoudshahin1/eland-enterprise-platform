@@ -2,18 +2,23 @@ import jwt from 'jsonwebtoken';
 import { getPrisma } from './db';
 import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { permissionCode } from '../domain/permissionCatalog';
+import { randomBytes } from 'node:crypto';
+import { DEV_JWT_SECRET_MARKER } from './seedPasswordPolicy';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
+import { resolveInquiryProcessFromCustomer, type CustomerProcessRecord } from '../domain/inquiryProcessResolver';
 
-/** Development-only JWT signing key. Never acceptable when NODE_ENV=production. */
-export const DEV_JWT_SECRET_FALLBACK = 'energya_connect_dotnet9_super_secret_jwt_key_2026_x89f!';
 export const MIN_PRODUCTION_JWT_SECRET_LENGTH = 32;
 
-/** Reject missing, default, or short JWT secrets for production/demo public hosts. */
+/**
+ * Reject missing, development-marked (seedPasswordPolicy DEV_JWT_SECRET_MARKER, the shape of the former fixed
+ * development key) or short JWT secrets for production/demo public hosts.
+ */
 export function validateProductionJwtSecret(configured: string | undefined): string {
   if (!configured || !configured.trim()) {
     throw new Error('JWT_SECRET must be configured to a non-default value in production.');
   }
   const trimmed = configured.trim();
-  if (trimmed === DEV_JWT_SECRET_FALLBACK) {
+  if (DEV_JWT_SECRET_MARKER.test(trimmed)) {
     throw new Error('JWT_SECRET must be configured to a non-default value in production.');
   }
   if (trimmed.length < MIN_PRODUCTION_JWT_SECRET_LENGTH) {
@@ -24,13 +29,21 @@ export function validateProductionJwtSecret(configured: string | undefined): str
   return trimmed;
 }
 
-export const JWT_SECRET = (() => {
-  const configured = process.env.JWT_SECRET;
-  if (process.env.NODE_ENV === 'production') {
+/**
+ * Outside production without JWT_SECRET, a random key for this process only (no key is kept in code): sessions end
+ * when the server restarts, and a second process that must verify the same tokens needs JWT_SECRET set.
+ */
+export function resolveJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.JWT_SECRET;
+  if (env.NODE_ENV === 'production') {
     return validateProductionJwtSecret(configured);
   }
-  return configured || DEV_JWT_SECRET_FALLBACK;
-})();
+  if (configured && configured.trim()) return configured;
+  console.warn('[auth] JWT_SECRET is not set: using a random key for this process (sessions end on restart).');
+  return randomBytes(48).toString('base64url');
+}
+
+export const JWT_SECRET = resolveJwtSecret();
 export const JWT_ISSUER = 'Energya.DotNet9.JwtAuthority';
 export const JWT_AUDIENCE = 'Energya.Connect.Api';
 
@@ -54,6 +67,11 @@ export interface RequestActor {
   department?: string;
   username?: string;
   accountStatus?: string;
+  /**
+   * R13-18: the customer's one active company runs the VIP process (its own setting, else its classification, segment or group). Set only by
+   * hydrateActorFromDatabase, never from a token or a request; anything else leaves it unset, which means an ordinary customer.
+   */
+  vipCustomer?: boolean;
 }
 
 export function actorFromAuthorizationHeader(authorization?: string): RequestActor {
@@ -98,6 +116,11 @@ async function sessionIsActive(sessionId: string | undefined, userId: string | u
   return true;
 }
 
+/** R13-18: a customer account whose one active company runs the VIP process. No company, several, or no process recorded: an ordinary customer. */
+export function isVipCompanyUser(userType: string, scope: CustomerScopeStatus, company: CustomerProcessRecord | null | undefined): boolean {
+  return userType === 'customer' && scope === 'resolved' && resolveInquiryProcessFromCustomer(company).processCode === 'VIP_FAST_TRACK';
+}
+
 export async function hydrateActorFromDatabase(actor: RequestActor): Promise<RequestActor> {
   if (!actor.id) return actor;
   const prisma = getPrisma();
@@ -113,11 +136,23 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
             },
           },
         },
-        customerUsers: { where: { status: 'ACTIVE' }, include: { customer: true } },
+        // A6: a link counts only when the link and its company are ACTIVE (company status controls access).
+        customerUsers: { where: ACTIVE_COMPANY_LINK, include: {
+            customer: {
+              include: {
+                customerGroup: { select: { defaultInquiryProcessCode: true } },
+                classification: { select: { defaultInquiryProcessCode: true } },
+                segment: { select: { defaultInquiryProcessCode: true } },
+              },
+            },
+          },
+        },
       },
     });
     if (!user) {
-      // Increment 1–11 / unit-test JWTs: no UserAccount row, claims stay as signed.
+      // A6: a session-bound customer token whose account cannot be read back keeps no access (fail closed).
+      if (actor.userType === 'customer' && actor.sessionId) return {};
+      // Increment 1–11 / unit-test JWTs (no session id): no UserAccount row, claims stay as signed.
       return actor;
     }
     if (!actor.sessionId || !(await sessionIsActive(actor.sessionId, user.id))) {
@@ -137,7 +172,8 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
         )
       ),
     ];
-    const roleCodes = user.roles.map((ur) => ur.role.code);
+    // The role codes come from active roles, like the permissions above.
+    const roleCodes = user.roles.filter((ur) => ur.role.isActive).map((ur) => ur.role.code);
     const links = user.customerUsers;
     const isCustomer = user.userType === 'customer';
     let customerScopeStatus: CustomerScopeStatus = 'internal';
@@ -185,6 +221,7 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
       customerScopeStatus,
       department: user.department || undefined,
       accountStatus: user.status,
+      ...(isVipCompanyUser(user.userType, customerScopeStatus, primary) ? { vipCustomer: true } : {}),
       permissionCodes: codes,
       permissions: deriveLegacyPermissions(codes) as unknown as Record<string, boolean>,
     };

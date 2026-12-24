@@ -247,6 +247,8 @@ export type CableConstructionDisplay = {
 const CONDUCTOR_TOKEN: Record<string, string> = {
   cu: 'Copper',
   copper: 'Copper',
+  tcu: 'Tinned Copper',
+  'tinned copper': 'Tinned Copper',
   al: 'Aluminium',
   aluminum: 'Aluminium',
   aluminium: 'Aluminium',
@@ -268,11 +270,15 @@ export function catalogFilterAliases(field: string, value: string): string[] {
 }
 
 /**
- * Presentation-only parse of Energya Cable Master description text.
- * Does not write Cable Master. Used when construction columns are blank.
+ * Reads the construction out of a cable description. Follows the Energya description schema
+ * (data/source/Description Schema.xlsx):
+ *   [Conductor] / [Insulation] / [Bedding] / [Lead] / [Armour] / [Outer Sheath]  [Voltage]  [Screen]  [Cores X Size & Shape]  [Standard]
+ *   e.g. "Cu / XLPE / SWA / PVC 0.6/1 kV 3X120 mm2 SM IEC 60502-1"
+ * and also reads common other forms ("XLPE/SWA/PVC 4x70 mm2 CU", "NA2XY 4x240 mm2", "4C 16mm2", "3x240+120 mm2").
+ * Pure: it never writes Cable Master. Returns null for anything the text does not state.
  */
 export function parseCableDescriptionConstruction(description: string | null | undefined): CableConstructionDisplay {
-  const empty: CableConstructionDisplay = {
+  const result: CableConstructionDisplay = {
     conductor: null,
     conductorSize: null,
     cores: null,
@@ -282,40 +288,142 @@ export function parseCableDescriptionConstruction(description: string | null | u
     sheath: null,
     standard: null,
   };
-  const text = String(description || '').trim();
-  if (!text) return empty;
+  const text = String(description || '').replace(/\s+/g, ' ').trim();
+  if (!text) return result;
 
-  const parts = text.split(/\s*\/\s*/).map((p) => p.trim()).filter(Boolean);
-  const first = (parts[0] || '').split(/\s+/)[0] || '';
-  const conductor = CONDUCTOR_TOKEN[first.toLowerCase()] || null;
+  // The layer prefix ends at the first word that starts with a digit (voltage or cores x size).
+  const words = text.split(' ');
+  const firstNumeric = words.findIndex((w) => /^\(?\d/.test(w));
+  const prefix = (firstNumeric < 0 ? words : words.slice(0, firstNumeric)).join(' ');
+  const layers = prefix
+    .split('/')
+    .map((layer) => layer.trim().split(' ')[0] || '')
+    .filter(Boolean);
 
-  let insulation: string | null = null;
-  let armour: string | null = null;
-  let sheath: string | null = null;
-  let screen: string | null = null;
-  for (const part of parts.slice(1)) {
-    const token = part.split(/\s+/)[0] || '';
-    const upper = token.toUpperCase();
-    if (!insulation && /^(XLPE|PVC|EPR|PE)$/i.test(token)) insulation = token.toUpperCase() === 'XLPE' ? 'XLPE' : token;
-    else if (/^(SWA|AWA|STA)$/i.test(token)) armour = upper;
-    else if (/^(MDPE|HDPE|LSHF|LSZH|LSHF|PVC|PE)$/i.test(token)) sheath = upper === 'LSHF' || upper === 'LSZH' ? token.toUpperCase() : token;
-    else if (/^(CWS|CTS)$/i.test(token) || /^cws$/i.test(token)) screen = upper === 'CWS' ? 'CWS' : token;
+  let rest = layers;
+  const firstConductor = layers.length ? CONDUCTOR_TOKEN[layers[0].toLowerCase()] : undefined;
+  if (firstConductor) {
+    result.conductor = firstConductor;
+    rest = layers.slice(1);
+  } else {
+    result.conductor = conductorFromLooseText(text, layers.length === 1 ? layers[0] : '');
   }
-  if (/\bcws\b/i.test(text) && !screen) screen = 'CWS';
 
-  const coresMatch = text.match(/(\d+)\s*[Xx]\s*\d+/);
-  const sizeMatch = text.match(/(\d+)\s*(?:\/\d+)?\s*mm2/i);
-  const standardMatch = text.match(/IEC\s*[\d. -]+/i);
+  // Layers only count when the prefix is a "/"-separated construction, not a single designation code.
+  const layered = layers.length >= 2;
+  if (layered && rest.length) {
+    const insulation = INSULATION_TOKEN[rest[0].toUpperCase()];
+    if (insulation) result.insulation = insulation;
+    for (const layer of rest.slice(1)) {
+      const armour = ARMOUR_TOKEN[layer.toUpperCase()];
+      if (armour) result.armour = armour;
+    }
+    const last = rest[rest.length - 1].toUpperCase();
+    if (rest.length >= 2 && SHEATH_TOKEN[last]) result.sheath = SHEATH_TOKEN[last];
+    // The schema writes nothing for an unarmoured cable, so a full construction without an armour layer is unarmoured.
+    if (!result.armour && result.conductor && result.insulation && result.sheath) result.armour = 'Unarmoured';
+  }
 
+  // A screen layer stands alone ("Cu/XLPE/CTS/PVC", "Cu / XLPE / CWS / PVC") or as a word.
+  const screen = text.match(/(?:^|[\s/])(CTS\s*\+\s*CWS|CWS\s*\+\s*CTS|CWS|CTS|AWS|AF)(?=[\s/]|$)/i);
+  if (screen) result.screen = SCREEN_TOKEN[screen[1].replace(/\s+/g, '').toUpperCase()] ?? screen[1].toUpperCase();
+  else if (/\b(?:Al|Alumini?um)\s*foil\b/i.test(text)) result.screen = 'AF';
+
+  const coresAndSize = parseCoresAndSize(text);
+  result.cores = coresAndSize.cores;
+  result.conductorSize = coresAndSize.size;
+
+  const standard = text.match(
+    /(?:^|[\s(])((?:IEC|BS|EN|HD|VDE|DIN|NFC|NF C|ICEA|AS\/NZS|SANS|UL|SASO|GSO)\s*\d[\dA-Za-z.\-]*(?:\s*(?:Pt|Part)\.?\s*[\dA-Za-z.\-]+)?)/i
+  );
+  if (standard) result.standard = standard[1].replace(/\s+/g, ' ').trim();
+  return result;
+}
+
+/** Voltage rating as written in the description, e.g. "0.6/1 kV" or "450/750 V". */
+export function parseCableDescriptionVoltage(description: string | null | undefined): string | null {
+  const text = String(description || '');
+  const kv = text.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*\(\s*\d+(?:\.\d+)?\s*\))?\s*kV\b/i);
+  if (kv) return `${kv[1]}/${kv[2]} kV`;
+  const volts = text.match(/(?<![\d.])(\d{3,})\s*\/\s*(\d{3,})\s*V\b/);
+  if (volts) return `${volts[1]}/${volts[2]} V`;
+  return null;
+}
+
+const INSULATION_TOKEN: Record<string, string> = {
+  XLPE: 'XLPE',
+  PVC: 'PVC',
+  EPR: 'EPR',
+  HEPR: 'HEPR',
+  PE: 'PE',
+  EPDM: 'EPDM',
+  SIR: 'SIR',
+};
+
+const ARMOUR_TOKEN: Record<string, string> = {
+  SWA: 'SWA',
+  AWA: 'AWA',
+  STA: 'STA',
+  DSTA: 'STA',
+  GSTA: 'GSTA',
+  GDSTA: 'GSTA',
+  ATA: 'ATA',
+  DATA: 'ATA',
+  SWB: 'SWB',
+};
+
+const SHEATH_TOKEN: Record<string, string> = {
+  PVC: 'PVC',
+  MDPE: 'MDPE',
+  HDPE: 'HDPE',
+  LLDPE: 'LLDPE',
+  PE: 'PE',
+  LSHF: 'LSHF',
+  LSZH: 'LSZH',
+  LSOH: 'LSOH',
+  PCP: 'PCP',
+  CSP: 'CSP',
+  PUR: 'PUR',
+};
+
+const SCREEN_TOKEN: Record<string, string> = {
+  CWS: 'CWS',
+  CTS: 'CTS',
+  AWS: 'AWS',
+  AF: 'AF',
+  'CTS+CWS': 'CTS+CWS',
+  'CWS+CTS': 'CTS+CWS',
+};
+
+/** Metal named anywhere as its own word (not "AL Foil"), else a VDE designation code (NA… = aluminium, N… = copper). */
+function conductorFromLooseText(text: string, designation: string): string | null {
+  const metal = text.match(/(?:^|[\s(/])(TCu|Cu|Al|Copper|Tinned Copper|Alumini?u?i?m|Aluminum)(?![\w])(?!\s*foil)/i);
+  if (metal) return CONDUCTOR_TOKEN[metal[1].toLowerCase()] ?? null;
+  const vde = designation.match(/^\(?N(A)?\)?(?:2X|Y)/);
+  if (vde) return vde[1] ? 'Aluminium' : 'Copper';
+  return null;
+}
+
+const NUM = '\\d+(?:\\.\\d+)?';
+
+/** "1X120/16 mm2" → 1 core, 120; "3x240+120" / "3X240+1X120" → 4 cores, "240+120"; "10x2x0.5" → 20 cores, 0.5; "4C 16mm2" → 4, 16. */
+function parseCoresAndSize(text: string): { cores: string | null; size: string | null } {
+  const pairs = text.match(new RegExp(`(?<![\\w.])(\\d+)\\s*[xX×]\\s*(\\d+)\\s*[xX×]\\s*(${NUM})`));
+  if (pairs) return { cores: String(Number(pairs[1]) * Number(pairs[2])), size: pairs[3] };
+  const main = text.match(
+    new RegExp(`(?<![\\w.])(${NUM})\\s*[xX×]\\s*(${NUM})(?:\\s*\\/\\s*${NUM})?(?:\\s*\\+\\s*(?:(\\d+)\\s*[xX×]\\s*)?(${NUM})(?:\\s*\\/\\s*${NUM})?)?`)
+  );
+  if (main) {
+    const [, cores, size, extraCores, extraSize] = main;
+    if (extraSize) return { cores: String(Number(cores) + Number(extraCores || 1)), size: `${size}+${extraSize}` };
+    return { cores, size };
+  }
+  const coreWord = text.match(/(?<![\w.])(\d+)\s*(?:C|cores?)(?![a-wyz])/i) ?? (/\bsingle[\s-]?core\b/i.test(text) ? [null, '1'] : null);
+  const coreSize = text.match(new RegExp(`(?<![\\w.])\\d+\\s*C\\s*[xX×]\\s*(${NUM})`, 'i'));
+  const plainSize = text.match(new RegExp(`(?<![\\w.])(${NUM})\\s*(?:mm2|mm²|sq\\.?\\s*mm|sqmm)`, 'i'));
   return {
-    conductor,
-    conductorSize: sizeMatch ? sizeMatch[1] : null,
-    cores: coresMatch ? coresMatch[1] : null,
-    insulation,
-    screen,
-    armour,
-    sheath,
-    standard: standardMatch ? standardMatch[0].replace(/\s+/g, ' ').trim() : null,
+    cores: coreWord ? String(coreWord[1]) : null,
+    size: coreSize ? coreSize[1] : plainSize ? plainSize[1] : null,
   };
 }
 

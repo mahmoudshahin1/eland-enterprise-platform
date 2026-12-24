@@ -1,10 +1,19 @@
-import { projectSalesOrderForActor, projectSalesOrderListForActor } from './commercialProjection';
+import {
+  projectAgreementReleaseForActor,
+  projectCommitmentForActor,
+  projectSalesAgreementForActor,
+  projectSalesOrderForActor,
+  projectSalesOrderListForActor,
+  isInternalActor,
+} from './commercialProjection';
 import { Router } from 'express';
 import { getPrisma } from './db';
+import { onlyMySalesOrders } from './mySalesOrders';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
-import { assertCanApproveCommercialQuotation, assertCanCreateCustomerCommitment, assertCanManageQuotations, assertCanMutateCommercialFulfillment, assertCanViewCustomerCommitment, assertCanViewCustomerFulfillment } from './rbac';
+import { assertCanApproveCommercialQuotation, assertCanCreateCustomerCommitment, assertCanManageQuotations, assertCanMutateCommercialFulfillment, assertCanViewCustomerCommitment, assertCanViewCustomerFulfillment, assertCanWriteCommercialRecords } from './rbac';
 import { assertCustomerBusinessScope, resolveCustomerScope } from './customerScope';
+import { isCustomerScopeForbidden } from './customerScopeGuard';
 import {
   approveAndReleaseQuotation,
   approveCommercialQuotation,
@@ -33,7 +42,13 @@ async function actorFromRequest(req: { headers: { authorization?: string } }) {
 function sendDomainError(res: { status: (n: number) => { json: (b: unknown) => unknown } }, err: unknown) {
   if (err instanceof DomainError) {
     const status =
-      err.code === 'NOT_FOUND' ? 404 : err.code === 'UNAUTHORIZED' ? 403 : err.code === 'CONFLICT' ? 409 : 422;
+      err.code === 'NOT_FOUND'
+        ? 404
+        : err.code === 'UNAUTHORIZED' || isCustomerScopeForbidden(err)
+          ? 403
+          : err.code === 'CONFLICT'
+            ? 409
+            : 422;
     return res.status(status).json({ error: err.message, code: err.code, details: err.details });
   }
   const anyErr = err as { code?: string; message?: string };
@@ -106,6 +121,8 @@ async function requireCommitmentCreator(req: { headers: { authorization?: string
   }
   try {
     assertCanCreateCustomerCommitment(actor);
+    // Viewing roles (Finance) read commitments but do not create them.
+    assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {
@@ -125,6 +142,7 @@ async function requireCommercialApprover(req: { headers: { authorization?: strin
   }
   try {
     assertCanApproveCommercialQuotation(actor);
+    assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {
@@ -189,7 +207,7 @@ export function attachCommercialApprovalRoutes(quotationsRouter: Router) {
     if (!actor) return;
     try {
       const commitment = await createCommitmentFromQuotation(req.params.id, actor);
-      res.status(201).json({ commitment, message: 'Commercial commitment created from approved quotation.' });
+      res.status(201).json({ commitment: projectCommitmentForActor(commitment, actor), message: 'Commercial commitment created from approved quotation.' });
     } catch (err) {
       sendDomainError(res, err);
     }
@@ -204,7 +222,7 @@ commercialCommitmentsRouter.get('/', async (req, res) => {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : undefined;
     const commitments = await listCommitments(actor, { ...scope, status, inquiryId });
-    res.json({ commitments });
+    res.json({ commitments: commitments.map((commitment) => projectCommitmentForActor(commitment, actor)) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -221,7 +239,7 @@ commercialCommitmentsRouter.post('/', async (req, res) => {
     }
     const fulfillmentType = req.body?.fulfillmentType as 'DIRECT_ORDER' | 'SALES_AGREEMENT' | undefined;
     const commitment = await createCommitmentFromQuotation(quotationId, actor, { fulfillmentType });
-    res.status(201).json({ commitment, message: 'Commercial commitment created from approved quotation.' });
+    res.status(201).json({ commitment: projectCommitmentForActor(commitment, actor), message: 'Commercial commitment created from approved quotation.' });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -232,7 +250,7 @@ commercialCommitmentsRouter.get('/:id', async (req, res) => {
   if (!actor) return;
   try {
     const commitment = await getCommitmentById(req.params.id, actor);
-    res.json({ commitment });
+    res.json({ commitment: projectCommitmentForActor(commitment, actor) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -272,7 +290,9 @@ epcSalesOrdersRouter.get('/', async (req, res) => {
   try {
     const scope = await customerListFilter(actor);
     const commitmentId = typeof req.query.commitmentId === 'string' ? req.query.commitmentId : undefined;
-    const salesOrders = await listSalesOrders(actor, { ...scope, commitmentId });
+    const all = await listSalesOrders(actor, { ...scope, commitmentId });
+    // My Orders: the orders of the quotations this Sales user owns, and the ones they made without a quotation.
+    const salesOrders = req.query.scope === 'mine' && isInternalActor(actor) ? await onlyMySalesOrders(all, actor) : all;
     res.json({ salesOrders: projectSalesOrderListForActor(salesOrders, actor) });
   } catch (err) {
     sendDomainError(res, err);
@@ -490,7 +510,7 @@ salesAgreementsRouter.get('/', async (req, res) => {
     const scope = await customerListFilter(actor);
     const commitmentId = typeof req.query.commitmentId === 'string' ? req.query.commitmentId : undefined;
     const agreements = await listSalesAgreements(actor, { ...scope, commitmentId });
-    res.json({ agreements });
+    res.json({ agreements: agreements.map((agreement) => projectSalesAgreementForActor(agreement, actor)) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -519,7 +539,7 @@ salesAgreementsRouter.get('/:id', async (req, res) => {
   if (!actor) return;
   try {
     const agreement = await getSalesAgreementById(req.params.id, actor);
-    res.json({ agreement });
+    res.json({ agreement: projectSalesAgreementForActor(agreement, actor) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -530,7 +550,7 @@ salesAgreementsRouter.get('/:id/releases', async (req, res) => {
   if (!actor) return;
   try {
     const releases = await listAgreementReleases(req.params.id, actor);
-    res.json({ releases });
+    res.json({ releases: releases.map((release) => projectAgreementReleaseForActor(release, actor)) });
   } catch (err) {
     sendDomainError(res, err);
   }
@@ -556,7 +576,7 @@ agreementReleasesRouter.get('/:id', async (req, res) => {
   if (!actor) return;
   try {
     const release = await getAgreementReleaseById(req.params.id, actor);
-    res.json({ release });
+    res.json({ release: projectAgreementReleaseForActor(release, actor) });
   } catch (err) {
     sendDomainError(res, err);
   }

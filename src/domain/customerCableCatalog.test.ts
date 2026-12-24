@@ -48,6 +48,16 @@ describe('Customer cable catalog mapping', () => {
     assert.deepEqual(catalogPrismaSort('size'), { field: 'conductorSize', dir: 'asc' });
   });
 
+  it('reads a screen layer written between slashes with no spaces', () => {
+    const tight = parseCableDescriptionConstruction('Cu/XLPE/CTS/PVC 12/20 kV 3x240 mm2');
+    assert.equal(tight.screen, 'CTS');
+    assert.equal(tight.insulation, 'XLPE');
+    assert.equal(tight.sheath, 'PVC');
+    assert.equal(parseCableDescriptionConstruction('Cu/XLPE/CWS/SWA/PVC 6/10 kV 3x95 mm2').screen, 'CWS');
+    assert.equal(parseCableDescriptionConstruction('Cu / XLPE / CTS / PVC 12/20 kV 3x240 mm2').screen, 'CTS');
+    assert.equal(parseCableDescriptionConstruction('Cu/XLPE/PVC 0.6/1 kV 4x16 mm2').screen, null, 'no screen layer, none read');
+  });
+
   it('parses Energya description construction for display without rewriting masters', () => {
     const parsed = parseCableDescriptionConstruction(
       'Cu / XLPE / MDPE 6/10 kV CWs 1X150/25 mm2 RMC IEC 60502-2'

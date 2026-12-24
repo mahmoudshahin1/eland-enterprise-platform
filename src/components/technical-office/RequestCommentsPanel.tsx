@@ -6,6 +6,7 @@ import {
   type RequestCommentDto,
 } from '../../services/customCableRequestApiService';
 import { staffRoleLabel } from '../../domain/staffRoleLabel';
+import { UserIdentityText } from '../common/UserIdentityText';
 
 function relativeTime(iso: string): string {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -57,7 +58,7 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
   };
 
   return (
-    <div className="space-y-2 rounded-none border border-slate-200 bg-white p-2.5" aria-label="Internal comments">
+    <div className="space-y-2 eq-panel eq-panel-pad" aria-label="Internal comments">
       <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Internal comments</p>
       {error && (
         <p role="alert" className="flex items-start gap-1.5 text-[11px] text-red-700">
@@ -69,14 +70,21 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
       <ul className="space-y-1.5">
         {comments.map((c) => (
           <li key={c.id} className="rounded-none bg-slate-50 px-2 py-1.5 text-xs">
-            <p className="text-[10px] text-slate-500">
-              <span className="font-semibold text-slate-700">{c.authorName}</span>
-              <span className="ml-1 rounded-none border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
-                {staffRoleLabel(c.authorRole)}
-              </span>{' '}
-              · {relativeTime(c.createdAt)}
-            </p>
-            <p className="whitespace-pre-wrap text-slate-800">{c.content}</p>
+            <div className="flex items-start justify-between gap-2 text-[10px] text-slate-500">
+              <UserIdentityText
+                fullName={c.authorName}
+                role={c.authorRole}
+                nameClassName="text-xs font-semibold text-slate-800"
+                titleClassName="text-[10px] font-medium text-slate-500"
+                suffix={
+                  <span className="rounded-none border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
+                    {staffRoleLabel(c.authorRole)}
+                  </span>
+                }
+              />
+              <span className="shrink-0">{relativeTime(c.createdAt)}</span>
+            </div>
+            <p className="mt-1 whitespace-pre-wrap text-slate-800">{c.content}</p>
           </li>
         ))}
       </ul>

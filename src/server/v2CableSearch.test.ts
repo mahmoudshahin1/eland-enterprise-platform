@@ -35,11 +35,14 @@ describe('V2 Advanced Cable Search', () => {
   let server: http.Server;
   let internalToken = '';
   let customerToken = '';
-  const suffix = `ACS-${String(Date.now()).replace(/99/g, '88')}`;
+  const suffix = `LIVEACS-${String(Date.now()).replace(/99/g, '88')}`;
   const matA = `${suffix}-A`;
   const matB = `${suffix}-B`;
   const matC = `${suffix}-C`;
   const materials = [matA, matB, matC];
+  const customerUserId = `u-acs-customer-${Date.now()}`;
+  const customerId = `c-acs-${Date.now()}`;
+  const customerSessionId = `s-acs-${Date.now()}`;
 
   const internalActor = {
     id: 'u-acs-internal',
@@ -49,11 +52,11 @@ describe('V2 Advanced Cable Search', () => {
     permissions: { masterData: true, technicalOffice: true },
   };
   const customerActor = {
-    id: 'u-acs-customer',
+    id: customerUserId,
     name: 'ACS Customer',
     email: 'acs.customer@example.com',
     userType: 'customer' as const,
-    customerId: 'c-acs',
+    customerId,
     permissions: { masterData: false, costingPricing: false, technicalOffice: false },
   };
 
@@ -109,6 +112,29 @@ describe('V2 Advanced Cable Search', () => {
     assert.equal(health.ok, true, health.error);
     const prisma = getPrisma();
     assert.ok(prisma);
+    await prisma.customer.create({ data: { id: customerId, code: customerId, name: 'ACS Test Customer', type: 'OTHER' } });
+    await prisma.userAccount.create({
+      data: {
+        id: customerUserId,
+        username: `${customerUserId}-user`,
+        email: `${customerUserId}@example.com`,
+        fullName: 'ACS Customer',
+        passwordHash: 'test-only',
+        userType: 'customer',
+      },
+    });
+    await prisma.userSession.create({
+      data: {
+        id: customerSessionId,
+        userId: customerUserId,
+        refreshTokenHash: `${customerSessionId}-refresh`,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    const customerUser = await prisma.customerUser.create({ data: { customerId, userAccountId: customerUserId, status: 'ACTIVE' } });
+    await prisma.customerUserPermission.create({
+      data: { customerUserId: customerUser.id, permissionCode: 'CUSTOMER_PORTAL:CATALOG:VIEW', createdBy: 'test' },
+    });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { startsWith: suffix } } });
     await createCable(
       seed(matA, `${suffix}-ITEM-A`, {
@@ -117,7 +143,7 @@ describe('V2 Advanced Cable Search', () => {
         conductor: 'Copper',
         standard: 'IEC 60502-1',
         insulation: 'XLPE',
-        description: 'ACS copper LV 0.6/1 kV test cable A',
+        description: 'ACS copper LV 0.6/1 kV validation cable A',
       }),
       internalActor
     );
@@ -128,7 +154,7 @@ describe('V2 Advanced Cable Search', () => {
         conductor: 'Aluminum',
         standard: 'IEC 60502-2',
         insulation: 'EPR',
-        description: 'ACS aluminium MV 6/10 kV test cable B',
+        description: 'ACS aluminium MV 6/10 kV validation cable B',
       }),
       internalActor
     );
@@ -139,7 +165,7 @@ describe('V2 Advanced Cable Search', () => {
         conductor: 'Copper',
         standard: 'IEC 60502-1',
         insulation: 'XLPE',
-        description: 'ACS copper LV 0.6/1 kV test cable C',
+        description: 'ACS copper LV 0.6/1 kV validation cable C',
       }),
       internalActor
     );
@@ -153,7 +179,7 @@ describe('V2 Advanced Cable Search', () => {
     server = listening.server;
     base = listening.base;
     internalToken = signTestToken(internalActor);
-    customerToken = signTestToken(customerActor);
+    customerToken = signTestToken({ ...customerActor, sessionId: customerSessionId });
   });
 
   after(async () => {
@@ -163,6 +189,8 @@ describe('V2 Advanced Cable Search', () => {
         where: { requesterId: { in: [internalActor.id, customerActor.id] } },
       });
       await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: materials } } });
+      await prisma.userAccount.delete({ where: { id: customerUserId } });
+      await prisma.customer.delete({ where: { id: customerId } });
     }
     await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
     await disconnectPrisma();

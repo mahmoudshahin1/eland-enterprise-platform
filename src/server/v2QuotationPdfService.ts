@@ -11,14 +11,18 @@ import { renderCommercialOfferPdf } from './commercialOfferPdfRenderer';
 import {
   commercialOfferHeading,
   draftOfferDisclaimer,
+  draftOfferMarking,
   formatDocumentMoney,
   formatDocumentNumber,
   hydrateCommercialOfferDocument,
+  offerQuotationNumberText,
+  offerShipmentValueText,
   presentText,
   readIssuedCommercialOffer,
   type IssuedCommercialOfferDocument,
 } from '../domain/commercialOfferDocument';
 import { ENERGYA_COMMERCIAL_OFFER_TEMPLATE } from '../domain/commercialOfferTemplate';
+import { realQuotationNumber } from '../domain/quotationDraftNumber';
 
 export interface V2QuotationPdfDocument {
   quotationNumber: string;
@@ -67,10 +71,10 @@ function renderHtml(offerInput: IssuedCommercialOfferDocument): string {
     .join('');
   const heading = commercialOfferHeading(offer.draft);
   const banner = offer.draft
-    ? `<p style="color:#C8102E;font-weight:bold">${escapeHtml(draftOfferDisclaimer())}</p>`
+    ? `<p style="color:#C8102E;font-weight:bold">${escapeHtml(draftOfferMarking())} ${escapeHtml(draftOfferDisclaimer())}</p>`
     : '';
   const company = offer.company;
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(heading)} ${escapeHtml(offer.quotationNumber)} REV.${offer.versionNo}</title>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(heading)} ${escapeHtml(offerQuotationNumberText(offer))}</title>
     <style>
       body { font-family: Arial, Helvetica, sans-serif; color: #0B3D6E; }
       h1 { color: #0B3D6E; letter-spacing: 0.04em; }
@@ -84,13 +88,13 @@ function renderHtml(offerInput: IssuedCommercialOfferDocument): string {
     <h1>${escapeHtml(heading)}</h1>
     <p>${escapeHtml(ENERGYA_COMMERCIAL_OFFER_TEMPLATE.subtitle)}</p>
     ${banner}
-    <p>Quotation No. ${escapeHtml(presentText(offer.quotationNumber))} REV.${escapeHtml(offer.versionNo)} · Date ${escapeHtml(offer.generatedAt.slice(0, 10))} · Validity ${escapeHtml(presentText(offer.validityLabel))}</p>
+    <p>Quotation No. ${escapeHtml(offerQuotationNumberText(offer))} · Date ${escapeHtml(offer.generatedAt.slice(0, 10))} · Validity ${escapeHtml(presentText(offer.validityLabel))}</p>
     <p>To ${escapeHtml(presentText(offer.customer.customerName))}<br/>Attn: ${escapeHtml(presentText(offer.customer.contactPerson))}<br/>Your Ref.: ${escapeHtml(presentText(offer.customer.customerReference))}</p>
     <p>From ${escapeHtml(presentText(offer.from.name))} · ${escapeHtml(presentText(offer.from.title))}</p>
     <p>${escapeHtml(offer.greeting.salutation)} ${escapeHtml(offer.greeting.body)}</p>
     <table><thead><tr><th>#</th><th>Description</th><th>MOQ (Km)</th><th>CU Weight (kg/km)</th><th>AL Weight (kg/km)</th><th>Unit Price (${escapeHtml(offer.currency)}/Km)</th><th>Total Value (${escapeHtml(offer.currency)})</th></tr></thead><tbody>${rows}</tbody></table>
     <p>${escapeHtml(offer.productsTotalLabel)} ${escapeHtml(formatDocumentMoney(offer.productsTotal, offer.currency))}</p>
-    <p>${escapeHtml(presentText(offer.shippingLabel))} ${escapeHtml(formatDocumentMoney(offer.shipmentTotal, offer.currency))}</p>
+    <p>${escapeHtml(presentText(offer.shippingLabel))} ${escapeHtml(offerShipmentValueText(offer))}</p>
     <p><strong>${escapeHtml(presentText(offer.grandTotalLabel))} ${escapeHtml(formatDocumentMoney(offer.grandTotal, offer.currency))}</strong></p>
     <h2>2. TERMS &amp; CONDITIONS</h2>
     ${terms}
@@ -140,7 +144,7 @@ async function auditOfferGeneration(input: {
     newValue: {
       inquiryId: input.quotation.inquiryId,
       quotationId: input.quotation.id,
-      quotationNumber: input.quotation.quotationNumber,
+      quotationNumber: realQuotationNumber(input.quotation),
       revision: input.quotation.versionNo,
       documentType: 'COMMERCIAL_OFFER',
       generatedAt: new Date().toISOString(),
@@ -162,14 +166,14 @@ export async function generateV2QuotationPdf(
       throw err;
     }
     const rawOffer = await buildCurrentCommercialOfferDocument(quotationId, actor);
-    const offer = hydrateCommercialOfferDocument({
-      ...rawOffer,
-      draft: !options?.vipFastTrack && Boolean(options?.draft),
-    });
+    const quotation = await getV2QuotationById(quotationId, actor);
+    // VIP: before Sales issues the offer the customer gets a numberless DRAFT, marked "not yet issued";
+    // once issued, the final offer with its quotation number.
+    const draft = options?.vipFastTrack ? !isQuotationIssued(quotation) : Boolean(options?.draft);
+    const offer = hydrateCommercialOfferDocument({ ...rawOffer, draft });
     const html = renderHtml(offer);
     const pdf = await renderCommercialOfferPdf(offer);
-    const quotation = await getV2QuotationById(quotationId, actor);
-    await auditOfferGeneration({ actor, quotation, offer, draft: Boolean(options?.draft && !options?.vipFastTrack) });
+    await auditOfferGeneration({ actor, quotation, offer, draft });
     return packOffer(offer, quotation, html, pdf);
   }
 

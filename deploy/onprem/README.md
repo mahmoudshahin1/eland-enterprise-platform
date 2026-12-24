@@ -58,11 +58,14 @@ docker compose ps
 
 ```bash
 docker compose logs -f app
-docker compose restart app
+docker compose logs -f worker
+docker compose restart app worker
 docker compose down
 ```
 
-`docker compose down` يوقف الحاويات ويبقي البيانات في volume اسمه `energya_pgdata`. عشان تمسح البيانات لازم تضيف `-v`، ومتستخدمش الأمر ده إلا لو عاوز تبدأ من الصفر.
+حاوية `worker` بتشغّل الشغل اللي في الخلفية من نفس الصورة: سحب أسعار السوق اليومي (أسعار الصرف من البنك المركزي وأسعار LME من Westmetall، كمسودات بس لحد ما تتعتمد) وشغل Import Center. إعدادات السحب في `.env` (`MARKET_*`). الملفات المرفوعة محفوظة في volume اسمه `energya_storage` مشترك بين `app` و`worker`.
+
+`docker compose down` يوقف الحاويات ويبقي البيانات في volume اسمه `energya_pgdata` (والملفات المرفوعة في `energya_storage`). عشان تمسح البيانات لازم تضيف `-v`، ومتستخدمش الأمر ده إلا لو عاوز تبدأ من الصفر.
 
 ## 4) تحديث نسخة لاحقة
 
@@ -71,6 +74,14 @@ docker compose down
 ```bash
 docker load -i images.tar
 docker compose up -d
+```
+
+أول تحديث من نسخة قبل الـ volume `energya_storage`: الملفات المرفوعة كانت جوه الحاوية نفسها، وهتختفي لما الحاوية تتعمل من جديد. قبل `up -d` انسخها برّه، وبعده رجّعها:
+
+```bash
+docker cp energya-connect-app:/app/.storage ./storage-backup
+docker compose up -d
+docker cp ./storage-backup/. energya-connect-app:/app/.storage/
 ```
 
 البيانات الموجودة في الـ volume تفضل. ملف SQL مش هيتعمله تحميل تاني طالما الـ volume موجود.

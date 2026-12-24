@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   Prisma,
   WorkflowAssignmentType,
@@ -16,7 +17,9 @@ import {
   assertCanTransitionWorkflow,
   assertCanViewWorkflow,
   assertCanAdminWorkflow,
+  assertCanEmergencyPublishWorkflow,
 } from './rbac';
+import { getAdminSetting } from './platform/settingsRegistry';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import {
   STANDARD_INQUIRY_TEMPLATE_CODE,
@@ -27,9 +30,12 @@ import {
   parseTransitionCondition,
   stepAllowsCustomerAction,
   taskTitleForStep,
+  validateWorkflowDefinition,
 } from '../domain/workflowRuntimeService';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { readInquiryProcessFromMetadata } from '../domain/inquiryProcessResolver';
+import { assertWorkflowHandlerCode, WORKFLOW_APPROVAL_LEVELS, WORKFLOW_HANDLER_CATALOG } from '../domain/workflowHandlerCatalog';
+import { notifyWorkflowTransition } from './workflowNotificationService';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -93,6 +99,16 @@ function toTemplateView(template: {
   version: number;
   name: string;
   inquiryProcessCode: string | null;
+  status?: string;
+  contentHash?: string | null;
+  proposedById?: string | null;
+  publishedById?: string | null;
+  emergency?: boolean;
+  emergencyReason?: string | null;
+  emergencyPublishedAt?: Date | null;
+  retrospectiveApprovalRequired?: boolean;
+  retrospectiveApprovedById?: string | null;
+  retrospectiveApprovedAt?: Date | null;
   steps: Array<{
     stepCode: string;
     name: string;
@@ -100,6 +116,15 @@ function toTemplateView(template: {
     isTerminal: boolean;
     allowCustomerAction: boolean;
     requiredPermission: string | null;
+    handlerCode?: string;
+    responsibleRoleCodes?: unknown;
+    departmentCode?: string | null;
+    approvalLevel?: string;
+    approverRoleCodes?: unknown;
+    slaHours?: number | null;
+    rejectTargetStepCode?: string | null;
+    returnTargetStepCode?: string | null;
+    optional?: boolean;
   }>;
   transitions: Array<{
     transitionCode: string;
@@ -115,12 +140,37 @@ function toTemplateView(template: {
     version: template.version,
     name: template.name,
     inquiryProcessCode: template.inquiryProcessCode as WorkflowTemplateView['inquiryProcessCode'],
-    steps: template.steps.map((s) => ({ ...s })),
+    status: template.status,
+    contentHash: template.contentHash,
+    proposedById: template.proposedById,
+    publishedById: template.publishedById,
+    emergency: template.emergency,
+    emergencyReason: template.emergencyReason,
+    emergencyPublishedAt: template.emergencyPublishedAt,
+    retrospectiveApprovalRequired: template.retrospectiveApprovalRequired,
+    retrospectiveApprovedById: template.retrospectiveApprovedById,
+    retrospectiveApprovedAt: template.retrospectiveApprovedAt,
+    steps: template.steps.map((s) => ({
+      ...s,
+      responsibleRoleCodes: Array.isArray(s.responsibleRoleCodes) ? s.responsibleRoleCodes.filter((x): x is string => typeof x === 'string') : [],
+      approverRoleCodes: Array.isArray(s.approverRoleCodes) ? s.approverRoleCodes.filter((x): x is string => typeof x === 'string') : [],
+    })),
     transitions: template.transitions.map((t) => ({
       ...t,
       conditionJson: parseTransitionCondition(t.conditionJson),
     })),
   };
+}
+
+function workflowContentHash(input: {
+  code: string;
+  name: string;
+  description?: string | null;
+  inquiryProcessCode?: string | null;
+  steps: Array<Record<string, unknown>>;
+  transitions: Array<Record<string, unknown>>;
+}) {
+  return createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }
 
 async function appendWorkflowEvent(
@@ -133,6 +183,7 @@ async function appendWorkflowEvent(
     taskId?: string | null;
     actor?: RequestActor;
     payloadJson?: unknown;
+    idempotencyKey?: string | null;
   }
 ) {
   await tx.workflowEvent.create({
@@ -145,6 +196,7 @@ async function appendWorkflowEvent(
       actorId: input.actor?.id ?? null,
       actorName: input.actor?.name || input.actor?.email || null,
       payloadJson: input.payloadJson === undefined ? undefined : (input.payloadJson as Prisma.InputJsonValue),
+      idempotencyKey: input.idempotencyKey ?? null,
     },
   });
 }
@@ -249,6 +301,291 @@ export async function listWorkflowTemplates(actor: RequestActor) {
     orderBy: [{ code: 'asc' }, { version: 'desc' }],
   });
   return templates.map(toTemplateView);
+}
+
+export async function createWorkflowTemplate(input: {
+  code: string;
+  name: string;
+  description?: string | null;
+  inquiryProcessCode?: 'VIP_FAST_TRACK' | 'STANDARD_WORKFLOW' | null;
+  steps: Array<{
+    stepCode: string;
+    name: string;
+    sortOrder?: number;
+    isTerminal?: boolean;
+    allowCustomerAction?: boolean;
+    requiredPermission?: string | null;
+    handlerCode?: string;
+    responsibleRoleCodes?: string[];
+    departmentCode?: string | null;
+    approvalLevel?: string;
+    approverRoleCodes?: string[];
+    slaHours?: number | null;
+    rejectTargetStepCode?: string | null;
+    returnTargetStepCode?: string | null;
+    optional?: boolean;
+  }>;
+  transitions: Array<{
+    transitionCode: string;
+    fromStepCode: string;
+    toStepCode: string;
+    label?: string | null;
+    conditionJson?: unknown;
+    actionCode?: string | null;
+  }>;
+  actor: RequestActor;
+}) {
+  assertCanAdminWorkflow(input.actor);
+  const code = input.code.trim().toUpperCase();
+  const name = input.name.trim();
+  if (!code || !name || !Array.isArray(input.steps) || input.steps.length === 0) {
+    throw Object.assign(new Error('Workflow code, name, and at least one step are required.'), { http: 400 });
+  }
+  const stepCodes = input.steps.map((step) => step.stepCode.trim().toUpperCase());
+  if (stepCodes.some((step) => !step) || new Set(stepCodes).size !== stepCodes.length) {
+    throw Object.assign(new Error('Workflow step codes must be non-empty and unique.'), { http: 400 });
+  }
+  for (const step of input.steps) {
+    const handlerCode = String(step.handlerCode || 'LEGACY_ORCHESTRATOR').trim().toUpperCase();
+    assertWorkflowHandlerCode(handlerCode);
+    const approvalLevel = String(step.approvalLevel || 'NONE').trim().toUpperCase();
+    if (!WORKFLOW_APPROVAL_LEVELS.includes(approvalLevel as typeof WORKFLOW_APPROVAL_LEVELS[number])) {
+      throw Object.assign(new Error(`Invalid workflow approval level: ${approvalLevel}.`), { http: 400, code: 'INVALID_WORKFLOW_APPROVAL' });
+    }
+    if (step.slaHours != null && (!Number.isInteger(Number(step.slaHours)) || Number(step.slaHours) < 0)) {
+      throw Object.assign(new Error('Workflow slaHours must be a non-negative integer.'), { http: 400, code: 'INVALID_WORKFLOW_SLA' });
+    }
+  }
+  const stepSet = new Set(stepCodes);
+  const transitions = input.transitions.map((transition) => ({
+    ...transition,
+    transitionCode: transition.transitionCode.trim().toUpperCase(),
+    fromStepCode: transition.fromStepCode.trim().toUpperCase(),
+    toStepCode: transition.toStepCode.trim().toUpperCase(),
+  }));
+  if (transitions.some((t) => !t.transitionCode || !stepSet.has(t.fromStepCode) || !stepSet.has(t.toStepCode))) {
+    throw Object.assign(new Error('Workflow transitions must use declared step codes.'), { http: 400 });
+  }
+  if (new Set(transitions.map((t) => `${t.fromStepCode}:${t.transitionCode}`)).size !== transitions.length) {
+    throw Object.assign(new Error('Workflow transition codes must be unique per source step.'), { http: 400 });
+  }
+  validateWorkflowDefinition({ steps: input.steps, transitions });
+  const prisma = requirePrisma();
+  const contentHash = workflowContentHash({
+    code,
+    name,
+    description: input.description?.trim() || null,
+    inquiryProcessCode: input.inquiryProcessCode ?? null,
+    steps: input.steps.map((step, index) => ({
+      stepCode: stepCodes[index], name: step.name.trim(), sortOrder: step.sortOrder ?? index,
+      isTerminal: step.isTerminal ?? false, allowCustomerAction: step.allowCustomerAction ?? false,
+      requiredPermission: step.requiredPermission?.trim() || null,
+      handlerCode: String(step.handlerCode || 'LEGACY_ORCHESTRATOR').trim().toUpperCase(),
+      responsibleRoleCodes: (step.responsibleRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+      departmentCode: step.departmentCode?.trim() || null,
+      approvalLevel: String(step.approvalLevel || 'NONE').trim().toUpperCase(),
+      approverRoleCodes: (step.approverRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean),
+      slaHours: step.slaHours == null ? null : Number(step.slaHours),
+      rejectTargetStepCode: step.rejectTargetStepCode?.trim().toUpperCase() || null,
+      returnTargetStepCode: step.returnTargetStepCode?.trim().toUpperCase() || null,
+      optional: step.optional ?? false,
+    })),
+    transitions: transitions.map((transition) => ({
+      transitionCode: transition.transitionCode, fromStepCode: transition.fromStepCode,
+      toStepCode: transition.toStepCode, label: transition.label?.trim() || null,
+      conditionJson: transition.conditionJson ?? null,
+    })),
+  });
+  const created = await prisma.$transaction(async (tx) => {
+    const latest = await tx.workflowTemplate.findFirst({ where: { code }, orderBy: { version: 'desc' }, select: { version: true } });
+    return tx.workflowTemplate.create({
+      data: {
+        code,
+        version: (latest?.version ?? 0) + 1,
+        name,
+        description: input.description?.trim() || null,
+        inquiryProcessCode: input.inquiryProcessCode ?? null,
+        isActive: false,
+        status: 'DRAFT',
+        contentHash,
+        proposedById: input.actor.id || input.actor.email || null,
+        proposedAt: new Date(),
+        steps: { create: input.steps.map((step, index) => ({
+          stepCode: stepCodes[index],
+          name: step.name.trim(),
+          sortOrder: step.sortOrder ?? index,
+          isTerminal: step.isTerminal ?? false,
+          allowCustomerAction: step.allowCustomerAction ?? false,
+          requiredPermission: step.requiredPermission?.trim() || null,
+          handlerCode: String(step.handlerCode || 'LEGACY_ORCHESTRATOR').trim().toUpperCase(),
+          responsibleRoleCodes: (step.responsibleRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean) as Prisma.InputJsonValue,
+          departmentCode: step.departmentCode?.trim() || null,
+          approvalLevel: String(step.approvalLevel || 'NONE').trim().toUpperCase(),
+          approverRoleCodes: (step.approverRoleCodes || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean) as Prisma.InputJsonValue,
+          slaHours: step.slaHours == null ? null : Number(step.slaHours),
+          rejectTargetStepCode: step.rejectTargetStepCode?.trim().toUpperCase() || null,
+          returnTargetStepCode: step.returnTargetStepCode?.trim().toUpperCase() || null,
+          optional: step.optional ?? false,
+        })) },
+        transitions: { create: transitions.map((transition) => ({
+          transitionCode: transition.transitionCode,
+          fromStepCode: transition.fromStepCode,
+          toStepCode: transition.toStepCode,
+          label: transition.label?.trim() || null,
+          actionCode: transition.actionCode?.trim().toUpperCase() || null,
+          conditionJson: transition.conditionJson == null ? undefined : transition.conditionJson as Prisma.InputJsonValue,
+        })) },
+      },
+      include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true },
+    });
+  });
+  await appendServerAudit({
+    actorId: input.actor.id || input.actor.email || null,
+    actorName: input.actor.name || input.actor.email || null,
+    entity: 'WorkflowTemplate',
+    entityId: created.id,
+    action: 'CREATE_VERSION_DRAFT',
+    newValue: { code, version: created.version, contentHash },
+  });
+  return toTemplateView(created);
+}
+
+export async function proposeWorkflowTemplate(templateId: string, actor: RequestActor) {
+  assertCanAdminWorkflow(actor);
+  const prisma = requirePrisma();
+  const template = await prisma.workflowTemplate.findUnique({
+    where: { id: templateId },
+    include: { steps: true, transitions: true },
+  });
+  if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
+  if (template.status !== 'DRAFT' && template.status !== 'REJECTED') {
+    throw Object.assign(new Error('Only draft or rejected workflow versions can be proposed.'), { code: 'INVALID_STATE', http: 409 });
+  }
+  const updated = await prisma.workflowTemplate.update({
+    where: { id: templateId },
+    data: { status: 'IN_REVIEW', proposedById: actor.id || actor.email || null, proposedAt: new Date() },
+    include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true },
+  });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: 'PROPOSE_VERSION', newValue: { version: template.version, contentHash: template.contentHash } });
+  return toTemplateView(updated);
+}
+
+export async function reviewWorkflowTemplate(templateId: string, actor: RequestActor, decision: 'APPROVED' | 'REJECTED', comment?: string | null) {
+  assertCanAdminWorkflow(actor);
+  if (decision === 'REJECTED' && !comment?.trim()) {
+    throw Object.assign(new Error('Rejecting a workflow version requires a review comment.'), { code: 'VALIDATION_FAILED', http: 400 });
+  }
+  const prisma = requirePrisma();
+  const template = await prisma.workflowTemplate.findUnique({ where: { id: templateId } });
+  if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
+  if (template.status !== 'IN_REVIEW') throw Object.assign(new Error('Only workflow versions in review can be reviewed.'), { code: 'INVALID_STATE', http: 409 });
+  if (template.proposedById && template.proposedById === (actor.id || actor.email)) throw Object.assign(new Error('The proposer cannot review the same workflow version.'), { code: 'INVALID_STATE', http: 409 });
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.workflowTemplateReview.create({ data: { templateId, version: template.version, contentHash: template.contentHash, reviewerId: actor.id || actor.email || 'unknown', decision, comment: comment?.trim() || null } });
+    return tx.workflowTemplate.update({ where: { id: templateId }, data: { status: decision === 'APPROVED' ? 'APPROVED' : 'REJECTED' }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });
+  });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: `REVIEW_${decision}`, newValue: { version: template.version, comment: comment?.trim() || null } });
+  return toTemplateView(updated);
+}
+
+async function assertEmergencyApproverUnavailable(
+  template: { steps: Array<{ approvalLevel: string; approverRoleCodes: unknown }> },
+  actor: RequestActor,
+) {
+  const roleCodes = [...new Set(template.steps.flatMap((step) =>
+    step.approvalLevel !== 'NONE' && Array.isArray(step.approverRoleCodes)
+      ? step.approverRoleCodes.filter((value): value is string => typeof value === 'string').map((value) => value.trim().toUpperCase())
+      : []
+  ).filter(Boolean))];
+  if (roleCodes.length === 0) return;
+  const prisma = requirePrisma();
+  const holders = await prisma.userRole.findMany({
+    where: { role: { code: { in: roleCodes }, isActive: true }, user: { isActive: true, isLocked: false } },
+    select: { userId: true, user: { select: { email: true } } },
+  });
+  const actorKeys = new Set([actor.id, actor.email].filter((value): value is string => Boolean(value)));
+  const other = holders.find((holder) => !actorKeys.has(holder.userId) && !actorKeys.has(holder.user.email || ''));
+  if (other) {
+    throw Object.assign(new Error('Emergency publication is allowed only when no other active approver holds an approval role.'), {
+      code: 'EMERGENCY_APPROVER_AVAILABLE',
+      http: 409,
+    });
+  }
+}
+
+export async function publishWorkflowTemplate(templateId: string, actor: RequestActor, emergency = false, reason?: string | null) {
+  if (emergency) assertCanEmergencyPublishWorkflow(actor);
+  else assertCanAdminWorkflow(actor);
+  if (emergency) {
+    if (!(await getAdminSetting<boolean>('workflow.emergencyPublishEnabled'))) throw Object.assign(new Error('Emergency workflow publication is disabled by platform policy.'), { code: 'INVALID_STATE', http: 409 });
+    if (!reason || reason.trim().length < 20) throw Object.assign(new Error('Emergency publication requires a reason of at least 20 characters.'), { code: 'VALIDATION_FAILED', http: 400 });
+  }
+  const prisma = requirePrisma();
+  const template = await prisma.workflowTemplate.findUnique({
+    where: { id: templateId },
+    include: { steps: true, transitions: true, reviews: { orderBy: { createdAt: 'desc' } } },
+  });
+  if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
+  if (!emergency && template.status !== 'APPROVED') throw Object.assign(new Error('Only approved workflow versions can be published.'), { code: 'INVALID_STATE', http: 409 });
+  if (emergency && template.status !== 'IN_REVIEW' && template.status !== 'APPROVED') throw Object.assign(new Error('Emergency publication requires a workflow version in review or approved.'), { code: 'INVALID_STATE', http: 409 });
+  if (!emergency) {
+    const pendingRetrospective = await prisma.workflowTemplate.findFirst({ where: { code: template.code, retrospectiveApprovalRequired: true } });
+    if (pendingRetrospective) {
+      throw Object.assign(new Error(`Normal publication is blocked until emergency version ${pendingRetrospective.code} v${pendingRetrospective.version} receives retrospective approval.`), { code: 'RETROSPECTIVE_APPROVAL_REQUIRED', http: 409 });
+    }
+  }
+  if (emergency) await assertEmergencyApproverUnavailable(template, actor);
+  if (!emergency) {
+    const approval = template.reviews.find((review) =>
+      review.decision === 'APPROVED' &&
+      review.contentHash === template.contentHash &&
+      review.reviewerId !== template.proposedById
+    );
+    if (!approval) {
+      throw Object.assign(new Error('Publication requires an independent approval for the current workflow content.'), { code: 'WORKFLOW_APPROVAL_REQUIRED', http: 409 });
+    }
+  }
+  validateWorkflowDefinition({
+    steps: template.steps,
+    transitions: template.transitions.map((transition) => ({
+      ...transition,
+      conditionJson: parseTransitionCondition(transition.conditionJson),
+    })),
+  });
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.workflowTemplate.updateMany({ where: { code: template.code, isActive: true }, data: { isActive: false } });
+    return tx.workflowTemplate.update({ where: { id: templateId }, data: { isActive: true, status: 'PUBLISHED', emergency, emergencyReason: emergency ? reason?.trim() || null : null, emergencyPublishedAt: emergency ? new Date() : null, retrospectiveApprovalRequired: emergency, retrospectiveApprovedById: null, retrospectiveApprovedAt: null, publishedById: actor.id || actor.email || null, publishedAt: new Date() }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });
+  });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: emergency ? 'EMERGENCY_PUBLISH_VERSION' : 'PUBLISH_VERSION', newValue: { version: template.version, emergency, reason: reason?.trim() || null }, message: emergency ? `Emergency publication reason: ${reason?.trim()}` : undefined });
+  if (emergency) {
+    await notifyWorkflowTransition('WORKFLOW_EMERGENCY_PUBLICATION', {
+      reason: reason?.trim() || null,
+      workflowTemplateCode: template.code,
+      workflowTemplateVersion: template.version,
+      baseUrl: process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || null,
+    });
+  }
+  return toTemplateView(updated);
+}
+
+export async function retrospectiveApproveWorkflowTemplate(templateId: string, actor: RequestActor, comment?: string | null) {
+  assertCanAdminWorkflow(actor);
+  const prisma = requirePrisma();
+  const template = await prisma.workflowTemplate.findUnique({ where: { id: templateId }, include: { steps: true, transitions: true } });
+  if (!template) throw Object.assign(new Error('Workflow template not found.'), { code: 'NOT_FOUND' });
+  if (template.status !== 'PUBLISHED' || !template.emergency || !template.retrospectiveApprovalRequired) {
+    throw Object.assign(new Error('Only an emergency-published version awaiting retrospective approval can be approved.'), { code: 'INVALID_STATE', http: 409 });
+  }
+  const reviewer = actor.id || actor.email || 'unknown';
+  if (template.publishedById && template.publishedById === reviewer) {
+    throw Object.assign(new Error('The emergency publisher cannot provide the retrospective approval.'), { code: 'INVALID_STATE', http: 409 });
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.workflowTemplateReview.create({ data: { templateId, version: template.version, contentHash: template.contentHash, reviewerId: reviewer, decision: 'RETROSPECTIVE_APPROVED', comment: comment?.trim() || null } });
+    return tx.workflowTemplate.update({ where: { id: templateId }, data: { retrospectiveApprovalRequired: false, retrospectiveApprovedById: reviewer, retrospectiveApprovedAt: new Date() }, include: { steps: { orderBy: { sortOrder: 'asc' } }, transitions: true } });
+  });
+  await appendServerAudit({ actorId: actor.id || actor.email || null, actorName: actor.name || actor.email || null, entity: 'WorkflowTemplate', entityId: templateId, action: 'RETROSPECTIVE_APPROVE_EMERGENCY_VERSION', newValue: { version: template.version, comment: comment?.trim() || null } });
+  return toTemplateView(updated);
 }
 
 export async function startWorkflow(input: {
@@ -552,9 +889,16 @@ export async function transitionWorkflow(
   transitionCode: string,
   actor: RequestActor,
   context: { taskResult?: string | null } = {},
-  options?: { orchestrator?: boolean }
+  options?: { orchestrator?: boolean; idempotencyKey?: string | null }
 ) {
   const prisma = requirePrisma();
+  const idempotencyKey = options?.idempotencyKey?.trim() || null;
+  if (idempotencyKey) {
+    const previous = await prisma.workflowEvent.findFirst({
+      where: { instanceId, idempotencyKey },
+    });
+    if (previous) return getWorkflow(instanceId, actor);
+  }
   const instance = await prisma.workflowInstance.findUnique({
     where: { id: instanceId },
     include: { template: { include: { steps: true, transitions: true } }, tasks: true },
@@ -603,7 +947,8 @@ export async function transitionWorkflow(
 
   const terminal = transition.transitionCode === 'COMPLETE' || isTerminalStep(templateView, transition.toStepCode);
 
-  await prisma.$transaction(async (tx) => {
+  try {
+    await prisma.$transaction(async (tx) => {
     await tx.workflowTask.updateMany({
       where: { instanceId, stepCode: instance.currentStepCode, status: { in: ['PENDING', 'IN_PROGRESS'] } },
       data: { status: 'COMPLETED', completedAt: new Date(), completedBy: actor.id || actor.email || null },
@@ -616,6 +961,7 @@ export async function transitionWorkflow(
       fromStepCode: instance.currentStepCode,
       toStepCode: transition.toStepCode,
       actor,
+      idempotencyKey,
       payloadJson: { transitionCode, orchestrator: options?.orchestrator === true },
     });
 
@@ -651,7 +997,13 @@ export async function transitionWorkflow(
         await recordStageEnter(tx, instanceId, transition.toStepCode, actor.name || actor.email || null);
       }
     }
-  });
+    });
+  } catch (error) {
+    if (idempotencyKey && (error as { code?: string }).code === 'P2002') {
+      return getWorkflow(instanceId, actor);
+    }
+    throw error;
+  }
 
   await appendServerAudit({
     actorId: actor.id,
@@ -958,6 +1310,18 @@ export async function startStandardInquiryWorkflow(
   inquiry: { id: string; inquiryNumber: string; customerMasterId: string | null; commercialMetadata?: unknown },
   actor: RequestActor
 ) {
+  if (!(await getAdminSetting<boolean>('workflow.engine.standard'))) {
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialInquiry',
+      entityId: inquiry.inquiryNumber,
+      action: 'STANDARD_WORKFLOW_ENGINE_DISABLED',
+      newValue: { flow: 'standard' },
+      message: `STANDARD workflow engine switch is off for ${inquiry.inquiryNumber}`,
+    });
+    return null;
+  }
   const process = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
   if (process?.processCode !== 'STANDARD_WORKFLOW') {
     return null;

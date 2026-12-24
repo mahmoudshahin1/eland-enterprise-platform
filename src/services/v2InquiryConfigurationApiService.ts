@@ -1,5 +1,6 @@
 import type { SelectionStateV2 } from '../components/cable-configurator/v2/types';
 import { httpClient } from '../api/httpClient';
+import { executeInquirySubmitWithRecovery } from './commercialInquiryApiService';
 
 export interface V2InquiryDto {
   id: string;
@@ -175,6 +176,19 @@ export async function submitV2Inquiry(token: string, inquiryId: string): Promise
   return data.inquiry;
 }
 
+export async function submitV2InquiryWithRecovery(
+  token: string,
+  inquiryId: string,
+  refreshInquiry: () => Promise<void>,
+  onWrongWorkflow?: () => void
+) {
+  return executeInquirySubmitWithRecovery({
+    submit: () => submitV2Inquiry(token, inquiryId),
+    refreshInquiry,
+    onWrongWorkflow,
+  });
+}
+
 export interface VipCalculateGateDto {
   gate: string;
   status: string;
@@ -228,6 +242,8 @@ export interface VipCalculateResultDto {
   partial?: boolean;
   /** Customer-safe, non-blocking notice that some components are pending pricing. */
   pricingWarning?: { code: 'COMPONENT_PRICING_PENDING'; message: string; lineNumbers: number[] };
+  /** The price was worked out with missing data: the sentences to show (absent when nothing was missing). */
+  priceWarnings?: string[];
 }
 
 export async function calculateVipInquiry(

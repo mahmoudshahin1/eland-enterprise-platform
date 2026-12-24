@@ -3,14 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { lastCustomerListPath } from './components/customer/customerListMemory';
 import { customerTabFromFilter } from './components/common/salesOrdersViewModel';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { PlatformMode, CustomerPortalTab, InternalPortalTab, SystemNotification, SalesOrderStatus } from './types';
+import { PlatformMode, CustomerPortalTab, SystemNotification, SalesOrderStatus } from './types';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { isInternalNavItemHidden } from './domain/technicalOfficeHiddenModules';
-import { focusedHomeTab, isInternalTabAllowed } from './domain/internalNavPolicy';
+import { isFocusedWorkspaceUser } from './domain/internalNavPolicy';
 import { resolveNotificationTarget } from './domain/notificationNavigation';
+import { liveTopics } from './domain/liveTopics';
+import { createLiveRefresh } from './services/live/liveRefresh';
+import { useLiveConnection } from './services/live/useLiveRefresh';
 import { LoginModal } from './components/auth/LoginModal';
 import LoginPage from './auth/LoginPage';
 import { RequireAuth } from './auth/RequireAuth';
@@ -19,30 +22,32 @@ import {
   customerPathForTab,
   customerTabFromPath,
   customerInquiryIdFromPath,
-  customerInquiryDetailPath,
   firstAuthorizedInternalTab,
   INTERNAL_TAB_PERMISSION,
+  internalHomePathForRoles,
   internalPathForTab,
   internalTabFromPath,
+  isDesignPreviewPath,
   isProfilePath,
   resolveAuthenticatedShellKind,
   resolveShellNavigation,
+  PAGE_NOT_FOUND_STATE_KEY,
 } from './app/shellRoutes';
 import { V2Shell } from './components/v2/V2Shell';
 import { V2CustomerProductShell } from './components/v2/V2CustomerProductShell';
 import { V2InternalProductShell } from './components/v2/V2InternalProductShell';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
+import { BackButton } from './components/layout/BackButton';
+import { PageNotFoundNotice } from './components/layout/PageNotFoundNotice';
 import { CustomerTourHost } from './components/customer/tour/CustomerTourHost';
 import { Footer } from './components/layout/Footer';
 import { RouteFallback } from './components/common/RouteFallback';
-import { AccessRestricted } from './components/common/AccessRestricted';
 import { MobileBottomNav } from './components/ui/MobileBottomNav';
 import { LayoutDashboard, Calculator, Menu as MenuIcon } from 'lucide-react';
 
 const CustomerDashboard = lazy(() => import('./components/customer/CustomerDashboard').then((m) => ({ default: m.CustomerDashboard })));
 const CustomerInquiryDetail = lazy(() => import('./components/customer/CustomerInquiryDetail').then((m) => ({ default: m.CustomerInquiryDetail })));
-const CableConfiguratorHub = lazy(() => import('./components/cable-configurator/CableConfiguratorHub').then((m) => ({ default: m.CableConfiguratorHub })));
 const PriceEstimation = lazy(() => import('./components/customer/PriceEstimation').then((m) => ({ default: m.PriceEstimation })));
 const TdsDocumentLibrary = lazy(() => import('./components/customer/TdsDocumentLibrary').then((m) => ({ default: m.TdsDocumentLibrary })));
 const SupportCenter = lazy(() => import('./components/customer/SupportCenter').then((m) => ({ default: m.SupportCenter })));
@@ -51,28 +56,15 @@ const BuildViaParametersPage = lazy(() => import('./components/customer/BuildVia
 const CableStudioPage = lazy(() => import('./components/customer/CableStudioPage'));
 const CustomerProductsPage = lazy(() => import('./components/customer/CustomerProductsPage').then((m) => ({ default: m.CustomerProductsPage })));
 const CustomerOrdersPage = lazy(() => import('./components/customer/CustomerOrdersPage').then((m) => ({ default: m.CustomerOrdersPage })));
-const CommercialFulfillmentWorkspace = lazy(() => import('./components/fulfillment/CommercialFulfillmentWorkspace').then((m) => ({ default: m.CommercialFulfillmentWorkspace })));
 
-const InternalDashboard = lazy(() => import('./components/internal/InternalDashboard').then((m) => ({ default: m.InternalDashboard })));
-const TechnicalOffice = lazy(() => import('./components/internal/TechnicalOffice').then((m) => ({ default: m.TechnicalOffice })));
-const CostingHub = lazy(() => import('./components/internal/CostingHub').then((m) => ({ default: m.CostingHub })));
-const ProductionMonitoring = lazy(() => import('./components/internal/ProductionMonitoring').then((m) => ({ default: m.ProductionMonitoring })));
-const SalesQuotations = lazy(() => import('./components/internal/SalesQuotations').then((m) => ({ default: m.SalesQuotations })));
-const FinanceCollections = lazy(() => import('./components/internal/FinanceCollections').then((m) => ({ default: m.FinanceCollections })));
-const AdministrationHub = lazy(() => import('./components/internal/AdministrationHub').then((m) => ({ default: m.AdministrationHub })));
-const MasterDataHub = lazy(() => import('./components/internal/MasterDataHub').then((m) => ({ default: m.MasterDataHub })));
-const ReportsAnalytics = lazy(() => import('./components/internal/ReportsAnalytics').then((m) => ({ default: m.ReportsAnalytics })));
-const CrmModule = lazy(() => import('./components/crm/module/CrmModule').then((m) => ({ default: m.CrmModule })));
-const CustomerServiceDesk = lazy(() => import('./components/internal/CustomerServiceDesk').then((m) => ({ default: m.CustomerServiceDesk })));
-const LogisticsWorkspace = lazy(() => import('./components/internal/LogisticsWorkspace').then((m) => ({ default: m.LogisticsWorkspace })));
-const OrderReleaseWorkspace = lazy(() => import('./components/fulfillment/OrderReleaseWorkspace'));
-const AuditTrailPage = lazy(() => import('./components/internal/AuditTrailPage'));
-const DepartmentWorkspaces = lazy(() => import('./components/internal/DepartmentWorkspaces').then((m) => ({ default: m.DepartmentWorkspaces })));
 
+import { InternalPortalPages } from './app/InternalPortalPages';
 import { AiAssistantWidget } from './components/ai/AiAssistantWidget';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from './config/featureFlags';
 const UserProfilePage = lazy(() => import('./components/profile/UserProfilePage').then((m) => ({ default: m.UserProfilePage })));
+const DesignPreviewPage = lazy(() => import('./components/ui/pilot/DesignPreviewPage').then((m) => ({ default: m.DesignPreviewPage })));
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { resolveCustomerBranding, type CustomerBranding } from './app/customerBranding';
 
 type CustomerNavState = {
   inquiryId?: string;
@@ -124,7 +116,7 @@ function CustomerPortalPages({
         <ErrorBoundary fallbackTitle="Inquiry Workspace Notice">
           <CustomerInquiryDetail
             inquiryId={inquiryDetailId}
-            onBack={() => navigate(customerPathForTab('price_estimation'))}
+            onBack={() => navigate(lastCustomerListPath() || customerPathForTab('price_estimation'), { state: { restoreList: true } })}
           />
         </ErrorBoundary>
       ) : (
@@ -164,156 +156,6 @@ function CustomerPortalPages({
   );
 }
 
-function InternalPortalPages({
-  onAddNotification,
-  onSetGeneratedCableCode,
-}: {
-  onAddNotification: (notif: SystemNotification) => void;
-  onSetGeneratedCableCode: (code: string) => void;
-}) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const { hasPermission, currentUser } = useAuth();
-  const internalTab = internalTabFromPath(location.pathname) ?? 'overview';
-
-  const goInternalTab = (tab: InternalPortalTab) => {
-    navigate(internalPathForTab(tab));
-  };
-
-  // Focused workspaces (Technical Office, Costing): a blocked module redirects to the role's home.
-  const workspaceRoles = [...(currentUser?.roles || []), currentUser?.role || ''];
-  if (!isInternalTabAllowed(internalTab, workspaceRoles)) {
-    const home = focusedHomeTab(workspaceRoles);
-    if (home) return <Navigate to={internalPathForTab(home)} replace />;
-  }
-
-  return (
-    <>
-      {(internalTab === 'overview') &&
-        (hasPermission('overview') ? (
-          <InternalDashboard onNavigateTab={goInternalTab} />
-        ) : (
-          <AccessRestricted moduleName="Internal Overview Dashboard" />
-        ))}
-
-      {internalTab === 'technical_office' &&
-        (hasPermission('technicalOffice') ? (
-          <TechnicalOffice />
-        ) : (
-          <AccessRestricted moduleName="Technical Office & Cable Specs" />
-        ))}
-
-      {internalTab === 'cable_configurator' && isInternalNavItemHidden('cable_configurator', [...(currentUser?.roles || []), currentUser?.role || '']) && (
-        <AccessRestricted moduleName="Cable Parameters" />
-      )}
-
-      {internalTab === 'cable_configurator' && !isInternalNavItemHidden('cable_configurator', [...(currentUser?.roles || []), currentUser?.role || '']) && (
-        <CableConfiguratorHub
-          onNavigateTab={(tab) => {
-            if (tab === 'price_estimation') {
-              goInternalTab('sales_quotations');
-            }
-          }}
-          onSetGeneratedCableCode={onSetGeneratedCableCode}
-        />
-      )}
-
-      {internalTab === 'costing_pricing' &&
-        (hasPermission('costingPricing') ? (
-          <CostingHub />
-        ) : (
-          <AccessRestricted moduleName="Costing Configuration" />
-        ))}
-
-      {internalTab === 'orders_production' &&
-        (hasPermission('ordersProduction') ? (
-          <ProductionMonitoring />
-        ) : (
-          <AccessRestricted moduleName="Production & Orders Monitoring" />
-        ))}
-
-      {internalTab === 'shipments_logistics' &&
-        (hasPermission('ordersProduction') ? (
-          <LogisticsWorkspace />
-        ) : (
-          <AccessRestricted moduleName="Logistics & Dispatch" />
-        ))}
-
-      {internalTab === 'sales_quotations' &&
-        (hasPermission('salesQuotations') ? (
-          <SalesQuotations onAddNotification={onAddNotification} />
-        ) : (
-          <AccessRestricted moduleName="Sales & CRM Quotations" />
-        ))}
-
-      {internalTab === 'sales_orders' &&
-        (hasPermission('salesQuotations') ? (
-          <CommercialFulfillmentWorkspace />
-        ) : (
-          <AccessRestricted moduleName="Sales Orders Management" />
-        ))}
-
-      {internalTab === 'finance_collections' &&
-        (hasPermission('financeCollections') ? (
-          <FinanceCollections />
-        ) : (
-          <AccessRestricted moduleName="Finance & Collections Ledger" />
-        ))}
-
-      {internalTab === 'user_management' &&
-        (hasPermission('userManagement') ? (
-          <AdministrationHub />
-        ) : (
-          <AccessRestricted moduleName="User Security & RBAC Administration" />
-        ))}
-
-      {internalTab === 'master_data' &&
-        (hasPermission('masterData') ? (
-          <MasterDataHub />
-        ) : (
-          <AccessRestricted moduleName="Master Data Excel Import" />
-        ))}
-
-      {internalTab === 'reports_analytics' &&
-        (hasPermission('reportsAnalytics') ? (
-          <ReportsAnalytics />
-        ) : (
-          <AccessRestricted moduleName="Reports & Power BI Analytics" />
-        ))}
-
-      {internalTab === 'crm' &&
-        (hasPermission('salesQuotations') ? (
-          <CrmModule onOpenInquiry={(id) => navigate(internalPathForTab('sales_quotations'), { state: { inquiryId: id } })} />
-        ) : (
-          <AccessRestricted moduleName="CRM" />
-        ))}
-
-      {internalTab === 'departments' && <DepartmentWorkspaces />}
-
-      {internalTab === 'order_release' &&
-        (hasPermission('salesQuotations') || hasPermission('financeCollections') || hasPermission('ordersProduction') ? (
-          <OrderReleaseWorkspace />
-        ) : (
-          <AccessRestricted moduleName="Order Release" />
-        ))}
-
-      {internalTab === 'audit_trail' &&
-        (hasPermission('userManagement') || hasPermission('salesQuotations') || hasPermission('financeCollections') || hasPermission('reportsAnalytics') || hasPermission('costingPricing') ? (
-          <AuditTrailPage />
-        ) : (
-          <AccessRestricted moduleName="Audit Trail" />
-        ))}
-
-      {internalTab === 'customer_service' &&
-        (hasPermission('salesQuotations') ? (
-          <CustomerServiceDesk />
-        ) : (
-          <AccessRestricted moduleName="Customer Service Desk" />
-        ))}
-    </>
-  );
-}
-
 /**
  * Presentation-only mobile bottom nav for the customer portal. It reuses the
  * design-system `MobileBottomNav` primitive and routes to the SAME customer
@@ -342,26 +184,50 @@ function CustomerBottomNav({
 
 function AuthenticatedShell() {
   const { currentUser, hasPermission, jwtToken } = useAuth();
+  useLiveConnection(jwtToken);
   const location = useLocation();
   const navigate = useNavigate();
   const [darkMode, setDarkMode] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
+  const [customerBranding, setCustomerBranding] = useState<CustomerBranding | null>(null);
   const [selectedCableCode, setSelectedCableCode] = useState(
     'MV-33KV-CU-3C-240-XLPE-PVC-SWA-PVC'
   );
 
   const shellMode: PlatformMode = platformModeForUser(currentUser!);
   const onProfile = isProfilePath(location.pathname);
+  const onDesignPreview = isDesignPreviewPath(location.pathname);
   const customerTab = customerTabFromPath(location.pathname) ?? 'dashboard';
   const internalTab = internalTabFromPath(location.pathname) ?? 'overview';
 
   useEffect(() => {
+    if (!jwtToken || currentUser?.userType !== 'customer') {
+      setCustomerBranding(null);
+      return;
+    }
+    let cancelled = false;
+    void fetch('/api/customer/profile', { headers: { Authorization: `Bearer ${jwtToken}` } })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (!cancelled) setCustomerBranding(resolveCustomerBranding(body?.profile));
+      })
+      .catch(() => {
+        if (!cancelled) setCustomerBranding(resolveCustomerBranding(null));
+      });
+    return () => { cancelled = true; };
+  }, [currentUser?.userType, jwtToken]);
+
+  useEffect(() => {
     if (!currentUser || currentUser.userType !== 'internal') return;
-    if (isProfilePath(location.pathname)) return;
+    if (isProfilePath(location.pathname) || isDesignPreviewPath(location.pathname)) return;
     const targetPerm = INTERNAL_TAB_PERMISSION[internalTab];
     if (targetPerm && !hasPermission(targetPerm)) {
-      navigate(internalPathForTab(firstAuthorizedInternalTab(hasPermission)), { replace: true });
+      const roles = [...(currentUser.roles || []), currentUser.role || ''];
+      const home = internalHomePathForRoles(roles);
+      const homeTab = internalTabFromPath(home.split('?')[0]);
+      const homeUsable = isFocusedWorkspaceUser(roles) && homeTab !== null && homeTab !== internalTab && hasPermission(INTERNAL_TAB_PERMISSION[homeTab]);
+      navigate(homeUsable ? home : internalPathForTab(firstAuthorizedInternalTab(hasPermission)), { replace: true });
     }
     // hasPermission is stable for a given user; omit it to avoid re-running every render.
   }, [currentUser, internalTab, navigate, location.pathname]);
@@ -415,10 +281,12 @@ function AuthenticatedShell() {
     };
 
     loadNotifications();
-    const interval = setInterval(loadNotifications, 10000);
+    // Live refresh (item 8): the bell reloads when a notification for this user arrives; it polls every
+    // 10 s only while the live stream is down.
+    const live = createLiveRefresh([liveTopics.notifications], loadNotifications, { fallbackMs: 10000, resyncMs: 60000, debounceMs: 200, guardEditing: false });
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      live.dispose();
     };
   }, [jwtToken]);
 
@@ -443,20 +311,11 @@ function AuthenticatedShell() {
       }).catch(() => undefined);
     }
     setNotifications((prev) => prev.map((n) => (n.id === notification.id ? { ...n, read: true } : n)));
-    const target = resolveNotificationTarget(notification, shellMode === 'customer' ? 'customer' : 'internal');
-    switch (target.kind) {
-      case 'path':
-        navigate(target.path, target.inquiryId ? { state: { inquiryId: target.inquiryId } } : undefined);
-        return;
-      case 'customer_inquiry':
-        navigate(customerInquiryDetailPath(target.inquiryId));
-        return;
-      case 'internal_inquiry':
-        navigate(internalPathForTab('sales_quotations'), { state: { inquiryId: target.inquiryId } });
-        return;
-      default:
-        return;
-    }
+    // Every notification opens its own record (feedback item 5); the viewer's roles pick the department page
+    // for steps several departments hear about.
+    const viewerRoles = [...(currentUser?.roles || []), currentUser?.role || ''].filter(Boolean);
+    const target = resolveNotificationTarget(notification, shellMode === 'customer' ? 'customer' : 'internal', viewerRoles);
+    if (target.kind === 'path') navigate(target.path, target.inquiryId ? { state: { inquiryId: target.inquiryId } } : undefined);
   };
 
   const costingWorkspace = shellMode !== 'customer' && internalTab === 'costing_pricing' && !onProfile;
@@ -470,6 +329,7 @@ function AuthenticatedShell() {
       notifications={notifications}
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       onNotificationOpen={handleNotificationOpen}
+      customerBranding={customerBranding}
     />
   );
   const sidebar = (
@@ -492,9 +352,16 @@ function AuthenticatedShell() {
       }`}
     >
       <div className={costingWorkspace ? '' : 'w-full mx-auto max-w-[1680px]'}>
+        <BackButton
+          platformMode={shellMode}
+          className={costingWorkspace && !onProfile ? 'px-4 pt-3 sm:px-5 lg:px-7' : 'mb-3'}
+        />
+        {shellMode === 'internal' && <PageNotFoundNotice className="mb-3" />}
         <Suspense fallback={<RouteFallback />}>
         {onProfile ? (
           <UserProfilePage />
+        ) : onDesignPreview ? (
+          <DesignPreviewPage />
         ) : shellMode === 'customer' ? (
           <CustomerPortalPages
             selectedCableCode={selectedCableCode}
@@ -502,10 +369,7 @@ function AuthenticatedShell() {
             notifications={notifications}
           />
         ) : (
-          <InternalPortalPages
-            onAddNotification={handleAddNotification}
-            onSetGeneratedCableCode={setSelectedCableCode}
-          />
+          <InternalPortalPages onAddNotification={handleAddNotification} />
         )}
         </Suspense>
       </div>
@@ -514,6 +378,7 @@ function AuthenticatedShell() {
 
   return (
     <div
+      style={shellMode === 'customer' && customerBranding ? ({ '--customer-brand-primary': customerBranding.primary, '--customer-brand-secondary': customerBranding.secondary } as React.CSSProperties) : undefined}
       className={`min-h-screen ${
         shellMode === 'customer'
           ? 'customer-portal bg-brand-surface text-brand-800'
@@ -587,7 +452,8 @@ function AuthenticatedApp() {
   });
 
   if (decision.action === 'redirect') {
-    return <Navigate to={decision.to} replace />;
+    // An address that is no page of the app: the landing page says so in one line instead of a silent redirect.
+    return <Navigate to={decision.to} replace state={decision.notFound ? { [PAGE_NOT_FOUND_STATE_KEY]: location.pathname } : undefined} />;
   }
 
   const shellKind = resolveAuthenticatedShellKind(location.pathname);

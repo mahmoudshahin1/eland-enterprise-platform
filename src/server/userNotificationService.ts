@@ -5,6 +5,8 @@
 
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
+import { notificationRecordPath } from '../domain/notificationTargets';
+import { CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 
 export interface CreateUserNotificationInput {
   userAccountId?: string | null;
@@ -31,7 +33,8 @@ function requirePrisma() {
 async function fanOutRole(roleCode: string, input: CreateUserNotificationInput) {
   const prisma = requirePrisma();
   const members = await prisma.userRole.findMany({
-    where: { role: { code: roleCode } },
+    // A6: a customer user of an INACTIVE company gets no notice through a role either.
+    where: { role: { code: roleCode }, user: { NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
     select: { userId: true },
   });
   const ids = [...new Set(members.map((m) => m.userId))];
@@ -64,8 +67,41 @@ async function fanOutRole(roleCode: string, input: CreateUserNotificationInput) 
   return { fannedOut: ids.length, roleCode };
 }
 
-export async function createUserNotification(input: CreateUserNotificationInput) {
+/**
+ * Every notification opens its own record (feedback item 5): a caller that passes no link gets the record
+ * page built from its event and entity. The portal is the recipient's: customers get /customer pages.
+ */
+async function withRecordLink(input: CreateUserNotificationInput): Promise<CreateUserNotificationInput> {
+  if (input.link) return input;
+  let portal: 'internal' | 'customer' = /^CUSTOMER/i.test(input.roleCode || '') ? 'customer' : 'internal';
+  const roles = input.roleCode ? [input.roleCode] : [];
+  if (input.userAccountId) {
+    const user = await requirePrisma().userAccount.findUnique({
+      where: { id: input.userAccountId },
+      select: { userType: true, roles: { select: { role: { select: { code: true } } } } },
+    });
+    if (user?.userType === 'customer') portal = 'customer';
+    for (const r of user?.roles ?? []) if (r.role?.code) roles.push(r.role.code);
+  }
+  const link = notificationRecordPath({ eventCode: input.eventCode, entityType: input.entityType, entityId: input.entityId }, portal, roles);
+  return link ? { ...input, link } : input;
+}
+
+/**
+ * A6: true when the recipient is a customer user of an INACTIVE company. Such a user gets no in-app notice from any
+ * path (the recipient queries also leave them out; this is the backstop for notices addressed by user id).
+ */
+export async function recipientIsCustomerOfInactiveCompany(userAccountId: string): Promise<boolean> {
+  const found = await requirePrisma().userAccount.count({ where: { id: userAccountId, ...CUSTOMER_OF_INACTIVE_COMPANY } });
+  return found > 0;
+}
+
+export async function createUserNotification(rawInput: CreateUserNotificationInput) {
   const prisma = requirePrisma();
+  if (rawInput.userAccountId && (await recipientIsCustomerOfInactiveCompany(rawInput.userAccountId))) {
+    return { skipped: true as const, reason: 'CUSTOMER_COMPANY_INACTIVE' as const, userAccountId: rawInput.userAccountId };
+  }
+  const input = await withRecordLink(rawInput);
   if (input.roleCode && !input.userAccountId) {
     return fanOutRole(input.roleCode, input);
   }

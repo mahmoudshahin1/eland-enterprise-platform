@@ -11,6 +11,10 @@ import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { CABLE_SEARCH_FORBIDDEN_RESULT_KEYS } from '../domain/v2AdvancedCableSearch';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_PRESENT = randomTestPassword('Present');
 
 dotenv.config();
 
@@ -61,7 +65,7 @@ describe('V2 presentation pipeline — customer to quotation', () => {
         email: `pres-vip-${suffix}@test.local`,
         fullName: 'Presentation Buyer',
         userType: 'customer',
-        passwordHash: await hashPassword('Present@2026!'),
+        passwordHash: await hashPassword(PW_PRESENT),
         status: 'ACTIVE',
       },
     });
@@ -71,7 +75,7 @@ describe('V2 presentation pipeline — customer to quotation', () => {
         email: `pres-oth-${suffix}@test.local`,
         fullName: 'Other Buyer',
         userType: 'customer',
-        passwordHash: await hashPassword('Present@2026!'),
+        passwordHash: await hashPassword(PW_PRESENT),
         status: 'ACTIVE',
       },
     });
@@ -80,6 +84,17 @@ describe('V2 presentation pipeline — customer to quotation', () => {
         { customerId: vipCustomer.id, userAccountId: vipUser.id, status: 'ACTIVE' },
         { customerId: otherCustomer.id, userAccountId: otherUser.id, status: 'ACTIVE' },
       ],
+    });
+    const portalLinks = await prisma.customerUser.findMany({
+      where: { userAccountId: { in: [vipUser.id, otherUser.id] } },
+      select: { id: true },
+    });
+    await prisma.customerUserPermission.createMany({
+      data: portalLinks.flatMap((link) => DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+        customerUserId: link.id,
+        permissionCode,
+        createdBy: 'v2-presentation-pipeline-test',
+      }))),
     });
     await prisma.userRole.createMany({
       data: [
@@ -100,12 +115,12 @@ describe('V2 presentation pipeline — customer to quotation', () => {
     const login = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: vipUser.email, password: 'Present@2026!' }),
+      body: JSON.stringify({ email: vipUser.email, password: PW_PRESENT }),
     });
     const otherLogin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: otherUser.email, password: 'Present@2026!' }),
+      body: JSON.stringify({ email: otherUser.email, password: PW_PRESENT }),
     });
     vipToken = login.body.accessToken as string;
     otherToken = otherLogin.body.accessToken as string;

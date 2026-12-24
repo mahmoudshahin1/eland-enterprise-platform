@@ -1,0 +1,136 @@
+import React from 'react';
+import { MARKET_REGIONS, REGION_LABEL, type MarketRegion } from '../../../services/quotationFlowApiService';
+import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
+import { CustomerPicker } from './CustomerPicker';
+import type { CustomerSearchState } from './useNewQuotation';
+import { neededByWarning, todayIso, type DetailsAction, type DetailsTextField, type NewQuotationDetails } from './newQuotationModel';
+
+/** A labelled control with a required marker and a hint or warning line under it. */
+const FormField: React.FC<{
+  label: string;
+  required?: boolean;
+  hint?: React.ReactNode;
+  warning?: string | null;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ label, required, hint, warning, className = '', children }) => (
+  <label className={`eq-label ${className}`}>
+    <span className="font-semibold">
+      {label}
+      {required && <span className="text-[#f05335]" aria-hidden> *</span>}
+    </span>
+    {children}
+    {warning ? (
+      <span className="text-[12px] text-[#b3361f]">{warning}</span>
+    ) : hint ? (
+      <span className="text-[12px] text-slate-500">{hint}</span>
+    ) : null}
+  </label>
+);
+
+interface Props {
+  details: NewQuotationDetails;
+  dispatch: (a: DetailsAction) => void;
+  customerQuery: string;
+  onCustomerQuery: (q: string) => void;
+  customerOptions: IntakeCustomerOption[];
+  customerSearchState: CustomerSearchState;
+  onRetryCustomerSearch: () => void;
+}
+
+export function regionHint(details: NewQuotationDetails): string {
+  if (details.region.source === 'customer') return "From the customer's default region. You can change it.";
+  const customerDefault = details.customer?.defaultMarketRegion;
+  if (details.region.source === 'sales' && customerDefault && details.region.region && details.region.region !== customerDefault) {
+    return `Chosen for this quotation. Customer default: ${REGION_LABEL[customerDefault]}.`;
+  }
+  if (details.customer && !details.customer.defaultMarketRegion && !details.region.region) return 'This customer has no default region. Needed to send to the Technical Office.';
+  return 'Needed to send to the Technical Office.';
+}
+
+/** Section 1 of New Quotation: who the quotation is for and how it is routed. */
+export const NewQuotationDetailsForm: React.FC<Props> = ({
+  details,
+  dispatch,
+  customerQuery,
+  onCustomerQuery,
+  customerOptions,
+  customerSearchState,
+  onRetryCustomerSearch,
+}) => {
+  const text = (field: DetailsTextField) => ({
+    value: details[field],
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => dispatch({ type: 'setText', field, value: e.target.value }),
+  });
+  const customer = details.customer;
+  const isVip = customer?.defaultInquiryProcessCode === 'VIP_FAST_TRACK';
+  const terms = [customer?.paymentTerms, customer?.defaultCurrency].filter(Boolean).join(' · ');
+
+  return (
+    <section className="eq-card p-4 space-y-4" aria-labelledby="intake-details-title" data-testid="intake-details">
+      <h2 id="intake-details-title" className="eq-h2 text-[#0050a2]">1 · Customer and request</h2>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="eq-label sm:col-span-2 xl:col-span-1">
+          <span className="font-semibold">
+            Customer<span className="text-[#f05335]" aria-hidden> *</span>
+          </span>
+          <CustomerPicker
+            customer={customer}
+            query={customerQuery}
+            onQuery={onCustomerQuery}
+            options={customerOptions}
+            searchState={customerSearchState}
+            onRetry={onRetryCustomerSearch}
+            onPick={(c) => dispatch({ type: 'pickCustomer', customer: c })}
+            onClear={() => dispatch({ type: 'clearCustomer' })}
+          />
+          {customer && (
+            <span className="text-[12px] text-slate-500" data-testid="intake-customer-terms">
+              Standard sales-led workflow{isVip ? ' (VIP fast track applies only to inquiries the customer creates)' : ''}
+              {terms ? ` · ${terms}` : ''}
+            </span>
+          )}
+        </div>
+        <FormField label="Contact" hint={customer ? undefined : 'Filled from the customer’s primary contact.'}>
+          <input className="eq-input" {...text('contact')} />
+        </FormField>
+        <FormField label="Needed by" required warning={neededByWarning(details.neededBy)}>
+          <input type="date" className="eq-input" min={todayIso()} aria-required {...text('neededBy')} />
+        </FormField>
+        <FormField label="Region" hint={regionHint(details)}>
+          <select
+            aria-label="Region"
+            className="eq-input"
+            value={details.region.region}
+            onChange={(e) => dispatch({ type: 'setRegion', region: e.target.value as MarketRegion | '' })}
+          >
+            <option value="">Choose later…</option>
+            {MARKET_REGIONS.map((r) => (
+              <option key={r.value} value={r.value}>{r.label}</option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Priority">
+          <select
+            aria-label="Priority"
+            className={`eq-input${details.priority === 'URGENT' ? ' border-[#f05335] font-semibold text-[#f05335]' : ''}`}
+            value={details.priority}
+            onChange={(e) => dispatch({ type: 'setPriority', priority: e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL' })}
+          >
+            <option value="NORMAL">Normal</option>
+            <option value="URGENT">Urgent</option>
+          </select>
+        </FormField>
+        <FormField label="Customer enquiry ref">
+          <input className="eq-input" {...text('enquiryRef')} />
+        </FormField>
+        <FormField label="Project">
+          <input className="eq-input" {...text('project')} />
+        </FormField>
+        <FormField label="Notes for the team" className="sm:col-span-2 xl:col-span-3">
+          <textarea rows={2} className="eq-input" {...text('notes')} />
+        </FormField>
+      </div>
+    </section>
+  );
+};

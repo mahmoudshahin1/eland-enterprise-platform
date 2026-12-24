@@ -3,7 +3,15 @@
  * The server enforces the same rules; the UI uses them to decide which buttons to offer.
  */
 
-export type SalesWorkbenchState = 'READY_FOR_SALES' | 'IN_PROGRESS' | 'QUOTED' | 'WON' | 'LOST' | 'RETURNED';
+export type SalesWorkbenchState =
+  | 'READY_FOR_SALES'
+  | 'IN_PROGRESS'
+  | 'QUOTED'
+  | 'WON'
+  | 'LOST'
+  | 'RETURNED'
+  /** The customer replaced this version with a new one: the request is closed and read-only for Sales. */
+  | 'CANCELLED_BY_CUSTOMER';
 
 export const SALES_OUTCOMES = ['WON', 'LOST', 'RETURNED'] as const;
 export type SalesOutcome = (typeof SALES_OUTCOMES)[number];
@@ -15,7 +23,11 @@ export const SALES_WORKBENCH_STATE_LABEL: Record<SalesWorkbenchState, string> = 
   WON: 'Won',
   LOST: 'Lost',
   RETURNED: 'Returned',
+  CANCELLED_BY_CUSTOMER: 'Cancelled by the customer',
 };
+
+/** salesOutcome written when the customer replaces a version that Sales holds (see copyInquiryToNewVersion). */
+export const SALES_OUTCOME_CANCELLED_BY_CUSTOMER = 'CANCELLED_BY_CUSTOMER';
 
 export interface SalesStateInput {
   salesOutcome: string | null | undefined;
@@ -30,6 +42,7 @@ export function deriveSalesState(input: SalesStateInput): SalesWorkbenchState {
   if (outcome === 'WON') return 'WON';
   if (outcome === 'LOST') return 'LOST';
   if (outcome === 'RETURNED') return 'RETURNED';
+  if (outcome === SALES_OUTCOME_CANCELLED_BY_CUSTOMER) return 'CANCELLED_BY_CUSTOMER';
   const quotation = String(input.quotationStatus || '').toUpperCase();
   if (quotation === 'ACCEPTED') return 'WON';
   if (quotation === 'REJECTED') return 'LOST';

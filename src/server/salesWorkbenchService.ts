@@ -1,5 +1,6 @@
 /** Sales workbench orchestration: actor rights, visibility, guarded actions, audit and notifications. */
 
+import type { Prisma } from '@prisma/client';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { assertCanManageQuotations } from './rbac';
@@ -25,6 +26,7 @@ import { checkSalesAction, SALES_ASSIGN_CONFLICT_MESSAGE, type SalesAction, type
 import { countBySalesPill } from '../domain/salesStatusGroups';
 import { customCableActorFrom, tcrStatusForCustomCableState, transitionCustomCable, type CustomCableState } from '../domain/customCableWorkflow';
 import type { WorkflowNotificationContext, WorkflowNotificationEvent } from '../domain/workflowNotificationPlan';
+import { cancelReasonProblem, normalizeCancelReason, readCancelRequest } from '../domain/inquiryCancelRequest';
 
 type Coded = Error & { code: string; details?: unknown };
 const fail = (code: string, message: string): never => {
@@ -194,5 +196,90 @@ export async function runQuotationStep(idOrNumber: string, step: 'generate' | 's
   if (!sales.isManager && row.salesAssigneeUserId !== sales.userId) fail('UNAUTHORIZED', 'Only the assigned Sales user or a Sales manager can do this.');
   if (step === 'generate') await createV2QuotationDraft(row.id, actor);
   else await issueV2Quotation(row.id, actor);
+  return getSalesRequestDetail(row.id, actor);
+}
+
+/**
+ * Sales answers a customer's cancel request (made after the sales order was created).
+ * Confirm runs the normal cancel (inquiry and sales orders cancelled); decline needs a reply the customer reads.
+ * Same rights as the other workbench actions: a Sales user who can see the request, and when someone holds it,
+ * only that user or a Sales manager.
+ */
+export async function decideCancelRequest(
+  idOrNumber: string,
+  decision: 'confirm' | 'decline',
+  input: { reason?: unknown },
+  actor: RequestActor
+) {
+  const sales = resolveSalesActor(actor);
+  const row = await loadVisible(idOrNumber, sales);
+  if (row.salesAssigneeUserId && !sales.isManager && row.salesAssigneeUserId !== sales.userId) {
+    fail('UNAUTHORIZED', 'Only the assigned Sales user or a Sales manager can answer this cancel request.');
+  }
+  const request = readCancelRequest(row.commercialMetadata);
+  if (!request || request.status !== 'PENDING') fail('INVALID_STATE', 'There is no cancel request waiting on this inquiry.');
+  const pending = request as NonNullable<typeof request>;
+  const replyReason = normalizeCancelReason(input.reason);
+  if (decision === 'decline') {
+    const problem = cancelReasonProblem(input.reason, 'the reply to the customer');
+    if (problem) fail('VALIDATION_FAILED', problem);
+  }
+
+  const actorName = actor.name || actor.email || null;
+  const decidedAt = new Date().toISOString();
+  const decided = {
+    ...pending,
+    status: decision === 'confirm' ? 'CONFIRMED' : 'DECLINED',
+    decidedAt,
+    decidedBy: actorName,
+    replyReason: decision === 'decline' ? replyReason : null,
+  };
+
+  const prisma = (await import('./db')).getPrisma();
+  if (!prisma) fail('DB_UNAVAILABLE', 'Database is not configured.');
+  const inquiry = await prisma!.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+  // Re-check on the fresh row: someone else may have answered in the meantime.
+  if (readCancelRequest(inquiry.commercialMetadata)?.status !== 'PENDING' || inquiry.status === 'CANCELLED') {
+    fail('CONFLICT', 'This cancel request was answered by someone else. Refresh and try again.');
+  }
+
+  if (decision === 'confirm') {
+    const { applyInquiryCancellation } = await import('./commercialRepository');
+    await applyInquiryCancellation(inquiry, actor, { reason: pending.reason, byCustomer: true, cancelRequest: decided });
+  } else {
+    const claimed = await prisma!.$transaction(async (tx) => {
+      const locked = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: row.id } });
+      if (readCancelRequest(locked.commercialMetadata)?.status !== 'PENDING') return false;
+      const meta = (locked.commercialMetadata && typeof locked.commercialMetadata === 'object' && !Array.isArray(locked.commercialMetadata)
+        ? locked.commercialMetadata
+        : {}) as Record<string, unknown>;
+      await tx.commercialInquiry.update({ where: { id: row.id }, data: { commercialMetadata: { ...meta, cancelRequest: decided } as Prisma.InputJsonValue } });
+      return true;
+    });
+    if (!claimed) fail('CONFLICT', 'This cancel request was answered by someone else. Refresh and try again.');
+  }
+
+  await appendServerAudit({
+    actorId: actor.id,
+    actorName,
+    entity: 'CommercialInquiry',
+    entityId: row.inquiryNumber,
+    action: decision === 'confirm' ? 'CANCEL_REQUEST_CONFIRMED' : 'CANCEL_REQUEST_DECLINED',
+    oldValue: { cancelRequest: pending },
+    newValue: { cancelRequest: decided },
+    message:
+      decision === 'confirm'
+        ? `Sales confirmed the customer's cancel request on ${row.inquiryNumber}`
+        : `Sales declined the customer's cancel request on ${row.inquiryNumber}. Reply: ${replyReason}`,
+  }).catch((err) => console.warn('[sales-workbench] audit failed', row.inquiryNumber, err));
+
+  await notify(decision === 'confirm' ? 'SALES_CANCEL_REQUEST_CONFIRMED' : 'SALES_CANCEL_REQUEST_DECLINED', {
+    inquiryId: row.id,
+    inquiryNumber: row.inquiryNumber,
+    customerName: row.customerName,
+    customerMasterId: row.customerMasterId,
+    reason: decision === 'decline' ? replyReason : null,
+  }).catch((err) => console.warn('[sales-workbench] notification failed', row.inquiryNumber, err));
+
   return getSalesRequestDetail(row.id, actor);
 }

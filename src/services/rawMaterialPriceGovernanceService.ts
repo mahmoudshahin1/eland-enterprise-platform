@@ -276,12 +276,18 @@ export function getValidRawMaterialPrice(
     };
   }
 
-  // A missing, unsupported or incompatible UOM never stops pricing: fall back to the remaining approved prices.
-  // The costing line then applies the price at factor 1 and carries a UOM warning.
+  // A governed price must be compatible with the BOM consumption UOM. Costing utilities may
+  // display a warning for legacy/manual calculations, but price readiness must block ambiguity.
   const withUom = currencyMatched.filter((p) => canonicalizePriceUom(p.uom));
   const uomPool = withUom.length ? withUom : currencyMatched;
   const compatible = uomPool.filter((p) => priceUomsAreCompatible(p.uom, requiredUom));
-  const uomMatched = compatible.length ? compatible : uomPool;
+  if (!compatible.length) {
+    return {
+      code: 'PRICE_UOM_INCOMPATIBLE',
+      message: `Approved price UOM ${uomPool[0]?.uom || 'unknown'} is incompatible with required BOM UOM ${requiredUom}.`,
+    };
+  }
+  const uomMatched = compatible;
 
   const exactUom = uomMatched.filter(
     (p) => canonicalizePriceUom(p.uom) === canonicalizePriceUom(requiredUom)

@@ -3,9 +3,13 @@
  *
  * The server stores an in-app `link` on every notification it creates. The link is untrusted input
  * for navigation purposes (it travels through the API), so it is only followed when it is a plain
- * in-app relative path inside the user's own portal. Anything else falls back to the previous
- * behaviour so old notifications without a link, and malformed links, keep working.
+ * in-app relative path inside the user's own portal. Anything else (old rows without a link, generic
+ * landing links, malformed links) opens the record rebuilt from the stored event and entity.
  */
+
+import { notificationRecordPath } from './notificationTargets';
+import { isInternalTabAllowed, type InternalNavTab } from './internalNavPolicy';
+import { internalTabFromPath } from '../app/shellRoutes';
 
 export type NotificationAudience = 'internal' | 'customer';
 
@@ -19,10 +23,6 @@ export interface NotificationNavigationInput {
 export type NotificationTarget =
   /** Follow this in-app path (query string included). `inquiryId` rides along as router state for inquiry-based rows. */
   | { kind: 'path'; path: string; inquiryId?: string }
-  /** Old customer behaviour: open the inquiry detail. */
-  | { kind: 'customer_inquiry'; inquiryId: string }
-  /** Old internal behaviour: open the Sales quotations module on that inquiry. */
-  | { kind: 'internal_inquiry'; inquiryId: string }
   | { kind: 'none' };
 
 const PORTAL_PREFIX: Record<NotificationAudience, string> = {
@@ -48,46 +48,62 @@ export function sanitizeNotificationLink(link: unknown, audience: NotificationAu
   return value;
 }
 
-const TO_EVENT_CODES = new Set([
-  'CUSTOMER_TO_TO',
-  'TO_ASSIGNED_TO_ENGINEER',
-  'TO_SUBMITTED_FOR_APPROVAL',
-  'TO_RETURNED_TO_ENGINEER',
-  'COSTING_RETURNED_TO_TO',
-  'STANDARD_TO_REQUIRED',
-  'TO_REJECTED',
-  'CUSTOMER_TCR_MESSAGE',
-]);
-const SALES_EVENT_CODES = new Set(['SALES_ASSIGNED', 'SALES_RELEASED', 'SALES_WON', 'SALES_LOST']);
-const COSTING_EVENT_CODES = new Set(['SALES_RETURNED_TO_COSTING', 'TO_TO_COSTING', 'COSTING_TO_COSTING_APPROVAL', 'COSTING_APPROVAL_RETURNED', 'VIP_AUTO_COST_FALLBACK']);
+/** Sales links stored before feedback item 5 opened the Technical Office path tab; they now open the quotation. */
+const OLD_SALES_PATH_LINK = /^\/internal\/quotations\?tab=technical_path&inquiry=([^&#]+)$/;
+/** Older Sales links focused the inquiry in the Sales workbench, whose list may not hold it (Sales-created quotations). */
+const OLD_SALES_REQUEST_LINK = /^\/internal\/quotations\?request=([^&#]+)$/;
 
-/** Internal fallback for link-less (older) notifications: Technical Office / Costing events open their own workspace. */
-function internalEventFallbackPath(eventCode: string | null | undefined): string | null {
-  if (!eventCode) return null;
-  if (SALES_EVENT_CODES.has(eventCode)) return '/internal/quotations';
-  if (eventCode === 'SALES_RETURNED_TO_TO') return '/internal/technical-office?tab=custom_cables';
-  if (TO_EVENT_CODES.has(eventCode)) return '/internal/technical-office?tab=custom_cables';
-  if (COSTING_EVENT_CODES.has(eventCode)) return '/internal/costing';
-  return null;
+/**
+ * A stored link that does not name the notification's record (a department landing page, or a Sales request
+ * focus on another id) is replaced by the record page built from the stored event and entity.
+ */
+function linkNamesRecord(path: string, entityId: string | null): boolean {
+  if (!entityId) return true;
+  return path.includes(entityId) || path.includes(encodeURIComponent(entityId));
 }
 
+/** Older STANDARD_TO_REQUIRED rows stored the inquiry as entity and the open request's page as link. */
+const TO_REQUEST_LINK = /^\/internal\/technical-office\/requests\/[^/?#]+$/;
+
+/** True when the viewer's menu holds the page (the router would otherwise send them to their home page). */
+function viewerCanOpen(path: string, audience: NotificationAudience, viewerRoles: readonly string[]): boolean {
+  if (audience !== 'internal' || !viewerRoles.some(Boolean)) return true;
+  const tab = internalTabFromPath(path.split(/[?#]/)[0]);
+  return tab === null || isInternalTabAllowed(tab as InternalNavTab, viewerRoles);
+}
+
+/**
+ * Where a clicked notification goes: its stored link when that opens the record, otherwise the record page
+ * rebuilt from the stored event and entity (rows stored without a link, or with a generic one, still open
+ * their record). `viewerRoles` picks the department for events heard by several departments.
+ */
 export function resolveNotificationTarget(
   notification: NotificationNavigationInput,
-  audience: NotificationAudience
+  audience: NotificationAudience,
+  viewerRoles: readonly string[] = []
 ): NotificationTarget {
-  const entityId = notification.entityId || null;
-  const inquiryId = notification.entityType !== 'TechnicalOfficeRequest' && entityId ? entityId : undefined;
+  const entityId = (notification.entityId || '').trim() || null;
+  const kind = (notification.entityType || '').replace(/[^a-z]/gi, '').toLowerCase();
+  const inquiryId = entityId && (kind === '' || kind === 'commercialinquiry') ? entityId : undefined;
+  const withState = (path: string): NotificationTarget =>
+    inquiryId && audience === 'internal' ? { kind: 'path', path, inquiryId } : { kind: 'path', path };
 
-  const path = sanitizeNotificationLink(notification.link, audience);
-  if (path) return inquiryId && audience === 'internal' ? { kind: 'path', path, inquiryId } : { kind: 'path', path };
-
-  // Fallback: the behaviour before notifications carried a link.
-  if (audience === 'internal') {
-    const eventPath = internalEventFallbackPath(notification.eventCode);
-    if (eventPath) return { kind: 'path', path: eventPath };
-  }
-  if (audience === 'customer' && notification.eventCode === 'STAFF_TCR_REPLY') return { kind: 'path', path: '/customer/cable-requests' };
-  if (!entityId) return { kind: 'none' };
-  if (audience === 'customer') return { kind: 'customer_inquiry', inquiryId: entityId };
-  return inquiryId ? { kind: 'internal_inquiry', inquiryId } : { kind: 'none' };
+  const stored = sanitizeNotificationLink(notification.link, audience);
+  const rebuilt = () => sanitizeNotificationLink(notificationRecordPath(notification, audience, viewerRoles), audience);
+  // The stored link, when it opens the record (old link shapes are mapped to today's page).
+  const fromLink = ((): string | null => {
+    if (!stored) return null;
+    const oldSales = OLD_SALES_PATH_LINK.exec(stored);
+    if (oldSales) return `/internal/quotations?inquiry=${oldSales[1]}`;
+    const oldRequest = OLD_SALES_REQUEST_LINK.exec(stored);
+    if (oldRequest && inquiryId && decodeURIComponent(oldRequest[1]) === inquiryId) return `/internal/quotations?inquiry=${oldRequest[1]}`;
+    if (notification.eventCode === 'STANDARD_TO_REQUIRED' && TO_REQUEST_LINK.test(stored)) return stored;
+    return linkNamesRecord(stored, entityId) ? stored : null;
+  })();
+  // A link to a page outside the viewer's menu (one link stored for several departments) is rebuilt for the viewer.
+  if (fromLink && viewerCanOpen(fromLink, audience, viewerRoles)) return withState(fromLink);
+  const own = rebuilt();
+  if (own && (viewerCanOpen(own, audience, viewerRoles) || !fromLink)) return withState(own);
+  if (fromLink) return withState(fromLink);
+  return stored ? withState(stored) : { kind: 'none' };
 }

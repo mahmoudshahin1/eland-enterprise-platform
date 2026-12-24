@@ -32,10 +32,43 @@ export interface GovernedExchangeRateRecord {
   fromCurrency: string;
   toCurrency: string;
   rate: number;
+  /** Buy side of the pair when stored (CBE buy); `rate` is the sell side. */
+  buyRate?: number | null;
   effectiveFrom: Date | null;
   effectiveTo: Date | null;
   workflowStatus: string;
   code?: string;
+  /** When the row was approved / created: the rate's date when it has no effectiveFrom. */
+  approvedAt?: Date | null;
+  createdAt?: Date | null;
+}
+
+/** The day a governed rate applies from: effectiveFrom, else when it was approved, else when it was created. */
+export function governedRateDate(record: Pick<GovernedExchangeRateRecord, 'effectiveFrom' | 'approvedAt' | 'createdAt'>): Date | null {
+  return record.effectiveFrom ?? record.approvedAt ?? record.createdAt ?? null;
+}
+
+/**
+ * The stored buy side of a CostingExchangeRate row (column buyRate, added by migration 20261219120000), or null.
+ * Read without the generated Prisma type so it works before and after the client is generated again.
+ */
+export function storedBuyRate(row: unknown): number | null {
+  const v = row && typeof row === 'object' ? (row as { buyRate?: unknown }).buyRate : undefined;
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * A buy rate typed or imported with an exchange rate: undefined = not sent (leave as is), null = none (cleared),
+ * else a positive number. Anything else is refused.
+ */
+export function parseBuyRateInput(value: unknown): { ok: true; value: number | null | undefined } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null || value === '') return { ok: true, value: null };
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, error: 'buyRate must be a positive number when it is given.' };
+  return { ok: true, value: n };
 }
 
 export interface FxConversionContext {
@@ -52,6 +85,8 @@ export interface FxConversionContext {
 
 export interface FxResolution {
   rate: number;
+  /** Buy side, only for a rate-table rate that stores one (the CostSheet BUY basis); absent otherwise. */
+  buyRate?: number;
   source: FxRateSource;
   fromCurrency: string;
   toCurrency: string;
@@ -67,6 +102,15 @@ export interface FxSnapshotEntry {
 }
 
 /** Normalize LE ↔ EGP and trim. */
+/**
+ * A CBE buy rate is stored only on a rate to LE (the CBE quotes foreign currencies in pounds). Null when allowed,
+ * else the reason. `buyRate` null / undefined (none) is always allowed.
+ */
+export function buyRateCurrencyError(toCurrency: string | null | undefined, buyRate: number | null | undefined): string | null {
+  if (buyRate === null || buyRate === undefined) return null;
+  return normalizeCostingCurrency(toCurrency) === 'LE' ? null : 'A buy rate can only be stored on a rate to LE (Egyptian pound).';
+}
+
 export function normalizeCostingCurrency(currency?: string | null): string {
   const c = (currency || '').trim().toUpperCase();
   if (!c) return '';
@@ -116,8 +160,10 @@ function findGovernedRate(
     )
   );
   if (direct) {
+    const buy = Number(direct.buyRate);
     return {
       rate: Number(direct.rate),
+      ...(buy > 0 ? { buyRate: buy } : {}),
       source: 'GOVERNED_TABLE',
       fromCurrency: from,
       toCurrency: to,
@@ -134,8 +180,10 @@ function findGovernedRate(
     )
   );
   if (inverse && Number(inverse.rate) > 0) {
+    const buy = Number(inverse.buyRate);
     return {
       rate: 1 / Number(inverse.rate),
+      ...(buy > 0 ? { buyRate: 1 / buy } : {}),
       source: 'GOVERNED_TABLE_INVERSE',
       fromCurrency: from,
       toCurrency: to,
@@ -225,6 +273,7 @@ export function resolveFxRate(
         ok: true,
         resolution: {
           rate: Number(toBase.rate) * Number(fromBase.rate),
+          ...(toBase.buyRate != null && fromBase.buyRate != null ? { buyRate: toBase.buyRate * fromBase.buyRate } : {}),
           source: 'GOVERNED_TABLE_VIA_BASE',
           fromCurrency: from,
           toCurrency: to,

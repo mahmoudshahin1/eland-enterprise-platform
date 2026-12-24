@@ -6,17 +6,30 @@ RUN apk add --no-cache openssl ca-certificates python3 make g++
 
 WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=4096
+# Optional npm registry/mirror (build configuration only). Unset => npm default registry.
+# With a mirror, npm's default replace-registry-host=npmjs rewrites registry.npmjs.org `resolved`
+# URLs in the lockfile to the mirror; integrity hashes are still verified. TLS stays on.
+ARG NPM_CONFIG_REGISTRY
 # Do not set NODE_ENV here — vite.config.ts rejects a non-production NODE_ENV from .env;
 # .env is dockerignored, so the build stays clean.
 
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000
+# Optional corporate TLS-inspection root CA (never committed, never baked into the image):
+#   docker build --secret id=corp_ca,src=<path-to-root-ca.pem> ...
+# Absent => behaviour is unchanged. TLS verification is never disabled.
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi; \
+  npm ci --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000
 
 COPY . .
-RUN npx prisma generate && npm run build
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi; \
+  npx prisma generate && npm run build
 
 FROM node:20.20.2-alpine AS runtime
+
+ARG NPM_CONFIG_REGISTRY
 
 RUN apk add --no-cache openssl ca-certificates \
   && addgroup -g 1001 -S eland \
@@ -29,7 +42,9 @@ ENV HOST=0.0.0.0
 
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci --omit=dev --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 \
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/corp_ca; fi; \
+  npm ci --omit=dev --maxsockets=3 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 \
   && npx prisma generate \
   && chown -R eland:eland /app
 
@@ -42,6 +57,9 @@ COPY --chown=eland:eland database ./database
 COPY --chown=eland:eland docker/entrypoint.sh docker/dbcheck.cjs docker/applyCostingSeed.cjs ./docker/
 # Strip Windows line endings in case the package was unzipped or edited on Windows.
 RUN sed -i 's/\r$//' docker/entrypoint.sh && chmod +x docker/entrypoint.sh
+# Uploaded files (.storage). Made here, owned by the app user, so a named volume mounted on it (deploy/onprem: shared
+# by the app and the worker) starts writable. dist/ holds both dist/server.cjs and dist/worker.cjs (npm run build).
+RUN mkdir -p /app/.storage && chown eland:eland /app/.storage
 
 USER eland
 EXPOSE 3847

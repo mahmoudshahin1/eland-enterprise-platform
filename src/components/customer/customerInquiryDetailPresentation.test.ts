@@ -54,6 +54,11 @@ describe('customerInquiryDetailPresentation', () => {
       { id: 'quotation', label: 'Quotation', count: 1 },
     ]);
     assert.equal(withQuotation.find((tab) => tab.id === 'quotation')?.overflow, false);
+    const withVersions = customerInquiryPresentationTabs([
+      { id: 'lines', label: 'Cables', count: 1 },
+      { id: 'history', label: 'Versions', count: 2 },
+    ]);
+    assert.deepEqual(withVersions.find((tab) => tab.id === 'history'), { id: 'history', label: 'Versions', count: 2 });
     assert.equal(tabs.find((tab) => tab.id === 'overview')?.overflow, true);
   });
 
@@ -62,6 +67,8 @@ describe('customerInquiryDetailPresentation', () => {
     assert.equal(workspaceTabForPresentation('lines'), 'lines');
     assert.equal(presentationTabFromWorkspace('cutting'), 'cutting_drums');
     assert.equal(presentationTabFromWorkspace('drum_plan'), 'cutting_drums');
+    assert.equal(workspaceTabForPresentation('history'), 'history');
+    assert.equal(presentationTabFromWorkspace('history'), 'history');
     assert.equal(isCustomerCuttingDrumsTab('drum_plan'), true);
     assert.equal(isCustomerCuttingDrumsTab('container_study' as InquiryWorkspaceTab), false);
   });
@@ -335,12 +342,19 @@ describe('customer Cutting & Drums workspace', () => {
     assert.equal(quotedSteps[1].state, 'current');
     assert.equal(quotedSteps[2].state, 'upcoming');
 
+    // Calculate keeps the version a Draft; Approve & Send to Sales makes it Submitted.
     const notSubmittedSteps = resolveInquiryLifecycleSteps({
       status: 'DRAFT',
       commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED' },
     });
-    assert.equal(notSubmittedSteps[0].state, 'complete');
-    assert.equal(notSubmittedSteps[1].state, 'current');
+    assert.equal(notSubmittedSteps[0].state, 'current');
+    assert.equal(notSubmittedSteps[1].state, 'upcoming');
+    const sentSteps = resolveInquiryLifecycleSteps({
+      status: 'DRAFT',
+      commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true },
+    });
+    assert.equal(sentSteps[0].state, 'complete');
+    assert.equal(sentSteps[1].state, 'current');
 
     const acceptedLifecycleSteps = resolveInquiryLifecycleSteps({
       status: 'QUOTED',
@@ -350,9 +364,11 @@ describe('customer Cutting & Drums workspace', () => {
     assert.equal(acceptedLifecycleSteps[1].state, 'complete');
     assert.equal(acceptedLifecycleSteps[2].state, 'current');
 
+    // Sent to Sales and the offer issued: Approved is current.
     const customerApprovedSteps = resolveInquiryLifecycleSteps({
       status: 'QUOTED',
       commercialMetadata: { portalLifecycle: 'NOT_SUBMITTED', submittedToSales: true },
+      quotations: [{ status: 'SUBMITTED' }] as never,
     });
     assert.equal(customerApprovedSteps[1].state, 'complete');
     assert.equal(customerApprovedSteps[2].state, 'current');

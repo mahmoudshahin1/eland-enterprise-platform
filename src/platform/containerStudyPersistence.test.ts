@@ -18,6 +18,9 @@ import { activateAlgorithmConfiguration } from '../server/algorithmConfiguration
 import { captureInputSnapshot } from '../server/containerStudyRepository';
 import { ALLOCATION_KIND_PHYSICAL } from '../domain/containerStudyValidation';
 import { ensureNumberSequencesAheadOfExisting } from '../server/testNumberSequenceIsolation';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_CSTTEST = randomTestPassword('CstTest');
 
 function testLineage(drums: Array<{ sourceLineId: string; quantity: number }>) {
   const pins = drums.map((d, i) => ({
@@ -87,7 +90,7 @@ describe('Task 05I-DD — Container Study persistence foundation', () => {
         email: `cst-int-${suffix}@test.local`,
         fullName: 'CST Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('CstTest@2026!'),
+        passwordHash: await hashPassword(PW_CSTTEST),
         status: 'ACTIVE',
       },
     });
@@ -97,7 +100,7 @@ describe('Task 05I-DD — Container Study persistence foundation', () => {
         email: `cst-a-${suffix}@test.local`,
         fullName: 'CST A',
         userType: 'customer',
-        passwordHash: await hashPassword('CstTest@2026!'),
+        passwordHash: await hashPassword(PW_CSTTEST),
         status: 'ACTIVE',
       },
     });
@@ -107,7 +110,7 @@ describe('Task 05I-DD — Container Study persistence foundation', () => {
         email: `cst-b-${suffix}@test.local`,
         fullName: 'CST B',
         userType: 'customer',
-        passwordHash: await hashPassword('CstTest@2026!'),
+        passwordHash: await hashPassword(PW_CSTTEST),
         status: 'ACTIVE',
       },
     });
@@ -164,17 +167,17 @@ describe('Task 05I-DD — Container Study persistence foundation', () => {
     const loginI = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'CstTest@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_CSTTEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'CstTest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_CSTTEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'CstTest@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_CSTTEST }),
     });
     assert.equal(loginI.status, 200, loginI.body.error);
     assert.equal(loginA.status, 200, loginA.body.error);

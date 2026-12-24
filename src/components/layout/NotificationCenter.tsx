@@ -34,7 +34,7 @@ interface Props {
 }
 
 /**
- * Energya SaaS Notification Center ("البلاغ والقرار بزر واحد"): bell + square dropdown with
+ * Energya SaaS Notification Center ("1-Click Notice & Decision"): bell + square dropdown with
  * All / Unread / Action required filters, department badges and one explicit "Open & Act" button per row.
  */
 export const NotificationCenter: React.FC<Props> = ({ notifications, audience, onMarkAllRead, onOpen }) => {

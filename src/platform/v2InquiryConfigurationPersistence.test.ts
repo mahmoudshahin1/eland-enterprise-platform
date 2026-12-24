@@ -11,12 +11,18 @@ import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { deleteCommercialInquiriesForTestSuffix } from '../server/commercialTestCleanup';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
 import {
   assertV2StatusTransition,
   inquiryHasV2ConfigurationLineage,
   isV2InquiryMetadata,
   shouldSubmitViaV2Inquiry,
 } from '../domain/v2InquiryWorkflow';
+import { randomTestPassword, seededPersonaCredentials } from '../server/testCredentials';
+
+const PW_V2TEST = randomTestPassword('V2Test');
+
+const SEEDED = seededPersonaCredentials(['admin']);
 
 dotenv.config();
 
@@ -108,7 +114,7 @@ describe('Task 05B — V2 inquiry configuration persistence', () => {
     });
   });
 
-  describe('API + IDOR', () => {
+  describe('API + IDOR', { skip: SEEDED.skip }, () => {
     let base = '';
     let server: http.Server;
     let tokenA = '';
@@ -131,7 +137,7 @@ describe('Task 05B — V2 inquiry configuration persistence', () => {
           email: `v2a-${suffix}@test.local`,
           fullName: 'V2 A',
           userType: 'customer',
-          passwordHash: await hashPassword('V2Test@2026!'),
+          passwordHash: await hashPassword(PW_V2TEST),
           status: 'ACTIVE',
         },
       });
@@ -141,7 +147,7 @@ describe('Task 05B — V2 inquiry configuration persistence', () => {
           email: `v2b-${suffix}@test.local`,
           fullName: 'V2 B',
           userType: 'customer',
-          passwordHash: await hashPassword('V2Test@2026!'),
+          passwordHash: await hashPassword(PW_V2TEST),
           status: 'ACTIVE',
         },
       });
@@ -150,6 +156,17 @@ describe('Task 05B — V2 inquiry configuration persistence', () => {
           { customerId: custA.id, userAccountId: userA.id, status: 'ACTIVE' },
           { customerId: custB.id, userAccountId: userB.id, status: 'ACTIVE' },
         ],
+      });
+      const portalLinks = await prisma.customerUser.findMany({
+        where: { userAccountId: { in: [userA.id, userB.id] } },
+        select: { id: true },
+      });
+      await prisma.customerUserPermission.createMany({
+        data: portalLinks.flatMap((link) => DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+          customerUserId: link.id,
+          permissionCode,
+          createdBy: 'v2-inquiry-persistence-test',
+        }))),
       });
       await prisma.userRole.createMany({
         data: [
@@ -184,19 +201,19 @@ describe('Task 05B — V2 inquiry configuration persistence', () => {
       const loginA = await json(base, '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: userA.email, password: 'V2Test@2026!' }),
+        body: JSON.stringify({ email: userA.email, password: PW_V2TEST }),
       });
       const loginB = await json(base, '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: userB.email, password: 'V2Test@2026!' }),
+        body: JSON.stringify({ email: userB.email, password: PW_V2TEST }),
       });
       const loginAdmin = await json(base, '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: 'admin@energya.com',
-          password: process.env.ADMIN_SEED_PASSWORD || 'Admin@2026!',
+          password: SEEDED.password('admin'),
         }),
       });
       assert.equal(loginA.status, 200, loginA.body.error);

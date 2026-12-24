@@ -34,6 +34,7 @@ import {
 import { emitDomainEvent } from '../domain/domainEventBus';
 import { DECISION5_STATUS } from '../domain/v2CostingRequestService';
 import { isQuotationIssued } from '../domain/v2QuotationService';
+import { customerOfferNumberLabel, realQuotationNumber } from '../domain/quotationDraftNumber';
 import { snapshotMissingInquiryMetalPrices } from './marketMetalPriceDefaultRepository';
 import { shouldSkipVipLineCosting, vipQuotationDraftWasCreated } from '../domain/vipLineCostingRefresh';
 import { isLineAwaitingTechnicalOffice } from '../domain/customCableWorkflow';
@@ -41,7 +42,10 @@ import { loadImportedCableCalculationEvidence } from './importedCableCalculation
 import { executeCostingForInquiryLine } from './costingOrchestrationService';
 import { buildCostingRequestFromInquiryLine } from '../services/costingRequestService';
 import { approvedCatalogCableCanCalculate } from '../domain/importedCableCalculationAuthority';
+import { calculationReasonsWithoutMaterials } from './bomAccess';
+import { isInternalActor, isVipCustomer, projectCalculateLineForActor } from './commercialProjection';
 import { projectCalculateResultForActor as projectPortalCalculateResult } from '../domain/calculateResultProjection';
+import { missingDataPriceWarnings } from '../domain/vipPriceWarnings';
 import {
   parseInquiryDrumSchedule,
   shouldAutoOptimizeVipDrumPlan,
@@ -102,13 +106,27 @@ export interface VipCalculateResult {
   partial?: boolean;
   /** Customer-safe, non-blocking notice that some components are pending pricing (no component detail). */
   pricingWarning?: import('../domain/calculateResultProjection').CustomerPricingWarning;
+  /** Owner decision 24 Dec: the price was worked out with missing data; the sentences the VIP customer and Sales read. */
+  priceWarnings?: string[];
 }
 
 export function projectCalculateResultForActor(
   result: VipCalculateResult,
   actor: RequestActor
 ): VipCalculateResult {
-  return projectPortalCalculateResult(result, actor);
+  if (isInternalActor(actor)) return result;
+  // Whoever is not internal: no material named in a reason, no costing run or calculation id.
+  const customer = projectPortalCalculateResult(result, { userType: 'customer' });
+  if (isVipCustomer(actor)) return customer;
+  const reasons = (messages: string[]) => calculationReasonsWithoutMaterials(messages, result);
+  const { priceWarnings: _priceWarnings, ...ordinary } = customer;
+  return {
+    ...ordinary,
+    gates: (customer.gates || []).map((gate) => ({ ...gate, message: reasons([gate.message])[0] ?? '' })),
+    blockingReasons: reasons(customer.blockingReasons),
+    optionalWarnings: reasons(customer.optionalWarnings),
+    lines: (customer.lines || []).map((line) => projectCalculateLineForActor({ ...line, blockingReasons: reasons(line.blockingReasons) }, actor)),
+  };
 }
 
 async function loadVipLineReadinessInputs(inquiryId: string, actor: RequestActor): Promise<{
@@ -458,6 +476,7 @@ async function calculateInquiryOnTarget(
         const built = buildCostingRequestFromInquiryLine(
           {
             materialNumber: line.materialNumber,
+            cableVersionId: line.cableVersionId,
             requestedQuantity: Number(line.requestedQuantity),
             requestedLengthMeters: Number(line.requestedLengthMeters),
             cuttingLengthMeters: line.cuttingLengthMeters != null ? Number(line.cuttingLengthMeters) : null,
@@ -616,10 +635,11 @@ async function calculateInquiryOnTarget(
       actorId: actor.id,
       actorName: actor.name || actor.email,
       entity: 'CommercialQuotation',
-      entityId: `${draftQuotation.quotationNumber}-V${draftQuotation.versionNo}`,
+      // The draft has no quotation number yet (reserved at "Approve & Send to Sales"): audit it by id.
+      entityId: realQuotationNumber(draftQuotation) ? `${draftQuotation.quotationNumber}-V${draftQuotation.versionNo}` : draftQuotation.id,
       action: 'VIP_QUOTATION_DRAFT_CREATED',
       newValue: { inquiryNumber: inquiry.inquiryNumber, workflowChannel: draftQuotation.workflowChannel },
-      message: `VIP quotation draft ${draftQuotation.quotationNumber} created for ${inquiry.inquiryNumber}`,
+      message: `VIP quotation draft created for ${inquiry.inquiryNumber}`,
     });
 
     emitDomainEvent({
@@ -630,7 +650,7 @@ async function calculateInquiryOnTarget(
       actorName: actor.name || actor.email,
       payload: {
         quotationId: draftQuotation.id,
-        quotationNumber: draftQuotation.quotationNumber,
+        quotationNumber: realQuotationNumber(draftQuotation),
         versionNo: draftQuotation.versionNo,
       },
     });
@@ -639,6 +659,9 @@ async function calculateInquiryOnTarget(
   const pricedQuotation = await persistV2QuotationPricingForVipCalculate(inquiry.id, actor, {
     vipCalculateSnapshot: buildVipCalculateSnapshot(optionalComponents),
   });
+  // Owner decision 24 Dec: the price is worked out as before when data is missing, and the answer says so.
+  const priceWarnings = missingDataPriceWarnings(pricedQuotation);
+  const warned = priceWarnings.length > 0 ? { priceWarnings } : {};
 
   let financialOffer: VipCalculateResult['financialOffer'] = null;
   try {
@@ -665,7 +688,7 @@ async function calculateInquiryOnTarget(
       action: 'FINANCIAL_OFFER_GENERATED',
       newValue: {
         inquiryNumber: inquiry.inquiryNumber,
-        quotationNumber: pricedQuotation.quotationNumber,
+        quotationNumber: realQuotationNumber(pricedQuotation),
         inquiryTotal: offer.snapshot.inquiryTotal,
       },
       message: `Financial offer generated for ${inquiry.inquiryNumber}`,
@@ -713,6 +736,7 @@ async function calculateInquiryOnTarget(
       financialOffer: null,
       decision5Status: DECISION5_STATUS,
       idempotent: false,
+      ...warned,
     };
   }
 
@@ -736,7 +760,7 @@ async function calculateInquiryOnTarget(
     entityId: inquiry.inquiryNumber,
     action: 'VIP_CALCULATE_COMPLETED',
     newValue: {
-      quotationNumber: pricedQuotation.quotationNumber,
+      quotationNumber: realQuotationNumber(pricedQuotation),
       quotationCreated,
       financialOfferId: financialOffer.id,
       lineCount: lineOutcomes.length,
@@ -752,7 +776,7 @@ async function calculateInquiryOnTarget(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     payload: {
-      quotationNumber: pricedQuotation.quotationNumber,
+      quotationNumber: realQuotationNumber(pricedQuotation),
       quotationCreated,
       financialOfferId: financialOffer.id,
     },
@@ -771,7 +795,8 @@ async function calculateInquiryOnTarget(
     partial: unpricedMaterials.length > 0,
     quotation: {
       id: pricedQuotation.id,
-      quotationNumber: pricedQuotation.quotationNumber,
+      // "Draft" until Sales issues the offer: Calculate never shows a quotation number.
+      quotationNumber: customerOfferNumberLabel(pricedQuotation),
       versionNo: pricedQuotation.versionNo,
       status: pricedQuotation.status,
       created: quotationCreated,
@@ -779,6 +804,7 @@ async function calculateInquiryOnTarget(
     financialOffer,
     decision5Status: DECISION5_STATUS,
     idempotent: !quotationCreated && !options?.recalculate,
+    ...warned,
   };
 }
 
@@ -802,8 +828,8 @@ export async function calculateInquiry(
         const { createUserNotification } = await import('./userNotificationService');
         await createUserNotification({
           userAccountId: actor.id,
-          title: `Quotation ${result.quotation?.quotationNumber || ''} is ready`.trim(),
-          message: `A quotation was generated for ${settled.inquiryNumber}.`,
+          title: 'Your draft commercial offer is ready',
+          message: `A draft commercial offer was generated for ${settled.inquiryNumber}. Its quotation number appears once Sales issues the offer.`,
           eventCode: 'QUOTATION_GENERATED',
           entityType: 'CommercialInquiry',
           entityId: settled.inquiryId,

@@ -37,3 +37,28 @@ test('gates map legacy readiness and engine outcomes and expose bom / fx status'
   assert.equal(ok.bomStatus, 'READY');
   assert.equal(ok.fxStatus, 'READY');
 });
+
+test('the offer reads which costing each price used: the calculation on the pricing snapshot, else the inquiry line', async () => {
+  const { linesPricedWithCostingFreight } = await import('./costSheetFreightPolicy');
+  const calcs = [
+    { id: 'C-FREIGHT', outputSnapshot: { costingEngine: 'COSTSHEET', freightIncluded: true } },
+    { id: 'C-PLAIN', outputSnapshot: { costingEngine: 'COSTSHEET', freightIncluded: false } },
+  ];
+  // The price used the costing with freight; the inquiry line has since been costed again without freight: the
+  // price still carries the freight, so the group must add 0.
+  assert.deepEqual(
+    [...linesPricedWithCostingFreight([{ inquiryLineId: 'L1', pricedCalculationId: 'C-FREIGHT', inquiryLineCalculationId: 'C-PLAIN' }], calcs)],
+    ['L1']
+  );
+  // The other way round: the price used the plain costing, so the group's freight is still owed.
+  assert.deepEqual(
+    [...linesPricedWithCostingFreight([{ inquiryLineId: 'L1', pricedCalculationId: 'C-PLAIN', inquiryLineCalculationId: 'C-FREIGHT' }], calcs)],
+    []
+  );
+  // A price that recorded no calculation (older snapshot) falls back to the inquiry line's costing.
+  assert.deepEqual(
+    [...linesPricedWithCostingFreight([{ inquiryLineId: 'L1', pricedCalculationId: null, inquiryLineCalculationId: 'C-FREIGHT' }], calcs)],
+    ['L1']
+  );
+  assert.deepEqual([...linesPricedWithCostingFreight([{ inquiryLineId: 'L1' }], calcs)], []);
+});

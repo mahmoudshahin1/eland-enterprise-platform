@@ -10,10 +10,15 @@
  * Freight is still calculated in the browser. There is no persisted Grand Total field.
  */
 
+import type { OfferFreightCoverage } from './offerFreightCoverage';
+import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from './financialOfferCustomerProjection';
+
 export interface InquiryCommercialTotals {
   productsTotal: number | null;
   freightTotal: number | null;
   grandTotal: number | null;
+  /** Every group's freight is inside the cable prices (no freight on top). */
+  freightIncludedInPrices: boolean;
 }
 
 export function unitSeaFreightUsd(
@@ -91,23 +96,70 @@ export function resolveSubmittedProductsTotal(input: {
   return any ? sum : null;
 }
 
-export function resolveInquiryCommercialTotals(input: {
-  productsTotal?: number | string | null;
+export interface InquiryFreightInput {
   containerType?: string | null;
   destination?: string | null;
   containerCount?: number | null;
   defaultUnitFreightUsd?: number | null;
-}): InquiryCommercialTotals {
-  const products = Number(input.productsTotal);
-  if (input.productsTotal == null || input.productsTotal === '' || !Number.isFinite(products)) {
-    return { productsTotal: null, freightTotal: null, grandTotal: null };
+  /**
+   * Which freight is already inside the cable prices (offerFreightCoverage / pricedLinesFreightCoverage). When every
+   * group is costed nothing is added; otherwise the freight is the real freight of the other groups that carry a
+   * shipment cost plus the estimate for the containers of the groups that do not. null keeps the estimate as before
+   * (unit freight x containerCount).
+   */
+  freightCoverage?: OfferFreightCoverage | null;
+}
+
+export interface InquiryFreight {
+  freightTotal: number;
+  /** Every group's freight is inside the cable prices: show CUSTOMER_FREIGHT_IN_CABLE_PRICES, not an amount. */
+  freightIncludedInPrices: boolean;
+}
+
+/** The sea freight to add on top of the products total. */
+export function resolveInquiryFreight(input: InquiryFreightInput): InquiryFreight {
+  const coverage = input.freightCoverage;
+  if (coverage?.allGroupsCosted) {
+    return { freightTotal: coverage.offerShipmentTotal, freightIncludedInPrices: true };
+  }
+  const unit = unitSeaFreightUsd(input.containerType, input.destination, input.defaultUnitFreightUsd);
+  if (coverage) {
+    return { freightTotal: coverage.pricedFreight + unit * Math.max(0, coverage.estimatedContainers), freightIncludedInPrices: false };
   }
   const count = Math.max(1, Math.floor(Number(input.containerCount) || 1));
-  const freightTotal =
-    unitSeaFreightUsd(input.containerType, input.destination, input.defaultUnitFreightUsd) * count;
+  return { freightTotal: unit * count, freightIncludedInPrices: false };
+}
+
+export function resolveInquiryCommercialTotals(input: InquiryFreightInput & { productsTotal?: number | string | null }): InquiryCommercialTotals {
+  const products = Number(input.productsTotal);
+  if (input.productsTotal == null || input.productsTotal === '' || !Number.isFinite(products)) {
+    return { productsTotal: null, freightTotal: null, grandTotal: null, freightIncludedInPrices: false };
+  }
+  const freight = resolveInquiryFreight(input);
   return {
     productsTotal: products,
-    freightTotal,
-    grandTotal: products + freightTotal,
+    freightTotal: freight.freightTotal,
+    grandTotal: products + freight.freightTotal,
+    freightIncludedInPrices: freight.freightIncludedInPrices,
   };
+}
+
+/**
+ * The same totals for a quotation Sales made: only what the offer charges. The container freight above is an estimate for
+ * the VIP (Eland) offer; a Sales quotation charges the freight Costing put inside the prices, never this estimate.
+ */
+export function withoutEstimatedFreight(totals: InquiryCommercialTotals): InquiryCommercialTotals {
+  return totals.freightIncludedInPrices ? totals : { ...totals, freightTotal: totals.productsTotal == null ? null : 0, grandTotal: totals.productsTotal };
+}
+
+/**
+ * The freight as the screens show it: "Included in cable prices" when every group's freight is inside the cable
+ * prices (as the customer offer panel), otherwise the formatted amount; null when there is no freight figure.
+ */
+export function inquiryFreightLabel(
+  totals: { freightTotal: number | null; freightIncludedInPrices?: boolean },
+  format: (amount: number) => string
+): string | null {
+  if (totals.freightTotal == null) return null;
+  return totals.freightIncludedInPrices ? CUSTOMER_FREIGHT_IN_CABLE_PRICES : format(totals.freightTotal);
 }

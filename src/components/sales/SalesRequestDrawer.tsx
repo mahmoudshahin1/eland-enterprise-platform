@@ -1,5 +1,7 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { internalOfferReference, offerFileStem } from '../../domain/quotationDraftNumber';
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import {
   getSalesDetailApi,
@@ -8,7 +10,8 @@ import {
 } from '../../services/salesWorkbenchApiService';
 import { approveAndIssueQuotation, reviseThenIssueQuotation, fetchV2Quotation, returnV2Quotation, type V2QuotationDto } from '../../services/v2QuotationApiService';
 import { reviseQuotationIfOfferExistsApi, reviseQuotationWithReadyCustomCablesApi, transitionCustomCableRequestApi } from '../../services/customCableRequestApiService';
-import { createSalesOrderForInquiry } from '../../services/commercialInquiryApiService';
+import { useSalesOrderCreate } from '../inquiry-quotation/useCreateSalesOrder';
+import { salesOrderPagePath, salesPrimaryStep, type SalesPrimaryStep } from '../../domain/salesPath';
 import { TaskSection, TaskWorkspace } from '../ui/TaskWorkspace';
 import { ActionBar, type ActionBarAction } from '../ui/ActionBar';
 import { DrumScheduleButton } from '../inquiry-quotation/DrumScheduleButton';
@@ -17,7 +20,8 @@ import { ProcessBadge } from '../technical-office/ProcessBadge';
 import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
 import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
-import { BomSummary, CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
+import { SalesCancelRequestBanner } from './SalesCancelRequestBanner';
+import { CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
 
 type ReasonAction = Extract<SalesAction, 'mark_lost' | 'return_to_costing' | 'return_to_technical_office'>;
 
@@ -89,6 +93,9 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   const [reason, setReason] = useState<{ action: ReasonAction; text: string } | null>(null);
   const [returnReason, setReturnReason] = useState<string | null>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
+  const navigate = useNavigate();
+  // Item 14: the same "create a sales order from an inquiry" flow as the inquiry page.
+  const salesOrderFlow = useSalesOrderCreate({ jwtToken: token, onCreated: () => undefined });
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -189,18 +196,32 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   const inquiryId = detail?.inquiry.id || '';
   const issued = Boolean(quotation?.issuedAt || detail?.inquiry.quotation?.issuedAt);
   const accepted = String(quotation?.status || detail?.inquiry.quotation?.status || '').toUpperCase() === 'ACCEPTED';
-  const readyTcrs = (detail?.tcrs || []).filter((t) => t.state === 'SALES_READY');
+  // The customer replaced this version with a new one: the request is closed here and nothing more is done on it.
+  const cancelledByCustomer = detail?.state === 'CANCELLED_BY_CUSTOMER';
+  const readyTcrs = cancelledByCustomer ? [] : (detail?.tcrs || []).filter((t) => t.state === 'SALES_READY');
   const soConfirmed = salesOrder?.status === 'CONFIRMED';
   const confirmOnly = async () => {
     await step('Sales Order confirmed. Approve and send its document when the order details are final.', async () => {
-      const created = await createSalesOrderForInquiry(token!, inquiryId);
+      const created = await salesOrderFlow.createFor(inquiryId);
       setSalesOrder({ id: created.salesOrderId, salesOrderNumber: created.salesOrderNumber, status: 'CONFIRMED', documentApprovedAt: null });
     });
   };
+  // Item 14: one primary action that follows the request's state; the rest go to the "More actions" menu.
+  const primary: SalesPrimaryStep = salesPrimaryStep({
+    canTake: Boolean(a?.canTake),
+    working,
+    issued,
+    accepted,
+    readyCustomCables: readyTcrs.length,
+    hasQuotation: Boolean(quotation),
+    salesOrder: salesOrder ? { id: salesOrder.id, documentApprovedAt: salesOrder.documentApprovedAt } : null,
+  });
+  const placed = (id: SalesPrimaryStep) =>
+    primary === id ? ({ kind: 'primary' } as const) : ({ kind: 'secondary', inMenu: true } as const);
   const actions: ActionBarAction[] = !detail || !a
     ? []
     : [
-        { id: 'take', label: 'Take', kind: 'primary', hidden: !a.canTake, onClick: () => run('take') },
+        { id: 'take', label: 'Take', ...placed('take'), hidden: !a.canTake, onClick: () => run('take') },
         {
           id: 'assign',
           label: 'Assign',
@@ -229,7 +250,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         {
           id: 'approve_issue',
           label: 'Approve Pricing & Issue Offer',
-          kind: 'accent',
+          ...placed('approve_issue'),
           // With costed custom cables on an existing offer, Sales revises first (V2) and "Notify Customer" issues it.
           hidden: issued || !working || (readyTcrs.length > 0 && Boolean(quotation)),
           onClick: () =>
@@ -238,7 +259,8 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         {
           id: 'revise_v2',
           label: 'Revise Quotation (V2)',
-          kind: 'primary',
+          kind: 'secondary',
+          inMenu: true,
           hidden: readyTcrs.length === 0 || !quotation,
           onClick: () =>
             step('Quotation revised with the costed custom cables.', () => reviseQuotationWithReadyCustomCablesApi(token!, inquiryId)),
@@ -246,7 +268,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         {
           id: 'notify_customer',
           label: 'Notify Customer',
-          kind: 'accent',
+          ...placed('notify_customer'),
           hidden: readyTcrs.length === 0,
           onClick: () =>
             step('Revised offer issued and customer notified — the "Offer ready" bar is in their portal.', async () => {
@@ -259,9 +281,9 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           // rc8: one click does both ERP steps in order — book the order (confirm SO), then approve its document and
           // send it to the customer. A draft SO prepared at the customer's acceptance is confirmed first.
           id: 'confirm_and_send_so',
-          label: soConfirmed ? `Approve & send SO document (${salesOrder!.salesOrderNumber})` : `Confirm Sales Order & send document${salesOrder ? ` (${salesOrder.salesOrderNumber})` : ''}`,
-          kind: 'accent',
-          hidden: !accepted || Boolean(salesOrder?.documentApprovedAt),
+          label: soConfirmed ? `Approve & send SO document (${salesOrder!.salesOrderNumber})` : `Create Sales Order & send document${salesOrder ? ` (${salesOrder.salesOrderNumber})` : ''}`,
+          ...placed('confirm_and_send_so'),
+          hidden: cancelledByCustomer || !accepted || Boolean(salesOrder?.documentApprovedAt),
           onClick: () =>
             step(
               soConfirmed
@@ -270,7 +292,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               async () => {
                 let order = salesOrder;
                 if (!order || order.status !== 'CONFIRMED') {
-                  const created = await createSalesOrderForInquiry(token!, inquiryId);
+                  const created = await salesOrderFlow.createFor(inquiryId);
                   order = { id: created.salesOrderId, salesOrderNumber: created.salesOrderNumber, status: 'CONFIRMED', documentApprovedAt: null };
                   setSalesOrder(order);
                 }
@@ -283,16 +305,26 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
             ),
         },
         {
+          // Item 14: after the order exists, follow it on the Sales Orders page.
+          id: 'open_sales_order',
+          label: salesOrder ? `Open ${salesOrder.salesOrderNumber} on Sales Orders` : 'Open on Sales Orders',
+          ...placed('open_sales_order'),
+          hidden: !salesOrder,
+          onClick: () => navigate(salesOrderPagePath(salesOrder!.id)),
+        },
+        {
           id: 'open_release',
-          label: 'Open Order Release →',
+          label: 'Open Order Release',
           kind: 'secondary',
+          inMenu: true,
           hidden: !salesOrder,
           onClick: () => window.location.assign(`/internal/order-release?order=${encodeURIComponent(salesOrder!.id)}`),
         },
         {
           id: 'open_quotation',
-          label: 'Open quotation',
+          label: 'Open full inquiry (Quotations & Inquiries)',
           kind: 'secondary',
+          inMenu: true,
           hidden: !onOpenQuotation,
           onClick: () => onOpenQuotation!(inquiryId),
         },
@@ -304,7 +336,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
       ariaLabel="Sales request details"
       kicker="Sales task"
       title={detail?.inquiry.inquiryNumber ?? 'Request'}
-      subtitle={`${detail?.inquiry.customerName || ''}${quotation ? ` · ${quotation.quotationNumber} V${quotation.versionNo} · ${offerStatusLabel(quotation)}` : ''}`}
+      subtitle={`${detail?.inquiry.customerName || ''}${quotation ? ` · ${internalOfferReference(quotation)} · ${offerStatusLabel(quotation)}` : ''}`}
       badges={detail ? <ProcessBadge processCode={detail.vip ? 'VIP_FAST_TRACK' : 'STANDARD_WORKFLOW'} /> : null}
       onClose={onClose}
       actionBar={
@@ -318,13 +350,45 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           testId="sales-action-bar"
         />
       }
-      sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'Bill of materials (internal)', 'End-to-end timeline', 'Messages'] : undefined}
+      sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'End-to-end timeline', 'Messages'] : undefined}
       main={
         <>
+          {detail && detail.customerCancel?.request && detail.customerCancel.request.status !== 'CONFIRMED' && (
+            <SalesCancelRequestBanner
+              detail={detail}
+              token={token}
+              onDecided={(next) => {
+                setDetail(next);
+                onChanged();
+              }}
+            />
+          )}
+          {detail && cancelledByCustomer && (
+            <div
+              role="status"
+              data-testid="sales-request-cancelled-by-customer"
+              className="flex items-start gap-2 border border-[#f05335] bg-[#fcddd7] px-4 py-3 text-[13px] text-[#7a1f0f]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-bold">Cancelled by the customer</p>
+                <p className="mt-0.5">
+                  {detail.customerCancel?.inquiryCancelled
+                    ? 'The customer cancelled this inquiry, so this request is closed.'
+                    : 'The customer changed this inquiry and made a new version, so this request is closed. You will get the new version when the customer approves and sends it.'}
+                </p>
+                {detail.inquiry.outcomeReason ? (
+                  <p className="mt-1">
+                    <span className="font-semibold">Customer's reason:</span> {detail.inquiry.outcomeReason}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          )}
           {detail && quotation && (
             <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5 text-[13px]">
               <span className="font-semibold text-[#003d7c]">Offer documents</span>
-              <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={quotation.quotationNumber} />
+              <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={offerFileStem(quotation, detail.inquiry.inquiryNumber)} />
             </div>
           )}
           {error && !detail && (
@@ -354,9 +418,6 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               </TaskSection>
               <TaskSection title="Costing">
                 <CostingSection lines={detail.lines} />
-              </TaskSection>
-              <TaskSection title="Bill of materials (internal)">
-                <BomSummary lines={detail.lines} />
               </TaskSection>
             </>
           )}

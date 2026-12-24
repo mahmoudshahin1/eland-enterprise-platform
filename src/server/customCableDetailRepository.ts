@@ -3,6 +3,8 @@
  * history and elapsed-time summary. Visibility is delegated to getCustomCableRequest (404 outside scope).
  */
 
+import { bomLinesCostingReads } from './bomVersionRepository';
+import { cableVersionIdOfLine, loadPinnedCableVersion } from './cableVersions/cableVersionService';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { getCustomCableRequest, type CustomCableRequestView } from './customCableRequestRepository';
@@ -17,6 +19,7 @@ export interface CustomCableDetailBomLine {
   quantity: number;
   unit: string;
   processStage: string;
+  bomVersion: number;
 }
 
 export interface CustomCableEngineerHistoryEntry {
@@ -41,6 +44,11 @@ export interface CustomCableDetail {
     parameters: Record<string, string>;
   } | null;
   bom: CustomCableDetailBomLine[];
+  /**
+   * What `bom` shows: the line's own BOM version (its cable version's), the one in force, or the cable's only version when none is written
+   * (ONLY); NONE_IN_FORCE: several or unapproved versions and none in force, so these are all its lines. Null without a cable or lines.
+   */
+  bomVersion: { versionNo: number; basis: 'LINE' | 'IN_FORCE' | 'ONLY' } | { versionNo: null; basis: 'NONE_IN_FORCE' } | null;
   comments: RequestCommentView[];
   engineer: { userId: string | null; name: string | null };
   engineerHistory: CustomCableEngineerHistoryEntry[];
@@ -66,12 +74,28 @@ async function loadCostingInputs(inquiryId: string | null): Promise<CostingInput
 const HISTORY_ACTIONS = ['assign', 'take', 'release', 'return_to_engineer', 'mark_cable_created'];
 const iso = (value: Date | string | null | undefined) => (value == null ? null : new Date(value).toISOString());
 
+/** A quotation line reads the BOM of its own cable version; without one, what Costing reads (bomVersionRepository decides and says which). */
+async function bomShown<T extends { cableMaterialNumber: string; bomVersion: number }>(
+  lines: T[],
+  materialNumber: string | null,
+  lineId: string | null
+): Promise<{ rows: T[]; bomVersion: CustomCableDetail['bomVersion'] }> {
+  if (!materialNumber) return { rows: [], bomVersion: null };
+  const own = await loadPinnedCableVersion(materialNumber, await cableVersionIdOfLine(lineId, materialNumber));
+  if (own?.bomVersionNo != null) return { rows: lines.filter((l) => l.bomVersion === own.bomVersionNo), bomVersion: { versionNo: own.bomVersionNo, basis: 'LINE' } };
+  const rows = await bomLinesCostingReads(lines, [materialNumber]);
+  const first = rows[0];
+  if (!first) return { rows, bomVersion: null };
+  if (first.noVersionInForce) return { rows, bomVersion: { versionNo: null, basis: 'NONE_IN_FORCE' } };
+  return { rows, bomVersion: { versionNo: first.bomVersion, basis: first.versionInForce == null ? 'ONLY' : 'IN_FORCE' } };
+}
+
 export async function getCustomCableDetail(requestId: string, actor: RequestActor): Promise<CustomCableDetail> {
   const prisma = getPrisma();
   if (!prisma) throw Object.assign(new Error('Database is not configured.'), { code: 'DB_UNAVAILABLE' });
   const request = await getCustomCableRequest(requestId, actor);
 
-  const [events, comments, cable, bomRows, mapping] = await Promise.all([
+  const [events, comments, cable, allBomRows, mapping] = await Promise.all([
     prisma.technicalOfficeRequestEvent.findMany({
       where: { requestId: request.id },
       orderBy: { createdAt: 'asc' },
@@ -95,6 +119,8 @@ export async function getCustomCableDetail(requestId: string, actor: RequestActo
       ? prisma.cableEngineeringMapping.findFirst({ where: { materialNumber: request.createdMaterialNumber, isCurrent: true } })
       : Promise.resolve(null),
   ]);
+
+  const { rows: bomRows, bomVersion } = await bomShown(allBomRows, request.createdMaterialNumber, request.lineId);
 
   // Holder names for the reassignment history (older events without metadata simply have no entries).
   const history = events.flatMap((e) => {
@@ -144,7 +170,9 @@ export async function getCustomCableDetail(requestId: string, actor: RequestActo
       quantity: Number(b.consumption),
       unit: b.uom,
       processStage: b.processStage,
+      bomVersion: b.bomVersion,
     })),
+    bomVersion,
     comments,
     engineer: { userId: request.holderUserId, name: request.holderName },
     engineerHistory: history.map((h) => ({

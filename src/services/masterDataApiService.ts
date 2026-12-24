@@ -11,6 +11,8 @@ import {
   MasterCableCatalogItem,
   RawMaterialMasterRecord,
 } from '../types';
+import type { MasterDataQualityResult } from './masterDataQualityService';
+import type { KeptBomVersion } from '../domain/masterImportRollback';
 import { preferPostgresMasterData } from '../platform/masterDataSoT';
 import { getStoredCableCatalog, saveCableCatalog } from './cableCatalogService';
 import { getStoredCableBoms, saveCableBoms } from './cableBomService';
@@ -107,6 +109,59 @@ export async function fetchMasterImportHistory(
     return { ok: true, data: rows as ImportBatchRecord[] };
   } catch (e: any) {
     return { ok: false, error: e?.message || 'imports unavailable' };
+  }
+}
+
+export async function downloadMasterImportReport(batchNumber: string, jwtToken?: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`/api/master/imports/${encodeURIComponent(batchNumber)}/report`, { headers: authHeaders(jwtToken) });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, error: body.error || `report ${res.status}` };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${batchNumber}-report.xlsx`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'report unavailable' };
+  }
+}
+
+export async function rollbackMasterImport(
+  batchNumber: string,
+  jwtToken?: string | null,
+): Promise<{ ok: true; restored: number; conflicts: Array<{ entityType: string; entityId: string; reason: string }>; keptBomVersions: KeptBomVersion[] } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`/api/master/imports/${encodeURIComponent(batchNumber)}/rollback`, {
+      method: 'POST',
+      headers: { ...authHeaders(jwtToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: body.error || `rollback ${res.status}` };
+    return { ok: true, restored: Number(body.restored || 0), conflicts: Array.isArray(body.conflicts) ? body.conflicts : [], keptBomVersions: Array.isArray(body.keptBomVersions) ? body.keptBomVersions : [] };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'rollback unavailable' };
+  }
+}
+
+export async function fetchMasterQuality(
+  jwtToken?: string | null,
+): Promise<{ ok: true; data: MasterDataQualityResult; generatedAt?: string } | { ok: false; error: string }> {
+  try {
+    const res = await getJson('/api/master/quality', jwtToken);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.quality) return { ok: false, error: `quality ${res.status}` };
+    return { ok: true, data: body.quality as MasterDataQualityResult, generatedAt: body.generatedAt };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'quality unavailable' };
   }
 }
 
@@ -270,6 +325,10 @@ function drumApiPayload(item: Partial<DrumMasterRecord> & { drumCode: string }):
     clearanceMm: item.clearanceMm,
     maxWeight: item.maxWeight,
     emptyDrumNetWeightKg: item.emptyDrumNetWeightKg,
+    // R13-7B: undefined leaves what is stored; null clears it (empty = not entered).
+    laggedEmptyDrumNetWeightKg: item.laggedEmptyDrumNetWeightKg,
+    laggedOuterDiameterMm: item.laggedOuterDiameterMm,
+    laggedOuterWidthMm: item.laggedOuterWidthMm,
     status: item.status || 'ACTIVE',
   };
 }
@@ -719,12 +778,13 @@ export async function persistCableBomsViaApi(
 export async function downloadMasterExcel(
   entity: string,
   jwtToken: string,
-  filter: { q?: string; status?: string; type?: string } = {}
+  filter: { q?: string; status?: string; type?: string; region?: string } = {}
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const params = new URLSearchParams();
   if (filter.q) params.set('q', filter.q);
   if (filter.status) params.set('status', filter.status);
   if (filter.type) params.set('type', filter.type);
+  if (filter.region) params.set('region', filter.region);
   const qs = params.toString();
   const path =
     entity === 'customers'

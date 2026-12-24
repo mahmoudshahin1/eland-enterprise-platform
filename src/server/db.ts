@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { logPlatform } from '../platform/logging/logger';
+import { withLivePublishing } from './live/livePublisher';
 
 let prisma: PrismaClient | null | undefined;
 
@@ -20,9 +21,10 @@ export function normalizeDatabaseUrl(rawUrl: string | undefined): string | undef
     }
   }
 
-  // Ensure sslmode=require
+  // Local Docker/Postgres does not expose TLS; keep SSL enforcement for hosted databases.
   if (!url.includes('sslmode=')) {
-    url += (url.includes('?') ? '&' : '?') + 'sslmode=require';
+    const isLocal = /@(127\.0\.0\.1|localhost)([:/]|$)/i.test(url);
+    url += (url.includes('?') ? '&' : '?') + (isLocal ? 'sslmode=disable' : 'sslmode=require');
   }
 
   // Ensure connect_timeout=15 for serverless cold starts
@@ -34,20 +36,24 @@ export function normalizeDatabaseUrl(rawUrl: string | undefined): string | undef
 }
 
 export function getPrisma(): PrismaClient | null {
-  if (!process.env.DATABASE_URL) return null;
+  const configuredUrl = process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED;
+  if (!configuredUrl) return null;
   if (prisma === undefined) {
-    const normalizedUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+    const normalizedUrl = normalizeDatabaseUrl(configuredUrl);
     if (normalizedUrl && normalizedUrl !== process.env.DATABASE_URL) {
       process.env.DATABASE_URL = normalizedUrl;
     }
 
-    prisma = new PrismaClient({
-      datasources: normalizedUrl ? { db: { url: normalizedUrl } } : undefined,
-      transactionOptions: {
-        maxWait: 15000,
-        timeout: 60000,
-      },
-    });
+    // Writes of quotations, requests, orders and notifications publish live-refresh change notes (item 8).
+    prisma = withLivePublishing(
+      new PrismaClient({
+        datasources: normalizedUrl ? { db: { url: normalizedUrl } } : undefined,
+        transactionOptions: {
+          maxWait: 15000,
+          timeout: 60000,
+        },
+      })
+    );
   }
   return prisma;
 }
@@ -62,14 +68,22 @@ export async function checkDatabase(): Promise<{
   if (!client) {
     return { ok: false, postgresql: false, prisma: false, error: 'DATABASE_URL is not set' };
   }
-  try {
-    await client.$queryRaw`SELECT 1`;
-    return { ok: true, postgresql: true, prisma: true };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    logPlatform('error', 'postgresql.health_failed', { error });
-    return { ok: false, postgresql: false, prisma: true, error };
+  let lastError = 'Database health check failed.';
+  // A local PostgreSQL container can be briefly unavailable while the
+  // connection pool is recovering from concurrent imports/tests. Keep the
+  // health endpoint truthful, but give transient startup/pool failures a
+  // bounded retry window before reporting the database as down.
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      await client.$queryRaw`SELECT 1`;
+      return { ok: true, postgresql: true, prisma: true };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      if (attempt < 7) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
   }
+  logPlatform('error', 'postgresql.health_failed', { error: lastError });
+  return { ok: false, postgresql: false, prisma: true, error: lastError };
 }
 
 export async function disconnectPrisma(): Promise<void> {

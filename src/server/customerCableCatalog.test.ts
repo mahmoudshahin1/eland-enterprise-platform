@@ -32,17 +32,20 @@ describe('Customer Cable Products catalog API', () => {
   let base = '';
   let server: http.Server;
   let customerToken = '';
-  const suffix = `CAT-${String(Date.now()).replace(/99/g, '88')}`;
+  const suffix = `LIVE-${String(Date.now()).replace(/99/g, '88')}`;
   const matLv = `${suffix}-LV`;
   const matMv = `${suffix}-MV`;
   const materials = [matLv, matMv];
+  const customerUserId = `u-catalog-${Date.now()}`;
+  const customerId = `c-catalog-${Date.now()}`;
+  const customerSessionId = `s-catalog-${Date.now()}`;
 
   const customerActor = {
-    id: 'u-cat-customer',
+    id: customerUserId,
     name: 'Catalog Customer',
     email: 'catalog.customer@example.com',
     userType: 'customer' as const,
-    customerId: 'c-cat',
+    customerId,
     permissions: { masterData: false, costingPricing: false, technicalOffice: false },
   };
   const internalActor = {
@@ -90,10 +93,33 @@ describe('Customer Cable Products catalog API', () => {
     assert.equal(health.ok, true, health.error);
     const prisma = getPrisma();
     assert.ok(prisma);
+    await prisma.customer.create({ data: { id: customerId, code: customerId, name: 'Catalog Test Customer', type: 'OTHER' } });
+    await prisma.userAccount.create({
+      data: {
+        id: customerUserId,
+        username: `${customerUserId}-user`,
+        email: `${customerUserId}@example.com`,
+        fullName: 'Catalog Customer',
+        passwordHash: 'test-only',
+        userType: 'customer',
+      },
+    });
+    await prisma.userSession.create({
+      data: {
+        id: customerSessionId,
+        userId: customerUserId,
+        refreshTokenHash: `${customerSessionId}-refresh`,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    const customerUser = await prisma.customerUser.create({ data: { customerId, userAccountId: customerUserId, status: 'ACTIVE' } });
+    await prisma.customerUserPermission.create({
+      data: { customerUserId: customerUser.id, permissionCode: 'CUSTOMER_PORTAL:CATALOG:VIEW', createdBy: 'test' },
+    });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: materials } } });
     await createCable(seed(matLv, 'LV', '0.6/1 kV', 'Cu / XLPE / LSHF 0.6/1 kV 1X150 mm2 IEC 60502-1'), internalActor);
     await createCable(seed(matMv, 'MV', '6/10 kV', 'Cu / XLPE / MDPE 6/10 kV CWs 1X150/25 mm2 IEC 60502-2'), internalActor);
-    customerToken = signTestToken(customerActor);
+    customerToken = signTestToken({ ...customerActor, sessionId: customerSessionId });
     const app = express();
     app.use('/api/v2/cables', v2CableSearchRouter);
     const listened = await listen(app);
@@ -103,7 +129,11 @@ describe('Customer Cable Products catalog API', () => {
 
   after(async () => {
     const prisma = getPrisma();
-    if (prisma) await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: materials } } });
+    if (prisma) {
+      await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: materials } } });
+      await prisma.userAccount.delete({ where: { id: customerUserId } });
+      await prisma.customer.delete({ where: { id: customerId } });
+    }
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await disconnectPrisma();
   });

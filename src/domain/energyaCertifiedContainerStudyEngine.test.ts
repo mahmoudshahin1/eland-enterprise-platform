@@ -68,3 +68,37 @@ describe('Energya Certified Container Study Engine (Container Study.xlsm Parity)
     assert.equal(resolved.grossWeightKg, 3526);
   });
 });
+
+describe('R13-8A the engine options (the Eland VIP study calls it without them and is unchanged)', () => {
+  const small = (n: number) => ({ drumCode: 'EWD800-9', flangeMm: 800, widthMm: 820, grossWeightKg: 300, quantity: n });
+  it('by default drums under 1050 mm still go on the virtual second layer (the VIP behaviour)', () => {
+    // 30 drums of 800 mm do not fit one layer of a 20 ft box (5900 mm long, three across), so the rest go on the virtual layer.
+    const r = calculateCertifiedContainerStudy([small(30)], 'Rolling', 26000, '20STD');
+    assert.ok(r.containers.some((c) => c.secondLayerDrums.length > 0));
+  });
+  it('secondLayer NONE keeps one layer: the flange alone never stacks a drum', () => {
+    const r = calculateCertifiedContainerStudy([small(30)], 'Rolling', 26000, '20STD', { secondLayer: 'NONE' });
+    assert.equal(r.containers.reduce((n, c) => n + c.secondLayerDrums.length, 0), 0);
+    assert.equal(r.containers.reduce((n, c) => n + c.drumCount, 0), 30);
+    assert.ok(r.totalContainers >= 2, 'the drums that used to go on the virtual layer now need more floor');
+  });
+  it('the container sizes can come from a verified specification: a smaller payload needs more containers', () => {
+    const heavy = { drumCode: 'EWD1000-0', flangeMm: 1000, widthMm: 860, grossWeightKg: 3000, quantity: 6 };
+    const fixed = calculateCertifiedContainerStudy([heavy], 'Rolling', 26000, '40HQ');
+    const spec = calculateCertifiedContainerStudy([heavy], 'Rolling', 26000, '40HQ', { dimsByType: { '40HQ': { usableLengthMm: 12000, internalWidthMm: 2350, maxPayloadKg: 9000 } }, secondLayer: 'NONE' });
+    assert.equal(fixed.totalContainers, 1);
+    assert.equal(spec.totalContainers, 2);
+    assert.equal(spec.containers[0].maxPayloadKg, 9000);
+  });
+  it('a 20 ft box of another length changes how much goes into it', () => {
+    const d = { drumCode: 'EWD1800-0', flangeMm: 1800, widthMm: 1100, grossWeightKg: 500, quantity: 6 };
+    const std = calculateCertifiedContainerStudy([d], 'Rolling', 26000, '20STD', { secondLayer: 'NONE' });
+    const short = calculateCertifiedContainerStudy([d], 'Rolling', 26000, '20STD', { dimsByType: { '20STD': { usableLengthMm: 3700, internalWidthMm: 2350, maxPayloadKg: 26000 } }, secondLayer: 'NONE' });
+    assert.ok(short.totalContainers > std.totalContainers);
+  });
+  it('an item with its own id keeps it on the placed drum (the study says which unit sits where)', () => {
+    const r = calculateCertifiedContainerStudy([{ ...small(1), unitId: 'line1:EWD800-9@500#1' }], 'Rolling', 26000, '40STD', { secondLayer: 'NONE' });
+    assert.equal(r.containers[0].placedDrums[0].drumId, 'line1:EWD800-9@500#1');
+  });
+});
+

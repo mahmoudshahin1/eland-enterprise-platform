@@ -11,13 +11,16 @@ import { isSystemAdministrator } from '../domain/orgStructure';
 import { actorRoleCodes } from './orgStructureRepository';
 import { customCableActorFrom } from '../domain/customCableWorkflow';
 import { primaryStaffRole } from '../domain/staffRoleLabel';
+import { assertEnglishOnlyText } from '../domain/englishOnlyValidation';
+import { getTechnicalOfficeDelegationScope } from './orgHierarchyConcurrency';
+import { getDelegationPolicyMode, resolveServerDelegationContextForRequest } from './delegationRepository';
 
 export const INTERNAL_VISIBILITY = 'INTERNAL';
 export const CUSTOMER_VISIBILITY = 'CUSTOMER';
 export const MAX_COMMENT_LENGTH = 2000;
 
 type CodedError = Error & { code: string };
-const fail = (code: 'NOT_FOUND' | 'VALIDATION_FAILED' | 'UNAUTHORIZED', message: string): never => {
+const fail = (code: 'NOT_FOUND' | 'VALIDATION_FAILED' | 'UNAUTHORIZED' | 'FORBIDDEN', message: string): never => {
   throw Object.assign(new Error(message), { code }) as CodedError;
 };
 
@@ -26,6 +29,7 @@ export interface RequestCommentView {
   authorName: string;
   authorRole: string;
   content: string;
+  metadata?: unknown;
   createdAt: string;
 }
 
@@ -40,7 +44,7 @@ export function assertThreadOpenToActor(thread: { visibility: string }, actor: R
 }
 
 export function validateCommentContent(raw: unknown): string {
-  const content = String(raw ?? '').trim();
+  const content = assertEnglishOnlyText(String(raw ?? ''), 'Comment').trim();
   if (!content) fail('VALIDATION_FAILED', 'Write a comment before adding it.');
   if (content.length > MAX_COMMENT_LENGTH) fail('VALIDATION_FAILED', `A comment can have at most ${MAX_COMMENT_LENGTH} characters.`);
   return content;
@@ -65,7 +69,11 @@ async function loadScopedRequest(requestId: string, actor: RequestActor) {
   }
   // Technical Office staff only inside their scope; Costing and Sales follow the request through their own queues.
   if (caps.canWorkTechnicalOffice && !caps.canWorkCosting && !caps.canWorkSales) {
-    assertRequestInScope(await resolveActorVisibility(actor), row);
+    const [visibility, delegationScope] = await Promise.all([
+      resolveActorVisibility(actor),
+      getTechnicalOfficeDelegationScope(actor.id),
+    ]);
+    assertRequestInScope(visibility, row, delegationScope);
   }
   return row;
 }
@@ -81,6 +89,7 @@ export async function listRequestComments(requestId: string, actor: RequestActor
     authorName: m.authorUser?.fullName || 'Unknown',
     authorRole: m.authorRole,
     content: m.content,
+    metadata: m.metadata ?? null,
     createdAt: m.createdAt.toISOString(),
   }));
 }
@@ -88,7 +97,25 @@ export async function listRequestComments(requestId: string, actor: RequestActor
 export async function addRequestComment(requestId: string, rawContent: unknown, actor: RequestActor): Promise<RequestCommentView> {
   const content = validateCommentContent(rawContent);
   const row = await loadScopedRequest(requestId, actor);
-  return appendInternalComment(row, content, actor);
+  const caps = customCableActorFrom(actor);
+  let commentMeta: Record<string, unknown> | undefined;
+  if (!caps.canApproveCustomCable && !caps.canWorkCosting && !caps.canWorkSales && row.assignedToUserId !== actor.id) {
+    const delegation = await resolveServerDelegationContextForRequest(prisma(), actor.id, row);
+    if (!delegation || getDelegationPolicyMode() === 'OPTION_A') {
+      fail('FORBIDDEN', 'Only the assigned work owner or an authorized B1/B2 delegate may post internal comments.');
+    }
+    const owner = row.assignedToUserId
+      ? await prisma().userAccount.findUnique({ where: { id: row.assignedToUserId }, select: { fullName: true } })
+      : null;
+    commentMeta = {
+      executedViaDelegation: true,
+      delegationId: delegation.delegationId,
+      workOwnerUserId: delegation.workOwnerUserId,
+      workOwnerName: owner?.fullName || null,
+      createdByUserId: delegation.createdByUserId,
+    };
+  }
+  return appendInternalComment(row, content, actor, commentMeta);
 }
 
 /**
@@ -98,7 +125,8 @@ export async function addRequestComment(requestId: string, rawContent: unknown, 
 export async function appendInternalComment(
   row: { id: string; requestNumber: string; customerId: string | null },
   rawContent: string,
-  actor: RequestActor
+  actor: RequestActor,
+  metadata?: Record<string, unknown>
 ): Promise<RequestCommentView> {
   const content = validateCommentContent(rawContent);
   if (!row.customerId) fail('VALIDATION_FAILED', 'This request has no customer; comments are not available.');
@@ -122,7 +150,13 @@ export async function appendInternalComment(
   }
   const role = primaryStaffRole(actorRoleCodes(actor));
   const message = await client.technicalClarificationMessage.create({
-    data: { threadId: thread.id, authorUserId: actor.id!, authorRole: role, content },
+    data: {
+      threadId: thread.id,
+      authorUserId: actor.id!,
+      authorRole: role,
+      content,
+      ...(metadata ? { metadata: metadata as any } : {}),
+    },
     include: { authorUser: { select: { fullName: true } } },
   });
   await client.technicalClarificationThread.update({ where: { id: thread.id }, data: { updatedAt: new Date() } });
@@ -131,6 +165,7 @@ export async function appendInternalComment(
     authorName: message.authorUser?.fullName || actor.name || 'Unknown',
     authorRole: message.authorRole,
     content: message.content,
+    metadata: message.metadata ?? null,
     createdAt: message.createdAt.toISOString(),
   };
 }

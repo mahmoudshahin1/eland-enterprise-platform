@@ -1,3 +1,4 @@
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { DomainError } from '../platform/errors/domainError';
 import { salesOrderReadiness } from '../domain/salesOrderCreation';
 import type { WorkflowNotificationContext, WorkflowNotificationEvent } from '../domain/workflowNotificationPlan';
@@ -47,8 +48,20 @@ export interface PersistedOrder {
 export interface SalesOrderCreationDeps {
   assertCanCreate(actor: RequestActor): void;
   loadTarget(inquiryId: string, actor: RequestActor): Promise<CreationTarget>;
+  /**
+   * B3: on a Sales quotation only its Sales owner, a Sales manager or an administrator creates the Sales Order
+   * (throws a 403 DomainError otherwise). A no-op for an Eland (VIP) or customer inquiry.
+   */
+  assertCanActOnQuotation(actor: RequestActor, target: CreationTarget): Promise<void>;
   findActiveOrder(quotationId: string): Promise<ExistingOrder | null>;
-  persist(input: { target: CreationTarget; existing: ExistingOrder | null; releasedBy: string; releasedAt: string }): Promise<PersistedOrder>;
+  /** `actor`: B3, the write transaction checks the Sales owner again (a Change owner meanwhile wins: 403). */
+  persist(input: {
+    target: CreationTarget;
+    existing: ExistingOrder | null;
+    actor: RequestActor;
+    releasedBy: string;
+    releasedAt: string;
+  }): Promise<PersistedOrder>;
   audit(entry: { actor: RequestActor; target: CreationTarget; order: PersistedOrder }): Promise<void>;
   notify(event: WorkflowNotificationEvent, context: WorkflowNotificationContext): Promise<unknown>;
   now(): Date;
@@ -71,6 +84,7 @@ export async function createSalesOrderForInquiry(
 ): Promise<SalesOrderCreationResult> {
   deps.assertCanCreate(actor);
   const target = await deps.loadTarget(inquiryId, actor);
+  await deps.assertCanActOnQuotation(actor, target);
   if (options.expectedQuotationId && target.quotation && target.quotation.id !== options.expectedQuotationId) {
     throw new DomainError(
       'CONFLICT',
@@ -94,7 +108,7 @@ export async function createSalesOrderForInquiry(
 
   const existing = await deps.findActiveOrder(quotation.id);
   const releasedAt = deps.now().toISOString();
-  const order = await deps.persist({ target, existing, releasedBy: actor.name || actor.email || 'Sales', releasedAt });
+  const order = await deps.persist({ target, existing, actor, releasedBy: actor.name || actor.email || 'Sales', releasedAt });
 
   const warnings: string[] = [];
   try {
@@ -116,6 +130,37 @@ export async function createSalesOrderForInquiry(
     });
   } catch (err) {
     warnings.push(`notification failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  // R13-3 (rule 11): Planning is view-only and is told of every new Sales Order. A failure never undoes the order.
+  try {
+    await deps.notify('SALES_ORDER_CREATED_TO_PLANNING', {
+      inquiryId: target.inquiryId,
+      inquiryNumber: target.inquiryNumber,
+      inquiryVersion: target.versionNo,
+      customerName: target.customerName,
+      customerMasterId: target.customerMasterId,
+      quotationNumber: quotation.quotationNumber,
+      quotationVersion: quotation.versionNo,
+      salesOrderNumber: order.salesOrderNumber,
+      salesOrderId: order.salesOrderId,
+    });
+  } catch (err) {
+    warnings.push(`planning notification failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  // A quotation Sales made: the Technical Office that prepared it is told too. A VIP inquiry keeps its notices as they were.
+  if (isSalesQuotationRecord(target.metadata)) {
+    try {
+      await deps.notify('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', {
+        inquiryId: target.inquiryId,
+        inquiryNumber: target.inquiryNumber,
+        inquiryVersion: target.versionNo,
+        customerName: target.customerName,
+        customerMasterId: target.customerMasterId,
+        salesOrderNumber: order.salesOrderNumber,
+      });
+    } catch (err) {
+      warnings.push(`Technical Office notification failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
   return { ...order, warnings };
 }

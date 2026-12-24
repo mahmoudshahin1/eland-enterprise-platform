@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
+import { requirePersonaPassword } from './lib/envPassword.mjs';
 
 const SCREENSHOT_DIR = path.join(process.cwd(), 'docs', 'ui-redesign', 'live-test');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -29,7 +30,7 @@ async function run() {
     const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'david.smith@elandcables.com', password: 'Customer@2026!' })
+      body: JSON.stringify({ email: 'david.smith@elandcables.com', password: requirePersonaPassword('customer') })
     });
     const loginJson = await loginRes.json();
     if (!loginJson.success || !loginJson.accessToken) {

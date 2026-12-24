@@ -172,7 +172,6 @@ export function commercialOfferDocumentActions(input: {
   void input.isVip;
   const draft = !input.issued;
   return [
-    { id: draft ? 'print-draft' : 'print', label: draft ? 'Print draft' : 'Print', draft },
-    { id: draft ? 'download-draft' : 'download', label: draft ? 'Download PDF' : 'Download PDF', draft },
+    { id: draft ? 'download-draft' : 'download', label: 'Download PDF', draft },
   ];
 }

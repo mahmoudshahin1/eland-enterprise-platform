@@ -6,6 +6,8 @@ import {
   PriceWorkflowStatus,
 } from '@prisma/client';
 import { dateCovers, formatDateOnlyUtc, parseDateOnly } from './shippingCostCanonical';
+import { ALARM_DISCOUNT_ABOVE_LIMIT, ALARM_FALLBACK_0PCT_MARGIN, ALARM_PRICE_BELOW_COST, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE } from './pricingAlarms';
+import { DEFAULT_MAX_DISCOUNT_PERCENT } from './salesPriceTerms';
 
 export const PRICING_MONEY_DECIMAL_PLACES = 2;
 
@@ -42,6 +44,8 @@ export interface PricingResolutionRequest {
   quantity?: number;
   lengthMeters?: number;
   requestedDiscountPercentage?: number;
+  /** The margin on the price Sales entered (percent): used instead of the pricing rule's own percentage. */
+  enteredMarginPercentage?: number | null;
 }
 
 export interface StoredPricingRule {
@@ -125,6 +129,9 @@ export interface CommercialPriceCalculationResult {
   approvalReason?: string;
   blockingReasons: string[];
   errorCode?: string;
+
+  /** D12 pricing-alarm codes raised by this calculation (ZERO_MATERIAL_COST, ZERO_SELLING_PRICE, FALLBACK_0PCT_MARGIN). */
+  alarms: string[];
 }
 
 export function normalizePricingFamily(value: string | null | undefined): string | null {
@@ -501,6 +508,7 @@ function emptyMoneyResult(
     finalSellingPriceExact: null,
     unitSellingPrice: null,
     approvalRequired: false,
+    alarms: [],
     ...extras,
   };
 }
@@ -569,30 +577,27 @@ export function calculateCommercialSellingPrice(
     context.approvedPricingRules
   );
 
-  if (ruleResolution.code !== 'PRICING_RULE_FOUND' || !ruleResolution.rule) {
-    blockingReasons.push(`Pricing Rule Resolution: ${ruleResolution.message}`);
-    const statusMap: Record<string, CommercialPricingStatus> = {
-      PRICING_NOT_CONFIGURED: 'PRICING_NOT_CONFIGURED',
-      PRICING_RULE_CONFLICT: 'PRICING_RULE_CONFLICT',
-      PRICING_RULE_EXPIRED: 'PRICING_EXPIRED',
-      PRICING_CURRENCY_MISMATCH: 'PRICING_CURRENCY_MISMATCH',
-    };
-    return emptyMoneyResult({
-      success: false,
-      pricingStatus: statusMap[ruleResolution.code] || 'PRICING_NOT_CONFIGURED',
-      materialCost: Number(cost),
-      materialCostExact: cost.toFixed(),
-      currency: req.currency,
-      quantity,
-      lengthMeters,
-      lengthKm,
-      blockingReasons,
-      errorCode: ruleResolution.code,
-      resolutionReason: ruleResolution.resolutionReason,
-    });
-  }
-
-  const selectedRule = ruleResolution.rule;
+  const fallbackRule: StoredPricingRule = {
+    id: 'FALLBACK_ALARM_0PCT',
+    ruleCode: 'FALLBACK_ALARM_0PCT',
+    name: 'ALARM: Fallback 0% margin (no approved pricing rule)',
+    scope: 'GLOBAL',
+    ruleType: 'GROSS_MARGIN',
+    percentageValue: 0,
+    currency: req.currency,
+    status: 'APPROVED',
+    isActive: true,
+    effectiveFrom: new Date(0),
+    effectiveTo: null,
+  };
+  const ruleMissing = ruleResolution.code !== 'PRICING_RULE_FOUND' || !ruleResolution.rule;
+  const governingRule = ruleMissing ? fallbackRule : ruleResolution.rule!;
+  const marginEntered = req.enteredMarginPercentage != null;
+  // Sales entered the margin: the rule's percentage is not used; its discount limit and lowest margin still are.
+  const selectedRule: StoredPricingRule = marginEntered
+    ? { ...governingRule, ruleType: 'GROSS_MARGIN', percentageValue: req.enteredMarginPercentage! }
+    : governingRule;
+  const usingFallbackRule = ruleMissing && !marginEntered;
   const percentageVal = toDecimal(selectedRule.percentageValue, 'Percentage');
 
   let baseSellingPrice: Prisma.Decimal;
@@ -642,7 +647,7 @@ export function calculateCommercialSellingPrice(
   let approvalRequired = false;
   let approvalReason: string | undefined;
 
-  const maxAllowedDisc = selectedRule.maxDiscountAllowed != null ? Number(selectedRule.maxDiscountAllowed) : 15.0;
+  const maxAllowedDisc = selectedRule.maxDiscountAllowed != null ? Number(selectedRule.maxDiscountAllowed) : DEFAULT_MAX_DISCOUNT_PERCENT;
   if (discountPercentage > maxAllowedDisc) {
     approvalRequired = true;
     approvalReason = `Requested discount (${discountPercentage}%) exceeds maximum allowed threshold (${maxAllowedDisc}%).`;
@@ -666,6 +671,13 @@ export function calculateCommercialSellingPrice(
   const unitSellingPrice =
     lengthKm > 0 ? moneyDecimal(finalSellingPrice.div(new Prisma.Decimal(totalKm))) : finalSellingPrice;
 
+  const alarms: string[] = [];
+  if (cost.isZero()) alarms.push(ALARM_ZERO_MATERIAL_COST);
+  if (finalSellingPrice.isZero()) alarms.push(ALARM_ZERO_SELLING_PRICE);
+  if (usingFallbackRule) alarms.push(ALARM_FALLBACK_0PCT_MARGIN);
+  if (discountPercentage > maxAllowedDisc) alarms.push(ALARM_DISCOUNT_ABOVE_LIMIT);
+  if (finalSellingPrice.lessThan(moneyDecimal(cost))) alarms.push(ALARM_PRICE_BELOW_COST);
+
   return {
     success: true,
     pricingStatus: approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
@@ -675,14 +687,14 @@ export function calculateCommercialSellingPrice(
     quantity,
     lengthMeters,
     lengthKm,
-    pricingRuleId: selectedRule.id,
+    pricingRuleId: ruleMissing || marginEntered ? undefined : selectedRule.id,
     pricingRuleCode: selectedRule.ruleCode,
     pricingRuleRevision: selectedRule.revision,
     pricingRuleType: selectedRule.ruleType,
     pricingRuleScope: selectedRule.scope,
     percentageValue: Number(percentageVal),
     percentageValueExact: percentageVal.toFixed(),
-    resolutionReason: ruleResolution.resolutionReason,
+    resolutionReason: marginEntered ? 'Margin entered by Sales' : ruleResolution.resolutionReason,
     precedence: ruleResolution.precedence,
     baseSellingPrice: Number(baseSellingPrice),
     baseSellingPriceExact: baseSellingPrice.toFixed(),
@@ -694,5 +706,6 @@ export function calculateCommercialSellingPrice(
     approvalRequired,
     approvalReason,
     blockingReasons: [],
+    alarms,
   };
 }

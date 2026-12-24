@@ -239,6 +239,7 @@ export function evaluateCostingGates(
   }
 
   // GATE 2 — BOM
+  // Gate 2 Failed: BOM conflict is a hard stop unless the approved-catalog exception is explicit.
   const unapprovedConflicts = context.bomConflicts.filter((cf) => cf.investigationStatus !== 'APPROVED');
   if (unapprovedConflicts.length > 0) {
     unapprovedConflicts.forEach((cf) => {

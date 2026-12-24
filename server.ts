@@ -4,7 +4,9 @@ import dotenv from 'dotenv';
 import { checkDatabase } from './src/server/db';
 import { applyCors, applySecurityHeaders } from './src/server/httpSecurity';
 import { masterDataRouter, platformDbRouter } from './src/server/masterDataRoutes';
+import { importCenterRouter } from './src/server/importCenter/routes';
 import { marketMetalImportRouter } from './src/server/marketMetalImportRoutes';
+import { marketPriceRouter } from './src/server/market/marketPriceRoutes';
 import { masterDataCutoverRouter } from './src/server/masterDataCutoverRoutes';
 import { masterDataExportRouter } from './src/server/masterDataExportRoutes';
 import { cableAuthorityRouter, technicalOfficeRouter } from './src/server/cableAuthorityRoutes';
@@ -42,16 +44,26 @@ import {
 import { identityAuthRouter } from './src/server/identityAuthRoutes';
 import { adminIdentityRouter } from './src/server/adminIdentityRoutes';
 import { adminCustomerRouter } from './src/server/adminCustomerRoutes';
+import { masterReferenceRouter } from './src/server/masterReferenceRoutes';
 import { customerCableRequestRouter } from './src/server/customerCableRequestRoutes';
 import { rfqIntakeRouter } from './src/server/rfqIntakeRoutes';
+import { cableImportRouter } from './src/server/cableLibrary/cableImportRoutes';
+import { cableVersionRouter } from './src/server/cableVersions/cableVersionRoutes';
+import { salesOrderRevisionRouter } from './src/server/salesOrderRevisions/salesOrderRevisionRoutes';
 import { crmRouter } from './src/server/crmRoutes';
 import { crmModuleRouter } from './src/server/crmModuleRoutes';
 import { salesOrderReleaseRouter } from './src/server/salesOrderReleaseRoutes';
 import { logisticsRouter } from './src/server/logisticsRoutes';
 import { inquiryLifecycleRouter } from './src/server/inquiryLifecycleRoutes';
 import { customerPortalRouter } from './src/server/customerPortalRoutes';
+import { fileRouter } from './src/server/fileRoutes';
+import { bomVersionRouter } from './src/server/bomVersionRoutes';
 import { technicalClarificationRouter } from './src/server/technicalClarificationRoutes';
+import { quotationFlowRouter } from './src/server/quotationFlowRoutes';
+import { packingRouter } from './src/server/packing/packingRoutes';
+import { liveRouter } from './src/server/live/liveRoutes';
 import { postAiAssistant } from './src/server/aiAssistantHandler';
+import { createCompanyInactiveGate } from './src/server/companyInactiveGuard';
 
 dotenv.config();
 
@@ -61,7 +73,9 @@ const PORT = Number(process.env.PORT) || 3847;
 app.disable('x-powered-by');
 app.use(applySecurityHeaders);
 app.use(applyCors);
-app.use(express.json({ limit: '10mb' }));
+// Workbook uploads are base64-encoded JSON, so the request envelope is larger than the
+// 50 MB binary import cap. File/document persistence still enforces its own 10 MB limit.
+app.use(express.json({ limit: '70mb' }));
 
 // Normalize URL path if serverless proxy or rewrite stripped the /api prefix (Vercel serverless only)
 if (process.env.VERCEL) {
@@ -73,9 +87,13 @@ if (process.env.VERCEL) {
   });
 }
 
+// A6: a customer of an INACTIVE company gets 403 COMPANY_INACTIVE on every /api request except sign-in, refresh,
+// logout, password reset and health (src/server/companyInactiveGuard.ts).
+app.use('/api', createCompanyInactiveGate());
 app.use('/api/auth', identityAuthRouter);
 app.use('/api/admin', adminIdentityRouter);
 app.use('/api/admin', adminCustomerRouter);
+app.use('/api/master', masterReferenceRouter);
 
 app.post('/api/ai/assistant', postAiAssistant);
 
@@ -104,7 +122,9 @@ app.get('/api/platform/status', async (_req, res) => {
 
 app.use('/api/platform', platformDbRouter);
 app.use('/api/master', masterDataRouter);
+app.use('/api/import-center', importCenterRouter);
 app.use('/api/master', marketMetalImportRouter);
+app.use('/api/market-prices', marketPriceRouter);
 app.use('/api/master', masterDataCutoverRouter);
 app.use('/api/master', masterDataExportRouter);
 app.use('/api/master/commercial-pricing-rules', pricingMasterRouter);
@@ -114,8 +134,12 @@ app.use('/api/cables', cableAuthorityRouter);
 app.use('/api/technical-office', technicalOfficeRouter);
 app.use('/api/customer/cable-requests', customerCableRequestRouter);
 app.use('/api/customer', customerPortalRouter);
+app.use('/api/files', fileRouter);
+app.use('/api/admin/bom-versions', bomVersionRouter);
 app.use('/api/custom-cable-requests', customCableRouter);
 app.use('/api/sales-workbench', salesWorkbenchRouter);
+app.use('/api/quotation-flow', quotationFlowRouter);
+app.use('/api/packing', packingRouter);
 app.use('/api/org', orgStructureRouter);
 app.use('/api/costing', costingRouter);
 app.use('/api/admin/costing/costsheet', costingCostSheetAdminRouter);
@@ -125,6 +149,7 @@ app.use('/api/v2/inquiries', v2InquiryConfigurationRouter);
 app.use('/api/v2/cables', v2CableSearchRouter);
 app.use('/api/v2/workflows', workflowRouter);
 app.use('/api/notifications', notificationRouter);
+app.use('/api/live', liveRouter);
 app.use('/api/v2', containerStudyRouter);
 app.use('/api/v2', shippingCostRouter);
 app.use('/api/v2', customerShippingCostRouter);
@@ -142,10 +167,13 @@ attachCommercialApprovalRoutes(quotationsRouter);
 app.use('/api/quotations', quotationsRouter);
 app.use('/api/commercial-commitments', commercialCommitmentsRouter);
 app.use('/api/commercial/clarifications', technicalClarificationRouter);
+app.use('/api/sales-orders', salesOrderRevisionRouter);
 app.use('/api/sales-orders', epcSalesOrdersRouter);
 app.use('/api/sales-agreements', salesAgreementsRouter);
 app.use('/api/agreement-releases', agreementReleasesRouter);
 app.use('/api/rfq-intake', rfqIntakeRouter);
+app.use('/api/cable-library', cableImportRouter);
+app.use('/api/cable-versions', cableVersionRouter);
 app.use('/api/crm', crmRouter);
 app.use('/api/crm', crmModuleRouter);
 app.use('/api/order-release', salesOrderReleaseRouter);

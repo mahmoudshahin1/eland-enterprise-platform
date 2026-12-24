@@ -4,11 +4,13 @@ import { InquiryLineAttachmentSummary, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } fr
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { portalLifecycleFromInquiry, portalLifecycleLabel } from '../domain/inquiryPortalLifecycle';
 import type { InquiryKpiBucket, KpiCounts, QuotationKpiBucket } from '../domain/customerListKpi';
+import type { OfferFreightCoverage } from '../domain/offerFreightCoverage';
 
 export type InquiryLineAttachmentDto = InquiryLineAttachmentSummary;
 
 export interface CommercialInquiryLineDto {
   id: string;
+  inquiryId?: string;
   lineNumber: number;
   materialNumber?: string | null;
   customerCode?: string | null;
@@ -59,6 +61,10 @@ export interface CommercialInquiryLineDto {
 
 export interface CommercialInquiryDto {
   id: string;
+  /** Item 9.2: set by the list route from src/domain/inquiryStage.ts (null when cancelled). */
+  stage?: import('../domain/inquiryStage').InquiryStage | null;
+  /** Customers only: where the request is, by department (src/domain/customerRequestStage.ts); null while a draft. */
+  customerStage?: import('../domain/customerRequestStage').CustomerRequestStage | null;
   inquiryNumber: string;
   customerId: string;
   customerName: string;
@@ -91,12 +97,22 @@ export interface CommercialInquiryDto {
     quotationNumber?: string;
     versionNo?: number;
     status?: string;
+    /** False once a revision replaced this offer. */
+    isCurrent?: boolean;
+    /** Set once Sales issued the offer; before that the number is shown as "Draft". */
+    issuedAt?: string | null;
     commercialApprovalStatus?: string | null;
     fulfillmentType?: string | null;
     costingCalculationId?: string | null;
   }[];
   commercialProductsTotal?: number | null;
   commercialValueState?: 'UNPRICED' | 'PRICED' | 'RECALCULATION_REQUIRED';
+  /** The current financial offer's shipment total (null without an offer). */
+  commercialOfferShipmentTotal?: number | null;
+  /** The offer's groups whose freight is already inside the cable prices (null when none). */
+  commercialFreightCoverage?: OfferFreightCoverage | null;
+  /** Set for an ordinary customer: the container study page shows no freight figure. */
+  freightHidden?: true;
   attachments?: InquiryAttachmentDto[];
 }
 
@@ -226,12 +242,13 @@ function kpiQueryString(query: ListKpiFilters, extra: Record<string, string> = {
   return qs ? `?${qs}` : '';
 }
 
-/** Inquiry KPI cards. Counts every version, like the Inquiries list. */
+/** Inquiry KPI cards. Counts inquiries (current versions only), like the Inquiries list. */
 export async function fetchInquiryKpis(
   token: string,
   query: ListKpiFilters = {}
 ): Promise<KpiCounts<InquiryKpiBucket>> {
-  return httpClient.get(`/api/inquiries/kpis${kpiQueryString(query, { includeVersions: 'true' })}`, { token });
+  // Item 5: the KPI cards count inquiries (their current version), never earlier versions.
+  return httpClient.get(`/api/inquiries/kpis${kpiQueryString(query)}`, { token });
 }
 
 /** Quotation KPI cards. Counts every quotation version, like the Quotations list. */
@@ -334,6 +351,30 @@ export async function updateCommercialInquiry(
   return data.inquiry;
 }
 
+export function isWrongWorkflowForSubmitError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { code?: unknown; body?: { code?: unknown } };
+  return record.code === 'WRONG_WORKFLOW_FOR_ACTION' || record.body?.code === 'WRONG_WORKFLOW_FOR_ACTION';
+}
+
+export async function executeInquirySubmitWithRecovery<T>(opts: {
+  submit: () => Promise<T>;
+  refreshInquiry: () => Promise<void>;
+  onWrongWorkflow?: () => void;
+}): Promise<{ submitted: true; inquiry: T } | { submitted: false; refreshed: true }> {
+  try {
+    const inquiry = await opts.submit();
+    return { submitted: true, inquiry };
+  } catch (err) {
+    if (isWrongWorkflowForSubmitError(err)) {
+      await opts.refreshInquiry();
+      opts.onWrongWorkflow?.();
+      return { submitted: false, refreshed: true };
+    }
+    throw err;
+  }
+}
+
 export async function submitCommercialInquiry(token: string, inquiryId: string): Promise<CommercialInquiryDto> {
   const data = await httpClient.post<{ inquiry: CommercialInquiryDto }>(
     `/api/inquiries/${encodeURIComponent(inquiryId)}/submit`,
@@ -343,13 +384,21 @@ export async function submitCommercialInquiry(token: string, inquiryId: string):
   return data.inquiry;
 }
 
-export async function cancelCommercialInquiry(token: string, inquiryId: string): Promise<CommercialInquiryDto> {
-  const data = await httpClient.post<{ inquiry: CommercialInquiryDto }>(
+/**
+ * Cancel an inquiry with the customer's reason. Before a sales order exists it is cancelled at once; after that
+ * the answer is a cancel request waiting for Sales (`cancelRequested`), and the inquiry is not cancelled yet.
+ */
+export async function cancelCommercialInquiry(
+  token: string,
+  inquiryId: string,
+  reason: string
+): Promise<{ inquiry: CommercialInquiryDto; cancelRequested: boolean; message: string }> {
+  const data = await httpClient.post<{ inquiry: CommercialInquiryDto; cancelRequested?: boolean; message?: string }>(
     `/api/inquiries/${encodeURIComponent(inquiryId)}/cancel`,
-    undefined,
+    { reason },
     { token }
   );
-  return data.inquiry;
+  return { inquiry: data.inquiry, cancelRequested: Boolean(data.cancelRequested), message: data.message || '' };
 }
 
 export async function copyCommercialInquiry(token: string, inquiryId: string): Promise<CommercialInquiryDto> {
@@ -413,13 +462,15 @@ export async function discardPortalInquiryRevision(
   return data.inquiry;
 }
 
+/** Copy to new version (staff route). The original version is left unchanged. */
 export async function createCommercialInquiryVersion(
   token: string,
-  inquiryId: string
+  inquiryId: string,
+  reason?: string
 ): Promise<CommercialInquiryDto> {
   const data = await httpClient.post<{ inquiry: CommercialInquiryDto }>(
     `/api/inquiries/${encodeURIComponent(inquiryId)}/new-version`,
-    undefined,
+    reason ? { reason } : undefined,
     { token }
   );
   return data.inquiry;

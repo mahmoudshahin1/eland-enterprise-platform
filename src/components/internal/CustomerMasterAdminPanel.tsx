@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileSpreadsheet, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Ban, FileSpreadsheet, Pencil, Plus, X } from 'lucide-react';
 import { downloadMasterExcel } from '../../services/masterDataApiService';
+import { MARKET_REGIONS, REGION_LABEL, type MarketRegion } from '../../services/quotationFlowApiService';
 
 type CustomerRow = {
   id: string;
@@ -10,6 +11,7 @@ type CustomerRow = {
   countryCode?: string | null;
   type: string;
   status: string;
+  defaultMarketRegion?: MarketRegion | null;
   defaultCurrency: string;
   defaultIncoterm?: string | null;
   paymentTerms?: string | null;
@@ -76,6 +78,7 @@ const EMPTY_FORM = {
   legalName: '',
   countryCode: '',
   type: 'OTHER',
+  defaultMarketRegion: '',
   defaultCurrency: '',
   defaultIncoterm: '',
   paymentTerms: '',
@@ -151,6 +154,7 @@ export function CustomerMasterAdminPanel({
 }) {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
+  const [region, setRegion] = useState('all');
   const [rows, setRows] = useState<CustomerRow[]>([]);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -203,10 +207,11 @@ export function CustomerMasterAdminPanel({
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (status !== 'all') params.set('status', status);
+    if (region !== 'all') params.set('region', region);
     const data = await call(`/api/admin/customers?${params.toString()}`);
     setRows(data.customers || []);
     setTotal(data.total || 0);
-  }, [call, q, status]);
+  }, [call, q, status, region]);
 
   useEffect(() => {
     void load().catch((err) => report(err instanceof Error ? err.message : String(err)));
@@ -246,6 +251,7 @@ export function CustomerMasterAdminPanel({
       legalName: customer.legalName || '',
       countryCode: customer.countryCode || '',
       type: customer.type || 'OTHER',
+      defaultMarketRegion: customer.defaultMarketRegion || '',
       defaultCurrency: customer.defaultCurrency || '',
       defaultIncoterm: customer.defaultIncoterm || '',
       paymentTerms: customer.paymentTerms || '',
@@ -320,6 +326,7 @@ export function CustomerMasterAdminPanel({
     legalName: form.legalName || null,
     countryCode: form.countryCode || null,
     type: form.type,
+    defaultMarketRegion: form.defaultMarketRegion || null,
     defaultCurrency: form.defaultCurrency || undefined,
     defaultIncoterm: form.defaultIncoterm || null,
     paymentTerms: form.paymentTerms || null,
@@ -357,7 +364,7 @@ export function CustomerMasterAdminPanel({
   };
 
   const deactivate = async (id: string) => {
-    if (!window.confirm('Deactivate this customer? Historical inquiries remain intact.')) return;
+    if (!window.confirm('Deactivate this customer? Its users lose portal access until it is activated again. Nothing is deleted.')) return;
     setBusy(true);
     try {
       await call(`/api/admin/customers/${id}`, { method: 'DELETE' });
@@ -388,7 +395,11 @@ export function CustomerMasterAdminPanel({
   const exportExcel = async () => {
     if (!jwtToken && !api) return;
     const token = jwtToken || '';
-    const result = await downloadMasterExcel('customers', token, { q, status: status === 'all' ? undefined : status });
+    const result = await downloadMasterExcel('customers', token, {
+      q,
+      status: status === 'all' ? undefined : status,
+      region: region === 'all' ? undefined : region,
+    });
     if (result.ok === false) report(result.error);
   };
 
@@ -443,6 +454,18 @@ export function CustomerMasterAdminPanel({
               <option value="ACTIVE">ACTIVE</option>
               <option value="INACTIVE">INACTIVE</option>
             </select>
+            <select
+              aria-label="Filter by region"
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              className="px-3 py-2 text-xs rounded-none border border-slate-200"
+            >
+              <option value="all">All regions</option>
+              {MARKET_REGIONS.map((r) => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
+              <option value="none">No region set</option>
+            </select>
             <button
               type="button"
               onClick={() => void exportExcel()}
@@ -469,6 +492,7 @@ export function CustomerMasterAdminPanel({
                 <th className="p-2 text-left">Code</th>
                 <th className="p-2 text-left">Name</th>
                 <th className="p-2 text-left">Country</th>
+                <th className="p-2 text-left">Region</th>
                 <th className="p-2 text-left">Status</th>
                 <th className="p-2 text-left">Currency</th>
                 <th className="p-2 text-left">Actions</th>
@@ -480,6 +504,7 @@ export function CustomerMasterAdminPanel({
                   <td className="p-2 font-mono">{row.code}</td>
                   <td className="p-2">{row.name}</td>
                   <td className="p-2">{row.countryCode || '—'}</td>
+                  <td className="p-2">{row.defaultMarketRegion ? REGION_LABEL[row.defaultMarketRegion] : '—'}</td>
                   <td className="p-2">{row.status}</td>
                   <td className="p-2">{row.defaultCurrency}</td>
                   <td className="p-2">
@@ -488,7 +513,7 @@ export function CustomerMasterAdminPanel({
                     </button>
                     {row.status === 'ACTIVE' ? (
                       <button type="button" className="text-red-700 font-bold" onClick={() => void deactivate(row.id)}>
-                        <Trash2 className="h-3.5 w-3.5 inline" /> Delete / Deactivate
+                        <Ban className="h-3.5 w-3.5 inline" /> Deactivate
                       </button>
                     ) : (
                       <button type="button" className="text-emerald-700 font-bold" onClick={() => void activate(row.id)}>
@@ -537,6 +562,21 @@ export function CustomerMasterAdminPanel({
                   <option value="UTILITY">UTILITY</option>
                   <option value="OTHER">OTHER</option>
                 </select>
+              </label>
+              <label className="block text-[11px] font-bold text-slate-600">
+                Default region
+                <select
+                  aria-label="Default region"
+                  value={form.defaultMarketRegion}
+                  onChange={(e) => setForm((prev) => ({ ...prev, defaultMarketRegion: e.target.value }))}
+                  className="mt-1 w-full px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+                >
+                  <option value="">Not set</option>
+                  {MARKET_REGIONS.map((r) => (
+                    <option key={r.value} value={r.value}>{r.label}</option>
+                  ))}
+                </select>
+                <span className="mt-1 block font-normal text-slate-500">New Quotation proposes this region; Sales can change it per quotation.</span>
               </label>
             </div>
           </section>
@@ -729,7 +769,7 @@ export function CustomerMasterAdminPanel({
 
           <section className="space-y-2">
             <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">8. Audit / Status</h5>
-            <p className="text-xs text-slate-600">Status is changed with Activate or Delete/Deactivate. Hard delete is refused when inquiries exist.</p>
+            <p className="text-xs text-slate-600">Status is changed with Activate or Deactivate. Deactivate keeps the customer, its users and its history; its users lose portal access until it is activated again. Nothing is deleted.</p>
             <ul className="text-[11px] text-slate-500 max-h-32 overflow-auto">
               {audit.slice(0, 12).map((event) => (
                 <li key={event.id}>
@@ -755,7 +795,7 @@ export function CustomerMasterAdminPanel({
                 onClick={() => void deactivate(editingId)}
                 className="px-3 py-2 text-xs font-bold rounded-none border border-red-200 text-red-700"
               >
-                Delete / Deactivate
+                Deactivate
               </button>
             ) : null}
           </div>

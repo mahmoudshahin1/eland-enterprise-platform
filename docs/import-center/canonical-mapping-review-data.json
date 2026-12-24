@@ -1,0 +1,186 @@
+{
+  "batchId": "cmxkwnp9m0000y8gosknfp2g5",
+  "batchNumber": "REVIEW-1797109604177",
+  "generatedAt": "2026-12-12T22:19:55.373Z",
+  "totalMs": 4391197,
+  "sheets": [
+    {
+      "sheet": "DBOM Items",
+      "dataType": "c2_dbom_item",
+      "source": 164156,
+      "valid": 163659,
+      "warning": 395,
+      "error": 76,
+      "duplicate": 26,
+      "skipped": 0,
+      "stageMs": 27190
+    },
+    {
+      "sheet": "MBOM (Preferred Routing)",
+      "dataType": "c2_mbom",
+      "source": 425746,
+      "valid": 416144,
+      "warning": 6647,
+      "error": 150,
+      "duplicate": 2805,
+      "skipped": 0,
+      "stageMs": 4103787
+    },
+    {
+      "sheet": "Routings",
+      "dataType": "c2_routing",
+      "source": 16931,
+      "valid": 16658,
+      "warning": 104,
+      "error": 7,
+      "duplicate": 162,
+      "skipped": 0,
+      "stageMs": 2773
+    },
+    {
+      "sheet": "Drums",
+      "dataType": "c2_drum",
+      "source": 1639,
+      "valid": 1602,
+      "warning": 37,
+      "error": 0,
+      "duplicate": 0,
+      "skipped": 0,
+      "stageMs": 685
+    },
+    {
+      "sheet": "Cables",
+      "dataType": "c2_cable",
+      "source": 14531,
+      "valid": 14493,
+      "warning": 15,
+      "error": 21,
+      "duplicate": 2,
+      "skipped": 0,
+      "stageMs": 3851
+    },
+    {
+      "sheet": "Put-up to Drums",
+      "dataType": "c2_putup_drum",
+      "source": 1615,
+      "valid": 1615,
+      "warning": 0,
+      "error": 0,
+      "duplicate": 0,
+      "skipped": 0,
+      "stageMs": 463
+    },
+    {
+      "sheet": "Drums Used per Cable",
+      "dataType": "c2_drum_usage",
+      "source": 17979,
+      "valid": 17979,
+      "warning": 0,
+      "error": 0,
+      "duplicate": 0,
+      "skipped": 0,
+      "stageMs": 2934
+    },
+    {
+      "sheet": "DBOM",
+      "dataType": "c2_dbom",
+      "source": 21184,
+      "valid": 21038,
+      "warning": 133,
+      "error": 8,
+      "duplicate": 5,
+      "skipped": 0,
+      "stageMs": 3697
+    }
+  ],
+  "relations": {
+    "CABLE_PUTUP": {
+      "total": 14436,
+      "resolved": 14436
+    },
+    "PUTUP_DRUM": {
+      "total": 1615,
+      "resolved": 1615
+    },
+    "CABLE_DRUM_USAGE": {
+      "total": 17979,
+      "resolved": 12211
+    },
+    "MATERIAL_DBOM": {
+      "total": 21171,
+      "resolved": 21171
+    },
+    "DBOM_ITEM_COMPONENT": {
+      "total": 164054,
+      "resolved": 140218
+    },
+    "MATERIAL_ROUTING": {
+      "total": 16762,
+      "resolved": 16762
+    },
+    "ROUTING_MBOM": {
+      "total": 422791,
+      "resolved": 422791
+    },
+    "MBOM_COMPONENT": {
+      "total": 422791,
+      "resolved": 422695
+    },
+    "COMPONENT_RAW_MATERIAL": {
+      "total": 3693,
+      "resolved": 0
+    }
+  },
+  "createGapAnalysis": {
+    "cable": {
+      "totalStaged": 14529,
+      "existingInMaster": 0,
+      "newRecords": 14508,
+      "missingFieldCounts": {
+        "itemCode": 14508,
+        "customerCode": 14508,
+        "diameter": 44,
+        "weight": 38
+      }
+    },
+    "drum": {
+      "totalStaged": 1639,
+      "existingInMaster": 0,
+      "newRecords": 1639,
+      "missingFieldCounts": {
+        "barrel": 1639,
+        "outerWidth": 1639,
+        "innerWidth": 1639,
+        "capacity": 1639
+      }
+    }
+  },
+  "validationIssueCounts": [
+    {
+      "code": "MISSING_REQUIRED",
+      "severity": "ERROR",
+      "count": 262
+    },
+    {
+      "code": "STATUS_REQUIRES_REVIEW",
+      "severity": "WARNING",
+      "count": 331
+    },
+    {
+      "code": "BLOCKED_IN_SOURCE",
+      "severity": "WARNING",
+      "count": 3
+    },
+    {
+      "code": "DUPLICATE_KEY",
+      "severity": "ERROR",
+      "count": 3000
+    },
+    {
+      "code": "NEGATIVE_VALUE",
+      "severity": "WARNING",
+      "count": 7092
+    }
+  ],
+  "correctionNote": "Drums was originally staged with a field-catalog bug (the Material Status column was keyed as 'materialStatus' instead of 'status', so D5's mapRecordStatus never saw it and every row got a STATUS_REQUIRES_REVIEW warning); fixed and this one sheet re-staged in place on 2026-12-12T22:57:20.757Z. Every other sheet in this summary is from the original, unmodified run."
+}

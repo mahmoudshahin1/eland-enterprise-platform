@@ -11,6 +11,7 @@ import {
   importedCableSatisfiesCalculationEngineering,
   isOfficialImportedCableIdentity,
 } from './importedCableCalculationAuthority';
+import { newCableAwaitingApprovalMessage } from './cableLibrary/lineNewCable';
 
 export const V2_QUOTATION_WORKFLOW_CHANNEL = V2_COSTING_WORKFLOW_CHANNEL;
 
@@ -27,6 +28,8 @@ export interface V2LineReadinessInput {
   lineStatus?: string | null;
   materialNumber?: string | null;
   importedCable?: import('./importedCableCalculationAuthority').ImportedCableCalculationEvidence | null;
+  /** A new cable the Technical Office built for this line and its manager has not approved yet. */
+  pendingNewCableMaterialNumber?: string | null;
   configurationSnapshot?: {
     id: string;
     snapshotId: string;
@@ -59,6 +62,11 @@ export interface V2LineReadinessInput {
   commercialCuttingLengthM?: number | null;
   /** Drum code already stored on the commercial line. */
   commercialDrumCode?: string | null;
+  /**
+   * The inquiry line's own costing calculation: the one its material cost came from (Costing done writes both). Not the
+   * newest V2-channel calculation (costingCalculation), which may be a later, unused one.
+   */
+  inquiryLineCostingCalculationId?: string | null;
   costingCalculation?: {
     id: string;
     calculationNumber?: string | null;
@@ -68,6 +76,16 @@ export interface V2LineReadinessInput {
   costingRun?: {
     id: string;
     materialCost?: unknown;
+    /** CostSheet engine: (materials + drums) x (1 + overheads), the cost a Sales price is built on. */
+    manufacturingCost?: unknown;
+    /** Engine of the run's costing calculation (COSTSHEET for the CostSheet engine). */
+    costingEngine?: string | null;
+    /** The run's costing calculation outputSnapshot: whether the costing included freight, and how much. */
+    costingOutputSnapshot?: unknown;
+    /** The run's currency. */
+    currency?: string | null;
+    /** The costing calculation saved with the run (costingOutputSnapshot's), recorded on the price. */
+    costingCalculationId?: string | null;
   } | null;
   pricingSnapshot?: {
     id: string;
@@ -189,7 +207,11 @@ export function evaluateLineQuotationReadiness(
       },
     });
     if (snapshotGate.status === 'BLOCK') {
-      blockingReasons.push(snapshotGate.message);
+      blockingReasons.push(
+        input.pendingNewCableMaterialNumber
+          ? newCableAwaitingApprovalMessage(input.lineNumber, input.pendingNewCableMaterialNumber)
+          : snapshotGate.message
+      );
     }
     }
   } else {
@@ -450,4 +472,29 @@ export function buildCommercialOfferSnapshot(quotation: {
 
 export function isQuotationIssued(quotation: { issuedAt?: Date | null }): boolean {
   return quotation.issuedAt != null;
+}
+
+/**
+ * A quotation is generated for one inquiry version and takes that version's number:
+ * inquiry V3 gives quotation V3. The quotation number continues from the previous version's
+ * quotation when (number, version) is still free; otherwise a new number is allocated, so the
+ * unique (quotationNumber, versionNo) key stays valid and issued quotations are never renumbered.
+ */
+export function resolveQuotationVersionIdentity(input: {
+  inquiryVersionNo: number | null | undefined;
+  previousQuotationNumber?: string | null;
+  takenVersionNos?: number[];
+}): { versionNo: number; reuseNumber: string | null } {
+  const raw = Number(input.inquiryVersionNo);
+  const versionNo = Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 1;
+  const previous = String(input.previousQuotationNumber || '').trim();
+  if (!previous) return { versionNo, reuseNumber: null };
+  const taken = new Set((input.takenVersionNos || []).map((n) => Math.trunc(Number(n))));
+  return { versionNo, reuseNumber: taken.has(versionNo) ? null : previous };
+}
+
+/** The version a quotation shows: the stored version, which equals its inquiry version for new quotations. */
+export function quotationVersionLabelNo(quotation: { versionNo?: number | null }): number {
+  const n = Number(quotation.versionNo);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 1;
 }

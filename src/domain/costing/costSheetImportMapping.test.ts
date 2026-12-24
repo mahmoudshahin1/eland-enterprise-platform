@@ -134,7 +134,8 @@ test('FX rows use the SELL rate against LE and skip missing or non-positive rate
     rows.map((r) => [r.code, r.fromCurrency, r.toCurrency, r.rate]),
     [['FX-USD-LE', 'USD', 'LE', 54.4], ['FX-GBP-LE', 'GBP', 'LE', 71.3]]
   );
-  assert.equal(mapFxRates({ USD: { buy: 50, sell: 54 } }, 'BUY')[0].rate, 50);
+  // C1 (coordinator item 9): the buy side never goes into rate; BUY is refused (the buy rate is stored as buyRate).
+  assert.throws(() => mapFxRates({ USD: { buy: 50, sell: 54 } }, 'BUY'), /buyRate/);
   assert.deepEqual(mapFxRates(null), []);
 });
 

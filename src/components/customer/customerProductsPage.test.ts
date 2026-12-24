@@ -19,8 +19,9 @@ describe('Customer Cable Products page wiring', () => {
     assert.match(page, /createCommercialInquiry/);
     assert.match(page, /addCommercialInquiryLine/);
     assert.match(page, /Add to Inquiry/);
-    assert.match(page, /Table View/);
-    assert.match(page, /Card View/);
+    // Item 11: the table/card switch is the shared QueueViewToggle (opens on the table).
+    assert.match(page, /<QueueViewToggle/);
+    assert.match(page, /useQueueView\(\)/);
     assert.match(page, /Download Excel/);
     assert.match(page, /filterDrawerOpen/);
     assert.doesNotMatch(page, /Compare\(0\)/);
@@ -45,6 +46,9 @@ describe('Customer Cable Products page wiring', () => {
     assert.doesNotMatch(nav, /New Inquiry/);
     const sidebar = readSrc('components/layout/Sidebar.tsx');
     assert.match(sidebar, /CUSTOMER_HOME_NAV_ITEMS/);
-    assert.doesNotMatch(sidebar, /New Inquiry/);
+    // The sidebar has no New Inquiry: the internal staff entry (Sales, salesQuotations) is New Quotation; the customer nav has none.
+    assert.equal((sidebar.match(/New Inquiry/g) || []).length, 0);
+    const menu = readSrc('app/internalNavMenu.ts');
+    assert.match(menu, /key: 'new_inquiry'[^\n]*label: 'New Quotation'[^\n]*has\('salesQuotations'\)/);
   });
 });

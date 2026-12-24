@@ -1,20 +1,29 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { attachmentDisposition } from './attachmentDisposition';
+import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
+import { inquiryStage } from '../domain/inquiryStage';
+import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
+import { withCustomerRequestStages } from './customerRequestStageService';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
-import { resolveRequestActor } from './auth';
+import { resolveRequestActor, type RequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
+import { activityFor, offerWithCustomerNumber, type ActivityEvent } from './customerPageDetails';
+import { canReadBomOfQuotation, commercialRecordFor, messagesWithoutMaterials, quotationCostingFor } from './bomAccess';
+import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
 import { listApprovedShipmentMasters, resolveShipmentCustomerMasterId } from './shippingCostRepository';
 import { getPublishedCableMetalQuotes, getPublishedCableMetalQuotesOnOrBefore } from './marketMetalPriceDefaultRepository';
 import { exportInquiryExcel } from './inquiryExportService';
 import { sendExcelResponse } from './excelWorkbook';
 import {
-  assertCanAccessInquiryOwnership,
+  inquiryOwnershipRefusal,
   assertCanCalculateInquiryCost,
   assertCanManageInquiry,
   assertCanManageQuotations,
   assertCanExportInquiry,
   assertCanUseDrumOptimization,
+  assertCanWriteCommercialRecords,
 } from './rbac';
 import {
   addInquiryLine,
@@ -64,24 +73,41 @@ import {
 } from '../platform/metadata/metadataService';
 import { getPrisma } from './db';
 import {
+  isInternalActor,
+  projectActivityEventForActor,
+  projectCalculateLineForActor,
+  projectChangedInquiryForActor,
+  projectChangedLineForActor,
   projectInquiryForActor,
   projectInquiryListForActor,
+  projectLineCalculationForActor,
   projectLineCostingForActor,
+  projectQuotationForActor,
   projectQuotationListForActor,
 } from './commercialProjection';
 import { resolveCustomerScope, assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { isCustomerScopeForbidden } from './customerScopeGuard';
+import { respondIfCustomerInactiveForQuoting } from './customerCompanyStatus';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
+import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 import {
-  deleteInquiryLineAttachment,
-  getInquiryLineAttachmentContent,
-  listInquiryLineAttachments,
-  upsertInquiryLineAttachment,
-} from './attachmentRepository';
+  deleteLineAttachmentForActor,
+  downloadLineAttachmentForActor,
+  listLineAttachmentsForActor,
+  uploadLineAttachmentForActor,
+} from './inquiryLineAttachmentService';
+import type { CreateQuotationInput } from '../domain/commercialDomain';
+
+/** Create and change requests (not reads) are Sales work: Finance and the others only view. */
+function isWriteMethod(method: string | undefined): boolean {
+  return Boolean(method) && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+}
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
 }
 
-async function requireInquiryAuth(req: { headers: { authorization?: string } }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
+async function requireInquiryAuth(req: { headers: { authorization?: string }; method?: string }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
   const actor = await actorFromRequest(req);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
@@ -89,6 +115,7 @@ async function requireInquiryAuth(req: { headers: { authorization?: string } }, 
   }
   try {
     assertCanManageInquiry(actor);
+    if (isWriteMethod(req.method)) assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {
@@ -105,7 +132,7 @@ async function requireInquiryAuth(req: { headers: { authorization?: string } }, 
   return actor;
 }
 
-async function requireQuotationAuth(req: { headers: { authorization?: string } }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
+async function requireQuotationAuth(req: { headers: { authorization?: string }; method?: string }, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
   const actor = await actorFromRequest(req);
   if (!actor.id && !actor.email && !actor.name) {
     res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
@@ -113,6 +140,7 @@ async function requireQuotationAuth(req: { headers: { authorization?: string } }
   }
   try {
     assertCanManageQuotations(actor);
+    if (isWriteMethod(req.method)) assertCanWriteCommercialRecords(actor);
     assertCustomerBusinessScope(actor);
   } catch (err) {
     if (err instanceof DomainError) {
@@ -198,12 +226,15 @@ async function primaryCustomerPhone(customerMasterId: string | null | undefined)
 
 export const inquiriesRouter = Router();
 export const quotationsRouter = Router();
+// Item 6: an old INQ number of a renumbered Sales quotation still opens it.
+inquiriesRouter.param('id', resolveLegacyInquiryParam);
 
 inquiriesRouter.get('/', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
 
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
     const query = parseListQuery(req);
     const bucket = parseBucketParam(req.query.bucket, isInquiryKpiBucket);
     if (bucket === null) {
@@ -218,11 +249,25 @@ inquiriesRouter.get('/', async (req, res) => {
             { loadKpiRows: listInquiryKpiRows, loadByIds: loadInquiriesByIds }
           )
         : await listInquiries({ ...scope, ...query });
+    // Item 9.1: each row carries its offer value (selling total), so the card can lead with it.
+    const { attachInquiryCommercialPricingMany } = await import('./commercialLinePricingAttach');
+    const priced = await attachInquiryCommercialPricingMany(result.inquiries as any[]).catch((err) => {
+      console.warn('[inquiries] list pricing attach failed; rows sent without values', err?.message || err);
+      return result.inquiries;
+    });
+    // Item 9.2: the stage is decided here, before the projection hides cost fields, so the customer
+    // card, the staff register and the dashboard chart all read one rule on the same data.
+    let staged = (priced as any[]).map((inquiry) => ({ ...inquiry, stage: inquiryStage(inquiry) }));
+    // The customer follows where each request is, by department (owner decision 18 Dec).
+    if (actor.userType === 'customer') staged = await withCustomerRequestStages(staged);
     res.json({
       ...result,
-      inquiries: projectInquiryListForActor(result.inquiries, actor),
+      inquiries: projectInquiryListForActor(staged as typeof result.inquiries, actor),
     });
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -247,6 +292,9 @@ inquiriesRouter.get('/kpis', async (req, res) => {
       )
     );
   } catch (err: any) {
+    if (isCustomerScopeForbidden(err)) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -317,7 +365,17 @@ inquiriesRouter.get('/:id/versions', async (req, res) => {
   if (!actor) return;
   try {
     const versions = await listInquiryVersions(req.params.id, actor);
-    res.json({ versions: projectInquiryListForActor(versions, actor) });
+    // Item 5: each version carries the customer-safe commercial value (its own offer/quotation total),
+    // so the register's nested rows and the Versions tab can show a value to every role.
+    const { attachInquiryCommercialPricing } = await import('./commercialLinePricingAttach');
+    // One version's pricing error must not hide the whole list: that version then shows no value.
+    const priced = await Promise.all(
+      versions.map((version) => attachInquiryCommercialPricing(version).catch((err) => {
+        console.warn(`[inquiries] could not price version ${version.id}:`, err instanceof Error ? err.message : err);
+        return version;
+      }))
+    );
+    res.json({ versions: projectInquiryListForActor(priced, actor) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -330,14 +388,11 @@ inquiriesRouter.get('/:id', async (req, res) => {
   if (!actor) return;
 
   try {
-    const inquiry = await getInquiryById(req.params.id);
+    const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) return res.status(404).json({ error: 'Inquiry not found.' });
 
-    try {
-      assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-    } catch (err) {
-      if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    }
+    const refused = inquiryOwnershipRefusal(actor, inquiry.customerId, inquiry.customerMasterId);
+    if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
 
     let shipmentMasters = {
       destinationPorts: [] as Array<{ code: string; name: string }>,
@@ -360,9 +415,10 @@ inquiriesRouter.get('/:id', async (req, res) => {
       shipmentMasters = { destinationPorts: [], incoterms: [], combinations: [] };
     }
     const phone = await primaryCustomerPhone(inquiry.customerMasterId);
+    const withContact = { ...inquiry, customerContact: phone ? { phone } : null };
     res.json({
       inquiry: projectInquiryForActor(
-        { ...inquiry, customerContact: phone ? { phone } : null },
+        actor.userType === 'customer' ? (await withCustomerRequestStages([withContact]))[0] : withContact,
         actor
       ),
       shipmentMasters,
@@ -401,6 +457,7 @@ inquiriesRouter.post('/', async (req, res) => {
       message: 'Commercial inquiry created successfully.',
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err instanceof DomainError) {
       const status = err.code === 'UNAUTHORIZED' || err.code === 'CONFIGURATION_REQUIRED' ? 403 : 400;
       return res.status(status).json({ error: err.message, code: err.code });
@@ -429,11 +486,12 @@ inquiriesRouter.post('/:id/lines', async (req, res) => {
 
   try {
     const line = await addInquiryLine(req.params.id, req.body || {}, actor);
+    const targetInquiryId = line.inquiryId || req.params.id;
     // rc7: a released cable's Cable Master TDS becomes the line's technical offer at once.
-    await attachMissingLineTds(req.params.id, actor).catch(() => []);
-    const inquiry = await getInquiryById(req.params.id);
+    await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
+    const inquiry = await getInquiryById(targetInquiryId, inquiryFileViewerOf(actor));
     res.status(201).json({
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
+      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
       message: 'Inquiry line added successfully.',
     });
@@ -469,10 +527,15 @@ inquiriesRouter.patch('/:id/lines/:lineId', async (req, res) => {
   if (!actor) return;
   try {
     const line = await updateInquiryLine(req.params.id, req.params.lineId, req.body || {}, actor);
+    const targetInquiryId = line.inquiryId || req.params.id;
     if (req.body && typeof req.body === 'object' && 'materialNumber' in req.body) {
-      await attachMissingLineTds(req.params.id, actor).catch(() => []);
+      await attachMissingLineTds(targetInquiryId, actor).catch(() => []);
     }
-    res.json({ line, message: 'Inquiry line updated successfully.' });
+    res.json({
+      line: projectChangedLineForActor(line, actor),
+      revisedInquiryId: line.inquiryId !== req.params.id ? line.inquiryId : undefined,
+      message: 'Inquiry line updated successfully.',
+    });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
@@ -486,7 +549,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/confirm', async (req, res
   try {
     const result = await confirmInquiryDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: result.line,
+      line: projectChangedLineForActor(result.line, actor),
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || 'CONFIRMED',
       message: 'Drum plan confirmed.',
@@ -507,7 +570,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/auto-optimize', async (re
     assertCanUseDrumOptimization(actor);
     const result = await autoOptimizeInquiryLineDrumSchedule(req.params.id, req.params.lineId, req.body || {}, actor);
     res.json({
-      line: result.line,
+      line: projectChangedLineForActor(result.line, actor),
       schedule: result.schedule,
       lifecycleStatus: result.schedule?.lifecycleStatus || 'CONFIRMED',
       summary: result.summary,
@@ -529,7 +592,10 @@ inquiriesRouter.delete('/:id/lines/:lineId', async (req, res) => {
   if (!actor) return;
   try {
     const result = await deleteInquiryLine(req.params.id, req.params.lineId, actor);
-    res.json(result);
+    res.json({
+      ...result,
+      revisedInquiryId: result.revised ? result.inquiryId : undefined,
+    });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
@@ -543,7 +609,7 @@ inquiriesRouter.post('/:id/lines/:lineId/duplicate', async (req, res) => {
   try {
     const line = await duplicateInquiryLine(req.params.id, req.params.lineId, actor);
     res.status(201).json({
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
+      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
       message: 'Inquiry line duplicated successfully.',
     });
   } catch (err: any) {
@@ -557,7 +623,7 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const attachments = await listInquiryLineAttachments(req.params.lineId);
+    const attachments = await listLineAttachmentsForActor(actor, req.params.id, req.params.lineId);
     res.json({ attachments });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -570,10 +636,11 @@ inquiriesRouter.post('/:id/lines/:lineId/attachments', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const attachment = await upsertInquiryLineAttachment(req.params.lineId, req.body || {}, actor);
+    const attachment = await uploadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.body || {});
     res.status(201).json({ attachment });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_REQUEST_INPUTS') return res.status(400).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -584,9 +651,9 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments/:attachmentId', async (req, 
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const row = await getInquiryLineAttachmentContent(req.params.lineId, req.params.attachmentId);
+    const row = await downloadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.setHeader('Content-Type', row.mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Disposition', attachmentDisposition(row.fileName));
     res.send(row.content);
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -599,10 +666,11 @@ inquiriesRouter.delete('/:id/lines/:lineId/attachments/:attachmentId', async (re
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const result = await deleteInquiryLineAttachment(req.params.lineId, req.params.attachmentId, actor);
+    const result = await deleteLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.json(result);
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
@@ -623,17 +691,23 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
   }
 
   try {
+    // Its answer holds every line's cost breakdown: a Sales representative is refused on a Sales quotation
+    // (inside this try, so its 403 and a database failure map to responses).
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const { inquiry, lines } = await calculateInquiryCost(req.params.id, actor);
+    const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
-      lines: lines.map((row) => ({
+      lines: lines.map((row) => projectCalculateLineForActor({
         ...row,
-        result: row.result ? projectLineCostingForActor(row.result, actor) : undefined,
-      })),
+        blockingReasons: bomReadable ? row.blockingReasons : messagesWithoutMaterials(row.blockingReasons, row.result),
+        result: row.result ? projectLineCostingForActor(row.result, actor, bomReadable) : undefined,
+      }, actor)),
       message: 'Inquiry costing completed.',
     });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'COSTING_LOCKED') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -657,25 +731,30 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
   const parsed = parseCostingOverrides(req.body);
   if (parsed.ok === false) return res.status(400).json({ error: parsed.error, code: 'VALIDATION_FAILED' });
 
+  let bomReadable = false;
   try {
+    // Inside this try, so its 403 and a database failure map to responses.
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
+    bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     const { result, line } = await calculateInquiryLineCost(req.params.id, req.params.lineId, actor, { overrides: parsed.overrides });
     // The inquiry itself is only returned to users who may manage inquiries (costing users get the costing result only).
-    const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id) : null;
+    const inquiry = canManageInquiryToo(actor) ? await getInquiryById(req.params.id, inquiryFileViewerOf(actor)) : null;
     res.json({
-      result: projectLineCostingForActor(result, actor),
-      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0] || line,
+      result: projectLineCostingForActor(result, actor, bomReadable),
+      line: projectInquiryForActor({ lines: [line] }, actor).lines?.[0],
       inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : undefined,
       message: 'Cost calculated successfully.',
     });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'COSTING_LOCKED') return res.status(409).json({ error: err.message, code: err.code });
     if (COSTING_UNPROCESSABLE.has(err.code)) {
       return res.status(422).json({
-        error: err.message,
+        error: bomReadable ? err.message : messagesWithoutMaterials([err.message], err.result)[0],
         code: err.code,
-        blockingReasons: err.blockingReasons || [],
-        result: err.result ? projectLineCostingForActor(err.result, actor) : undefined,
+        blockingReasons: bomReadable ? err.blockingReasons || [] : messagesWithoutMaterials(err.blockingReasons, err.result),
+        result: err.result ? projectLineCostingForActor(err.result, actor, bomReadable) : undefined,
       });
     }
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -688,16 +767,15 @@ inquiriesRouter.get('/:id/lines/:lineId/costing', async (req, res) => {
   if (!actor) return;
 
   try {
+    // The Costing workbench's breakdown: not for a Sales representative on a Sales quotation (the tab list's rule).
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const costing = await getInquiryLineCosting(req.params.id, req.params.lineId, actor);
+    const bomReadable = await canReadBomOfQuotation(actor, req.params.id);
     res.json({
       ...costing,
-      breakdown: projectLineCostingForActor(costing.breakdown, actor),
-      calculation: costing.calculation
-        ? {
-            ...costing.calculation,
-            outputSnapshot: projectLineCostingForActor(costing.calculation.outputSnapshot, actor),
-          }
-        : null,
+      breakdown: projectLineCostingForActor(costing.breakdown, actor, bomReadable),
+      line: projectInquiryForActor({ lines: [costing.line] }, actor).lines?.[0],
+      calculation: costing.calculation ? projectLineCalculationForActor(costing.calculation, actor, bomReadable) : null,
     });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -727,6 +805,7 @@ inquiriesRouter.post('/:id/attachments', async (req, res) => {
     res.status(201).json({ attachment });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_REQUEST_INPUTS') return res.status(400).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -767,8 +846,8 @@ inquiriesRouter.get('/:id/activity', async (req, res) => {
   if (!actor) return;
 
   try {
-    const events = await listInquiryActivity(req.params.id, actor);
-    res.json({ events });
+    const events = await activityFor(actor, (await listInquiryActivity(req.params.id, actor)) as ActivityEvent[]);
+    res.json({ events: events.map((event) => projectActivityEventForActor(event, actor)) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -785,11 +864,17 @@ inquiriesRouter.post('/:id/submit', async (req, res) => {
     res.json({ inquiry: projectInquiryForActor(inquiry, actor), message: 'Commercial inquiry submitted successfully.' });
   } catch (err: any) {
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
+    if (err.code === 'INQUIRY_PROCESS_ACTION_DENIED') {
+      return res.status(409).json({
+        error: err.message,
+        code: 'WRONG_WORKFLOW_FOR_ACTION',
+        correctAction: 'CALCULATE',
+      });
+    }
     if (
       err.code === 'SNAPSHOT_REQUIRED' ||
       err.code === 'CONFIGURATION_REQUIRED' ||
-      err.code === 'INVALID_CONFIGURATION' ||
-      err.code === 'INQUIRY_PROCESS_ACTION_DENIED'
+      err.code === 'INVALID_CONFIGURATION'
     ) {
       return res.status(409).json({ error: err.message, code: err.code });
     }
@@ -825,6 +910,8 @@ inquiriesRouter.post('/:id/revisions', async (req, res) => {
       message: `Revision V${inquiry.versionNo} created.`,
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
+    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'VALIDATION_FAILED') return res.status(400).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -855,13 +942,16 @@ inquiriesRouter.post('/:id/new-version', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const inquiry = await createInquiryRevision(req.params.id, actor);
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
+    const inquiry = await createInquiryRevision(req.params.id, actor, reason);
     res.status(201).json({
       inquiry: projectInquiryForActor(inquiry, actor),
-      message: `Inquiry version V${inquiry.versionNo} created successfully.`,
+      message: `Copied to new version V${inquiry.versionNo}.`,
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
@@ -871,10 +961,20 @@ inquiriesRouter.post('/:id/cancel', async (req, res) => {
   const actor = await requireInquiryAuth(req, res);
   if (!actor) return;
   try {
-    const inquiry = await cancelInquiry(req.params.id, actor);
-    res.json({ inquiry: projectInquiryForActor(inquiry, actor), message: 'Inquiry cancelled successfully.' });
+    const body = (req.body || {}) as { reason?: unknown };
+    const inquiry = await cancelInquiry(req.params.id, actor, { reason: body.reason });
+    const requested = inquiry?.status !== 'CANCELLED' && isCancelRequestPending(inquiry?.commercialMetadata);
+    res.json({
+      inquiry: projectInquiryForActor(inquiry, actor),
+      cancelRequested: requested,
+      message: requested ? 'Cancel requested. Sales must confirm it because the sales order already exists.' : 'Inquiry cancelled successfully.',
+    });
   } catch (err: any) {
+    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
+    if (err.code === 'VALIDATION_FAILED') return res.status(400).json({ error: err.message, code: err.code });
+    if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
@@ -890,6 +990,7 @@ inquiriesRouter.post('/:id/copy', async (req, res) => {
       message: 'Inquiry copied as a new Open inquiry.',
     });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
@@ -902,7 +1003,7 @@ inquiriesRouter.post('/:id/send-to-sales', async (req, res) => {
   try {
     const result = await sendInquiryToSales(req.params.id, req.body || {}, actor);
     res.json({
-      inquiry: result.inquiry,
+      inquiry: projectChangedInquiryForActor(result.inquiry, actor),
       alreadySent: result.alreadySent,
       message: result.alreadySent ? 'Inquiry was already sent to Sales.' : 'Inquiry sent to Sales.',
     });
@@ -964,17 +1065,33 @@ inquiriesRouter.post('/:id/approve', async (req, res) => {
   }
 });
 
+/**
+ * The offer fields a client may send when it creates a quotation (offer). The offer number is never taken
+ * from the client: the server numbers it (a Sales quotation's own number, held by its lock, or the QUO counter).
+ */
+function offerInputFromBody(body: unknown): Partial<CreateQuotationInput> {
+  const { quotationNumber: _clientNumber, ...rest } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  return rest as Partial<CreateQuotationInput>;
+}
+
 inquiriesRouter.post('/:id/quotation', async (req, res) => {
   const actor = await requireQuotationAuth(req, res);
   if (!actor) return;
   try {
-    const quotation = await createQuotationFromInquiry({ inquiryId: req.params.id, ...(req.body || {}) }, actor);
-    res.status(201).json({ quotation, message: 'Quotation generated from inquiry successfully.' });
+    const quotation = await createQuotationFromInquiry({ ...offerInputFromBody(req.body), inquiryId: req.params.id }, actor);
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation), message: 'Quotation generated from inquiry successfully.' });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    if (err.code === 'CONFIGURATION_REQUIRED' || err.code === 'INVALID_CONFIGURATION') {
+    // B3: FORBIDDEN, a Sales quotation's offer made by someone who is not its Sales owner or a Sales manager.
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
+    if (
+      err.code === 'CONFIGURATION_REQUIRED' ||
+      err.code === 'INVALID_CONFIGURATION' ||
+      err.code === 'INVALID_STATE' ||
+      err.code === 'CONFLICT'
+    ) {
       return res.status(409).json({ error: err.message, code: err.code });
     }
     res.status(500).json({ error: err.message, code: err.code });
@@ -1031,14 +1148,18 @@ quotationsRouter.get('/', async (req, res) => {
   const actor = await requireQuotationListActor(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     const bucket = parseBucketParam(req.query.bucket, isQuotationKpiBucket);
     if (bucket === null) {
       return res.status(400).json({ error: 'Unknown quotation status bucket.', code: 'VALIDATION_FAILED' });
     }
     const loaded = await loadScopedQuotations(actor, req);
     const quotations = bucket ? filterQuotationsByBucket(loaded, bucket, new Date()) : loaded;
-    res.json({ quotations: projectQuotationListForActor(quotations, actor) });
+    res.json({ quotations: projectQuotationListForActor(quotations, actor).map((quotation) => offerWithCustomerNumber(actor, quotation)) });
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -1047,8 +1168,12 @@ quotationsRouter.get('/kpis', async (req, res) => {
   const actor = await requireQuotationListActor(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     res.json(getQuotationKpis(await loadScopedQuotations(actor, req), new Date()));
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -1069,6 +1194,7 @@ quotationsRouter.get('/:id', async (req, res) => {
   }
 
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
     const versionRaw = req.query.versionNo;
     const parsedVersion = typeof versionRaw === 'string' && versionRaw.trim() !== '' ? Number(versionRaw) : undefined;
     const quotation = await getQuotationById(
@@ -1077,16 +1203,17 @@ quotationsRouter.get('/:id', async (req, res) => {
     );
     if (!quotation) return res.status(404).json({ error: 'Quotation not found.' });
 
-    if (actor.userType === 'customer') {
-      try {
-        assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
-      } catch (err) {
-        if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-      }
+    if (!isInternalActor(actor)) {
+      // An actor whose type is not known is held to the customer's rule: their own records only.
+      const refused = inquiryOwnershipRefusal({ ...actor, userType: 'customer' }, quotation.customerId, quotation.customerMasterId);
+      if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
     }
 
-    res.json({ quotation });
+    res.json({ quotation: offerWithCustomerNumber(actor, projectQuotationForActor(quotation, actor)) });
   } catch (err: any) {
+    if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
+      return res.status(403).json({ error: err.message, code: err.code });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -1095,18 +1222,21 @@ quotationsRouter.post('/', async (req, res) => {
   const actor = await requireQuotationAuth(req, res);
   if (!actor) return;
 
-  const body = req.body || {};
+  const body = offerInputFromBody(req.body);
   if (!body.inquiryId) {
     return res.status(400).json({ error: 'inquiryId is required to create a quotation.' });
   }
 
   try {
-    const quotation = await createQuotationFromInquiry(body, actor);
-    res.status(201).json({ quotation, message: 'Commercial quotation Version 1 created successfully.' });
+    const quotation = await createQuotationFromInquiry(body as CreateQuotationInput, actor);
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation), message: 'Commercial quotation Version 1 created successfully.' });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'EMPTY_INQUIRY') return res.status(400).json({ error: err.message });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    // B3: FORBIDDEN, as POST /inquiries/:id/quotation.
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
+    if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
@@ -1117,10 +1247,13 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
 
   try {
     const revised = await createQuotationRevision(req.params.id, req.body || {}, actor);
-    res.status(201).json({ quotation: revised, message: `Quotation Version ${revised.versionNo} created (previous version preserved as immutable).` });
+    res.status(201).json({ quotation: commercialRecordFor(actor, revised), message: `Quotation Version ${revised.versionNo} created (previous version preserved as immutable).` });
   } catch (err: any) {
+    if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    // B3: FORBIDDEN (not the quotation's Sales owner), as POST /inquiries/:id/quotation.
+    if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
+    if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
@@ -1131,7 +1264,7 @@ quotationsRouter.get('/:id/costing', async (req, res) => {
 
   try {
     const costing = await getQuotationCosting(req.params.id, actor);
-    res.json({ costing });
+    res.json({ costing: quotationCostingFor(actor, costing) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });

@@ -66,6 +66,11 @@ salesOrderReleaseRouter.get('/audit', async (req, res) => {
       await listCommercialAudit(actor, {
         q: typeof req.query.q === 'string' ? req.query.q : undefined,
         entity: typeof req.query.entity === 'string' ? req.query.entity : undefined,
+        actorId: typeof req.query.actorId === 'string' ? req.query.actorId : undefined,
+        from: typeof req.query.from === 'string' ? req.query.from : undefined,
+        to: typeof req.query.to === 'string' ? req.query.to : undefined,
+        page: req.query.page ? Number(req.query.page) : undefined,
+        pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
         limit: req.query.limit ? Number(req.query.limit) : undefined,
       })
     );

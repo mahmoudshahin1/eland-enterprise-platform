@@ -1,3 +1,5 @@
+import { assertInquiryVersionWritableDomain } from './inquiryVersionGuard';
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
@@ -224,6 +226,7 @@ type ShipmentGroupWriteInput = {
 
 export async function createShipmentGroup(inquiryId: string, input: ShipmentGroupWriteInput, actor: RequestActor) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritableDomain(inquiry, actor);
   if (input.customerId && input.customerId !== inquiry.customerId && input.customerId !== inquiry.customerMasterId) {
     throw issue('VALIDATION_FAILED', 'customerId cannot override inquiry customer scope.');
   }
@@ -337,6 +340,7 @@ export async function updateShipmentGroup(groupId: string, input: ShipmentGroupW
     throw err;
   }
   const inquiry = await loadContainerStudyInquiryScoped(existing.inquiryId, actor);
+  assertInquiryVersionWritableDomain(inquiry, actor);
   const mode = parseDeliveryAllocationMode(input.deliveryAllocationMode ?? existing.deliveryAllocationMode);
   const savedDelivery = readSavedInquiryDeliveryCombination(inquiry);
   const delivery = resolveShipmentGroupDeliveryIdentity({
@@ -517,6 +521,7 @@ export async function supersedeShipmentGroup(groupId: string, input: ShipmentGro
   });
   if (!existing) throw issue('NOT_FOUND', `Shipment group ${groupId} not found.`);
   assertCanAccessInquiryOwnership(actor, existing.inquiry.customerId, existing.inquiry.customerMasterId);
+  assertInquiryVersionWritableDomain(existing.inquiry, actor);
   if (existing.status === 'SUPERSEDED') {
     throw issue('CONFLICT', 'Shipment group is already SUPERSEDED.');
   }
@@ -579,6 +584,7 @@ export async function createContainerStudy(
   actor: RequestActor
 ) {
   const inquiry = await loadContainerStudyInquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritableDomain(inquiry, actor);
   if (input.customerId && input.customerId !== inquiry.customerId && input.customerId !== inquiry.customerMasterId) {
     throw issue('VALIDATION_FAILED', 'customerId cannot override inquiry customer scope.');
   }
@@ -764,7 +770,7 @@ export async function captureInputSnapshot(
     where: { id: { in: versionIds } },
     include: { containerType: true },
   });
-  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${Date.now()}`;
+  const snapshotId = `css-${study.studyNumber}-v${study.versionNo}-${randomUUID()}`;
   const created = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const snapshot = await tx.containerStudyInputSnapshot.create({
       data: {

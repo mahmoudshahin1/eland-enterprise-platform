@@ -30,6 +30,58 @@ describe('Notification Center (rc6)', () => {
   });
 });
 
+describe('Action required: notifications that ask the receiver to act (clean-install finding)', () => {
+  const to = (id: string) => `/internal/technical-office/quotations/${id}`;
+  const flow = (step: string, link: string, read = false) => ({ id: step, read, eventCode: `QUOTATION_FLOW_${step}`, link });
+
+  it('counts the hand-offs to the receiver', () => {
+    for (const n of [
+      flow('PROCUREMENT_REPLY', to('q1')), // Procurement answered the engineer
+      flow('ASSIGN', to('q1')), // assigned to you
+      flow('DELEGATE', to('q1')),
+      flow('SEND_TO_TECHNICAL_OFFICE', to('q1')), // new in the box / back with you
+      flow('RETURN_TO_BOX', to('q1')),
+      flow('RETURN_TO_SALES', '/internal/quotations?inquiry=q1'), // released back to Sales
+      flow('COSTING_COMPLETE', '/internal/quotations?inquiry=q1'),
+      flow('SEND_TO_COSTING', '/internal/costing?tab=quotation_box&inquiry=q1'), // a question to Costing
+      flow('COSTING_REPLY', '/internal/quotations?inquiry=q1'), // its answer to Sales
+      flow('SEND_TO_PROCUREMENT', '/internal/procurement?inquiry=q1'), // a question to Procurement
+      flow('RELEASE', '/internal/costing?tab=quotation_box&inquiry=q1'),
+      flow('REJECT', '/internal/quotations?inquiry=q1'),
+      { id: 'cancel', read: false, eventCode: 'CUSTOMER_CANCEL_REQUESTED', link: '/internal/quotations' },
+    ]) {
+      assert.equal(isActionRequired(n), true, `${n.eventCode} ${n.link}`);
+    }
+  });
+
+  it('leaves the copies that only inform, and read notifications, out', () => {
+    for (const n of [
+      flow('HOLD', '/internal/quotations?inquiry=q1'),
+      flow('HOLD', to('q1')),
+      flow('NEW_VERSION', to('q1')),
+      flow('NEW_VERSION', '/internal/costing?tab=quotation_box&inquiry=q1'),
+      flow('SEND_TO_PROCUREMENT', to('q1')), // the manager's copy
+      flow('RELEASE', '/internal/quotations?inquiry=q1'), // Sales hears it is with Costing
+      flow('RELEASE', '/internal/planning?inquiry=q1'),
+      flow('REJECT', to('q1')),
+      flow('ASSIGN', to('q1'), true),
+    ]) {
+      assert.equal(isActionRequired(n), false, `${n.eventCode} ${n.link}`);
+    }
+  });
+
+  it('a Technical Office engineer with assignments and answers sees them all under Action required', () => {
+    const inbox = [
+      flow('ASSIGN', to('a')),
+      flow('PROCUREMENT_REPLY', to('a')),
+      flow('SEND_TO_TECHNICAL_OFFICE', to('b')),
+      flow('NEW_VERSION', to('c')),
+      { id: 'tcr', read: false, eventCode: 'TO_ASSIGNED_TO_ENGINEER', link: '/internal/technical-office/vip-cables/i1' },
+    ];
+    assert.equal(notificationCounts(inbox).action, 4);
+  });
+});
+
 describe('Technical Office 5-tab bar (rc6)', () => {
   it('maps every legacy tab onto the 5 tabs', () => {
     assert.deepEqual(technicalOfficeTabFor('mapping'), { tab: 'governance', governance: 'mapping' });

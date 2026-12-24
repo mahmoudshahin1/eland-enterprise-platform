@@ -1,9 +1,11 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { internalOfferReference } from '../../domain/quotationDraftNumber';
 import React from 'react';
 import type { SalesDetailDto, SalesLineDto } from '../../services/salesWorkbenchApiService';
 import { CostSheetBreakdownView } from '../costing/costsheet/CostSheetBreakdownView';
 import { asCostSheetPreview } from '../costing/costsheet/costSheetPreviewTypes';
 import { SALES_WORKBENCH_STATE_LABEL } from '../../domain/salesWorkbench';
+import { drumFlagsFromCosting, type LineDrumFlags } from '../../domain/costing/drumReadiness';
 
 const dash = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : String(value));
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
@@ -30,12 +32,17 @@ export const InquiryFacts: React.FC<{ detail: SalesDetailDto }> = ({ detail }) =
       <Fact label="Contact" value={dash(inquiry.contactPerson)} />
       <Fact label="Status" value={SALES_WORKBENCH_STATE_LABEL[detail.state]} />
       <Fact label="Sales Rep" value={detail.assigneeName ?? 'Unassigned'} />
-      <Fact label="Quotation" value={inquiry.quotation ? `${inquiry.quotation.quotationNumber} V${inquiry.quotation.versionNo} · ${offerStatusLabel(inquiry.quotation)}` : 'None yet'} />
+      <Fact label="Quotation" value={inquiry.quotation ? `${internalOfferReference(inquiry.quotation)} · ${offerStatusLabel(inquiry.quotation)}` : 'None yet'} />
       <Fact label="Currency" value={inquiry.currency} />
       <Fact label="Incoterms" value={dash(inquiry.incoterms)} />
       <Fact label="Payment terms" value={dash(inquiry.paymentTerms)} />
       <Fact label="Delivery date" value={inquiry.requestedDeliveryDate ? new Date(inquiry.requestedDeliveryDate).toLocaleDateString() : '—'} />
-      {inquiry.outcome && <Fact label="Outcome" value={`${inquiry.outcome}${inquiry.outcomeReason ? `: ${inquiry.outcomeReason}` : ''}`} />}
+      {inquiry.outcome && (
+        <Fact
+          label="Outcome"
+          value={`${inquiry.outcome === 'CANCELLED_BY_CUSTOMER' ? 'Cancelled by the customer' : inquiry.outcome}${inquiry.outcomeReason ? `: ${inquiry.outcomeReason}` : ''}`}
+        />
+      )}
     </dl>
   );
 };
@@ -72,35 +79,6 @@ export const LinesTable: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => (
   </div>
 );
 
-export const BomSummary: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => {
-  const withBom = lines.filter((l) => l.bom.total > 0);
-  if (withBom.length === 0) return <p className="text-xs text-slate-500">No bill of materials is recorded for these cables.</p>;
-  return (
-    <div className="space-y-2">
-      {withBom.map((l) => (
-        <div key={l.id}>
-          <p className="text-[11px] font-semibold text-slate-700">
-            Line {l.lineNumber} — {l.materialNumber} ({l.bom.total} components)
-          </p>
-          <ul className="mt-1 grid gap-x-4 sm:grid-cols-2">
-            {l.bom.rows.map((b, i) => (
-              <li key={`${b.rawMaterialCode}-${b.processStage}-${i}`} className="flex justify-between gap-2 border-b border-slate-100 py-0.5 text-[11px]">
-                <span className="truncate">
-                  <span className="font-mono">{b.rawMaterialCode}</span> {b.rawMaterialName ?? ''}
-                </span>
-                <span className="tabular-nums text-slate-600">
-                  {b.quantity} {b.unit}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {l.bom.total > l.bom.rows.length && <p className="text-[10px] text-slate-500">Showing {l.bom.rows.length} of {l.bom.total} components.</p>}
-        </div>
-      ))}
-    </div>
-  );
-};
-
 export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => {
   const costed = lines.filter((l) => l.costing);
   if (costed.length === 0) return <p className="text-xs text-slate-500">No costing snapshot is stored for this inquiry yet.</p>;
@@ -118,7 +96,13 @@ export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) =
                 </span>
               )}
             </p>
-            {preview ? <CostSheetBreakdownView preview={preview} /> : <p className="text-xs text-slate-500">The stored snapshot has no CostSheet breakdown.</p>}
+            {preview ? (
+              <CostSheetBreakdownView preview={preview} />
+            ) : l.costing?.breakdownWithheld ? (
+              <p className="text-xs text-slate-500">Costing is done. The cost breakdown is for the Sales manager and Costing.</p>
+            ) : (
+              <p className="text-xs text-slate-500">The stored snapshot has no CostSheet breakdown.</p>
+            )}
           </div>
         );
       })}
@@ -163,21 +147,21 @@ const CHECK_STYLE: Record<CheckState, { mark: string; cls: string; label: string
   warn: { mark: '!', cls: 'bg-[#fff4d6] text-[#7a4b00] border-[#f2d48a]', label: 'Check' },
 };
 
+/** Drum facts of a line: the server's flags where it withholds the breakdown, otherwise read from the breakdown. */
+function lineDrumFlags(line: SalesLineDto): LineDrumFlags {
+  const costing = line.costing;
+  if (!costing) return { assumedDrumPlan: false, unpricedDrums: [] };
+  if (costing.breakdownWithheld) return { assumedDrumPlan: costing.assumedDrumPlan === true, unpricedDrums: costing.unpricedDrums ?? [] };
+  return drumFlagsFromCosting(costing.preview);
+}
+
 export function offerReadiness(detail: SalesDetailDto, opts: { issued: boolean; accepted: boolean; soStatus: string | null; soApproved: boolean }): ReadinessItem[] {
   const { inquiry, lines } = detail;
   const notReleased = lines.filter((l) => !l.materialNumber);
   const notCosted = lines.filter((l) => !l.costing);
-  const previews = lines.map((l) => ({ l, p: asCostSheetPreview(l.costing?.preview) }));
-  const assumed = previews.filter(({ p }) => p && (p.costSheet?.assumedDrumPlan ?? p.assumedDrumPlan));
-  const unpricedDrums = Array.from(
-    new Set(
-      previews.flatMap(({ p }) =>
-        [...(p?.costSheet?.warnings ?? []), ...(p?.calculationWarnings ?? [])]
-          .map((w) => /No drum price for ([^;]+);/i.exec(w)?.[1]?.trim())
-          .filter((x): x is string => Boolean(x))
-      )
-    )
-  );
+  const drums = lines.map((l) => ({ l, flags: lineDrumFlags(l) }));
+  const assumed = drums.filter(({ flags }) => flags.assumedDrumPlan);
+  const unpricedDrums = Array.from(new Set(drums.flatMap(({ flags }) => flags.unpricedDrums)));
   const missingTerms = [
     !inquiry.incoterms && 'Incoterm',
     !inquiry.deliveryTerms && 'delivery place / port',

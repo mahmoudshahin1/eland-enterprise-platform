@@ -3,13 +3,16 @@
  * Repository layer: reads only. The calculation itself lives in src/domain/costing.
  */
 import { getPrisma } from '../db';
-import { getValidRawMaterialPrice, type StoredPriceRecord } from '../../services/rawMaterialPriceGovernanceService';
+import { priceForQuotation, type QuotationPriceRecord } from '../../domain/costing/quotationPrice';
+import { quotationPriceKeyOf } from './quotationPriceKeyRepository';
 import { canonicalizePriceUom } from '../../domain/priceUom';
 import { isExcludedFromDirectRawMaterialCost } from '../../domain/rawMaterialClassification';
 import type { FxConversionContext } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
 import { csAutoRule } from '../../domain/costing/costSheetScrap';
+import { bomUnitNotKgError, isBomKgUnit, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
+import { drumScrapZeroWarnings, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import type {
   CostSheetBomLine,
   CostSheetEstimateInput,
@@ -28,6 +31,9 @@ import {
   loadShipping,
   resolveFxTable,
 } from './costSheetReferenceLoaders';
+import { pinnedBomVersionAlarm, resolveEffectiveBomVersion } from '../bomVersionRepository';
+import { loadPinnedCableVersion } from '../cableVersions/cableVersionService';
+import { cableFamilyForCosting } from '../cableVersions/cableFamilyForCosting';
 
 export interface CostSheetLoadArgs {
   request: StructuredCostingRequest;
@@ -35,6 +41,8 @@ export interface CostSheetLoadArgs {
   inquiryId?: string;
   inquiryLineId?: string;
   drumPlanId?: string | null;
+  /** The drum rows of a drum plan not yet in the database (Costing done); used instead of reading drumPlanId. */
+  drumPlanRows?: CostSheetPlanDrumRow[];
   csPin: CostingContainerStudyPinSuccess | null;
   inquiryMetalPricing: InquiryMetalPricing;
   fxContext: FxConversionContext;
@@ -63,10 +71,14 @@ function prismaOrThrow() {
 const effectiveOn = (r: { effectiveFrom: Date | null; effectiveTo: Date | null }, d: Date) =>
   (!r.effectiveFrom || r.effectiveFrom <= d) && (!r.effectiveTo || r.effectiveTo >= d);
 
-function metalOf(rm: { metalType: string; pricingCategory: string }): 'AL' | 'CU' | '' {
+export function metalOf(rm: { metalType: string; pricingCategory: string; code?: string | null; description?: string | null }): 'AL' | 'CU' | '' {
   const t = (rm.metalType || '').toUpperCase();
   if (t === 'ALUMINIUM' || rm.pricingCategory === 'MARKET_METAL_ALUMINIUM') return 'AL';
   if (t === 'COPPER' || rm.pricingCategory === 'MARKET_METAL_COPPER') return 'CU';
+  const code = String(rm.code || '').trim().toUpperCase();
+  const desc = String(rm.description || '').toLowerCase();
+  if (/^CR\d/.test(code) || /\bcopper\s*(rod|wire|conductor)\b/.test(desc)) return 'CU';
+  if (/^AR\d/.test(code) || /\balumini?um\s*(rod|wire|conductor)\b/.test(desc)) return 'AL';
   return '';
 }
 
@@ -91,12 +103,17 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     input: null, loadErrors, warnings, assumedDrumPlan: false, drumPriceMissing: false, drumSource: 'DEFAULT_PLAN',
     freightIncluded: false, bomSource, marginSource: 'NONE', incoterm: null,
   });
+  // R13-10A: a line pinned to a cable version is costed with that version's BOM version and its design and weight as they were.
+  const pinnedCable = await loadPinnedCableVersion(matNo, request.cableVersionId);
+  const effectiveBomVersion = await resolveEffectiveBomVersion(matNo, costingDate, pinnedCable?.bomVersionNo ?? request.bomVersion);
+  const pinnedAlarm = pinnedCable ? await pinnedBomVersionAlarm(matNo, pinnedCable.bomVersionNo) : null;
+  if (pinnedAlarm) warnings.push(pinnedAlarm);
 
   const [cable, mapping, governed, source, settingRow] = await Promise.all([
     prisma.cableMaster.findUnique({ where: { materialNumber: matNo } }),
     prisma.cableEngineeringMapping.findFirst({ where: { materialNumber: matNo, isCurrent: true } }),
-    prisma.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: 'APPROVED' } }),
-    prisma.cableBomLine.findMany({ where: { cableMaterialNumber: matNo } }),
+    prisma.governedBomLine.findMany({ where: { cableMaterialNumber: matNo, status: 'APPROVED', ...(effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {}) } }),
+    prisma.cableBomLine.findMany({ where: { cableMaterialNumber: matNo, ...(effectiveBomVersion != null ? { bomVersion: effectiveBomVersion } : {}) } }),
     prisma.costingEstimateSetting.findFirst({
       where: { status: 'ACTIVE', isCurrent: true, workflowStatus: { in: [...ACTIVE_WORKFLOW] } },
       orderBy: { versionNo: 'desc' },
@@ -127,11 +144,12 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   ]);
   const rmByCode = new Map(rawMaterials.map((r) => [r.code.toUpperCase(), r]));
   const paramByCode = new Map(params.filter((p) => effectiveOn(p, costingDate)).map((p) => [p.rawMaterialCode.toUpperCase(), p]));
-  const prices: StoredPriceRecord[] = priceRows.map((p) => ({
+  const quotationKey = await quotationPriceKeyOf(args.inquiryId);
+  const prices: QuotationPriceRecord[] = priceRows.map((p) => ({
     id: p.id, rawMaterialCode: p.rawMaterialCode, price: p.price != null ? Number(p.price) : null, currency: p.currency,
     uom: p.uom, effectiveFrom: p.effectiveFrom, effectiveTo: p.effectiveTo, supplier: p.supplier, source: p.source,
     priceBasis: p.priceBasis, workflowStatus: p.workflowStatus, isCurrent: p.isCurrent, revision: p.revision,
-    temporalStatus: p.temporalStatus,
+    temporalStatus: p.temporalStatus, quotationKey: p.quotationKey,
   }));
 
   const rules: Record<string, CostSheetScrapRules[string]> = {};
@@ -142,23 +160,27 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   }
   const tiers = tierRows.filter((t) => effectiveOn(t, costingDate)).map((t) => ({ min: Number(t.minMeters), adj: Number(t.adjFraction) }));
 
-  // BOM: kg per km only (CostSheet skips other units), duplicates summed.
+  // BOM: kg per km only, duplicates summed. A line in another unit is left out of the cost and blocks the costing
+  // (OneFlow: such a line is "not in the cost" and the quotation cannot be marked ready).
   const kgByCode = new Map<string, number>();
+  const notKg = new Map<string, CostSheetGateError>();
   for (const b of rawBom) {
     const rm = rmByCode.get(b.rawMaterialCode.toUpperCase());
     const consumption = Number(b.consumption);
-    if (rm && isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm.description, b.uom)) continue;
-    if (canonicalizePriceUom(b.uom) !== 'KG') {
-      // A non-kg unit never stops the selling price: the consumption is taken as-is (factor 1) and flagged.
-      warnings.push(
-        `BOM line ${b.rawMaterialCode}: unit is ${b.uom || 'unknown'} (kg expected); costed at a conversion factor of 1, please review.`
-      );
+    // An end cap (or any excluded item) is left out by its code / unit even without a raw material record.
+    if (isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm?.description, b.uom)) continue;
+    if (!isBomKgUnit(b.uom)) {
+      const key = `${b.rawMaterialCode.toUpperCase()}|${String(b.uom || '').toLowerCase()}`;
+      if (!notKg.has(key)) notKg.set(key, bomUnitNotKgError(b.rawMaterialCode, rm?.description ?? null, b.uom));
+      continue;
     }
     if (!(consumption > 0)) continue;
     kgByCode.set(b.rawMaterialCode, (kgByCode.get(b.rawMaterialCode) || 0) + consumption);
   }
+  loadErrors.push(...notKg.values());
   const materials: CostSheetMaterial[] = [];
   const bom: CostSheetBomLine[] = [];
+  const scrapChoices = readBomScrapChoices(meta, args.inquiryLineId);
   const currencies = new Set<string>([request.currency, 'USD', 'EUR', 'GBP']);
   for (const [code, kg] of kgByCode) {
     const rm = rmByCode.get(code.toUpperCase());
@@ -170,8 +192,10 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     const p = paramByCode.get(code.toUpperCase());
     let pricePerTonne: number | null = null;
     let currency = rm.currency || 'USD';
+    let used: { priceId: string; priceApproved: boolean } | null = null;
     if (!metal) {
-      const v = getValidRawMaterialPrice(code, costingDate, 'kg', undefined, 'PER_KG', prices, true);
+      // R13-14.5: an approved price, else one typed in this quotation and not approved yet (it counts, with an alarm).
+      const v = priceForQuotation(code, costingDate, prices, quotationKey);
       if (v.code === 'PRICE_VALID' && v.price != null && v.priceRecord) {
         const uom = canonicalizePriceUom(v.priceRecord.uom);
         // MT and kg convert; any other unit is applied per unit at factor 1 (the engine divides by 1000).
@@ -182,10 +206,17 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
           );
         }
         currency = v.currency || currency;
+        used = { priceId: v.priceRecord.id, priceApproved: !v.waiting };
+        if (v.waiting) {
+          warnings.push(v.message);
+          loadErrors.push({ code: 'PRICE_NOT_APPROVED', message: v.message, materialCode: code });
+        }
       } else {
-        // A missing price never stops the selling price: the material is costed at 0 and flagged.
+        // A missing price never stops the selling price: the material is costed at 0 and flagged (R13-0 item 6:
+        // the flag also reaches the cost gates, as loadErrors does for every other non-fatal engine condition).
         pricePerTonne = 0;
         warnings.push(`Missing price: ${code}. Costed at 0; please add an approved price.`);
+        loadErrors.push({ code: 'MISSING_PRICE', message: `Missing price: ${code}.`, materialCode: code });
       }
     }
     currencies.add(currency);
@@ -193,40 +224,58 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
       code, description: rm.description, price: pricePerTonne, currency, metal,
       addon: p ? Number(p.addon) : 0, clr: p ? Number(p.clearance) : 0,
       clrPct: p ? Number(p.clearancePct) : 0, factor: p ? Number(p.factor) : 1,
+      ...(used ?? {}),
     });
-    bom.push({ materialCode: code, kg, rule: csAutoRule({ description: rm.description, metal }, code, rules), drum: false });
+    // Costing's scrap choice for this BOM line (kept by material code when the cable is loaded again), else the automatic rule.
+    const scrap = resolveBomLineScrap(code, csAutoRule({ description: rm.description, metal }, code, rules), scrapChoices);
+    bom.push({ materialCode: code, kg, rule: scrap.rule, drum: scrap.drum });
   }
 
   const orderMeters = Number(request.lengthMeters) * Number(request.quantity);
   const line = args.inquiryLineId
     ? await prisma.commercialInquiryLine.findUnique({ where: { id: args.inquiryLineId }, select: { drumType: true, cableTolerancePercent: true } })
     : null;
-  const diameter = Number(cable?.diameter);
-  const weight = Number(cable?.weight);
+  const diameter = Number(pinnedCable ? pinnedCable.snapshot.diameter : cable?.diameter);
+  const weight = Number(pinnedCable ? pinnedCable.snapshot.weight : cable?.weight);
   const drumPlan = await loadDrumPlan({
     drumPlanId: args.drumPlanId,
+    rows: args.drumPlanRows,
     orderMeters,
     cable: { diameterMm: diameter > 0 ? diameter : null, weightKgKm: weight > 0 ? weight : null },
     preferredDrumCode: line?.drumType || (typeof meta.drumType === 'string' ? meta.drumType : null),
     cableTolerancePercent: line?.cableTolerancePercent != null ? Number(line.cableTolerancePercent) : null,
   });
   warnings.push(...drumPlan.warnings);
+  warnings.push(...drumScrapZeroWarnings(bom, drumPlan.rows));
   drumPlan.rows.forEach((d) => d.priceCurrency && currencies.add(d.priceCurrency));
 
   const basis = settingRow.fxBasis === 'BUY' ? 'BUY' : 'SELL';
-  const fx = resolveFxTable(currencies, args.fxContext);
+  const buyMissing: string[] = [];
+  const fx = resolveFxTable(currencies, args.fxContext, buyMissing);
   const lme = lmeUsdPerTonne(args.inquiryMetalPricing, fx);
   lme.errors.forEach((message) => loadErrors.push({ code: 'FX_NOT_CONFIGURED', message }));
   const shipping = await loadShipping({ csPin: args.csPin, inquiryId: args.inquiryId, fx });
   warnings.push(...shipping.warnings);
   const term = shipping.incoterm || String(meta.incoterms || meta.incoterm || '');
-  const family = mapping?.family || cable?.family || null;
+  // A line pinned to a cable version is costed with that version's family (its margin rule), not today's mapping or cable.
+  const family = cableFamilyForCosting(pinnedCable, mapping, cable);
   const margin = await loadMargin({
     inquiryId: args.inquiryId, materialNumber: matNo, cableFamily: family, quoteCurrency: request.currency, costingDate,
     setting: { marginMode: settingRow.marginMode, defaultMarginPct: settingRow.defaultMarginPct != null ? Number(settingRow.defaultMarginPct) : null },
   });
   warnings.push(...margin.warnings);
-  if (settingRow.fxBasis === 'BUY') warnings.push('FX basis is BUY; the single stored rate per pair is used for both sides.');
+  const usedCurrencies = new Set(
+    [
+      request.currency,
+      ...materials.map((m) => (m.metal ? 'USD' : m.currency)),
+      ...drumPlan.rows.map((d) => d.priceCurrency || ''),
+      shipping.c20 + shipping.c40 > 0 ? 'USD' : '',
+    ].map((c) => String(c).trim().toUpperCase())
+  );
+  const buyMissingUsed = buyMissing.filter((c) => usedCurrencies.has(c));
+  if (settingRow.fxBasis === 'BUY' && buyMissingUsed.length > 0) {
+    warnings.push(`FX basis is BUY but no buy rate is stored for ${buyMissingUsed.join(', ')}; the sell rate was used.`);
+  }
 
   const input: CostSheetEstimateInput = {
     orderMeters,

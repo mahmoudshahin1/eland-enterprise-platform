@@ -33,9 +33,10 @@ export function useSalesWorkbench(onCounts?: (counts: SalesStatusCounts) => void
   const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  /** Loads the list; `quiet` (a live refresh) keeps the current rows on screen instead of a loading state. */
+  const load = useCallback(async (quiet = false) => {
     if (!jwtToken) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const data = await listSalesWorkbenchApi(jwtToken);
       setRequests(data.requests);

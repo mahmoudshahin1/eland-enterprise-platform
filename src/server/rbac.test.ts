@@ -19,6 +19,7 @@ import {
   assertCanViewPlatformDashboard,
   assertCanViewReports,
 } from './rbac';
+import { INITIAL_ROLES, PERMISSION_CATALOG, permissionCode } from '../domain/permissionCatalog';
 
 describe('Cable Master RBAC', () => {
   it('Test E: customer cannot modify Cable Master', () => {
@@ -354,5 +355,31 @@ describe('Technical Office engineer boundary', () => {
     );
     assert.doesNotThrow(() => assertCanImportMasterData({ ...base, roles: ['TECHNICAL_OFFICE_MANAGER'] }));
     assert.doesNotThrow(() => assertCanImportMasterData({ ...base, roles: ['TECHNICAL_OFFICE_ENGINEER', 'SYSTEM_ADMINISTRATOR'] }));
+  });
+});
+
+describe('Company overview for every internal role (feedback item 29)', () => {
+  const codesOf = (role: string) => PERMISSION_CATALOG.filter(INITIAL_ROLES.find((r) => r.code === role)!.permissionFilter!).map(permissionCode);
+
+  it('every internal catalog role opens the overview; the TO engineer still cannot run reports', () => {
+    for (const def of INITIAL_ROLES.filter((r) => r.userType === 'internal' && r.permissionFilter)) {
+      const actor = { id: `u-${def.code}`, userType: 'internal' as const, roles: [def.code], permissionCodes: codesOf(def.code) };
+      assert.doesNotThrow(() => assertCanViewPlatformDashboard(actor), def.code);
+    }
+    const engineer = { id: 'u-te', userType: 'internal' as const, roles: ['TECHNICAL_OFFICE_ENGINEER'], permissionCodes: codesOf('TECHNICAL_OFFICE_ENGINEER') };
+    assert.throws(() => assertCanViewReports(engineer), (err: unknown) => err instanceof DomainError && /engineers/i.test(err.message));
+  });
+
+  it('recognises an engineer role written with spaces (role-code regex fix)', () => {
+    const base = { id: 'u-1', userType: 'internal' as const, email: 'u@energya.com', permissions: { masterData: true } };
+    for (const role of ['Technical Office Engineer', 'technical-office-engineer']) {
+      assert.throws(
+        () => assertCanImportMasterData({ ...base, roles: [role] }),
+        (err: unknown) => err instanceof DomainError && /engineers/i.test(err.message),
+        role
+      );
+    }
+    // Upper-case role codes read as before.
+    assert.doesNotThrow(() => assertCanImportMasterData({ ...base, roles: ['SALES_MANAGER'] }));
   });
 });

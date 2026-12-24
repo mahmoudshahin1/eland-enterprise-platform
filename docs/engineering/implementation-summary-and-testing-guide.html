@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Energya Enterprise Platform — Implementation Summary &amp; Testing Guide (Phases 1–6)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f4f7fb; color: #0f172a; line-height: 1.55; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 56px; }
+    header { background: #0050a2; color: #fff; padding: 24px 28px; border-bottom: 4px solid #f05335; margin-bottom: 24px; }
+    header h1 { margin: 0 0 6px; font-size: 22px; }
+    header p { margin: 0; font-size: 13px; opacity: 0.92; }
+    .card { background: #fff; border: 1px solid #ccdcec; padding: 20px 24px; margin-bottom: 18px; }
+    h2 { margin: 0 0 12px; font-size: 17px; color: #0050a2; border-bottom: 1px solid #e6eef7; padding-bottom: 6px; }
+    h3 { margin: 14px 0 8px; font-size: 14px; color: #1e293b; }
+    ul, ol { margin: 6px 0 12px 20px; padding: 0; }
+    li { margin-bottom: 6px; font-size: 13.5px; }
+    code { background: #f1f5f9; border: 1px solid #dbe4f0; padding: 1px 5px; font-family: Consolas, monospace; font-size: 12.5px; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+    th, td { border: 1px solid #ccdcec; padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f4f8fc; color: #0050a2; font-weight: 700; }
+    .badge { display: inline-block; padding: 2px 7px; font-size: 11px; font-weight: 700; border: 1px solid #0050a2; color: #0050a2; background: #f4f8fc; }
+    .warn { background: #fff7ed; border-left: 4px solid #f05335; padding: 10px 14px; font-size: 13px; margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Energya Enterprise Platform — Phases 1–6 Implementation Summary &amp; Testing Guide</h1>
+      <p>Branch: <strong>feat/enterprise-admin</strong> · Latest Commit: <strong>63a366d</strong> · Target Database: <strong>energya_quotation (127.0.0.1:5434)</strong> · Live Test URL: <strong>http://localhost:3847</strong></p>
+    </header>
+
+    <section class="card">
+      <h2>1. Live Runtime &amp; Server Deployment Guarantee</h2>
+      <ul>
+        <li><strong>Active Local Test Server:</strong> Running from built bundle <code>dist/server.cjs</code> on <code>http://localhost:3847</code>, connected directly to <code>energya_quotation</code> (<code>127.0.0.1:5434</code>).</li>
+        <li><strong>Container <code>energya-quotation-app</code> (Port 3860):</strong> Left untouched and running safely.</li>
+        <li><strong>Pre-Migration Backup Created:</strong> <code>docker/backups/energya_quotation_pre_phase3a_20261215-073200.dump</code> (verified restorable with <code>CableMaster=432</code>, <code>DrumMaster=103</code>, <code>RawMaterial=80</code>, <code>UserAccount=24</code>).</li>
+        <li><strong>Automatic Server Deployment Guarantee:</strong> Every schema change and data backfill is committed in Git and wired into <code>docker/entrypoint.sh</code> so any fresh or upgraded server runs:
+          <ol>
+            <li><code>npx prisma migrate deploy</code> (applies all 111 migrations including Phase 3A).</li>
+            <li><code>npx tsx scripts/backfillCustomerPortalPermissions.ts</code> (one-time marker <code>CUSTOMER_PORTAL_PERMISSION_BACKFILL_V1</code>).</li>
+            <li><code>npx tsx scripts/fixCostingArabicData.ts</code> (idempotent Gate 3C cleanup).</li>
+            <li><code>npx tsx scripts/backfillOrgHierarchy.ts</code> (one-time marker <code>ORG_HIERARCHY_BACKFILL_V1</code> for 24 accounts).</li>
+            <li><code>exec node dist/server.cjs</code> (fresh prebuilt bundle committed in <code>63a366d</code>).</li>
+          </ol>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>2. Summary of Everything Changed &amp; Added (Phases 1–6)</h2>
+
+      <h3>Phase 1 — English-Only Enforcement &amp; Portable Safe Display</h3>
+      <ul>
+        <li>Removed all language selectors, RTL layouts, and Arabic UI strings across 11 verified files; locked <code>&lt;html lang="en" dir="ltr"&gt;</code> in <code>index.html</code>.</li>
+        <li>Added <code>src/domain/englishOnlyValidation.ts</code> (rejects Arabic input with HTTP <code>422</code> English error without silent translation).</li>
+        <li>Added <code>src/domain/safeDisplayLabels.ts</code> (portable business-key fallback labels: <code>Customer name unverified</code> and <code>Contact unconfirmed</code> without altering DB records or issued snapshots).</li>
+        <li>Added <code>scripts/check-english-only.mjs</code> automated guard (currently passing across 1,502 files).</li>
+      </ul>
+
+      <h3>Phase 2 — HTTP Error Normalization, TO-1..TO-4, &amp; H-1 Root-Cause Fixes</h3>
+      <ul>
+        <li><strong>HTTP Error Normalization:</strong> Added <code>'FORBIDDEN'</code> to <code>DomainIssueCode</code> and created <code>src/server/httpErrorMapper.ts</code> mapping <code>UNAUTHORIZED &rarr; 401</code>, <code>FORBIDDEN/NOT_HOLDER/NOT_IN_TEAM &rarr; 403</code>, <code>NOT_FOUND &rarr; 404</code>, <code>CONFLICT/INVALID_STATE &rarr; 409</code>, validation errors &rarr; <code>422</code>, <code>DB_UNAVAILABLE &rarr; 503</code>.</li>
+        <li><strong>TO-1 (Back Button):</strong> Added <code>src/app/backNavigation.ts</code> &amp; <code>src/components/layout/BackButton.tsx</code> mounted once in <code>src/App.tsx</code>.</li>
+        <li><strong>TO-2 (User Identity &amp; Job Titles):</strong> Added <code>src/domain/roleJobTitles.ts</code> &amp; <code>src/components/common/UserIdentityText.tsx</code> displaying Full Name with Professional Job Title underneath; replaced placeholder names in <code>scripts/seedTestAccounts.ts</code>.</li>
+        <li><strong>TO-3 &amp; TO-4 (Single Offer Source &amp; Print Removal):</strong> Unified draft/issued offer document logic via <code>resolveAuthoritativeOfferTotals</code> &amp; <code>resolveCommercialOfferDisplayDocument</code>; removed invented placeholders, pro-rata redistribution, epoch 1970 date fallback (F-007), and offer Print buttons (keeping <code>TdsViewer.tsx</code> untouched).</li>
+        <li><strong>H-1a (Customer Portal Permissions + F-008):</strong> Added idempotent <code>ensureDefaultCustomerPortalPermissions</code> in all 4 CustomerUser creation/seed paths, fixed <code>403 FORBIDDEN</code>, scoped admin assignment to create-only, and added one-time <code>scripts/backfillCustomerPortalPermissions.ts</code> skipping audit-emptied accounts.</li>
+        <li><strong>H-1b (Real Metal Defaults):</strong> Wired <code>getEffectiveCreateTimeMarketMetalDefaults</code> into <code>createInquiry</code> (active <code>MarketMetalPriceDefault</code> first &rarr; latest <code>PUBLISHED</code> <code>MarketMetalPrice</code> cash ask fallback &rarr; <code>null</code>).</li>
+      </ul>
+
+      <h3>Phase 3A — Additive Schema Migration &amp; Gate 3C Cleanup</h3>
+      <ul>
+        <li>Added <code>prisma/migrations/20261215073500_phase3a_to_org_delegation_escalation/migration.sql</code>:
+          <ul>
+            <li><code>UserAccount</code>: <code>section</code>, <code>company</code>, <code>reportToUserId</code>, <code>isTechnicalOfficeDepartmentHead</code> (default <code>false</code>).</li>
+            <li><code>TechnicalClarificationMessage</code>: <code>metadata Json?</code> for dual-attribution delegated internal comments.</li>
+            <li><code>TechnicalOfficeRequest</code>: <code>assignedByUserId</code>, <code>cancelledAt</code>, <code>cancelledByUserId</code>, <code>cancelReason</code>, <code>escalationCycleId</code>, <code>escalationCycleCount</code>, <code>escalatedAt</code>, <code>escalatedByUserId</code>, <code>escalatedToUserId</code>, <code>escalationReason</code>, <code>escalationResolvedAt</code>, <code>escalationResolvedByUserId</code>, <code>escalationResolutionOutcome</code>, <code>escalationResolutionNote</code>.</li>
+            <li>New table <code>UserDelegation</code> with 3 separate identities (<code>workOwnerUserId</code>, <code>delegateUserId</code>, <code>createdByUserId</code>), <code>ON DELETE RESTRICT</code>, and PostgreSQL <code>CHECK</code> constraints (<code>scope_check</code>, <code>distinct_users_check</code>, <code>window_check</code>).</li>
+          </ul>
+        </li>
+        <li>Gate 3C: Cleaned legacy Arabic/mojibake values in <code>CostingComponent.description</code> (<code>MATERIAL</code>) and <code>CostingCurrency.symbol</code> (<code>cc-aed</code>).</li>
+      </ul>
+
+      <h3>Phase 3B — Organizational Hierarchy Backfill</h3>
+      <ul>
+        <li>Created <code>scripts/backfillOrgHierarchy.ts</code> applying the approved 24-account natural English names, canonical departments, sections, companies, reporting hierarchy, and fail-safe <code>isTechnicalOfficeDepartmentHead = false</code>.</li>
+      </ul>
+
+      <h3>Phase 4 — Authorization, Concurrency, Delegation (B1), Option A Take &amp; Escalations</h3>
+      <ul>
+        <li><code>src/domain/stageTargets.ts</code>: Fixed targets (<code>TECHNICAL_OFFICE: 24h</code>, <code>COSTING: 48h</code>, <code>PRE_QUOTATION_PLANNING_RESERVED: 48h</code> inactive).</li>
+        <li><strong>Option A Engineer Take:</strong> <code>take</code> returns <code>403 FORBIDDEN</code>; plain engineers see only assigned + active delegated requests (no unassigned pool).</li>
+        <li><strong>Server-Only B1 Delegation:</strong> <code>src/server/delegationRepository.ts</code> enforces non-overlap (<code>409 CONFLICT</code>), active window checks, and allows an active B1 delegate to perform Path 2 <code>mark_cable_created</code> &amp; internal comments while keeping <code>assignedToUserId</code> on the Work Owner and recording dual attribution.</li>
+        <li><strong>Concurrency &amp; Hierarchy:</strong> <code>src/server/orgHierarchyConcurrency.ts</code> enforces canonical advisory + row lock ordering across org updates, assignments, delegations, and escalations, plus cycle detection (<code>422</code>) and open escalation rerouting on user deactivation.</li>
+        <li><strong>Multi-Cycle Escalations:</strong> <code>src/server/escalationRepository.ts</code> &amp; routes (<code>/chase</code>, <code>/escalate</code>, <code>/resolve-escalation</code>) block self-resolution (<code>403</code>), concurrent open/resolve races (<code>409</code>), and sole-admin deadlock (<code>422</code>).</li>
+      </ul>
+
+      <h3>Phase 5 — S1–S6 UI Replacement, Canonical S3 Route &amp; Obsolete Code Removal</h3>
+      <ul>
+        <li><strong>S1 (Dashboard):</strong> <code>/internal/technical-office?tab=dashboard</code> — KPIs, 24h SLA tracking, engineer workload, Assign/Chase/Escalate.</li>
+        <li><strong>S2 (Dispatch Queue):</strong> <code>/internal/technical-office?tab=queue</code> — Manager/Supervisor/Admin only (<code>403</code> for engineers), Assign &amp; Single-Request Delegation.</li>
+        <li><strong>S3 (Request Detail):</strong> Canonical route <code>/internal/technical-office/requests/:id</code> — stage actions, post-B1 <code>CABLE_CREATED</code> read-only suspension banner, authoritative Run History from persisted events, and dual-attributed Internal Comments.</li>
+        <li><strong>S4 (Admin Users):</strong> <code>/internal/administration</code> (Users tab) — <code>UserIdentityText</code>, mobile responsive cards, and editing for <code>section</code>, <code>company</code>, <code>reportToUserId</code>, and <code>isTechnicalOfficeDepartmentHead</code>.</li>
+        <li><strong>S5 (Technical Manager View):</strong> <code>/internal/technical-office?tab=overview</code> — accessible only to System Admins or confirmed <code>isTechnicalOfficeDepartmentHead = true</code> TO Managers; zero Assign controls, aggregate Costing/Sales cycle times, Escalation resolution, and All-Owner Delegations.</li>
+        <li><strong>S6 (Engineer My Work):</strong> <code>/internal/technical-office?tab=my-work</code> — sole workspace for plain engineers, split into <em>Active Editing</em> and read-only <em>Submitted &mdash; awaiting Tech Lead approval</em>.</li>
+        <li><strong>Master Data Relocation &amp; Cleanup:</strong> Moved <code>TechnicalOfficeMappingQueue</code> &amp; <code>TechnicalOfficeBomGovernanceQueue</code> to <code>/internal/master-data?tab=engineering-mapping</code> and <code>?tab=bom-governance</code>; deleted obsolete <code>TeMyWork.tsx</code>, <code>TechnicalOfficeKpiPanel.tsx</code>, and <code>TeApprovalRelease.tsx</code>; stripped TO-only branches from <code>CustomCableQueue.tsx</code> &amp; <code>CustomCableRequestDrawer.tsx</code> while preserving Costing &amp; Sales.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. Step-by-Step Manual Testing Guide (Live at <code>http://localhost:3847</code>)</h2>
+      <div class="warn">
+        <strong>Note on S5 Fail-Safe:</strong> By approved Gate 3B, <code>isTechnicalOfficeDepartmentHead</code> starts as <code>false</code> on all 24 accounts (including Hany Gamal). Use an Admin account (<code>admin@energya.com</code>) in <strong>S4</strong> to toggle <em>Technical Office Department Head</em> on Hany Gamal if you want to test S5 as a TO Director.
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Scenario</th>
+            <th>Login Account / Role</th>
+            <th>Exact URL / Steps</th>
+            <th>Expected Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. S1 Dashboard &amp; S2 Dispatch Queue</strong></td>
+            <td><code>to.manager@energya.local</code> (Hany Gamal — TO Manager)</td>
+            <td>Open <code>http://localhost:3847/internal/technical-office?tab=dashboard</code>, review 24h KPIs, then switch to <code>?tab=queue</code> and assign a request to Karim El-Sayed.</td>
+            <td>Request moves to <code>TO_IN_REVIEW</code> with Karim El-Sayed shown via <code>UserIdentityText</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>2. S6 My Work &amp; Option A Enforcement</strong></td>
+            <td><code>to.engineer@energya.local</code> (Karim El-Sayed — TO Engineer)</td>
+            <td>Open <code>http://localhost:3847/internal/technical-office</code>. Try visiting <code>?tab=queue</code> or <code>?tab=dashboard</code>.</td>
+            <td>Engineer lands on <strong>My Work (S6)</strong> only; no unassigned pool; S1/S2/S5 tabs hidden and blocked server-side (<code>403 FORBIDDEN</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>3. S3 Canonical Detail &amp; Post-B1 Read-Only</strong></td>
+            <td><code>to.engineer@energya.local</code> then <code>to.manager@energya.local</code></td>
+            <td>Click a request to open <code>/internal/technical-office/requests/:id</code>. Submit for Tech Lead approval, then check S6 and S3.</td>
+            <td>Request moves to <em>Submitted &mdash; awaiting Tech Lead approval</em> (read-only technical fields); internal comments remain active; BackButton returns cleanly.</td>
+          </tr>
+          <tr>
+            <td><strong>4. S4 Org Hierarchy &amp; S5 Escalation</strong></td>
+            <td><code>admin@energya.com</code> &amp; <code>to.manager@energya.local</code></td>
+            <td>In <code>/internal/administration</code> (Users), edit a user's section/manager/TO Dept Head. In S1, click <strong>Escalate</strong>, then open <strong>Manager View (S5)</strong> (<code>?tab=overview</code>) as Admin/Director to resolve it.</td>
+            <td>Self-resolution is blocked (<code>403</code>); another Admin/Director resolves escalation; aggregate Costing/Sales counts appear with zero unit costs/margins.</td>
+          </tr>
+          <tr>
+            <td><strong>5. B1 Delegation</strong></td>
+            <td><code>to.manager@energya.local</code> &rarr; delegate from Karim to Eng. Tarek Hasan</td>
+            <td>In S2 (single request) or S5 (all-owner), create a delegation from Karim to Tarek, then log in as <code>technical@energya.com</code>.</td>
+            <td>Tarek sees Karim's request in S6 with a <em>Delegated</em> badge, can submit Path 2 or post internal comments with dual attribution in Run History.</td>
+          </tr>
+          <tr>
+            <td><strong>6. Master Data Governance Relocation</strong></td>
+            <td><code>to.manager@energya.local</code> or Admin</td>
+            <td>Open <code>/internal/master-data?tab=engineering-mapping</code> and <code>?tab=bom-governance</code> (or old <code>/internal/technical-office?tab=mapping</code>).</td>
+            <td>Legacy links redirect cleanly to Master Data Hub; plain engineers do not see governance tabs.</td>
+          </tr>
+          <tr>
+            <td><strong>7. Customer Portal Permissions &amp; Metal Defaults (H-1)</strong></td>
+            <td><code>david.smith@elandcables.com</code></td>
+            <td>Open <code>/customer/products</code> and create a new inquiry.</td>
+            <td>Catalog loads without <code>CUSTOMER_PORTAL:CATALOG:VIEW</code> error; new inquiry inherits real Copper/Aluminium defaults from DB.</td>
+          </tr>
+          <tr>
+            <td><strong>8. English-Only Validation</strong></td>
+            <td>Any internal or customer user</td>
+            <td>Try submitting Arabic text in a comment, escalation reason, or admin user field.</td>
+            <td>Rejected with HTTP <code>422</code> and an English validation error; no silent translation.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>4. Automated Verification &amp; Test Commands</h2>
+      <p>Run these commands from <code>C:\Users\mahmoud.mohamed\Downloads\eland-enterprise-platform</code>:</p>
+      <pre>
+# 1. English-only &amp; Design System Checks
+node scripts/check-english-only.mjs
+npm run check:design
+
+# 2. TypeScript &amp; Production Build
+npx tsc --noEmit
+npm run build
+
+# 3. Targeted Phase 1-6 Automated Test Suites (102 tests across 21 suites)
+node node_modules/tsx/dist/cli.mjs --test ^
+  src/domain/englishOnlyValidation.test.ts ^
+  src/domain/safeDisplayLabels.test.ts ^
+  src/server/httpErrorMapper.test.ts ^
+  src/components/layout/BackButton.test.ts ^
+  src/domain/roleJobTitles.test.ts ^
+  src/domain/commercialOfferSingleSource.test.ts ^
+  src/server/customerPortalPermissions.test.ts ^
+  src/domain/marketMetalPriceDefaults.test.ts ^
+  src/server/phase3aMigrationSchema.test.ts ^
+  src/server/phase3bOrgBackfill.test.ts ^
+  src/server/phase4AuthDelegationEscalation.test.ts ^
+  src/domain/customCableWorkflow.test.ts ^
+  src/server/customCableFlow.test.ts ^
+  src/domain/v2QuotationService.test.ts ^
+  src/server/decision5Issue.test.ts ^
+  src/server/sendInquiryToSalesVipAndStandard.test.ts
+      </pre>
+    </section>
+  </div>
+</body>
+</html>

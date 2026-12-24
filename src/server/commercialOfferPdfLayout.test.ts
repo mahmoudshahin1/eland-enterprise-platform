@@ -153,16 +153,22 @@ describe('Commercial offer PDF file', () => {
 });
 
 describe('Commercial offer PDF terms', () => {
-  it('terms_threeCableOffer: all 12 clauses stack top-to-bottom on page 2, no gap over 40pt, two pages', async () => {
+  it('terms_threeCableOffer: all 12 clauses as cards on page 2, two side by side per row, no overlap, two pages', async () => {
     const { terms, pageCount } = await renderCommercialOfferPdfWithGeometry(threeCableOffer());
     assert.equal(terms.length, 12);
     assert.ok(pageCount <= 2, `pageCount ${pageCount}`);
     assert.ok(terms.every((slot) => slot.page === 1), 'the section stays together on page 2');
     assert.ok(terms[0].top < 100, `first clause starts near the top of page 2 (y=${terms[0].top})`);
-    for (let i = 1; i < terms.length; i += 1) {
-      assert.ok(terms[i].top >= terms[i - 1].bottom, `clause ${i + 1} starts after clause ${i}`);
-      assert.ok(terms[i].top - terms[i - 1].bottom <= 40, `gap before clause ${i + 1} is ${terms[i].top - terms[i - 1].bottom}pt`);
+    assert.ok(terms[0].right - terms[0].left > 500, 'the price adjustment clause takes the full width');
+    // 2.2 | 2.3, 2.4 | 2.5 …: each pair shares a row, left card then right card.
+    for (let i = 1; i + 1 < terms.length; i += 2) {
+      const [l, r] = [terms[i], terms[i + 1]];
+      assert.equal(l.top, r.top, `clauses ${i + 1} and ${i + 2} share a row`);
+      assert.ok(l.right <= r.left, `clause ${i + 1} is left of clause ${i + 2}`);
+      assert.ok(l.top >= terms[i - 1].bottom, `row of clause ${i + 1} starts below the row above`);
+      assert.ok(l.top - terms[i - 1].bottom <= 40, `gap before clause ${i + 1} is ${l.top - terms[i - 1].bottom}pt`);
     }
+    assert.ok(terms[11].top >= terms[10].bottom, 'the last clause sits below the last pair');
     assert.ok(terms[11].bottom <= 742, 'the last clause ends above the footer');
   });
 
@@ -177,9 +183,14 @@ describe('Commercial offer PDF terms', () => {
     });
     assert.equal(layout.startsOnNewPage, true);
     layout.placements.forEach((slot, i) => {
-      const previous = layout.placements[i - 1];
+      // The card above in the same column (a full-width card belongs to both columns).
+      const previous = layout.placements
+        .slice(0, i)
+        .reverse()
+        .find((p) => p.fullWidth || slot.fullWidth || p.column === slot.column);
       if (previous && slot.page > previous.page) assert.equal(slot.top, 58, 'a continued clause starts at the top margin');
       if (previous && slot.page === previous.page) assert.ok(slot.top >= previous.bottom);
+      assert.ok(slot.bottom <= 742 || slot.top === 58, 'a card ends above the footer unless it alone is taller than a page');
     });
   });
 });

@@ -6,14 +6,17 @@
 import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
+import { ACTIVE_COMPANY_LINK, CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
+import { notificationPaths } from '../domain/notificationTargets';
 
 async function findCustomerContacts(customerMasterId: string | null | undefined): Promise<{ userIds: string[]; emails: string[] }> {
   if (!customerMasterId) return { userIds: [], emails: [] };
   const prisma = getPrisma();
   if (!prisma) return { userIds: [], emails: [] };
   const links = await prisma.customerUser.findMany({
-    where: { customerId: customerMasterId, status: 'ACTIVE' },
+    // A6: no customer notice (in-app or e-mail) for an INACTIVE company.
+    where: { customerId: customerMasterId, ...ACTIVE_COMPANY_LINK },
     select: { userAccountId: true, userAccount: { select: { email: true } } },
   });
   return {
@@ -28,7 +31,7 @@ async function findRoleMemberEmails(roleCode: string | undefined): Promise<strin
   const prisma = getPrisma();
   if (!prisma) return [];
   const rows = await prisma.userRole.findMany({
-    where: { role: { code: roleCode }, user: { isActive: true } },
+    where: { role: { code: roleCode }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
     select: { user: { select: { email: true } } },
   });
   return rows.map((r) => r.user?.email ?? '').filter(Boolean);
@@ -52,7 +55,7 @@ async function enqueueWorkflowEmails(addresses: string[], subject: string, body:
   }
 }
 
-export async function notifyStandardWorkflowEvent(input: {
+export interface StandardWorkflowNotificationInput {
   eventCode: string;
   title: string;
   message: string;
@@ -61,22 +64,53 @@ export async function notifyStandardWorkflowEvent(input: {
   customerMasterId?: string | null;
   notifyCustomer?: boolean;
   notifyRole?: string;
-}) {
+  /** The record the notice is about when it is not the inquiry (e.g. the sales order an agreement release created). */
+  record?: { entityType: 'EpcSalesOrder'; entityId: string };
+}
+
+export interface StandardNoticeTarget {
+  link?: string;
+  entityType: 'CommercialInquiry' | 'TechnicalOfficeRequest' | 'EpcSalesOrder';
+  entityId?: string;
+}
+
+/**
+ * The internal record of a standard-workflow notice (feedback item 5), pure: Technical Office opens the inquiry's
+ * open Technical Office request (or its build page), everyone else the quotation itself. The stored entity is the
+ * record the link opens, so the browser follows the link and rebuilds the same page for a row stored without one.
+ */
+export function standardNoticeTarget(input: StandardWorkflowNotificationInput, openRequestId: string | null): StandardNoticeTarget {
+  if (input.record?.entityType === 'EpcSalesOrder') {
+    return { link: notificationPaths.orderRelease(input.record.entityId), entityType: 'EpcSalesOrder', entityId: input.record.entityId };
+  }
+  const technicalOffice = Boolean(input.notifyRole?.startsWith('TECHNICAL_OFFICE'));
+  if (!input.inquiryId) return { link: technicalOffice ? '/internal/technical-office' : undefined, entityType: 'CommercialInquiry' };
+  if (!technicalOffice) return { link: notificationPaths.salesQuotation(input.inquiryId), entityType: 'CommercialInquiry', entityId: input.inquiryId };
+  if (openRequestId) return { link: notificationPaths.toRequest(openRequestId), entityType: 'TechnicalOfficeRequest', entityId: openRequestId };
+  return { link: notificationPaths.vipBuildForInquiry(input.inquiryId), entityType: 'CommercialInquiry', entityId: input.inquiryId };
+}
+
+async function internalRecordTarget(input: StandardWorkflowNotificationInput): Promise<StandardNoticeTarget> {
+  const needsRequest = Boolean(input.inquiryId && !input.record && input.notifyRole?.startsWith('TECHNICAL_OFFICE'));
+  const prisma = needsRequest ? getPrisma() : null;
+  const request = prisma
+    ? await prisma.technicalOfficeRequest.findFirst({ where: { inquiryId: input.inquiryId }, orderBy: { createdAt: 'desc' }, select: { id: true } })
+    : null;
+  return standardNoticeTarget(input, request?.id ?? null);
+}
+
+export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotificationInput) {
   try {
     if (input.notifyRole) {
+      const target = await internalRecordTarget(input);
       await createUserNotification({
         roleCode: input.notifyRole,
         title: input.title,
         message: input.message,
         eventCode: input.eventCode,
-        entityType: 'CommercialInquiry',
-        entityId: input.inquiryId,
-        // rc6: open the inquiry's Sales drawer directly.
-        link: input.notifyRole.startsWith('TECHNICAL_OFFICE')
-          ? '/internal/technical-office?tab=custom_cables'
-          : input.inquiryId
-            ? `/internal/quotations?request=${encodeURIComponent(input.inquiryId)}`
-            : undefined,
+        entityType: target.entityType,
+        entityId: target.entityId,
+        link: target.link,
       });
     }
     const customer = input.notifyCustomer ? await findCustomerContacts(input.customerMasterId) : { userIds: [], emails: [] };
@@ -89,7 +123,7 @@ export async function notifyStandardWorkflowEvent(input: {
           eventCode: input.eventCode,
           entityType: 'CommercialInquiry',
           entityId: input.inquiryId,
-          link: input.inquiryId ? `/customer/inquiries/${encodeURIComponent(input.inquiryId)}` : undefined,
+          link: input.inquiryId ? notificationPaths.customerInquiry(input.inquiryId) : undefined,
         });
       }
     }

@@ -7,7 +7,8 @@ import { notifyWorkflowTransition } from './workflowNotificationService';
 import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNumbering';
 import { findConfiguratorCatalogMatches } from './configuratorCatalogRepository';
 import { OPEN_REQUEST_STATES, type CustomCableRequestDeps } from './customCableRequestService';
-import { readInquiryProcessFromMetadata, resolveInquiryProcess } from '../domain/inquiryProcessResolver';
+import { readInquiryProcessFromMetadata } from '../domain/inquiryProcessResolver';
+import { resolveInquiryProcess } from './inquiryProcessRepository';
 import { findSalesOwnerUserIds, findTeamIdForCustomer } from './orgStructureRepository';
 
 function requirePrisma() {

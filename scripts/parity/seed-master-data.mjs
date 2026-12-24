@@ -1,5 +1,6 @@
 import { PrismaClient as LegacyPrisma } from '../../node_modules/@prisma/client/index.js';
 import { PrismaClient as TargetPrisma } from '../../energya-backend/node_modules/@prisma/client/index.js';
+import { parityDatabaseUrl } from './parityEnv.mjs';
 
 function assertSafeDatabaseUrl(rawUrl, allowedDbNames) {
   try {
@@ -19,15 +20,15 @@ function assertSafeDatabaseUrl(rawUrl, allowedDbNames) {
 }
 
 export async function seedMasterDataDatabases() {
-  const legacyUrl = process.env.DATABASE_URL_LEGACY || 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_legacy?schema=public&connect_timeout=60';
-  const targetUrl = process.env.DATABASE_URL_TARGET || 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_nest?schema=public&connect_timeout=60';
+  const legacyUrl = parityDatabaseUrl('energya_legacy');
+  const targetUrl = parityDatabaseUrl('energya_nest');
 
   // Strict safety check before any DB instantiation or TRUNCATE execution
   assertSafeDatabaseUrl(legacyUrl, ['energya_legacy']);
   assertSafeDatabaseUrl(targetUrl, ['energya_nest']);
 
   const source = new LegacyPrisma({
-    datasources: { db: { url: process.env.DATABASE_URL_SOURCE || 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_connect?schema=public&connect_timeout=60' } }
+    datasources: { db: { url: parityDatabaseUrl('energya_connect') } }
   });
   const legacy = new LegacyPrisma({
     datasources: { db: { url: legacyUrl } }

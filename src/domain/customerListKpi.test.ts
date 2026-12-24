@@ -120,7 +120,9 @@ describe('inquiry KPI buckets', () => {
     for (const card of INQUIRY_KPI_CARDS) {
       assert.ok(card.bucket === 'TOTAL' || (INQUIRY_KPI_BUCKETS as readonly string[]).includes(card.bucket));
     }
-    assert.equal(INQUIRY_KPI_CARDS.length, INQUIRY_KPI_BUCKETS.length + 1);
+    // Every bucket but SUPERSEDED has a card, plus TOTAL (item 5: KPIs count inquiries).
+    assert.equal(INQUIRY_KPI_CARDS.length, INQUIRY_KPI_BUCKETS.length);
+    assert.ok(!INQUIRY_KPI_CARDS.some((card) => card.bucket === 'SUPERSEDED'));
   });
 });
 

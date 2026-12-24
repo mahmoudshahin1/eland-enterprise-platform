@@ -10,6 +10,10 @@ import { v2InquiryConfigurationRouter } from '../server/v2InquiryConfigurationRo
 import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_VIPTEST = randomTestPassword('VipTest');
+const PW_STDTEST = randomTestPassword('StdTest');
 
 dotenv.config();
 
@@ -81,7 +85,7 @@ describe('Task 05I-A — inquiry process foundation', () => {
         email: `vip-${suffix}@test.local`,
         fullName: 'VIP User',
         userType: 'customer',
-        passwordHash: await hashPassword('VipTest@2026!'),
+        passwordHash: await hashPassword(PW_VIPTEST),
         status: 'ACTIVE',
       },
     });
@@ -91,7 +95,7 @@ describe('Task 05I-A — inquiry process foundation', () => {
         email: `std-${suffix}@test.local`,
         fullName: 'Std User',
         userType: 'customer',
-        passwordHash: await hashPassword('StdTest@2026!'),
+        passwordHash: await hashPassword(PW_STDTEST),
         status: 'ACTIVE',
       },
     });
@@ -134,12 +138,12 @@ describe('Task 05I-A — inquiry process foundation', () => {
     const loginVip = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: vipUser.email, password: 'VipTest@2026!' }),
+      body: JSON.stringify({ email: vipUser.email, password: PW_VIPTEST }),
     });
     const loginStd = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: stdUser.email, password: 'StdTest@2026!' }),
+      body: JSON.stringify({ email: stdUser.email, password: PW_STDTEST }),
     });
     assert.equal(loginVip.status, 200, loginVip.body.error);
     assert.equal(loginStd.status, 200, loginStd.body.error);

@@ -12,6 +12,10 @@ import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { DECISION5_STATUS } from '../domain/v2CostingRequestService';
 import { listServerAuditEvents } from '../server/serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_V2TEST = randomTestPassword('V2Test');
 
 dotenv.config();
 
@@ -138,7 +142,7 @@ describe('Task 05F — V2 quotation persistence', () => {
         email: `v2quo-a-${suffix}@test.local`,
         fullName: 'Quo A',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -148,7 +152,7 @@ describe('Task 05F — V2 quotation persistence', () => {
         email: `v2quo-b-${suffix}@test.local`,
         fullName: 'Quo B',
         userType: 'customer',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
@@ -158,15 +162,22 @@ describe('Task 05F — V2 quotation persistence', () => {
         email: `v2quo-int-${suffix}@test.local`,
         fullName: 'Quo Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('V2Test@2026!'),
+        passwordHash: await hashPassword(PW_V2TEST),
         status: 'ACTIVE',
       },
     });
-    await prisma.customerUser.createMany({
-      data: [
-        { customerId: custA.id, userAccountId: userA.id, status: 'ACTIVE' },
-        { customerId: custB.id, userAccountId: userB.id, status: 'ACTIVE' },
-      ],
+    const customerLinks = await Promise.all([
+      prisma.customerUser.create({ data: { customerId: custA.id, userAccountId: userA.id, status: 'ACTIVE' } }),
+      prisma.customerUser.create({ data: { customerId: custB.id, userAccountId: userB.id, status: 'ACTIVE' } }),
+    ]);
+    await prisma.customerUserPermission.createMany({
+      data: customerLinks.flatMap((link) =>
+        DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+          customerUserId: link.id,
+          permissionCode,
+          createdBy: 'v2-quotation-persistence-test',
+        }))
+      ),
     });
     await prisma.userRole.createMany({
       data: [
@@ -187,19 +198,19 @@ describe('Task 05F — V2 quotation persistence', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_V2TEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_V2TEST }),
     });
     tokenA = loginA.body.accessToken;
     tokenB = loginB.body.accessToken;
     const loginInternal = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userInternal.email, password: 'V2Test@2026!' }),
+      body: JSON.stringify({ email: userInternal.email, password: PW_V2TEST }),
     });
     tokenInternal = loginInternal.body.accessToken;
   });
@@ -279,6 +290,7 @@ describe('Task 05F — V2 quotation persistence', () => {
       body: JSON.stringify({ validityDays: 30 }),
     });
     assert.equal(created.status, 201, created.body.error);
+    assert.equal(created.body.quotation.status, 'OPEN');
     assert.match(created.body.quotation.quotationNumber, /^QUO\d{2}-\d{5}$/);
     assert.equal(created.body.quotation.workflowChannel, V2_QUOTATION_WORKFLOW_CHANNEL);
     assert.equal(created.body.quotation.validityDays, 30);

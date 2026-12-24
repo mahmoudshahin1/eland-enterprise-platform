@@ -1,0 +1,2270 @@
+From b3a3c05dfc7e6948a6594ae31ed92b1f854126cd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 13:09:01 +0000
+Subject: [PATCH] WIP (handoff, not reviewed): one Sales quotation page, client
+ in progress; typechecks with no new errors, no new tests yet
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/app/salesWorkspaceRoute.ts                |  33 +-
+ .../v2/components/QuotationSectionV2.tsx      | 155 +++------
+ .../v2/components/useV2QuotationOffer.ts      | 190 +++++++++++
+ .../CommercialInquiryDetail.tsx               | 115 +++++--
+ .../inquiry-quotation/SalesDetailsActions.tsx |  49 +++
+ .../StaffV2QuotationPanel.tsx                 |  12 +-
+ .../inquiry-quotation/salesPageEmbed.ts       |  45 +++
+ .../quotation-flow/SalesRoutingPanel.tsx      |  86 +++++
+ .../SalesTechnicalPathWorkspace.tsx           | 322 ++----------------
+ .../quotation-flow/TechQuotePanels.tsx        |   5 +-
+ .../sales-quotation/SalesQuotationHeader.tsx  |  82 +++++
+ .../sales-quotation/SalesQuotationPage.tsx    | 160 +++++++++
+ .../SalesTechnicalCostingSection.tsx          | 101 ++++++
+ .../sales-quotation/useSalesQuotationPage.ts  | 132 +++++++
+ src/domain/salesQuotationPage.ts              | 172 ++++++++++
+ src/services/quotationFlowApiService.ts       |   2 +-
+ 16 files changed, 1225 insertions(+), 436 deletions(-)
+ create mode 100644 src/components/cable-configurator/v2/components/useV2QuotationOffer.ts
+ create mode 100644 src/components/inquiry-quotation/SalesDetailsActions.tsx
+ create mode 100644 src/components/inquiry-quotation/salesPageEmbed.ts
+ create mode 100644 src/components/quotation-flow/SalesRoutingPanel.tsx
+ create mode 100644 src/components/sales-quotation/SalesQuotationHeader.tsx
+ create mode 100644 src/components/sales-quotation/SalesQuotationPage.tsx
+ create mode 100644 src/components/sales-quotation/SalesTechnicalCostingSection.tsx
+ create mode 100644 src/components/sales-quotation/useSalesQuotationPage.ts
+ create mode 100644 src/domain/salesQuotationPage.ts
+
+diff --git a/src/app/salesWorkspaceRoute.ts b/src/app/salesWorkspaceRoute.ts
+index b24e44c..69aa566 100644
+--- a/src/app/salesWorkspaceRoute.ts
++++ b/src/app/salesWorkspaceRoute.ts
+@@ -1,8 +1,11 @@
+ /**
+  * The Sales page has two views (feedback item 29): Quotations (one list with where each quotation is now, which
+- * opens a quotation for editing) and Customer requests (requests ready for Sales and custom cables back from
+- * Costing). Dashboard is its own page and New Quotation its own route. Older links (?tab=technical_path,
+- * ?tab=custom_cables, ?inquiry=<id> ...) keep opening the same place.
++ * opens a quotation) and Customer requests (requests ready for Sales and custom cables back from Costing).
++ * Dashboard is its own page and New Quotation its own route. Older links (?tab=technical_path, ?tab=custom_cables,
++ * ?inquiry=<id> ...) keep opening the same place.
++ *
++ * R2: a quotation link (?inquiry=<id>, and the old ?tab=technical_path&inquiry=<id>) opens that quotation's page;
++ * ?tab=quotations&selected=<id> is the list with that quotation marked (Back to quotations).
+  */
+ 
+ export type SalesView = 'quotations' | 'requests';
+@@ -11,7 +14,7 @@ export interface SalesWorkspaceRoute {
+   view: SalesView;
+   /** Quotations view: open this quotation for editing (the old register deep link). */
+   editInquiryId: string | null;
+-  /** Quotations view: select this quotation in the list (the old Technical Office path deep link). */
++  /** Quotations view: mark this quotation in the list (?selected=, where Back to quotations returns). */
+   listInquiryId: string | null;
+   /** The editor opens on its workflow tab. */
+   editorWorkflowTab: boolean;
+@@ -39,15 +42,31 @@ export function salesWorkspaceRoute(search: string, stateInquiryId?: string | nu
+     focusCustomCables: tab === 'custom_cables',
+   };
+   if (tab && REQUEST_TABS.has(tab)) return base;
+-  if (tab === 'technical_path') return { ...base, view: 'quotations', listInquiryId: p.get('inquiry') };
+-  if (tab === 'quotations' || (tab && WORKFLOW_TABS.has(tab))) {
+-    return { ...base, view: 'quotations', editInquiryId: inquiry, editorWorkflowTab: Boolean(tab && WORKFLOW_TABS.has(tab)) };
++  const selected = p.get('selected');
++  if (tab === 'technical_path' || tab === 'quotations' || (tab && WORKFLOW_TABS.has(tab))) {
++    return {
++      ...base,
++      view: 'quotations',
++      editInquiryId: inquiry,
++      listInquiryId: inquiry ? null : selected,
++      editorWorkflowTab: Boolean(tab && WORKFLOW_TABS.has(tab)),
++    };
+   }
+   // No tab: an inquiry link opens that quotation; a request link (or nothing) opens Customer requests.
+   if (inquiry && !request) return { ...base, view: 'quotations', editInquiryId: inquiry };
+   return base;
+ }
+ 
++/** The address of one quotation on the Sales page. */
++export function salesQuotationSearch(inquiryId: string): string {
++  return `?inquiry=${encodeURIComponent(inquiryId)}`;
++}
++
++/** The Quotations list with one quotation marked (where Back to quotations returns). */
++export function salesListSearch(selectedInquiryId: string | null): string {
++  return selectedInquiryId ? `?tab=quotations&selected=${encodeURIComponent(selectedInquiryId)}` : '?tab=quotations';
++}
++
+ /** The address of a view, as its tab and the sidebar link use it. */
+ export function salesViewSearch(view: SalesView): string {
+   return `?tab=${view}`;
+diff --git a/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx b/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx
+index 5a81240..5e35bab 100644
+--- a/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx
++++ b/src/components/cable-configurator/v2/components/QuotationSectionV2.tsx
+@@ -1,33 +1,18 @@
+-import React, { useCallback, useEffect, useState } from 'react';
+-import { internalOfferReference, offerFileStem, realQuotationNumber } from '../../../../domain/quotationDraftNumber';
+-import { useAuth } from '../../../../context/AuthContext';
+-import {
+-  approveV2Quotation,
+-  createV2QuotationDraft,
+-  fetchV2Quotation,
+-  fetchV2QuotationReadiness,
+-  issueV2Quotation,
+-  priceV2Quotation,
+-  returnV2Quotation,
+-  reviseV2Quotation,
+-  fetchV2QuotationDocument,
+-  type V2QuotationDto,
+-  type V2QuotationReadinessDto,
+-} from '../../../../services/v2QuotationApiService';
++import React, { useState } from 'react';
++import { internalOfferReference } from '../../../../domain/quotationDraftNumber';
+ import { Badge } from '../../../ui/Badge';
+ import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
+-import { flowCostingDone, readFlowLockMeta } from '../../../../domain/quotationFlow';
++import { readFlowLockMeta } from '../../../../domain/quotationFlow';
+ import {
+   groupReasons,
+   limitReasonGroups,
+   moneyLabel,
+-  quotationNextStep,
+   quotationStatusLabel,
+   readinessBadgeLabel,
+-  readinessStageFor,
+   technicalOfferLabel,
+   type ReasonGroup,
+ } from './quotationSectionSteps';
++import { useV2QuotationOffer, type V2QuotationOffer } from './useV2QuotationOffer';
+ 
+ export const V2_QUOTATION_APPROVE_PRICING_LABEL = 'Approve pricing';
+ export const WAITING_FOR_COSTING_TEXT = 'Sales can create the offer after Costing finishes.';
+@@ -45,92 +30,40 @@ interface QuotationSectionV2Props {
+    * made only after Costing done, so until then the panel shows one line instead of its actions.
+    */
+   commercialMetadata?: unknown;
++  /**
++   * The offer as the page around the panel holds it (the Sales quotation page, whose header carries the next
++   * step). Left out, the panel loads and runs its own.
++   */
++  offer?: V2QuotationOffer;
++  /** The page's header carries the next step (Create draft, Price, Approve pricing, Issue): the panel leaves it out. */
++  hideNextStep?: boolean;
+ }
+ 
+-export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryId, onChanged, commercialMetadata }) => {
+-  const { jwtToken } = useAuth();
+-  const flowLock = readFlowLockMeta(commercialMetadata, inquiryId);
+-  const waitingForCosting = Boolean(flowLock && !flowCostingDone(flowLock));
+-  const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
+-  const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
+-  const [loading, setLoading] = useState(false);
+-  const [error, setError] = useState<string | null>(null);
+-  const [message, setMessage] = useState<string | null>(null);
++/** The panel with its own offer (every screen but the Sales quotation page). */
++const OwnOfferSection: React.FC<Pick<QuotationSectionV2Props, 'inquiryId' | 'onChanged' | 'commercialMetadata'>> = ({ inquiryId, onChanged, commercialMetadata }) => {
++  const offer = useV2QuotationOffer({ inquiryId, flowLock: readFlowLockMeta(commercialMetadata, inquiryId), onChanged });
++  return <QuotationSectionV2View offer={offer} />;
++};
++
++export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ offer, hideNextStep = false, ...own }) =>
++  offer ? <QuotationSectionV2View offer={offer} hideNextStep={hideNextStep} /> : <OwnOfferSection {...own} />;
++
++const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?: boolean }> = ({ offer, hideNextStep = false }) => {
++  const { quotation, readiness, loading, error, message, step, waitingForCosting } = offer;
+   const [returnReason, setReturnReason] = useState('');
+   const [returnOpen, setReturnOpen] = useState(false);
+   const [moreOpen, setMoreOpen] = useState(false);
+   const [showAllReasons, setShowAllReasons] = useState(false);
+ 
+-  const downloadOffer = async (draft: boolean) => {
+-    if (!jwtToken) return;
+-    setLoading(true);
+-    setError(null);
+-    try {
+-      const blob = await fetchV2QuotationDocument(jwtToken, inquiryId, { draft });
+-      const objectUrl = URL.createObjectURL(blob);
+-      const anchor = document.createElement('a');
+-      anchor.href = objectUrl;
+-      const realNumber = realQuotationNumber(quotation);
+-      anchor.download = realNumber
+-        ? `${draft ? 'DRAFT-' : ''}${realNumber}-REV${quotation?.versionNo ?? 0}.pdf`
+-        : `${offerFileStem(quotation, inquiryId)}.pdf`;
+-      anchor.click();
+-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+-    } catch (err) {
+-      setError(err instanceof Error ? err.message : 'Commercial offer download failed.');
+-    } finally {
+-      setLoading(false);
+-    }
+-  };
+-
+-
+-  const reload = useCallback(async () => {
+-    if (!jwtToken || !inquiryId || waitingForCosting) return;
+-    setLoading(true);
+-    setError(null);
+-    try {
+-      // The quotation first: readiness is asked for the next step only (no Issue reasons before a draft exists).
+-      const q = (await fetchV2Quotation(jwtToken, inquiryId)).quotation;
+-      // Shown at once, so a readiness failure does not hide an existing draft.
+-      setQuotation(q);
+-      const stage = readinessStageFor(quotationNextStep(q));
+-      try {
+-        setReadiness(stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null);
+-      } catch (err) {
+-        setReadiness(null);
+-        throw err;
+-      }
+-    } catch (err) {
+-      setError((err as Error).message);
+-    } finally {
+-      setLoading(false);
+-    }
+-  }, [jwtToken, inquiryId, waitingForCosting]);
+-
+-  useEffect(() => {
+-    void reload();
+-  }, [reload]);
+-
+-  const runAction = async (doneMessage: string, fn: () => Promise<void>) => {
+-    if (!jwtToken) return;
+-    setLoading(true);
+-    setError(null);
+-    setMessage(null);
+-    try {
+-      await fn();
+-      setMessage(doneMessage);
++  /** A step from the panel; on success the More row and the Return box close. */
++  const act = async (fn: () => Promise<boolean>) => {
++    if (await fn()) {
+       setReturnOpen(false);
+       setMoreOpen(false);
+-      await reload();
+-      await onChanged?.();
+-    } catch (err) {
+-      setError((err as Error).message);
+-    } finally {
+-      setLoading(false);
+     }
+   };
+ 
+-  if (!jwtToken) {
++  if (!offer.signedIn) {
+     return (
+       <div className="rounded-none border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+         Sign in to manage V2 quotations.
+@@ -138,7 +71,6 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+     );
+   }
+ 
+-  const step = quotationNextStep(quotation);
+   const badge = readiness ? readinessBadgeLabel(step, readiness.ready) : null;
+   const blockingGroups = groupReasons(readiness?.blockingReasons ?? []);
+   const warningGroups = groupReasons(readiness?.warnings ?? []);
+@@ -164,7 +96,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+         {!waitingForCosting && (
+           <button
+             type="button"
+-            onClick={() => void reload()}
++            onClick={() => void offer.reload()}
+             disabled={loading}
+             className="inline-flex items-center gap-1 rounded-none border border-slate-200 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+           >
+@@ -176,7 +108,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+ 
+       {waitingForCosting ? (
+         <p className="text-sm text-slate-600" data-testid="v2-quotation-waiting-costing">
+-          {flowLock?.toStatus === 'NOT_SENT' ? NOT_SENT_YET_TEXT : WAITING_FOR_COSTING_TEXT}
++          {offer.notSentYet ? NOT_SENT_YET_TEXT : WAITING_FOR_COSTING_TEXT}
+         </p>
+       ) : (
+         <>
+@@ -254,52 +186,52 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+           )}
+ 
+           <div className="flex flex-wrap items-center gap-2">
+-            {step === 'CREATE_DRAFT' && (
++            {!hideNextStep && step === 'CREATE_DRAFT' && (
+               <button
+                 type="button"
+                 data-testid="v2-quotation-create"
+                 disabled={loading}
+-                onClick={() => void runAction('Draft created.', () => createV2QuotationDraft(jwtToken, inquiryId).then(() => undefined))}
++                onClick={() => void act(() => offer.runStep('CREATE_DRAFT'))}
+                 className={primaryClass}
+               >
+                 Create draft
+               </button>
+             )}
+-            {step === 'PRICE' && (
++            {!hideNextStep && step === 'PRICE' && (
+               <button
+                 type="button"
+                 data-testid="v2-quotation-price"
+                 disabled={loading}
+-                onClick={() => void runAction('Priced.', () => priceV2Quotation(jwtToken, inquiryId).then(() => undefined))}
++                onClick={() => void act(() => offer.runStep('PRICE'))}
+                 className={primaryClass}
+               >
+                 Price
+               </button>
+             )}
+-            {step === 'APPROVE' && (
++            {!hideNextStep && step === 'APPROVE' && (
+               <button
+                 type="button"
+                 data-testid="v2-quotation-approve"
+                 disabled={loading}
+-                onClick={() => void runAction('Pricing approved.', () => approveV2Quotation(jwtToken, inquiryId).then(() => undefined))}
++                onClick={() => void act(() => offer.runStep('APPROVE'))}
+                 className={primaryClass}
+               >
+                 {V2_QUOTATION_APPROVE_PRICING_LABEL}
+               </button>
+             )}
+-            {step === 'ISSUE' && (
++            {!hideNextStep && step === 'ISSUE' && (
+               <button
+                 type="button"
+                 data-testid="v2-quotation-issue"
+                 disabled={loading || !readiness?.ready}
+-                onClick={() => void runAction('Quotation issued.', () => issueV2Quotation(jwtToken, inquiryId).then(() => undefined))}
++                onClick={() => void act(() => offer.runStep('ISSUE'))}
+                 className="rounded-none bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+               >
+                 Issue
+               </button>
+             )}
+             {step === 'DONE' && (
+-              <button type="button" disabled={loading} onClick={() => void downloadOffer(false)} className={secondaryClass}>
++              <button type="button" disabled={loading} onClick={() => void offer.download(false)} className={secondaryClass}>
+                 <Download className="h-3.5 w-3.5" />
+                 Export Final Commercial Offer PDF
+               </button>
+@@ -325,7 +257,7 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+                   type="button"
+                   data-testid="v2-quotation-reprice"
+                   disabled={loading}
+-                  onClick={() => void runAction('Priced again.', () => priceV2Quotation(jwtToken, inquiryId).then(() => undefined))}
++                  onClick={() => void act(offer.priceAgain)}
+                   className={secondaryClass}
+                 >
+                   Price again
+@@ -344,12 +276,12 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+               <button
+                 type="button"
+                 disabled={loading}
+-                onClick={() => void runAction('Revised.', () => reviseV2Quotation(jwtToken, inquiryId).then(() => undefined))}
++                onClick={() => void act(offer.revise)}
+                 className={secondaryClass}
+               >
+                 Revise
+               </button>
+-              <button type="button" disabled={loading} onClick={() => void downloadOffer(true)} className={secondaryClass}>
++              <button type="button" disabled={loading} onClick={() => void offer.download(true)} className={secondaryClass}>
+                 <Download className="h-3.5 w-3.5" />
+                 Export Commercial Offer PDF
+               </button>
+@@ -372,9 +304,10 @@ export const QuotationSectionV2: React.FC<QuotationSectionV2Props> = ({ inquiryI
+                 type="button"
+                 disabled={loading || !returnReason.trim()}
+                 onClick={() =>
+-                  void runAction('Returned.', async () => {
+-                    await returnV2Quotation(jwtToken, inquiryId, returnReason);
+-                    setReturnReason('');
++                  void act(async () => {
++                    const done = await offer.returnQuotation(returnReason);
++                    if (done) setReturnReason('');
++                    return done;
+                   })
+                 }
+                 className="rounded-none bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+diff --git a/src/components/cable-configurator/v2/components/useV2QuotationOffer.ts b/src/components/cable-configurator/v2/components/useV2QuotationOffer.ts
+new file mode 100644
+index 0000000..a29f90e
+--- /dev/null
++++ b/src/components/cable-configurator/v2/components/useV2QuotationOffer.ts
+@@ -0,0 +1,190 @@
++import { useCallback, useEffect, useState } from 'react';
++import { useAuth } from '../../../../context/AuthContext';
++import { offerFileStem, realQuotationNumber } from '../../../../domain/quotationDraftNumber';
++import {
++  approveV2Quotation,
++  createV2QuotationDraft,
++  fetchV2Quotation,
++  fetchV2QuotationDocument,
++  fetchV2QuotationReadiness,
++  issueV2Quotation,
++  priceV2Quotation,
++  returnV2Quotation,
++  reviseV2Quotation,
++  type V2QuotationDto,
++  type V2QuotationReadinessDto,
++} from '../../../../services/v2QuotationApiService';
++import { quotationNextStep, readinessStageFor, type QuotationNextStep } from './quotationSectionSteps';
++
++/** The version's place on the Technical Office path (its flow lock), or null for a version never on it. */
++export interface OfferFlowLock {
++  stage: string;
++  toStatus: string;
++}
++
++/** The offer is made only after Costing done (the Technical Office released it and Costing finished). */
++export function offerWaitsForCosting(lock: OfferFlowLock | null): boolean {
++  return Boolean(lock && !(lock.toStatus === 'RELEASED' && lock.stage !== 'COSTING'));
++}
++
++export interface V2QuotationOffer {
++  inquiryId: string;
++  /** On the path and Costing not done: the panel shows one line instead of its actions. */
++  waitingForCosting: boolean;
++  /** The version was never sent (waiting for the Technical Office, not for Costing). */
++  notSentYet: boolean;
++  quotation: V2QuotationDto | null;
++  /** The quotation was read at least once for this version (until then the next step is not known). */
++  loaded: boolean;
++  readiness: V2QuotationReadinessDto | null;
++  step: QuotationNextStep;
++  loading: boolean;
++  error: string | null;
++  message: string | null;
++  signedIn: boolean;
++  reload: () => Promise<void>;
++  /** The next step (Create draft, Price, Approve pricing, Issue); resolves true when it went through. */
++  runStep: (step: Exclude<QuotationNextStep, 'DONE'>) => Promise<boolean>;
++  priceAgain: () => Promise<boolean>;
++  returnQuotation: (reason: string) => Promise<boolean>;
++  revise: () => Promise<boolean>;
++  download: (draft: boolean) => Promise<void>;
++}
++
++const STEP_DONE: Record<Exclude<QuotationNextStep, 'DONE'>, string> = {
++  CREATE_DRAFT: 'Draft created.',
++  PRICE: 'Priced.',
++  APPROVE: 'Pricing approved.',
++  ISSUE: 'Quotation issued.',
++};
++
++/**
++ * The staff V2 offer of one version: its quotation, the readiness of its next step, and the steps. One hook feeds
++ * the offer panel (QuotationSectionV2) and, on the Sales quotation page, the header's next-step button, so both
++ * always show the same state and nothing is pressed twice.
++ */
++export function useV2QuotationOffer(options: {
++  inquiryId: string;
++  flowLock: OfferFlowLock | null;
++  /** False while the screen does not need the offer (nothing is fetched). */
++  enabled?: boolean;
++  /** Called after a step succeeds, so the surrounding screen can refresh its own copy. */
++  onChanged?: () => void | Promise<void>;
++}): V2QuotationOffer {
++  const { inquiryId, flowLock, enabled = true, onChanged } = options;
++  const { jwtToken } = useAuth();
++  const waitingForCosting = offerWaitsForCosting(flowLock);
++  const notSentYet = flowLock?.toStatus === 'NOT_SENT';
++  const [readiness, setReadiness] = useState<V2QuotationReadinessDto | null>(null);
++  const [quotation, setQuotation] = useState<V2QuotationDto | null>(null);
++  const [loaded, setLoaded] = useState(false);
++  const [loading, setLoading] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [message, setMessage] = useState<string | null>(null);
++
++  // Another version or another place on the path: start clean.
++  useEffect(() => {
++    setQuotation(null);
++    setLoaded(false);
++    setReadiness(null);
++    setError(null);
++    setMessage(null);
++  }, [inquiryId]);
++
++  const reload = useCallback(async () => {
++    if (!jwtToken || !inquiryId || waitingForCosting || !enabled) return;
++    setLoading(true);
++    setError(null);
++    try {
++      // The quotation first: readiness is asked for the next step only (no Issue reasons before a draft exists).
++      const q = (await fetchV2Quotation(jwtToken, inquiryId)).quotation;
++      // Shown at once, so a readiness failure does not hide an existing draft.
++      setQuotation(q);
++      setLoaded(true);
++      const stage = readinessStageFor(quotationNextStep(q));
++      try {
++        setReadiness(stage ? await fetchV2QuotationReadiness(jwtToken, inquiryId, stage) : null);
++      } catch (err) {
++        setReadiness(null);
++        throw err;
++      }
++    } catch (err) {
++      setError((err as Error).message);
++    } finally {
++      setLoading(false);
++    }
++  }, [jwtToken, inquiryId, waitingForCosting, enabled]);
++
++  useEffect(() => {
++    void reload();
++  }, [reload]);
++
++  const run = async (doneMessage: string, fn: (token: string) => Promise<unknown>): Promise<boolean> => {
++    if (!jwtToken) return false;
++    setLoading(true);
++    setError(null);
++    setMessage(null);
++    try {
++      await fn(jwtToken);
++      setMessage(doneMessage);
++      await reload();
++      await onChanged?.();
++      return true;
++    } catch (err) {
++      setError((err as Error).message);
++      return false;
++    } finally {
++      setLoading(false);
++    }
++  };
++
++  const runStep = (step: Exclude<QuotationNextStep, 'DONE'>) =>
++    run(STEP_DONE[step], (token) => {
++      if (step === 'CREATE_DRAFT') return createV2QuotationDraft(token, inquiryId);
++      if (step === 'PRICE') return priceV2Quotation(token, inquiryId);
++      if (step === 'APPROVE') return approveV2Quotation(token, inquiryId);
++      return issueV2Quotation(token, inquiryId);
++    });
++
++  const download = async (draft: boolean) => {
++    if (!jwtToken) return;
++    setLoading(true);
++    setError(null);
++    try {
++      const blob = await fetchV2QuotationDocument(jwtToken, inquiryId, { draft });
++      const objectUrl = URL.createObjectURL(blob);
++      const anchor = document.createElement('a');
++      anchor.href = objectUrl;
++      const realNumber = realQuotationNumber(quotation);
++      anchor.download = realNumber
++        ? `${draft ? 'DRAFT-' : ''}${realNumber}-REV${quotation?.versionNo ?? 0}.pdf`
++        : `${offerFileStem(quotation, inquiryId)}.pdf`;
++      anchor.click();
++      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
++    } catch (err) {
++      setError(err instanceof Error ? err.message : 'Commercial offer download failed.');
++    } finally {
++      setLoading(false);
++    }
++  };
++
++  return {
++    inquiryId,
++    waitingForCosting,
++    notSentYet,
++    quotation,
++    loaded,
++    readiness,
++    step: quotationNextStep(quotation),
++    loading,
++    error,
++    message,
++    signedIn: Boolean(jwtToken),
++    reload,
++    runStep,
++    priceAgain: () => run('Priced again.', (token) => priceV2Quotation(token, inquiryId)),
++    returnQuotation: (reason: string) => run('Returned.', (token) => returnV2Quotation(token, inquiryId, reason)),
++    revise: () => run('Revised.', (token) => reviseV2Quotation(token, inquiryId)),
++    download,
++  };
++}
+diff --git a/src/components/inquiry-quotation/CommercialInquiryDetail.tsx b/src/components/inquiry-quotation/CommercialInquiryDetail.tsx
+index 744f127..0a7df01 100644
+--- a/src/components/inquiry-quotation/CommercialInquiryDetail.tsx
++++ b/src/components/inquiry-quotation/CommercialInquiryDetail.tsx
+@@ -228,6 +228,8 @@ import {
+ import { isSalesQuotationRecord, recordNoun } from '../../domain/salesQuotationNumber';
+ import { versionWhereNowLabel } from '../../domain/quotationFlow';
+ import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
++import { SALES_SECTION_TABS, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
++import { SalesDetailsActions } from './SalesDetailsActions';
+ 
+ interface CommercialInquiryDetailProps {
+   inquiryId: string;
+@@ -243,6 +245,11 @@ interface CommercialInquiryDetailProps {
+   hideWorkflowButton?: boolean;
+   /** Changing it reloads the record (the page around it changed it, for example a send from the Where-now bar). */
+   reloadSignal?: number;
++  /**
++   * Staff, Sales quotation, on the one Sales quotation page: the page draws the header, the section tabs and the
++   * next step; the detail shows only the section's part (no header bar, tab bar or second Copy button).
++   */
++  salesPage?: SalesPageEmbed;
+ }
+ 
+ type DetailTab = InquiryWorkspaceTab;
+@@ -599,6 +606,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+   hideBackLink = false,
+   hideWorkflowButton = false,
+   reloadSignal = 0,
++  salesPage,
+ }) => {
+   const { jwtToken, currentUser, hasPermission } = useAuth();
+   // Items 4 and 7: another version of the same inquiry opens in place; the route's id is the start.
+@@ -635,8 +643,18 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+   const inquiryRef = useRef<CommercialInquiryDto | null>(null);
+   const [toast, setToast] = useState<string | null>(null);
+   const [tab, setTab] = useState<DetailTab>(
+-    initialTab || (requestedTab === 'quotation' || requestedTab === 'workflow_status' ? requestedTab : 'lines')
++    salesPage
++      ? salesSectionTab(salesPage.section)
++      : initialTab || (requestedTab === 'quotation' || requestedTab === 'workflow_status' ? requestedTab : 'lines')
+   );
++  // On the Sales quotation page the page's section decides what shows; elsewhere the tab bar does.
++  const salesSection = salesPage?.section;
++  useEffect(() => {
++    if (salesSection) setTab(salesSectionTab(salesSection));
++  }, [salesSection]);
++  const shows = (id: DetailTab) => (salesSection ? SALES_SECTION_TABS[salesSection].includes(id) : tab === id);
++  // Another version opens through the page's address on the Sales quotation page, in place elsewhere.
++  const openVersion = (id: string) => (salesPage ? salesPage.onOpenVersion(id) : setInquiryId(id));
+   const [headerForm, setHeaderForm] = useState<InquiryHeaderFormState | null>(null);
+   const [savingHeader, setSavingHeader] = useState(false);
+   const [isEditing, setIsEditing] = useState(false);
+@@ -1016,14 +1034,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+   }, [headerForm, jwtToken, inquiry?.id, isEditable, preferredContainerType]);
+ 
+   useEffect(() => {
+-    if ((tab === 'activity' || tab === 'audit') && jwtToken && inquiry) {
++    if ((shows('activity') || shows('audit')) && jwtToken && inquiry) {
+       setActivityLoading(true);
+       fetchInquiryActivity(jwtToken, inquiry.id)
+         .then(setActivityEvents)
+         .catch(() => setActivityEvents([]))
+         .finally(() => setActivityLoading(false));
+     }
+-  }, [tab, jwtToken, inquiry?.id]);
++  }, [tab, salesSection, jwtToken, inquiry?.id]);
+ 
+   useEffect(() => {
+     if (isCustomer || tab !== 'costing' || !jwtToken || !inquiry || !costingLineId) return;
+@@ -1267,6 +1285,28 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+   // isVipV2Inquiry is defined above for tabsList
+   // Item 8: Copy to new version is the only way a version is created (staff and customer alike).
+   const canCreateRevision = Boolean(versionView?.canCopyToNewVersion && !versionView.copyBlockedReason);
++
++  // The Sales quotation page: its header's Copy to new version opens this detail's copy dialog, and the page hears
++  // which version is loaded with the copy rules (one Copy button, today's rules and dialog).
++  const copyRequest = salesPage?.copyRequest ?? 0;
++  const copyRequestSeen = useRef(copyRequest);
++  useEffect(() => {
++    if (copyRequest === copyRequestSeen.current) return;
++    copyRequestSeen.current = copyRequest;
++    setRevisionDialogOpen(true);
++  }, [copyRequest]);
++  const onSalesRecordRef = useRef(salesPage?.onRecord);
++  onSalesRecordRef.current = salesPage?.onRecord;
++  const salesRecordOfferManaged = !isCustomer && isV2Inquiry && canManageV2Quotation;
++  useEffect(() => {
++    if (!inquiry || !versionView) return;
++    onSalesRecordRef.current?.({
++      inquiry,
++      copyOffered: versionView.canCopyToNewVersion,
++      copyBlockedReason: versionView.copyBlockedReason,
++      offerManaged: salesRecordOfferManaged,
++    });
++  }, [inquiry, versionView, salesRecordOfferManaged]);
+   const portalLifecycle = inquiry ? portalLifecycleFromInquiry(inquiry) : 'OPEN';
+   const isDraftRevision = Boolean(
+     inquiry &&
+@@ -2604,8 +2644,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         />
+       )}
+ 
+-      {/* Top Workspace Header Bar */}
+-      {!isCustomer && (
++      {/* Top Workspace Header Bar (the Sales quotation page draws its own header) */}
++      {!isCustomer && !salesPage && (
+       <div className="eq-panel eq-panel-pad eq-panel-in space-y-3">
+         {!(salesQuotationStaff && hideBackLink) && (
+           <button
+@@ -2939,12 +2979,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         <InquiryVersionBanner
+           inquiry={inquiry}
+           view={versionView}
+-          onOpenVersion={setInquiryId}
++          onOpenVersion={openVersion}
+           staff={
+             isCustomer
+               ? undefined
+               : {
+-                  onCopy: versionView?.canCopyToNewVersion ? () => setRevisionDialogOpen(true) : undefined,
++                  // On the Sales quotation page the header carries Copy to new version.
++                  onCopy: versionView?.canCopyToNewVersion && !salesPage ? () => setRevisionDialogOpen(true) : undefined,
+                   copyDisabledReason: versionView?.copyBlockedReason,
+                 }
+           }
+@@ -2954,8 +2995,22 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+       {Boolean(inquiry) && (
+       <div className={isCustomer ? 'min-w-0 space-y-3' : 'contents'}>
+ 
+-      {/* 4-Section Inquiry Header Form */}
+-      {headerForm && (
++      {salesSection === 'details' && (
++        <SalesDetailsActions
++          canSave={isEditable}
++          saving={savingHeader}
++          dirty={headerIsDirty}
++          canCancel={Boolean(canCancel)}
++          noun={noun}
++          onSave={() => void saveHeader()}
++          onDiscard={handleDiscardHeader}
++          onExport={() => void handleExportData()}
++          onCancel={() => setConfirmCancelOpen(true)}
++        />
++      )}
++
++      {/* 4-Section Inquiry Header Form (on the Sales quotation page: its Details section) */}
++      {headerForm && (!salesSection || salesSection === 'details') && (
+         <InquiryHeaderForm
+           form={headerForm}
+           inquiry={inquiry}
+@@ -3002,7 +3057,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         />
+       )}
+ 
+-      <WorkflowStatusIndicator inquiryId={inquiryId} refreshToken={refreshGeneration} className="mt-1" />
++      {(!salesSection || salesSection === 'workflow') && (
++        <WorkflowStatusIndicator inquiryId={inquiryId} refreshToken={refreshGeneration} className="mt-1" />
++      )}
+ 
+ 
+       {/* Workspace Tabs Navigation Bar */}
+@@ -3038,8 +3095,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         );
+       })()}
+ 
+-      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden">
++      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden" hidden={Boolean(salesSection) && SALES_SECTION_TABS[salesSection!].length === 0}>
+         {/* Item 9.4 / 10.7: the shared Tabs bar (sliding underline), the same for customer and staff. */}
++        {!salesPage && (
+         <Tabs
+           className="px-4 scroll-smooth"
+           label={`${noun} sections`}
+@@ -3080,11 +3138,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+           }
+         />
+ 
+-        {/* Item 4: every tab, document and offer states which version it belongs to. */}
+-        <InquiryTabVersionStrip inquiry={inquiry} tab={tab} readOnlyEarlier={Boolean(versionView?.isSuperseded)} />
++        )}
++
++        {/* Item 4: every tab, document and offer states which version it belongs to (the Sales page's header does). */}
++        {!salesPage && <InquiryTabVersionStrip inquiry={inquiry} tab={tab} readOnlyEarlier={Boolean(versionView?.isSuperseded)} />}
+ 
+         {/* Tab 0: Overview */}
+-        {tab === 'overview' && (
++        {shows('overview') && (
+           <div className="p-4 sm:p-5 space-y-4 text-xs">
+             <div data-tour="inquiry-header-cards" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+               <div className="eq-panel eq-panel-pad">
+@@ -3186,8 +3246,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Tab: Workflow status & lifecycle (rc7: every inquiry; stage timings below for the standard workflow) */}
+-        {tab === 'workflow_status' && <InquiryLifecyclePanel inquiryId={inquiry.id} token={jwtToken} refreshKey={refreshGeneration} />}
+-        {tab === 'workflow_status' && isStandardWorkflow && (
++        {shows('workflow_status') && <InquiryLifecyclePanel inquiryId={inquiry.id} token={jwtToken} refreshKey={refreshGeneration} />}
++        {shows('workflow_status') && isStandardWorkflow && (
+           <WorkflowStatusWorkspaceTab
+             inquiryId={inquiry.id}
+             inquiryNumber={inquiry.inquiryNumber}
+@@ -3199,7 +3259,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Tab 1: Cables & Requirements */}
+-        {tab === 'lines' && (
++        {shows('lines') && (
+           <div className="p-4 sm:p-5 space-y-4">
+             {/* Cables Header & Controls */}
+             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+@@ -3482,7 +3542,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Tab 2: Documents */}
+-        {tab === 'documents' && (
++        {shows('documents') && (
+           <div className="p-4 sm:p-5 space-y-4 text-xs">
+             {isVipV2Inquiry || inquiry.commercialMetadata?.inquiryProcessCode === 'VIP_FAST_TRACK' ? (
+               <VipCommercialOfferDocumentViewer
+@@ -3593,7 +3653,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Tab 3: Technical Offer */}
+-        {tab === 'technical_offer' && (
++        {shows('technical_offer') && (
+           <div className="p-4 sm:p-5 space-y-4 text-xs">
+             <div>
+               <h3 className="font-bold text-slate-800">Technical Offer Documentation</h3>
+@@ -3639,7 +3699,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Tab 4: Quotations */}
+-        {tab === 'contract' && isCustomer && (
++        {shows('contract') && isCustomer && (
+           <VipContractStep
+             inquiryId={inquiry.id}
+             inquiryNumber={inquiry.inquiryNumber}
+@@ -3664,7 +3724,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+           />
+         )}
+ 
+-        {tab === 'quotation' && (
++        {shows('quotation') && (
+           <div className="p-4 sm:p-5 space-y-4 text-xs">
+             <QuotationRevisionDiffPanel inquiryId={inquiry.id} refreshKey={inquiry.quotations?.length ?? 0} />
+             <div className="flex items-center justify-between">
+@@ -3736,6 +3796,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+                   setRefreshGeneration((n) => n + 1);
+                   void load();
+                 }}
++                offer={salesPage?.offer}
+               />
+             )}
+ 
+@@ -3773,7 +3834,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Tab 5: Notes & Remarks */}
+-        {tab === 'notes' && (
++        {shows('notes') && (
+           <div className="p-4 sm:p-5 space-y-4 text-xs">
+             <h3 className="font-bold text-slate-800">{noun} Notes & Remarks</h3>
+             <div className="space-y-3">
+@@ -3796,7 +3857,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Tab 6: History & Versions */}
+-        {tab === 'history' && (
++        {shows('history') && (
+           <InquiryVersionsPanel
+             versions={versions}
+             inquiry={inquiry}
+@@ -3805,13 +3866,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+             compareVersionB={compareVersionB}
+             setCompareVersionA={setCompareVersionA}
+             setCompareVersionB={setCompareVersionB}
+-            setInquiryId={setInquiryId}
++            setInquiryId={openVersion}
+             compareWithShownVersion={compareWithShownVersion}
+           />
+         )}
+ 
+         {/* Tab 7 & 8: Audit Trail & Activity */}
+-        {(tab === 'audit' || tab === 'activity') && (
++        {(shows('audit') || shows('activity')) && (
+           <div className="p-4 sm:p-5 space-y-3 text-xs">
+             <h3 className="font-bold text-slate-800">Activity & Audit Trail</h3>
+             {activityLoading ? (
+@@ -3843,7 +3904,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+         )}
+ 
+         {/* Preserved Tab: Costing (Option B / Decision 5 Frozen) */}
+-        {tab === 'costing' && (
++        {shows('costing') && (
+           <div className="p-4 sm:p-5 space-y-4 text-xs">
+             {isCustomer ? (
+               <>
+@@ -4191,7 +4252,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
+           </div>
+         )}
+ 
+-        {tab === 'container_study' && (
++        {shows('container_study') && (
+           <div id="inquiry-container-study" className="p-4 sm:p-5 space-y-4">
+             {inquiry ? (
+               <>
+diff --git a/src/components/inquiry-quotation/SalesDetailsActions.tsx b/src/components/inquiry-quotation/SalesDetailsActions.tsx
+new file mode 100644
+index 0000000..e0a36c0
+--- /dev/null
++++ b/src/components/inquiry-quotation/SalesDetailsActions.tsx
+@@ -0,0 +1,49 @@
++import React from 'react';
++import { Download, Save, XCircle } from 'lucide-react';
++
++/**
++ * The Details section's own actions on the Sales quotation page: Save and Discard for the header form (only while
++ * the version is a draft with Sales), Export data, and Cancel. The page header carries the next step.
++ */
++export const SalesDetailsActions: React.FC<{
++  canSave: boolean;
++  saving: boolean;
++  dirty: boolean;
++  canCancel: boolean;
++  noun: string;
++  onSave: () => void;
++  onDiscard: () => void;
++  onExport: () => void;
++  onCancel: () => void;
++}> = ({ canSave, saving, dirty, canCancel, noun, onSave, onDiscard, onExport, onCancel }) => (
++  <div className="flex flex-wrap items-center gap-2" data-testid="sales-details-actions">
++    {canSave ? (
++      <>
++        <button type="button" className="eq-btn" onClick={onSave} disabled={saving}>
++          <Save className="h-4 w-4" aria-hidden />
++          {saving ? 'Saving…' : 'Save'}
++        </button>
++        {dirty && (
++          <button type="button" className="eq-btn2" onClick={onDiscard} disabled={saving}>
++            Discard
++          </button>
++        )}
++      </>
++    ) : (
++      <span className="text-[13px] text-slate-600" data-testid="sales-details-read-only">
++        Read-only. The details can be changed only while this version is a draft with Sales.
++      </span>
++    )}
++    <span className="ml-auto" />
++    <button type="button" className="eq-btn2" onClick={onExport}>
++      <Download className="h-4 w-4" aria-hidden />
++      Export data
++    </button>
++    {canCancel && (
++      <button type="button" className="eq-btn2 text-red-700" onClick={onCancel}>
++        <XCircle className="h-4 w-4" aria-hidden />
++        Cancel {noun.toLowerCase()}
++      </button>
++    )}
++  </div>
++);
+diff --git a/src/components/inquiry-quotation/StaffV2QuotationPanel.tsx b/src/components/inquiry-quotation/StaffV2QuotationPanel.tsx
+index 36e1d37..9fde3f6 100644
+--- a/src/components/inquiry-quotation/StaffV2QuotationPanel.tsx
++++ b/src/components/inquiry-quotation/StaffV2QuotationPanel.tsx
+@@ -1,5 +1,6 @@
+ import React from 'react';
+ import { QuotationSectionV2 } from '../cable-configurator/v2/components/QuotationSectionV2';
++import type { V2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
+ import { StaffApprovePricingControl } from './StaffApprovePricingControl';
+ 
+ /**
+@@ -22,6 +23,8 @@ export function StaffV2QuotationPanel(props: {
+   /** The version's commercialMetadata: on the Technical Office path the offer waits for Costing done. */
+   commercialMetadata?: unknown;
+   onPricingApproved?: () => void | Promise<void>;
++  /** The Sales quotation page holds the offer (its header carries the next step); left out, the panel holds its own. */
++  offer?: V2QuotationOffer;
+ }) {
+   const {
+     inquiryId,
+@@ -35,6 +38,7 @@ export function StaffV2QuotationPanel(props: {
+     showCustomerMetalOverrideMarker = false,
+     commercialMetadata,
+     onPricingApproved,
++    offer,
+   } = props;
+ 
+   if (isCustomer || !isV2Inquiry) return null;
+@@ -52,7 +56,13 @@ export function StaffV2QuotationPanel(props: {
+               Customer metal price override
+             </div>
+           ) : null}
+-          <QuotationSectionV2 inquiryId={inquiryId} onChanged={onPricingApproved} commercialMetadata={commercialMetadata} />
++          <QuotationSectionV2
++            inquiryId={inquiryId}
++            onChanged={onPricingApproved}
++            commercialMetadata={commercialMetadata}
++            offer={offer}
++            hideNextStep={Boolean(offer)}
++          />
+         </div>
+       ) : null}
+       {canApprovePricing ? (
+diff --git a/src/components/inquiry-quotation/salesPageEmbed.ts b/src/components/inquiry-quotation/salesPageEmbed.ts
+new file mode 100644
+index 0000000..66cf68c
+--- /dev/null
++++ b/src/components/inquiry-quotation/salesPageEmbed.ts
+@@ -0,0 +1,45 @@
++import type { SalesSection } from '../../domain/salesQuotationPage';
++import type { V2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
++import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
++import type { InquiryWorkspaceTab } from './inquiryWorkspaceTabs';
++
++/**
++ * What the one Sales quotation page tells the quotation detail it embeds: the section to show (the page draws the
++ * header, the section tabs and the next-step button, the detail only its part), and how the page hears back.
++ */
++export interface SalesPageEmbed {
++  section: SalesSection;
++  /** Bumped by the page header's Copy to new version: the detail opens its copy dialog (today's rules and dialog). */
++  copyRequest: number;
++  /** The offer the page holds; the Offer section's panel shows it without its own next-step button. */
++  offer?: V2QuotationOffer;
++  /** Another version was asked for (Versions, the older-version banner): the page opens it in its address. */
++  onOpenVersion: (inquiryId: string) => void;
++  /** Told the loaded version and its copy rules whenever they change. */
++  onRecord: (record: SalesPageRecord) => void;
++}
++
++export interface SalesPageRecord {
++  inquiry: CommercialInquiryDto;
++  /** The register's Copy to new version rule for this version, and why it would be refused now. */
++  copyOffered: boolean;
++  copyBlockedReason: string | null;
++  /** A V2 quotation whose offer this user manages (the Offer panel is shown). */
++  offerManaged: boolean;
++}
++
++/** The detail's own tabs each section shows ([] for the sections the page draws itself, besides Details' form). */
++export const SALES_SECTION_TABS: Record<SalesSection, InquiryWorkspaceTab[]> = {
++  details: [],
++  lines: ['lines', 'technical_offer'],
++  technical: [],
++  offer: ['quotation', 'documents'],
++  drums: ['drum_plan', 'container_study'],
++  versions: ['history'],
++  workflow: ['workflow_status', 'activity'],
++};
++
++/** The detail's tab state for a section (drives the drums workbench, which reads the tab). */
++export function salesSectionTab(section: SalesSection): InquiryWorkspaceTab {
++  return SALES_SECTION_TABS[section][0] ?? 'overview';
++}
+diff --git a/src/components/quotation-flow/SalesRoutingPanel.tsx b/src/components/quotation-flow/SalesRoutingPanel.tsx
+new file mode 100644
+index 0000000..8911b41
+--- /dev/null
++++ b/src/components/quotation-flow/SalesRoutingPanel.tsx
+@@ -0,0 +1,86 @@
++import React, { useEffect, useState } from 'react';
++import {
++  MARKET_REGIONS,
++  flowErrorMessage,
++  quotationFlowApi,
++  type MarketRegion,
++  type QuotationFlowDetail,
++  type QuotationPriority,
++} from '../../services/quotationFlowApiService';
++
++/** Region and priority can be set by Sales only on the current version before it is sent. */
++export function canEditRouting(
++  detail: Pick<QuotationFlowDetail, 'isCurrent' | 'toStatus' | 'stage' | 'availableActions' | 'sendToTechnicalOfficeBlockedReason'>,
++  isSales: boolean
++) {
++  // Only the quotation's Sales owner sends it, so only they set its region and priority (item 0).
++  if (detail.sendToTechnicalOfficeBlockedReason) return false;
++  return detail.isCurrent && detail.stage === 'SALES' && detail.toStatus === 'NOT_SENT' && (isSales || detail.availableActions.includes('send_to_technical_office'));
++}
++
++const fieldCls = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px]';
++
++/**
++ * Region (needed to send) and priority of a version not sent yet. Shown only while canEditRouting allows it; the
++ * server checks the same rule on save.
++ */
++export const SalesRoutingPanel: React.FC<{
++  token: string;
++  detail: QuotationFlowDetail;
++  isSales: boolean;
++  /** Called after a save, with the notice to show. */
++  onSaved: (notice: string) => void;
++}> = ({ token, detail, isSales, onSaved }) => {
++  const [region, setRegion] = useState<MarketRegion | ''>(detail.marketRegion ?? '');
++  const [priority, setPriority] = useState<QuotationPriority>(detail.priority);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  useEffect(() => {
++    setRegion(detail.marketRegion ?? '');
++    setPriority(detail.priority);
++    setError(null);
++  }, [detail.inquiryId, detail.marketRegion, detail.priority]);
++
++  if (!canEditRouting(detail, isSales)) return null;
++  const changed = region !== (detail.marketRegion ?? '') || priority !== detail.priority;
++
++  const save = async () => {
++    if (!region) return;
++    setBusy(true);
++    setError(null);
++    try {
++      await quotationFlowApi.setRouting(token, detail.inquiryId, { marketRegion: region, priority });
++      onSaved('Region and priority saved.');
++    } catch (e) {
++      setError(flowErrorMessage(e, 'The region and priority were not saved.'));
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  return (
++    <div className="eq-card flex flex-wrap items-end gap-3 p-3" data-testid="sales-path-routing">
++      <label className="text-[12px] text-slate-600">
++        <span className="mb-1 block font-semibold text-[#002f60]">Region (needed to send)</span>
++        <select className={fieldCls} value={region} onChange={(e) => setRegion(e.target.value as MarketRegion | '')}>
++          <option value="">Choose…</option>
++          {MARKET_REGIONS.map((r) => (
++            <option key={r.value} value={r.value}>{r.label}</option>
++          ))}
++        </select>
++      </label>
++      <label className="text-[12px] text-slate-600">
++        <span className="mb-1 block font-semibold text-[#002f60]">Priority</span>
++        <select className={fieldCls} value={priority} onChange={(e) => setPriority(e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL')}>
++          <option value="NORMAL">Normal</option>
++          <option value="URGENT">Urgent</option>
++        </select>
++      </label>
++      <button type="button" className="eq-btn2" disabled={!region || !changed || busy} onClick={() => void save()}>
++        {busy ? 'Saving…' : 'Save region and priority'}
++      </button>
++      {error && <p className="w-full text-[13px] text-red-700" role="alert">{error}</p>}
++    </div>
++  );
++};
+diff --git a/src/components/quotation-flow/SalesTechnicalPathWorkspace.tsx b/src/components/quotation-flow/SalesTechnicalPathWorkspace.tsx
+index b487b4f..edf637d 100644
+--- a/src/components/quotation-flow/SalesTechnicalPathWorkspace.tsx
++++ b/src/components/quotation-flow/SalesTechnicalPathWorkspace.tsx
+@@ -2,37 +2,27 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
+ import { useAuth } from '../../context/AuthContext';
+ import { liveTopics } from '../../domain/liveTopics';
+ import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+-import { ACTION_LABEL as ACTION_DONE_LABEL, flowActorRoles } from '../../domain/quotationFlow';
++import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
+ import { canChangeSalesOwner } from '../../domain/quotationSalesOwner';
+ import {
+-  ACTION_LABEL,
+   MARKET_REGIONS,
+   flowErrorMessage,
+   quotationFlowApi,
+-  type FlowAction,
+   type FlowListRow,
+   type SalesFlowListRow,
+   type SalesFlowPage,
+   type FlowStage,
+   type MarketRegion,
+-  type QuotationFile,
+-  type QuotationFlowDetail,
+-  type QuotationPriority,
+ } from '../../services/quotationFlowApiService';
+-import { FlowActionDialog } from './FlowActionDialog';
+ import { Pager, PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
+-import { FlowTracker } from './FlowTracker';
+-import { SALES_REGISTER_TITLE } from '../../domain/salesQuotationNumber';
+-import { OlderVersionBanner } from './OlderVersionBanner';
+-import { WorkflowButton } from './WorkflowButton';
+-import { SalesOwnerPanel } from './SalesOwnerPanel';
+ import { parseSalesWhereNow, salesWhereNowText } from '../../domain/salesDashboard';
+ import type { SalesLinkFilters } from '../dashboard/dashboardLinks';
+ 
++export { canEditRouting } from './SalesRoutingPanel';
++
+ /**
+- * Sales side of the Technical Office path: every quotation Sales has sent, where it is now, the counters,
+- * and the steps Sales may take. Sales sets the region and priority before sending; after that the version
+- * is read-only and any change is a new version made in Quotations & Inquiries.
++ * The Sales quotations list (the Sales side of the Technical Office path): every quotation, where it is now and the
++ * counters. Each row opens the quotation's own page (SalesQuotationPage), where every step is taken.
+  */
+ 
+ export const SALES_PATH_PAGE_SIZE = 25;
+@@ -89,16 +79,6 @@ export function salesLinkFilterText(filters: Pick<SalesPathFilters, 'whereNow' |
+   return parts.join(' · ');
+ }
+ 
+-/** Region and priority can be set by Sales only on the current version before it is sent. */
+-export function canEditRouting(
+-  detail: Pick<QuotationFlowDetail, 'isCurrent' | 'toStatus' | 'stage' | 'availableActions' | 'sendToTechnicalOfficeBlockedReason'>,
+-  isSales: boolean
+-) {
+-  // Only the quotation's Sales owner sends it, so only they set its region and priority (item 0).
+-  if (detail.sendToTechnicalOfficeBlockedReason) return false;
+-  return detail.isCurrent && detail.stage === 'SALES' && detail.toStatus === 'NOT_SENT' && (isSales || detail.availableActions.includes('send_to_technical_office'));
+-}
+-
+ const fmtDays = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
+ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+ const fieldCls = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px]';
+@@ -251,9 +231,9 @@ export const SalesPathTable: React.FC<{
+ };
+ 
+ export interface SalesTechnicalPathWorkspaceProps {
+-  /** Opens this inquiry on load, e.g. from a notification link ?tab=technical_path&inquiry=<id>. */
++  /** The row to mark in the list, for example the quotation just left with Back to quotations. */
+   initialInquiryId?: string;
+-  /** Switches the page to Quotations & Inquiries on this quotation, to edit lines or copy it to a new version. */
++  /** Opens a quotation's page: a row, an older version under it, or Open by number. */
+   onOpenQuotation: (inquiryId: string) => void;
+   /**
+    * Starting filters carried by the page address (a dashboard card or chart bar opens the list already
+@@ -279,13 +259,17 @@ export function salesPathFiltersFrom(start: SalesTechnicalPathWorkspaceProps['in
+   };
+ }
+ 
++
++/**
++ * The Sales quotations list: filters (Mine/All, stage, region, search, a dashboard link's filters), the paged table
++ * and Open by number. A row opens the quotation's own page; the list has no side panel, so each step is pressed
++ * in one place only (the page's header).
++ */
+ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspaceProps> = ({ initialInquiryId, onOpenQuotation, initialFilters }) => {
+   const { jwtToken, currentUser } = useAuth();
+   const token = jwtToken ?? '';
+-  const isSales = currentUser ? flowActorRoles(currentUser).sales : false;
+   const defaultScope: SalesPathScope = canChangeSalesOwner(currentUser) ? 'all' : 'mine';
+ 
+-  // List
+   const [filters, setFilters] = useState<SalesPathFilters>(() => salesPathFiltersFrom(initialFilters, defaultScope));
+   const [searchText, setSearchText] = useState('');
+   const [page, setPage] = useState(1);
+@@ -311,31 +295,9 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
+   const [listError, setListError] = useState<string | null>(null);
+   const listSeq = useRef(0);
+ 
+-  // Detail
+-  const [selectedId, setSelectedId] = useState<string | null>(initialInquiryId ?? null);
+-  const [detail, setDetail] = useState<QuotationFlowDetail | null>(null);
+-  const [detailLoading, setDetailLoading] = useState(false);
+-  const [detailError, setDetailError] = useState<string | null>(null);
+-  const detailSeq = useRef(0);
+-  const [files, setFiles] = useState<QuotationFile[] | null>(null);
+-  const [filesError, setFilesError] = useState<string | null>(null);
+-  const [downloadError, setDownloadError] = useState<string | null>(null);
+-
+-  // Open by number
+   const [openNumber, setOpenNumber] = useState('');
+-  const [openRequest, setOpenRequest] = useState(0);
+-
+-  // Actions and routing
+-  const [action, setAction] = useState<FlowAction | null>(null);
+-  const [notice, setNotice] = useState<string | null>(null);
+-  const [routingRegion, setRoutingRegion] = useState<MarketRegion | ''>('');
+-  const [routingPriority, setRoutingPriority] = useState<QuotationPriority>('NORMAL');
+-  const [routingBusy, setRoutingBusy] = useState(false);
+-  const [routingError, setRoutingError] = useState<string | null>(null);
+-
+-  useEffect(() => {
+-    if (initialInquiryId) setSelectedId(initialInquiryId);
+-  }, [initialInquiryId]);
++  const [openBusy, setOpenBusy] = useState(false);
++  const [openError, setOpenError] = useState<string | null>(null);
+ 
+   // Debounced search box.
+   useEffect(() => {
+@@ -365,127 +327,31 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
+     void loadList();
+   }, [loadList]);
+ 
+-  const loadDetail = useCallback(
+-    async (inquiryId: string) => {
+-      if (!token) return;
+-      const seq = ++detailSeq.current;
+-      setDetailLoading(true);
+-      setDetailError(null);
+-      setFilesError(null);
+-      setDownloadError(null);
+-      try {
+-        const d = await quotationFlowApi.detail(token, inquiryId);
+-        if (seq !== detailSeq.current) return;
+-        setDetail(d);
+-        setRoutingRegion(d.marketRegion ?? '');
+-        setRoutingPriority(d.priority);
+-        setRoutingError(null);
+-        // The detail may have been opened by number; keep the selection on its id.
+-        if (d.inquiryId !== inquiryId) setSelectedId(d.inquiryId);
+-        quotationFlowApi
+-          .files(token, d.inquiryId)
+-          .then((f) => {
+-            if (seq === detailSeq.current) setFiles(f);
+-          })
+-          .catch((e) => {
+-            if (seq === detailSeq.current) {
+-              setFiles(null);
+-              setFilesError(flowErrorMessage(e, 'The files could not be loaded.'));
+-            }
+-          });
+-      } catch (e) {
+-        if (seq !== detailSeq.current) return;
+-        setDetail(null);
+-        setFiles(null);
+-        setDetailError(flowErrorMessage(e, 'This quotation could not be opened.'));
+-      } finally {
+-        if (seq === detailSeq.current) setDetailLoading(false);
+-      }
+-    },
+-    [token]
+-  );
+-
+-  // Load when the selection changes (or an Open by number asks again). A detail already on screen for
+-  // the selected id is not fetched twice; after an action the detail is reloaded directly.
+-  const shownId = detail?.inquiryId;
+-  useEffect(() => {
+-    if (selectedId && selectedId !== shownId) void loadDetail(selectedId);
+-  }, [selectedId, openRequest, loadDetail]); // shownId deliberately left out: it changes when a load finishes.
+-
+-  // Live refresh (item 8): the list and the open quotation follow changes by others; held while an action
+-  // dialog is open or the routing choice has unsaved changes.
+-  const routingDirty = Boolean(detail) && (routingRegion !== (detail?.marketRegion ?? '') || routingPriority !== detail?.priority);
+-  useLiveRefresh(
+-    [liveTopics.quotations],
+-    () => {
+-      void loadList();
+-      if (selectedId) void loadDetail(selectedId);
+-    },
+-    { enabled: Boolean(token), paused: Boolean(action) || routingBusy || routingDirty }
+-  );
+-
+-  const select = (inquiryId: string) => {
+-    setNotice(null);
+-    setSelectedId(inquiryId);
+-  };
+-
+-  // Copy to new version from an older version: the copy becomes the newest and opens here.
+-  const copied = (newInquiryId: string) => {
+-    setNotice('Copied to a new version. It is now the newest version.');
+-    setSelectedId(newInquiryId);
+-    void loadList();
+-  };
++  // Live refresh (item 8): the list follows changes by others.
++  useLiveRefresh([liveTopics.quotations], () => void loadList(), { enabled: Boolean(token) });
+ 
+-  const openByNumber = (e: React.FormEvent) => {
++  // Open by number: the server finds the quotation (any of its numbers), then its page opens.
++  const openByNumber = async (e: React.FormEvent) => {
+     e.preventDefault();
+     const value = openNumber.trim();
+-    if (!value) return;
+-    setNotice(null);
+-    setFiles(null);
+-    setDetail(null);
+-    setSelectedId(value);
+-    setOpenRequest((n) => n + 1);
+-  };
+-
+-  const updateFilter = (patch: Partial<SalesPathFilters>) => {
+-    setFilters((f) => ({ ...f, ...patch }));
+-    setPage(1);
+-  };
+-
+-  const saveRouting = async () => {
+-    if (!detail || !routingRegion) return;
+-    setRoutingBusy(true);
+-    setRoutingError(null);
++    if (!value || !token) return;
++    setOpenBusy(true);
++    setOpenError(null);
+     try {
+-      await quotationFlowApi.setRouting(token, detail.inquiryId, { marketRegion: routingRegion, priority: routingPriority });
+-      setNotice('Region and priority saved.');
+-      await loadDetail(detail.inquiryId);
+-    } catch (e) {
+-      setRoutingError(flowErrorMessage(e, 'The region and priority were not saved.'));
++      const found = await quotationFlowApi.detail(token, value);
++      onOpenQuotation(found.inquiryId);
++    } catch (err) {
++      setOpenError(flowErrorMessage(err, `No quotation ${value} was found.`));
+     } finally {
+-      setRoutingBusy(false);
++      setOpenBusy(false);
+     }
+   };
+ 
+-  const onActionDone = (done: FlowAction) => {
+-    setAction(null);
+-    setNotice(`${ACTION_DONE_LABEL[done]}.`);
+-    if (detail) void loadDetail(detail.inquiryId);
+-    void loadList();
+-  };
+-
+-  const download = async (file: QuotationFile) => {
+-    if (!detail) return;
+-    setDownloadError(null);
+-    try {
+-      await quotationFlowApi.downloadFile(token, detail.inquiryId, file);
+-    } catch (e) {
+-      setDownloadError(flowErrorMessage(e, `${file.fileName} could not be downloaded.`));
+-    }
++  const updateFilter = (patch: Partial<SalesPathFilters>) => {
++    setFilters((f) => ({ ...f, ...patch }));
++    setPage(1);
+   };
+ 
+-  const routingEditable = detail ? canEditRouting(detail, isSales) : false;
+-  const routingChanged = detail ? routingRegion !== (detail.marketRegion ?? '') || routingPriority !== detail.priority : false;
+   const rows = list?.rows ?? [];
+   const linkFilterText = salesLinkFilterText(filters);
+ 
+@@ -537,7 +403,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
+               onChange={(e) => setSearchText(e.target.value)}
+             />
+           </label>
+-          <form onSubmit={openByNumber} className="flex items-end gap-2 border-l border-[#ccdcec] pl-3">
++          <form onSubmit={(e) => void openByNumber(e)} className="flex items-end gap-2 border-l border-[#ccdcec] pl-3">
+             <label className="text-[12px] text-slate-600">
+               <span className="mb-1 block">Open by number</span>
+               <input
+@@ -548,9 +414,10 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
+                 aria-label="Quotation number to open"
+               />
+             </label>
+-            <button type="submit" className="eq-btn2" disabled={!openNumber.trim()}>Open</button>
++            <button type="submit" className="eq-btn2" disabled={!openNumber.trim() || openBusy}>Open</button>
+           </form>
+         </div>
++        {openError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{openError}</p>}
+ 
+         {linkFilterText && (
+           <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" data-testid="sales-link-filter">
+@@ -561,130 +428,11 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
+           </p>
+         )}
+         {listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{listError}</p>}
+-        {!listError && list && rows.length === 0 && (
+-          <p className="p-4 text-[13px] text-slate-600">
+-            No quotations match.
+-          </p>
+-        )}
+-        {rows.length > 0 && <SalesPathTable rows={rows} selectedId={selectedId} onSelect={select} />}
++        {!listError && list && rows.length === 0 && <p className="p-4 text-[13px] text-slate-600">No quotations match.</p>}
++        {rows.length > 0 && <SalesPathTable rows={rows} selectedId={initialInquiryId ?? null} onSelect={onOpenQuotation} />}
+         {!list && listLoading && <p className="p-4 text-[13px] text-slate-500">Loading…</p>}
+         {list && <Pager page={list.page} pageSize={list.pageSize} total={list.total} onPage={setPage} />}
+       </section>
+-
+-      {selectedId && (
+-        <section className="space-y-3" data-testid="sales-path-detail">
+-          {detailLoading && !detail && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
+-          {detailError && (
+-            <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{detailError}</p>
+-          )}
+-          {notice && <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">{notice}</p>}
+-
+-          {detail && (
+-            <>
+-              <div className="eq-card flex flex-wrap items-center gap-2 p-3">
+-                <span className="mr-auto text-[13px] text-slate-600">
+-                  {detail.customerName ?? 'No customer'}
+-                  {detail.projectName ? ` · ${detail.projectName}` : ''}
+-                  {detail.salesUserName ? ` · Sales: ${detail.salesUserName}` : ''}
+-                </span>
+-                {detail.availableActions.map((a) => (
+-                  <button key={a} type="button" className={a === 'send_to_technical_office' ? 'eq-btn' : 'eq-btn2'} onClick={() => setAction(a)}>
+-                    {ACTION_LABEL[a]}
+-                  </button>
+-                ))}
+-                <WorkflowButton inquiryId={detail.inquiryId} />
+-                <button type="button" className="eq-btn2" onClick={() => onOpenQuotation(detail.inquiryId)}>
+-                  Open in {SALES_REGISTER_TITLE}
+-                </button>
+-              </div>
+-
+-              <SalesOwnerPanel token={token} detail={detail} onChanged={() => void loadDetail(detail.inquiryId)} />
+-              {detail.sendToTechnicalOfficeBlockedReason && (
+-                <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-send-owner-only">
+-                  {detail.sendToTechnicalOfficeBlockedReason}
+-                </p>
+-              )}
+-              {detail.onTechnicalOfficePath === false && (
+-                <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-vip-note">
+-                  This is a VIP (Eland) inquiry. It keeps its own flow and does not go to the Technical Office.
+-                </p>
+-              )}
+-              <OlderVersionBanner detail={detail} onOpenVersion={select} onCopied={copied} />
+-              {detail.isCurrent && detail.toStatus === 'RETURNED_TO_SALES' && (
+-                <div className="border-l-4 border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]" role="note">
+-                  <span className="font-bold text-[#f05335]">Returned by the Technical Office. </span>
+-                  {detail.lastComment ?? 'No comment was given.'}
+-                  <span className="mt-1 block text-slate-600">To change lines, open it in {SALES_REGISTER_TITLE} and copy it to a new version, then send that version.</span>
+-                </div>
+-              )}
+-              {detail.isCurrent && detail.toStatus !== 'NOT_SENT' && detail.stage !== 'SALES' && (
+-                <p className="text-[12px] text-slate-600">
+-                  Sent and read-only. To change it, copy it to a new version in {SALES_REGISTER_TITLE}.
+-                </p>
+-              )}
+-
+-              {routingEditable && (
+-                <div className="eq-card flex flex-wrap items-end gap-3 p-3" data-testid="sales-path-routing">
+-                  <label className="text-[12px] text-slate-600">
+-                    <span className="mb-1 block font-semibold text-[#002f60]">Region (needed to send)</span>
+-                    <select className={fieldCls} value={routingRegion} onChange={(e) => setRoutingRegion(e.target.value as MarketRegion | '')}>
+-                      <option value="">Choose…</option>
+-                      {MARKET_REGIONS.map((r) => (
+-                        <option key={r.value} value={r.value}>{r.label}</option>
+-                      ))}
+-                    </select>
+-                  </label>
+-                  <label className="text-[12px] text-slate-600">
+-                    <span className="mb-1 block font-semibold text-[#002f60]">Priority</span>
+-                    <select className={fieldCls} value={routingPriority} onChange={(e) => setRoutingPriority(e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL')}>
+-                      <option value="NORMAL">Normal</option>
+-                      <option value="URGENT">Urgent</option>
+-                    </select>
+-                  </label>
+-                  <button type="button" className="eq-btn2" disabled={!routingRegion || !routingChanged || routingBusy} onClick={() => void saveRouting()}>
+-                    {routingBusy ? 'Saving…' : 'Save region and priority'}
+-                  </button>
+-                  {routingError && <p className="w-full text-[13px] text-red-700" role="alert">{routingError}</p>}
+-                </div>
+-              )}
+-
+-              <FlowTracker flow={detail} onOpenVersion={select} />
+-
+-              <div className="eq-card p-4">
+-                <h3 className="mb-2 font-bold text-[#002f60]">Sales files</h3>
+-                {filesError && <p className="text-[13px] text-red-700" role="alert">{filesError}</p>}
+-                {downloadError && <p className="text-[13px] text-red-700" role="alert">{downloadError}</p>}
+-                {files && files.length === 0 && <p className="text-[13px] text-slate-500">No files are saved on this quotation.</p>}
+-                {files && files.length > 0 && (
+-                  <ul className="divide-y divide-[#ccdcec] text-[13px]">
+-                    {files.map((f) => (
+-                      <li key={f.id} className="flex items-center gap-3 py-1.5">
+-                        <span className="flex-1 break-all">{f.fileName}</span>
+-                        {f.createdAt && <span className="text-[12px] text-slate-500">{when(f.createdAt)}</span>}
+-                        <button type="button" className="eq-btn2" onClick={() => void download(f)}>Download</button>
+-                      </li>
+-                    ))}
+-                  </ul>
+-                )}
+-              </div>
+-
+-              <FlowActionDialog
+-                token={token}
+-                inquiryId={detail.inquiryId}
+-                action={action}
+-                marketRegion={detail.marketRegion}
+-                priority={detail.priority}
+-                routingFixed={Boolean(detail.sentToTechnicalOfficeAt)}
+-                onClose={() => setAction(null)}
+-                onDone={onActionDone}
+-              />
+-            </>
+-          )}
+-        </section>
+-      )}
+-      {!selectedId && rows.length > 0 && (
+-        <p className="text-[13px] text-slate-500">Pick a quotation.</p>
+-      )}
+     </div>
+   );
+ };
+diff --git a/src/components/quotation-flow/TechQuotePanels.tsx b/src/components/quotation-flow/TechQuotePanels.tsx
+index da09ef7..62003d4 100644
+--- a/src/components/quotation-flow/TechQuotePanels.tsx
++++ b/src/components/quotation-flow/TechQuotePanels.tsx
+@@ -115,10 +115,11 @@ const when = (iso: string) => {
+  * Technical Office and the other departments. The customer never sees it. Open before Take as well.
+  */
+ /** `title` follows the record type (item 6): "Quotation chat" for a Sales quotation, "Inquiry chat" for a VIP inquiry. */
+-export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?: string; onCount?: (n: number) => void }> = ({
++export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?: string; placeholder?: string; onCount?: (n: number) => void }> = ({
+   token,
+   inquiryId,
+   title = 'Quotation chat',
++  placeholder = 'Ask Sales or answer a question…',
+   onCount,
+ }) => {
+   const [messages, setMessages] = useState<QuotationChatMessage[] | null>(null);
+@@ -205,7 +206,7 @@ export const TechQuoteChat: React.FC<{ token: string; inquiryId: string; title?:
+             onKeyDown={(e) => {
+               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
+             }}
+-            placeholder="Ask Sales or answer a question…"
++            placeholder={placeholder}
+             aria-label="New chat message"
+             className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px] focus:border-[#0050a2] focus:outline-none"
+           />
+diff --git a/src/components/sales-quotation/SalesQuotationHeader.tsx b/src/components/sales-quotation/SalesQuotationHeader.tsx
+new file mode 100644
+index 0000000..a3100ac
+--- /dev/null
++++ b/src/components/sales-quotation/SalesQuotationHeader.tsx
+@@ -0,0 +1,82 @@
++import React from 'react';
++import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
++import { salesStepKey, type SalesStep } from '../../domain/salesQuotationPage';
++import { KeyFacts } from '../ui/KeyFacts';
++import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
++import { salesWhereNow } from '../quotation-flow/SalesTechnicalPathWorkspace';
++
++/**
++ * The Sales quotation page's header: number and version, customer, project, owner, region and where it is now,
++ * with the one next step as the primary button and the other steps open now beside it. No step is offered twice
++ * on the page.
++ */
++export const SalesQuotationHeader: React.FC<{
++  flow: QuotationFlowDetail;
++  steps: { primary: SalesStep | null; others: SalesStep[] };
++  /** A step is running (the buttons wait). */
++  busy: boolean;
++  onStep: (step: SalesStep) => void;
++}> = ({ flow, steps, busy, onStep }) => {
++  const owner = flow.salesOwner?.name ?? flow.salesUserName ?? null;
++  const all = [...steps.others, ...(steps.primary ? [steps.primary] : [])];
++  const reasons = all.map((s) => ('disabledReason' in s ? s.disabledReason : null)).filter((r): r is string => Boolean(r));
++  return (
++    <header className="eq-panel eq-panel-pad eq-panel-in space-y-3" data-testid="sales-quotation-header">
++      <div className="flex flex-wrap items-start gap-3">
++        <div className="min-w-0">
++          <h1 className="font-display text-xl font-black tracking-tight text-brand-800 sm:text-2xl">
++            Quotation {flow.inquiryNumber} · V{flow.versionNo}
++          </h1>
++          <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px]">
++            <span data-testid="sales-quotation-where-now">
++              <StatusText label={salesWhereNow(flow)} tone={toStatusTone(flow.toStatus)} />
++            </span>
++            {flow.priority === 'URGENT' && <PriorityBadge priority={flow.priority} />}
++            {!flow.isCurrent && <span className="font-semibold text-amber-700">Older version · read-only</span>}
++          </div>
++        </div>
++        <div className="ml-auto flex flex-wrap items-center gap-2" data-testid="sales-quotation-steps">
++          {steps.others.map((step) => (
++            <StepButton key={salesStepKey(step)} step={step} primary={false} busy={busy} onStep={onStep} />
++          ))}
++          {steps.primary && <StepButton step={steps.primary} primary busy={busy} onStep={onStep} />}
++        </div>
++      </div>
++      <KeyFacts
++        label="Quotation facts"
++        facts={[
++          { label: 'Customer', value: flow.customerName ?? '—' },
++          { label: 'Project', value: flow.projectName ?? '—' },
++          { label: 'Owner', value: owner ?? 'Nobody yet', testId: 'sales-quotation-owner' },
++          { label: 'Region', value: flow.marketRegionLabel ?? 'Not set', tone: flow.marketRegionLabel ? 'normal' : 'attention' },
++        ]}
++      />
++      {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
++        <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-1.5 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-send-owner-only">
++          {flow.sendToTechnicalOfficeBlockedReason}
++        </p>
++      )}
++      {reasons.map((r) => (
++        <p key={r} className="text-[12px] text-slate-600" role="note">
++          {r}
++        </p>
++      ))}
++    </header>
++  );
++};
++
++const StepButton: React.FC<{ step: SalesStep; primary: boolean; busy: boolean; onStep: (step: SalesStep) => void }> = ({ step, primary, busy, onStep }) => {
++  const blocked = 'disabledReason' in step ? step.disabledReason : null;
++  return (
++    <button
++      type="button"
++      className={primary ? 'eq-btn' : 'eq-btn2'}
++      disabled={busy || Boolean(blocked)}
++      title={blocked ?? undefined}
++      data-testid={primary ? 'sales-next-step' : `sales-step-${salesStepKey(step)}`}
++      onClick={() => onStep(step)}
++    >
++      {step.label}
++    </button>
++  );
++};
+diff --git a/src/components/sales-quotation/SalesQuotationPage.tsx b/src/components/sales-quotation/SalesQuotationPage.tsx
+new file mode 100644
+index 0000000..57e8c8d
+--- /dev/null
++++ b/src/components/sales-quotation/SalesQuotationPage.tsx
+@@ -0,0 +1,160 @@
++import React, { useEffect, useState } from 'react';
++import { ArrowLeft } from 'lucide-react';
++import { useLocation, useNavigate } from 'react-router-dom';
++import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
++import { SALES_SECTIONS, defaultSalesSection, salesSectionFromSearch, type SalesSection, type SalesStep } from '../../domain/salesQuotationPage';
++import type { FlowAction } from '../../services/quotationFlowApiService';
++import type { SystemNotification } from '../../types';
++import { Tabs } from '../ui/Tabs';
++import { CommercialInquiryDetail } from '../inquiry-quotation/CommercialInquiryDetail';
++import { FlowActionDialog } from '../quotation-flow/FlowActionDialog';
++import { SalesOwnerPanel } from '../quotation-flow/SalesOwnerPanel';
++import { SalesRoutingPanel } from '../quotation-flow/SalesRoutingPanel';
++import { SalesQuotationHeader } from './SalesQuotationHeader';
++import { SalesTechnicalCostingSection } from './SalesTechnicalCostingSection';
++import { useSalesQuotationPage } from './useSalesQuotationPage';
++
++/** The address of a section on the page (the other parameters, such as the quotation, stay). */
++export function salesSectionSearch(search: string, section: SalesSection): string {
++  const p = new URLSearchParams(search);
++  p.delete('tab');
++  p.set('section', section);
++  return `?${p.toString()}`;
++}
++
++interface SalesQuotationPageProps {
++  inquiryId: string;
++  /** Back to the Sales quotations list, with this quotation marked. */
++  onBackToList: (inquiryId: string) => void;
++  /** Opens another version (or a new copy) of the quotation on this page. */
++  onOpenVersion: (inquiryId: string) => void;
++  /** Shown instead when the record is not a quotation Sales made on the Technical Office path (a VIP inquiry). */
++  fallback: React.ReactNode;
++  onAddNotification?: (notif: SystemNotification) => void;
++}
++
++/**
++ * One page per Sales quotation (R2): a header with where it is now and the one next step, then its sections as
++ * tabs (Details, Lines, Technical Office & Costing, Offer, Drums & cutting, Versions, Workflow). Tabs, not one long
++ * page: the sections are long work areas (the line grid, the offer, the drum workbench and container study), so a
++ * tab keeps the header and its next step in view and loads only the section in use. The section is in the address.
++ */
++export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryId, onBackToList, onOpenVersion, fallback, onAddNotification }) => {
++  const location = useLocation();
++  const navigate = useNavigate();
++  const page = useSalesQuotationPage(inquiryId);
++  const { flow, salesQuotation, offer, salesOrder, steps } = page;
++  const [action, setAction] = useState<FlowAction | null>(null);
++  const [notice, setNotice] = useState<string | null>(null);
++  const [copyRequest, setCopyRequest] = useState(0);
++
++  const requested = salesSectionFromSearch(location.search);
++  const section: SalesSection = requested ?? (flow ? defaultSalesSection(flow) : 'details');
++  const changeSection = (next: SalesSection) => navigate({ search: salesSectionSearch(location.search, next) }, { replace: true });
++  // The section a quotation opens on is written into the address once, so later changes of state do not move it.
++  const flowShownId = flow && salesQuotation ? flow.inquiryId : null;
++  useEffect(() => {
++    if (flowShownId && !requested) changeSection(section);
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [flowShownId]);
++  useEffect(() => setNotice(null), [inquiryId]);
++
++  if (page.flowState === 'error' || (flow && !salesQuotation)) return <>{fallback}</>;
++
++  const runStep = async (step: SalesStep) => {
++    setNotice(null);
++    if (step.kind === 'flow') setAction(step.action);
++    else if (step.kind === 'copy') setCopyRequest((n) => n + 1);
++    else if (step.kind === 'sales_order') await salesOrder.create();
++    else {
++      // The offer's result (and any reason it was refused) shows in the Offer section.
++      if (section !== 'offer') changeSection('offer');
++      await offer.runStep(step.step);
++    }
++  };
++
++  return (
++    <div className="space-y-3" data-testid="sales-quotation-page">
++      <button type="button" className="eq-btn2" onClick={() => onBackToList(flow?.inquiryId ?? inquiryId)} data-testid="sales-back-to-quotations">
++        <ArrowLeft className="h-4 w-4" aria-hidden />
++        Back to quotations
++      </button>
++      {!flow && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
++      {flow && (
++        <>
++          <SalesQuotationHeader flow={flow} steps={steps} busy={offer.loading || salesOrder.busy} onStep={(s) => void runStep(s)} />
++          {notice && (
++            <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">
++              {notice}
++            </p>
++          )}
++          {page.flowError && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{page.flowError}</p>}
++          {salesOrder.error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{salesOrder.error}</p>}
++          {salesOrder.existingNumber && (
++            <p className="text-[13px] text-slate-700" data-testid="sales-quotation-order">
++              Sales Order <span className="font-mono font-semibold">{salesOrder.existingNumber}</span>
++            </p>
++          )}
++          <div className="eq-panel eq-panel-in">
++            <Tabs
++              className="px-4"
++              label="Quotation sections"
++              activeId={section}
++              onChange={(id) => changeSection(id as SalesSection)}
++              items={SALES_SECTIONS.map((s) => ({ id: s.id, label: s.label }))}
++            />
++          </div>
++          {section === 'details' && (
++            <>
++              <SalesOwnerPanel token={page.token} detail={flow} onChanged={() => void page.refreshAll()} />
++              <SalesRoutingPanel
++                token={page.token}
++                detail={flow}
++                isSales={page.isSales}
++                onSaved={(text) => {
++                  setNotice(text);
++                  void page.refreshAll();
++                }}
++              />
++            </>
++          )}
++          {section === 'technical' && (
++            <SalesTechnicalCostingSection token={page.token} flow={flow} files={page.files} filesError={page.filesError} onOpenVersion={onOpenVersion} />
++          )}
++          <CommercialInquiryDetail
++            inquiryId={inquiryId}
++            portalMode="internal"
++            onBack={() => onBackToList(inquiryId)}
++            onInquiryChanged={(next) => {
++              if (next.id !== inquiryId) onOpenVersion(next.id);
++              else void page.reloadFlow();
++            }}
++            onAddNotification={onAddNotification}
++            reloadSignal={page.detailReload}
++            salesPage={{
++              section,
++              copyRequest,
++              offer: page.offerEnabled ? offer : undefined,
++              onOpenVersion,
++              onRecord: page.setRecord,
++            }}
++          />
++          <FlowActionDialog
++            token={page.token}
++            inquiryId={flow.inquiryId}
++            action={action}
++            marketRegion={flow.marketRegion}
++            priority={flow.priority}
++            routingFixed={Boolean(flow.sentToTechnicalOfficeAt)}
++            onClose={() => setAction(null)}
++            onDone={(done) => {
++              setAction(null);
++              setNotice(`${ACTION_DONE_LABEL[done]}.`);
++              void page.refreshAll();
++            }}
++          />
++        </>
++      )}
++    </div>
++  );
++};
+diff --git a/src/components/sales-quotation/SalesTechnicalCostingSection.tsx b/src/components/sales-quotation/SalesTechnicalCostingSection.tsx
+new file mode 100644
+index 0000000..5a2b7dd
+--- /dev/null
++++ b/src/components/sales-quotation/SalesTechnicalCostingSection.tsx
+@@ -0,0 +1,101 @@
++import React, { useState } from 'react';
++import { departmentAnswers } from '../../domain/salesQuotationPage';
++import { flowErrorMessage, quotationFlowApi, type QuotationFile, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
++import { FlowTracker } from '../quotation-flow/FlowTracker';
++import { DEPARTMENT_LABEL } from '../quotation-flow/FlowTrackerModel';
++import { TechQuoteChat } from '../quotation-flow/TechQuotePanels';
++
++const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
++
++/**
++ * Technical Office & Costing: what they answered and said (returns, rejections, release notes, Costing replies),
++ * the drums and containers they planned, the quotation's files, the chat with them, and the progress tracker.
++ */
++export const SalesTechnicalCostingSection: React.FC<{
++  token: string;
++  flow: QuotationFlowDetail;
++  files: QuotationFile[] | null;
++  filesError: string | null;
++  onOpenVersion: (inquiryId: string) => void;
++}> = ({ token, flow, files, filesError, onOpenVersion }) => {
++  const [downloadError, setDownloadError] = useState<string | null>(null);
++  const answers = departmentAnswers(flow.events);
++  const summary = flow.technicalSummary;
++
++  const download = async (file: QuotationFile) => {
++    setDownloadError(null);
++    try {
++      await quotationFlowApi.downloadFile(token, flow.inquiryId, file);
++    } catch (e) {
++      setDownloadError(flowErrorMessage(e, `${file.fileName} could not be downloaded.`));
++    }
++  };
++
++  return (
++    <div className="space-y-4" data-testid="sales-technical-section">
++      {flow.isCurrent && flow.toStatus === 'RETURNED_TO_SALES' && (
++        <div className="border-l-4 border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]" role="note">
++          <span className="font-bold text-[#f05335]">Returned by the Technical Office. </span>
++          {flow.lastComment ?? 'No comment was given.'}
++          <span className="mt-1 block text-slate-600">Send it again, or copy it to a new version to change its lines.</span>
++        </div>
++      )}
++      <div className="grid gap-4 lg:grid-cols-2">
++        <div className="space-y-4">
++          <section className="eq-card p-4" aria-labelledby="sales-answers-title">
++            <h3 id="sales-answers-title" className="mb-2 font-bold text-[#002f60]">Answers</h3>
++            {answers.length === 0 ? (
++              <p className="text-[13px] text-slate-500">No answer from the Technical Office or Costing yet.</p>
++            ) : (
++              <ul className="divide-y divide-[#ccdcec] text-[13px]" data-testid="sales-answers">
++                {answers.map((a) => (
++                  <li key={a.id} className="py-2">
++                    <div className="flex flex-wrap items-center gap-x-2 text-[12px] text-slate-600">
++                      <span className="font-semibold uppercase tracking-wide text-[#3373b5]">{DEPARTMENT_LABEL[a.department] ?? a.department}</span>
++                      <span className="font-semibold text-[#002f60]">{a.actionLabel}</span>
++                      <span>V{a.versionNo}</span>
++                      <span>{a.actorName ?? 'System'}</span>
++                      <span className="ml-auto whitespace-nowrap">{when(a.createdAt)}</span>
++                    </div>
++                    {a.answer && <p className="mt-0.5 font-semibold">{a.answer === 'AVAILABLE' ? 'Available' : 'Not available'}</p>}
++                    {a.comment && <p className="mt-0.5 whitespace-pre-wrap text-slate-800">{a.comment}</p>}
++                  </li>
++                ))}
++              </ul>
++            )}
++          </section>
++
++          {summary && (
++            <section className="eq-card p-4" aria-label="Drums and containers">
++              <h3 className="mb-2 font-bold text-[#002f60]">Drums and containers</h3>
++              <p className="text-[13px] text-slate-700" data-testid="sales-technical-summary">
++                {summary.cablesWithDrums} of {summary.cables} cables on drums · {summary.drums} drums
++                {summary.containers != null ? ` · ${summary.containers} × ${summary.containerTypeCode ?? 'container'}` : ' · no container study yet'}
++              </p>
++            </section>
++          )}
++
++          <section className="eq-card p-4" aria-labelledby="sales-files-title">
++            <h3 id="sales-files-title" className="mb-2 font-bold text-[#002f60]">Files</h3>
++            {filesError && <p className="text-[13px] text-red-700" role="alert">{filesError}</p>}
++            {downloadError && <p className="text-[13px] text-red-700" role="alert">{downloadError}</p>}
++            {files && files.length === 0 && <p className="text-[13px] text-slate-500">No files are saved on this quotation.</p>}
++            {files && files.length > 0 && (
++              <ul className="divide-y divide-[#ccdcec] text-[13px]">
++                {files.map((f) => (
++                  <li key={f.id} className="flex items-center gap-3 py-1.5">
++                    <span className="flex-1 break-all">{f.fileName}</span>
++                    {f.createdAt && <span className="text-[12px] text-slate-500">{when(f.createdAt)}</span>}
++                    <button type="button" className="eq-btn2" onClick={() => void download(f)}>Download</button>
++                  </li>
++                ))}
++              </ul>
++            )}
++          </section>
++        </div>
++        <TechQuoteChat token={token} inquiryId={flow.inquiryId} placeholder="Ask the Technical Office or Costing…" />
++      </div>
++      <FlowTracker flow={flow} onOpenVersion={onOpenVersion} />
++    </div>
++  );
++};
+diff --git a/src/components/sales-quotation/useSalesQuotationPage.ts b/src/components/sales-quotation/useSalesQuotationPage.ts
+new file mode 100644
+index 0000000..94cb112
+--- /dev/null
++++ b/src/components/sales-quotation/useSalesQuotationPage.ts
+@@ -0,0 +1,132 @@
++import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { useAuth } from '../../context/AuthContext';
++import { liveTopics } from '../../domain/liveTopics';
++import { flowActorRoles } from '../../domain/quotationFlow';
++import { salesQuotationSteps } from '../../domain/salesQuotationPage';
++import { useLiveRefresh } from '../../services/live/useLiveRefresh';
++import { flowErrorMessage, quotationFlowApi, type QuotationFlowDetail, type QuotationFile } from '../../services/quotationFlowApiService';
++import { useV2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
++import { useCreateSalesOrder } from '../inquiry-quotation/useCreateSalesOrder';
++import type { SalesPageRecord } from '../inquiry-quotation/salesPageEmbed';
++
++/** A quotation Sales made, on the Technical Office path: the only record the Sales page is for. */
++export function isSalesPathQuotation(flow: Pick<QuotationFlowDetail, 'onTechnicalOfficePath' | 'recordNoun'> | null): boolean {
++  return Boolean(flow && flow.onTechnicalOfficePath && flow.recordNoun === 'Quotation');
++}
++
++/**
++ * The one data hook of the Sales quotation page: the version's place on the path (flow detail) and its files, the
++ * version the embedded detail loaded (with its copy rules), the offer, the Sales order, and from them the one next
++ * step. Everything reloads after a step and when others change the quotation (live refresh).
++ */
++export function useSalesQuotationPage(inquiryId: string) {
++  const { jwtToken, currentUser } = useAuth();
++  const token = jwtToken ?? '';
++  const isSales = currentUser ? flowActorRoles(currentUser).sales : false;
++
++  const [flow, setFlow] = useState<QuotationFlowDetail | null>(null);
++  const [flowState, setFlowState] = useState<'loading' | 'ready' | 'error'>('loading');
++  const [flowError, setFlowError] = useState<string | null>(null);
++  const flowSeq = useRef(0);
++  const [files, setFiles] = useState<QuotationFile[] | null>(null);
++  const [filesError, setFilesError] = useState<string | null>(null);
++  const [record, setRecord] = useState<SalesPageRecord | null>(null);
++  /** Bumped after a step taken on the page: the embedded detail reloads too. */
++  const [detailReload, setDetailReload] = useState(0);
++
++  const loadFlow = useCallback(async () => {
++    if (!token) return;
++    const seq = ++flowSeq.current;
++    try {
++      const d = await quotationFlowApi.detail(token, inquiryId);
++      if (seq !== flowSeq.current) return;
++      setFlow(d);
++      setFlowError(null);
++      setFlowState('ready');
++    } catch (e) {
++      if (seq !== flowSeq.current) return;
++      setFlowError(flowErrorMessage(e, 'This quotation could not be opened.'));
++      setFlowState((s) => (s === 'ready' ? s : 'error'));
++    }
++  }, [token, inquiryId]);
++
++  // Another version opened: start clean, then load it.
++  useEffect(() => {
++    setFlow(null);
++    setFlowState('loading');
++    setFlowError(null);
++    setFiles(null);
++    setFilesError(null);
++    setRecord((r) => (r && r.inquiry.id === inquiryId ? r : null));
++    void loadFlow();
++  }, [loadFlow, inquiryId]);
++
++  const salesQuotation = isSalesPathQuotation(flow);
++  const loadFiles = useCallback(async () => {
++    if (!token || !salesQuotation) return;
++    try {
++      setFiles(await quotationFlowApi.files(token, inquiryId));
++      setFilesError(null);
++    } catch (e) {
++      setFiles(null);
++      setFilesError(flowErrorMessage(e, 'The files could not be loaded.'));
++    }
++  }, [token, inquiryId, salesQuotation]);
++  useEffect(() => {
++    void loadFiles();
++  }, [loadFiles]);
++
++  const refreshAll = useCallback(async () => {
++    await loadFlow();
++    setDetailReload((n) => n + 1);
++  }, [loadFlow]);
++
++  // The record the detail loaded belongs to this version only.
++  const shownRecord = record && record.inquiry.id === inquiryId ? record : null;
++  const offerEnabled = Boolean(salesQuotation && flow?.isCurrent && shownRecord?.offerManaged);
++  const offer = useV2QuotationOffer({
++    inquiryId,
++    flowLock: flow ? { stage: flow.stage, toStatus: flow.toStatus } : null,
++    enabled: offerEnabled,
++    onChanged: refreshAll,
++  });
++  const salesOrder = useCreateSalesOrder({ inquiry: shownRecord?.inquiry ?? null, jwtToken, isCustomer: false, onCreated: refreshAll });
++
++  // Live refresh (item 8): changes by others to this quotation reload the path; the detail follows its own topic.
++  useLiveRefresh([liveTopics.quotation(inquiryId)], () => void loadFlow(), { enabled: Boolean(token) && salesQuotation });
++
++  const steps = useMemo(() => {
++    if (!flow || !salesQuotation) return { primary: null, others: [] };
++    // An older version: the server's copy access (Sales owner or a Sales manager) and the register's rule.
++    const copyOffered = Boolean(shownRecord?.copyOffered) && (flow.isCurrent || Boolean(flow.canCopyToNewVersion));
++    return salesQuotationSteps({
++      flow,
++      offerStep: offerEnabled && !offer.waitingForCosting && offer.loaded ? offer.step : null,
++      offerReady: offer.readiness ? offer.readiness.ready : null,
++      copy: { offered: copyOffered, blockedReason: shownRecord?.copyBlockedReason ?? flow.copyBlockedReason ?? null },
++      salesOrder: { canCreate: salesOrder.canCreate, label: salesOrder.label },
++    });
++  }, [flow, salesQuotation, shownRecord, offerEnabled, offer.waitingForCosting, offer.loaded, offer.step, offer.readiness, salesOrder.canCreate, salesOrder.label]);
++
++  return {
++    token,
++    isSales,
++    flow,
++    flowState,
++    flowError,
++    salesQuotation,
++    files,
++    filesError,
++    record: shownRecord,
++    setRecord,
++    detailReload,
++    reloadFlow: loadFlow,
++    refreshAll,
++    offer,
++    offerEnabled,
++    salesOrder,
++    steps,
++  };
++}
++
++export type SalesQuotationPageData = ReturnType<typeof useSalesQuotationPage>;
+diff --git a/src/domain/salesQuotationPage.ts b/src/domain/salesQuotationPage.ts
+new file mode 100644
+index 0000000..6b4eda1
+--- /dev/null
++++ b/src/domain/salesQuotationPage.ts
+@@ -0,0 +1,172 @@
++/**
++ * The one Sales quotation page (R2): its sections, the section an address or the quotation's state opens on, who
++ * gets the page, and the one next step for the signed-in Sales user. The page only renders these answers; the
++ * server still decides every step (availableActions, copy access, offer readiness) and checks it again.
++ */
++
++/** The V2 offer's next step (the same values as the offer panel's quotationNextStep). */
++export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
++
++export type SalesSection = 'details' | 'lines' | 'technical' | 'offer' | 'drums' | 'versions' | 'workflow';
++
++export const SALES_SECTIONS: ReadonlyArray<{ id: SalesSection; label: string }> = [
++  { id: 'details', label: 'Details' },
++  { id: 'lines', label: 'Lines' },
++  { id: 'technical', label: 'Technical Office & Costing' },
++  { id: 'offer', label: 'Offer' },
++  { id: 'drums', label: 'Drums & cutting' },
++  { id: 'versions', label: 'Versions' },
++  { id: 'workflow', label: 'Workflow' },
++];
++
++const SECTION_IDS = new Set<string>(SALES_SECTIONS.map((s) => s.id));
++const WORKFLOW_TABS = new Set(['workflow', 'workflow_status']);
++
++/**
++ * The section an address asks for: ?section=<id>, or the older ?tab=workflow links (notifications, Sales orders)
++ * that opened the register on its Workflow tab. Null when the address names none.
++ */
++export function salesSectionFromSearch(search: string): SalesSection | null {
++  const p = new URLSearchParams(search);
++  const section = p.get('section');
++  if (section && SECTION_IDS.has(section)) return section as SalesSection;
++  const tab = p.get('tab');
++  if (tab && WORKFLOW_TABS.has(tab)) return 'workflow';
++  return null;
++}
++
++/** The quotation's state, as the flow detail gives it, that decides the opening section and the next step. */
++export interface SalesFlowState {
++  isCurrent: boolean;
++  stage: string;
++  toStatus: string;
++  availableActions: readonly string[];
++}
++
++/** The Technical Office released it and Costing finished (Costing done): the offer can be made. */
++export function salesCostingDone(flow: Pick<SalesFlowState, 'stage' | 'toStatus'>): boolean {
++  return flow.toStatus === 'RELEASED' && flow.stage !== 'COSTING';
++}
++
++/**
++ * The section the page opens on when the address names none: where the Sales user's work is now. An older
++ * version opens on its details; a version back from Costing on the offer; one returned, rejected or away with
++ * another department on what they said; a draft with Sales on its details.
++ */
++export function defaultSalesSection(flow: SalesFlowState): SalesSection {
++  if (!flow.isCurrent) return 'details';
++  if (flow.stage === 'SALES' && salesCostingDone(flow)) return 'offer';
++  if (flow.stage === 'SALES' && flow.toStatus === 'NOT_SENT') return 'details';
++  return 'technical';
++}
++
++/**
++ * Who gets the page: a Sales representative or Sales manager. Everyone else (Costing, Finance, an administrator
++ * without a Sales role, ...) keeps the register page as it is.
++ */
++export function isSalesStaff(user: { roles?: readonly string[] | null; role?: string | null } | null | undefined): boolean {
++  if (!user) return false;
++  const roles = new Set([...(user.roles || []), user.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, '_')));
++  return roles.has('SALES_REPRESENTATIVE') || roles.has('SALES_MANAGER');
++}
++
++export type SalesFlowSend = 'send_to_technical_office' | 'send_to_costing';
++export type SalesOfferStep = Exclude<QuotationNextStep, 'DONE'>;
++
++export type SalesStep =
++  | { kind: 'flow'; action: SalesFlowSend; label: string }
++  | { kind: 'offer'; step: SalesOfferStep; label: string; disabledReason: string | null }
++  | { kind: 'copy'; label: string; disabledReason: string | null }
++  | { kind: 'sales_order'; label: string };
++
++export const SALES_STEP_LABEL = {
++  send_to_technical_office: 'Send to Technical Office',
++  send_to_costing: 'Send to Costing',
++  CREATE_DRAFT: 'Create draft',
++  PRICE: 'Price',
++  APPROVE: 'Approve pricing',
++  ISSUE: 'Issue',
++  copy: 'Copy to new version',
++} as const;
++
++const SENDS: readonly SalesFlowSend[] = ['send_to_technical_office', 'send_to_costing'];
++
++export interface SalesStepsInput {
++  flow: SalesFlowState;
++  /** The offer's next step for this user, or null when the offer is not this user's to make (or not loaded). */
++  offerStep: QuotationNextStep | null;
++  /** Readiness for the offer step (Issue is pressed only when ready). Null while not known. */
++  offerReady: boolean | null;
++  /** Copy to new version is offered (the register's and the server's copy rules); with the reason it would be refused. */
++  copy: { offered: boolean; blockedReason: string | null };
++  /** The Sales order can be created now. */
++  salesOrder: { canCreate: boolean; label: string };
++}
++
++/**
++ * The one next step for the Sales user (the header's primary button) and the other steps open to them now
++ * (shown beside it, never again elsewhere on the page):
++ * - an older version: Copy to new version;
++ * - a Sales order ready to create, then the offer step once Costing is done (Create draft, Price, Approve
++ *   pricing, Issue), then Send to Technical Office, then Send to Costing;
++ * - Copy to new version on the current version stays a second step.
++ */
++export function salesQuotationSteps(input: SalesStepsInput): { primary: SalesStep | null; others: SalesStep[] } {
++  const { flow } = input;
++  const copy: SalesStep | null = input.copy.offered
++    ? { kind: 'copy', label: SALES_STEP_LABEL.copy, disabledReason: input.copy.blockedReason }
++    : null;
++  if (!flow.isCurrent) return { primary: copy, others: [] };
++
++  const steps: SalesStep[] = [];
++  if (input.salesOrder.canCreate) steps.push({ kind: 'sales_order', label: input.salesOrder.label });
++  if (flow.stage === 'SALES' && salesCostingDone(flow) && input.offerStep && input.offerStep !== 'DONE') {
++    const step = input.offerStep;
++    steps.push({
++      kind: 'offer',
++      step,
++      label: SALES_STEP_LABEL[step],
++      disabledReason: step === 'ISSUE' && input.offerReady !== true ? 'Not ready to issue yet. The Offer section says why.' : null,
++    });
++  }
++  if (flow.stage === 'SALES') {
++    for (const action of SENDS) if (flow.availableActions.includes(action)) steps.push({ kind: 'flow', action, label: SALES_STEP_LABEL[action] });
++  }
++  if (copy) steps.push(copy);
++  const [primary = null, ...others] = steps;
++  // Copy is never the first step on the current version: it is offered beside the work, not instead of it.
++  if (primary?.kind === 'copy') return { primary: null, others: [primary, ...others] };
++  return { primary, others };
++}
++
++/** A stable key for a step (button keys and test ids). */
++export function salesStepKey(step: SalesStep): string {
++  if (step.kind === 'flow') return step.action;
++  if (step.kind === 'offer') return `offer-${step.step.toLowerCase()}`;
++  return step.kind;
++}
++
++/** A step on the path, as the flow detail lists it. */
++export interface SalesFlowEvent {
++  id: string;
++  versionNo: number;
++  action: string;
++  actionLabel: string;
++  department: string;
++  actorName: string | null;
++  comment: string | null;
++  answer: string | null;
++  createdAt: string;
++}
++
++const ANSWERING_DEPARTMENTS = new Set(['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING']);
++
++/**
++ * What the Technical Office, Procurement and Costing told Sales: their steps that carry a comment or an answer
++ * (a return, a rejection, a release note, a Costing reply, Costing done), newest first.
++ */
++export function departmentAnswers<T extends SalesFlowEvent>(events: readonly T[]): T[] {
++  return events
++    .filter((e) => ANSWERING_DEPARTMENTS.has(e.department) && Boolean((e.comment && e.comment.trim()) || e.answer))
++    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
++}
+diff --git a/src/services/quotationFlowApiService.ts b/src/services/quotationFlowApiService.ts
+index 12f52ac..8c31336 100644
+--- a/src/services/quotationFlowApiService.ts
++++ b/src/services/quotationFlowApiService.ts
+@@ -678,7 +678,7 @@ export const quotationFlowApi = {
+ /** Where each department opens a quotation. Matches the links in the server's notifications. */
+ export const quotationFlowLinks = {
+   technicalOffice: (inquiryId: string) => `/internal/technical-office/quotations/${id(inquiryId)}`,
+-  sales: (inquiryId: string) => `/internal/quotations?tab=technical_path&inquiry=${id(inquiryId)}`,
++  sales: (inquiryId: string) => `/internal/quotations?inquiry=${id(inquiryId)}`,
+   costing: (inquiryId: string) => `/internal/costing?tab=quotation_box&inquiry=${id(inquiryId)}`,
+   procurement: (inquiryId: string) => `/internal/procurement?inquiry=${id(inquiryId)}`,
+   planning: (inquiryId: string) => `/internal/planning?inquiry=${id(inquiryId)}`,
+-- 
+2.43.0
+

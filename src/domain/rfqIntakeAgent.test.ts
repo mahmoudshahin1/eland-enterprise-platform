@@ -3,20 +3,30 @@ import { describe, it } from 'node:test';
 import {
   extractBoqLines,
   extractTextLines,
-  normaliseVoltage,
-  parseCableRequest,
+  intakeLineLengthMeters,
   proposeLine,
   proposeLines,
-  type CableMasterCandidate,
 } from './rfqIntakeAgent';
+import { normaliseVoltage, parseCableRequest } from './cableLibrary/cableRequestParser';
+import { cableParamsFromAttributes } from './cableLibrary/cableParameters';
+import type { LibraryCable } from './cableLibrary/cableRematch';
 
-const CATALOGUE: CableMasterCandidate[] = [
+const rows = [
   { materialNumber: '10009490', description: 'Cu / XLPE / LSHF 0.6/1 kV 1X50 mm2 RMC IEC 60502-1' },
   { materialNumber: '10009500', description: 'Cu / XLPE / SWA / PVC 0.6/1 kV 4X240 mm2 RM IEC 60502-1' },
   { materialNumber: '10009501', description: 'Cu / XLPE / SWA / PVC 0.6/1 kV 4X95 mm2 RM IEC 60502-1' },
   { materialNumber: '10011100', description: 'Cu / XLPE / MDPE 6/10 kV CWs 1X70/16 mm2 RMC IEC 60502-2' },
   { materialNumber: '10011200', description: 'Al / XLPE / MDPE 12/20 kV CWs 1X50/16 mm2 RMC IEC 60502-2' },
 ];
+/** The Cable Master rows as the library holds them (parameters read from the description by the one parser). */
+const CATALOGUE: LibraryCable[] = rows.map((r) => ({
+  source: 'CABLE_MASTER' as const,
+  id: r.materialNumber,
+  materialNumber: r.materialNumber,
+  description: r.description,
+  params: cableParamsFromAttributes({}, r.description),
+  reference: r.materialNumber,
+}));
 
 describe('parseCableRequest', () => {
   it('reads a typical BOQ description', () => {
@@ -57,13 +67,17 @@ describe('normaliseVoltage', () => {
     assert.equal(normaliseVoltage('0,6/1kV'), '0.6/1');
     assert.equal(normaliseVoltage('127 / 220 KV'), '127/220');
   });
+  it('reads a volt pair written straight after the numbers, as on flexible cables', () => {
+    assert.equal(normaliseVoltage('H07RN-F 450/750V 3x2.5'), '450/750');
+    assert.equal(normaliseVoltage('H07RN-F 450/750 V 3x2.5'), '450/750');
+  });
 });
 
 describe('proposeLine', () => {
   it('EXISTS when every stated parameter matches', () => {
     const p = proposeLine({ lineNo: 1, text: '4x240 Cu XLPE SWA PVC 0.6/1kV', quantity: 2, uom: 'km' }, CATALOGUE);
     assert.equal(p.outcome, 'EXISTS');
-    assert.equal(p.best?.materialNumber, '10009500');
+    assert.equal(p.candidates[0]?.materialNumber, '10009500');
     assert.equal(p.uom, 'KM');
     assert.deepEqual(p.questions, []);
   });
@@ -71,8 +85,8 @@ describe('proposeLine', () => {
   it('CLOSE when the core matches but the sheath differs', () => {
     const p = proposeLine({ lineNo: 2, text: '4x95 Cu XLPE SWA LSHF 0.6/1 kV', quantity: 1.5, uom: 'km' }, CATALOGUE);
     assert.equal(p.outcome, 'CLOSE');
-    assert.equal(p.best?.materialNumber, '10009501');
-    assert.match(p.reason, /sheath LSHF vs PVC/);
+    assert.equal(p.candidates[0]?.materialNumber, '10009501');
+    assert.match(p.reason, /Sheath LSHF vs PVC/);
   });
 
   it('NEW_DESIGN when no released cable has the same core', () => {
@@ -134,5 +148,13 @@ describe('extractTextLines and proposeLines', () => {
     assert.equal(result.summary.exists, 1);
     assert.equal(result.summary.newDesign, 1);
     assert.equal(result.summary.missingQuantity, 0);
+  });
+});
+
+describe('intakeLineLengthMeters', () => {
+  it('turns the confirmed quantity into the required metres', () => {
+    assert.equal(intakeLineLengthMeters(2, 'KM'), 2000);
+    assert.equal(intakeLineLengthMeters(2.5, 'km'), 2500);
+    assert.equal(intakeLineLengthMeters(750, 'M'), 750);
   });
 });

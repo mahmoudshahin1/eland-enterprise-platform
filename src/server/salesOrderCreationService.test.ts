@@ -61,6 +61,7 @@ function makeWorld(over: { existing?: ExistingOrder | null; failEmail?: boolean 
   const deps: SalesOrderCreationDeps = {
     assertCanCreate: assertCanMutateCommercialFulfillment,
     loadTarget: async () => ({ ...state.target, metadata: { ...(state.target.metadata as object) } }),
+    assertCanActOnQuotation: async () => undefined,
     findActiveOrder: async () => state.orders.find((o) => o.status !== 'CANCELLED') ?? null,
     persist: async ({ existing, releasedAt }) => {
       state.persistCalls += 1;
@@ -140,6 +141,7 @@ describe('Create Sales Order', () => {
     const deps: SalesOrderCreationDeps = {
       assertCanCreate: assertCanMutateCommercialFulfillment,
       loadTarget: async () => ({ ...state.target, metadata: { ...(state.target.metadata as object) } }),
+      assertCanActOnQuotation: async () => undefined,
       findActiveOrder: async () => state.orders.find((o) => o.status !== 'CANCELLED') ?? null,
       persist: async ({ existing }) => {
         state.persistCalls += 1;
@@ -200,11 +202,47 @@ describe('Create Sales Order', () => {
   it('notifiesCustomerInApp and e-mails the customer only (rc7: no fixed team list)', async () => {
     const { state, deps } = makeWorld();
     await createSalesOrderForInquiry(sales, 'inq-1', deps);
-    assert.deepEqual(state.notifications.map((n) => n.userAccountId), ['c1']);
-    assert.equal(state.notifications[0].eventCode, 'SALES_ORDER_CREATED');
-    assert.deepEqual(state.emails.map((e) => e.toAddress), ['david@eland.com']);
-    assert.match(String(state.emails[0].subject), /^Sales Order SO26-00001 confirmed — INQ-26-11-000023$/);
-    assert.match(String(state.emails[0].bodyText), /Status: Confirmed/);
+    // R13-3 rule 11 adds a separate Planning notice (own test below); the customer's notice is unchanged.
+    const customerNotices = state.notifications.filter((n) => n.eventCode === 'SALES_ORDER_CREATED');
+    assert.deepEqual(customerNotices.map((n) => n.userAccountId), ['c1']);
+    const customerEmails = state.emails.filter((e) => e.eventCode === 'SALES_ORDER_CREATED');
+    assert.deepEqual(customerEmails.map((e) => e.toAddress), ['david@eland.com']);
+    assert.match(String(customerEmails[0].subject), /^Sales Order SO26-00001 confirmed — INQ-26-11-000023$/);
+    assert.match(String(customerEmails[0].bodyText), /Status: Confirmed/);
+  });
+
+  it('R13-3: Planning (view-only) is told of the new Sales Order with its number and the quotation version; the customer notice is separate', async () => {
+    const { state, deps } = makeWorld();
+    await createSalesOrderForInquiry(sales, 'inq-1', deps);
+    const planning = state.notifications.filter((n) => n.eventCode === 'SALES_ORDER_CREATED_TO_PLANNING');
+    assert.equal(planning.length, 1);
+    assert.equal(planning[0].roleCode, 'PLANNING_USER');
+    assert.match(String(planning[0].title), /SO26-00001/);
+    assert.match(String(planning[0].title), /V\d+/);
+    assert.equal(planning[0].userAccountId, undefined, 'a role notice, not the customer’s user');
+    // The customer notice is still exactly one, addressed to the customer's user.
+    assert.equal(state.notifications.filter((n) => n.eventCode === 'SALES_ORDER_CREATED' && n.userAccountId === 'c1').length, 1);
+  });
+
+  it('24 Dec: a quotation Sales made also tells the Technical Office; a VIP inquiry does not', async () => {
+    const vip = makeWorld();
+    await createSalesOrderForInquiry(sales, 'inq-1', vip.deps);
+    const toTechnicalOffice = (w: typeof vip) => w.state.notifications.filter((n) => n.eventCode === 'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE');
+    assert.equal(toTechnicalOffice(vip).length, 0);
+    const own = makeWorld();
+    Object.assign(own.state.target.metadata as object, { inquiryProcessSource: 'CREATED_BY_SALES' });
+    await createSalesOrderForInquiry(sales, 'inq-1', own.deps);
+    assert.deepEqual(toTechnicalOffice(own).map((n) => n.roleCode).sort(), ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER']);
+    assert.match(String(toTechnicalOffice(own)[0].title), /^Sales Order SO26-00001 created from /);
+  });
+
+  it('R13-3 negative: a Planning notice that fails never undoes the order', async () => {
+    const { state, deps } = makeWorld();
+    const failing = { ...deps, notify: async (event: string, ctx: never) => { if (event === 'SALES_ORDER_CREATED_TO_PLANNING') throw new Error('planning down'); return deps.notify(event as never, ctx); } };
+    const result = await createSalesOrderForInquiry(sales, 'inq-1', failing as never);
+    assert.equal(result.salesOrderNumber, 'SO26-00001');
+    assert.ok(result.warnings.some((w) => /planning notification failed/.test(w)));
+    assert.equal(state.orders.length, 1);
   });
 
   it('createSalesOrder_emailFailureDoesNotRollback: the order stands and the failure is reported', async () => {

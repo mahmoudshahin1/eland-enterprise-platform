@@ -83,6 +83,8 @@ async function main() {
       format: '{PREFIX}{YY}-{#####}',
       nextSerial: 1,
       active: true,
+      resetPolicy: 'YEARLY',
+      periodTimeZone: 'Africa/Cairo',
       moduleId: 'INQUIRY_QUOTATION',
       description: 'Server-generated inquiry numbers for V2 customer inquiry workflow (Task 05B).',
     },
@@ -105,6 +107,42 @@ async function main() {
     update: {},
   });
   console.log('Seeded QUO_COMMERCIAL number sequence for V2 quotations.');
+
+  // Item 6: Sales quotations are numbered QUO26-00019. The serial comes from the QUO_COMMERCIAL counter
+  // (numberSequenceService), so a Sales quotation never shares a number with a commercial offer.
+  await prisma.numberSequence.upsert({
+    where: { code: 'QUO_SALES' },
+    create: {
+      code: 'QUO_SALES',
+      name: 'Sales quotation',
+      prefix: 'QUO',
+      format: '{PREFIX}{YY}-{#####}',
+      nextSerial: 1,
+      active: true,
+      resetPolicy: 'YEARLY',
+      periodTimeZone: 'Africa/Cairo',
+      moduleId: 'INQUIRY_QUOTATION',
+      description:
+        'Numbers of quotations Sales creates (QUO26-00019). Serials come from the QUO_COMMERCIAL counter, so they never match a commercial offer number.',
+    },
+    update: {},
+  });
+  console.log('Seeded QUO_SALES number sequence for Sales quotations.');
+
+  for (const sequence of [
+    ['COMMERCIAL_COMMITMENT', 'Commercial commitment', 'CMT', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],
+    ['SALES_AGREEMENT', 'Sales agreement', 'SA', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],
+    ['AGREEMENT_RELEASE', 'Agreement release', 'REL', '{PREFIX}{YY}-{#####}', 'QUOTE_TO_CASH'],
+    ['COSTING_CALCULATION', 'Costing calculation', 'CC', '{PREFIX}{YY}-{######}', 'COSTING'],
+    ['COSTING_RUN', 'Costing run', 'CR', '{PREFIX}{YY}-{######}', 'COSTING'],
+    ['PRICING_RULE', 'Commercial pricing rule', 'PR-RULE', '{PREFIX}-{YYYY}-{#####}', 'PRICING'],
+  ] as const) {
+    await prisma.numberSequence.upsert({
+      where: { code: sequence[0] },
+      create: { code: sequence[0], name: sequence[1], prefix: sequence[2], format: sequence[3], nextSerial: 1, active: true, moduleId: sequence[4], description: `Server-generated ${sequence[1]} numbers.` },
+      update: {},
+    });
+  }
 
   await prisma.numberSequence.upsert({
     where: { code: 'CONTAINER_STUDY' },
@@ -172,6 +210,16 @@ async function main() {
 
   const { seedGovernedElandCustomer } = await import('../src/server/customerMigration');
   await seedGovernedElandCustomer();
+
+  // Test customers in every market region (Local, Export Europe, Export Africa); created once by code.
+  // Development only, or production with an explicit demo / test-data opt-in (never a plain production install).
+  const { seedRegionalTestCustomersIfAllowed } = await import('../src/server/regionalTestCustomers');
+  const regional = await seedRegionalTestCustomersIfAllowed(prisma);
+  console.log(
+    regional
+      ? `Seeded regional test customers. created=${regional.created} regionFilled=${regional.regionFilled} contactsAdded=${regional.contactsAdded} unchanged=${regional.unchanged}.`
+      : 'Regional test customers skipped (production without ALLOW_DEMO_USERS / DEMO_SEED / SEED_TEST_ACCOUNTS).'
+  );
 
   await prisma.incoterm.upsert({
     where: { code: 'DAP' },

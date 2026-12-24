@@ -2,12 +2,38 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
+import { withRejectedPriceWarning } from './costing/rejectedPriceNotices';
+import { costingEngineOf, freightForPrice, priceWithFreightOnTop, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
+import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
+import { pricedCostingCalculationId } from '../domain/costing/costSheetFreightPolicy';
+import {
+  offerLineToleranceLabel,
+  offerToleranceClauseText,
+  offerTolerancesDiffer,
+  withOfferLineTolerance,
+  type OfferToleranceLine,
+} from '../domain/commercialOfferDocument';
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { approvedTdsVersionNotes, attachApprovedLineTds } from './approvedLineTds';
+import { issueMissingUploadedTds } from './urgentRelease';
+import { NO_TERMS, keptTermsData, parseSalesPriceTerms, storedTerms, termsForLine, type SalesPriceTerms } from '../domain/salesPriceTerms';
+import { visibleLineAttachments } from './lineAttachmentVisibility';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { ACTIVE_COMPANY_LINK, assertCustomerActiveForQuoting } from './customerCompanyStatus';
+import { loadFreightCoverage } from './freightCoverageLoader';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
-import { allocateNextNumber } from './numberSequenceService';
+import { salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import {
+  CUSTOMER_REPLY_ON_BEHALF_KEY,
+  customerReplySummary,
+  onBehalfDecidedBy,
+  type CustomerDecisionActorKind,
+  type CustomerReplyRecord,
+} from '../domain/customerDecisionOnBehalf';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
 import { getV2DrumPlanHandoff } from './v2DrumPlanRepository';
 import { loadImportedCableCalculationEvidence } from './importedCableCalculationEvidence';
@@ -18,7 +44,10 @@ import type { QuotationReadinessOptions } from '../domain/v2QuotationService';
 import {
   buildIssuedCommercialOfferDocument,
   conductorWeightsFromCostingOutput,
+  offerDocumentShipmentTotal,
   extractConductorWeightFromDescription,
+  resolveAuthoritativeOfferTotals,
+  resolveOfferIncotermAndDestination,
 } from '../domain/commercialOfferDocument';
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
 import { buildQuotationIssuedEmail, quotationPortalLink, runEmailWithoutRollback } from '../domain/quotationIssuedEmail';
@@ -37,15 +66,53 @@ import {
   evaluateQuotationReadiness,
   getDefaultQuotationValidityDays,
   isQuotationIssued,
+  resolveQuotationVersionIdentity,
   type V2LineReadinessInput,
   V2_QUOTATION_WORKFLOW_CHANNEL,
 } from '../domain/v2QuotationService';
 import { calculateCommercialSellingPrice } from '../domain/commercialPricingEngine';
+import {
+  alarmApprovalMatches,
+  approvalRequiredAlarms,
+  approvalRequiredLineSnapshot,
+  asAlarmCodeArray,
+  hasHardBlockAlarm,
+  isPricingAlarmHardBlock,
+  mergeAlarmCodes,
+  pricingAlarmLabel,
+} from '../domain/pricingAlarms';
 import { loadPricingResolutionContext, toStoredPricingRule } from './commercialPricingRepository';
 import { V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { evaluateMissingSnapshotForCalculation } from '../domain/importedCableCalculationAuthority';
+import { lineNewCablePending } from '../domain/cableLibrary/lineNewCable';
 import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachments';
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
+import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+import { assertVersionPriceable } from './inquiryVersionGuard';
+import { flowCostingDone, readFlowLockMeta } from '../domain/quotationFlow';
+import {
+  assertCanApproveSalesPricing,
+  lockQuotationForApproval,
+  lockQuotationForSalesIssue,
+  lockQuotationForSalesPrice,
+  notifySalesPricingApproved,
+  notifySalesPricingWaiting,
+  sameSellingPrice,
+  withSalesPricedBy,
+} from './salesPricingApproval';
+import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
+import {
+  approvalClearedOnReprice,
+  pricingStartsWaitingForApproval,
+  salesPriceRefusal,
+  salesPricingApprovalApplies,
+} from '../domain/salesPricingApproval';
+import {
+  draftQuotationPlaceholderNumber,
+  internalOfferNumberLabel,
+  isDraftQuotationPlaceholder,
+  realQuotationNumber,
+} from '../domain/quotationDraftNumber';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -55,6 +122,17 @@ function requirePrisma() {
 
 function asJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+}
+
+/** Audit entity id of a quotation: number and version, or the row id while the draft has no number. */
+function quotationAuditId(quotation: { id: string; quotationNumber: string; versionNo: number }, versionNo = quotation.versionNo): string {
+  const real = realQuotationNumber(quotation);
+  return real ? `${real}-V${versionNo}` : quotation.id;
+}
+
+/** How internal messages name a quotation (never the draft placeholder). */
+function quotationLogRef(quotation: { quotationNumber: string; issuedAt?: Date | null }): string {
+  return internalOfferNumberLabel(quotation);
 }
 
 function throwCode(message: string, code: string): never {
@@ -119,6 +197,13 @@ async function loadLineReadinessInputs(
     const run = line.costingRunId
       ? await prisma.costingRun.findUnique({ where: { id: line.costingRunId } })
       : null;
+    // The calculation saved with the run (same Costing step) tells which engine costed it.
+    const runCalculation =
+      run && line.costingCalculationId
+        ? calculation?.id === line.costingCalculationId
+          ? calculation
+          : await prisma.costingCalculation.findUnique({ where: { id: line.costingCalculationId }, select: { id: true, outputSnapshot: true } })
+        : null;
 
     const quotationLine = await prisma.commercialQuotationLine.findFirst({
       where: { inquiryLineId: line.id, quotation: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL } },
@@ -129,8 +214,10 @@ async function loadLineReadinessInputs(
       lineId: line.id,
       lineNumber: line.lineNumber,
       lineStatus: line.status,
+      inquiryLineCostingCalculationId: line.costingCalculationId ?? null,
       materialNumber: line.materialNumber,
       importedCable: await loadImportedCableCalculationEvidence(line.materialNumber),
+      pendingNewCableMaterialNumber: line.materialNumber ? null : lineNewCablePending(line.configurationPayload)?.materialNumber ?? null,
       configurationSnapshot: snapshot
         ? {
             id: snapshot.id,
@@ -175,7 +262,17 @@ async function loadLineReadinessInputs(
             workflowChannel: calculation.workflowChannel,
           }
         : null,
-      costingRun: run ? { id: run.id, materialCost: run.materialCost } : null,
+      costingRun: run
+        ? {
+            id: run.id,
+            materialCost: run.materialCost,
+            manufacturingCost: run.manufacturingCost,
+            costingEngine: costingEngineOf(runCalculation?.outputSnapshot),
+            costingOutputSnapshot: runCalculation?.outputSnapshot ?? null,
+            currency: run.currency,
+            costingCalculationId: runCalculation?.id ?? null,
+          }
+        : null,
       pricingSnapshot: quotationLine?.pricingSnapshot
         ? {
             id: quotationLine.pricingSnapshot.id,
@@ -183,7 +280,7 @@ async function loadLineReadinessInputs(
             finalSellingPrice: quotationLine.pricingSnapshot.finalSellingPrice,
           }
         : null,
-      attachments: (line.attachments || []).map((a) => ({
+      attachments: visibleLineAttachments(actor, line.attachments || []).map((a) => ({
         ...a,
         createdAt: a.createdAt instanceof Date ? a.createdAt.toISOString() : String(a.createdAt),
       })) as InquiryLineAttachmentSummary[],
@@ -233,7 +330,22 @@ async function advanceVipInquiryToReadyForCommercial(
   inquiry: { id: string; status: (typeof VIP_ISSUE_STATUS_LADDER)[number] | string; commercialMetadata?: unknown }
 ): Promise<string> {
   if (!canCalculateInquiry(inquiry)) return inquiry.status;
-  let status = inquiry.status;
+  return advanceInquiryAlongIssueLadder(tx, inquiry);
+}
+
+/**
+ * A version the Technical Office released on the quotation path and Costing finished (Costing done): its path lock
+ * says RELEASED and the path left Costing. Released alone is also true while Costing still works on it.
+ */
+function costingDoneOnTechnicalOfficePath(inquiry: { id: string; commercialMetadata?: unknown }): boolean {
+  return flowCostingDone(readFlowLockMeta(inquiry.commercialMetadata, inquiry.id));
+}
+
+async function advanceInquiryAlongIssueLadder<S extends string>(
+  tx: Prisma.TransactionClient,
+  inquiry: { id: string; status: S }
+): Promise<S> {
+  let status: string = inquiry.status;
   while (status !== 'READY_FOR_COMMERCIAL' && status !== 'QUOTED') {
     const index = VIP_ISSUE_STATUS_LADDER.indexOf(status as (typeof VIP_ISSUE_STATUS_LADDER)[number]);
     if (index < 0 || index >= VIP_ISSUE_STATUS_LADDER.length - 1) break;
@@ -245,7 +357,8 @@ async function advanceVipInquiryToReadyForCommercial(
     });
     status = next;
   }
-  return status;
+  // Every step is a status of the same enum as the one it started from.
+  return status as S;
 }
 
 export async function getV2QuotationReadiness(
@@ -255,7 +368,7 @@ export async function getV2QuotationReadiness(
 ) {
   const { inquiry, lines } = await loadLineReadinessInputs(inquiryId, actor);
   const decision5Signed = stage === 'ISSUE' ? (await loadDecision5SignOff()).signed : false;
-  return evaluateQuotationReadiness(lines, stage, vipQuotationReadinessOptions(inquiry, decision5Signed));
+  return withRejectedPriceWarning(evaluateQuotationReadiness(lines, stage, vipQuotationReadinessOptions(inquiry, decision5Signed)), lines, actor);
 }
 
 export async function getV2CurrentQuotation(inquiryId: string, actor: RequestActor) {
@@ -269,6 +382,128 @@ export async function getV2CurrentQuotation(inquiryId: string, actor: RequestAct
   return quotation;
 }
 
+/**
+ * Item 6: a quotation takes its inquiry version's number (inquiry V3 -> quotation V3). The quotation
+ * number of the version it was copied from is kept when that (number, version) pair is free;
+ * otherwise a new number is allocated. Issued quotations are never renumbered.
+ */
+export async function resolveV2QuotationNumberForInquiryVersion(
+  inquiry: { versionNo: number; supersedesInquiryId: string | null; inquiryNumber?: string; commercialMetadata?: unknown },
+  actor: RequestActor,
+  quotationIdentity?: { quotationNumber: string; versionNo: number; supersedesQuotationId: string }
+): Promise<{ value: string; versionNo: number; supersedesQuotationId: string | null }> {
+  const prisma = requirePrisma();
+  const previousQuotation = quotationIdentity
+    ? { id: quotationIdentity.supersedesQuotationId, quotationNumber: quotationIdentity.quotationNumber }
+    : await findPreviousVersionQuotation(prisma, inquiry.supersedesInquiryId);
+  const identity = await continuedQuotationIdentity(prisma, inquiry.versionNo, previousQuotation);
+  const supersedesQuotationId = previousQuotation?.id ?? null;
+  if (identity.reuseNumber) return { value: identity.reuseNumber, versionNo: identity.versionNo, supersedesQuotationId };
+  // Item 6: a Sales quotation's offer carries the quotation's own number (salesQuotationOfferNumber.ts).
+  const salesOffer =
+    inquiry.inquiryNumber !== undefined
+      ? await salesQuotationOfferIdentity(prisma, { inquiryNumber: inquiry.inquiryNumber, versionNo: inquiry.versionNo, commercialMetadata: inquiry.commercialMetadata })
+      : null;
+  if (salesOffer) return { value: salesOffer.quotationNumber, versionNo: salesOffer.versionNo, supersedesQuotationId };
+  const value = (await allocateNextNumber('QUO_COMMERCIAL', actor)).value;
+  return { value, versionNo: identity.versionNo, supersedesQuotationId };
+}
+
+type QuotationReader = Pick<Prisma.TransactionClient, 'commercialQuotation'>;
+
+/** The quotation of the version this inquiry version was copied from (the current one first). */
+async function findPreviousVersionQuotation(db: QuotationReader, supersedesInquiryId: string | null) {
+  if (!supersedesInquiryId) return null;
+  return db.commercialQuotation.findFirst({
+    where: { inquiryId: supersedesInquiryId, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
+    orderBy: [{ isCurrent: 'desc' }, { versionNo: 'desc' }],
+    select: { id: true, quotationNumber: true },
+  });
+}
+
+/**
+ * Item 6 identity: the inquiry version's number, and the previous version's quotation number when that
+ * (number, version) pair is free. A previous draft that never got a real number has nothing to continue.
+ */
+async function continuedQuotationIdentity(
+  db: QuotationReader,
+  inquiryVersionNo: number | null | undefined,
+  previousQuotation: { quotationNumber: string } | null
+) {
+  const previousNumber = realQuotationNumber(previousQuotation);
+  const takenVersionNos = previousNumber
+    ? (
+        await db.commercialQuotation.findMany({
+          where: { quotationNumber: previousNumber },
+          select: { versionNo: true },
+        })
+      ).map((row) => row.versionNo)
+    : [];
+  return resolveQuotationVersionIdentity({
+    inquiryVersionNo,
+    previousQuotationNumber: previousNumber,
+    takenVersionNos,
+  });
+}
+
+/**
+ * VIP draft offer: Calculate makes the draft quotation without a real number. It carries the placeholder
+ * DRAFT-<inquiry id> (unique per inquiry row) and the inquiry version, and links the previous version's quotation.
+ */
+async function draftQuotationIdentityForInquiry(inquiry: {
+  id: string;
+  versionNo: number;
+  supersedesInquiryId: string | null;
+}): Promise<{ value: string; versionNo: number; supersedesQuotationId: string | null }> {
+  const previous = await findPreviousVersionQuotation(requirePrisma(), inquiry.supersedesInquiryId);
+  return {
+    value: draftQuotationPlaceholderNumber(inquiry.id),
+    versionNo: resolveQuotationVersionIdentity({ inquiryVersionNo: inquiry.versionNo }).versionNo,
+    supersedesQuotationId: previous?.id ?? null,
+  };
+}
+
+/**
+ * "Approve & Send to Sales" on a VIP inquiry reserves the real quotation number on its current draft
+ * quotation: the earlier version's number when this version continues one, otherwise the next
+ * QUO_COMMERCIAL number. Runs inside the caller's transaction (the hand-off write) and is idempotent:
+ * a quotation that already has a real number is returned unchanged.
+ */
+export async function reserveVipQuotationNumberTx(
+  tx: Prisma.TransactionClient,
+  inquiry: { id: string; versionNo: number; supersedesInquiryId: string | null }
+): Promise<{ quotationId: string; quotationNumber: string; versionNo: number; reserved: boolean } | null> {
+  const current = await tx.commercialQuotation.findFirst({
+    where: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
+    orderBy: { versionNo: 'desc' },
+    select: { id: true },
+  });
+  if (!current) return null;
+  // Serialise two hand-offs of the same draft: the second reads the number the first reserved.
+  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${current.id} FOR UPDATE`;
+  const quotation = await tx.commercialQuotation.findUnique({
+    where: { id: current.id },
+    select: { id: true, quotationNumber: true, versionNo: true, issuedAt: true },
+  });
+  if (!quotation) return null;
+  if (!isDraftQuotationPlaceholder(quotation.quotationNumber)) {
+    return { quotationId: quotation.id, quotationNumber: quotation.quotationNumber, versionNo: quotation.versionNo, reserved: false };
+  }
+  const previous = await findPreviousVersionQuotation(tx, inquiry.supersedesInquiryId);
+  const identity = await continuedQuotationIdentity(tx, inquiry.versionNo ?? quotation.versionNo, previous);
+  const quotationNumber = identity.reuseNumber ?? (await allocateNextNumberTx(tx, 'QUO_COMMERCIAL')).value;
+  const updated = await tx.commercialQuotation.update({
+    where: { id: quotation.id },
+    data: { quotationNumber, versionNo: identity.versionNo },
+    select: { id: true, quotationNumber: true, versionNo: true },
+  });
+  await tx.commercialPricingSnapshot.updateMany({
+    where: { quotationId: quotation.id },
+    data: { quotationNumber, versionNo: identity.versionNo },
+  });
+  return { quotationId: updated.id, quotationNumber: updated.quotationNumber, versionNo: updated.versionNo, reserved: true };
+}
+
 export async function createV2QuotationDraft(
   inquiryId: string,
   actor: RequestActor,
@@ -276,6 +511,8 @@ export async function createV2QuotationDraft(
     validityDays?: number;
     vipOrchestratorBypassRbac?: boolean;
     quotationIdentity?: { quotationNumber: string; versionNo: number; supersedesQuotationId: string };
+    /** VIP Calculate: the draft carries a placeholder; the real number is reserved at "Approve & Send to Sales". */
+    draftPlaceholderNumber?: boolean;
   }
 ) {
   if (!options?.vipOrchestratorBypassRbac) {
@@ -285,6 +522,13 @@ export async function createV2QuotationDraft(
   if (!isV2InquiryMetadata(inquiry.commercialMetadata)) {
     throwCode('Inquiry is not a V2 configuration workflow.', 'INVALID_STATE');
   }
+  // B3: on a Sales quotation only its Sales owner (or a Sales manager / administrator) creates the offer draft. The
+  // automatic VIP / Standard flows call with their bypass and are not asked.
+  if (!options?.vipOrchestratorBypassRbac) await assertSalesOfferOwner(inquiry, actor, 'CREATE_DRAFT');
+  // A6: no new quotation (offer draft) for an INACTIVE company.
+  await assertCustomerActiveForQuoting(requirePrisma(), inquiry.customerMasterId);
+  assertSalesRequestNotCancelledByCustomer(inquiry);
+  assertVersionPriceable(inquiry);
 
   const readiness = evaluateQuotationReadiness(lines, 'CREATE_DRAFT');
   if (!readiness.ready) {
@@ -294,15 +538,15 @@ export async function createV2QuotationDraft(
   const existing = await getV2CurrentQuotation(inquiry.id, actor);
   if (existing && !isQuotationIssued(existing)) {
     throwCode(
-      `Draft quotation ${existing.quotationNumber} V${existing.versionNo} already exists.`,
+      `Draft quotation ${quotationLogRef(existing)} V${existing.versionNo} already exists.`,
       'CONFLICT'
     );
   }
 
   const prisma = requirePrisma();
-  const allocated = options?.quotationIdentity
-    ? { value: options.quotationIdentity.quotationNumber }
-    : await allocateNextNumber('QUO_COMMERCIAL', actor);
+  let allocated = options?.draftPlaceholderNumber
+    ? await draftQuotationIdentityForInquiry(inquiry)
+    : await resolveV2QuotationNumberForInquiryVersion(inquiry, actor, options?.quotationIdentity);
   const validityDays = options?.validityDays ?? getDefaultQuotationValidityDays();
   const validUntil = calculateValidUntil(new Date(), validityDays);
 
@@ -397,10 +641,18 @@ export async function createV2QuotationDraft(
             )
           : undefined,
       notes: line.notes,
+      ...keptTermsData(inquiry.commercialMetadata, line.id),
     });
   }
 
-  const quotation = await prisma.commercialQuotation.create({
+  const createDraft = () => prisma.$transaction(async (tx) => {
+    // A Sales quotation sent back to Costing at the same moment gets no draft: the path is read again under its lock.
+    if (salesPricingApprovalApplies(inquiry)) {
+      await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+      const now = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { commercialMetadata: true } });
+      assertVersionPriceable({ ...inquiry, commercialMetadata: now.commercialMetadata });
+    }
+    return tx.commercialQuotation.create({
     data: {
       quotationNumber: allocated.value,
       inquiryId: inquiry.id,
@@ -408,9 +660,10 @@ export async function createV2QuotationDraft(
       customerMasterId: inquiry.customerMasterId,
       customerName: inquiry.customerName,
       contactPerson: inquiry.contactPerson,
-      versionNo: options?.quotationIdentity?.versionNo ?? 1,
+      versionNo: allocated.versionNo,
       isCurrent: true,
-      supersedesQuotationId: options?.quotationIdentity?.supersedesQuotationId,
+      supersedesQuotationId: allocated.supersedesQuotationId ?? undefined,
+      // Pre-issue V2 quotations stay OPEN until issued (SUBMITTED) or decided (ACCEPTED / REJECTED).
       status: 'OPEN',
       workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
       currency: inquiry.currency,
@@ -422,6 +675,7 @@ export async function createV2QuotationDraft(
       inquiryVersionNo: inquiry.versionNo,
       inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
       materialCostTotal: totalMaterialCost,
+      ...keptTermsData(inquiry.commercialMetadata),
       commercialPricingStatus: 'NOT_CONFIGURED',
       technicalOfferStatus: 'NOT_READY',
       commercialOfferStatus: 'NOT_READY',
@@ -430,23 +684,65 @@ export async function createV2QuotationDraft(
       lines: { create: lineCreates as Prisma.CommercialQuotationLineCreateWithoutQuotationInput[] },
     },
     include: { lines: true, inquiry: true },
-  });
+    });
+  }, { timeout: 20_000 });
+  const isUniqueClash = (err: unknown) => (err as { code?: string })?.code === 'P2002';
+  const quotation = await createDraft()
+    .catch(async (err: unknown) => {
+      // Item 6: two versions of one Sales quotation priced at once read the same free offer version under the
+      // quotation's number. The one that lost takes the next free version, once.
+      if (!isUniqueClash(err) || options?.draftPlaceholderNumber || !isSalesQuotationRecord(inquiry.commercialMetadata)) throw err;
+      // A draft this inquiry version got meanwhile is the conflict below, not a reason to make a second one.
+      const draftNow = await prisma.commercialQuotation.findFirst({
+        where: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL, issuedAt: null },
+        select: { id: true },
+      });
+      if (draftNow) throw err;
+      allocated = await resolveV2QuotationNumberForInquiryVersion(inquiry, actor, options?.quotationIdentity);
+      return createDraft();
+    })
+    .catch((err: unknown) => {
+      // Two drafts for the same inquiry version at once: the (quotationNumber, versionNo) key refuses the second.
+      if (isUniqueClash(err)) {
+        throwCode('A quotation for this inquiry version was just created. Reload to see it.', 'CONFLICT');
+      }
+      throw err;
+    });
 
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'CREATE',
     newValue: {
       workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
       inquiryNumber: inquiry.inquiryNumber,
       lineCount: lineCreates.length,
     },
-    message: `Created V2 quotation draft ${quotation.quotationNumber} from ${inquiry.inquiryNumber}`,
+    message: `Created V2 quotation draft ${quotationLogRef(quotation)} from ${inquiry.inquiryNumber}`,
   });
 
   return quotation;
+}
+
+/**
+ * The margin and discount this Price uses: the ones just sent (checked), else the ones saved on the quotation. Only a
+ * quotation Sales made takes them; an Eland (VIP) quotation is priced by its pricing rules alone.
+ */
+function salesTermsToPriceWith(
+  quotation: { salesMarginPercent?: unknown; salesDiscountPercent?: unknown; lines: Array<{ id: string; lineNumber: number; salesMarginPercent?: unknown; salesDiscountPercent?: unknown }> },
+  salesPrice: boolean,
+  sent: unknown
+): SalesPriceTerms {
+  if (!salesPrice) {
+    if (sent !== undefined) throwCode('Margin and discount are entered on quotations Sales made only.', 'VALIDATION_FAILED');
+    return { ...NO_TERMS, lines: [] };
+  }
+  if (sent === undefined) return { ...storedTerms(quotation), lines: quotation.lines.map((l) => ({ lineId: l.id, ...storedTerms(l) })) };
+  const parsed = parseSalesPriceTerms(sent, quotation.lines);
+  if ('error' in parsed) throwCode(parsed.error, 'VALIDATION_FAILED');
+  return parsed.terms;
 }
 
 export async function persistV2QuotationPricing(
@@ -454,6 +750,8 @@ export async function persistV2QuotationPricing(
   actor: RequestActor,
   options?: {
     requestedDiscountPercentage?: number;
+    /** The margin and discount Sales entered, as sent (checked here); replaces what was saved. Left out: the saved ones stay. */
+    terms?: unknown;
     vipOrchestratorBypassRbac?: boolean;
     vipCalculateSnapshot?: VipCalculateSnapshot;
   }
@@ -468,6 +766,18 @@ export async function persistV2QuotationPricing(
   }
 
   const { lines: readinessLines, inquiry } = await loadLineReadinessInputs(inquiryId, actor);
+  // B3: on a Sales quotation only its Sales owner (or a Sales manager / administrator) prices it (Price and Price
+  // again). The automatic VIP / Standard flows call with their bypass and are not asked.
+  if (!options?.vipOrchestratorBypassRbac) await assertSalesOfferOwner(inquiry, actor, 'PRICE');
+  // Sales quotation: a commercially approved offer is never priced again (as the legacy Price), and every write
+  // waits for one locked write phase. Eland (VIP) keeps its Price as it was.
+  const salesPrice = salesPricingApprovalApplies(inquiry);
+  const frozen = salesPrice ? salesPriceRefusal(quotation) : null;
+  if (frozen) throwCode(frozen.message, frozen.code);
+  const terms = salesTermsToPriceWith(quotation, salesPrice, options?.terms);
+  assertSalesRequestNotCancelledByCustomer(inquiry);
+  // Technical Office path: priced only once released and costed (Costing done), as Create draft, Approve and Issue.
+  assertVersionPriceable(inquiry);
   const readiness = evaluateQuotationReadiness(readinessLines, 'PRICE', {
     ...vipQuotationReadinessOptions(inquiry, false),
     allowPartialQuotation: true,
@@ -485,6 +795,15 @@ export async function persistV2QuotationPricing(
   let totalSelling = 0;
   let totalMaterialCost = 0;
   let hasApprovalRequired = false;
+  const pricedOnDrumPlanTotal = costingDoneOnTechnicalOfficePath(inquiry);
+  // Sales quotation: a new price clears the earlier approval. Eland (VIP) keeps it, as before.
+  const repriceClears = approvalClearedOnReprice(inquiry);
+  // Sales quotation: the writes run later, in the locked write phase. Eland (VIP) writes as it prices, as before.
+  const deferredWrites: Array<(db: Prisma.TransactionClient) => Promise<unknown>> = [];
+  const write = async (run: (db: Prisma.TransactionClient) => Promise<unknown>) => {
+    if (salesPrice) deferredWrites.push(run);
+    else await run(prisma);
+  };
 
   for (const line of quotation.lines) {
     const readinessLine = readinessLines.find((r) => r.lineId === line.inquiryLineId);
@@ -497,24 +816,49 @@ export async function persistV2QuotationPricing(
       throwCode(`Line ${line.lineNumber} has no material cost.`, 'PRICE_NOT_READY');
     }
     totalMaterialCost += matCost > 0 ? matCost : 0;
+    // Owner decision (OneFlow): the price is built on materials + drums with the overheads when the CostSheet engine
+    // costed the line (the run's manufacturingCost); other runs keep their material cost as the base. The snapshot and
+    // the line keep recording the material cost, as before. Freight that costing included goes on top of the price
+    // after the margin and the discount (OneFlow: grand price = price + ship); the financial offer adds nothing for
+    // that shipment group, so the offer carries it once.
+    const runBase = readinessLine?.costingRun ? salesPriceCostBase(readinessLine.costingRun, quotation.currency) : null;
+    const costBase = runBase?.basis === 'COSTSHEET_COST' ? runBase.cost : matCost;
+    // The costing calculation this price used (the run's own when priced from a run): the financial offer reads it to
+    // know which shipment groups' freight is already in the price.
+    // Without a run: the calculation the line's material cost came from (the inquiry line's own), else none.
+    const pricedCalculationId = pricedCostingCalculationId({
+      pricedFromRun: Boolean(readinessLine?.costingRun),
+      runCostingCalculationId: readinessLine?.costingRun?.costingCalculationId,
+      lineCostingCalculationId: readinessLine?.inquiryLineCostingCalculationId,
+    });
 
     const customerId = quotation.customerMasterId || quotation.customerId;
     const context = await loadPricingResolutionContext(customerId, line.materialNumber);
-    const result = calculateCommercialSellingPrice(
+    const ownTerms = terms.lines.find((t) => t.lineId === line.id) ?? NO_TERMS;
+    const lineTerms = termsForLine(terms, ownTerms);
+    const priced = calculateCommercialSellingPrice(
       {
-        materialCost: matCost,
+        materialCost: costBase,
         currency: quotation.currency,
         materialNumber: line.materialNumber || undefined,
         customerId,
         customerGroupId: context.customerGroupId,
         cableFamily: context.cableFamily,
         pricingDate: new Date(),
-        quantity: Number(line.quantity),
+        // Technical Office path: plannedLengthM is the drum plan's total (every drum), costed once by Costing done,
+        // while the line's quantity is its drum count; the price per km is over the total metres.
+        quantity: pricedOnDrumPlanTotal && line.plannedLengthM != null ? 1 : Number(line.quantity),
         lengthMeters: Number(line.plannedLengthM ?? line.lengthMeters),
-        requestedDiscountPercentage: options?.requestedDiscountPercentage,
+        // A Sales quotation takes the saved margin and discount only, so the screen always shows what the price used.
+        requestedDiscountPercentage: salesPrice ? lineTerms.discountPercent ?? undefined : options?.requestedDiscountPercentage,
+        enteredMarginPercentage: lineTerms.marginPercent,
       },
       { approvedPricingRules: storedRules }
     );
+    // Freight the costing included goes on top; its insurance part is worked out on this final price (OneFlow).
+    const freight = runBase?.basis === 'COSTSHEET_COST' && priced.success ? freightForPrice(runBase, priced.finalSellingPriceExact || priced.finalSellingPrice) : 0;
+    // The amount it added is recorded (freightAtCost) for the Sales offer's "Incl. freight at cost".
+    const { result, freightAtCost } = priced.success ? priceWithFreightOnTop(priced, freight) : { result: priced, freightAtCost: null };
 
     if (!result.success || result.finalSellingPrice == null || result.baseSellingPrice == null) {
       throwCode(
@@ -525,7 +869,17 @@ export async function persistV2QuotationPricing(
     if (result.approvalRequired) hasApprovalRequired = true;
     totalSelling += result.finalSellingPrice;
 
-    await prisma.commercialPricingSnapshot.upsert({
+    const inqLine = line.inquiryLineId
+      ? await prisma.commercialInquiryLine.findUnique({
+          where: { id: line.inquiryLineId },
+          select: { drumType: true, cuttingLengthMeters: true, requestedQuantity: true, alarmCodes: true },
+        })
+      : null;
+    // D12: this line's cost-side alarms (Costing done, src/domain/pricingAlarms.ts) merged with the engine's own
+    // price-side alarms (ZERO_MATERIAL_COST, ZERO_SELLING_PRICE, FALLBACK_0PCT_MARGIN) from this Price.
+    const lineAlarmCodes = mergeAlarmCodes(asAlarmCodeArray(inqLine?.alarmCodes), result.alarms);
+
+    await write((db) => db.commercialPricingSnapshot.upsert({
       where: { quotationLineId: line.id },
       create: {
         quotationId: quotation.id,
@@ -534,7 +888,7 @@ export async function persistV2QuotationPricing(
         versionNo: quotation.versionNo,
         materialNumber: line.materialNumber || 'UNMAPPED',
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
-        v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
+        v2CostingCalculationId: pricedCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,
         materialCost: matCost,
         currency: result.currency,
@@ -552,11 +906,13 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
+        ...pricingSnapshotFreightAtCostData(freightAtCost),
       },
       update: {
         materialCost: matCost,
         costingRunId: readinessLine?.costingRun?.id || line.costingRunId,
-        v2CostingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
+        v2CostingCalculationId: pricedCalculationId,
         drumPlanId: readinessLine?.handoff?.drumPlanId ?? line.v2DrumPlanId,
         pricingRuleId: result.pricingRuleId || null,
         pricingRuleRevision: result.pricingRuleRevision || 1,
@@ -572,17 +928,13 @@ export async function persistV2QuotationPricing(
         pricingStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         approvalRequired: result.approvalRequired,
         approvalReason: result.approvalReason,
+        alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
+        ...pricingSnapshotFreightAtCostData(freightAtCost),
+        ...repriceClears.lineSnapshot,
       },
-    });
+    }));
 
-    const inqLine = line.inquiryLineId
-      ? await prisma.commercialInquiryLine.findUnique({
-          where: { id: line.inquiryLineId },
-          select: { drumType: true, cuttingLengthMeters: true, requestedQuantity: true },
-        })
-      : null;
-
-    await prisma.commercialQuotationLine.update({
+    await write((db) => db.commercialQuotationLine.update({
       where: { id: line.id },
       data: {
         materialCost: matCost,
@@ -590,54 +942,115 @@ export async function persistV2QuotationPricing(
         costingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         sellingPrice: result.finalSellingPrice,
         commercialStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
+        alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
+        ...(options?.terms !== undefined && salesPrice ? { salesMarginPercent: ownTerms.marginPercent, salesDiscountPercent: ownTerms.discountPercent } : {}),
         ...(inqLine?.drumType ? { drumType: inqLine.drumType } : {}),
         ...(inqLine?.cuttingLengthMeters ? { cuttingLengthMeters: inqLine.cuttingLengthMeters } : {}),
         ...(inqLine?.requestedQuantity ? { drumQuantity: inqLine.requestedQuantity } : {}),
       },
-    });
+    }));
   }
 
-  const updated = await prisma.commercialQuotation.update({
-    where: { id: quotation.id },
-    data: {
-      sellingPrice: totalSelling,
-      materialCostTotal: totalMaterialCost,
-      commercialPricingStatus: hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
-      commercialOfferStatus: 'READY',
-      ...(options?.vipCalculateSnapshot
-        ? {
-            commercialOfferSnapshot: asJson({
-              ...(typeof quotation.commercialOfferSnapshot === 'object' && quotation.commercialOfferSnapshot
-                ? (quotation.commercialOfferSnapshot as Record<string, unknown>)
-                : {}),
-              vipCalculateSnapshot: options.vipCalculateSnapshot,
-              optionalComponents: options.vipCalculateSnapshot.optionalComponents,
-              optionalWarnings: options.vipCalculateSnapshot.warnings,
-            }),
-          }
-        : {}),
-    },
-    include: { lines: { include: { pricingSnapshot: true } } },
-  });
+  /** The header write; `source` is the row whose commercialOfferSnapshot it extends (the locked one for Sales). */
+  const writeHeader = async (db: Prisma.TransactionClient, source: { commercialOfferSnapshot: Prisma.JsonValue | null }) => {
+    // A Sales quotation records who priced it: that person does not approve the pricing (owner decision 18 Dec).
+    const pricedBySnapshot = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, source.commercialOfferSnapshot, actor);
+    const updated = await db.commercialQuotation.update({
+      where: { id: quotation.id },
+      data: {
+        ...(pricedBySnapshot ? { commercialOfferSnapshot: asJson(pricedBySnapshot) } : {}),
+        currency: inquiry.currency,
+        incoterms: inquiry.incoterms,
+        paymentTerms: inquiry.paymentTerms,
+        deliveryTerms: inquiry.deliveryTerms,
+        inquiryVersionNo: inquiry.versionNo,
+        inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
+        sellingPrice: totalSelling,
+        materialCostTotal: totalMaterialCost,
+        commercialPricingStatus: hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
+        commercialOfferStatus: 'READY',
+        ...(options?.terms !== undefined && salesPrice ? { salesMarginPercent: terms.marginPercent, salesDiscountPercent: terms.discountPercent } : {}),
+        // Sales quotation: a new price is a new pricing, approved again before Issue. Eland (VIP) keeps its approval.
+        ...repriceClears.quotation,
+        // The reason written for the earlier price's alarms goes too: the new price is approved with its own.
+        ...(salesPrice ? { pricingAlarmApprovalReason: null, pricingAlarmApprovedCodes: Prisma.DbNull } : {}),
+        ...(options?.vipCalculateSnapshot
+          ? {
+              commercialOfferSnapshot: asJson({
+                ...(typeof source.commercialOfferSnapshot === 'object' && source.commercialOfferSnapshot
+                  ? (source.commercialOfferSnapshot as Record<string, unknown>)
+                  : {}),
+                vipCalculateSnapshot: options.vipCalculateSnapshot,
+                optionalComponents: options.vipCalculateSnapshot.optionalComponents,
+                optionalWarnings: options.vipCalculateSnapshot.warnings,
+              }),
+            }
+          : {}),
+      },
+      include: { lines: { include: { pricingSnapshot: true } } },
+    });
+    return { updated, pricedBySnapshot };
+  };
+
+  // Sales quotation: one transaction on the locked row. An approval, a commercial approval or an Issue that committed
+  // while this Price computed wins (409), so a Price never lands on a price that was approved meanwhile.
+  const { updated, pricedBySnapshot } = salesPrice
+    ? await prisma.$transaction(async (tx) => {
+        // B3: the Sales owner again, through this transaction (a Change owner meanwhile wins); not for the VIP bypass.
+        const locked = await lockQuotationForSalesPrice(tx, quotation, options?.vipOrchestratorBypassRbac ? null : { inquiry, actor });
+        for (const run of deferredWrites) await run(tx);
+        return writeHeader(tx, locked);
+      }, { timeout: 20_000 })
+    : await writeHeader(prisma, quotation);
 
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'PRICE',
     newValue: { sellingPrice: totalSelling, commercialPricingStatus: updated.commercialPricingStatus },
-    message: `Priced V2 quotation ${quotation.quotationNumber}`,
+    message: `Priced V2 quotation ${quotationLogRef(quotation)}`,
   });
+
+  // The region's Sales managers hear once, when the offer starts waiting for them, not on every re-price.
+  if (pricedBySnapshot && pricingStartsWaitingForApproval(quotation.commercialPricingStatus, updated.commercialPricingStatus)) {
+    await notifySalesPricingWaiting({
+      inquiryId: inquiry.id,
+      label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`,
+      customerName: inquiry.customerName,
+      actor,
+    });
+  }
 
   return updated;
 }
 
-export async function approveV2Quotation(inquiryId: string, actor: RequestActor) {
+/** A version the customer replaced is closed for Sales: no pricing approval or issue on it. */
+function assertSalesRequestNotCancelledByCustomer(inquiry: { salesOutcome?: string | null }) {
+  if (inquiry.salesOutcome === SALES_OUTCOME_CANCELLED_BY_CUSTOMER) {
+    throwCode(
+      'The customer cancelled this request and made a new version. Sales gets the new version when the customer approves and sends it.',
+      'CONFLICT'
+    );
+  }
+}
+
+export async function approveV2Quotation(
+  inquiryId: string,
+  actor: RequestActor,
+  options?: { alarmApprovalReason?: string }
+) {
   assertCanApproveQuotation(actor);
+  const scoped = await loadV2InquiryScoped(inquiryId, actor);
+  assertSalesRequestNotCancelledByCustomer(scoped);
+  assertVersionPriceable(scoped);
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
+  // Sales quotation: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
+  const pricingRule = await assertCanApproveSalesPricing(scoped.id, quotation, actor);
+  const alreadyApproved = Boolean(quotation.quotationApprovedAt);
 
   // rc7: a mapped line's Cable Master TDS is its technical offer — attach it before the readiness check.
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
@@ -647,46 +1060,86 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
     throwCode(readiness.blockingReasons.join('; '), 'QUOTATION_NOT_READY');
   }
 
-  const prisma = requirePrisma();
-  for (const line of quotation.lines) {
-    if (line.pricingSnapshot) {
-      await prisma.commercialPricingSnapshot.update({
-        where: { id: line.pricingSnapshot.id },
-        data: {
-          pricingStatus: 'PRICING_APPROVED',
-          approvalRequired: false,
-          approvedBy: actor.name || actor.email || 'approver',
-          approvedAt: new Date(),
-        },
-      });
+  // D12: on an internal/Sales quotation, approving pricing that carries an approval-required alarm needs a reason
+  // (at least 10 characters); the reason, the approver/time (above) and the approved lines/codes are stored with
+  // this same approval. Eland (VIP) is not covered (pricingRule.applies is false for it).
+  const approvalRequiredSnapshot = pricingRule.applies
+    ? approvalRequiredLineSnapshot(quotation.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes })))
+    : [];
+  const alarmApprovalReason = options?.alarmApprovalReason?.trim() || '';
+  if (approvalRequiredSnapshot.length > 0 && alarmApprovalReason.length < 10) {
+    // A line that can never be issued as it is: say what to fix, not that a reason is missing.
+    const blocked = quotation.lines.find((l) => hasHardBlockAlarm(asAlarmCodeArray((l as { alarmCodes?: unknown }).alarmCodes)));
+    if (blocked) {
+      const codes = asAlarmCodeArray((blocked as { alarmCodes?: unknown }).alarmCodes).filter(isPricingAlarmHardBlock);
+      throwCode(`Fix line ${blocked.lineNumber} first: ${codes.map(pricingAlarmLabel).join(' ')}`, 'BUSINESS_RULE_REQUIRED');
     }
-    await prisma.commercialQuotationLine.update({
-      where: { id: line.id },
-      data: { commercialStatus: 'PRICING_APPROVED' },
-    });
+    throwCode('A reason of at least 10 characters is required to approve pricing with alarms.', 'BUSINESS_RULE_REQUIRED');
   }
 
+  const prisma = requirePrisma();
   const approvedAt = new Date();
-  const updated = await prisma.commercialQuotation.update({
-    where: { id: quotation.id },
-    data: {
-      commercialPricingStatus: 'PRICING_APPROVED',
-      quotationApprovedBy: actor.name || actor.email || 'approver',
-      quotationApprovedAt: approvedAt,
-      technicalOfferStatus: 'READY',
-      commercialOfferStatus: 'READY',
-    },
-    include: { lines: { include: { pricingSnapshot: true } } },
-  });
+  // One transaction on the locked quotation row: a Price that lands between the check above and these writes either
+  // waits for the approval or is seen here, so the rule is checked again on what is approved.
+  const updated = await prisma.$transaction(async (tx) => {
+    const locked = await lockQuotationForApproval(tx, quotation.id);
+    if (!locked) throwCode('No V2 quotation found.', 'NOT_FOUND');
+    if (isQuotationIssued(locked)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
+    if (!sameSellingPrice(locked.sellingPrice, quotation.sellingPrice)) {
+      throwCode('The pricing changed while you were approving. Reload and check the new price.', 'CONFLICT');
+    }
+    // Re-checked through the transaction on the locked row; Eland (VIP) is not covered, so nothing to re-check.
+    if (pricingRule.applies) await assertCanApproveSalesPricing(scoped.id, locked, actor, tx);
+    // D12: recomputed on the locked row, not the pre-lock read, so a re-cost that lands between them is what is
+    // actually approved and stored (never a stale, already-superseded alarm set).
+    const lockedAlarmSnapshot = pricingRule.applies
+      ? approvalRequiredLineSnapshot(locked.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes })))
+      : [];
+    if (lockedAlarmSnapshot.length > 0 && alarmApprovalReason.length < 10) {
+      throwCode('A reason of at least 10 characters is required to approve pricing with alarms.', 'BUSINESS_RULE_REQUIRED');
+    }
+    for (const line of locked.lines) {
+      if (line.pricingSnapshot) {
+        await tx.commercialPricingSnapshot.update({
+          where: { id: line.pricingSnapshot.id },
+          data: {
+            pricingStatus: 'PRICING_APPROVED',
+            approvalRequired: false,
+            approvedBy: actor.name || actor.email || 'approver',
+            approvedAt: new Date(),
+          },
+        });
+      }
+      await tx.commercialQuotationLine.update({
+        where: { id: line.id },
+        data: { commercialStatus: 'PRICING_APPROVED' },
+      });
+    }
+    return tx.commercialQuotation.update({
+      where: { id: locked.id },
+      data: {
+        commercialPricingStatus: 'PRICING_APPROVED',
+        quotationApprovedBy: actor.name || actor.email || 'approver',
+        quotationApprovedAt: approvedAt,
+        technicalOfferStatus: 'READY',
+        commercialOfferStatus: 'READY',
+        pricingAlarmApprovalReason: lockedAlarmSnapshot.length > 0 ? alarmApprovalReason : null,
+        // One { lineId, codes } entry per line that needs approval — matched line by line at Issue, never as one
+        // merged set of codes (see alarmApprovalMatches).
+        pricingAlarmApprovedCodes: asJson(lockedAlarmSnapshot),
+      },
+      include: { lines: { include: { pricingSnapshot: true } } },
+    });
+  }, { timeout: 20_000 });
 
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'APPROVE_QUOTATION',
     newValue: { quotationApprovedAt: approvedAt.toISOString() },
-    message: `Approved V2 quotation ${quotation.quotationNumber} for issue`,
+    message: `Approved V2 quotation ${quotationLogRef(quotation)} for issue`,
   });
 
   try {
@@ -694,6 +1147,11 @@ export async function approveV2Quotation(inquiryId: string, actor: RequestActor)
     await syncStandardWorkflowAfterApprove(inquiryId, actor);
   } catch (err) {
     console.warn('[standard-workflow] approve sync skipped', err);
+  }
+
+  // A Sales quotation: its owner hears that the offer can be issued (Eland (VIP) keeps its notices as they were).
+  if (pricingRule.applies && !alreadyApproved) {
+    await notifySalesPricingApproved({ inquiryId: inquiry.id, label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`, customerName: inquiry.customerName, actor });
   }
 
   return updated;
@@ -704,20 +1162,16 @@ function metaRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
-function positiveTolerance(lines: Array<{ cableTolerancePercent?: unknown }>): number | null {
-  const values = lines
-    .map((line) => (line.cableTolerancePercent == null ? null : Number(line.cableTolerancePercent)))
-    .filter((value): value is number => value != null && Number.isFinite(value));
-  if (!values.length) return null;
-  const first = values[0];
-  return values.every((value) => Math.abs(value - first) < 0.0001) ? first : null;
-}
 
 async function buildIssuedOfferForQuotation(
   prisma: ReturnType<typeof requirePrisma>,
   inquiry: {
     id: string;
     inquiryNumber?: string | null;
+    inquiryDate?: Date | null;
+    incoterms?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
     customerName: string;
     contactPerson: string | null;
     customerReference: string | null;
@@ -728,11 +1182,16 @@ async function buildIssuedOfferForQuotation(
     lines?: Array<{
       id: string;
       cableTolerancePercent?: unknown;
+      configurationPayload?: unknown;
+      lineNumber?: number;
       requestedQuantity?: unknown;
       requestedLengthMeters?: unknown;
       cuttingLengthMeters?: unknown;
       drumSchedule?: unknown;
       drumType?: unknown;
+      commercialLineTotal?: unknown;
+      materialCost?: unknown;
+      materialNumber?: string | null;
     }>;
   },
   quotation: {
@@ -741,6 +1200,7 @@ async function buildIssuedOfferForQuotation(
     quotationNumber: string;
     versionNo: number;
     currency: string;
+    createdAt?: Date | null;
     validUntil?: Date | null;
     validityDays?: number | null;
     incoterms?: string | null;
@@ -759,7 +1219,7 @@ async function buildIssuedOfferForQuotation(
       materialNumber?: string | null;
       costingCalculationId?: string | null;
       sellingPrice?: unknown;
-      pricingSnapshot?: { unitSellingPrice?: unknown; finalSellingPrice?: unknown } | null;
+      pricingSnapshot?: { unitSellingPrice?: unknown; finalSellingPrice?: unknown; v2CostingCalculationId?: string | null } | null;
       inquiryLineId?: string | null;
       drumQuantity?: unknown;
       drumLengthMeters?: unknown;
@@ -769,27 +1229,37 @@ async function buildIssuedOfferForQuotation(
   issuedAt: Date
 ) {
   const meta = metaRecord(inquiry.commercialMetadata);
-  const rawDestination =
-    (typeof meta.deliveryDestination === 'string' && meta.deliveryDestination.trim()) ||
-    quotation.shipTo ||
-    'Doncaster';
-  const cleanDest = rawDestination
-    .replace(/^(?:UK\s*\/\s*|DAP\s*\/\s*)+/gi, '')
-    .trim() || 'Doncaster';
+  const { incoterms: resolvedIncoterms, destination: cleanDest } =
+    resolveOfferIncotermAndDestination({
+      quotationIncoterms: quotation.incoterms,
+      inquiryIncoterms: inquiry.incoterms,
+      metaIncoterms: typeof meta.incoterms === 'string' ? meta.incoterms : null,
+      quotationShipTo: quotation.shipTo,
+      metaDestination: typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null,
+      inquiryDeliveryTerms: quotation.deliveryTerms ?? inquiry.deliveryTerms,
+    });
 
   const customerRef =
     inquiry.customerReference ||
     (typeof meta.customerReference === 'string' && meta.customerReference.trim()) ||
     inquiry.inquiryNumber ||
-    'INQ-20261025-FDVP';
+    null;
 
   const customerCountry =
     (typeof meta.customerCountry === 'string' && meta.customerCountry.trim()) ||
-    'United Kingdom';
+    null;
 
   const offer = await prisma.financialOfferSnapshot.findFirst({
     where: { inquiryId: inquiry.id, isCurrent: true },
-    select: { id: true, productsTotal: true, shipmentTotal: true, inquiryTotal: true },
+    select: {
+      id: true,
+      productsTotal: true,
+      shipmentTotal: true,
+      inquiryTotal: true,
+      // Which groups' freight is inside the cable prices (the freight row then names it instead of 0.00).
+      warningsJson: true,
+      shipmentLines: { select: { shipmentGroupId: true, shipmentCostSnapshotId: true, groupTotal: true, typeLines: { select: { containerQuantity: true } } } },
+    },
   });
   const calcIds = quotation.lines.map((line) => line.costingCalculationId).filter((id): id is string => Boolean(id));
   const calculations = calcIds.length
@@ -800,6 +1270,15 @@ async function buildIssuedOfferForQuotation(
     : [];
   const weightByCalc = new Map(calculations.map((row) => [row.id, conductorWeightsFromCostingOutput(row.outputSnapshot)]));
 
+  // Owner decision 2: the tolerance test, the clause and the per-line labels read the inquiry line that each
+  // quotation line prints (by its link, else by line number); a quotation line with no inquiry line gets no label.
+  const toleranceLineFor = (line: { inquiryLineId?: string | null; lineNumber?: number | null }) =>
+    (line.inquiryLineId ? inquiry.lines?.find((il) => il.id === line.inquiryLineId) : undefined) ??
+    inquiry.lines?.find((il) => il.lineNumber === line.lineNumber);
+  const offerToleranceLines = quotation.lines
+    .map((line) => toleranceLineFor(line))
+    .filter((il): il is NonNullable<typeof il> => Boolean(il)) as OfferToleranceLine[];
+  const perLineTolerance = offerTolerancesDiffer(offerToleranceLines);
   const intermediateLines = quotation.lines.map((line) => {
     const inqLine = line.inquiryLineId
       ? inquiry.lines?.find((il) => il.id === line.inquiryLineId)
@@ -813,11 +1292,11 @@ async function buildIssuedOfferForQuotation(
     ) || 0;
     const drumQty = Number(
       parsedSchedule?.rows?.reduce((sum, r) => sum + (Number(r.noOfDrums) || 0), 0) ||
-      (inqLine?.requestedQuantity ?? line.drumQuantity ?? 1)
+      (inqLine?.requestedQuantity ?? line.drumQuantity ?? 0)
     );
     const cutM = Number(
       parsedSchedule?.rows?.[0]?.cuttingLengthM ||
-      (inqLine?.cuttingLengthMeters ?? line.drumLengthMeters ?? line.cuttingLengthMeters ?? 500)
+      (inqLine?.cuttingLengthMeters ?? line.drumLengthMeters ?? line.cuttingLengthMeters ?? 0)
     );
     const drumTotalM = scheduleTotalM > 0 ? scheduleTotalM : (drumQty > 0 && cutM > 0 ? drumQty * cutM : 0);
     const lengthM = drumTotalM > 0 ? drumTotalM : Number(line.plannedLengthM ?? line.lengthMeters);
@@ -837,9 +1316,17 @@ async function buildIssuedOfferForQuotation(
     // Format itemDescription to include subtitle code & drums if not already present
     let itemDescription = line.itemDescription;
     const matNum = line.materialNumber || inqLine?.materialNumber;
-    const subtext = `Code: ${matNum || '10009489'} · ${drumQty} Drums x ${cutM} m`;
-    if (!itemDescription.includes('Code:')) {
-      itemDescription = `${itemDescription}\n${subtext}`;
+    const subParts = [
+      matNum ? `Code: ${matNum}` : null,
+      drumQty > 0 && cutM > 0 ? `${drumQty} Drums x ${cutM} m` : null,
+    ].filter(Boolean);
+    if (subParts.length > 0 && !itemDescription.includes('Code:')) {
+      itemDescription = `${itemDescription}\n${subParts.join(' · ')}`;
+    }
+    // Owner decision (16 Dec 2026): when the lines' tolerances differ, each line states its own.
+    const toleranceLine = perLineTolerance ? toleranceLineFor(line) : undefined;
+    if (toleranceLine) {
+      itemDescription = withOfferLineTolerance(itemDescription, offerLineToleranceLabel(toleranceLine as OfferToleranceLine));
     }
 
     const kmNum = Math.max(0.001, moqKm || 1);
@@ -862,37 +1349,8 @@ async function buildIssuedOfferForQuotation(
     };
   });
 
-  const hasAllExplicit = intermediateLines.length > 0 && intermediateLines.every((l) => l.explicitLineTotal != null && l.explicitLineTotal > 0);
-  const sumExplicit = intermediateLines.reduce((sum, l) => sum + (l.explicitLineTotal || 0), 0);
-
-  const computedProductsTotal =
-    hasAllExplicit && sumExplicit > 0
-      ? Math.round(sumExplicit * 100) / 100
-      : quotation.sellingPrice != null && Number(quotation.sellingPrice) > 0
-      ? Number(quotation.sellingPrice)
-      : offer?.productsTotal != null && Number(offer.productsTotal) > 0
-      ? Number(offer.productsTotal)
-      : Math.round(sumExplicit * 100) / 100;
-
-  const totalMatCost = intermediateLines.reduce((sum, l) => sum + l.matCost, 0);
-  const useMatCost = totalMatCost > 0;
-  const totalBasis = useMatCost
-    ? totalMatCost
-    : intermediateLines.reduce((sum, l) => sum + l.estimatedWeightCostBasis, 0);
-
   const mappedLines = intermediateLines.map((line) => {
-    let lineTotal: number | null;
-    if (hasAllExplicit && line.explicitLineTotal != null) {
-      lineTotal = line.explicitLineTotal;
-    } else if (computedProductsTotal > 0 && totalBasis > 0) {
-      const basis = useMatCost ? line.matCost : line.estimatedWeightCostBasis;
-      lineTotal = Math.round(((basis / totalBasis) * computedProductsTotal) * 100) / 100;
-    } else if (computedProductsTotal > 0 && intermediateLines.length > 0) {
-      lineTotal = Math.round((computedProductsTotal / intermediateLines.length) * 100) / 100;
-    } else {
-      lineTotal = line.explicitLineTotal;
-    }
-
+    const lineTotal = line.explicitLineTotal != null && line.explicitLineTotal > 0 ? line.explicitLineTotal : null;
     const unitSellingPrice =
       lineTotal != null && line.moqKm != null && line.moqKm > 0
         ? Math.round((lineTotal / line.moqKm) * 100) / 100
@@ -911,53 +1369,40 @@ async function buildIssuedOfferForQuotation(
     };
   });
 
-  const finalProductsTotal =
-    mappedLines.length > 0 && mappedLines.every((l) => l.lineTotal != null)
-      ? Math.round(mappedLines.reduce((sum, l) => sum + (l.lineTotal || 0), 0) * 100) / 100
-      : computedProductsTotal;
+  const finalProductsTotal = resolveAuthoritativeOfferTotals({
+    quotationSellingPrice: quotation.sellingPrice,
+    lines: mappedLines.map((l) => ({ lineNumber: l.lineNumber, lineTotal: l.lineTotal })),
+  }).productsTotal;
 
-  const containerFreightMap: Record<string, number> = {
-    '20STD': 3100,
-    '40STD': 3300,
-    '40HQ': 3300,
-    '40OT': 3300,
-  };
-  const prefContainer = String(meta.preferredContainerType || '40HQ');
-  const fallbackFreight = containerFreightMap[prefContainer] || 3100;
-  const computedShipmentTotal =
-    offer?.shipmentTotal != null && Number(offer.shipmentTotal) > 0
-      ? Number(offer.shipmentTotal)
-      : meta.freightCost != null
-      ? Number(meta.freightCost)
-      : meta.shippingCost != null
-      ? Number(meta.shippingCost)
-      : fallbackFreight;
+  // Whenever a financial offer exists its shipment total is used, even 0 (freight costed into the cable prices).
+  const computedShipmentTotal = offerDocumentShipmentTotal(offer ? offer.shipmentTotal : null, meta);
 
-  const isVipOffer = Boolean(
-    meta.inquiryProcessCode === 'VIP_FAST_TRACK' ||
-    (inquiry.customerName || '').toLowerCase().includes('eland')
-  );
-  const resolvedValidUntil = isVipOffer
-    ? new Date(issuedAt.getTime() + 48 * 3600 * 1000)
-    : quotation.validUntil;
-  const resolvedValidityDays = isVipOffer ? 2 : quotation.validityDays;
-
-  const rawIncoterm = quotation.incoterms || inquiry.incoterms || meta.incoterms;
-  const resolvedIncoterms =
-    rawIncoterm === 'FOB' && cleanDest.toLowerCase().includes('doncaster')
-      ? 'DAP'
-      : (rawIncoterm || 'DAP');
+  const resolvedValidUntil = quotation.validUntil ?? null;
+  const resolvedValidityDays = quotation.validityDays ?? null;
 
   const computedGrandTotal = Math.round((finalProductsTotal + computedShipmentTotal) * 100) / 100;
 
-  let ownerName = quotation.quotationOwner || inquiry.quotationOwner || inquiry.salesAgent;
-  if (!ownerName || ownerName.toLowerCase().includes('david')) {
-    ownerName = 'Eng. Ahmed Hassan';
-  }
-  const ownerTitle = (typeof meta.ownerTitle === 'string' && meta.ownerTitle) || 'Export Sales Manager';
-  const ownerEmail = (typeof meta.ownerEmail === 'string' && meta.ownerEmail && !meta.ownerEmail.includes('david'))
-    ? meta.ownerEmail
-    : 'info@energyacables.com';
+  // Every group's freight inside the cable prices (from the offer, else from the prices' costings), as the screens.
+  const freightCoverage = (
+    await loadFreightCoverage(prisma, [
+      {
+        id: inquiry.id,
+        lineIds: (inquiry.lines ?? []).map((l) => l.id),
+        pricedLines: quotation.lines
+          .filter((l): l is typeof l & { inquiryLineId: string } => Boolean(l.inquiryLineId))
+          .map((l) => ({ inquiryLineId: l.inquiryLineId, pricedCalculationId: l.pricingSnapshot?.v2CostingCalculationId ?? null })),
+        offer,
+      },
+    ])
+  ).get(inquiry.id);
+
+  const rawOwner = quotation.quotationOwner || inquiry.quotationOwner || inquiry.salesAgent || null;
+  const ownerName = rawOwner && !rawOwner.toLowerCase().includes('david') ? rawOwner : null;
+  const ownerTitle = (typeof meta.ownerTitle === 'string' && meta.ownerTitle) || null;
+  const ownerEmail =
+    typeof meta.ownerEmail === 'string' && meta.ownerEmail && !meta.ownerEmail.includes('david')
+      ? meta.ownerEmail
+      : null;
 
   return buildIssuedCommercialOfferDocument({
     quotationNumber: quotation.quotationNumber,
@@ -970,7 +1415,8 @@ async function buildIssuedOfferForQuotation(
     destination: cleanDest,
     paymentTerms: quotation.paymentTerms,
     deliveryTerms: quotation.deliveryTerms,
-    tolerancePercent: positiveTolerance(inquiry.lines || []),
+    // No quotation line matched an inquiry line: the template's clause applies.
+    toleranceText: offerToleranceClauseText(offerToleranceLines),
     copperBase: meta.copperPriceRate,
     aluminiumBase: meta.aluminiumPriceRate,
     metalCurrency: typeof meta.copperPriceCurrency === 'string' ? meta.copperPriceCurrency : quotation.currency,
@@ -978,6 +1424,7 @@ async function buildIssuedOfferForQuotation(
     financialOfferSnapshotId: offer?.id ?? null,
     productsTotal: finalProductsTotal,
     shipmentTotal: computedShipmentTotal,
+    freightIncludedInPrices: Boolean(freightCoverage?.allGroupsCosted),
     grandTotal: computedGrandTotal,
     customerName: inquiry.customerName,
     contactPerson: inquiry.contactPerson,
@@ -1001,6 +1448,10 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
     select: {
       id: true,
       inquiryNumber: true,
+      inquiryDate: true,
+      incoterms: true,
+      paymentTerms: true,
+      deliveryTerms: true,
       customerName: true,
       contactPerson: true,
       customerReference: true,
@@ -1016,6 +1467,7 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
           cableDescription: true,
           materialCost: true,
           cableTolerancePercent: true,
+          configurationPayload: true,
           requestedQuantity: true,
           requestedLengthMeters: true,
           cuttingLengthMeters: true,
@@ -1026,20 +1478,47 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
     },
   });
   if (!inquiry) throwCode('Inquiry not found.', 'NOT_FOUND');
-  const doc = await buildIssuedOfferForQuotation(prisma, inquiry, quotation, new Date());
-  return { ...doc, draft: true as const };
+  const documentDate = quotation.createdAt ?? inquiry.inquiryDate ?? new Date();
+  const doc = await buildIssuedOfferForQuotation(prisma, inquiry, quotation, documentDate);
+  // A VIP offer shows its quotation number only once Sales issues it; before that it is a numberless draft.
+  // The placeholder a draft carries is never printed.
+  const hideNumber =
+    !isQuotationIssued(quotation) && (canCalculateInquiry(inquiry) || isDraftQuotationPlaceholder(quotation.quotationNumber));
+  return { ...doc, quotationNumber: hideNumber ? '' : doc.quotationNumber, draft: true as const };
 }
 
 export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   assertCanIssueQuotation(actor);
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  // B3: on a Sales quotation only its Sales owner (or a Sales manager / administrator) issues the offer.
+  await assertSalesOfferOwner(inquiry, actor, 'ISSUE');
+  assertSalesRequestNotCancelledByCustomer(inquiry);
+  assertVersionPriceable(inquiry);
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Quotation already issued.', 'CONFLICT');
+  // Safety net: a VIP draft gets its real number at "Approve & Send to Sales"; never issue the placeholder.
+  if (isDraftQuotationPlaceholder(quotation.quotationNumber)) {
+    throwCode(
+      'This offer has no quotation number yet. The customer must approve it and send it to Sales before it can be issued.',
+      'INVALID_STATE'
+    );
+  }
   if (!quotation.quotationApprovedAt) {
     throwCode('Quotation must be approved before issue.', 'BUSINESS_RULE_REQUIRED');
   }
 
+  // R13-5: an approved Urgent request let the Technical Office release without the technical offer (TDS), never Issue.
+  // The same coverage function as Release decides; the Cable Master sheet the system attaches on its own does not count.
+  const urgentTdsMissing = await issueMissingUploadedTds(inquiryId);
+  if (urgentTdsMissing.length > 0) {
+    throwCode(
+      `Upload the technical offer (TDS) for line ${urgentTdsMissing.join(', ')} before issue. Urgent deferred it to Costing; Issue always needs it.${await approvedTdsVersionNotes(inquiry.id, urgentTdsMissing)}`,
+      'QUOTATION_NOT_READY'
+    );
+  }
+  // R13-14.3: a line covered by an approved TDS is issued with that file; if it cannot be put there, nothing is issued.
+  await attachApprovedLineTds(inquiry.id, actor);
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
   const { lines: readinessLines } = await loadLineReadinessInputs(inquiryId, actor);
   const decision5Signed = (await loadDecision5SignOff()).signed;
@@ -1051,19 +1530,31 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   if (!readiness.ready) {
     throwCode(readiness.blockingReasons.join('; '), 'QUOTATION_NOT_READY');
   }
-  // rc7: an offer worth 0.00 is never sent to the customer (e.g. custom cables not costed yet).
-  const offerTotal = quotation.lines.reduce(
-    (sum, l) => sum + (Number((l as { pricingSnapshot?: { finalSellingPrice?: unknown } | null }).pricingSnapshot?.finalSellingPrice ?? (l as { sellingPrice?: unknown }).sellingPrice ?? 0) || 0),
-    0
-  );
-  if (!(offerTotal > 0) && !(Number(quotation.sellingPrice) > 0)) {
-    throwCode('The offer total is 0.00: price every cable (Costing) before issuing it to the customer.', 'QUOTATION_NOT_READY');
+  // Authoritative single totals rule (F-006 / rc7): identical check used by both issue guard & document builder.
+  const totalsCheck = resolveAuthoritativeOfferTotals({
+    quotationSellingPrice: quotation.sellingPrice,
+    lines: quotation.lines.map((l) => ({
+      lineNumber: l.lineNumber,
+      lineTotal:
+        (l as { pricingSnapshot?: { finalSellingPrice?: unknown } | null }).pricingSnapshot?.finalSellingPrice ??
+        (l as { sellingPrice?: unknown }).sellingPrice,
+    })),
+  });
+  if (!totalsCheck.validForIssue) {
+    throwCode(
+      totalsCheck.blockingMessage || 'Quotation totals are incomplete or inconsistent for issue.',
+      'QUOTATION_NOT_READY'
+    );
   }
 
   const prisma = requirePrisma();
   const issuedAt = new Date();
+  // Sales quotation: the line writes (technical offer files, lineage) join the Issue's transaction, after the row
+  // lock, so a refused Issue (409) writes nothing. Eland (VIP) writes them before, as it always did.
+  const salesIssue = salesPricingApprovalApplies(inquiry);
 
   const lineSnapshots = [];
+  const lineUpdates: Array<{ id: string; data: Prisma.CommercialQuotationLineUpdateInput }> = [];
   for (const line of quotation.lines) {
     const readinessLine = readinessLines.find((l) => l.lineId === line.inquiryLineId);
     const attachmentMeta = (readinessLine?.attachments || [])
@@ -1076,29 +1567,28 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
         capturedAt: a.createdAt,
       }));
 
-    await prisma.commercialQuotationLine.update({
-      where: { id: line.id },
-      data: {
-        technicalOfferAttachmentIds: asJson(attachmentMeta),
-        lineageSnapshot:
-          line.lineageSnapshot ||
-          (readinessLine?.handoff &&
-          readinessLine.configurationSnapshot &&
-          readinessLine.costingCalculation &&
-          readinessLine.costingRun
-            ? asJson(
-                buildLineageSnapshot({
-                  configurationSnapshot: readinessLine.configurationSnapshot,
-                  cuttingPlan: readinessLine.cuttingPlan,
-                  handoff: readinessLine.handoff,
-                  costingCalculation: readinessLine.costingCalculation,
-                  costingRun: readinessLine.costingRun,
-                  pricingSnapshot: readinessLine.pricingSnapshot,
-                })
-              )
-            : undefined),
-      },
-    });
+    const lineData: Prisma.CommercialQuotationLineUpdateInput = {
+      technicalOfferAttachmentIds: asJson(attachmentMeta),
+      lineageSnapshot:
+        line.lineageSnapshot ||
+        (readinessLine?.handoff &&
+        readinessLine.configurationSnapshot &&
+        readinessLine.costingCalculation &&
+        readinessLine.costingRun
+          ? asJson(
+              buildLineageSnapshot({
+                configurationSnapshot: readinessLine.configurationSnapshot,
+                cuttingPlan: readinessLine.cuttingPlan,
+                handoff: readinessLine.handoff,
+                costingCalculation: readinessLine.costingCalculation,
+                costingRun: readinessLine.costingRun,
+                pricingSnapshot: readinessLine.pricingSnapshot,
+              })
+            )
+          : undefined),
+    };
+    if (salesIssue) lineUpdates.push({ id: line.id, data: lineData });
+    else await prisma.commercialQuotationLine.update({ where: { id: line.id }, data: lineData });
 
     lineSnapshots.push({
       lineNumber: line.lineNumber,
@@ -1121,7 +1611,38 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     ) as unknown as typeof commercialOfferSnapshot;
   }
 
+  // Sales quotation: the Issue writes on the locked row only if nothing it read changed since (a Price, an approval or
+  // another Issue that committed meanwhile wins: 409, nothing written). Eland (VIP) issues as before.
   const updated = await prisma.$transaction(async (tx) => {
+    if (salesIssue) {
+      // B3: the Sales owner again, through this transaction (a Change owner meanwhile wins).
+      const locked = await lockQuotationForSalesIssue(tx, quotation, { inquiry, actor });
+
+      // D12: pricing-alarm hard blocks and approval, re-read on the locked row so nothing committed after Approve
+      // (a re-cost, a changed line) slips through between the read above and this write.
+      const liveAlarmCodes = locked.lines.flatMap((l) => asAlarmCodeArray((l as { alarmCodes?: unknown }).alarmCodes));
+      if (hasHardBlockAlarm(liveAlarmCodes)) {
+        const labels = Array.from(new Set(liveAlarmCodes.filter(isPricingAlarmHardBlock).map(pricingAlarmLabel)));
+        throwCode(`Quotation is not ready to issue: ${labels.join(' ')}`, 'QUOTATION_NOT_READY');
+      }
+      const approvalRequiredSnapshot = approvalRequiredLineSnapshot(
+        locked.lines.map((l) => ({ id: l.id, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes }))
+      );
+      if (
+        approvalRequiredSnapshot.length > 0 &&
+        !alarmApprovalMatches(
+          (locked as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes,
+          approvalRequiredSnapshot
+        )
+      ) {
+        throwCode(
+          'Quotation pricing has alarms that need approval by a Sales manager of this region or an Admin before issue. Approve the pricing again.',
+          'QUOTATION_NOT_READY'
+        );
+      }
+
+      for (const u of lineUpdates) await tx.commercialQuotationLine.update({ where: { id: u.id }, data: u.data });
+    }
     const q = await tx.commercialQuotation.update({
       where: { id: quotation.id },
       data: {
@@ -1143,6 +1664,10 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     let inquiryStatus = inquiry.status;
     if (canCalculateInquiry(inquiry) && inquiryStatus !== 'QUOTED') {
       inquiryStatus = await advanceVipInquiryToReadyForCommercial(tx, inquiry);
+    } else if (costingDoneOnTechnicalOfficePath(inquiry) && inquiryStatus !== 'QUOTED') {
+      // The Technical Office path never moves the inquiry status: Sales created it (DRAFT), the Technical Office
+      // reviewed it and Costing costed it on the path. It walks the same legal steps to QUOTED as a VIP issue.
+      inquiryStatus = await advanceInquiryAlongIssueLadder(tx, inquiry);
     }
     if (inquiryStatus !== 'QUOTED') {
       assertV2StatusTransition(inquiryStatus as never, 'QUOTED');
@@ -1166,7 +1691,7 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'ISSUE',
     newValue: {
       issuedAt: issuedAt.toISOString(),
@@ -1216,7 +1741,8 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
       const customerUserIds: string[] = [];
       if (inquiry.customerMasterId) {
         const links = await prisma.customerUser.findMany({
-          where: { customerId: inquiry.customerMasterId, status: 'ACTIVE' },
+          // A6: no "Offer ready" notice (in-app or e-mail) for an INACTIVE company.
+          where: { customerId: inquiry.customerMasterId, ...ACTIVE_COMPANY_LINK },
           select: { userAccountId: true, userAccount: { select: { email: true } } },
         });
         for (const link of links) {
@@ -1275,8 +1801,14 @@ export async function reviseV2Quotation(
   assertCanManageQuotations(actor);
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
+  // B3: Revise makes a new offer draft, so on a Sales quotation it is the Create draft step: its Sales owner (or a
+  // Sales manager / administrator) only, before anything is written. The custom-cable revise-quotation route comes
+  // through here too. An Eland (VIP) inquiry is not covered.
+  await assertSalesOfferOwner(quotation.inquiry, actor, 'CREATE_DRAFT');
 
   const prisma = requirePrisma();
+  // A6: no new quotation version for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, quotation.customerMasterId);
   const nextVersionNo = quotation.versionNo + 1;
   // Inquiry lines that became ready after V1 (custom cables priced by Costing) join the new version.
   const alreadyQuoted = new Set(quotation.lines.map((l) => l.inquiryLineId).filter(Boolean));
@@ -1306,6 +1838,7 @@ export async function reviseV2Quotation(
         versionNo: nextVersionNo,
         isCurrent: true,
         supersedesQuotationId: quotation.id,
+        // Pre-issue V2 quotations stay OPEN until issued (SUBMITTED) or decided (ACCEPTED / REJECTED).
         status: 'OPEN',
         workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
         currency: quotation.currency,
@@ -1317,6 +1850,8 @@ export async function reviseV2Quotation(
         inquiryVersionNo: quotation.inquiryVersionNo,
         materialCostTotal: quotation.materialCostTotal,
         commercialPricingStatus: 'NOT_CONFIGURED',
+        salesMarginPercent: quotation.salesMarginPercent,
+        salesDiscountPercent: quotation.salesDiscountPercent,
         technicalOfferStatus: 'NOT_READY',
         commercialOfferStatus: 'NOT_READY',
         sellingPrice: null,
@@ -1355,6 +1890,8 @@ export async function reviseV2Quotation(
             drumPlanLinesSnapshot: l.drumPlanLinesSnapshot,
             lineageSnapshot: l.lineageSnapshot,
             notes: l.notes,
+            salesMarginPercent: l.salesMarginPercent,
+            salesDiscountPercent: l.salesDiscountPercent,
           })).concat(
             additionalLines.map((l) => ({
               lineNumber: l.lineNumber,
@@ -1389,10 +1926,10 @@ export async function reviseV2Quotation(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${nextVersionNo}`,
+    entityId: quotationAuditId(quotation, nextVersionNo),
     action: 'REVISE',
     newValue: { supersedesVersionNo: quotation.versionNo, addedInquiryLineIds: additionalLines.map((l) => l.id) },
-    message: `Revised V2 quotation ${quotation.quotationNumber} to V${nextVersionNo}`,
+    message: `Revised V2 quotation ${quotationLogRef(quotation)} to V${nextVersionNo}`,
   });
 
   return revised;
@@ -1436,6 +1973,16 @@ export async function createV2QuotationDraftForVipCalculate(
   if (existing && !isQuotationIssued(existing)) {
     await syncVipDraftLinesFromInquiry(existing.id, inquiry, lines, actor);
     return (await getV2CurrentQuotation(inquiry.id, actor)) ?? existing;
+  }
+
+  // VIP Fast Track: the customer's draft offer has no quotation number yet. The real number is reserved
+  // at "Approve & Send to Sales" (continuing the earlier version's number) and shown once Sales issues it.
+  if (canCalculateInquiry(inquiry)) {
+    return createV2QuotationDraft(inquiryId, actor, {
+      ...options,
+      vipOrchestratorBypassRbac: true,
+      draftPlaceholderNumber: true,
+    });
   }
 
   if (inquiry.supersedesInquiryId) {
@@ -1498,6 +2045,17 @@ async function syncVipDraftLinesFromInquiry(
       },
     });
   }
+  await prisma.commercialQuotation.update({
+    where: { id: quotationId },
+    data: {
+      currency: inquiry.currency,
+      incoterms: inquiry.incoterms,
+      paymentTerms: inquiry.paymentTerms,
+      deliveryTerms: inquiry.deliveryTerms,
+      inquiryVersionNo: inquiry.versionNo,
+      inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
+    },
+  });
 }
 
 /**
@@ -1623,10 +2181,10 @@ export async function returnV2Quotation(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: 'RETURN_QUOTATION',
     newValue: { reason: trimmed, quotationReturnedAt: returnedAt.toISOString() },
-    message: `Returned V2 quotation ${quotation.quotationNumber}: ${trimmed}`,
+    message: `Returned V2 quotation ${quotationLogRef(quotation)}: ${trimmed}`,
   });
 
   try {
@@ -1640,7 +2198,7 @@ export async function returnV2Quotation(
     const { notifyStandardWorkflowEvent } = await import('./standardWorkflowNotifications');
     await notifyStandardWorkflowEvent({
       eventCode: 'STANDARD_QUOTATION_RETURNED',
-      title: `Quotation returned: ${quotation.quotationNumber}`,
+      title: `Quotation returned: ${quotationLogRef(quotation)}`,
       message: trimmed,
       inquiryId,
       notifyRole: 'SALES_MANAGER',
@@ -1655,7 +2213,7 @@ export async function returnV2Quotation(
         const { createUserNotification } = await import('./userNotificationService');
         await createUserNotification({
           userAccountId: owner.id,
-          title: `Quotation returned: ${quotation.quotationNumber}`,
+          title: `Quotation returned: ${quotationLogRef(quotation)}`,
           message: trimmed,
           eventCode: 'STANDARD_QUOTATION_RETURNED',
           entityType: 'CommercialInquiry',
@@ -1670,13 +2228,65 @@ export async function returnV2Quotation(
   return updated;
 }
 
+const EARLIER_VERSION_DECISION_MESSAGE =
+  'This is an earlier version. Open the current version of the inquiry to decide on its offer.';
+
+/** When a decision update claimed no row, says so plainly if the version was superseded meanwhile. */
+async function throwIfVersionSuperseded(db: Pick<Prisma.TransactionClient, 'commercialInquiry'>, inquiryId: string) {
+  const row = await db.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { isCurrent: true } });
+  if (row && row.isCurrent === false) throwCode(EARLIER_VERSION_DECISION_MESSAGE, 'CONFLICT');
+}
+
+/**
+ * B2: a decision Sales records on the customer's behalf (the customer is not on the portal). Built only by
+ * customerReplyOnBehalfService, after it checked who may record it on this quotation.
+ */
+export interface CustomerDecisionOnBehalf {
+  record: CustomerReplyRecord;
+  /** The customer's written acceptance, already stored (writeStoredFile); kept as an attachment of the version. */
+  attachment: { storedFileId: string; fileName: string; mimeType: string; byteSize: number } | null;
+}
+
+/** Keeps the reply (and its attachment) on the inquiry version, in the decision's own transaction. */
+async function writeCustomerReplyRecord(db: Prisma.TransactionClient, inquiryId: string, onBehalf: CustomerDecisionOnBehalf) {
+  let record = onBehalf.record;
+  if (onBehalf.attachment) {
+    const row = await db.commercialInquiryAttachment.create({
+      data: {
+        inquiryId,
+        fileName: onBehalf.attachment.fileName,
+        mimeType: onBehalf.attachment.mimeType,
+        byteSize: onBehalf.attachment.byteSize,
+        content: null,
+        storedFileId: onBehalf.attachment.storedFileId,
+        uploadedBy: record.recordedByName,
+      },
+      select: { id: true },
+    });
+    record = { ...record, attachmentId: row.id, attachmentName: onBehalf.attachment.fileName };
+  }
+  // One key only, written in place, so a flow action saving the lock at the same moment is not lost.
+  await db.$executeRaw`
+    UPDATE "CommercialInquiry"
+    SET "commercialMetadata" = jsonb_set(COALESCE("commercialMetadata", '{}'::jsonb), ${[CUSTOMER_REPLY_ON_BEHALF_KEY]}::text[], ${JSON.stringify(record)}::jsonb, true)
+    WHERE id = ${inquiryId}`;
+}
+
 export async function recordCustomerQuotationDecision(
   inquiryId: string,
   actor: RequestActor,
-  input: { decision: 'ACCEPT' | 'REJECT' | 'CLARIFICATION'; reason?: string }
+  input: { decision: 'ACCEPT' | 'REJECT' | 'CLARIFICATION'; reason?: string },
+  options: { onBehalf?: CustomerDecisionOnBehalf } = {}
 ) {
-  if (actor.userType !== 'customer') {
+  const decidedAt = new Date();
+  // The reply Sales recorded carries the decision's own time, so the page can tell it belongs to this decision.
+  const onBehalf = options.onBehalf ? { ...options.onBehalf, record: { ...options.onBehalf.record, recordedAt: decidedAt.toISOString() } } : null;
+  const actorKind: CustomerDecisionActorKind = onBehalf ? 'SALES_ON_BEHALF' : 'CUSTOMER';
+  if (actorKind === 'CUSTOMER' && actor.userType !== 'customer') {
     throwCode('Only the customer can record a quotation decision.', 'UNAUTHORIZED');
+  }
+  if (actorKind === 'SALES_ON_BEHALF' && actor.userType === 'customer') {
+    throwCode('Customers record their decision themselves.', 'UNAUTHORIZED');
   }
   const decision = input.decision;
   const reason = String(input.reason || '').trim();
@@ -1685,6 +2295,11 @@ export async function recordCustomerQuotationDecision(
   }
 
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  // Owner decision (16 Dec 2026): an offer is decided only on the inquiry's current version. An earlier
+  // version (or a history snapshot) keeps its offer as history, even when nobody decided on it.
+  if (inquiry.isCurrent === false) {
+    throwCode(EARLIER_VERSION_DECISION_MESSAGE, 'CONFLICT');
+  }
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation || !isQuotationIssued(quotation)) {
     throwCode('Only issued quotations can be accepted, rejected, or clarified.', 'UNAUTHORIZED');
@@ -1694,8 +2309,9 @@ export async function recordCustomerQuotationDecision(
   }
 
   const prisma = requirePrisma();
-  const decidedAt = new Date();
-  const decidedBy = actor.name || actor.email || actor.id || 'customer';
+  const decidedBy = onBehalf
+    ? onBehalfDecidedBy(onBehalf.record.recordedByName)
+    : actor.name || actor.email || actor.id || 'customer';
   const status =
     decision === 'ACCEPT' ? 'ACCEPTED' : decision === 'REJECT' ? 'REJECTED' : quotation.status;
 
@@ -1703,6 +2319,8 @@ export async function recordCustomerQuotationDecision(
   const decisionWhere = {
     id: quotation.id,
     OR: [{ customerDecision: null }, { customerDecision: 'CLARIFICATION' as const }],
+    // Owner decision 4: checked again inside the update, so a version superseded meanwhile cannot decide.
+    inquiry: { isCurrent: true },
   };
 
   let updated: Awaited<ReturnType<typeof getV2CurrentQuotation>>;
@@ -1718,8 +2336,11 @@ export async function recordCustomerQuotationDecision(
     } = await import('./inquiryPortalLifecycleRepository');
     const { withPortalLifecycle } = await import('../domain/inquiryPortalLifecycle');
     const { allocateSalesOrderNumber } = await import('./salesOrderNumbering');
-    const salesOrderNumber = await allocateSalesOrderNumber(actor);
     const acceptedAt = decidedAt.toISOString();
+    // R13-10B: when the family already has a live Sales Order (made from an earlier version), the accepted revised version opens no second order:
+    // it prepares an amendment of that order for the Sales owner (told after this commits).
+    let preparedAmendment: Awaited<ReturnType<typeof import('./salesOrderRevisions/salesOrderAmendmentService').prepareSalesOrderAmendment>> = null;
+    let revisedDirectly: import('./salesOrderRevisions/salesOrderAmendmentService').ApprovalDone | null = null;
 
     try {
       updated = await prisma.$transaction(async (tx) => {
@@ -1735,6 +2356,7 @@ export async function recordCustomerQuotationDecision(
           },
         });
         if (gated.count === 0) {
+          await throwIfVersionSuperseded(tx, inquiry.id);
           throwCode('Quotation already ACCEPT.', 'CONFLICT');
         }
 
@@ -1744,14 +2366,30 @@ export async function recordCustomerQuotationDecision(
         });
         const inquiryRow = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
 
-        await createPortalSalesOrder(tx, {
-          current: inquiryRow,
-          quotation: quoteRow,
-          createdBy: decidedBy,
-          status: 'DRAFT',
-          salesOrderNumber,
-          idempotencyKey: draftOrderIdempotencyKey(quotation.id),
-        });
+        const { findFamilyLiveOrder } = await import('./salesOrderRevisions/salesOrderFamily');
+        const familyOrder = await findFamilyLiveOrder(tx, inquiry.id);
+        if (familyOrder && familyOrder.quotationId !== quotation.id) {
+          const { prepareSalesOrderAmendment, applyRevisedVersionDirectly, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+          if (revisedVersionUpdatesOrderDirectly(inquiryRow)) {
+            // VIP (owner answer O52): the order follows the accepted revised offer directly, same number, no approval step.
+            revisedDirectly = await applyRevisedVersionDirectly(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'A', actor });
+          } else {
+            preparedAmendment = await prepareSalesOrderAmendment(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'A', actor });
+          }
+        } else if (!familyOrder) {
+          // A number is used only when an order is really created (never for an amendment, never for a version that already has its order).
+          const salesOrderNumber = await allocateSalesOrderNumber(actor);
+          await createPortalSalesOrder(tx, {
+            // A reply Sales recorded carries the customer's PO: it goes onto the draft Sales Order only (the inquiry's
+            // own customer reference is unchanged). The customer's portal Accept is unchanged.
+            current: onBehalf?.record.customerReference ? { ...inquiryRow, customerReference: onBehalf.record.customerReference } : inquiryRow,
+            quotation: quoteRow,
+            createdBy: decidedBy,
+            status: 'DRAFT',
+            salesOrderNumber,
+            idempotencyKey: draftOrderIdempotencyKey(quotation.id),
+          });
+        }
 
         await tx.commercialInquiry.update({
           where: { id: inquiry.id },
@@ -1766,6 +2404,7 @@ export async function recordCustomerQuotationDecision(
             modifiedBy: decidedBy,
           },
         });
+        if (onBehalf) await writeCustomerReplyRecord(tx, inquiry.id, onBehalf);
 
         return quoteRow;
       });
@@ -1776,20 +2415,35 @@ export async function recordCustomerQuotationDecision(
       }
       throw err;
     }
-  } else {
-    const gated = await prisma.commercialQuotation.updateMany({
-      where: decisionWhere,
-      data: {
-        customerDecision: decision,
-        customerDecisionReason: reason || null,
-        customerDecisionAt: decidedAt,
-        customerDecisionBy: decidedBy,
-        status,
-      },
-    });
-    if (gated.count === 0) {
-      throwCode(`Quotation already ${quotation.customerDecision || 'decided'}.`, 'CONFLICT');
+    if (preparedAmendment) {
+      const { notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      await notifyOwnersOfAmendment(preparedAmendment, inquiry.id);
     }
+    if (revisedDirectly) {
+      const { notifyPlanningOfRevision } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      await notifyPlanningOfRevision(revisedDirectly);
+    }
+  } else {
+    const decideOpen = async (db: Prisma.TransactionClient) => {
+      const gated = await db.commercialQuotation.updateMany({
+        where: decisionWhere,
+        data: {
+          customerDecision: decision,
+          customerDecisionReason: reason || null,
+          customerDecisionAt: decidedAt,
+          customerDecisionBy: decidedBy,
+          status,
+        },
+      });
+      if (gated.count === 0) {
+        await throwIfVersionSuperseded(db, inquiry.id);
+        throwCode(`Quotation already ${quotation.customerDecision || 'decided'}.`, 'CONFLICT');
+      }
+      if (onBehalf) await writeCustomerReplyRecord(db, inquiry.id, onBehalf);
+    };
+    // The customer's own decision is one update, as before; a reply Sales records also keeps its record with it.
+    if (onBehalf) await prisma.$transaction((tx) => decideOpen(tx));
+    else await decideOpen(prisma as unknown as Prisma.TransactionClient);
     updated = await prisma.commercialQuotation.findUniqueOrThrow({
       where: { id: quotation.id },
       include: { lines: { include: { pricingSnapshot: true } }, inquiry: true },
@@ -1800,11 +2454,27 @@ export async function recordCustomerQuotationDecision(
     actorId: actor.id,
     actorName: actor.name || actor.email,
     entity: 'CommercialQuotation',
-    entityId: `${quotation.quotationNumber}-V${quotation.versionNo}`,
+    entityId: quotationAuditId(quotation),
     action: `CUSTOMER_${decision}`,
-    newValue: { decision, reason: reason || null },
-    message: `Customer ${decision} on quotation ${quotation.quotationNumber}`,
+    newValue: onBehalf
+      ? { decision, reason: reason || null, actorKind, ...onBehalf.record }
+      : { decision, reason: reason || null },
+    message: onBehalf
+      ? `Customer ${decision} on quotation ${quotation.quotationNumber}, recorded by ${onBehalf.record.recordedByName} on behalf of the customer`
+      : `Customer ${decision} on quotation ${quotation.quotationNumber}`,
   });
+  if (onBehalf) {
+    // The inquiry's own activity (Workflow section) shows who recorded the reply and what the customer said.
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialInquiry',
+      entityId: inquiry.inquiryNumber,
+      action: 'CUSTOMER_REPLY_RECORDED_BY_SALES',
+      newValue: { actorKind, ...onBehalf.record },
+      message: customerReplySummary(onBehalf.record),
+    }).catch((err) => console.warn('[customer-reply] inquiry audit failed', inquiry.inquiryNumber, err));
+  }
 
   if (decision === 'ACCEPT') {
     try {
@@ -1821,7 +2491,7 @@ export async function recordCustomerQuotationDecision(
     await notifyStandardWorkflowEvent({
       eventCode: decision === 'CLARIFICATION' ? 'STANDARD_CLARIFICATION_REQUESTED' : 'STANDARD_CUSTOMER_DECISION',
       title: `Customer ${decision.toLowerCase()}: ${quotation.quotationNumber}`,
-      message: reason || `Customer recorded ${decision} for ${inquiry.inquiryNumber}.`,
+      message: onBehalf ? customerReplySummary(onBehalf.record) : reason || `Customer recorded ${decision} for ${inquiry.inquiryNumber}.`,
       inquiryId: inquiry.id,
       inquiryNumber: inquiry.inquiryNumber,
       customerMasterId: inquiry.customerMasterId,

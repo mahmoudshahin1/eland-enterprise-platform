@@ -14,8 +14,15 @@ export default function AuditTrailPage() {
   const [searchParams] = useSearchParams();
   const [q, setQ] = useState(searchParams.get('q') || '');
   const [entity, setEntity] = useState(searchParams.get('entity') || '');
+  const [actorId, setActorId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 50;
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [entities, setEntities] = useState<Array<{ entity: string; count: number }>>([]);
+  const [total, setTotal] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,20 +31,22 @@ export default function AuditTrailPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchAudit(jwtToken, q.trim(), entity);
+      const res = await fetchAudit(jwtToken, q.trim(), entity, { actorId: actorId.trim(), from, to, page, pageSize });
       setRows(res.events);
       setEntities(res.entities);
+      setTotal(res.total);
+      setHasNext(res.hasNext);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [jwtToken, q, entity]);
+  }, [jwtToken, q, entity, actorId, from, to, page]);
 
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jwtToken, entity]);
+  }, [jwtToken, entity, page]);
 
   const exportCsv = () => {
     const head = ['Time', 'User', 'Record type', 'Record', 'Action', 'Details'];
@@ -66,6 +75,7 @@ export default function AuditTrailPage() {
         className="flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          setPage(1);
           void load();
         }}
       >
@@ -83,6 +93,12 @@ export default function AuditTrailPage() {
             ))}
           </select>
         </label>
+        <label className="eq-label">
+          Actor ID
+          <input className="eq-input" value={actorId} onChange={(e) => setActorId(e.target.value)} placeholder="user id" />
+        </label>
+        <label className="eq-label">From<input type="date" className="eq-input" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="eq-label">To<input type="date" className="eq-input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <button type="submit" className="eq-btn inline-flex items-center gap-1.5"><Search size={14} aria-hidden /> Search</button>
       </form>
       {error ? <div role="alert" className="border border-[#f05335] bg-[#fdeeea] px-3 py-2 text-[14px]">{error}</div> : null}
@@ -109,7 +125,13 @@ export default function AuditTrailPage() {
           </tbody>
         </table>
       </section>
-      <p className="eq-muted">Showing the latest {rows.length} events (up to 300). Narrow the search to go further back.</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="eq-muted">Showing {rows.length} of {total} events · page {page}</p>
+        <div className="flex gap-2">
+          <button type="button" className="eq-btn2" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button>
+          <button type="button" className="eq-btn2" disabled={!hasNext || loading} onClick={() => setPage((value) => value + 1)}>Next</button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,647 @@
+From a58ce1feceddcdfc2324d5a6cb8bbb44fe1a7225 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 11:09:52 +0000
+Subject: [PATCH 2/2] Eland customer: Where your request is, by department,
+ from server data
+
+A domain rule maps the request's custom cable states, the Sales holder and the issued
+offer to Received > Technical review > Costing > Preparing your offer > Offer sent. The
+customer's inquiry list and detail carry customerStage (customers only); the request
+header shows the five stages and the department that has it, the list a short stage
+under the status. No names or internal notes. Confirmed and tested that engineer
+assignment and reassignment notify engineers only, never the customer.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/registered-tests.txt                  |   3 +
+ .../customer/CustomerInquiryDetailChrome.tsx  |   2 +
+ .../CustomerRequestStageTrack.dom.test.tsx    |  81 +++++++++++++
+ .../customer/CustomerRequestStageTrack.tsx    |  50 +++++++++
+ .../customerInquiryListPresentation.ts        |   4 +-
+ src/domain/customerRequestStage.test.ts       |  82 ++++++++++++++
+ src/domain/customerRequestStage.ts            | 106 ++++++++++++++++++
+ src/server/commercialRoutes.ts                |   8 +-
+ src/server/customerRequestStage.db.test.ts    |  95 ++++++++++++++++
+ src/server/customerRequestStageService.ts     |  61 ++++++++++
+ src/services/commercialInquiryApiService.ts   |   2 +
+ 11 files changed, 491 insertions(+), 3 deletions(-)
+ create mode 100644 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+ create mode 100644 src/components/customer/CustomerRequestStageTrack.tsx
+ create mode 100644 src/domain/customerRequestStage.test.ts
+ create mode 100644 src/domain/customerRequestStage.ts
+ create mode 100644 src/server/customerRequestStage.db.test.ts
+ create mode 100644 src/server/customerRequestStageService.ts
+
+diff --git a/scripts/registered-tests.txt b/scripts/registered-tests.txt
+index 50af65a..c51a2d2 100644
+--- a/scripts/registered-tests.txt
++++ b/scripts/registered-tests.txt
+@@ -475,3 +475,6 @@ src/components/layout/PageNotFoundNotice.test.tsx
+ src/components/internal/CostingHubHistory.dom.test.tsx
+ src/server/salesPricingApproval.db.test.ts
+ src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx
++src/domain/customerRequestStage.test.ts
++src/server/customerRequestStage.db.test.ts
++src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+diff --git a/src/components/customer/CustomerInquiryDetailChrome.tsx b/src/components/customer/CustomerInquiryDetailChrome.tsx
+index 7713aed..a107d0e 100644
+--- a/src/components/customer/CustomerInquiryDetailChrome.tsx
++++ b/src/components/customer/CustomerInquiryDetailChrome.tsx
+@@ -9,6 +9,7 @@ import {
+   resolveInquiryLifecycleSteps,
+ } from './customerInquiryDetailPresentation';
+ import { InquiryLifecycleStepper } from './InquiryLifecycleStepper';
++import { CustomerRequestStageTrack } from './CustomerRequestStageTrack';
+ import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
+ 
+ // Item 10.6: the screen's other pieces live in their own files; these re-exports keep the old imports working.
+@@ -119,6 +120,7 @@ export function CustomerInquiryDetailHero({
+         actions={<CustomerInquiryJourneySummary inquiry={inquiry} totalContractValue={totalContractValue} />}
+       />
+       {actions}
++      <CustomerRequestStageTrack inquiryId={inquiry.id} stage={inquiry.customerStage} />
+     </section>
+   );
+ }
+diff --git a/src/components/customer/CustomerRequestStageTrack.dom.test.tsx b/src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+new file mode 100644
+index 0000000..ccb5bcc
+--- /dev/null
++++ b/src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+@@ -0,0 +1,81 @@
++/**
++ * Owner decision (18 Dec), in a real DOM (jsdom): the Eland (VIP) customer sees "Where your request is" on the
++ * request header, by department only, and a short stage under the status in the request list. Staff screens and a
++ * draft (no stage from the server) show nothing new.
++ */
++import { afterEach, describe, it } from 'node:test';
++import assert from 'node:assert/strict';
++import React from 'react';
++import { installDom, mount, skip, type TestUser } from '../dashboard/domTestHarness';
++import { CustomerInquiryDetailHero } from './CustomerInquiryDetailChrome';
++import { CustomerRequestStageTrack } from './CustomerRequestStageTrack';
++import { buildCustomerInquiryListRow } from './customerInquiryListPresentation';
++import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
++
++const customer: TestUser = { id: 'c1', fullName: 'Eland Buyer', roles: ['CUSTOMER_ADMIN'], permissions: {} };
++
++const inquiry = (over: Partial<CommercialInquiryDto> = {}) =>
++  ({
++    id: 'inq1',
++    inquiryNumber: 'INQ26-00001',
++    customerId: 'C1',
++    customerName: 'Eland',
++    inquiryDate: '2026-12-01',
++    status: 'SUBMITTED',
++    currency: 'USD',
++    versionNo: 1,
++    isCurrent: true,
++    commercialMetadata: { submittedToSales: true },
++    lines: [],
++    ...over,
++  }) as unknown as CommercialInquiryDto;
++
++describe('request list stage label', () => {
++  it('shows the stage under the status, and nothing once the offer is sent or for a draft', () => {
++    assert.equal(buildCustomerInquiryListRow(inquiry({ customerStage: 'TECHNICAL_REVIEW' })).statusDetail, 'Technical review');
++    assert.equal(buildCustomerInquiryListRow(inquiry({ customerStage: 'OFFER_SENT' })).statusDetail, null);
++    assert.equal(buildCustomerInquiryListRow(inquiry({ customerStage: null })).statusDetail, null);
++    assert.equal(buildCustomerInquiryListRow(inquiry()).statusDetail, null);
++  });
++});
++
++describe('Where your request is (customer header)', { skip }, () => {
++  let restore: (() => void) | null = null;
++  afterEach(() => {
++    restore?.();
++    restore = null;
++  });
++
++  it('shows the five stages with the current one, and the department that has it', async () => {
++    const dom = installDom(customer, () => undefined);
++    restore = dom.restore;
++    const ui = await mount(<CustomerInquiryDetailHero inquiry={inquiry({ customerStage: 'COSTING' })} />, '/');
++    const track = ui.byTestId('customer-request-stage');
++    assert.match(track.textContent || '', /Where your request is/);
++    const steps = Array.from(track.querySelectorAll('li')).map((li) => [li.textContent?.trim(), li.getAttribute('data-state')]);
++    assert.deepEqual(steps, [
++      ['Received', 'done'],
++      ['Technical review', 'done'],
++      ['Costing', 'current'],
++      ['Preparing your offer', 'upcoming'],
++      ['Offer sent', 'upcoming'],
++    ]);
++    assert.equal(track.querySelector('[aria-current="step"]')?.textContent?.trim(), 'Costing');
++    assert.equal(ui.byTestId('customer-request-stage-line').textContent, 'With Costing now.');
++    await ui.unmount();
++  });
++
++  it('shows nothing for a draft or when the server sent no stage (staff)', async () => {
++    const dom = installDom(customer, () => undefined);
++    restore = dom.restore;
++    const ui = await mount(
++      <>
++        <CustomerInquiryDetailHero inquiry={inquiry({ customerStage: null, status: 'DRAFT', commercialMetadata: {} })} />
++        <CustomerRequestStageTrack inquiryId="inq2" stage={undefined} />
++      </>,
++      '/'
++    );
++    assert.equal(ui.host.querySelector('[data-testid="customer-request-stage"]'), null);
++    await ui.unmount();
++  });
++});
+diff --git a/src/components/customer/CustomerRequestStageTrack.tsx b/src/components/customer/CustomerRequestStageTrack.tsx
+new file mode 100644
+index 0000000..2769ecd
+--- /dev/null
++++ b/src/components/customer/CustomerRequestStageTrack.tsx
+@@ -0,0 +1,50 @@
++import React from 'react';
++import { Check } from 'lucide-react';
++import {
++  customerRequestStageLine,
++  customerRequestSteps,
++  isCustomerRequestStage,
++  type CustomerRequestStage,
++} from '../../domain/customerRequestStage';
++
++/**
++ * "Where your request is": the five stages of an Eland (VIP) request, by department only (owner decision 18 Dec).
++ * The stage comes from the server (customerStage); nothing is shown while the request is still a draft.
++ */
++export function CustomerRequestStageTrack({ inquiryId, stage: given }: { inquiryId: string; stage: CustomerRequestStage | string | null | undefined }) {
++  // An action's answer (Calculate, Send to Sales, ...) carries no stage: keep the last one read for this request.
++  const last = React.useRef<{ inquiryId: string; stage: CustomerRequestStage | string | null } | null>(null);
++  if (given !== undefined) last.current = { inquiryId, stage: given };
++  const stage = last.current?.inquiryId === inquiryId ? last.current.stage : null;
++  if (!isCustomerRequestStage(stage)) return null;
++  const steps = customerRequestSteps(stage);
++  return (
++    <section aria-label="Where your request is" data-testid="customer-request-stage" className="border border-[#ccdcec] bg-white px-4 py-3">
++      <div className="flex flex-wrap items-baseline justify-between gap-2">
++        <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-[#003d7c]">Where your request is</h2>
++        <p className="text-xs text-slate-600" data-testid="customer-request-stage-line">
++          {customerRequestStageLine(stage)}
++        </p>
++      </div>
++      <ol className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-2">
++        {steps.map((step, i) => (
++          <li key={step.stage} className="flex items-center gap-1" aria-current={step.state === 'current' ? 'step' : undefined} data-state={step.state}>
++            {i > 0 && <span aria-hidden className={`h-px w-4 sm:w-6 ${step.state === 'upcoming' ? 'bg-slate-200' : 'bg-[#3373b5]'}`} />}
++            <span
++              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold ${
++                step.state === 'current'
++                  ? 'bg-[#003d7c] text-white'
++                  : step.state === 'done'
++                    ? 'bg-[#eef4fa] text-[#003d7c]'
++                    : 'text-slate-400'
++              }`}
++            >
++              {step.state === 'done' && <Check className="h-3 w-3" aria-hidden />}
++              {step.label}
++            </span>
++          </li>
++        ))}
++      </ol>
++    </section>
++  );
++}
+diff --git a/src/components/customer/customerInquiryListPresentation.ts b/src/components/customer/customerInquiryListPresentation.ts
+index 69147f9..a2731e9 100644
+--- a/src/components/customer/customerInquiryListPresentation.ts
++++ b/src/components/customer/customerInquiryListPresentation.ts
+@@ -1,4 +1,5 @@
+ import type { BadgeTone } from '../ui';
++import { customerRequestStageListLabel } from '../../domain/customerRequestStage';
+ import {
+   displayInquiryNumber,
+   portalInquiryEditable,
+@@ -285,7 +286,8 @@ export function buildCustomerInquiryListRow(inquiry: CommercialInquiryDto): Cust
+     quantityLabel: formatCustomerQuantityMeters(inquiryTotalQuantityMeters(inquiry)),
+     status: inquiry.status,
+     statusLabel: inquiryKpiBucketLabel(bucket),
+-    statusDetail: portalCanceledSubtitle(inquiry.commercialMetadata),
++    // Where the request is (Technical review, Costing, ...) when the server sent it; a cancellation note first.
++    statusDetail: portalCanceledSubtitle(inquiry.commercialMetadata) ?? customerRequestStageListLabel(inquiry.customerStage),
+     statusTone: inquiryBucketTone(bucket),
+     lastUpdated: formatCustomerListDate(inquiry.updatedAt || inquiry.inquiryDate),
+     lineCount: inquiry.lines?.length || 0,
+diff --git a/src/domain/customerRequestStage.test.ts b/src/domain/customerRequestStage.test.ts
+new file mode 100644
+index 0000000..7badb45
+--- /dev/null
++++ b/src/domain/customerRequestStage.test.ts
+@@ -0,0 +1,82 @@
++import assert from 'node:assert/strict';
++import { describe, it } from 'node:test';
++import {
++  customerRequestStage,
++  customerRequestStageLine,
++  customerRequestStageListLabel,
++  customerRequestSteps,
++} from './customerRequestStage';
++import { planWorkflowNotifications } from './workflowNotificationPlan';
++
++const base = { sentToSales: false, salesHasIt: false, offerIssued: false, customCableStates: [] as string[] };
++
++describe('customer request stage (Eland / VIP)', () => {
++  it('is null while the request is a draft, Received once sent, Preparing your offer once Sales has it', () => {
++    assert.equal(customerRequestStage(base), null);
++    assert.equal(customerRequestStage({ ...base, sentToSales: true }), 'RECEIVED');
++    assert.equal(customerRequestStage({ ...base, sentToSales: true, salesHasIt: true }), 'PREPARING_OFFER');
++    assert.equal(customerRequestStage({ ...base, salesHasIt: true }), null, 'a Sales holder alone does not make a draft sent');
++  });
++
++  it('follows the custom cables: Technical review, then Costing, then Preparing your offer', () => {
++    for (const s of ['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO']) {
++      assert.equal(customerRequestStage({ ...base, customCableStates: [s] }), 'TECHNICAL_REVIEW', s);
++    }
++    assert.equal(customerRequestStage({ ...base, customCableStates: ['COSTING_IN_PROGRESS'] }), 'COSTING');
++    assert.equal(customerRequestStage({ ...base, customCableStates: ['COSTING_APPROVAL', 'SALES_READY'] }), 'COSTING');
++    assert.equal(customerRequestStage({ ...base, customCableStates: ['SALES_READY'] }), 'PREPARING_OFFER');
++    // The earliest open work decides: one cable with the Technical Office holds the request there.
++    assert.equal(customerRequestStage({ ...base, customCableStates: ['SALES_READY', 'TO_IN_REVIEW'] }), 'TECHNICAL_REVIEW');
++  });
++
++  it('Offer sent once issued, unless new cable work is still open; rejected and cancelled cables are left out', () => {
++    assert.equal(customerRequestStage({ ...base, sentToSales: true, salesHasIt: true, offerIssued: true }), 'OFFER_SENT');
++    assert.equal(customerRequestStage({ ...base, customCableStates: ['CUSTOMER_NOTIFIED'] }), 'OFFER_SENT');
++    assert.equal(customerRequestStage({ ...base, offerIssued: true, customCableStates: ['TO_IN_REVIEW'] }), 'TECHNICAL_REVIEW');
++    assert.equal(customerRequestStage({ ...base, customCableStates: ['REJECTED', 'CANCELLED'] }), null);
++    assert.equal(customerRequestStage({ ...base, sentToSales: true, customCableStates: ['REJECTED'] }), 'RECEIVED');
++    assert.equal(customerRequestStage({ ...base, customCableStates: [null, 'UNKNOWN'] }), null);
++  });
++
++  it('marks the steps and names departments only', () => {
++    const steps = customerRequestSteps('COSTING');
++    assert.deepEqual(steps.map((s) => [s.label, s.state]), [
++      ['Received', 'done'],
++      ['Technical review', 'done'],
++      ['Costing', 'current'],
++      ['Preparing your offer', 'upcoming'],
++      ['Offer sent', 'upcoming'],
++    ]);
++    assert.deepEqual([...new Set(steps.map((s) => s.department))].sort(), ['Costing', 'Sales', 'Technical Office']);
++    assert.ok(customerRequestSteps('OFFER_SENT').every((s) => s.state === 'done'));
++    assert.equal(customerRequestStageLine('TECHNICAL_REVIEW'), 'With Technical Office now.');
++    assert.equal(customerRequestStageLine('OFFER_SENT'), 'Your offer has been sent.');
++    assert.equal(customerRequestStageListLabel('COSTING'), 'Costing');
++    assert.equal(customerRequestStageListLabel('OFFER_SENT'), null);
++    assert.equal(customerRequestStageListLabel(undefined), null);
++  });
++});
++
++describe('engineer assignment never reaches the customer', () => {
++  const ctx = {
++    requestId: 'r1',
++    requestNumber: 'TCR-2026-000001',
++    inquiryId: 'i1',
++    inquiryNumber: 'INQ-1',
++    customerName: 'Eland',
++    customerMasterId: 'cust-1',
++    engineerUserId: 'eng-2',
++    previousEngineerUserId: 'eng-1',
++  };
++  for (const event of ['TO_ASSIGNED_TO_ENGINEER', 'TO_REASSIGNED_FROM_ENGINEER'] as const) {
++    it(`${event}: only the engineers hear, never the customer (no bell, no email)`, () => {
++      const plans = planWorkflowNotifications(event, ctx);
++      assert.ok(plans.length > 0);
++      for (const plan of plans) {
++        assert.notEqual(plan.audience.kind, 'customer');
++        assert.equal(plan.audience.kind, 'users');
++        assert.ok(plan.audience.kind === 'users' && plan.audience.userIds.every((id) => id === 'eng-1' || id === 'eng-2'));
++      }
++    });
++  }
++});
+diff --git a/src/domain/customerRequestStage.ts b/src/domain/customerRequestStage.ts
+new file mode 100644
+index 0000000..4926879
+--- /dev/null
++++ b/src/domain/customerRequestStage.ts
+@@ -0,0 +1,106 @@
++/**
++ * Owner decision (18 Dec): the Eland (VIP) customer follows where their request is, by department only, without an
++ * email or a notification for each internal step (such as an engineer being assigned). Pure: the server loads the
++ * facts (the request's custom cable states, whether Sales has it, whether an offer was issued) and asks here.
++ * Nothing here may name a person or carry internal comments.
++ */
++
++import { isCustomCableState, type CustomCableState } from './customCableWorkflow';
++
++export type CustomerRequestStage = 'RECEIVED' | 'TECHNICAL_REVIEW' | 'COSTING' | 'PREPARING_OFFER' | 'OFFER_SENT';
++
++export const CUSTOMER_REQUEST_STAGES: readonly CustomerRequestStage[] = [
++  'RECEIVED',
++  'TECHNICAL_REVIEW',
++  'COSTING',
++  'PREPARING_OFFER',
++  'OFFER_SENT',
++];
++
++export const CUSTOMER_REQUEST_STAGE_LABEL: Record<CustomerRequestStage, string> = {
++  RECEIVED: 'Received',
++  TECHNICAL_REVIEW: 'Technical review',
++  COSTING: 'Costing',
++  PREPARING_OFFER: 'Preparing your offer',
++  OFFER_SENT: 'Offer sent',
++};
++
++/** The department that holds the request at each stage (never a person). */
++export const CUSTOMER_REQUEST_STAGE_DEPARTMENT: Record<CustomerRequestStage, string> = {
++  RECEIVED: 'Sales',
++  TECHNICAL_REVIEW: 'Technical Office',
++  COSTING: 'Costing',
++  PREPARING_OFFER: 'Sales',
++  OFFER_SENT: 'Sales',
++};
++
++export interface CustomerRequestStageFacts {
++  /** The customer sent the request to Sales (Approve & Send to Sales, or the request was submitted). */
++  sentToSales: boolean;
++  /** A Sales user has taken or been given the request. */
++  salesHasIt: boolean;
++  /** The current version's offer was issued to the customer. */
++  offerIssued: boolean;
++  /** The internal state of each custom cable request on this version (one per custom cable). */
++  customCableStates: ReadonlyArray<string | null | undefined>;
++}
++
++const WITH_TECHNICAL_OFFICE = new Set<CustomCableState>(['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO']);
++const WITH_COSTING = new Set<CustomCableState>(['COSTING_IN_PROGRESS', 'COSTING_APPROVAL']);
++
++/**
++ * Where the request is, or null while it is still the customer's draft (nothing sent yet).
++ * Open custom cable work comes first, since a new or revised offer waits for it: a cable with the Technical Office
++ * puts the request in Technical review, then a cable with Costing in Costing, then a costed cable waiting for Sales
++ * in Preparing your offer. Otherwise an issued offer (or a cable the customer was told about) is Offer sent; a
++ * request Sales holds is Preparing your offer; a request sent but not yet taken is Received.
++ * Rejected and cancelled cables are left out; a request with nothing else sent stays a draft.
++ */
++export function customerRequestStage(facts: CustomerRequestStageFacts): CustomerRequestStage | null {
++  const states = facts.customCableStates.filter(isCustomCableState);
++  const open = states.filter((s) => s !== 'REJECTED' && s !== 'CANCELLED');
++  if (open.some((s) => WITH_TECHNICAL_OFFICE.has(s))) return 'TECHNICAL_REVIEW';
++  if (open.some((s) => WITH_COSTING.has(s))) return 'COSTING';
++  if (open.includes('SALES_READY')) return 'PREPARING_OFFER';
++  if (facts.offerIssued || open.includes('CUSTOMER_NOTIFIED') || open.includes('CUSTOMER_APPROVED')) return 'OFFER_SENT';
++  if (facts.salesHasIt && (facts.sentToSales || open.length > 0)) return 'PREPARING_OFFER';
++  if (facts.sentToSales || open.length > 0) return 'RECEIVED';
++  return null;
++}
++
++export type CustomerRequestStepState = 'done' | 'current' | 'upcoming';
++
++export interface CustomerRequestStep {
++  stage: CustomerRequestStage;
++  label: string;
++  department: string;
++  state: CustomerRequestStepState;
++}
++
++/** The five steps in order, marked done / current / upcoming for the stage the request is in. */
++export function customerRequestSteps(stage: CustomerRequestStage): CustomerRequestStep[] {
++  const at = CUSTOMER_REQUEST_STAGES.indexOf(stage);
++  return CUSTOMER_REQUEST_STAGES.map((s, i) => ({
++    stage: s,
++    label: CUSTOMER_REQUEST_STAGE_LABEL[s],
++    department: CUSTOMER_REQUEST_STAGE_DEPARTMENT[s],
++    // The offer being sent is the last step: once there, it is done, not waiting.
++    state: i < at || (s === 'OFFER_SENT' && at === i) ? 'done' : i === at ? 'current' : 'upcoming',
++  }));
++}
++
++/** One calm line under the steps: which department has it now. */
++export function customerRequestStageLine(stage: CustomerRequestStage): string {
++  if (stage === 'OFFER_SENT') return 'Your offer has been sent.';
++  return `With ${CUSTOMER_REQUEST_STAGE_DEPARTMENT[stage]} now.`;
++}
++
++export function isCustomerRequestStage(value: unknown): value is CustomerRequestStage {
++  return typeof value === 'string' && (CUSTOMER_REQUEST_STAGES as readonly string[]).includes(value);
++}
++
++/** The short stage under the status in the customer's request list; none once the offer is sent (the status says it). */
++export function customerRequestStageListLabel(stage: unknown): string | null {
++  if (!isCustomerRequestStage(stage) || stage === 'OFFER_SENT') return null;
++  return CUSTOMER_REQUEST_STAGE_LABEL[stage];
++}
+diff --git a/src/server/commercialRoutes.ts b/src/server/commercialRoutes.ts
+index e9f795f..8d39916 100644
+--- a/src/server/commercialRoutes.ts
++++ b/src/server/commercialRoutes.ts
+@@ -1,6 +1,7 @@
+ import { attachMissingLineTds } from './lineTdsAttachment';
+ import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
+ import { inquiryStage } from '../domain/inquiryStage';
++import { withCustomerRequestStages } from './customerRequestStageService';
+ import { Router } from 'express';
+ import { DomainError } from '../platform/errors/domainError';
+ import { resolveRequestActor } from './auth';
+@@ -242,7 +243,9 @@ inquiriesRouter.get('/', async (req, res) => {
+     });
+     // Item 9.2: the stage is decided here, before the projection hides cost fields, so the customer
+     // card, the staff register and the dashboard chart all read one rule on the same data.
+-    const staged = (priced as any[]).map((inquiry) => ({ ...inquiry, stage: inquiryStage(inquiry) }));
++    let staged = (priced as any[]).map((inquiry) => ({ ...inquiry, stage: inquiryStage(inquiry) }));
++    // The customer follows where each request is, by department (owner decision 18 Dec).
++    if (actor.userType === 'customer') staged = await withCustomerRequestStages(staged);
+     res.json({
+       ...result,
+       inquiries: projectInquiryListForActor(staged as typeof result.inquiries, actor),
+@@ -398,9 +401,10 @@ inquiriesRouter.get('/:id', async (req, res) => {
+       shipmentMasters = { destinationPorts: [], incoterms: [], combinations: [] };
+     }
+     const phone = await primaryCustomerPhone(inquiry.customerMasterId);
++    const withContact = { ...inquiry, customerContact: phone ? { phone } : null };
+     res.json({
+       inquiry: projectInquiryForActor(
+-        { ...inquiry, customerContact: phone ? { phone } : null },
++        actor.userType === 'customer' ? (await withCustomerRequestStages([withContact]))[0] : withContact,
+         actor
+       ),
+       shipmentMasters,
+diff --git a/src/server/customerRequestStage.db.test.ts b/src/server/customerRequestStage.db.test.ts
+new file mode 100644
+index 0000000..5adc5d7
+--- /dev/null
++++ b/src/server/customerRequestStage.db.test.ts
+@@ -0,0 +1,95 @@
++import assert from 'node:assert/strict';
++import { after, before, describe, it } from 'node:test';
++import dotenv from 'dotenv';
++import { disconnectPrisma, getPrisma } from './db';
++import { withCustomerRequestStages } from './customerRequestStageService';
++
++dotenv.config();
++
++const hasDb = Boolean(process.env.DATABASE_URL);
++
++/** The customer's "Where your request is" read from the database: custom cable states, Sales holder, issued offer. */
++describe('customer request stage from the database', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
++  const stamp = `CRS${Date.now().toString(36)}`;
++  let salesUserId = '';
++
++  before(async () => {
++    const prisma = getPrisma()!;
++    const user = await prisma.userAccount.create({
++      data: { username: `sales-${stamp}`.toLowerCase(), email: `sales-${stamp}@test.local`.toLowerCase(), fullName: `Sales ${stamp}`, passwordHash: 'x' },
++    });
++    salesUserId = user.id;
++  });
++
++  after(async () => {
++    const prisma = getPrisma()!;
++    const inquiries = await prisma.commercialInquiry.findMany({ where: { inquiryNumber: { startsWith: `INQ-${stamp}` } }, select: { id: true } });
++    const ids = inquiries.map((i) => i.id);
++    await prisma.technicalOfficeRequest.deleteMany({ where: { inquiryId: { in: ids } } });
++    await prisma.commercialQuotation.deleteMany({ where: { inquiryId: { in: ids } } });
++    await prisma.commercialInquiry.deleteMany({ where: { id: { in: ids } } });
++    await prisma.userAccount.deleteMany({ where: { id: salesUserId } });
++    await disconnectPrisma();
++  });
++
++  async function inquiry(name: string, data: { status?: 'DRAFT' | 'SUBMITTED' | 'CANCELLED'; submittedToSales?: boolean; salesHasIt?: boolean } = {}) {
++    return getPrisma()!.commercialInquiry.create({
++      data: {
++        inquiryNumber: `INQ-${stamp}-${name}`,
++        customerId: `C-${stamp}`,
++        customerName: 'Eland',
++        status: data.status ?? 'DRAFT',
++        commercialMetadata: data.submittedToSales ? { submittedToSales: true } : {},
++        salesAssigneeUserId: data.salesHasIt ? salesUserId : null,
++      },
++    });
++  }
++
++  async function cable(inquiryId: string, n: number, state: string) {
++    await getPrisma()!.technicalOfficeRequest.create({
++      data: {
++        requestNumber: `TCR-${stamp}-${n}`,
++        canonicalStatus: 'X',
++        displayStatus: 'X',
++        configuration: {},
++        reason: 'custom cable',
++        inquiryId,
++        customCableState: state,
++        // An engineer holds it: the customer still sees only the department.
++        assignedToUserId: salesUserId,
++      },
++    });
++  }
++
++  it('maps each request to its stage', async () => {
++    const draft = await inquiry('DRAFT');
++    const sent = await inquiry('SENT', { submittedToSales: true });
++    const taken = await inquiry('TAKEN', { status: 'SUBMITTED', salesHasIt: true });
++    const review = await inquiry('REVIEW');
++    await cable(review.id, 1, 'TO_IN_REVIEW');
++    const costing = await inquiry('COSTING', { submittedToSales: true });
++    await cable(costing.id, 2, 'COSTING_IN_PROGRESS');
++    await cable(costing.id, 3, 'REJECTED');
++    const offered = await inquiry('OFFERED', { status: 'SUBMITTED', salesHasIt: true });
++    await getPrisma()!.commercialQuotation.create({
++      data: { quotationNumber: `QUO-${stamp}`, inquiryId: offered.id, customerId: `C-${stamp}`, customerName: 'Eland', isCurrent: true, issuedAt: new Date() },
++    });
++    const cancelled = await inquiry('CANCELLED', { status: 'CANCELLED', submittedToSales: true });
++
++    const rows = await withCustomerRequestStages([draft, sent, taken, review, costing, offered, cancelled].map((r) => ({ id: r.id, inquiryNumber: r.inquiryNumber })));
++    assert.deepEqual(
++      rows.map((r) => [r.inquiryNumber.replace(`INQ-${stamp}-`, ''), r.customerStage]),
++      [
++        ['DRAFT', null],
++        ['SENT', 'RECEIVED'],
++        ['TAKEN', 'PREPARING_OFFER'],
++        ['REVIEW', 'TECHNICAL_REVIEW'],
++        ['COSTING', 'COSTING'],
++        ['OFFERED', 'OFFER_SENT'],
++        ['CANCELLED', null],
++      ]
++    );
++    // Only the stage is added: no holder, engineer or internal note rides along.
++    assert.deepEqual(Object.keys(rows[3]).sort(), ['customerStage', 'id', 'inquiryNumber']);
++  });
++});
+diff --git a/src/server/customerRequestStageService.ts b/src/server/customerRequestStageService.ts
+new file mode 100644
+index 0000000..738a748
+--- /dev/null
++++ b/src/server/customerRequestStageService.ts
+@@ -0,0 +1,61 @@
++/**
++ * Where each of a customer's requests is (rules in src/domain/customerRequestStage.ts), read from the database for a
++ * batch of inquiry versions: their custom cable states, whether Sales holds them, whether an offer was issued.
++ */
++
++import { customerRequestStage, type CustomerRequestStage } from '../domain/customerRequestStage';
++import { isInquirySentOrSubmitted } from '../domain/inquiryPortalLifecycle';
++import { getPrisma } from './db';
++
++export async function customerRequestStagesFor(inquiryIds: readonly string[]): Promise<Map<string, CustomerRequestStage | null>> {
++  const out = new Map<string, CustomerRequestStage | null>();
++  const prisma = getPrisma();
++  const ids = [...new Set(inquiryIds.filter(Boolean))];
++  if (!prisma || ids.length === 0) return out;
++  const [inquiries, requests, issued] = await Promise.all([
++    prisma.commercialInquiry.findMany({
++      where: { id: { in: ids } },
++      select: { id: true, status: true, commercialMetadata: true, salesAssigneeUserId: true },
++    }),
++    prisma.technicalOfficeRequest.findMany({
++      where: { inquiryId: { in: ids }, customCableState: { not: null } },
++      select: { inquiryId: true, customCableState: true },
++    }),
++    prisma.commercialQuotation.findMany({
++      where: { inquiryId: { in: ids }, isCurrent: true, OR: [{ issuedAt: { not: null } }, { status: { in: ['SUBMITTED', 'ACCEPTED'] } }] },
++      select: { inquiryId: true },
++    }),
++  ]);
++  const statesBy = new Map<string, string[]>();
++  for (const r of requests) {
++    if (!r.inquiryId) continue;
++    statesBy.set(r.inquiryId, [...(statesBy.get(r.inquiryId) ?? []), String(r.customCableState)]);
++  }
++  const issuedIds = new Set(issued.map((q) => q.inquiryId));
++  for (const inquiry of inquiries) {
++    const status = String(inquiry.status || '').toUpperCase();
++    if (status === 'CANCELLED') {
++      out.set(inquiry.id, null);
++      continue;
++    }
++    out.set(
++      inquiry.id,
++      customerRequestStage({
++        sentToSales: isInquirySentOrSubmitted(inquiry),
++        salesHasIt: Boolean(inquiry.salesAssigneeUserId),
++        offerIssued: issuedIds.has(inquiry.id),
++        customCableStates: statesBy.get(inquiry.id) ?? [],
++      })
++    );
++  }
++  return out;
++}
++
++/** Adds customerStage to each row (customers only; staff screens have their own tracking). */
++export async function withCustomerRequestStages<T extends { id: string }>(rows: T[]): Promise<Array<T & { customerStage: CustomerRequestStage | null }>> {
++  const stages = await customerRequestStagesFor(rows.map((r) => r.id)).catch((err) => {
++    console.warn('[customer-stage] could not read request stages; rows sent without them', err?.message || err);
++    return new Map<string, CustomerRequestStage | null>();
++  });
++  return rows.map((row) => ({ ...row, customerStage: stages.get(row.id) ?? null }));
++}
+diff --git a/src/services/commercialInquiryApiService.ts b/src/services/commercialInquiryApiService.ts
+index 64f9283..42cc13c 100644
+--- a/src/services/commercialInquiryApiService.ts
++++ b/src/services/commercialInquiryApiService.ts
+@@ -62,6 +62,8 @@ export interface CommercialInquiryDto {
+   id: string;
+   /** Item 9.2: set by the list route from src/domain/inquiryStage.ts (null when cancelled). */
+   stage?: import('../domain/inquiryStage').InquiryStage | null;
++  /** Customers only: where the request is, by department (src/domain/customerRequestStage.ts); null while a draft. */
++  customerStage?: import('../domain/customerRequestStage').CustomerRequestStage | null;
+   inquiryNumber: string;
+   customerId: string;
+   customerName: string;
+-- 
+2.43.0
+

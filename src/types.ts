@@ -34,7 +34,10 @@ export type InternalPortalTab =
   | 'departments'
   | 'customer_service'
   | 'order_release'
-  | 'audit_trail';
+  | 'audit_trail'
+  | 'procurement_box'
+  | 'planning_box'
+  | 'sales_dashboard';
 
 export interface ErpAttachment {
   id: string;
@@ -192,6 +195,10 @@ export interface CableBomRawMaterial {
   scrapPercent?: number | null;
   sourceBatch?: string;
   status?: 'ACTIVE' | 'INACTIVE' | 'SUPERSEDED';
+  /** The BOM version the line belongs to (set by the server's BOM lists). */
+  bomVersion?: number;
+  /** The cable has no BOM version in force, so all its lines are listed (set by the BOM grid's list). */
+  noBomVersionInForce?: boolean;
 }
 
 export interface MasterCableCatalogItem {
@@ -750,6 +757,10 @@ export interface DrumMasterRecord {
   clearanceMm?: number | null;
   /** Empty drum net weight (kg) for logistics; excluded from payload capacity. */
   emptyDrumNetWeightKg?: number | null;
+  /** R13-7B: the drum with its lagging; null = not entered (nothing is estimated). */
+  laggedEmptyDrumNetWeightKg?: number | null;
+  laggedOuterDiameterMm?: number | null;
+  laggedOuterWidthMm?: number | null;
   /** Absent in source workbook — do not invent mm vs m. */
   dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE';
   capacityUom: 'CONFIGURATION_REQUIRED';
@@ -838,7 +849,15 @@ export interface ImportBatchRecord {
   warningCount: number;
   skippedCount?: number;
   duplicateCount?: number;
-  status: 'COMMITTED' | 'REJECTED' | 'PARTIAL' | 'PREVIEWED';
+  status: 'COMMITTED' | 'ROLLED_BACK' | 'REJECTED' | 'PARTIAL' | 'PREVIEWED';
+  workbookSha256?: string;
+  idempotencyKey?: string;
+  jobId?: string;
+  executedAt?: string;
+  approvedById?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalReason?: string;
   errors: ImportRowError[];
   warnings: ImportRowError[];
   information?: ImportRowError[];

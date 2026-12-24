@@ -18,13 +18,13 @@ import {
   type CustomerCableRequestDto,
 } from '../../services/customerCableRequestApiService';
 import type { CustomerCableMessageDto } from '../../domain/customerCableRequestView';
+import { QueueViewToggle, useQueueView } from '../technical-office/QueueViewToggle';
 
 /**
  * Customer "Custom cable requests" (canvas PortalTickets, rc7) — replaces the old cards/drawer page.
  * Requests are grouped per inquiry; each TCR shows the 4-step track (Technical Office → Costing → Sales / Quotation →
  * Sales order). The panel on the right holds the selected request and its message thread with the team that holds it.
  */
-type ViewMode = 'cards' | 'table';
 
 const KPI_COLORS: Record<string, string> = {
   TOTAL: '#0050a2',
@@ -68,7 +68,8 @@ function stepIndex(r: CustomerCableRequestDto): number {
 export const CustomerCableRequestsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { token, requests, loading, error, reload } = useCustomerCableRequests();
-  const [view, setView] = useState<ViewMode>('cards');
+  // Item 11: opens on the table on every visit; the card choice is not stored.
+  const [view, setView] = useQueueView();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<CableRequestStatusFilter>('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -146,17 +147,7 @@ export const CustomerCableRequestsPage: React.FC = () => {
             </option>
           ))}
         </select>
-        {(['cards', 'table'] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={view === v}
-            onClick={() => setView(v)}
-            className={view === v ? 'eq-btn' : 'eq-btn2'}
-          >
-            {v === 'cards' ? 'Cards' : 'Table'}
-          </button>
-        ))}
+        <QueueViewToggle value={view} onChange={setView} label="Requests view" />
       </section>
 
       <section className="grid grid-cols-2 gap-2 md:grid-cols-5" aria-label="Request counts">

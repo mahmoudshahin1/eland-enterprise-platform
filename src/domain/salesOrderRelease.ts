@@ -57,6 +57,56 @@ export interface PurchaseOrderInput {
   poQuantityKm?: number | null;
 }
 
+export interface InquiryPoSource {
+  inquiryId?: string | null;
+  inquiryNumber?: string | null;
+  commercialMetadata?: unknown;
+}
+
+export interface InitialPoPrefill {
+  poNumber: string;
+  note: string;
+  payload: {
+    source: 'CommercialInquiry.commercialMetadata.customerPoTenderNo';
+    inquiryId: string | null;
+    inquiryNumber: string | null;
+    poNumber: string;
+  };
+}
+
+/**
+ * One-way first-open PO pre-fill from the linked inquiry's Customer PO / Tender No.
+ * Never overwrites an existing SalesOrderRelease.poNumber or a release where PO details
+ * were already pre-filled, saved, or validated.
+ */
+export function resolveInitialPoPrefill(
+  existingPoNumber: string | null | undefined,
+  events: ReadonlyArray<{ action: string }> | undefined,
+  inquiry: InquiryPoSource | null | undefined
+): InitialPoPrefill | null {
+  if (typeof existingPoNumber === 'string' && existingPoNumber.trim()) return null;
+  if (events?.some((e) => e.action === 'PREFILL_PO' || e.action === 'SAVE_PO' || e.action === 'VALIDATE_PO')) {
+    return null;
+  }
+  const meta =
+    inquiry?.commercialMetadata && typeof inquiry.commercialMetadata === 'object' && !Array.isArray(inquiry.commercialMetadata)
+      ? (inquiry.commercialMetadata as Record<string, unknown>)
+      : null;
+  const rawPo = meta && typeof meta.customerPoTenderNo === 'string' ? meta.customerPoTenderNo.trim() : '';
+  if (!rawPo) return null;
+  const inquiryLabel = (inquiry?.inquiryNumber || inquiry?.inquiryId || '').trim() || 'linked inquiry';
+  return {
+    poNumber: rawPo,
+    note: `PO number pre-filled from Inquiry ${inquiryLabel}'s Customer PO/Tender No. field`,
+    payload: {
+      source: 'CommercialInquiry.commercialMetadata.customerPoTenderNo',
+      inquiryId: inquiry?.inquiryId ?? null,
+      inquiryNumber: inquiry?.inquiryNumber ?? null,
+      poNumber: rawPo,
+    },
+  };
+}
+
 export interface OrderFigures {
   currency: string;
   totalValue: number | null;

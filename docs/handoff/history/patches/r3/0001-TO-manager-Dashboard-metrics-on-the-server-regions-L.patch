@@ -1,0 +1,1251 @@
+From ce4e4b201f019f3956ee347461a5057f2f0849c9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 11:04:49 +0000
+Subject: [PATCH 1/2] TO manager Dashboard metrics on the server: regions
+ (Local, Export) and engineers per week or month; Incoming list Due filter and
+ Released this week / month
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/registered-tests.txt                  |   2 +
+ src/domain/technicalOfficeAssign.ts           |  43 ++-
+ .../technicalOfficeManagerOverview.test.ts    | 159 +++++++++++
+ src/domain/technicalOfficeManagerOverview.ts  | 218 +++++++++++++++
+ src/server/quotationFlowRoutes.ts             |   2 +
+ src/server/quotationFlowService.ts            |  13 +-
+ src/server/technicalOfficeAssignService.ts    |  89 ++++--
+ src/server/technicalOfficeFollowUpService.ts  |   2 +-
+ .../technicalOfficeManagerOverview.db.test.ts | 259 ++++++++++++++++++
+ .../technicalOfficeManagerOverviewService.ts  | 135 +++++++++
+ .../technicalOfficeDashboardApiService.ts     |  22 +-
+ 11 files changed, 908 insertions(+), 36 deletions(-)
+ create mode 100644 src/domain/technicalOfficeManagerOverview.test.ts
+ create mode 100644 src/domain/technicalOfficeManagerOverview.ts
+ create mode 100644 src/server/technicalOfficeManagerOverview.db.test.ts
+ create mode 100644 src/server/technicalOfficeManagerOverviewService.ts
+
+diff --git a/scripts/registered-tests.txt b/scripts/registered-tests.txt
+index acd9798..2e4912b 100644
+--- a/scripts/registered-tests.txt
++++ b/scripts/registered-tests.txt
+@@ -473,3 +473,5 @@ src/components/quotation-flow/DepartmentBoxOpen.dom.test.tsx
+ src/components/internal/administrationLabels.test.ts
+ src/components/layout/PageNotFoundNotice.test.tsx
+ src/components/internal/CostingHubHistory.dom.test.tsx
++src/domain/technicalOfficeManagerOverview.test.ts
++src/server/technicalOfficeManagerOverview.db.test.ts
+diff --git a/src/domain/technicalOfficeAssign.ts b/src/domain/technicalOfficeAssign.ts
+index 665d1f2..ef436d6 100644
+--- a/src/domain/technicalOfficeAssign.ts
++++ b/src/domain/technicalOfficeAssign.ts
+@@ -7,9 +7,23 @@ import { computeStageSla } from './stageTargets';
+ import { TECHNICAL_OFFICE_DUE_WORKING_DAYS, type QuotationMarketRegion, type QuotationPriority } from './quotationFlow';
+ 
+ /** The cards over the list; each one is also the list's filter. */
+-export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today';
++export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today' | 'released_week' | 'released_month';
+ 
+-export const ASSIGN_VIEWS: readonly AssignView[] = ['open', 'unassigned', 'in_progress', 'on_hold', 'at_procurement', 'near_limit', 'late', 'done_today'];
++export const ASSIGN_VIEWS: readonly AssignView[] = ['open', 'unassigned', 'in_progress', 'on_hold', 'at_procurement', 'near_limit', 'late', 'done_today', 'released_week', 'released_month'];
++
++/** The views that list finished work (done today, released this week or this month), newest step first. */
++export const DONE_VIEWS: readonly AssignView[] = ['done_today', 'released_week', 'released_month'];
++
++export function isDoneView(view: AssignView): boolean {
++  return DONE_VIEWS.includes(view);
++}
++
++/** The Incoming page's "Due" filter, on top of the status view: close to the limit, or late. */
++export type AssignDue = 'near_limit' | 'late';
++
++export function assignDueOf(value: unknown): AssignDue | null {
++  return value === 'near_limit' || value === 'late' ? value : null;
++}
+ 
+ export function isAssignView(value: unknown): value is AssignView {
+   return typeof value === 'string' && (ASSIGN_VIEWS as readonly string[]).includes(value);
+@@ -22,7 +36,14 @@ export function assignSourceOf(value: unknown): AssignSource | null {
+ }
+ 
+ /** The list scope and status of the Sales list for each card. */
+-export function salesListArgsForView(view: AssignView): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
++export function salesListArgsForView(view: AssignView, due: AssignDue | null = null): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
++  const args = salesArgsOfView(view);
++  if (due === 'late') return { ...args, lateOnly: true, nearOnly: false };
++  if (due === 'near_limit') return { ...args, nearOnly: !args.lateOnly };
++  return args;
++}
++
++function salesArgsOfView(view: AssignView): { scope: string; status?: string; lateOnly?: boolean; nearOnly?: boolean } {
+   switch (view) {
+     case 'unassigned':
+       return { scope: 'box' };
+@@ -38,6 +59,10 @@ export function salesListArgsForView(view: AssignView): { scope: string; status?
+       return { scope: 'all', nearOnly: true };
+     case 'done_today':
+       return { scope: 'done_today' };
++    case 'released_week':
++    case 'released_month':
++      // The versions released since the start of the week or month (the server sets the day).
++      return { scope: 'done_since', status: 'RELEASED' };
+     default:
+       return { scope: 'all' };
+   }
+@@ -269,6 +294,9 @@ export function vipRowMatchesView(row: AssignRow, view: AssignView): boolean {
+     case 'near_limit':
+       return row.status !== 'done' && row.timer.tone === 'NEAR';
+     case 'done_today':
++    case 'released_week':
++    case 'released_month':
++      // The done rows were read for the view's own period (sent on to Costing since then).
+       return row.status === 'done';
+     default:
+       // VIP requests are never on hold or at Procurement.
+@@ -276,6 +304,13 @@ export function vipRowMatchesView(row: AssignRow, view: AssignView): boolean {
+   }
+ }
+ 
++/** The "Due" filter on a VIP row: its SLA timer is near the limit, or late (finished rows never match). */
++export function vipRowMatchesDue(row: AssignRow, due: AssignDue | null): boolean {
++  if (!due) return true;
++  if (row.status === 'done') return false;
++  return row.timer.tone === (due === 'late' ? 'LATE' : 'NEAR');
++}
++
+ /**
+  * Urgent first, then the oldest arrival; a finished list shows the newest step first. For Sales rows
+  * this is exactly the database's order of the Technical Office list (priority desc, stage entry asc,
+@@ -284,7 +319,7 @@ export function vipRowMatchesView(row: AssignRow, view: AssignView): boolean {
+ export function compareAssignRows(view: AssignView) {
+   const key = (a: AssignRow, b: AssignRow) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0);
+   return (a: AssignRow, b: AssignRow): number => {
+-    if (view === 'done_today') return (b.lastActionAt ?? '').localeCompare(a.lastActionAt ?? '') || key(a, b);
++    if (isDoneView(view)) return (b.lastActionAt ?? '').localeCompare(a.lastActionAt ?? '') || key(a, b);
+     const urgent = (r: AssignRow) => (r.priority === 'URGENT' ? 0 : 1);
+     return urgent(a) - urgent(b) || (a.sortAt ?? '').localeCompare(b.sortAt ?? '') || key(a, b);
+   };
+diff --git a/src/domain/technicalOfficeManagerOverview.test.ts b/src/domain/technicalOfficeManagerOverview.test.ts
+new file mode 100644
+index 0000000..dc101ab
+--- /dev/null
++++ b/src/domain/technicalOfficeManagerOverview.test.ts
+@@ -0,0 +1,159 @@
++import assert from 'node:assert/strict';
++import { describe, it } from 'node:test';
++import { engineerOverview, isOverviewPeriod, regionProgress, type HeldQuotation } from './technicalOfficeManagerOverview';
++import { DAY_MS, type FinishedRound } from './technicalOfficeMetrics';
++import { assignDueOf, isDoneView, salesListArgsForView, vipRowMatchesDue, vipRowMatchesView, type AssignRow } from './technicalOfficeAssign';
++
++function round(engineerId: string, inquiryId: string, finish: FinishedRound['finish'], days: number, late = days > 3): FinishedRound {
++  const finishedAt = new Date('2026-12-16T10:00:00.000Z');
++  return {
++    inquiryId,
++    quotationKey: inquiryId,
++    versionNo: 1,
++    sentAt: new Date(finishedAt.getTime() - days * DAY_MS),
++    finishedAt,
++    finish,
++    engineerId,
++    msToTake: 0,
++    workingMs: days * DAY_MS,
++    late,
++    firstRound: true,
++    cameBack: false,
++  };
++}
++
++describe('Manager Dashboard: region progress', () => {
++  it('splits received, open now and finished by region, with Export and Total sums and on-time share', () => {
++    const p = regionProgress({
++      arrivals: [{ region: 'LOCAL' }, { region: 'LOCAL' }, { region: 'EXPORT_EUROPE' }, { region: 'EXPORT_AFRICA' }],
++      open: [
++        { region: 'LOCAL', inBox: true },
++        { region: 'LOCAL', inBox: false },
++        { region: 'EXPORT_AFRICA', inBox: false },
++      ],
++      rounds: [
++        { region: 'LOCAL', finish: 'release', late: false },
++        { region: 'LOCAL', finish: 'return_to_sales', late: true },
++        { region: 'EXPORT_EUROPE', finish: 'release', late: false },
++        { region: 'EXPORT_AFRICA', finish: 'reject', late: true },
++      ],
++    });
++    assert.deepEqual(
++      p.rows.map((r) => r.label),
++      ['Local', 'Export Europe', 'Export Africa']
++    );
++    const local = p.rows[0];
++    assert.equal(local.received, 2);
++    assert.equal(local.openNow, 2);
++    assert.equal(local.inBox, 1);
++    assert.equal(local.working, 1);
++    assert.equal(local.finished, 2);
++    assert.equal(local.released, 1);
++    assert.equal(local.returned, 1);
++    assert.equal(local.onTime, 1);
++    assert.equal(local.onTimePct, 50);
++    assert.equal(p.exportTotal.label, 'Export');
++    assert.equal(p.exportTotal.received, 2);
++    assert.equal(p.exportTotal.finished, 2);
++    assert.equal(p.exportTotal.released, 1);
++    assert.equal(p.exportTotal.rejected, 1);
++    assert.equal(p.exportTotal.onTimePct, 50);
++    assert.equal(p.exportTotal.openNow, 1);
++    assert.equal(p.total.received, 4);
++    assert.equal(p.total.finished, 4);
++    assert.equal(p.total.onTimePct, 50);
++  });
++
++  it('adds a No region row only when something has none, and no finished work means no on-time share', () => {
++    const empty = regionProgress({ arrivals: [], open: [], rounds: [] });
++    assert.equal(empty.rows.length, 3);
++    assert.equal(empty.total.onTimePct, null);
++    const p = regionProgress({ arrivals: [{ region: null }], open: [], rounds: [] });
++    assert.equal(p.rows.length, 4);
++    assert.equal(p.rows[3].label, 'No region');
++    assert.equal(p.rows[3].received, 1);
++    assert.equal(p.exportTotal.received, 0);
++    assert.equal(p.total.received, 1);
++  });
++
++  it('reads the period', () => {
++    assert.equal(isOverviewPeriod('week'), true);
++    assert.equal(isOverviewPeriod('month'), true);
++    assert.equal(isOverviewPeriod('year'), false);
++  });
++});
++
++describe('Manager Dashboard: engineers', () => {
++  const people = [
++    { id: 'e1', name: 'Eslam', teamName: 'Local team', marketRegion: 'LOCAL' as const, isManager: false },
++    { id: 'e2', name: 'Nouran', teamName: 'Europe team', marketRegion: 'EXPORT_EUROPE' as const, isManager: false },
++    { id: 'm', name: 'Manager', teamName: null, marketRegion: null, isManager: true },
++  ];
++  const held: HeldQuotation[] = [
++    { inquiryId: 'q1', number: 'QUO-1', versionNo: 1, holderUserId: 'e1', statusLabel: 'In progress', days: 1, late: false },
++    { inquiryId: 'q2', number: 'QUO-2', versionNo: 2, holderUserId: 'e1', statusLabel: 'On hold', days: 3.5, late: true },
++  ];
++  const rounds = [round('e1', 'a', 'release', 1), round('e1', 'b', 'release', 2), round('e1', 'c', 'return_to_sales', 4), round('e2', 'd', 'reject', 0.5)];
++
++  it('gives each engineer the work held now (oldest first), the done count, the average working days and the on-time share', () => {
++    const o = engineerOverview({ people, rounds, held, vipOpenOf: (id) => (id === 'e2' ? 2 : 0) });
++    const e1 = o.engineers.find((e) => e.id === 'e1')!;
++    assert.deepEqual(
++      e1.current.map((c) => c.number),
++      ['QUO-2', 'QUO-1']
++    );
++    assert.equal(e1.open, 2);
++    assert.equal(e1.late, 1);
++    assert.equal(e1.finished, 3);
++    assert.equal(e1.released, 2);
++    assert.equal(e1.avgWorkingDays, 2.33);
++    assert.equal(e1.onTimePct, 66.7);
++    const e2 = o.engineers.find((e) => e.id === 'e2')!;
++    assert.equal(e2.open, 2, 'VIP requests count as open work');
++    assert.equal(e2.vipOpen, 2);
++    assert.equal(e2.finished, 1);
++    assert.equal(e2.avgWorkingDays, 0.5);
++    assert.equal(e2.onTimePct, 100);
++  });
++
++  it('leaves out a manager with nothing held or finished, and sums the teams and the whole office', () => {
++    const o = engineerOverview({ people, rounds, held, vipOpenOf: () => 0 });
++    assert.equal(o.engineers.some((e) => e.id === 'm'), false);
++    assert.equal(o.total.engineers, 2);
++    assert.equal(o.total.finished, 4);
++    assert.equal(o.total.open, 2);
++    assert.equal(o.total.onTimePct, 75);
++    assert.equal(o.total.avgWorkingDays, 1.88);
++    const local = o.teams.find((t) => t.region === 'LOCAL')!;
++    assert.equal(local.finished, 3);
++    assert.equal(o.teams.find((t) => t.region === 'EXPORT_AFRICA')!.engineers, 0);
++    assert.equal(o.teams.some((t) => t.label === 'No team'), false);
++    const withManager = engineerOverview({ people, rounds: [...rounds, round('m', 'z', 'release', 1)], held, vipOpenOf: () => 0 });
++    assert.equal(withManager.engineers.some((e) => e.id === 'm'), true);
++    assert.equal(withManager.teams.find((t) => t.label === 'No team')!.finished, 1);
++  });
++});
++
++describe('Incoming list: due filter and released views', () => {
++  it('adds late or close-to-the-limit on top of the status view', () => {
++    assert.deepEqual(salesListArgsForView('in_progress', 'late'), { scope: 'all', status: 'IN_PROGRESS', lateOnly: true, nearOnly: false });
++    assert.deepEqual(salesListArgsForView('unassigned', 'near_limit'), { scope: 'box', nearOnly: true });
++    assert.deepEqual(salesListArgsForView('late', 'near_limit'), { scope: 'all', lateOnly: true, nearOnly: false });
++    assert.deepEqual(salesListArgsForView('released_week'), { scope: 'done_since', status: 'RELEASED' });
++    assert.equal(assignDueOf('late'), 'late');
++    assert.equal(assignDueOf('soon'), null);
++    assert.equal(isDoneView('released_month'), true);
++    assert.equal(isDoneView('open'), false);
++  });
++
++  it('matches VIP rows on their timer, and finished VIP rows on the released views', () => {
++    const row = (status: AssignRow['status'], tone: AssignRow['timer']['tone']) => ({ status, timer: { tone, label: '' } }) as AssignRow;
++    assert.equal(vipRowMatchesDue(row('in_progress', 'LATE'), 'late'), true);
++    assert.equal(vipRowMatchesDue(row('in_progress', 'NEAR'), 'late'), false);
++    assert.equal(vipRowMatchesDue(row('unassigned', 'NEAR'), 'near_limit'), true);
++    assert.equal(vipRowMatchesDue(row('done', 'LATE'), 'late'), false);
++    assert.equal(vipRowMatchesDue(row('done', 'DONE'), null), true);
++    assert.equal(vipRowMatchesView(row('done', 'DONE'), 'released_week'), true);
++    assert.equal(vipRowMatchesView(row('in_progress', 'ON_TIME'), 'released_month'), false);
++  });
++});
+diff --git a/src/domain/technicalOfficeManagerOverview.ts b/src/domain/technicalOfficeManagerOverview.ts
+new file mode 100644
+index 0000000..ceb1197
+--- /dev/null
++++ b/src/domain/technicalOfficeManagerOverview.ts
+@@ -0,0 +1,218 @@
++/**
++ * The Technical Office manager's Dashboard page (R3): progress per region and each engineer's work and
++ * performance over a chosen period (this week or this month). Pure functions over rounds and open rows,
++ * no database, no React. Working time counts Sunday to Thursday (the rounds carry it already).
++ */
++import { REGION_LABEL, type QuotationMarketRegion } from './quotationFlow';
++import { percent, summarizeRounds, type FinishAction, type FinishedRound } from './technicalOfficeMetrics';
++
++export type OverviewPeriod = 'week' | 'month';
++
++export function isOverviewPeriod(value: unknown): value is OverviewPeriod {
++  return value === 'week' || value === 'month';
++}
++
++export const OVERVIEW_REGIONS: readonly QuotationMarketRegion[] = ['LOCAL', 'EXPORT_EUROPE', 'EXPORT_AFRICA'];
++
++/** A finished round with the region of its quotation. */
++export interface RegionRound {
++  region: QuotationMarketRegion | null;
++  finish: FinishAction;
++  late: boolean;
++}
++
++/** A quotation with the office now: in the box (nobody took it) or being worked on. */
++export interface RegionOpen {
++  region: QuotationMarketRegion | null;
++  inBox: boolean;
++}
++
++export interface RegionProgressRow {
++  /** null: quotations sent with no region. */
++  region: QuotationMarketRegion | null;
++  label: string;
++  /** Sent to the office in the period (each send counts, a resend too). */
++  received: number;
++  /** With the office now (in the box, in progress, on hold or at Procurement). */
++  openNow: number;
++  inBox: number;
++  /** Taken by an engineer and not finished yet. */
++  working: number;
++  /** Rounds finished in the period. */
++  finished: number;
++  released: number;
++  returned: number;
++  rejected: number;
++  /** Finished in the period within the due working days. */
++  onTime: number;
++  onTimePct: number | null;
++}
++
++export interface RegionProgress {
++  rows: RegionProgressRow[];
++  /** Export Europe and Export Africa together. */
++  exportTotal: RegionProgressRow;
++  total: RegionProgressRow;
++}
++
++function emptyRow(region: QuotationMarketRegion | null, label: string): RegionProgressRow {
++  return { region, label, received: 0, openNow: 0, inBox: 0, working: 0, finished: 0, released: 0, returned: 0, rejected: 0, onTime: 0, onTimePct: null };
++}
++
++function sumRows(rows: RegionProgressRow[], label: string): RegionProgressRow {
++  const out = emptyRow(null, label);
++  for (const r of rows) {
++    out.received += r.received;
++    out.openNow += r.openNow;
++    out.inBox += r.inBox;
++    out.working += r.working;
++    out.finished += r.finished;
++    out.released += r.released;
++    out.returned += r.returned;
++    out.rejected += r.rejected;
++    out.onTime += r.onTime;
++  }
++  out.onTimePct = percent(out.onTime, out.finished);
++  return out;
++}
++
++/**
++ * Received, open now and finished per region: Local, Export Europe, Export Africa (always listed),
++ * then "No region" only when something has none. Export adds Europe and Africa; Total adds every row.
++ */
++export function regionProgress(input: { arrivals: Array<{ region: QuotationMarketRegion | null }>; open: RegionOpen[]; rounds: RegionRound[] }): RegionProgress {
++  const rows = new Map<string, RegionProgressRow>(OVERVIEW_REGIONS.map((r) => [r, emptyRow(r, REGION_LABEL[r])]));
++  const rowOf = (region: QuotationMarketRegion | null) => {
++    const key = region ?? 'NONE';
++    let row = rows.get(key);
++    if (!row) {
++      row = emptyRow(null, 'No region');
++      rows.set(key, row);
++    }
++    return row;
++  };
++  for (const a of input.arrivals) rowOf(a.region).received += 1;
++  for (const o of input.open) {
++    const row = rowOf(o.region);
++    row.openNow += 1;
++    if (o.inBox) row.inBox += 1;
++    else row.working += 1;
++  }
++  for (const r of input.rounds) {
++    const row = rowOf(r.region);
++    row.finished += 1;
++    if (r.finish === 'release') row.released += 1;
++    else if (r.finish === 'return_to_sales') row.returned += 1;
++    else row.rejected += 1;
++    if (!r.late) row.onTime += 1;
++  }
++  const list = [...rows.values()];
++  for (const r of list) r.onTimePct = percent(r.onTime, r.finished);
++  return {
++    rows: list,
++    exportTotal: sumRows(list.filter((r) => r.region === 'EXPORT_EUROPE' || r.region === 'EXPORT_AFRICA'), 'Export'),
++    total: sumRows(list, 'Total'),
++  };
++}
++
++/** One quotation an engineer holds now, as the Dashboard lists it. */
++export interface HeldQuotation {
++  inquiryId: string;
++  number: string;
++  versionNo: number;
++  holderUserId: string;
++  statusLabel: string;
++  /** Technical Office working days of this round. */
++  days: number;
++  late: boolean;
++}
++
++export interface OverviewPerson {
++  id: string;
++  name: string;
++  teamName: string | null;
++  marketRegion: QuotationMarketRegion | null;
++  isManager: boolean;
++}
++
++export interface PerformanceFigures {
++  /** Rounds finished in the period (released, returned to Sales or rejected). */
++  finished: number;
++  released: number;
++  /** Average Technical Office working days per quotation finished in the period (hold left out). */
++  avgWorkingDays: number | null;
++  /** Share of the rounds finished in the period that were finished within the due working days. */
++  onTimePct: number | null;
++}
++
++export interface EngineerOverviewRow extends OverviewPerson, PerformanceFigures {
++  /** Sales quotations held now plus VIP cable requests assigned now. */
++  open: number;
++  late: number;
++  vipOpen: number;
++  /** The Sales quotations held now, oldest round first. */
++  current: HeldQuotation[];
++}
++
++export interface TeamOverviewRow extends PerformanceFigures {
++  /** null: the people with no team. */
++  region: QuotationMarketRegion | null;
++  label: string;
++  engineers: number;
++  open: number;
++  late: number;
++}
++
++function figures(rounds: FinishedRound[], cablesOf: (inquiryId: string) => number): PerformanceFigures {
++  const s = summarizeRounds(rounds, cablesOf);
++  return { finished: s.output.total, released: s.output.released, avgWorkingDays: s.avgWorkingDaysPerQuotation, onTimePct: s.onTimePct };
++}
++
++/**
++ * One row per engineer: what they hold now and how they did in the period; one row per team and the
++ * office total, over the same rounds. A round counts for the engineer who finished it. Managers are
++ * listed only when they hold or finished something (they can take work too).
++ */
++export function engineerOverview(input: {
++  people: OverviewPerson[];
++  rounds: FinishedRound[];
++  held: HeldQuotation[];
++  vipOpenOf: (userId: string) => number;
++  cablesOf?: (inquiryId: string) => number;
++}): { engineers: EngineerOverviewRow[]; teams: TeamOverviewRow[]; total: TeamOverviewRow } {
++  const cablesOf = input.cablesOf ?? (() => 1);
++  const rows: EngineerOverviewRow[] = input.people.map((p) => {
++    const current = input.held.filter((h) => h.holderUserId === p.id).sort((a, b) => b.days - a.days);
++    const vipOpen = input.vipOpenOf(p.id);
++    return {
++      ...p,
++      ...figures(
++        input.rounds.filter((r) => r.engineerId === p.id),
++        cablesOf
++      ),
++      open: current.length + vipOpen,
++      late: current.filter((h) => h.late).length,
++      vipOpen,
++      current,
++    };
++  });
++  const engineers = rows.filter((r) => !r.isManager || r.open > 0 || r.finished > 0);
++  const team = (region: QuotationMarketRegion | null, label: string, members: EngineerOverviewRow[]): TeamOverviewRow => {
++    const ids = new Set(members.map((m) => m.id));
++    return {
++      region,
++      label,
++      engineers: members.length,
++      open: members.reduce((n, m) => n + m.open, 0),
++      late: members.reduce((n, m) => n + m.late, 0),
++      ...figures(
++        input.rounds.filter((r) => r.engineerId && ids.has(r.engineerId)),
++        cablesOf
++      ),
++    };
++  };
++  const teams = OVERVIEW_REGIONS.map((r) => team(r, REGION_LABEL[r], engineers.filter((e) => e.marketRegion === r)));
++  const noTeam = engineers.filter((e) => !e.marketRegion);
++  if (noTeam.length) teams.push(team(null, 'No team', noTeam));
++  return { engineers, teams, total: team(null, 'Whole office', engineers) };
++}
+diff --git a/src/server/quotationFlowRoutes.ts b/src/server/quotationFlowRoutes.ts
+index 6850002..a4186b7 100644
+--- a/src/server/quotationFlowRoutes.ts
++++ b/src/server/quotationFlowRoutes.ts
+@@ -45,6 +45,7 @@ import {
+ import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
+ import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
+ import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsService';
++import { getTechnicalOfficeManagerOverview } from './technicalOfficeManagerOverviewService';
+ import { getSalesDashboard } from './salesDashboardService';
+ import { changeQuotationSalesOwner } from './quotationSalesOwnerService';
+ import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
+@@ -126,6 +127,7 @@ quotationFlowRouter.get('/technical-office/quotations', route((req, actor) => li
+ quotationFlowRouter.get('/technical-office/filter-options', route((_req, actor) => listTechnicalOfficeFilterOptions(actor)));
+ quotationFlowRouter.get('/technical-office/dashboard', route((_req, actor) => getTechnicalOfficeEngineerDashboard(actor)));
+ quotationFlowRouter.get('/technical-office/manager-dashboard', route((_req, actor) => getTechnicalOfficeManagerDashboard(actor)));
++quotationFlowRouter.get('/technical-office/manager-overview', route((req, actor) => getTechnicalOfficeManagerOverview({ period: req.query.period }, actor)));
+ quotationFlowRouter.get('/technical-office/manager-insights', route((_req, actor) => getTechnicalOfficeManagerInsights(actor)));
+ quotationFlowRouter.get('/technical-office/assign', route((req, actor) => listTechnicalOfficeAssignQueue(req.query, actor)));
+ quotationFlowRouter.get('/technical-office/assign/summary', route((_req, actor) => getTechnicalOfficeAssignSummary(actor)));
+diff --git a/src/server/quotationFlowService.ts b/src/server/quotationFlowService.ts
+index 4b01b8d..a4b77b7 100644
+--- a/src/server/quotationFlowService.ts
++++ b/src/server/quotationFlowService.ts
+@@ -884,6 +884,8 @@ export interface FlowListFilter {
+    * for held by anyone. Set by the server (the Assign screen's team filter), never read from a query.
+    */
+   holderIds?: string[] | 'any';
++  /** Scope done_since: the start of the period (finishing steps on or after it). Set by the server, never read from a query. */
++  doneSince?: Date;
+   /** Technical Office lists: last sent to the office before this Cairo day (YYYY-MM-DD), e.g. "in the box since yesterday". */
+   sentBefore?: unknown;
+ }
+@@ -1178,7 +1180,8 @@ function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActor
+     case 'done':
+       return { where: { toStatus: { in: FINISHED_STATUSES }, sentToTechnicalOfficeAt: { not: null } } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
+     case 'done_today':
+-      // The versions themselves are picked from today's steps in listTechnicalOfficeQuotations.
++    case 'done_since':
++      // The versions themselves are picked from the period's steps in technicalOfficeListWindow.
+       return { where: {} as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
+     case 'returned':
+       return { where: { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' } as Prisma.QuotationFlowWhereInput, order: DONE_ORDER, finished: true };
+@@ -1227,7 +1230,9 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
+   const now = new Date();
+   const since = cairoStartOfToday(now);
+   const scope = technicalOfficeScope(scopeName, who);
+-  const doneToday = scopeName === 'done_today';
++  // done_since (the Assign screen's "Released this week / month"): the same rule as done_today, from the period's start.
++  const doneSince = scopeName === 'done_since' && filter.doneSince instanceof Date ? filter.doneSince : null;
++  const doneToday = scopeName === 'done_today' || scopeName === 'done_since';
+   const statusFilter = typeof filter.status === 'string' ? filter.status : '';
+   const engineerId = text(filter.engineerId);
+   // "Finished today" lists every version finished today, also one Sales has since copied to a new version,
+@@ -1248,7 +1253,7 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
+     const actions = statusFilter ? (FINISH_ACTION_OF_STATUS[statusFilter] ? [FINISH_ACTION_OF_STATUS[statusFilter]] : []) : FINISH_ACTIONS;
+     const team = who.roles.technicalOfficeManager && Array.isArray(filter.holderIds) ? filter.holderIds : null;
+     const engineer = who.roles.technicalOfficeManager ? team ?? (engineerId && engineerId !== 'none' ? engineerId : null) : who.id;
+-    and.push({ inquiryId: { in: actions.length ? await finishedTodayInquiryIds(since, actions, engineer) : [] } });
++    and.push({ inquiryId: { in: actions.length ? await finishedTodayInquiryIds(doneSince ?? since, actions, engineer) : [] } });
+   }
+   const region = regionFilter(filter.region);
+   if (region) and.push({ inquiry: { marketRegion: region } });
+@@ -1677,7 +1682,7 @@ const OPEN_TO_STATUSES: FlowToStatus[] = ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD'];
+ /** The steps that finish a Technical Office round (one list, in src/domain/technicalOfficeMetrics.ts). */
+ const FINISH_ACTIONS: string[] = [...FINISH_ACTION_NAMES];
+ 
+-async function regionOfInquiries(ids: string[]) {
++export async function regionOfInquiries(ids: string[]) {
+   const prisma = prismaOrThrow();
+   if (ids.length === 0) return new Map<string, QuotationMarketRegion | null>();
+   const rows = await prisma.commercialInquiry.findMany({ where: { id: { in: ids } }, select: { id: true, marketRegion: true } });
+diff --git a/src/server/technicalOfficeAssignService.ts b/src/server/technicalOfficeAssignService.ts
+index 8258620..6fdfd84 100644
+--- a/src/server/technicalOfficeAssignService.ts
++++ b/src/server/technicalOfficeAssignService.ts
+@@ -13,12 +13,14 @@ import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
+ import {
+   VIP_AFTER_TO_STATES,
+   VIP_TO_STATES,
++  assignDueOf,
+   assignSourceOf,
+   compareAssignRows,
+   isAssignView,
+   salesListArgsForView,
+   salesTimer,
+   vipAssignRows,
++  vipRowMatchesDue,
+   vipRowMatchesFilter,
+   vipRowMatchesView,
+   type AssignListFilter,
+@@ -26,7 +28,7 @@ import {
+   type AssignView,
+   type VipRequestRef,
+ } from '../domain/technicalOfficeAssign';
+-import { shiftYmd } from '../domain/technicalOfficeMetrics';
++import { cairoMonthStartYmd, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
+ import { isMarketRegion, isPriority, type QuotationMarketRegion, type QuotationPriority } from '../domain/quotationFlow';
+ import {
+   QuotationFlowError,
+@@ -60,6 +62,14 @@ export interface AssignListRequest extends FlowListFilter {
+   source?: unknown;
+   /** Held by someone ('any') or by an engineer of one team ('team:<REGION>'), as a follow-up page counts. */
+   holder?: unknown;
++  /** The Incoming page's Due filter on top of the view: near_limit or late. */
++  due?: unknown;
++}
++
++/** Where a finished view starts: today, the Sunday of this week, or the 1st of this month (Cairo days). */
++export function doneSinceOf(view: AssignView, now: Date): Date {
++  const ymd = view === 'released_week' ? cairoWeekStartYmd(now) : view === 'released_month' ? cairoMonthStartYmd(now) : null;
++  return (ymd && cairoDayStart(ymd)) || cairoStartOfToday(now);
+ }
+ 
+ /** The engineers a `holder` filter means: 'any', the ids of one team's engineers, or no filter. */
+@@ -111,28 +121,37 @@ function vipRef(r: VipRecord): VipRequestRef {
+   };
+ }
+ 
++/** VIP rows with the office now. */
++async function readVipOpenRows(now: Date): Promise<AssignRow[]> {
++  const open = await prismaOrThrow().technicalOfficeRequest.findMany({
++    where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null },
++    select: VIP_SELECT,
++    orderBy: { createdAt: 'asc' },
++    take: VIP_READ_LIMIT,
++  });
++  return vipAssignRows(open.map(vipRef), now);
++}
++
+ /**
+  * VIP rows with the office now, and (for the Done today card) those the office sent on to Costing
+  * today: the time is the office's approve step in the request's history, not the request's last change
+- * (Costing working on it later the same day must not count it again or move it).
++ * (Costing working on it later the same day must not count it again or move it). `since` moves the
++ * start of "sent on" (Released this week or this month).
+  */
+-export async function readVipAssignRows(now = new Date()): Promise<AssignRow[]> {
++export async function readVipAssignRows(now = new Date(), since = cairoStartOfToday(now)): Promise<AssignRow[]> {
++  const [open, done] = await Promise.all([readVipOpenRows(now), readVipDoneRows(now, since)]);
++  return [...open, ...done];
++}
++
++/** VIP rows the office sent on to Costing since `since`, still past the office. */
++async function readVipDoneRows(now: Date, since: Date): Promise<AssignRow[]> {
+   const prisma = prismaOrThrow();
+-  const since = cairoStartOfToday(now);
+-  const [open, sentOnSteps] = await Promise.all([
+-    prisma.technicalOfficeRequest.findMany({
+-      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null },
+-      select: VIP_SELECT,
+-      orderBy: { createdAt: 'asc' },
+-      take: VIP_READ_LIMIT,
+-    }),
+-    prisma.technicalOfficeRequestEvent.findMany({
+-      where: { createdAt: { gte: since }, metadata: { path: ['action'], equals: VIP_SENT_ON_ACTION } },
+-      orderBy: { createdAt: 'desc' },
+-      take: VIP_READ_LIMIT,
+-      select: { requestId: true, createdAt: true },
+-    }),
+-  ]);
++  const sentOnSteps = await prisma.technicalOfficeRequestEvent.findMany({
++    where: { createdAt: { gte: since }, metadata: { path: ['action'], equals: VIP_SENT_ON_ACTION } },
++    orderBy: { createdAt: 'desc' },
++    take: VIP_READ_LIMIT,
++    select: { requestId: true, createdAt: true },
++  });
+   const sentOnAt = new Map<string, Date>();
+   for (const e of sentOnSteps) if (!sentOnAt.has(e.requestId)) sentOnAt.set(e.requestId, e.createdAt);
+   const doneToday = sentOnAt.size
+@@ -143,8 +162,8 @@ export async function readVipAssignRows(now = new Date()): Promise<AssignRow[]>
+       })
+     : [];
+   const done = doneToday.map((r) => ({ ...vipRef(r), updatedAt: sentOnAt.get(r.id) ?? r.updatedAt }));
+-  // A VIP inquiry partly sent on stays one open row; the requests sent on today count as done.
+-  return [...vipAssignRows(open.map(vipRef), now), ...vipAssignRows(done, now).map((r) => ({ ...r, key: `${r.key}:done`, sortKey: `${r.sortKey}:done` }))];
++  // A VIP inquiry partly sent on stays one open row; the requests sent on in the period count as done.
++  return vipAssignRows(done, now).map((r) => ({ ...r, key: `${r.key}:done`, sortKey: `${r.sortKey}:done` }));
+ }
+ 
+ type DecoratedSalesRow = Awaited<ReturnType<typeof technicalOfficeListWindow>>['rows'][number];
+@@ -213,12 +232,19 @@ function vipFilterOf(filter: FlowListFilter): AssignListFilter {
+   };
+ }
+ 
++/** Versions released since `since` (each version once), as the done_since list picks them. */
++async function releasedVersionsSince(since: Date): Promise<number> {
++  const rows = await prismaOrThrow().quotationFlowEvent.findMany({ where: { createdAt: { gte: since }, action: 'release' }, distinct: ['inquiryId'], select: { inquiryId: true } });
++  return rows.length;
++}
++
+ /** The Assign screen list: one page of Sales quotations and VIP requests together. */
+ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest, actor: RequestActor) {
+   const who = requireActor(actor);
+   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager assigns work.', 'FORBIDDEN');
+   const view: AssignView = isAssignView(filter.view) ? filter.view : 'open';
+   const source = assignSourceOf(filter.source);
++  const due = assignDueOf(filter.due);
+   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(filter.pageSize) || DEFAULT_PAGE_SIZE));
+   // The deepest page served; the answer says so (maxPage), and the screen asks to narrow the filter past it.
+   const maxPage = Math.floor(MAX_OFFSET / pageSize) + 1;
+@@ -231,16 +257,16 @@ export async function listTechnicalOfficeAssignQueue(filter: AssignListRequest,
+   const vip =
+     source === 'SALES'
+       ? []
+-      : (await readVipAssignRows(now)).filter((r) => vipRowMatchesView(r, view) && vipRowMatchesFilter(r, vipFilter));
++      : (await readVipAssignRows(now, doneSinceOf(view, now))).filter((r) => vipRowMatchesView(r, view) && vipRowMatchesDue(r, due) && vipRowMatchesFilter(r, vipFilter));
+ 
+   let salesTotal = 0;
+   let salesRows: AssignRow[] = [];
+   let lateScanLimited = false;
+   // VIP requests are never on hold or at Procurement, and a Sales-only filter keeps them out.
+   if (source !== 'VIP') {
+-    const args = salesListArgsForView(view);
++    const args = salesListArgsForView(view, due);
+     const window = await technicalOfficeListWindow(
+-      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false, holderIds },
++      { ...filter, scope: args.scope, status: args.status ?? '', lateOnly: args.lateOnly ?? false, nearOnly: args.nearOnly ?? false, holderIds, doneSince: doneSinceOf(view, now) },
+       who,
+       0,
+       skip + pageSize
+@@ -269,9 +295,17 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
+   const who = requireActor(actor);
+   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager assigns work.', 'FORBIDDEN');
+   const prisma = prismaOrThrow();
+-  const [dashboard, vipRows, vipByEngineer] = await Promise.all([
++  const now = new Date();
++  const weekStart = doneSinceOf('released_week', now);
++  const monthStart = doneSinceOf('released_month', now);
++  const [dashboard, vipOpen, vipToday, vipWeek, vipMonth, releasedWeek, releasedMonth, vipByEngineer] = await Promise.all([
+     getTechnicalOfficeManagerDashboard(actor),
+-    readVipAssignRows(),
++    readVipOpenRows(now),
++    readVipDoneRows(now, cairoStartOfToday(now)),
++    readVipDoneRows(now, weekStart),
++    readVipDoneRows(now, monthStart),
++    releasedVersionsSince(weekStart),
++    releasedVersionsSince(monthStart),
+     prisma.technicalOfficeRequest.groupBy({
+       by: ['assignedToUserId'],
+       where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: { not: null } },
+@@ -279,7 +313,8 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
+     }),
+   ]);
+   const vipOf = new Map(vipByEngineer.map((g) => [g.assignedToUserId, g._count._all]));
+-  const vipCount = (view: AssignView) => vipRows.filter((r) => vipRowMatchesView(r, view)).length;
++  const vipRowsOf = (view: AssignView) => [...vipOpen, ...(view === 'released_week' ? vipWeek : view === 'released_month' ? vipMonth : vipToday)];
++  const vipCount = (view: AssignView) => vipRowsOf(view).filter((r) => vipRowMatchesView(r, view)).length;
+   const s = dashboard.status;
+   const sales: Record<AssignView, number> = {
+     open: dashboard.openTotal,
+@@ -290,6 +325,8 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
+     near_limit: s.nearLimit,
+     late: s.late,
+     done_today: dashboard.finishedToday,
++    released_week: releasedWeek,
++    released_month: releasedMonth,
+   };
+   const views = Object.keys(sales) as AssignView[];
+   const cards = Object.fromEntries(views.map((v) => [v, { sales: sales[v], vip: vipCount(v), total: sales[v] + vipCount(v) }])) as Record<
+diff --git a/src/server/technicalOfficeFollowUpService.ts b/src/server/technicalOfficeFollowUpService.ts
+index 24ac0ae..0b9ad9f 100644
+--- a/src/server/technicalOfficeFollowUpService.ts
++++ b/src/server/technicalOfficeFollowUpService.ts
+@@ -63,7 +63,7 @@ const EVENT_SELECT = {
+ } as const;
+ 
+ /** Every step of these quotations (whole groups), chunked so each query stays on the group index. */
+-async function stepsOfQuotations(refs: Array<{ inquiryId: string; inquiryGroupKey: string | null }>, since?: Date) {
++export async function stepsOfQuotations(refs: Array<{ inquiryId: string; inquiryGroupKey: string | null }>, since?: Date) {
+   const prisma = prismaOrThrow();
+   const keys = [...new Set(refs.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
+   const loneIds = [...new Set(refs.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId))];
+diff --git a/src/server/technicalOfficeManagerOverview.db.test.ts b/src/server/technicalOfficeManagerOverview.db.test.ts
+new file mode 100644
+index 0000000..446e962
+--- /dev/null
++++ b/src/server/technicalOfficeManagerOverview.db.test.ts
+@@ -0,0 +1,259 @@
++import assert from 'node:assert/strict';
++import { after, before, describe, it } from 'node:test';
++import dotenv from 'dotenv';
++import { disconnectPrisma, getPrisma } from './db';
++import { ensureIdentitySeed } from './identityService';
++import type { RequestActor } from './auth';
++import { resetTechnicalOfficeDashboardCache } from './quotationFlowService';
++import { getTechnicalOfficeManagerOverview } from './technicalOfficeManagerOverviewService';
++import { doneSinceOf, getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
++
++dotenv.config();
++
++const hasDb = Boolean(process.env.DATABASE_URL);
++
++/**
++ * R3 on the server: the manager's Dashboard page (Local / Export split, each engineer's done count,
++ * average working time in Sunday-to-Thursday working days, on-time share, for this week and this month)
++ * and the Incoming list's Due filter and Released this week / month views.
++ *
++ * The Dashboard is read "as of" Thursday 11 March 2027, 14:00 Cairo (UTC+2), a period no other test
++ * writes to; the Incoming list reads the real clock, so its steps are written relative to now.
++ */
++describe('Technical Office manager Dashboard and Incoming list', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
++  const stamp = `MO${Date.now().toString(36)}`;
++  const people: Record<string, RequestActor> = {};
++  const q: Record<string, string> = {};
++  const NOW = new Date('2027-03-11T12:00:00.000Z');
++  const SEND = 'send_to_technical_office';
++
++  async function person(key: string, role: string, teamId?: string): Promise<RequestActor> {
++    const prisma = getPrisma()!;
++    const roleRow = await prisma.role.findUniqueOrThrow({ where: { code: role } });
++    const user = await prisma.userAccount.create({
++      data: {
++        username: `${key}-${stamp}`.toLowerCase(),
++        email: `${key}-${stamp}@test.local`.toLowerCase(),
++        fullName: `${key} ${stamp}`,
++        passwordHash: 'x',
++        userType: 'internal',
++        roles: { create: { roleId: roleRow.id } },
++        ...(teamId ? { orgTeamMemberships: { create: { teamId, position: 'ENGINEER' } } } : {}),
++      },
++    });
++    return { id: user.id, name: user.fullName, email: user.email, userType: 'internal', roles: [role] };
++  }
++
++  type Step = [action: string, toStage: string, toStatus: string, actor: string | null, at: Date];
++
++  async function quotation(key: string, region: 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA', steps: Step[], holder: string | null = null) {
++    const prisma = getPrisma()!;
++    const number = `INQ-${stamp}-${key}`;
++    const last = steps[steps.length - 1];
++    const lastSend = [...steps].reverse().find((s) => s[0] === SEND);
++    const inquiry = await prisma.commercialInquiry.create({
++      data: { inquiryNumber: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, inquiryGroupKey: number, marketRegion: region, createdAt: steps[0][4], lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16' }] } },
++    });
++    const flow = await prisma.quotationFlow.create({
++      data: {
++        inquiryId: inquiry.id,
++        inquiryGroupKey: number,
++        stage: last[1],
++        toStatus: last[2],
++        holderUserId: holder,
++        lastHolderUserId: holder ?? last[3],
++        salesUserId: people.sales.id,
++        sentToTechnicalOfficeAt: lastSend ? lastSend[4] : null,
++        stageEnteredAt: last[4],
++        lastAction: last[0],
++        lastActionAt: last[4],
++        roundNo: steps.filter((s) => s[0] === SEND).length,
++      },
++    });
++    for (const [action, toStage, toStatus, actor, at] of steps) {
++      await prisma.quotationFlowEvent.create({ data: { flowId: flow.id, inquiryId: inquiry.id, inquiryGroupKey: number, versionNo: 1, action, department: 'TECHNICAL_OFFICE', toStage, toStatus, actorUserId: actor, createdAt: at } });
++    }
++    q[key] = inquiry.id;
++    return { id: inquiry.id, number };
++  }
++
++  const d = (iso: string) => new Date(iso);
++  let baseline: Awaited<ReturnType<typeof getTechnicalOfficeManagerOverview>>;
++
++  before(async () => {
++    await ensureIdentitySeed();
++    const prisma = getPrisma()!;
++    const department = await prisma.orgDepartment.upsert({ where: { code: 'TECHNICAL_OFFICE' }, create: { code: 'TECHNICAL_OFFICE', name: 'Technical Office' }, update: {} });
++    const local = (await prisma.orgTeam.create({ data: { code: `TO-L-${stamp}`, name: `Local ${stamp}`, departmentId: department.id, marketRegion: 'LOCAL' } })).id;
++    const europe = (await prisma.orgTeam.create({ data: { code: `TO-E-${stamp}`, name: `Europe ${stamp}`, departmentId: department.id, marketRegion: 'EXPORT_EUROPE' } })).id;
++    people.sales = await person('sales', 'SALES_REPRESENTATIVE');
++    people.engL = await person('engl', 'TECHNICAL_OFFICE_ENGINEER', local);
++    people.engE = await person('enge', 'TECHNICAL_OFFICE_ENGINEER', europe);
++    people.manager = await person('mgr', 'TECHNICAL_OFFICE_MANAGER');
++    baseline = await getTechnicalOfficeManagerOverview({ period: 'week' }, people.manager, NOW);
++    const L = people.engL.id as string;
++    const E = people.engE.id as string;
++    const S = people.sales.id as string;
++
++    // Q1 Local: sent Sunday 7 March 10:00 Cairo, released Monday 10:00: 1.0 working day, on time, this week.
++    await quotation('Q1', 'LOCAL', [
++      [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, d('2027-03-07T08:00:00.000Z')],
++      ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', L, d('2027-03-07T09:00:00.000Z')],
++      ['release', 'COSTING', 'RELEASED', L, d('2027-03-08T08:00:00.000Z')],
++    ]);
++    // Q2 Europe: sent Wednesday 3 March, returned to Sales Wednesday 10 March: 5 working days (Friday and Saturday left out), late.
++    await quotation('Q2', 'EXPORT_EUROPE', [
++      [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, d('2027-03-03T08:00:00.000Z')],
++      ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', E, d('2027-03-03T09:00:00.000Z')],
++      ['return_to_sales', 'SALES', 'RETURNED_TO_SALES', E, d('2027-03-10T08:00:00.000Z')],
++    ]);
++    // Q3 Africa: in the box since Tuesday.
++    await quotation('Q3', 'EXPORT_AFRICA', [[SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, d('2027-03-09T08:00:00.000Z')]]);
++    // Q4 Local: held by the Local engineer now.
++    await quotation(
++      'Q4',
++      'LOCAL',
++      [
++        [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, d('2027-03-10T08:00:00.000Z')],
++        ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', L, d('2027-03-10T09:00:00.000Z')],
++      ],
++      L
++    );
++    // Q5 Local: released Tuesday 2 March, this month but not this week.
++    await quotation('Q5', 'LOCAL', [
++      [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, d('2027-03-01T08:00:00.000Z')],
++      ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', L, d('2027-03-01T09:00:00.000Z')],
++      ['release', 'COSTING', 'RELEASED', L, d('2027-03-02T08:00:00.000Z')],
++    ]);
++  });
++
++  after(async () => {
++    await disconnectPrisma();
++  });
++
++  it('only the manager reads the Dashboard', async () => {
++    await assert.rejects(getTechnicalOfficeManagerOverview({ period: 'week' }, people.engL, NOW), /manager/);
++  });
++
++  it('splits this week by region: Local and Export received, finished and on time', async () => {
++    const o = await getTechnicalOfficeManagerOverview({ period: 'week' }, people.manager, NOW);
++    assert.equal(o.period, 'week');
++    assert.equal(o.periodStart, '2027-03-07');
++    const row = (label: string) => o.regions.rows.find((r) => r.label === label)!;
++    const base = (label: string) => baseline.regions.rows.find((r) => r.label === label)!;
++    assert.equal(row('Local').received, 2, 'Q1 and Q4 arrived this week');
++    assert.equal(row('Local').finished, 1);
++    assert.equal(row('Local').released, 1);
++    assert.equal(row('Local').onTimePct, 100);
++    assert.equal(row('Export Europe').received, 0, 'Q2 arrived last week');
++    assert.equal(row('Export Europe').finished, 1);
++    assert.equal(row('Export Europe').returned, 1);
++    assert.equal(row('Export Europe').onTimePct, 0);
++    assert.equal(row('Export Africa').received, 1);
++    assert.equal(o.regions.exportTotal.received, 1);
++    assert.equal(o.regions.exportTotal.finished, 1);
++    assert.equal(o.regions.total.finished, 2);
++    assert.equal(o.regions.total.onTimePct, 50);
++    // Open now: Q3 waits in the Africa box, Q4 is worked on in Local (other tests may hold open rows too).
++    assert.equal(row('Export Africa').inBox - base('Export Africa').inBox, 1);
++    assert.equal(row('Local').working - base('Local').working, 1);
++  });
++
++  it('gives each engineer the quotations held now, the done count, the average working days and the on-time share', async () => {
++    const week = await getTechnicalOfficeManagerOverview({ period: 'week' }, people.manager, NOW);
++    const l = week.engineers.find((e) => e.id === people.engL.id)!;
++    assert.deepEqual(
++      l.current.map((c) => c.inquiryId),
++      [q.Q4]
++    );
++    assert.equal(l.current[0].statusLabel, 'In progress');
++    assert.equal(l.open, 1);
++    assert.equal(l.finished, 1);
++    assert.equal(l.avgWorkingDays, 1);
++    assert.equal(l.onTimePct, 100);
++    const e = week.engineers.find((x) => x.id === people.engE.id)!;
++    assert.equal(e.open, 0);
++    assert.equal(e.finished, 1);
++    assert.equal(e.released, 0);
++    assert.equal(e.avgWorkingDays, 5);
++    assert.equal(e.onTimePct, 0);
++    const month = await getTechnicalOfficeManagerOverview({ period: 'month' }, people.manager, NOW);
++    assert.equal(month.periodStart, '2027-03-01');
++    const lm = month.engineers.find((x) => x.id === people.engL.id)!;
++    assert.equal(lm.finished, 2);
++    assert.equal(lm.released, 2);
++    assert.equal(lm.avgWorkingDays, 1);
++    assert.equal(month.regions.rows.find((r) => r.label === 'Local')!.received, 3);
++    assert.equal(month.regions.exportTotal.received, 2);
++    assert.equal(month.regions.total.finished, 3);
++  });
++
++  it('Incoming: Released this week and this month list the versions released in the period, Sales and VIP counted on the cards', async () => {
++    resetTechnicalOfficeDashboardCache();
++    const now = new Date();
++    const L = people.engL.id as string;
++    const S = people.sales.id as string;
++    const thisWeek = await quotation('R1', 'LOCAL', [
++      [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, new Date(now.getTime() - 3 * 60_000)],
++      ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', L, new Date(now.getTime() - 2 * 60_000)],
++      ['release', 'COSTING', 'RELEASED', L, new Date(now.getTime() - 60_000)],
++    ]);
++    const weekStart = doneSinceOf('released_week', now);
++    const monthStart = doneSinceOf('released_month', now);
++    const beforeWeek = new Date(weekStart.getTime() - 60 * 60_000);
++    const earlier = await quotation('R2', 'LOCAL', [
++      [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, new Date(beforeWeek.getTime() - 60 * 60_000)],
++      ['release', 'COSTING', 'RELEASED', L, beforeWeek],
++    ]);
++    const week = await listTechnicalOfficeAssignQueue({ view: 'released_week', search: stamp }, people.manager);
++    const numbers = week.rows.map((r) => r.number);
++    assert.ok(numbers.includes(thisWeek.number));
++    assert.ok(!numbers.includes(earlier.number));
++    assert.ok(!numbers.includes(`INQ-${stamp}-Q4`), 'open work is not released');
++    const month = await listTechnicalOfficeAssignQueue({ view: 'released_month', search: stamp }, people.manager);
++    assert.equal(month.rows.map((r) => r.number).includes(earlier.number), beforeWeek >= monthStart);
++    const summary = await getTechnicalOfficeAssignSummary(people.manager);
++    assert.ok(summary.cards.released_week.sales >= 1);
++    assert.ok(summary.cards.released_month.total >= summary.cards.released_week.total);
++    // A released list filtered to the engineer who released it.
++    const mine = await listTechnicalOfficeAssignQueue({ view: 'released_week', search: stamp, engineerId: L }, people.manager);
++    assert.ok(mine.rows.some((r) => r.number === thisWeek.number));
++    const other = await listTechnicalOfficeAssignQueue({ view: 'released_week', search: stamp, engineerId: people.engE.id }, people.manager);
++    assert.equal(other.rows.length, 0);
++  });
++
++  it('Incoming: the Due filter adds late or close to the limit on top of the status', async () => {
++    const now = new Date();
++    const E = people.engE.id as string;
++    const S = people.sales.id as string;
++    const old = new Date(now.getTime() - 12 * 24 * 60 * 60_000);
++    const late = await quotation(
++      'D1',
++      'EXPORT_EUROPE',
++      [
++        [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, old],
++        ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', E, new Date(old.getTime() + 60_000)],
++      ],
++      E
++    );
++    const fresh = await quotation(
++      'D2',
++      'EXPORT_EUROPE',
++      [
++        [SEND, 'TECHNICAL_OFFICE', 'IN_BOX', S, new Date(now.getTime() - 60_000)],
++        ['take', 'TECHNICAL_OFFICE', 'IN_PROGRESS', E, new Date(now.getTime() - 30_000)],
++      ],
++      E
++    );
++    const lateInProgress = await listTechnicalOfficeAssignQueue({ view: 'in_progress', due: 'late', search: stamp }, people.manager);
++    const lateNumbers = lateInProgress.rows.map((r) => r.number);
++    assert.ok(lateNumbers.includes(late.number));
++    assert.ok(!lateNumbers.includes(fresh.number));
++    const all = await listTechnicalOfficeAssignQueue({ view: 'in_progress', search: stamp }, people.manager);
++    assert.ok(all.rows.some((r) => r.number === fresh.number) && all.rows.some((r) => r.number === late.number));
++    const near = await listTechnicalOfficeAssignQueue({ view: 'open', due: 'near_limit', search: stamp }, people.manager);
++    assert.ok(!near.rows.some((r) => r.number === late.number || r.number === fresh.number));
++    const boxLate = await listTechnicalOfficeAssignQueue({ view: 'unassigned', due: 'late', search: stamp }, people.manager);
++    assert.ok(!boxLate.rows.some((r) => r.number === late.number), 'a held quotation is not in the box');
++  });
++});
+diff --git a/src/server/technicalOfficeManagerOverviewService.ts b/src/server/technicalOfficeManagerOverviewService.ts
+new file mode 100644
+index 0000000..981e5b8
+--- /dev/null
++++ b/src/server/technicalOfficeManagerOverviewService.ts
+@@ -0,0 +1,135 @@
++/**
++ * The Technical Office manager's Dashboard page (R3): region progress (Local, Export Europe, Export
++ * Africa, Export together, total) and each engineer's work now and performance, for this week or this
++ * month. The cards over the page come from the Assign summary (one rule for a card and its list).
++ *
++ * Reads: the sends of the period (createdAt index), the open path rows (stage index), the finishing
++ * steps of the period and the whole steps of those quotations only (group index, chunked, bounded).
++ */
++import type { RequestActor } from './auth';
++import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
++import { TO_STATUS_LABEL, type FlowToStatus, type QuotationMarketRegion } from '../domain/quotationFlow';
++import { VIP_TO_STATES } from '../domain/technicalOfficeAssign';
++import { FINISH_ACTIONS, cairoMonthStartYmd, cairoWeekStartYmd, finishedRounds, type FinishedRound } from '../domain/technicalOfficeMetrics';
++import { engineerOverview, isOverviewPeriod, regionProgress, type HeldQuotation, type OverviewPeriod } from '../domain/technicalOfficeManagerOverview';
++import {
++  LIVE_INQUIRY,
++  OPEN_STAGES,
++  QuotationFlowError,
++  ROUND_REF_SELECT,
++  cairoDayStart,
++  listTechnicalOfficeEngineers,
++  prismaOrThrow,
++  regionOfInquiries,
++  requireActor,
++  roundCounters,
++} from './quotationFlowService';
++import { stepsOfQuotations } from './technicalOfficeFollowUpService';
++
++/** Most finishing steps read for one page (the office finishes about 120 a day). */
++const FINISH_LIMIT = 6000;
++const CACHE_MS = 30_000;
++const cache = new Map<OverviewPeriod, { at: number; value: Promise<ManagerOverview> }>();
++
++export function resetTechnicalOfficeManagerOverviewCache() {
++  cache.clear();
++}
++
++export type ManagerOverview = Awaited<ReturnType<typeof buildOverview>>;
++
++/**
++ * The Dashboard page for the manager. `period` is week (Sunday to now) or month (the 1st to now).
++ * Cached CACHE_MS per period; a caller passing its own `now` (a test) always gets a fresh build.
++ */
++export async function getTechnicalOfficeManagerOverview(request: { period?: unknown }, actor: RequestActor, now?: Date): Promise<ManagerOverview> {
++  const who = requireActor(actor);
++  if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager sees this dashboard.', 'FORBIDDEN');
++  const period: OverviewPeriod = isOverviewPeriod(request.period) ? request.period : 'week';
++  if (now) return buildOverview(period, actor, now);
++  const at = Date.now();
++  const hit = cache.get(period);
++  if (hit && at - hit.at < CACHE_MS) return hit.value;
++  const value = buildOverview(period, actor, new Date(at));
++  cache.set(period, { at, value });
++  value.catch(() => {
++    if (cache.get(period)?.value === value) cache.delete(period);
++  });
++  return value;
++}
++
++function startOf(ymd: string): Date {
++  return cairoDayStart(ymd) ?? new Date(`${ymd}T00:00:00+02:00`);
++}
++
++async function buildOverview(period: OverviewPeriod, actor: RequestActor, now: Date) {
++  const prisma = prismaOrThrow();
++  const startYmd = period === 'week' ? cairoWeekStartYmd(now) : cairoMonthStartYmd(now);
++  const since = startOf(startYmd);
++  const inPeriod = { gte: since, lte: now };
++
++  const [engineers, sends, open, finishSteps, vipOpen] = await Promise.all([
++    listTechnicalOfficeEngineers(actor),
++    prisma.quotationFlowEvent.findMany({ where: { createdAt: inPeriod, action: 'send_to_technical_office' }, select: { inquiryId: true } }),
++    prisma.quotationFlow.findMany({
++      where: { inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } },
++      select: {
++        ...ROUND_REF_SELECT,
++        holderUserId: true,
++        stage: true,
++        toStatus: true,
++        versionNo: true,
++        inquiry: { select: { inquiryNumber: true, commercialMetadata: true, marketRegion: true } },
++      },
++    }),
++    prisma.quotationFlowEvent.findMany({
++      where: { createdAt: inPeriod, action: { in: [...FINISH_ACTIONS] } },
++      orderBy: { createdAt: 'desc' },
++      take: FINISH_LIMIT + 1,
++      select: { inquiryId: true, inquiryGroupKey: true },
++    }),
++    prisma.technicalOfficeRequest.groupBy({
++      by: ['assignedToUserId'],
++      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: { not: null } },
++      _count: { _all: true },
++    }),
++  ]);
++
++  // Finished rounds of the period, from the whole history of those quotations (a round may start earlier).
++  const steps = await stepsOfQuotations(finishSteps.slice(0, FINISH_LIMIT));
++  const rounds: FinishedRound[] = [];
++  for (const list of steps.values()) {
++    for (const r of finishedRounds(list)) if (r.finishedAt >= since && r.finishedAt <= now) rounds.push(r);
++  }
++  const regions = await regionOfInquiries([...new Set([...sends.map((s) => s.inquiryId), ...rounds.map((r) => r.inquiryId)])]);
++  const regionOf = (inquiryId: string) => (regions.get(inquiryId) as QuotationMarketRegion | null | undefined) ?? null;
++
++  const heldRows = open.filter((r) => r.holderUserId);
++  const counters = await roundCounters(heldRows, now);
++  const held: HeldQuotation[] = heldRows.map((r) => {
++    const c = counters.get(r.id);
++    return {
++      inquiryId: r.inquiryId,
++      number: displayInquiryNumber(r.inquiry),
++      versionNo: r.versionNo,
++      holderUserId: r.holderUserId as string,
++      statusLabel: r.stage === 'PROCUREMENT' ? 'At Procurement' : TO_STATUS_LABEL[r.toStatus as FlowToStatus] ?? r.toStatus,
++      days: c?.days ?? 0,
++      late: Boolean(c?.late),
++    };
++  });
++  const vipOf = new Map(vipOpen.map((g) => [g.assignedToUserId, g._count._all]));
++  const people = engineers.map((e) => ({ id: e.id, name: e.name, teamName: e.teamName, marketRegion: (e.marketRegion as QuotationMarketRegion | null) ?? null, isManager: e.isManager }));
++
++  return {
++    generatedAt: now.toISOString(),
++    period,
++    periodStart: startYmd,
++    limited: finishSteps.length > FINISH_LIMIT,
++    regions: regionProgress({
++      arrivals: sends.map((s) => ({ region: regionOf(s.inquiryId) })),
++      open: open.map((r) => ({ region: (r.inquiry.marketRegion as QuotationMarketRegion | null) ?? null, inBox: r.stage === 'TECHNICAL_OFFICE' && r.toStatus === 'IN_BOX' })),
++      rounds: rounds.map((r) => ({ region: regionOf(r.inquiryId), finish: r.finish, late: r.late })),
++    }),
++    ...engineerOverview({ people, rounds, held, vipOpenOf: (id) => vipOf.get(id) ?? 0 }),
++  };
++}
+diff --git a/src/services/technicalOfficeDashboardApiService.ts b/src/services/technicalOfficeDashboardApiService.ts
+index 9b2459b..52161da 100644
+--- a/src/services/technicalOfficeDashboardApiService.ts
++++ b/src/services/technicalOfficeDashboardApiService.ts
+@@ -5,6 +5,22 @@
+  */
+ import { httpClient } from '../api/httpClient';
+ import type { MarketRegion, QuotationPriority } from './quotationFlowApiService';
++import type { EngineerOverviewRow, OverviewPeriod, RegionProgress, TeamOverviewRow } from '../domain/technicalOfficeManagerOverview';
++
++export type { EngineerOverviewRow, OverviewPeriod, RegionProgress, RegionProgressRow, TeamOverviewRow } from '../domain/technicalOfficeManagerOverview';
++
++/** The manager's Dashboard page: regions and engineers for the period (GET technical-office/manager-overview). */
++export interface ManagerOverview {
++  generatedAt: string;
++  period: OverviewPeriod;
++  /** YYYY-MM-DD: the Sunday of the week or the 1st of the month. */
++  periodStart: string;
++  limited: boolean;
++  regions: RegionProgress;
++  engineers: EngineerOverviewRow[];
++  teams: TeamOverviewRow[];
++  total: TeamOverviewRow;
++}
+ 
+ const BASE = '/api/quotation-flow';
+ 
+@@ -19,7 +35,9 @@ function qs(query: object): string {
+ 
+ // --- Assign screen ---------------------------------------------------------------------------
+ 
+-export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today';
++export type AssignView = 'open' | 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'near_limit' | 'late' | 'done_today' | 'released_week' | 'released_month';
++/** The Incoming page's Due filter on top of the view. */
++export type AssignDue = 'near_limit' | 'late';
+ export type AssignSource = 'SALES' | 'VIP';
+ export type AssignTimerTone = 'ON_TIME' | 'NEAR' | 'LATE' | 'PAUSED' | 'DONE' | 'DONE_LATE';
+ export type AssignRowStatus = 'unassigned' | 'in_progress' | 'on_hold' | 'at_procurement' | 'waiting_approval' | 'returned' | 'done';
+@@ -88,6 +106,7 @@ export interface AssignQuery {
+   holder?: string;
+   /** Sent to the office before this day (YYYY-MM-DD). */
+   sentBefore?: string;
++  due?: AssignDue | '';
+ }
+ 
+ export interface AssignSummary {
+@@ -257,6 +276,7 @@ export interface CompanyOverview {
+ 
+ export const technicalOfficeDashboardApi = {
+   assignList: (token: string, query: AssignQuery) => httpClient.get<AssignPage>(`${BASE}/technical-office/assign${qs(query)}`, { token }),
++  managerOverview: (token: string, period: OverviewPeriod) => httpClient.get<ManagerOverview>(`${BASE}/technical-office/manager-overview${qs({ period })}`, { token }),
+   assignSummary: (token: string) => httpClient.get<AssignSummary>(`${BASE}/technical-office/assign/summary`, { token }),
+   managerInsights: (token: string) => httpClient.get<ManagerInsights>(`${BASE}/technical-office/manager-insights`, { token }),
+   followUp: (token: string, scope: FollowUpScope, id?: string | null) =>
+-- 
+2.43.0
+

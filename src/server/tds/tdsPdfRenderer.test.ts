@@ -6,6 +6,7 @@ import { createPdfKitCanvas, type PdfCanvas, type ShapeStyle, type TextOptions }
 import PDFDocument from 'pdfkit';
 import { renderTdsPdfFile } from './tdsPdfDocument';
 import { renderTdsPdf } from './tdsPdfRenderer';
+import { WORDMARK_COLOURS, buildElsewedyHelalWordmark } from '../../domain/tds/elsewedyHelalWordmark';
 
 const issuedOn = new Date(2026, 10, 24);
 
@@ -34,12 +35,15 @@ function recordingCanvas() {
   const rects: Array<{ x: number; y: number; width: number; height: number; style: ShapeStyle }> = [];
   const texts: Array<{ text: string; x: number; y: number; options: TextOptions }> = [];
   const logos: Array<{ x: number; y: number; height: number }> = [];
+  const vectors: Array<{ d: string; x: number; y: number; scale: number; stroke?: string }> = [];
   const canvas: PdfCanvas = {
+    vectorPath: (d, x, y, scale, style) => void vectors.push({ d, x, y, scale, stroke: style.stroke }),
     rect: (x, y, width, height, style) => void rects.push({ x, y, width, height, style }),
     circle: () => undefined,
     ellipse: () => undefined,
     ring: () => undefined,
     line: () => undefined,
+    path: () => undefined,
     text: (text, x, y, options) => {
       texts.push({ text, x, y, options });
       return options.size * 1.2;
@@ -52,7 +56,7 @@ function recordingCanvas() {
       return height * 2.4;
     },
   };
-  return { canvas, rects, texts, logos };
+  return { canvas, rects, texts, logos, vectors };
 }
 
 describe('TDS PDF layout', () => {
@@ -63,6 +67,29 @@ describe('TDS PDF layout', () => {
     assert.equal(strip?.style.fill, P.navy);
     const bands = rec.rects.filter((r) => r.style.fill === P.navy);
     assert.ok(bands.length >= 8, 'eight card title bands plus the strip');
+  });
+
+  it('headerBand_logoAndElsewedyHelal: navy band across the top with the white logo and the drawn Elsewedy Helal wordmark', () => {
+    for (const cable of [lv, mv]) {
+      const rec = recordingCanvas();
+      renderTdsPdf(buildTdsSheet(cable, { issuedOn }), rec.canvas);
+      const band = rec.rects.find((r) => r.y === 0 && r.width === 210 && r.style.fill === P.navy);
+      assert.ok(band, 'navy band at the top of the page');
+      assert.ok(rec.logos.length === 1 && rec.logos[0].y + rec.logos[0].height <= band.height, 'logo inside the band');
+      const mark = buildElsewedyHelalWordmark();
+      const strokes = mark.shapes.filter((s) => s.kind === 'stroke');
+      assert.equal(rec.vectors.length, strokes.length, 'every wordmark stroke is drawn');
+      const k = rec.vectors[0].scale;
+      for (const v of rec.vectors) {
+        assert.ok(v.y >= 0 && v.y + mark.height * k <= band.height, 'wordmark inside the band');
+        assert.ok(v.x > rec.logos[0].x + rec.logos[0].height, 'wordmark right of the logo');
+      }
+      assert.ok(rec.vectors.some((v) => v.stroke === WORDMARK_COLOURS.onDark.primary), 'white letters');
+      assert.ok(rec.vectors.some((v) => v.stroke === WORDMARK_COLOURS.onDark.accent), 'orange accents');
+      const title = rec.texts.find((x) => x.text === 'TECHNICAL DATA SHEET');
+      assert.ok(title && title.y < band.height, 'title in the band');
+      assert.ok(title.x > rec.vectors[0].x + mark.width * k, 'title clear of the wordmark');
+    }
   });
 
   it('draws the accent rule under every card title', () => {
@@ -177,6 +204,26 @@ describe('TDS PDF file', () => {
       assert.ok(buffer.length > 5000, 'has real content');
       assert.equal(pageCount, 1, `${cable.materialNumber} fits one page`);
       assert.match(buffer.toString('latin1'), /\/MediaBox \[0 0 595\.2\d* 841\.8\d*\]/);
+      assert.match(buffer.toString('latin1'), /\/Subtype \/Image/, 'the Energya logo image is embedded');
     }
+  });
+
+  it('logoAndWordmark_inRealFile: the logo image is placed and the wordmark strokes are painted by pdfkit', () => {
+    const doc = new PDFDocument({ size: 'A4', margin: 0, compress: false });
+    const chunks: Buffer[] = [];
+    doc.on('data', (c: Buffer) => chunks.push(c));
+    renderTdsPdf(buildTdsSheet(lv, { issuedOn }), createPdfKitCanvas(doc));
+    doc.end();
+    return new Promise<void>((resolve) => {
+      doc.on('end', () => {
+        const text = Buffer.concat(chunks).toString('latin1');
+        assert.match(text, /\/Subtype \/Image/, 'logo image XObject');
+        assert.match(text, /\/I\d+ Do/, 'logo image drawn on the page');
+        // White (1 1 1) and orange stroke colours are set for the wordmark's pen strokes.
+        assert.match(text, /1 1 1 SCN\nS\n/, 'white pen strokes');
+        assert.match(text, /0\.941\d* 0\.541\d* 0\.141\d* SCN\nS\n/, 'orange accent pen strokes');
+        resolve();
+      });
+    });
   });
 });

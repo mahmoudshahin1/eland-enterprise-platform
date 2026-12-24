@@ -82,7 +82,7 @@ npx prisma migrate deploy
 npx prisma db seed
 ```
 
-Default development admin: `admin@energya.com` / `<see secure store>` (override with `ADMIN_SEED_PASSWORD`). See `docs/USER_SECURITY_MODEL.md`, `docs/RBAC_PERMISSION_MODEL.md`, `docs/ADMIN_API.md`.
+Development admin: `admin@energya.com`, created only when `ADMIN_SEED_PASSWORD` is set in the shell (no password is kept in the code; the other development personas take `DEMO_*_PASSWORD` or `TEST_ACCOUNTS_PASSWORD`, see `docs/handoff/TESTING_GUIDE.md` section 6). See `docs/USER_SECURITY_MODEL.md`, `docs/RBAC_PERMISSION_MODEL.md`, `docs/ADMIN_API.md`.
 
 Increment 12 B2 adds a governed Customer master and Customer–User assignments. Customer isolation rules: `docs/CUSTOMER_ISOLATION.md`.
 

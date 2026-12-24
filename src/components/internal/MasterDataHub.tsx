@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Building2,
   Cable,
   CheckCircle2,
   Coins,
+  Download,
   Layers3,
   Search,
   ShieldAlert,
@@ -13,7 +15,8 @@ import {
 } from 'lucide-react';
 import { WoodenDrumIcon } from '../common/WoodenDrumIcon';
 import { useAuth } from '../../context/AuthContext';
-import { computeMasterDataQuality } from '../../services/masterDataQualityService';
+import { computeMasterDataQuality, type MasterDataQualityResult } from '../../services/masterDataQualityService';
+import { rollbackNotice } from '../../domain/masterImportRollback';
 import { DrumMasterAdminPanel } from './DrumMasterAdminPanel';
 import { CustomerMasterAdminPanel } from './CustomerMasterAdminPanel';
 import {
@@ -23,19 +26,30 @@ import {
   fetchMasterCables,
   fetchMasterDrums,
   fetchMasterImportHistory,
+  downloadMasterImportReport,
+  fetchMasterQuality,
+  rollbackMasterImport,
   fetchMasterRawMaterials,
   localMasterSnapshots,
   mirrorMasterDataToLocalStorage,
   resolveMasterListPreferringPostgres,
 } from '../../services/masterDataApiService';
 import { MasterDataImport } from './MasterDataImport';
+import { ImportCenterPage } from './importCenter/ImportCenterPage';
+import { Tabs } from '../ui';
 import { TechnicalOfficeExcelPreImport } from '../cable-configurator/v2/components/TechnicalOfficeExcelPreImport';
 import { TechnicalOfficeMasterParams } from '../cable-configurator/v2/components/TechnicalOfficeMasterParams';
+import { TechnicalOfficeMappingQueue } from '../cable-configurator/v2/components/TechnicalOfficeMappingQueue';
+import { TechnicalOfficeBomGovernanceQueue } from '../cable-configurator/v2/components/TechnicalOfficeBomGovernanceQueue';
 import { isTechnicalOfficeTabHidden } from '../../domain/technicalOfficeHiddenModules';
 import { MarketMetalImportPanel } from './MarketMetalImportPanel';
+import { PackingOptionsPanel } from './packing/PackingOptionsPanel';
+import { DrumSafetyPanel } from './packing/DrumSafetyPanel';
+import { ContainerSafetyPanel } from './packing/ContainerSafetyPanel';
 import { ShippingCostMasterPanel } from './ShippingCostMasterPanel';
 import { MasterDataReadinessPanel } from './MasterDataReadinessPanel';
 import { CableMasterAttachmentsButton } from './CableMasterAttachmentsPanel';
+import { CableVersionsButton } from './CableVersionsPanel';
 import { canEditLineTechnicalAttachments } from '../../domain/inquiryLineAttachments';
 import {
   CableBomRawMaterial,
@@ -46,7 +60,23 @@ import {
 } from '../../types';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 
-type HubTab = 'quality' | 'readiness' | 'customers' | 'cables' | 'boms' | 'raw' | 'drums' | 'import' | 'metals' | 'shipping' | 'params';
+type HubTab =
+  | 'quality'
+  | 'readiness'
+  | 'customers'
+  | 'cables'
+  | 'boms'
+  | 'raw'
+  | 'drums'
+  | 'packing'
+  | 'drum-safety'
+  | 'container-safety'
+  | 'import'
+  | 'metals'
+  | 'shipping'
+  | 'params'
+  | 'engineering-mapping'
+  | 'bom-governance';
 
 function useMasterTick() {
   const [tick, setTick] = useState(0);
@@ -104,15 +134,25 @@ export const MasterDataHub: React.FC = () => {
     userType: currentUser?.userType,
     permissions: currentUser?.permissions,
   });
+  const [searchParams, setSearchParams] = useSearchParams();
   const tick = useMasterTick();
-  const paramsHidden = isTechnicalOfficeTabHidden('params', [...(currentUser?.roles || []), currentUser?.role || '']);
+  const roleCodes = [...(currentUser?.roles || []), currentUser?.role || ''];
+  const paramsHidden = isTechnicalOfficeTabHidden('params', roleCodes);
+  const governanceHidden =
+    roleCodes.some((r) => String(r).toUpperCase() === 'TECHNICAL_OFFICE_ENGINEER') &&
+    !roleCodes.some((r) => ['SYSTEM_ADMINISTRATOR', 'TECHNICAL_OFFICE_MANAGER'].includes(String(r).toUpperCase()));
   const [tab, setTab] = useState<HubTab>(() => {
-    // Deep links from other modules: /internal/master-data?tab=drums|shipping|import|cables|...
+    // Deep links from other modules: /internal/master-data?tab=drums|shipping|import|cables|engineering-mapping|bom-governance|...
     const wanted = new URLSearchParams(window.location.search).get('tab');
-    const known: HubTab[] = ['quality', 'readiness', 'customers', 'cables', 'boms', 'raw', 'drums', 'import', 'metals', 'shipping', 'params'];
+    const known: HubTab[] = ['quality', 'readiness', 'customers', 'cables', 'boms', 'raw', 'drums', 'packing', 'drum-safety', 'container-safety', 'import', 'metals', 'shipping', 'params', 'engineering-mapping', 'bom-governance'];
     return wanted && (known as string[]).includes(wanted) ? (wanted as HubTab) : 'quality';
   });
+  useEffect(() => {
+    const wanted = searchParams.get('tab') as HubTab | null;
+    if (wanted) setTab(wanted);
+  }, [searchParams]);
   const [q, setQ] = useState('');
+  const [importView, setImportView] = useState<'wizard' | 'legacy'>('wizard');
   const [cables, setCables] = useState<MasterCableCatalogItem[]>([]);
   const [boms, setBoms] = useState<CableBomRawMaterial[]>([]);
   const [drums, setDrums] = useState<DrumMasterRecord[]>([]);
@@ -120,6 +160,8 @@ export const MasterDataHub: React.FC = () => {
   const [batches, setBatches] = useState<ImportBatchRecord[]>([]);
   const [dataSource, setDataSource] = useState<'POSTGRESQL' | 'LOCALSTORAGE_FALLBACK'>('LOCALSTORAGE_FALLBACK');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [rollingBack, setRollingBack] = useState<string | null>(null);
+  const [serverQuality, setServerQuality] = useState<MasterDataQualityResult | null>(null);
 
   const reload = useCallback(async () => {
     const local = localMasterSnapshots();
@@ -129,15 +171,17 @@ export const MasterDataHub: React.FC = () => {
       setDrums(local.drums);
       setRms(local.rawMaterials);
       setBatches(local.importBatches);
+      setServerQuality(null);
       setDataSource('LOCALSTORAGE_FALLBACK');
       return;
     }
-    const [cRes, bRes, dRes, rRes, iRes] = await Promise.all([
+    const [cRes, bRes, dRes, rRes, iRes, qRes] = await Promise.all([
       fetchMasterCables(jwtToken),
       fetchMasterBoms(jwtToken),
       fetchMasterDrums(jwtToken),
       fetchMasterRawMaterials(jwtToken),
       fetchMasterImportHistory(jwtToken),
+      fetchMasterQuality(jwtToken),
     ]);
     const c = resolveMasterListPreferringPostgres(cRes, local.cables);
     const b = resolveMasterListPreferringPostgres(bRes, local.boms);
@@ -149,6 +193,7 @@ export const MasterDataHub: React.FC = () => {
     setDrums(d.data);
     setRms(r.data);
     setBatches(i.data);
+    setServerQuality(qRes.ok ? qRes.data : null);
     const anyPg =
       c.source === 'POSTGRESQL' ||
       b.source === 'POSTGRESQL' ||
@@ -166,8 +211,8 @@ export const MasterDataHub: React.FC = () => {
   }, [reload, tick]);
 
   const quality = useMemo(
-    () => computeMasterDataQuality({ cables, boms, drums, rawMaterials: rms }),
-    [cables, boms, drums, rms]
+    () => serverQuality || computeMasterDataQuality({ cables, boms, drums, rawMaterials: rms }),
+    [serverQuality, cables, boms, drums, rms]
   );
 
   const onDeactivateRm = async (code: string) => {
@@ -180,6 +225,27 @@ export const MasterDataHub: React.FC = () => {
     await reload();
   };
 
+  const onRollbackImport = async (batch: ImportBatchRecord) => {
+    if (!jwtToken || !window.confirm(`Rollback import ${batch.batchNumber}? Later edits will be preserved as conflicts.`)) return;
+    setActionError(null);
+    setRollingBack(batch.batchNumber);
+    const result = await rollbackMasterImport(batch.batchNumber, jwtToken);
+    setRollingBack(null);
+    if (result.ok === false) {
+      setActionError(result.error);
+      return;
+    }
+    const notice = rollbackNotice(result);
+    if (notice) setActionError(notice);
+    await reload();
+  };
+
+  const onDownloadImportReport = async (batch: ImportBatchRecord) => {
+    if (!jwtToken) return;
+    const result = await downloadMasterImportReport(batch.batchNumber, jwtToken);
+    if (result.ok === false) setActionError(result.error);
+  };
+
   const tabs: { id: HubTab; label: string; icon: React.ElementType }[] = [
     { id: 'quality', label: 'Data Quality', icon: ShieldAlert },
     { id: 'readiness', label: 'Readiness', icon: AlertTriangle },
@@ -188,9 +254,19 @@ export const MasterDataHub: React.FC = () => {
     { id: 'boms', label: 'Cable BOM', icon: Layers3 },
     { id: 'raw', label: 'Raw Materials', icon: Layers3 },
     { id: 'drums', label: 'Drum Master', icon: WoodenDrumIcon },
+    // R13-7A: packing rules and the verified drum and container safety data.
+    { id: 'packing', label: 'Packing Options', icon: Layers3 },
+    { id: 'drum-safety', label: 'Drum Safety Data', icon: ShieldAlert },
+    { id: 'container-safety', label: 'Container Safety Data', icon: Ship },
     { id: 'import', label: 'Import Center', icon: CheckCircle2 },
     { id: 'metals', label: 'LME Prices', icon: Coins },
     { id: 'shipping', label: 'Shipping Cost', icon: Ship },
+    ...(governanceHidden
+      ? []
+      : [
+          { id: 'engineering-mapping' as HubTab, label: 'Engineering Mapping', icon: SlidersHorizontal },
+          { id: 'bom-governance' as HubTab, label: 'BOM Governance', icon: Layers3 },
+        ]),
     // Master parameters stay administrator-only (hidden from Technical Office roles, decision D4).
     ...(paramsHidden ? [] : [{ id: 'params' as HubTab, label: 'Master Parameters', icon: SlidersHorizontal }]),
   ];
@@ -215,6 +291,7 @@ export const MasterDataHub: React.FC = () => {
             key={t.id}
             onClick={() => {
               setTab(t.id);
+              setSearchParams({ tab: t.id }, { replace: true });
               setQ('');
             }}
             role="tab"
@@ -231,22 +308,41 @@ export const MasterDataHub: React.FC = () => {
 
       {tab === 'import' && (
         <div className="space-y-5">
-          <MasterDataImport />
-          {/* Moved from Technical Office in rc6: bulk Excel pre-import (Method B) of engineering cable rows. */}
-          <section className="eq-card p-0" aria-label="Bulk Excel pre-import">
-            <header className="border-b border-[#ccdcec] px-4 py-3">
-              <h2 className="eq-h2">Bulk Excel pre-import (Method B)</h2>
-              <p className="text-[13px] text-[#3373b5]">Validate engineering cable rows from Excel before they are mapped and approved.</p>
-            </header>
-            <div className="p-4">
-              <TechnicalOfficeExcelPreImport />
-            </div>
-          </section>
+          <Tabs
+            items={[
+              { id: 'wizard', label: 'Import Wizard' },
+              { id: 'legacy', label: 'Legacy templates' },
+            ]}
+            activeId={importView}
+            onChange={(id) => setImportView(id as 'wizard' | 'legacy')}
+          />
+          {importView === 'wizard' ? (
+            <ImportCenterPage />
+          ) : (
+            <>
+              <MasterDataImport />
+              {/* Moved from Technical Office in rc6: bulk Excel pre-import (Method B) of engineering cable rows. */}
+              <section className="eq-card p-0" aria-label="Bulk Excel pre-import">
+                <header className="border-b border-[#ccdcec] px-4 py-3">
+                  <h2 className="eq-h2">Bulk Excel pre-import (Method B)</h2>
+                  <p className="text-[13px] text-[#3373b5]">Validate engineering cable rows from Excel before they are mapped and approved.</p>
+                </header>
+                <div className="p-4">
+                  <TechnicalOfficeExcelPreImport />
+                </div>
+              </section>
+            </>
+          )}
         </div>
       )}
       {tab === 'params' && !paramsHidden && <TechnicalOfficeMasterParams />}
       {tab === 'metals' && <MarketMetalImportPanel />}
       {tab === 'shipping' && <ShippingCostMasterPanel />}
+      {tab === 'packing' && <PackingOptionsPanel />}
+      {tab === 'drum-safety' && <DrumSafetyPanel />}
+      {tab === 'container-safety' && <ContainerSafetyPanel />}
+      {tab === 'engineering-mapping' && !governanceHidden && <TechnicalOfficeMappingQueue />}
+      {tab === 'bom-governance' && !governanceHidden && <TechnicalOfficeBomGovernanceQueue />}
 
       {tab === 'readiness' && (
         <div className="bg-white rounded-none border border-slate-200 p-5">
@@ -326,6 +422,7 @@ export const MasterDataHub: React.FC = () => {
                     <th className="p-1">File</th>
                     <th className="p-1">OK / Err</th>
                     <th className="p-1">Status</th>
+                    <th className="p-1">Report</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -337,7 +434,26 @@ export const MasterDataHub: React.FC = () => {
                       <td className="p-1">
                         {b.successCount}/{b.errorCount}
                       </td>
-                      <td className="p-1 font-bold">{b.status}</td>
+                      <td className="p-1 font-bold">
+                        <span>{b.status}</span>
+                        {b.status === 'COMMITTED' && jwtToken ? (
+                          <button
+                            type="button"
+                            className="ml-2 text-[11px] text-red-700 underline disabled:opacity-50"
+                            disabled={rollingBack === b.batchNumber}
+                            onClick={() => void onRollbackImport(b)}
+                          >
+                            {rollingBack === b.batchNumber ? 'Rolling back…' : 'Rollback'}
+                          </button>
+                        ) : null}
+                      </td>
+                      <td className="p-1">
+                        {jwtToken ? (
+                          <button type="button" className="inline-flex items-center gap-1 text-[11px] text-[#0050a2] underline" onClick={() => void onDownloadImportReport(b)}>
+                            <Download className="h-3 w-3" /> XLSX
+                          </button>
+                        ) : '—'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -412,6 +528,7 @@ function CableGrid({
               <th className="p-2 text-right">Ø</th>
               <th className="p-2 text-left">Price</th>
               <th className="p-2 text-center">Attachments</th>
+              <th className="p-2 text-center">Versions</th>
             </tr>
           </thead>
           <tbody>
@@ -438,6 +555,9 @@ function CableGrid({
                     canEdit={canEditAttachments}
                   />
                 </td>
+                <td className="p-2 text-center">
+                  <CableVersionsButton materialNumber={c.cableCode} jwtToken={jwtToken} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -447,7 +567,7 @@ function CableGrid({
   );
 }
 
-function BomGrid({
+export function BomGrid({
   boms,
   q,
   setQ,
@@ -476,11 +596,13 @@ function BomGrid({
           </button>
         </div>
       </div>
+      <p className="text-[11px] text-slate-500" data-testid="bom-grid-version-note">Each cable shows one version of its BOM: the one in force. A cable marked &quot;none in force&quot; shows all its lines.</p>
       <div className="overflow-x-auto max-h-[560px]">
         <table className="w-full text-[11px]">
           <thead className="bg-slate-50 sticky top-0">
             <tr>
               <th className="p-2 text-left">Cable</th>
+              <th className="p-2 text-right">BOM version</th>
               <th className="p-2 text-left">Item</th>
               <th className="p-2 text-left">Spec</th>
               <th className="p-2 text-left">RM</th>
@@ -493,6 +615,7 @@ function BomGrid({
             {rows.slice(0, 800).map((b, i) => (
               <tr key={b.id || i} className="border-t border-slate-100">
                 <td className="p-2 font-mono">{b.cableMaterialNumber}</td>
+                <td className="p-2 text-right font-mono">{b.bomVersion ?? '—'}{b.noBomVersionInForce ? ' (none in force)' : ''}</td>
                 <td className="p-2 font-mono">{b.itemCode}</td>
                 <td className="p-2">{b.customerCode}</td>
                 <td className="p-2 font-mono">{b.rawMaterial}</td>

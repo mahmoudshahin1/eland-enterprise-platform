@@ -41,8 +41,19 @@ export type CustomCableAction =
   | 'notify_customer'
   | 'customer_approve'
   | 'customer_cancel'
+  | 'cancel'
   | 'sales_return_to_costing'
   | 'sales_return_to_to';
+
+export type DelegationPolicyMode = 'OPTION_B1' | 'OPTION_B2' | 'OPTION_A';
+
+export interface ServerDelegationAuthContext {
+  delegationId: string;
+  workOwnerUserId: string;
+  delegateUserId: string;
+  createdByUserId: string;
+  policyMode: DelegationPolicyMode;
+}
 
 export type CustomCableNotificationEvent =
   | 'CUSTOMER_TO_TO'
@@ -132,28 +143,30 @@ function isHolderOrApprover(actor: CustomCableActor, current: CustomCableSnapsho
   return actor.canApproveCustomCable || (actor.canWorkTechnicalOffice && current.holderUserId === actor.userId);
 }
 
+function isAuthorizedDelegateForB1(
+  actor: CustomCableActor,
+  current: CustomCableSnapshot,
+  delegation?: ServerDelegationAuthContext | null
+): boolean {
+  if (!delegation || delegation.policyMode !== 'OPTION_B1') return false;
+  if (!actor.canWorkTechnicalOffice) return false;
+  if (delegation.delegateUserId !== actor.userId) return false;
+  return Boolean(current.holderUserId && delegation.workOwnerUserId === current.holderUserId);
+}
+
 export function transitionCustomCable(
   current: CustomCableSnapshot,
   action: CustomCableAction,
   actor: CustomCableActor,
-  input: { reason?: string; assigneeUserId?: string } = {}
+  input: { reason?: string; assigneeUserId?: string } = {},
+  delegationContext?: ServerDelegationAuthContext | null
 ): CustomCableTransitionResult {
   const reason = (input.reason || '').trim();
 
   switch (action) {
     case 'take': {
-      // rc7: Take is for engineers (and Tech Leads who are not the manager). The Technical Office manager never takes:
-      // they assign to their team or work the request directly (create / approve) without taking it.
-      if (!actor.canWorkTechnicalOffice) {
-        return deny('FORBIDDEN', 'Only Technical Office engineers can take a custom cable request.');
-      }
-      if (actor.canApproveCustomCable) {
-        return deny('FORBIDDEN', 'Managers do not take requests: assign it to an engineer or work on it directly.');
-      }
-      if (current.state !== 'SUBMITTED_TO_TO' && current.state !== 'RETURNED_TO_TO') {
-        return deny('INVALID_STATE', `A request in state ${current.state} cannot be taken.`);
-      }
-      return ok('TO_IN_REVIEW', actor.userId, null);
+      // Gate 4 (Option A): engineers never self-claim from the pool; managers/supervisors assign work.
+      return deny('FORBIDDEN', 'Self-claiming requests is disabled; a Technical Office manager or supervisor must assign the request.');
     }
     case 'assign': {
       if (!actor.canDistributeWork) return deny('FORBIDDEN', 'Only a Tech Lead or supervisor can assign a custom cable request.');
@@ -172,12 +185,15 @@ export function transitionCustomCable(
       return ok('SUBMITTED_TO_TO', null, null);
     }
     case 'mark_cable_created': {
-      // rc7: the manager works directly on an unassigned request (no Take needed).
+      // rc7: the manager works directly on an unassigned request (no Take needed; never delegated).
       if ((current.state === 'SUBMITTED_TO_TO' || current.state === 'RETURNED_TO_TO') && current.holderUserId == null && actor.canApproveCustomCable) {
         return ok('CABLE_CREATED', actor.userId, null);
       }
       if (current.state !== 'TO_IN_REVIEW') return deny('INVALID_STATE', 'The cable can only be created while the request is in review.');
-      if (!isHolderOrApprover(actor, current)) return deny('NOT_HOLDER', 'Only the holder or a Technical Office manager can submit the cable for approval.');
+      if (!isHolderOrApprover(actor, current) && !isAuthorizedDelegateForB1(actor, current, delegationContext)) {
+        return deny('NOT_HOLDER', 'Only the holder, an authorized active delegate, or a Technical Office manager can submit the cable for approval.');
+      }
+      // Work Owner (current.holderUserId) remains accountable even when submitted via B1 delegation.
       return ok('CABLE_CREATED', current.holderUserId ?? actor.userId, 'TO_SUBMITTED_FOR_APPROVAL');
     }
     case 'approve': {
@@ -249,6 +265,16 @@ export function transitionCustomCable(
       if (!isWithTechnicalOffice(current.state)) {
         return deny('INVALID_STATE', 'This cable can no longer be cancelled; it has already left the Technical Office.');
       }
+      return ok('CANCELLED', null, null);
+    }
+    case 'cancel': {
+      if (!actor.canApproveCustomCable) {
+        return deny('FORBIDDEN', 'Only a Technical Office manager or system administrator can cancel a custom cable request.');
+      }
+      if (!isWithTechnicalOffice(current.state)) {
+        return deny('INVALID_STATE', `A request in state ${current.state} cannot be cancelled.`);
+      }
+      if (!reason) return deny('REASON_REQUIRED', 'A cancellation reason is required.');
       return ok('CANCELLED', null, null);
     }
     case 'sales_return_to_costing':

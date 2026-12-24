@@ -13,11 +13,15 @@ import {
   listCustomerUsers,
   assignUserToCustomer,
   updateCustomerUser,
+  updateCustomerUserPermissions,
   listCustomerAudit,
   listCustomerReferenceMasters,
 } from './customerAdminRepository';
 import { exportMasterDataExcel } from './masterDataExportService';
 import { sendExcelResponse } from './excelWorkbook';
+import { listCustomerCableAssignments, removeCustomerCableAssignment, upsertCustomerCableAssignment, listCustomerDrumAssignments, removeCustomerDrumAssignment, upsertCustomerDrumAssignment } from './customerCatalogAssignmentRepository';
+import { listAccessories, listCustomerAccessoryAssignments, removeCustomerAccessoryAssignment, upsertAccessory, upsertCustomerAccessoryAssignment } from './accessoryRepository';
+import { createCustomerDocument, deleteCustomerDocument, listCustomerDocuments } from './customerDocumentRepository';
 
 export const adminCustomerRouter = Router();
 
@@ -41,9 +45,10 @@ adminCustomerRouter.get('/customers', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    const region = typeof req.query.region === 'string' ? req.query.region : undefined;
     const skip = req.query.skip ? Number(req.query.skip) : 0;
     const take = req.query.take ? Number(req.query.take) : 50;
-    res.json(await listCustomers({ q, status, type, skip, take }));
+    res.json(await listCustomers({ q, status, type, region, skip, take }));
   } catch (err) {
     sendErr(res, err);
   }
@@ -56,7 +61,8 @@ adminCustomerRouter.get('/customers/export', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
-    const exported = await exportMasterDataExcel(actor, 'customers', { q, status, type });
+    const region = typeof req.query.region === 'string' ? req.query.region : undefined;
+    const exported = await exportMasterDataExcel(actor, 'customers', { q, status, type, region });
     sendExcelResponse(res, exported.filename, exported.buffer);
   } catch (err) {
     sendErr(res, err);
@@ -92,6 +98,120 @@ adminCustomerRouter.get('/customers/:id/audit', async (req, res) => {
   } catch (err) {
     sendErr(res, err);
   }
+});
+
+adminCustomerRouter.get('/customers/:id/catalog/cables', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CATALOG', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignments: await listCustomerCableAssignments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/customers/:id/catalog/cables/:materialNumber', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CATALOG', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    const assignment = await upsertCustomerCableAssignment(actor, { ...req.body, customerId: req.params.id, cableMaterialNumber: req.params.materialNumber });
+    res.json({ assignment });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/catalog/cables/:materialNumber', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CATALOG', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json(await removeCustomerCableAssignment(actor, req.params.id, req.params.materialNumber));
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/customers/:id/catalog/drums', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'DRUM', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignments: await listCustomerDrumAssignments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/customers/:id/catalog/drums/:drumCode', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'DRUM', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    const assignment = await upsertCustomerDrumAssignment(actor, { ...req.body, customerId: req.params.id, drumCode: req.params.drumCode });
+    res.json({ assignment });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/catalog/drums/:drumCode', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'DRUM', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json(await removeCustomerDrumAssignment(actor, req.params.id, req.params.drumCode));
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/accessories', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER', 'ACCESSORY', 'MANAGE');
+    res.json({ accessories: await listAccessories(req.query.active === undefined ? undefined : req.query.active === 'true') });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/accessories/:code', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'MASTER', 'ACCESSORY', 'MANAGE');
+    res.json({ accessory: await upsertAccessory(actor, { ...req.body, code: req.params.code }) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/customers/:id/catalog/accessories', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ACCESSORY', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignments: await listCustomerAccessoryAssignments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.put('/customers/:id/catalog/accessories/:code', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ACCESSORY', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json({ assignment: await upsertCustomerAccessoryAssignment(actor, { ...req.body, customerId: req.params.id, accessoryCode: req.params.code }) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/catalog/accessories/:code', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ACCESSORY', 'CUSTOMER_ASSIGNMENT', 'MANAGE');
+    res.json(await removeCustomerAccessoryAssignment(actor, req.params.id, req.params.code));
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.get('/customers/:id/documents', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CUSTOMER', 'PROFILE', 'MANAGE');
+    res.json({ documents: await listCustomerDocuments(req.params.id) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.post('/customers/:id/documents', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CUSTOMER', 'PROFILE', 'MANAGE');
+    res.status(201).json({ document: await createCustomerDocument(actor, { ...req.body, customerId: req.params.id }) });
+  } catch (err) { sendErr(res, err); }
+});
+
+adminCustomerRouter.delete('/customers/:id/documents/:documentId', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'CUSTOMER', 'PROFILE', 'MANAGE');
+    res.json(await deleteCustomerDocument(actor, req.params.documentId));
+  } catch (err) { sendErr(res, err); }
 });
 
 adminCustomerRouter.get('/customers/:id', async (req, res) => {
@@ -185,7 +305,20 @@ adminCustomerRouter.patch('/customer-users/:id', async (req, res) => {
     const actor = await actorOf(req);
     requirePermission(actor, 'ADMIN', 'CUSTOMER_USER', 'UPDATE');
     const status = req.body?.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    const assignment = await updateCustomerUser(actor, req.params.id, status);
+    const customerRole = req.body?.customerRole === 'OWNER' ? 'OWNER' : req.body?.customerRole === 'USER' ? 'USER' : undefined;
+    const assignment = await updateCustomerUser(actor, req.params.id, status, customerRole);
+    res.json({ assignment });
+  } catch (err) {
+    sendErr(res, err);
+  }
+});
+
+adminCustomerRouter.put('/customer-users/:id/permissions', async (req, res) => {
+  try {
+    const actor = await actorOf(req);
+    requirePermission(actor, 'ADMIN', 'CUSTOMER_USER', 'UPDATE');
+    const codes = Array.isArray(req.body?.permissionCodes) ? req.body.permissionCodes : [];
+    const assignment = await updateCustomerUserPermissions(actor, req.params.id, codes);
     res.json({ assignment });
   } catch (err) {
     sendErr(res, err);

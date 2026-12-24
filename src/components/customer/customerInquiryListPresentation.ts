@@ -1,12 +1,14 @@
 import type { BadgeTone } from '../ui';
+import { customerRequestStageListLabel } from '../../domain/customerRequestStage';
 import {
   displayInquiryNumber,
   portalInquiryEditable,
+  isInquirySentOrSubmitted,
   portalCanceledSubtitle,
   portalLifecycleFromInquiry,
   portalLifecycleLabel,
-  portalVersionLabel,
 } from '../../domain/inquiryPortalLifecycle';
+import { inquiryVersionLabel, quotationVersionRow, type InquiryVersionRow } from '../../domain/inquiryVersioning';
 import {
   INQUIRY_KPI_CARDS,
   QUOTATION_KPI_CARDS,
@@ -117,7 +119,16 @@ export const CUSTOMER_INQUIRY_TIMELINE = [
 const COSTING_LEAK_RE = /costing|raw material|manufacturing cost|g&a|margin|formula/i;
 
 export function customerFacingInquiryStatusLabel(status: string, metadata?: unknown): string {
-  return portalLifecycleLabel(portalLifecycleFromInquiry({ status, commercialMetadata: metadata }));
+  const lifecycle = portalLifecycleFromInquiry({ status, commercialMetadata: metadata });
+  // A VIP draft is "Calculated" after Calculate (still the customer's to edit) and "Sent to Sales" once the
+  // customer pressed Approve & Send to Sales. Other statuses keep the shared label.
+  if (lifecycle === 'NOT_SUBMITTED' && String(status || '').toUpperCase() === 'DRAFT') {
+    return isInquirySentOrSubmitted({ status, commercialMetadata: metadata }) ? 'Sent to Sales' : 'Calculated';
+  }
+  const label = portalLifecycleLabel(lifecycle);
+  // Customer-facing list copy follows the portal KPI vocabulary (Canceled).
+  // Keep the shared lifecycle helper's existing operational spelling isolated here.
+  return label === 'Cancelled' ? 'Canceled' : label;
 }
 
 export function customerFacingInquiryStatusTone(status: string, metadata?: unknown): BadgeTone {
@@ -240,7 +251,9 @@ export function customerInquiryTimelineState(status: string): Array<{
 export type CustomerInquiryListRow = {
   id: string;
   inquiryNumber: string;
+  /** Item 10.3: the version text comes from the one shared label (inquiryVersionLabel / VersionLabel). */
   versionLabel: string;
+  versionRow: InquiryVersionRow;
   createdDate: string;
   projectName: string;
   cableType: string;
@@ -264,7 +277,8 @@ export function buildCustomerInquiryListRow(inquiry: CommercialInquiryDto): Cust
   return {
     id: inquiry.id,
     inquiryNumber: displayInquiryNumber(inquiry),
-    versionLabel: portalVersionLabel(inquiry.versionNo),
+    versionLabel: inquiryVersionLabel(inquiry).text,
+    versionRow: inquiry,
     createdDate: formatCustomerListDate(inquiry.inquiryDate || inquiry.createdAt),
     projectName: inquiry.projectName || inquiry.customerReference || '—',
     cableType: customerCableTypeLabel(inquiry),
@@ -272,7 +286,8 @@ export function buildCustomerInquiryListRow(inquiry: CommercialInquiryDto): Cust
     quantityLabel: formatCustomerQuantityMeters(inquiryTotalQuantityMeters(inquiry)),
     status: inquiry.status,
     statusLabel: inquiryKpiBucketLabel(bucket),
-    statusDetail: portalCanceledSubtitle(inquiry.commercialMetadata),
+    // Where the request is (Technical review, Costing, ...) when the server sent it; a cancellation note first.
+    statusDetail: portalCanceledSubtitle(inquiry.commercialMetadata) ?? customerRequestStageListLabel(inquiry.customerStage),
     statusTone: inquiryBucketTone(bucket),
     lastUpdated: formatCustomerListDate(inquiry.updatedAt || inquiry.inquiryDate),
     lineCount: inquiry.lines?.length || 0,
@@ -311,6 +326,7 @@ export type CustomerQuotationListRow = {
   inquiryId: string;
   quotationNumber: string;
   versionLabel: string;
+  versionRow: InquiryVersionRow;
   inquiryNumber: string;
   projectName: string;
   issuedDate: string;
@@ -341,7 +357,8 @@ export function sanitizeCustomerQuotationListItem(
     id: quotation.id,
     inquiryId: quotation.inquiryId,
     quotationNumber: quotation.quotationNumber,
-    versionLabel: portalVersionLabel(quotation.versionNo),
+    versionLabel: inquiryVersionLabel(quotationVersionRow(quotation)).text,
+    versionRow: quotationVersionRow(quotation),
     inquiryNumber: displayInquiryNumber({
       inquiryNumber: quotation.inquiry?.inquiryNumber,
       commercialMetadata: quotation.inquiry?.commercialMetadata,

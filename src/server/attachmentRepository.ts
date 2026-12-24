@@ -2,7 +2,10 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { assertCanProcessTechnicalOffice } from './rbac';
+import { assertInquiryVersionWritable } from './inquiryVersionGuard';
+import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
+  ATTACHMENT_SOURCE_APPROVED_CABLE_TDS,
   ATTACHMENT_SOURCE_CABLE_MASTER,
   ATTACHMENT_SOURCE_MANUAL,
   LINE_ATTACHMENT_KIND_TECHNICAL_OFFER,
@@ -13,6 +16,8 @@ function requirePrisma() {
   if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
   return prisma;
 }
+
+const storageReader = { userType: 'internal', name: 'attachment-reader' } as RequestActor;
 
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
@@ -38,7 +43,7 @@ export function attachmentSummary(row: {
   };
 }
 
-export function decodeAttachmentContent(contentBase64: string): Buffer {
+export function decodeAttachmentContent(contentBase64: string, maxBytes: number = MAX_ATTACHMENT_BYTES): Buffer {
   const raw = (contentBase64 || '').replace(/^data:[^;]+;base64,/, '');
   const content = Buffer.from(raw, 'base64');
   if (!content.length) {
@@ -46,8 +51,8 @@ export function decodeAttachmentContent(contentBase64: string): Buffer {
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
-  if (content.length > MAX_ATTACHMENT_BYTES) {
-    const err = new Error('Attachment exceeds 8 MB.');
+  if (content.length > maxBytes) {
+    const err = new Error(`Attachment exceeds ${Math.round(maxBytes / (1024 * 1024))} MB.`);
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
@@ -94,6 +99,7 @@ export async function upsertCableMasterAttachment(
     throw err;
   }
   const content = decodeAttachmentContent(input.contentBase64);
+  const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || 'application/octet-stream', content });
   const row = await prisma.cableMasterAttachment.upsert({
     where: { materialNumber_kind: { materialNumber, kind } },
     create: {
@@ -102,7 +108,8 @@ export async function upsertCableMasterAttachment(
       fileName,
       mimeType: input.mimeType?.trim() || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id,
     },
@@ -110,7 +117,8 @@ export async function upsertCableMasterAttachment(
       fileName,
       mimeType: input.mimeType?.trim() || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
       uploadedBy: actor.name || actor.email || actor.id,
     },
@@ -128,6 +136,7 @@ export async function getCableMasterAttachmentContent(materialNumber: string, at
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  if (row.storedFileId) return { ...row, content: (await readStoredFile(storageReader, row.storedFileId)).content };
   return row;
 }
 
@@ -171,6 +180,7 @@ export async function copyCableMasterAttachmentsToLine(
         mimeType: master.mimeType,
         byteSize: master.byteSize,
         content: master.content,
+        storedFileId: master.storedFileId,
         source: ATTACHMENT_SOURCE_CABLE_MASTER,
         cableMasterAttachmentId: master.id,
         uploadedBy: actor.name || actor.email || actor.id,
@@ -189,9 +199,13 @@ export async function copyLineAttachmentsToLine(
   const prisma = requirePrisma();
   const sourceRows = await prisma.commercialInquiryLineAttachment.findMany({
     where: { inquiryLineId: sourceLineId },
+    include: { cableTds: { select: { cableVersionId: true, cableMaterialNumber: true } } },
   });
+  const target = await prisma.commercialInquiryLine.findUnique({ where: { id: targetLineId }, select: { materialNumber: true, cableVersionId: true } });
   const created = [];
   for (const src of sourceRows) {
+    // R13-14.3: an approved TDS goes with the copy only when the copy uses the same cable version.
+    if (src.cableTds && (src.cableTds.cableVersionId !== target?.cableVersionId || src.cableTds.cableMaterialNumber !== target?.materialNumber)) continue;
     const row = await prisma.commercialInquiryLineAttachment.create({
       data: {
         inquiryLineId: targetLineId,
@@ -200,8 +214,10 @@ export async function copyLineAttachmentsToLine(
         mimeType: src.mimeType,
         byteSize: src.byteSize,
         content: src.content,
+        storedFileId: src.storedFileId,
         source: src.source,
         cableMasterAttachmentId: src.cableMasterAttachmentId,
+        cableTdsId: src.cableTdsId,
         uploadedBy: actor.name || actor.email || actor.id,
       },
     });
@@ -229,12 +245,29 @@ export async function listInquiryLineAttachments(inquiryLineId: string) {
   return rows.map(attachmentSummary);
 }
 
+/** Item 8: a technical-offer file cannot be added to or removed from an approved, earlier or cancelled version. */
+async function assertLineVersionWritable(inquiryLineId: string, actor?: RequestActor) {
+  const prisma = requirePrisma();
+  const line = await prisma.commercialInquiryLine.findUnique({
+    where: { id: inquiryLineId },
+    select: { inquiry: { select: { id: true, versionNo: true, isCurrent: true, status: true, commercialMetadata: true } } },
+  });
+  if (line?.inquiry) assertInquiryVersionWritable(line.inquiry, actor);
+}
+
+/** `roleChecked`: the caller already decided this actor may write (Costing for an approved Urgent request); the ownership lock below still applies. */
+export interface AttachmentWriteOptions {
+  roleChecked?: boolean;
+}
+
 export async function upsertInquiryLineAttachment(
   inquiryLineId: string,
   input: { kind: string; fileName: string; mimeType?: string; contentBase64: string; source?: string },
-  actor: RequestActor
+  actor: RequestActor,
+  options: AttachmentWriteOptions = {}
 ) {
-  assertCanProcessTechnicalOffice(actor);
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
+  await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const kind = (input.kind || LINE_ATTACHMENT_KIND_TECHNICAL_OFFER).trim();
   const fileName = (input.fileName || '').trim();
@@ -243,7 +276,9 @@ export async function upsertInquiryLineAttachment(
     (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
     throw err;
   }
+  assertSourceMayBeGiven(input.source);
   const content = decodeAttachmentContent(input.contentBase64);
+  const stored = await writeStoredFile(actor, { fileName, mimeType: input.mimeType?.trim() || 'application/octet-stream', content });
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({
     where: { inquiryLineId, kind },
   });
@@ -254,9 +289,11 @@ export async function upsertInquiryLineAttachment(
           fileName,
           mimeType: input.mimeType?.trim() || 'application/octet-stream',
           byteSize: content.length,
-          content,
+          content: null,
+          storedFileId: stored.id,
           source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
           uploadedBy: actor.name || actor.email || actor.id,
+          cableTdsId: null,
         },
       })
     : await prisma.commercialInquiryLineAttachment.create({
@@ -266,36 +303,119 @@ export async function upsertInquiryLineAttachment(
           fileName,
           mimeType: input.mimeType?.trim() || 'application/octet-stream',
           byteSize: content.length,
-          content,
+          content: null,
+          storedFileId: stored.id,
           source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
           uploadedBy: actor.name || actor.email || actor.id,
         },
       });
+  await dropApprovedTdsBeside(row);
   return attachmentSummary(row);
 }
 
-export async function getInquiryLineAttachmentContent(inquiryLineId: string, attachmentId: string) {
+function assertSourceMayBeGiven(source: string | undefined) {
+  if (source?.trim() !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS) return;
+  const err = new Error('That source is kept for the approved TDS of a cable.');
+  (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
+  throw err;
+}
+
+/** R13-14.3: an engineer's upload wins, so no approved TDS stays beside it on the line. */
+async function dropApprovedTdsBeside(row: { id: string; inquiryLineId: string; kind: string; source: string }) {
+  if (row.kind !== LINE_ATTACHMENT_KIND_TECHNICAL_OFFER || row.source !== ATTACHMENT_SOURCE_MANUAL) return;
+  await requirePrisma().commercialInquiryLineAttachment.deleteMany({
+    where: { inquiryLineId: row.inquiryLineId, kind: row.kind, source: ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, id: { not: row.id } },
+  });
+}
+
+/**
+ * Stores an uploaded file once and returns a reference several lines can point at (one customer file that
+ * holds many cables), so its bytes are not copied onto every line.
+ */
+export async function storeInquiryLineFile(
+  input: { fileName: string; mimeType?: string; contentBase64: string },
+  actor: RequestActor,
+  options: AttachmentWriteOptions & { maxBytes?: number } = {}
+) {
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
+  const fileName = (input.fileName || '').trim();
+  if (!fileName) {
+    const err = new Error('fileName is required.');
+    (err as Error & { code: string }).code = 'INVALID_REQUEST_INPUTS';
+    throw err;
+  }
+  const mimeType = input.mimeType?.trim() || 'application/octet-stream';
+  const content = decodeAttachmentContent(input.contentBase64, options.maxBytes);
+  const stored = await writeStoredFile(actor, { fileName, mimeType, content });
+  return { storedFileId: stored.id, fileName, mimeType, byteSize: content.length };
+}
+
+/** A line attachment that points at a file already stored (see storeInquiryLineFile); replaces the line's file of that kind. */
+export async function attachStoredFileToInquiryLine(
+  inquiryLineId: string,
+  input: { kind: string; storedFileId: string; fileName: string; mimeType: string; byteSize: number; source?: string },
+  actor: RequestActor,
+  options: AttachmentWriteOptions = {}
+) {
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
+  assertSourceMayBeGiven(input.source);
+  await assertLineVersionWritable(inquiryLineId, actor);
+  const prisma = requirePrisma();
+  const data = {
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    byteSize: input.byteSize,
+    content: null,
+    storedFileId: input.storedFileId,
+    source: input.source?.trim() || ATTACHMENT_SOURCE_MANUAL,
+    uploadedBy: actor.name || actor.email || actor.id,
+    cableTdsId: null,
+  };
+  const existing = await prisma.commercialInquiryLineAttachment.findFirst({ where: { inquiryLineId, kind: input.kind } });
+  const row = existing
+    ? await prisma.commercialInquiryLineAttachment.update({ where: { id: existing.id }, data })
+    : await prisma.commercialInquiryLineAttachment.create({ data: { inquiryLineId, kind: input.kind, ...data } });
+  await dropApprovedTdsBeside(row);
+  return attachmentSummary(row);
+}
+
+/**
+ * `kindFilter.only`, when given, confines the read to that exact attachment kind (the Costing Technical Sheet
+ * route's own file, say); `kindFilter.exclude` instead refuses one named kind and allows every other (the Technical
+ * Offer / design-file routes, which must never read a Costing Technical Sheet). Either way, a row that fails the
+ * filter reads as not found (404), the same as one that does not exist at all.
+ */
+export async function getInquiryLineAttachmentContent(
+  inquiryLineId: string,
+  attachmentId: string,
+  kindFilter?: { only?: string; exclude?: string }
+) {
   const prisma = requirePrisma();
   const row = await prisma.commercialInquiryLineAttachment.findFirst({
-    where: { id: attachmentId, inquiryLineId },
+    where: { id: attachmentId, inquiryLineId, ...(kindFilter?.only ? { kind: kindFilter.only } : {}) },
   });
-  if (!row) {
+  if (!row || (kindFilter?.exclude && row.kind === kindFilter.exclude)) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  if (row.storedFileId) return { ...row, content: (await readStoredFile(storageReader, row.storedFileId)).content };
   return row;
 }
 
+/** `expectedKind`, when given, confines the write to that exact attachment kind (see getInquiryLineAttachmentContent). */
 export async function deleteInquiryLineAttachment(
   inquiryLineId: string,
   attachmentId: string,
-  actor: RequestActor
+  actor: RequestActor,
+  expectedKind?: string,
+  options: AttachmentWriteOptions = {}
 ) {
-  assertCanProcessTechnicalOffice(actor);
+  if (!options.roleChecked) assertCanProcessTechnicalOffice(actor);
+  await assertLineVersionWritable(inquiryLineId, actor);
   const prisma = requirePrisma();
   const existing = await prisma.commercialInquiryLineAttachment.findFirst({
-    where: { id: attachmentId, inquiryLineId },
+    where: { id: attachmentId, inquiryLineId, ...(expectedKind ? { kind: expectedKind } : {}) },
   });
   if (!existing) {
     const err = new Error('Attachment not found.');

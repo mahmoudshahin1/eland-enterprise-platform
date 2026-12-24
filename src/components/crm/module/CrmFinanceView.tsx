@@ -21,7 +21,9 @@ type Row = { id: string; code: string; name: string; status: string; latest: Fin
  * Finance types the figures in a form or uploads the Excel template. Every save is kept as a dated snapshot.
  */
 export function CrmFinanceView() {
-  const { jwtToken } = useAuth();
+  const { jwtToken, hasPermission } = useAuth();
+  // Finance enters and uploads the figures (the server checks the same permission); other roles only read them.
+  const canEnter = hasPermission('financeCollections');
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [form, setForm] = useState<typeof BLANK | null>(null);
@@ -105,17 +107,21 @@ export function CrmFinanceView() {
       </div>
       <div className="flex flex-wrap items-end gap-2 border border-[#ccdcec] bg-white p-3">
         <label className={`${lbl} flex-1 min-w-[220px]`}>Search customers<input className={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or code" /></label>
-        <Btn kind="secondary" onClick={template}>Download Excel template</Btn>
-        <label className="cursor-pointer border border-[#0050a2] bg-white px-3 py-2 text-sm font-semibold text-[#0050a2]">
-          Upload Excel
-          <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => void pick(e.target.files?.[0])} />
-        </label>
-        <Btn onClick={() => setForm({ ...BLANK })}>+ Enter figures</Btn>
+        {canEnter ? (
+          <>
+            <Btn kind="secondary" onClick={template}>Download Excel template</Btn>
+            <label className="cursor-pointer border border-[#0050a2] bg-white px-3 py-2 text-sm font-semibold text-[#0050a2]">
+              Upload Excel
+              <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => void pick(e.target.files?.[0])} />
+            </label>
+            <Btn onClick={() => setForm({ ...BLANK })}>+ Enter figures</Btn>
+          </>
+        ) : null}
       </div>
       <ErrorLine error={error} />
       {msg ? <p className="border border-[#ccdcec] bg-[#eef4fa] p-2 text-sm">{msg}</p> : null}
 
-      {file && check ? (
+      {canEnter && file && check ? (
         <Card title={`Check · ${file.name}`} accent={check.invalid ? '#f05335' : '#0050a2'}>
           <div className="space-y-2 p-4 text-sm">
             <p><strong>{check.valid}</strong> rows ready · <strong>{check.invalid}</strong> rows with problems. Nothing is saved until you confirm.</p>
@@ -130,7 +136,7 @@ export function CrmFinanceView() {
         </Card>
       ) : null}
 
-      {form ? (
+      {canEnter && form ? (
         <Card title="Enter figures" accent="#0050a2">
           <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5">
             <label className={lbl}>Customer *
@@ -181,7 +187,7 @@ export function CrmFinanceView() {
                       <td className={td}>{l ? money(l.openInvoices, l.currency) : '—'}</td>
                       <td className={td} style={{ color: l?.overdueAmount ? '#b93a22' : undefined }}>{l ? money(l.overdueAmount, l.currency) : '—'}</td>
                       <td className={td}>{l ? `${day(l.asOfDate)} · ${l.source === 'EXCEL' ? 'Excel' : l.source === 'MANUAL' ? 'form' : l.source}` : '—'}</td>
-                      <td className={td}><Btn kind="link" onClick={() => setForm({ ...BLANK, customerCode: r.code, currency: l?.currency || 'USD', paymentTerms: l?.paymentTerms || '' })}>Update</Btn>{l ? <Btn kind="link" onClick={() => void openHistory(r)}>History</Btn> : null}</td>
+                      <td className={td}>{canEnter ? <Btn kind="link" onClick={() => setForm({ ...BLANK, customerCode: r.code, currency: l?.currency || 'USD', paymentTerms: l?.paymentTerms || '' })}>Update</Btn> : null}{l ? <Btn kind="link" onClick={() => void openHistory(r)}>History</Btn> : null}</td>
                     </tr>
                   );
                 })}

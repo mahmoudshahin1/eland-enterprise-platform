@@ -2,10 +2,12 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
+import { offerWithCustomerNumber } from './customerPageDetails';
 import { issue } from '../platform/errors/domainError';
 import { appendServerAudit } from './serverAudit';
 import { allocateNextNumber, upsertNumberSequence } from './numberSequenceService';
 import { decodeAttachmentContent, MAX_ATTACHMENT_BYTES } from './attachmentRepository';
+import { readStoredFile, writeStoredFile } from './fileStorage';
 import {
   assertCanAccessServiceCaseOwnership,
   assertCanAssignServiceCase,
@@ -365,7 +367,7 @@ export async function resolveCaseReferences(
     refs.quotationId
       ? prisma.commercialQuotation.findUnique({
           where: { id: refs.quotationId },
-          select: { id: true, quotationNumber: true, versionNo: true, status: true },
+          select: { id: true, quotationNumber: true, versionNo: true, status: true, issuedAt: true },
         })
       : null,
     refs.salesOrderId
@@ -397,7 +399,7 @@ export async function resolveCaseReferences(
     inquiry: refs.inquiry,
     line,
     cable,
-    quotation,
+    quotation: quotation && offerWithCustomerNumber(actor, quotation),
     salesOrder: order,
     shipment,
     drum,
@@ -414,7 +416,7 @@ const caseInclude = {
     select: { id: true, lineNumber: true, materialNumber: true, cableDescription: true, drumType: true },
   },
   cable: { select: { materialNumber: true, description: true, itemCode: true } },
-  quotation: { select: { id: true, quotationNumber: true, versionNo: true, status: true } },
+  quotation: { select: { id: true, quotationNumber: true, versionNo: true, status: true, issuedAt: true } },
   salesOrder: { select: { id: true, salesOrderNumber: true, status: true } },
   shipmentGroup: { select: { id: true, groupCode: true, status: true, destinationPortCode: true } },
   drumMaster: { select: { id: true, drumCode: true, drumType: true } },
@@ -479,7 +481,7 @@ function projectCase(row: any, actor: RequestActor) {
     inquiry: row.inquiry,
     inquiryLine: row.inquiryLine,
     cable: row.cable || (row.cableMaterialNumber ? { materialNumber: row.cableMaterialNumber } : null),
-    quotation: row.quotation,
+    quotation: row.quotation && offerWithCustomerNumber(actor, row.quotation),
     salesOrder: row.salesOrder,
     shipment: row.shipmentGroup,
     drum: row.drumMaster,
@@ -721,6 +723,18 @@ export async function createCustomerServiceCase(
       };
   await requireCustomerMasterId(actor, scope);
 
+  const pendingAttachment = input.attachment?.contentBase64
+    ? await (async () => {
+        const content = decodeAttachmentContent(input.attachment!.contentBase64);
+        return writeStoredFile(actor, {
+          fileName: input.attachment!.fileName || 'attachment',
+          mimeType: input.attachment!.mimeType || 'application/octet-stream',
+          content,
+          ownerCustomerId: refs.customerId,
+        });
+      })()
+    : null;
+
   const allocated = await allocateNextNumber(CUSTOMER_SERVICE_CASE_SEQUENCE.code, actor);
   const created = await prisma.$transaction(async (tx) => {
     const row = await tx.customerServiceCase.create({
@@ -770,7 +784,7 @@ export async function createCustomerServiceCase(
         assignedBy: actorLabel(actor),
       },
     });
-    if (input.attachment?.contentBase64) {
+    if (input.attachment?.contentBase64 && pendingAttachment) {
       const content = decodeAttachmentContent(input.attachment.contentBase64);
       await tx.caseAttachment.create({
         data: {
@@ -778,7 +792,8 @@ export async function createCustomerServiceCase(
           fileName: input.attachment.fileName || 'attachment',
           mimeType: input.attachment.mimeType || 'application/octet-stream',
           byteSize: content.length,
-          content,
+          content: null,
+          storedFileId: pendingAttachment.id,
           visibility: 'CUSTOMER',
           uploadedBy: actorLabel(actor),
         },
@@ -886,13 +901,15 @@ export async function addCaseAttachment(
   }
   const visibility = resolveCommentVisibilityForActor(actor.userType, input.visibility);
   const prisma = requirePrisma();
+  const stored = await writeStoredFile(actor, { fileName: input.fileName || 'attachment', mimeType: input.mimeType || 'application/octet-stream', content, ownerCustomerId: existing.customerId });
   await prisma.caseAttachment.create({
     data: {
       caseId: existing.id,
       fileName: input.fileName || 'attachment',
       mimeType: input.mimeType || 'application/octet-stream',
       byteSize: content.length,
-      content,
+      content: null,
+      storedFileId: stored.id,
       visibility,
       uploadedBy: actorLabel(actor),
     },
@@ -921,6 +938,7 @@ export async function getCaseAttachmentContent(idOrNumber: string, attachmentId:
   if (actor.userType === 'customer' && attachment.visibility !== 'CUSTOMER') {
     throw issue('UNAUTHORIZED', 'This attachment is not visible to customer users.');
   }
+  if (attachment.storedFileId) return { ...attachment, content: (await readStoredFile(actor, attachment.storedFileId)).content };
   return attachment;
 }
 

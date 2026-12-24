@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
+import { readFileSync } from 'node:fs';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
 import { recordCustomerQuotationDecision } from './v2QuotationRepository';
 import { confirmDraftSalesOrder, draftOrderIdempotencyKey } from './inquiryPortalLifecycleRepository';
@@ -40,7 +41,7 @@ describe('SO-1 accept / confirm race gates', () => {
     await disconnectPrisma();
   });
 
-  async function seedIssuedQuotation(suffix: string) {
+  async function seedIssuedQuotation(suffix: string, isCurrent = true) {
     const prisma = getPrisma()!;
     const inquiry = await prisma.commercialInquiry.create({
       data: {
@@ -49,7 +50,7 @@ describe('SO-1 accept / confirm race gates', () => {
         customerName: `SO1 ${stamp}`,
         status: 'QUOTED',
         currency: 'USD',
-        isCurrent: true,
+        isCurrent,
         versionNo: 1,
         commercialMetadata: {
           portalLifecycle: 'NOT_SUBMITTED',
@@ -138,5 +139,36 @@ describe('SO-1 accept / confirm race gates', () => {
 
     const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: draft.id } });
     assert.equal(order.status, 'CONFIRMED');
+  });
+
+  it('T2: REJECT decision transitions CommercialQuotation.status to REJECTED without creating an order', async () => {
+    const prisma = getPrisma()!;
+    const { inquiry, quotation } = await seedIssuedQuotation('REJ');
+    const updated = await recordCustomerQuotationDecision(inquiry.id, actor, {
+      decision: 'REJECT',
+      reason: 'Exceeds project budget',
+    });
+    assert.equal(updated?.status, 'REJECTED');
+    assert.equal(updated?.customerDecision, 'REJECT');
+    const orderCount = await prisma.epcSalesOrder.count({ where: { quotationId: quotation.id } });
+    assert.equal(orderCount, 0);
+  });
+
+  it('owner decision 4: an earlier (not current) version cannot accept, reject or clarify its offer', async () => {
+    const prisma = getPrisma()!;
+    const { inquiry, quotation } = await seedIssuedQuotation('OLD', false);
+    for (const decision of ['ACCEPT', 'REJECT', 'CLARIFICATION'] as const) {
+      await assert.rejects(
+        recordCustomerQuotationDecision(inquiry.id, actor, { decision, reason: 'x' }),
+        (err: Error & { code?: string }) => err.code === 'CONFLICT' && /earlier version/i.test(err.message)
+      );
+    }
+    const quote = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: quotation.id } });
+    assert.equal(quote.customerDecision, null);
+    assert.equal(await prisma.epcSalesOrder.count({ where: { quotationId: quotation.id } }), 0);
+    // The check also holds inside the update, and a refused update names the earlier version as the reason.
+    const repo = readFileSync('src/server/v2QuotationRepository.ts', 'utf8');
+    assert.match(repo, /OR: \[\{ customerDecision: null \}, \{ customerDecision: 'CLARIFICATION' as const \}\],\s*\/\/[^\n]*\n\s*inquiry: \{ isCurrent: true \},/);
+    assert.equal((repo.match(/if \(gated\.count === 0\) \{\s*await throwIfVersionSuperseded\(/g) || []).length, 2);
   });
 });

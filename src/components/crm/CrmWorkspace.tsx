@@ -126,7 +126,7 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
               <div style={{ flex: '1 1 320px' }}>
                 <h2 className="m-0 text-2xl font-normal uppercase" style={{ color: BLUE }}>{detail.account.name}</h2>
                 <div className="text-sm mt-1">
-                  Customer {detail.account.code} · {detail.account.workflow === 'VIP' ? 'Workflow A (VIP self-service)' : 'Workflow B (sales-led)'}
+                  Customer {detail.account.code} · {detail.account.workflow === 'VIP' ? 'VIP self-service for its own inquiries; sales-created inquiries run the Standard workflow' : 'Standard workflow (sales-led)'}
                   {detail.account.paymentTerms ? ` · ${detail.account.paymentTerms}` : ''}{detail.account.currency ? ` · ${detail.account.currency}` : ''}
                 </div>
               </div>

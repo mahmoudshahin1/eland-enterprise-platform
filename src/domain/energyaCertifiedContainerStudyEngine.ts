@@ -28,6 +28,8 @@ export type StuffingMethod = 'Rolling' | 'Forklifting';
 export type CertifiedContainerTypeCode = '20 STD' | '40 STD' | '40 HQ' | '40 Open Top';
 
 export interface CertifiedDrumInput {
+  /** R13-8A: a stable id for the placed drum (the Technical Office study gives each drum and pallet its own); else drum-1, drum-2... */
+  unitId?: string;
   drumCode: string;
   flangeMm: number;
   widthMm: number;
@@ -96,6 +98,36 @@ export interface CertifiedStudySummary {
   stuffingMethod: StuffingMethod;
   containers: CertifiedContainerResult[];
 }
+
+export type CertifiedTypeKey = '20STD' | '40STD' | '40HQ' | '40OT';
+
+/** What the engine reads of one container type. */
+export interface CertifiedContainerDims {
+  usableLengthMm: number;
+  internalWidthMm: number;
+  maxPayloadKg: number;
+}
+
+/**
+ * R13-8A: options of the Technical Office study. Without them the engine behaves exactly as it always did (the Eland VIP
+ * study and the customer pages call it that way): the fixed sizes below and the virtual second layer for drums under 1050 mm.
+ */
+export interface CertifiedStudyOptions {
+  /** The container sizes to plan with (the verified specification of each type). A type missing here keeps the fixed size. */
+  dimsByType?: Partial<Record<CertifiedTypeKey, CertifiedContainerDims>>;
+  /**
+   * LEGACY_SMALL_DRUMS (default): drums with a flange under 1050 mm go on a virtual second layer, whatever their weight or height.
+   * NONE: one layer only; stacking is decided elsewhere, by calculation and the engineer's confirmation.
+   */
+  secondLayer?: 'LEGACY_SMALL_DRUMS' | 'NONE';
+}
+
+const FIXED_DIMS: Record<CertifiedTypeKey, CertifiedContainerDims> = {
+  '20STD': { usableLengthMm: 5900, internalWidthMm: 2350, maxPayloadKg: 26000 },
+  '40STD': { usableLengthMm: 12000, internalWidthMm: 2350, maxPayloadKg: 26000 },
+  '40HQ': { usableLengthMm: 12000, internalWidthMm: 2350, maxPayloadKg: 26000 },
+  '40OT': { usableLengthMm: 12000, internalWidthMm: 2350, maxPayloadKg: 26000 },
+};
 
 /** Standard dimensions for Energya Drum Master codes */
 export const ENERGYA_DRUM_SPECS_LOOKUP: Record<string, { flange: number; width: number; tareKg: number }> = {
@@ -175,9 +207,17 @@ export function calculateCertifiedContainerStudy(
    * rc7: plan every container as this type (the customer's selected container). Without it the engine packs 40'
    * lengths and labels each container (Excel post-adjustment) — that is the "Optimal" suggestion.
    */
-  forcedType?: '20STD' | '40STD' | '40HQ' | '40OT'
+  forcedType?: '20STD' | '40STD' | '40HQ' | '40OT',
+  options: CertifiedStudyOptions = {}
 ): CertifiedStudySummary {
-  const forcedLengthMm = forcedType === '20STD' ? 5900 : 12000;
+  const dimsOf = (t: CertifiedTypeKey): CertifiedContainerDims => options.dimsByType?.[t] ?? FIXED_DIMS[t];
+  // Planning a type: that type's sizes. Unforced (the Excel "optimal" way): 40' lengths first, labelled afterwards.
+  const planDims = dimsOf(forcedType ?? '40STD');
+  const dims20 = dimsOf('20STD');
+  const legacySecondLayer = options.secondLayer !== 'NONE';
+  const forcedLengthMm = planDims.usableLengthMm;
+  // Given the verified sizes, the payload is the one of the type being planned; otherwise the argument (26 t) as always.
+  const payloadKg = options.dimsByType ? planDims.maxPayloadKg : maxPayloadKg;
   // 1. Expand input items by quantity
   interface ExpandedDrum {
     drumId: string;
@@ -197,7 +237,7 @@ export function calculateCertifiedContainerStudy(
     const qty = Math.max(0, Math.floor(item.quantity || 0));
     for (let i = 0; i < qty; i++) {
       expanded.push({
-        drumId: `drum-${seq++}`,
+        drumId: item.unitId ? (qty > 1 ? `${item.unitId}#${i + 1}` : item.unitId) : `drum-${seq++}`,
         drumCode: item.drumCode || `EWD${item.flangeMm}`,
         flange: Math.max(100, item.flangeMm || 1000),
         width: Math.max(100, item.widthMm || 800),
@@ -241,9 +281,9 @@ export function calculateCertifiedContainerStudy(
     return {
       containerIndex: idx,
       usableLengthMm: forcedLengthMm, // 40ft usable length unless a 20' container is forced
-      internalWidthMm: 2350, // standard container internal width
-      maxPayloadKg,
-      remainingWeightKg: maxPayloadKg,
+      internalWidthMm: planDims.internalWidthMm, // 2350 mm unless the verified specification says otherwise
+      maxPayloadKg: payloadKg,
+      remainingWeightKg: payloadKg,
       remainingLengthMm: forcedLengthMm,
       rows: [],
       secondLayerDrums: [],
@@ -362,7 +402,7 @@ export function calculateCertifiedContainerStudy(
       }
 
       // Check second layer for small drums (< 1050 mm)
-      if (!loaded && drum.flange < 1050) {
+      if (!loaded && legacySecondLayer && drum.flange < 1050) {
         const baseSmallDrumsCount = cont.rows.reduce(
           (sum, r) => sum + r.drums.filter((d) => d.flangeMm < 1050).length,
           0
@@ -415,10 +455,10 @@ export function calculateCertifiedContainerStudy(
     if (forcedType) {
       typeCodeKey = forcedType;
       containerType = FORCED_TYPE_LABEL[forcedType];
-    } else if (cont.remainingLengthMm >= 6100 && maxFlange < 2300) {
+    } else if (cont.remainingLengthMm >= cont.usableLengthMm - dims20.usableLengthMm && maxFlange < 2300) {
       // Excel Post-adjustment formula in Row 3: remaining length >= 6100 (used <= 5900) and maxFlange < 2300
-      usableLength = 5900;
-      remainingLength = Math.max(0, 5900 - usedLength);
+      usableLength = dims20.usableLengthMm;
+      remainingLength = Math.max(0, dims20.usableLengthMm - usedLength);
       containerType = '20 STD';
       typeCodeKey = '20STD';
     } else if (maxFlange >= 2600) {
@@ -528,7 +568,7 @@ export function calculateCertifiedContainerStudy(
     totalContainers > 0
       ? Math.round(
           (finalizedContainers.reduce((sum, c) => sum + c.totalGrossWeightKg, 0) /
-            (totalContainers * maxPayloadKg)) *
+            (totalContainers * payloadKg)) *
             100
         )
       : 0;

@@ -17,6 +17,10 @@ export interface SalesRequestDto {
   assigneeUserId: string | null;
   assigneeName: string | null;
   state: SalesWorkbenchState;
+  /** The customer's reason when the state is "Cancelled by the customer". */
+  customerCancelReason?: string | null;
+  /** The customer asked to cancel after the sales order was created; Sales has not answered yet. */
+  cancelRequestPending?: boolean;
   hasTechnicalOfficeLines: boolean;
   receivedAt: string;
   updatedAt: string;
@@ -32,11 +36,17 @@ export interface SalesLineDto {
   uom: string;
   lengthMeters: number;
   tcr: { id: string; requestNumber: string; state: string | null } | null;
-  costing: { label: 'Costing Approved' | 'Auto-Costed VIP' | null; preview: unknown } | null;
-  bom: {
-    total: number;
-    rows: Array<{ rawMaterialCode: string; rawMaterialName: string | null; quantity: number; unit: string; processStage: string }>;
-  };
+  /**
+   * `breakdownWithheld`: the server keeps the cost breakdown from a Sales representative on a Sales quotation (preview
+   * null) and sends only the drum facts offer readiness needs (`assumedDrumPlan`, `unpricedDrums`: drum codes, no prices).
+   */
+  costing: {
+    label: 'Costing Approved' | 'Auto-Costed VIP' | null;
+    preview: unknown;
+    breakdownWithheld?: boolean;
+    assumedDrumPlan?: boolean;
+    unpricedDrums?: string[];
+  } | null;
 }
 
 export interface SalesDetailDto {
@@ -65,6 +75,21 @@ export interface SalesDetailDto {
   tcrs: Array<{ id: string; requestNumber: string; state: string | null }>;
   timeline: SalesTimeline;
   actions: SalesActionFlags;
+  /** The customer's cancellation: a request waiting for Sales after the sales order, its answer, or a direct cancel. */
+  customerCancel?: {
+    inquiryCancelled: boolean;
+    note: string | null;
+    request: {
+      requestedAt: string;
+      requestedBy: string | null;
+      reason: string;
+      status: 'PENDING' | 'CONFIRMED' | 'DECLINED';
+      decidedAt: string | null;
+      decidedBy: string | null;
+      replyReason: string | null;
+    } | null;
+    canDecide: boolean;
+  };
 }
 
 const BASE = '/api/sales-workbench';
@@ -102,4 +127,20 @@ export async function salesActionApi(
 
 export async function salesQuotationStepApi(token: string, id: string, step: 'generate' | 'send'): Promise<SalesDetailDto> {
   return (await httpClient.post<{ detail: SalesDetailDto }>(`${BASE}/${encodeURIComponent(id)}/quotation/${step}`, {}, { token })).detail;
+}
+
+/** Answer a customer's cancel request: confirm cancels the inquiry and its sales order; decline needs a reply. */
+export async function salesCancelRequestDecisionApi(
+  token: string,
+  id: string,
+  decision: 'confirm' | 'decline',
+  reason?: string
+): Promise<SalesDetailDto> {
+  return (
+    await httpClient.post<{ detail: SalesDetailDto }>(
+      `${BASE}/${encodeURIComponent(id)}/cancel-request/${decision}`,
+      decision === 'decline' ? { reason } : {},
+      { token }
+    )
+  ).detail;
 }

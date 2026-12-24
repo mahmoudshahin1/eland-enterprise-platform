@@ -1,4 +1,6 @@
 import { parseInquiryDrumSchedule } from './inquiryDrumSchedule';
+import { SALES_QUOTATION_RENUMBER_META_KEYS } from './salesQuotationNumber';
+import { KEPT_SALES_PRICE_TERMS_KEY } from './salesPriceTerms';
 
 /**
  * Customer-facing inquiry lifecycle. The Prisma InquiryStatus enum stays in place.
@@ -47,6 +49,77 @@ export function portalLifecycleLabel(status: PortalLifecycleStatus): string {
     case 'ACCEPTED':
       return 'Approved';
   }
+}
+
+/**
+ * Metadata keys only the server writes (the version's lifecycle, its calculation, acceptance, cancellation,
+ * supersession and copy links). A header save sends the whole metadata back from the screen, which can be
+ * older than the server's: these keys keep the server's value, so a stale screen can never move a calculated
+ * version back to "Open" (or undo an acceptance) by saving the delivery port or a metal price.
+ */
+export const SERVER_OWNED_PORTAL_METADATA_KEYS = [
+  'portalLifecycle',
+  'calculatedLineFingerprint',
+  'calculatedAt',
+  'calculatedSnapshot',
+  'versionChangeSummary',
+  'commercialValueState',
+  'acceptedAt',
+  'submittedToSales',
+  'submittedToSalesAt',
+  'canceledAt',
+  'canceledBy',
+  'cancelReason',
+  'supersededAt',
+  'supersededByInquiryId',
+  'supersededByVersion',
+  'portalSnapshot',
+  'copiedFromInquiryId',
+  'copiedFromInquiryNumber',
+  'copiedFromVersion',
+  // Hand-off to Sales and production, revisions and numbering: written by the server only.
+  'requestedFulfillmentType',
+  'productionStatus',
+  'releasedToProductionAt',
+  'sourceQuotationId',
+  'sourceQuotationNumber',
+  'sourceQuotationVersion',
+  'releasedSalesOrderId',
+  'releasedAgreementId',
+  'salesOrderNumber',
+  'salesOrderCreatedBy',
+  'commercialApprovalStatus',
+  'revisionDeadlineAt',
+  'revisionReason',
+  'revisionOpenedAt',
+  'revisionOpenedBy',
+  'revisionBaseSalesOrderId',
+  'revisionOfInquiryId',
+  'salesHandoffNotifiedVersion',
+  'supersededChangeSummary',
+  'displayInquiryNumber',
+  'headerLocked',
+  'salesRequestCancelledByCustomer',
+  'cancelRequest',
+  'cancelNote',
+  // Technical Office path: who may write this version. Written by the path's steps only.
+  'quotationFlowLock',
+  // Item 6: a renumbered quotation's old INQ numbers and renumber marks. Written by the renumber only: a
+  // client value would show another quotation's activity or stop this one from being renumbered.
+  ...SALES_QUOTATION_RENUMBER_META_KEYS,
+] as const;
+
+/** The client's metadata with every server-owned key set back to the stored value (or left out). */
+export function keepServerOwnedPortalMetadata(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>
+): Record<string, unknown> {
+  const next = { ...incoming };
+  for (const key of SERVER_OWNED_PORTAL_METADATA_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(existing, key)) next[key] = existing[key];
+    else delete next[key];
+  }
+  return next;
 }
 
 export function withPortalLifecycle(
@@ -154,7 +227,10 @@ export function revisionDeadlineAtFrom(acceptedAtIso: string, days = inquiryRevi
   return new Date(new Date(acceptedAtIso).getTime() + days * DAY_MS).toISOString();
 }
 
-/** Inclusive deadline. Stored revisionDeadlineAt wins over a later change of the setting. */
+/**
+ * Inclusive deadline. Stored revisionDeadlineAt wins over a later change of the setting.
+ * No longer gates a revision (owner decision, 16 Dec): kept for older stored metadata and reports.
+ */
 export function portalRevisionWindowOpen(input: {
   commercialMetadata?: unknown;
   now?: number;
@@ -167,6 +243,125 @@ export function portalRevisionWindowOpen(input: {
   return (input.now ?? Date.now()) <= end;
 }
 
+export const REVISION_TRIGGER_HEADER_FIELDS = [
+  'currency',
+  'incoterms',
+  'paymentTerms',
+  'deliveryTerms',
+  'requestedDeliveryDate',
+  'projectName',
+] as const;
+
+function normalizeDateDay(value: unknown): string {
+  if (value == null || value === '') return '';
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? '' : value.toISOString().slice(0, 10);
+  }
+  const str = String(value).trim();
+  if (!str) return '';
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? str : parsed.toISOString().slice(0, 10);
+}
+
+/**
+ * The point where a version stops being the customer's working draft: the customer pressed
+ * "Approve & Send to Sales" (VIP), or the inquiry was submitted (any status past DRAFT, Standard path).
+ * Calculate alone does not lock: the customer keeps editing and recalculating the same version.
+ */
+export function isInquirySentOrSubmitted(input: {
+  status?: string | null;
+  commercialMetadata?: unknown;
+}): boolean {
+  const status = String(input.status || '').toUpperCase();
+  if (status && status !== 'DRAFT') return true;
+  return metadataRecord(input.commercialMetadata).submittedToSales === true;
+}
+
+/**
+ * A calculated working draft whose cables, drum cutting or priced header fields changed after the last
+ * Calculate: its prices are out of date, so it goes back to Draft until the customer recalculates.
+ * Unknown (no stored fingerprint, older data) reads as not stale.
+ */
+export function inquiryCalculationIsStale(input: {
+  status?: string | null;
+  isCurrent?: boolean | null;
+  commercialMetadata?: unknown;
+  lines: FingerprintLine[];
+  incoterms?: string | null;
+  currency?: string | null;
+  paymentTerms?: string | null;
+  deliveryTerms?: string | null;
+}): boolean {
+  if (String(input.status || '').toUpperCase() !== 'DRAFT' || input.isCurrent === false) return false;
+  if (portalLifecycleFromInquiry(input) !== 'NOT_SUBMITTED' || isInquirySentOrSubmitted(input)) return false;
+  const stored = metadataRecord(input.commercialMetadata).calculatedLineFingerprint;
+  if (typeof stored !== 'string' || !stored) return false;
+  if (stored === inquiryCalculationFingerprint(input)) return false;
+  // Fingerprints stored before the schedule rows were normalised hashed the whole schedule JSON.
+  const legacyHeader = inquiryCalculationFingerprint({ ...input, lines: [] }).split('::')[0];
+  return stored !== `${legacyHeader}::${legacyInquiryLineFingerprint(input.lines)}`;
+}
+
+export function isRevisionWorthyHeaderPatch(
+  current: {
+    currency?: string | null;
+    incoterms?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    requestedDeliveryDate?: Date | string | null;
+    projectName?: string | null;
+  },
+  patch: Record<string, unknown>
+): boolean {
+  if (patch.currency !== undefined) {
+    const nextCurrency = String(patch.currency ?? '').trim().toUpperCase();
+    const prevCurrency = String(current.currency ?? '').trim().toUpperCase();
+    if (nextCurrency && nextCurrency !== prevCurrency) return true;
+  }
+  for (const field of ['incoterms', 'paymentTerms', 'deliveryTerms', 'projectName'] as const) {
+    if (patch[field] !== undefined) {
+      const nextVal = String(patch[field] ?? '').trim();
+      const prevVal = String(current[field] ?? '').trim();
+      if (nextVal !== prevVal) return true;
+    }
+  }
+  if (patch.requestedDeliveryDate !== undefined) {
+    const nextDay = normalizeDateDay(patch.requestedDeliveryDate);
+    const prevDay = normalizeDateDay(current.requestedDeliveryDate);
+    if (nextDay !== prevDay) return true;
+  }
+  return false;
+}
+
+export function canReviseEditableInquiry(input: {
+  status?: string | null;
+  commercialMetadata?: unknown;
+  isCurrent?: boolean | null;
+  salesOrderSent?: boolean;
+  agreementReleased?: boolean;
+}): { ok: true } | { ok: false; reason: string } {
+  if (input.isCurrent === false) return { ok: false, reason: 'Only the current inquiry revision can be revised.' };
+  const status = String(input.status || '').toUpperCase();
+  const lifecycle = portalLifecycleFromInquiry(input);
+  if (status === 'CANCELLED' || status === 'CLOSED' || lifecycle === 'CANCELED') {
+    return { ok: false, reason: `Inquiry is ${status || lifecycle} and cannot be revised.` };
+  }
+  if (lifecycle === 'ACCEPTED') {
+    return { ok: false, reason: 'Approved and locked. Copy it to a new version to change anything.' };
+  }
+  const meta = metadataRecord(input.commercialMetadata);
+  const released =
+    input.agreementReleased === true ||
+    Boolean(meta.releasedAgreementId) ||
+    meta.productionStatus === 'RELEASED_TO_PRODUCTION';
+  if (released) return { ok: false, reason: 'This inquiry was released and can only be copied.' };
+  if (input.salesOrderSent) return { ok: false, reason: 'The sales order was already sent.' };
+  if (!isInquirySentOrSubmitted(input)) {
+    return { ok: false, reason: 'Inquiry is still in DRAFT.' };
+  }
+  return { ok: true };
+}
+
 export function portalCanCreateRevision(input: {
   status?: string | null;
   commercialMetadata?: unknown;
@@ -175,7 +370,11 @@ export function portalCanCreateRevision(input: {
   vip?: boolean;
   salesOrderSent?: boolean;
   agreementReleased?: boolean;
+  allowCalculatedOrSubmitted?: boolean;
 }): { ok: true } | { ok: false; reason: string } {
+  if (input.allowCalculatedOrSubmitted && isInquirySentOrSubmitted(input)) {
+    return canReviseEditableInquiry(input);
+  }
   if (input.vip === false) return { ok: false, reason: 'Revision is available for VIP inquiries only.' };
   if (input.isCurrent === false) return { ok: false, reason: 'Only the current inquiry revision can be revised.' };
   if (portalLifecycleFromInquiry(input) !== 'ACCEPTED') {
@@ -186,9 +385,11 @@ export function portalCanCreateRevision(input: {
     input.agreementReleased === true ||
     Boolean(meta.releasedAgreementId) ||
     meta.productionStatus === 'RELEASED_TO_PRODUCTION';
-  if (released) return { ok: false, reason: 'This inquiry was released and can only be copied.' };
+  if (released || Boolean(meta.releasedSalesOrderId)) {
+    return { ok: false, reason: 'The sales order was created, so this inquiry can no longer change. Cancel it instead.' };
+  }
   if (input.salesOrderSent) return { ok: false, reason: 'The sales order was already sent.' };
-  if (!portalRevisionWindowOpen(input)) return { ok: false, reason: 'The revision window is closed.' };
+  // Owner decision (16 Dec): no revision window. An approved inquiry can change until its sales order exists.
   return { ok: true };
 }
 
@@ -196,9 +397,92 @@ export function portalCanceledSubtitle(metadata: unknown): string | null {
   const meta = metadataRecord(metadata);
   if (meta.cancelReason === 'SUPERSEDED') {
     const version = Number(meta.supersededByVersion);
-    return Number.isFinite(version) && version > 0 ? `Superseded by V${version}` : 'Superseded';
+    // Item 10.3: the version number comes from the shared helper, not built here.
+    return Number.isFinite(version) && version > 0 ? `Superseded by ${portalVersionLabel(version)}` : 'Superseded';
   }
   if (meta.cancelReason === 'USER') return 'By User';
+  return null;
+}
+
+/**
+ * Owner decision (16 Dec): after "Approve & Send to Sales" the header is fixed. A new version the customer
+ * makes after that keeps the header of the approved version and changes the cable lines only.
+ */
+export function portalInquiryHeaderLocked(input: { commercialMetadata?: unknown }): boolean {
+  return metadataRecord(input.commercialMetadata).headerLocked === true;
+}
+
+/** The customer may edit the header fields of this version. */
+export function portalInquiryHeaderEditable(input: {
+  status?: string | null;
+  commercialMetadata?: unknown;
+}): boolean {
+  return portalInquiryEditable(input) && !portalInquiryHeaderLocked(input);
+}
+
+const LOCKED_HEADER_FIELDS = ['currency', 'incoterms', 'paymentTerms', 'deliveryTerms', 'projectName', 'contactPerson'] as const;
+const LOCKED_HEADER_METADATA = [
+  'destinationPortCode',
+  'destinationCountryCode',
+  'copperPriceRate',
+  'aluminiumPriceRate',
+  'shippingAmount',
+  'contactPhone',
+  'deliveryDestination',
+] as const;
+
+/** On a new version whose header is fixed, the only metadata a customer save may still change. */
+export const CUSTOMER_V2_EDITABLE_METADATA_KEYS: readonly string[] = ['preferredContainerType', 'preferredContainerCount'];
+
+/** Freight amounts are set by the shipping and container services, never by a customer save. */
+export const CUSTOMER_NEVER_WRITES_METADATA_KEYS: readonly string[] = ['freightCost', 'shippingCost', 'shippingAmount'];
+
+function sameHeaderValue(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) => (v == null ? '' : String(v).trim().toUpperCase());
+  return norm(a) === norm(b);
+}
+
+function sameDay(a: unknown, b: unknown): boolean {
+  const day = (v: unknown) => {
+    if (v == null || v === '') return '';
+    const d = new Date(v as string);
+    return Number.isNaN(d.getTime()) ? String(v) : d.toISOString().slice(0, 10);
+  };
+  return day(a) === day(b);
+}
+
+/** Priced terms kept in the metadata that staff do not change in place on a version sent to Sales. */
+export const STAFF_PRICED_METADATA_KEYS: readonly string[] = [
+  'destinationPortCode',
+  'destinationCountryCode',
+  'copperPriceRate',
+  'aluminiumPriceRate',
+  'priceBasis',
+  'shippingAmount',
+];
+
+/**
+ * The first header field a patch would change on a header-locked version, or null when the patch leaves
+ * the header as it is (a PO reference, a container choice or notes are not header terms).
+ */
+export function lockedHeaderFieldChanged(
+  existing: Record<string, unknown> & { commercialMetadata?: unknown },
+  patch: Record<string, unknown> & { commercialMetadata?: unknown },
+  metadataKeys: readonly string[] = LOCKED_HEADER_METADATA
+): string | null {
+  for (const field of LOCKED_HEADER_FIELDS) {
+    if (patch[field] !== undefined && !sameHeaderValue(patch[field], existing[field])) return field;
+  }
+  if (patch.requestedDeliveryDate !== undefined && !sameDay(patch.requestedDeliveryDate, existing.requestedDeliveryDate)) {
+    return 'requestedDeliveryDate';
+  }
+  if (patch.commercialMetadata !== undefined && patch.commercialMetadata !== null) {
+    const before = metadataRecord(existing.commercialMetadata);
+    const after = metadataRecord(patch.commercialMetadata);
+    for (const key of metadataKeys) {
+      if (key in after && !sameHeaderValue(after[key], before[key])) return key;
+    }
+  }
   return null;
 }
 
@@ -209,6 +493,8 @@ export function portalInquiryEditable(input: {
 }): boolean {
   const lifecycle = portalLifecycleFromInquiry(input);
   if (lifecycle === 'CANCELED' || lifecycle === 'ACCEPTED') return false;
+  // "Approve & Send to Sales" ends the customer's editing of this version (a change makes a new version).
+  if (metadataRecord(input.commercialMetadata).submittedToSales === true) return false;
   const status = String(input.status || '').toUpperCase();
   return status === 'DRAFT' || status === 'UNDER_REVIEW' || lifecycle === 'OPEN' || lifecycle === 'NOT_SUBMITTED';
 }
@@ -242,6 +528,11 @@ export function portalVersionLabel(versionNo?: number | null): string {
 }
 
 const COPY_METADATA_DENY = new Set([
+  KEPT_SALES_PRICE_TERMS_KEY,
+  'headerLocked',
+  'salesRequestCancelledByCustomer',
+  'cancelRequest',
+  'cancelNote',
   'acceptedAt',
   'revisionDeadlineAt',
   'revisionReason',
@@ -276,6 +567,8 @@ const COPY_METADATA_DENY = new Set([
   'productionStatus',
   'releasedToProductionAt',
   'portalSnapshot',
+  // Item 6: a renumbered quotation's old INQ numbers and renumber marks belong to that record only.
+  ...SALES_QUOTATION_RENUMBER_META_KEYS,
 ]);
 
 /** Keeps customer, project and manual price overrides. Drops approval, snapshots and market prices. */

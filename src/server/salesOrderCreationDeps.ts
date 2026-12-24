@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { displayInquiryNumber, portalLifecycleFromInquiry } from '../domain/inquiryPortalLifecycle';
 import { salesOrderReleaseMetadata } from '../domain/salesOrderCreation';
 import { getPrisma } from './db';
+import { assertNoOtherFamilyOrder } from './salesOrderRevisions/salesOrderFamily';
 import { assertCanMutateCommercialFulfillment } from './rbac';
 import { appendServerAudit } from './serverAudit';
 import { allocateSalesOrderNumber } from './salesOrderNumbering';
@@ -13,6 +14,7 @@ import {
   loadInquiry,
 } from './inquiryPortalLifecycleRepository';
 import { DomainError } from '../platform/errors/domainError';
+import { assertSalesOfferOwnerDomainInTx, salesOrderOwnerCheck } from './salesOfferOwnerGuard';
 import type { SalesOrderCreationDeps, SalesOrderFromQuotationDeps } from './salesOrderCreationService';
 
 function requirePrisma() {
@@ -53,6 +55,11 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
     };
   },
 
+  // B3: the quotation's Sales owner, a Sales manager or an administrator. UNAUTHORIZED: both Sales Order routes answer
+  // it with 403, as the role checks.
+  assertCanActOnQuotation: salesOrderOwnerCheck(),
+
+
   async findActiveOrder(quotationId) {
     const order = await requirePrisma().epcSalesOrder.findFirst({
       where: { quotationId, status: { in: ['DRAFT', 'CONFIRMED'] } },
@@ -62,7 +69,7 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
     return order;
   },
 
-  async persist({ target, existing, releasedBy, releasedAt }) {
+  async persist({ target, existing, actor, releasedBy, releasedAt }) {
     const prisma = requirePrisma();
     const current = await loadInquiry(target.inquiryId);
     const quotation = await currentQuotation(target.inquiryId);
@@ -70,6 +77,13 @@ export const prismaSalesOrderCreationDeps: SalesOrderCreationDeps = {
     // The number is allocated before the transaction; a gap after a rollback is acceptable.
     const newNumber = existing ? null : await allocateSalesOrderNumber();
     return prisma.$transaction(async (tx) => {
+      // B3: the quotation row first, then its versions (the order Price and Issue lock them in), and the Sales owner
+      // again through this transaction: a Change owner that landed after the first check wins (403), and one that
+      // comes later waits until this Sales Order is committed.
+      await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotation.id} FOR UPDATE`;
+      await assertSalesOfferOwnerDomainInTx(tx, { inquiry: current, actor, step: 'CREATE_SALES_ORDER' });
+      // R13-10B: a revised version never opens a second Sales Order of the same inquiry family.
+      await assertNoOtherFamilyOrder(tx, { inquiryId: current.id, quotationId: quotation.id });
       let order: { id: string; salesOrderNumber: string };
       let adopted = false;
       if (existing) {

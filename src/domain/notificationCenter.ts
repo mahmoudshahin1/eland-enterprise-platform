@@ -24,6 +24,7 @@ const TECHNICAL_OFFICE = new Set([
   'CUSTOMER_TO_TO',
   'CUSTOMER_TO_TO_SALES_OWNER',
   'TO_ASSIGNED_TO_ENGINEER',
+  'TO_REASSIGNED_FROM_ENGINEER',
   'TO_SUBMITTED_FOR_APPROVAL',
   'TO_RETURNED_TO_ENGINEER',
   'COSTING_RETURNED_TO_TO',
@@ -31,6 +32,7 @@ const TECHNICAL_OFFICE = new Set([
   'STANDARD_TO_REQUIRED',
   'TO_REJECTED',
   'CUSTOMER_TCR_MESSAGE',
+  'C2_BATCH_PROMOTED',
 ]);
 const COSTING = new Set([
   'TO_TO_COSTING',
@@ -46,9 +48,14 @@ const SALES = new Set([
   'COSTING_TO_SALES',
   'VIP_AUTO_COSTED_TO_SALES',
   'SALES_ASSIGNED',
+  'SALES_OWNER_ASSIGNED',
+  'SALES_OWNER_REMOVED',
+  'SALES_OWNER_TAKEN',
   'SALES_RELEASED',
   'SALES_WON',
   'SALES_LOST',
+  'CUSTOMER_CANCELLED_INQUIRY',
+  'CUSTOMER_CANCEL_REQUESTED',
   'INQUIRY_SUBMITTED',
   'INQUIRY_ACCEPTED',
   'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
@@ -57,7 +64,7 @@ const SALES = new Set([
   'STANDARD_CUSTOMER_DECISION',
   'STANDARD_CLARIFICATION_REQUESTED',
 ]);
-const ORDERS = new Set(['SALES_ORDER_CREATED', 'SALES_ORDER_DOCUMENT_APPROVED', 'AGREEMENT_RELEASED', 'COMMERCIAL_ORDER_APPROVED']);
+const ORDERS = new Set(['SALES_ORDER_CREATED', 'SALES_ORDER_CREATED_TO_PLANNING', 'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', 'SALES_ORDER_AMENDED_TO_PLANNING', 'SALES_ORDER_AMENDMENT_PREPARED', 'SALES_ORDER_DOCUMENT_APPROVED', 'AGREEMENT_RELEASED', 'COMMERCIAL_ORDER_APPROVED']);
 const CUSTOMER_FACING = new Set([
   'SALES_TO_CUSTOMER',
   'STAFF_TCR_REPLY',
@@ -65,6 +72,8 @@ const CUSTOMER_FACING = new Set([
   'STANDARD_QUOTATION_ISSUED',
   'STANDARD_QUOTATION_RETURNED',
   'QUOTATION_COMMERCIALLY_APPROVED',
+  'SALES_CANCEL_REQUEST_CONFIRMED',
+  'SALES_CANCEL_REQUEST_DECLINED',
 ]);
 
 /** Events that hand work to the recipient (assignment, approval, return, offer to decide). */
@@ -88,6 +97,9 @@ const ACTION_EVENTS = new Set([
   'COSTING_TO_SALES',
   'VIP_AUTO_COSTED_TO_SALES',
   'SALES_ASSIGNED',
+  'SALES_OWNER_ASSIGNED',
+  // The customer asked to cancel after the order: Sales confirms or declines.
+  'CUSTOMER_CANCEL_REQUESTED',
   'INQUIRY_SUBMITTED',
   'INQUIRY_ACCEPTED',
   'COMMERCIAL_ORDER_SUBMITTED_TO_SALES',
@@ -95,11 +107,49 @@ const ACTION_EVENTS = new Set([
   'STANDARD_CLARIFICATION_REQUESTED',
   'SALES_ORDER_CREATED',
   'SALES_TO_CUSTOMER',
+  // R13 step 6L: a quotation passed its limit in the recipient's department.
+  'QUOTATION_LATE',
   'QUOTATION_ISSUED',
   'STANDARD_QUOTATION_ISSUED',
   'STANDARD_QUOTATION_RETURNED',
   'STAFF_TCR_REPLY',
 ]);
+
+/**
+ * Technical Office path steps (QUOTATION_FLOW_<step>) that hand the quotation, or a question on it, to the
+ * receiver: the box or the engineer who held it, an assignment or delegation, a question to Costing or its
+ * answer to Sales, Procurement's answer to the engineer, the quotation back with Sales, back in the box.
+ */
+const FLOW_ACTION_STEPS = new Set([
+  'SEND_TO_TECHNICAL_OFFICE',
+  'SEND_TO_COSTING',
+  'COSTING_REPLY',
+  'ASSIGN',
+  'DELEGATE',
+  'PROCUREMENT_REPLY',
+  'RETURN_TO_SALES',
+  'COSTING_COMPLETE',
+  'RETURN_TO_BOX',
+]);
+
+/**
+ * Steps heard by several departments with one event code: only the copy whose page is where the next work is
+ * asks to act (the others only inform: a manager hears about a send to Procurement, Sales about a release).
+ */
+const FLOW_ACTION_STEP_PAGES: Record<string, string> = {
+  SEND_TO_PROCUREMENT: '/internal/procurement',
+  RELEASE: '/internal/costing',
+  REJECT: '/internal/quotations',
+};
+
+function flowStepRequiresAction(step: string, link: string): boolean {
+  if (FLOW_ACTION_STEPS.has(step)) return true;
+  const page = FLOW_ACTION_STEP_PAGES[step];
+  return Boolean(page && link.startsWith(page));
+}
+
+/** Events that only inform, even though their link opens one record (which would otherwise count as work). */
+const INFO_EVENTS = new Set(['SALES_OWNER_REMOVED', 'SALES_OWNER_TAKEN']);
 
 export function notificationBadge(item: Pick<NotificationCenterItem, 'eventCode' | 'link'>, audience: 'internal' | 'customer'): NotificationBadge {
   const code = (item.eventCode || '').trim();
@@ -122,6 +172,9 @@ export function isActionRequired(item: NotificationCenterItem): boolean {
   if (item.read) return false;
   const code = (item.eventCode || '').trim();
   if (ACTION_EVENTS.has(code)) return true;
+  if (INFO_EVENTS.has(code)) return false;
+  // Technical Office path steps are decided step by step (hold and new version only inform).
+  if (code.startsWith('QUOTATION_FLOW_')) return flowStepRequiresAction(code.slice('QUOTATION_FLOW_'.length), item.link || '');
   // Deep links that focus one request / inquiry are work items even for older event codes.
   return /[?&](request|inquiry|order|approvePricing)=/.test(item.link || '');
 }

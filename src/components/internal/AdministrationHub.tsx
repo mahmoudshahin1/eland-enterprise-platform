@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RegionCoverageBanner } from './RegionCoverageBanner';
 import { useAuth } from '../../context/AuthContext';
 import { readAccessToken } from '../../auth/tokenStorage';
 import {
@@ -13,19 +14,32 @@ import {
   Lock,
   UserX,
   KeyRound,
+  Settings,
+  Workflow,
 } from 'lucide-react';
 import { AdministrationCustomersPanel } from './AdministrationCustomersPanel';
 import { OrganizationAdmin } from './admin/OrganizationAdmin';
+import { UserRolesList } from './admin/UserRolesList';
 import { DashboardStatCard } from '../common/DashboardStatCard';
+import { WorkflowAdministrationPanel } from './WorkflowAdministrationPanel';
+import { UserIdentityText } from '../common/UserIdentityText';
+import { roleDisplayName } from '../../domain/userProfileView';
 
-type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization';
+type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization' | 'settings' | 'workflows';
 
 type SafeUser = {
   id: string;
   username: string;
   email: string;
   fullName: string;
+  jobTitle?: string;
   department?: string;
+  section?: string;
+  company?: string;
+  reportToUserId?: string | null;
+  isTechnicalOfficeDepartmentHead?: boolean;
+  isHeadOfSales?: boolean;
+  isTechnicalOfficeSectionHead?: boolean;
   customerId?: string;
   userType: string;
   status: string;
@@ -36,6 +50,28 @@ type SafeUser = {
   roles?: string[];
   role?: string;
 };
+
+/** Labels of the Create user form (the keys are what the server expects). */
+export const CREATE_USER_FIELD_LABEL: Record<
+  'fullName' | 'email' | 'username' | 'password' | 'department' | 'jobTitle' | 'mobile' | 'employeeNumber' | 'customerId',
+  string
+> = {
+  fullName: 'Full name',
+  email: 'Email',
+  username: 'Username',
+  password: 'Initial password (never shown again)',
+  department: 'Department',
+  jobTitle: 'Job title',
+  mobile: 'Mobile',
+  employeeNumber: 'Employee number',
+  customerId: 'Customer ID (customer accounts only)',
+};
+
+/** A role in a picker: its display name; the value stays the role code. */
+export function roleOptionLabel(role: { code: string; name?: string | null }): string {
+  const name = String(role.name || '').trim();
+  return name && name !== role.code ? name : roleDisplayName(role.code);
+}
 
 type SafeRole = {
   id: string;
@@ -49,6 +85,7 @@ type SafeRole = {
 };
 
 type PermissionRow = { module: string; resource: string; action: string; description: string };
+type AdminSettingRow = { key: string; valueJson: unknown; persisted: boolean };
 
 function authHeaders(token: string | null) {
   return {
@@ -60,7 +97,6 @@ function authHeaders(token: string | null) {
 export const AdministrationHub: React.FC = () => {
   const { jwtToken } = useAuth();
   const token = jwtToken || readAccessToken();
-  const [adminLang, setAdminLang] = useState<'en' | 'ar'>('en');
   const [tab, setTab] = useState<AdminTab>('overview');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +119,7 @@ export const AdministrationHub: React.FC = () => {
   const [roleDetail, setRoleDetail] = useState<any>(null);
   const [allowed, setAllowed] = useState<Set<string>>(new Set());
   const [canAssign, setCanAssign] = useState(false);
+  const [settings, setSettings] = useState<AdminSettingRow[]>([]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editUser, setEditUser] = useState<SafeUser | null>(null);
@@ -157,6 +194,12 @@ export const AdministrationHub: React.FC = () => {
     setCanAssign(Boolean(data.canAssign));
   }, [api, token]);
 
+  const loadSettings = useCallback(async () => {
+    if (!token) return;
+    const data = await api('/api/admin/platform/settings');
+    setSettings(data.settings || []);
+  }, [api, token]);
+
   const loadRoleDetail = useCallback(
     async (id: string) => {
       if (!token) return;
@@ -173,13 +216,13 @@ export const AdministrationHub: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      await Promise.all([loadSummary(), loadUsers(), loadRoles(), loadCatalog()]);
+      await Promise.all([loadSummary(), loadUsers(), loadRoles(), loadCatalog(), loadSettings()]);
     } catch (err: any) {
       setError(err.message);
     } finally {
       setBusy(false);
     }
-  }, [loadSummary, loadUsers, loadRoles, loadCatalog]);
+  }, [loadSummary, loadUsers, loadRoles, loadCatalog, loadSettings]);
 
   useEffect(() => {
     if (!token) {
@@ -221,6 +264,8 @@ export const AdministrationHub: React.FC = () => {
     { id: 'organization', label: 'Organization', icon: Users },
     { id: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
     { id: 'security', label: 'Security summary', icon: UserCog },
+    { id: 'settings', label: 'Platform settings', icon: Settings },
+    { id: 'workflows', label: 'Workflow governance', icon: Workflow },
   ];
 
   const pageCount = Math.max(1, Math.ceil(totalUsers / take));
@@ -248,13 +293,6 @@ export const AdministrationHub: React.FC = () => {
           </p>
         </div>
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setAdminLang(adminLang === 'en' ? 'ar' : 'en')}
-            className="eq-btn2"
-          >
-            {adminLang === 'en' ? 'العربية' : 'English'}
-          </button>
           <button
             onClick={() => refreshAll()}
             className="eq-btn2"
@@ -348,14 +386,57 @@ export const AdministrationHub: React.FC = () => {
         </div>
       )}
 
+      {tab === 'settings' && (
+        <div className="space-y-3">
+          <div className="bg-white rounded-none border border-slate-200 p-4">
+            <h2 className="text-sm font-extrabold">Platform settings</h2>
+            <p className="text-xs text-slate-500 mt-1">Validated settings are stored in PostgreSQL and every change is audited.</p>
+          </div>
+          {settings.map((setting) => {
+            const isBoolean = typeof setting.valueJson === 'boolean';
+            const value = setting.valueJson as boolean | number;
+            return (
+              <div key={setting.key} className="bg-white rounded-none border border-slate-200 p-4 flex flex-wrap items-center gap-3">
+                <div className="min-w-[280px] flex-1">
+                  <p className="text-xs font-extrabold">{setting.key}</p>
+                  <p className="text-[11px] text-slate-500">{setting.persisted ? 'Persisted override' : 'Default value'}</p>
+                </div>
+                {isBoolean ? (
+                  <label className="text-xs font-semibold flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(value)}
+                      onChange={(e) => void runAction(async () => { await api(`/api/admin/platform/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: e.target.checked }) }); })}
+                    />
+                    {value ? 'Enabled' : 'Disabled'}
+                  </label>
+                ) : (
+                  <input
+                    type="number"
+                    value={Number(value)}
+                    min={0}
+                    onChange={(e) => setSettings((rows) => rows.map((row) => row.key === setting.key ? { ...row, valueJson: Number(e.target.value) } : row))}
+                    onBlur={(e) => void runAction(async () => { await api(`/api/admin/platform/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: Number(e.target.value) }) }); })}
+                    className="w-48 rounded-none border border-slate-300 px-2 py-1 text-xs"
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === 'workflows' && <WorkflowAdministrationPanel token={token} />}
+
       {tab === 'organization' && <OrganizationAdmin token={token} />}
 
       {(tab === 'customers' || tab === 'customer_users') && (
-        <AdministrationCustomersPanel api={api} jwtToken={token} lang={adminLang} initialSub={tab === 'customer_users' ? 'users' : 'customers'} />
+        <AdministrationCustomersPanel api={api} jwtToken={token} initialSub={tab === 'customer_users' ? 'users' : 'customers'} />
       )}
 
       {tab === 'users' && (
         <div className="space-y-4">
+          <RegionCoverageBanner token={token} reloadKey={users.filter((u) => (u as { isActive?: boolean }).isActive !== false).length} />
           <div className="bg-white rounded-none border border-slate-200 p-4 flex flex-wrap gap-2 items-center">
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
@@ -389,11 +470,37 @@ export const AdministrationHub: React.FC = () => {
             </button>
           </div>
 
-          <div className="overflow-x-auto bg-white rounded-none border border-slate-200">
+          <div className="md:hidden space-y-3">
+            {users.length === 0 && (
+              <div className="bg-white border border-slate-200 p-6 text-center text-xs text-slate-500">
+                {busy ? 'Loading users…' : 'No users match the current filters.'}
+              </div>
+            )}
+            {users.map((u) => (
+              <div key={`m-${u.id}`} className="bg-white border border-slate-200 p-3 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <UserIdentityText fullName={u.fullName} role={u.roles?.[0] || u.role} jobTitle={u.jobTitle} />
+                  <span className="px-2 py-0.5 border border-slate-200 text-[11px]">{u.status}</span>
+                </div>
+                <div className="text-slate-600 break-all">{u.email}</div>
+                <div className="text-slate-600">
+                  {u.department || '—'}{u.section ? ` / ${u.section}` : ''}{u.isTechnicalOfficeDepartmentHead ? ' · TO Dept Head' : ''}{u.isHeadOfSales ? ' · Head of Sales' : ''}
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button className="underline" onClick={() => setEditUser(u)}>Edit</button>
+                  <button className="underline" onClick={() => setConfirm({ title: u.isActive ? 'Deactivate user' : 'Activate user', body: `${u.email} will be ${u.isActive ? 'prevented from signing in' : 'allowed to sign in'}.`, onConfirm: () => runAction(async () => { await api(`/api/admin/users/${u.id}/${u.isActive ? 'deactivate' : 'activate'}`, { method: 'POST' }); }) })}>
+                    {u.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto bg-white rounded-none border border-slate-200">
             <table className="min-w-full text-xs">
               <thead className="bg-slate-50 text-left">
                 <tr>
-                  {['Name', 'Email', 'Department', 'Customer', 'Roles', 'Status', 'Last login', 'Actions'].map((h) => (
+                  {['Name', 'Email', 'Department / Section', 'Customer', 'Roles', 'Status', 'Last login', 'Actions'].map((h) => (
                     <th key={h} className="px-3 py-2 font-extrabold text-slate-600">{h}</th>
                   ))}
                 </tr>
@@ -408,9 +515,29 @@ export const AdministrationHub: React.FC = () => {
                 )}
                 {users.map((u) => (
                   <tr key={u.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-semibold">{u.fullName}</td>
+                    <td className="px-3 py-2">
+                      <UserIdentityText fullName={u.fullName} role={u.roles?.[0] || u.role} jobTitle={u.jobTitle} />
+                    </td>
                     <td className="px-3 py-2">{u.email}</td>
-                    <td className="px-3 py-2">{u.department || '—'}</td>
+                    <td className="px-3 py-2">
+                      {u.department || '—'}
+                      {u.section ? ` / ${u.section}` : ''}
+                      {u.isTechnicalOfficeDepartmentHead && (
+                        <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-blue-50 border border-blue-200 text-blue-800 font-bold">
+                          TO Head
+                        </span>
+                      )}
+                      {u.isTechnicalOfficeSectionHead && (
+                        <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-blue-50 border border-blue-200 text-blue-800 font-bold" data-testid="section-head-badge">
+                          TO Section Head
+                        </span>
+                      )}
+                      {u.isHeadOfSales && (
+                        <span className="ml-1.5 px-1.5 py-0.5 text-[10px] bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                          Head of Sales
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-2">{u.customerId || '—'}</td>
                     <td className="px-3 py-2">{(u.roles || []).join(', ') || u.role || '—'}</td>
                     <td className="px-3 py-2">{u.status}</td>
@@ -570,7 +697,7 @@ export const AdministrationHub: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {(['fullName', 'email', 'username', 'password', 'department', 'jobTitle', 'mobile', 'employeeNumber', 'customerId'] as const).map((key) => (
               <label key={key} className="flex flex-col gap-1 font-semibold">
-                {key === 'password' ? 'Initial password (never returned by the API)' : key}
+                {CREATE_USER_FIELD_LABEL[key]}
                 <input
                   type={key === 'password' ? 'password' : 'text'}
                   className="border rounded-none px-2 py-1.5"
@@ -582,15 +709,15 @@ export const AdministrationHub: React.FC = () => {
             <label className="flex flex-col gap-1 font-semibold">
               Type
               <select className="border rounded-none px-2 py-1.5" value={form.userType} onChange={(e) => setForm({ ...form, userType: e.target.value })}>
-                <option value="internal">internal</option>
-                <option value="customer">customer</option>
+                <option value="internal">Internal (staff)</option>
+                <option value="customer">Customer</option>
               </select>
             </label>
             <label className="flex flex-col gap-1 font-semibold">
               Role
               <select className="border rounded-none px-2 py-1.5" value={form.roleCodes[0]} onChange={(e) => setForm({ ...form, roleCodes: [e.target.value] })}>
                 {roles.map((r) => (
-                  <option key={r.code} value={r.code}>{r.code}</option>
+                  <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>
                 ))}
               </select>
             </label>
@@ -613,7 +740,13 @@ export const AdministrationHub: React.FC = () => {
         <Modal title={`Edit ${editUser.fullName}`} onClose={() => setEditUser(null)}>
           <EditUserForm
             user={editUser}
+            users={users}
             roles={roles}
+            onRemoveRole={async (code) => {
+              await api(`/api/admin/users/${editUser.id}/roles/${encodeURIComponent(code)}`, { method: 'DELETE' });
+              setEditUser((prev) => (prev ? { ...prev, roles: (prev.roles || []).filter((r) => r !== code) } : prev));
+              await Promise.all([loadUsers(), loadRoles(), loadSummary()]);
+            }}
             onSave={(payload, roleCode) =>
               runAction(async () => {
                 await api(`/api/admin/users/${editUser.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
@@ -677,28 +810,81 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 
 function EditUserForm({
   user,
+  users,
   roles,
   onSave,
+  onRemoveRole,
 }: {
   user: SafeUser;
+  users: SafeUser[];
   roles: SafeRole[];
-  onSave: (payload: Record<string, string>, roleCode?: string) => void;
+  onSave: (payload: Record<string, unknown>, roleCode?: string) => void;
+  onRemoveRole: (roleCode: string) => Promise<void>;
 }) {
   const [fullName, setFullName] = useState(user.fullName);
   const [department, setDepartment] = useState(user.department || '');
+  const [section, setSection] = useState(user.section || '');
+  const [company, setCompany] = useState(user.company || '');
+  const [reportToUserId, setReportToUserId] = useState(user.reportToUserId || '');
+  const [isDeptHead, setIsDeptHead] = useState(Boolean(user.isTechnicalOfficeDepartmentHead));
+  const [isHeadOfSales, setIsHeadOfSales] = useState(Boolean(user.isHeadOfSales));
+  const [isSectionHead, setIsSectionHead] = useState(Boolean(user.isTechnicalOfficeSectionHead));
   const [customerId, setCustomerId] = useState(user.customerId || '');
   const [roleCode, setRoleCode] = useState(user.roles?.[0] || '');
   return (
     <div className="space-y-2 text-xs">
-      <input className="border rounded-none px-2 py-1.5 w-full" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Department" value={department} onChange={(e) => setDepartment(e.target.value)} />
+      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Section" value={section} onChange={(e) => setSection(e.target.value)} />
+      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
+      <select className="border rounded-none px-2 py-1.5 w-full" value={reportToUserId} onChange={(e) => setReportToUserId(e.target.value)}>
+        <option value="">Reports to: None</option>
+        {users
+          .filter((candidate) => candidate.id !== user.id)
+          .map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              Reports to: {candidate.fullName} ({candidate.department || 'No dept'})
+            </option>
+          ))}
+      </select>
+      <label className="flex items-center gap-2 py-1 font-semibold">
+        <input type="checkbox" checked={isDeptHead} onChange={(e) => setIsDeptHead(e.target.checked)} />
+        Technical Office Department Head (S5 Director Access)
+      </label>
+      <label className="flex items-center gap-2 py-1 font-semibold">
+        <input type="checkbox" checked={isHeadOfSales} onChange={(e) => setIsHeadOfSales(e.target.checked)} />
+        Head of Sales (sees every region's Sales dashboard)
+      </label>
+      <label className="flex items-center gap-2 py-1 font-semibold">
+        <input type="checkbox" checked={isSectionHead} onChange={(e) => setIsSectionHead(e.target.checked)} data-testid="section-head-checkbox" />
+        Technical Office Section Head (a label only; import approval comes from the Technical Office Manager role)
+      </label>
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
+      <UserRolesList roles={user.roles || []} onRemove={onRemoveRole} />
       <select className="border rounded-none px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
         {roles.map((r) => (
-          <option key={r.code} value={r.code}>{r.code}</option>
+          <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>
         ))}
       </select>
-      <button className="w-full bg-brand-500 text-white rounded-none py-2 font-extrabold" onClick={() => onSave({ fullName, department, customerId }, roleCode)}>
+      <button
+        className="w-full bg-brand-500 text-white rounded-none py-2 font-extrabold"
+        onClick={() =>
+          onSave(
+            {
+              fullName,
+              department,
+              section: section || null,
+              company: company || null,
+              reportToUserId: reportToUserId || null,
+              isTechnicalOfficeDepartmentHead: isDeptHead,
+              isHeadOfSales,
+              isTechnicalOfficeSectionHead: isSectionHead,
+              customerId: customerId || null,
+            },
+            roleCode
+          )
+        }
+      >
         Save
       </button>
     </div>

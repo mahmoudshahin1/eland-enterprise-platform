@@ -3,6 +3,7 @@ import { normalizePayload, deepEqual } from './parityHarness.mjs';
 import { PrismaClient as LegacyPrisma } from '../../node_modules/@prisma/client/index.js';
 import { PrismaClient as TargetPrisma } from '../../energya-backend/node_modules/@prisma/client/index.js';
 import bcrypt from 'bcryptjs';
+import { ensureParityPassword, parityDatabaseUrl, randomParityPassword } from './parityEnv.mjs';
 
 const legacyBase = process.env.LEGACY_URL || 'http://127.0.0.1:3847';
 const targetBase = process.env.TARGET_URL || 'http://127.0.0.1:3000';
@@ -45,20 +46,25 @@ export async function runFullSequentialParity() {
 
   // Step 1: Automated DB Seed Reset
   console.log('1️⃣ Automated Database Seed Reset...');
+  // Every password of this run comes from PARITY_PASSWORD or is random for the run; none is kept in the repository.
+  const PASSWORD = ensureParityPassword();
+  const CHANGED_PASSWORD = randomParityPassword('Changed');
+  const RESET_PASSWORD = randomParityPassword('Reset');
+  const UNUSED_PASSWORD = randomParityPassword('Unused');
   await seedAuthDatabases();
 
-  const legacyPrisma = new LegacyPrisma({ datasources: { db: { url: 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_legacy?schema=public' } } });
-  const targetPrisma = new TargetPrisma({ datasources: { db: { url: 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_nest?schema=public' } } });
+  const legacyPrisma = new LegacyPrisma({ datasources: { db: { url: parityDatabaseUrl('energya_legacy') } } });
+  const targetPrisma = new TargetPrisma({ datasources: { db: { url: parityDatabaseUrl('energya_nest') } } });
 
   // Obtain admin tokens
-  const adminLogin = { email: 'admin@energya.com', password: 'Password123!' };
+  const adminLogin = { email: 'admin@energya.com', password: PASSWORD };
   const l1 = await fetch(`${legacyBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(adminLogin) });
   const l2 = await fetch(`${targetBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(adminLogin) });
   const adminLegToken = (await l1.json()).accessToken;
   const adminTgtToken = (await l2.json()).accessToken;
 
   // Obtain user tokens
-  const uLogin = { email: 'admin@parity.test', password: 'Password123!' };
+  const uLogin = { email: 'admin@parity.test', password: PASSWORD };
   const ul1 = await fetch(`${legacyBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(uLogin) });
   const ul2 = await fetch(`${targetBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(uLogin) });
   const parityLegData = await ul1.json();
@@ -124,7 +130,7 @@ export async function runFullSequentialParity() {
     method: 'POST',
     legacyToken: adminLegToken,
     targetToken: adminTgtToken,
-    body: { currentPassword: 'Password123!', newPassword: 'Password123!' }
+    body: { currentPassword: PASSWORD, newPassword: PASSWORD }
   });
   assertParity('Change Password Validation Failure - Same Password (400)', cpValRes);
 
@@ -132,12 +138,12 @@ export async function runFullSequentialParity() {
   const cpUserEmail = `chgpw_user@parity.test`;
   await legacyPrisma.userAccount.deleteMany({ where: { email: cpUserEmail } });
   await targetPrisma.userAccount.deleteMany({ where: { email: cpUserEmail } });
-  const cpHash = await bcrypt.hash('Password123!', 10);
+  const cpHash = await bcrypt.hash(PASSWORD, 10);
   await legacyPrisma.userAccount.create({ data: { email: cpUserEmail, username: cpUserEmail, fullName: 'Change Pw User', passwordHash: cpHash, userType: 'internal', status: 'ACTIVE', isActive: true } });
   await targetPrisma.userAccount.create({ data: { email: cpUserEmail, username: cpUserEmail, fullName: 'Change Pw User', passwordHash: cpHash, userType: 'internal', status: 'ACTIVE', isActive: true } });
 
-  const cpLogin1 = await fetch(`${legacyBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: cpUserEmail, password: 'Password123!' }) });
-  const cpLogin2 = await fetch(`${targetBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: cpUserEmail, password: 'Password123!' }) });
+  const cpLogin1 = await fetch(`${legacyBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: cpUserEmail, password: PASSWORD }) });
+  const cpLogin2 = await fetch(`${targetBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: cpUserEmail, password: PASSWORD }) });
   const cpToken1 = (await cpLogin1.json()).accessToken;
   const cpToken2 = (await cpLogin2.json()).accessToken;
 
@@ -145,28 +151,28 @@ export async function runFullSequentialParity() {
     method: 'POST',
     legacyToken: cpToken1,
     targetToken: cpToken2,
-    body: { currentPassword: 'Password123!', newPassword: 'NewChangedPass123!' }
+    body: { currentPassword: PASSWORD, newPassword: CHANGED_PASSWORD }
   });
   assertParity('Successful Change Password with Valid Credentials (200)', cpSuccessRes);
 
   // Login with old password fails (401)
   const oldLoginRes = await fetchBoth('/api/auth/login', {
     method: 'POST',
-    body: { email: cpUserEmail, password: 'Password123!' }
+    body: { email: cpUserEmail, password: PASSWORD }
   });
   assertParity('Login with old password after change fails (401)', oldLoginRes);
 
   // Login with new password succeeds (200)
   const newLoginRes = await fetchBoth('/api/auth/login', {
     method: 'POST',
-    body: { email: cpUserEmail, password: 'NewChangedPass123!' }
+    body: { email: cpUserEmail, password: CHANGED_PASSWORD }
   });
   assertParity('Login with new password after change succeeds (200)', newLoginRes);
 
   // 3. Reset Password with Invalid/Expired Token (400)
   const rpRes = await fetchBoth('/api/auth/reset-password', {
     method: 'POST',
-    body: { token: 'rst_nonexistent_token_123', newPassword: 'NewPassword123!' }
+    body: { token: 'rst_nonexistent_token_123', newPassword: UNUSED_PASSWORD }
   });
   assertParity('Reset Password with Invalid Token (400)', rpRes);
 
@@ -182,8 +188,8 @@ export async function runFullSequentialParity() {
   const issueDataLeg = await issueResLeg.json();
   const issueDataTgt = await issueResTgt.json();
 
-  const consumeResLeg = await fetch(`${legacyBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataLeg.resetToken, newPassword: 'ResetNewPass123!' }) });
-  const consumeResTgt = await fetch(`${targetBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataTgt.resetToken, newPassword: 'ResetNewPass123!' }) });
+  const consumeResLeg = await fetch(`${legacyBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataLeg.resetToken, newPassword: RESET_PASSWORD }) });
+  const consumeResTgt = await fetch(`${targetBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataTgt.resetToken, newPassword: RESET_PASSWORD }) });
   const consumeDataLeg = await consumeResLeg.json();
   const consumeDataTgt = await consumeResTgt.json();
   assertParity('Successful Password Reset Ticket Consumption (200)', {
@@ -197,8 +203,8 @@ export async function runFullSequentialParity() {
   });
 
   // Replay consumed ticket a second time (must fail 400)
-  const replayResLeg = await fetch(`${legacyBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataLeg.resetToken, newPassword: 'ResetNewPass123!' }) });
-  const replayResTgt = await fetch(`${targetBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataTgt.resetToken, newPassword: 'ResetNewPass123!' }) });
+  const replayResLeg = await fetch(`${legacyBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataLeg.resetToken, newPassword: RESET_PASSWORD }) });
+  const replayResTgt = await fetch(`${targetBase}/api/auth/reset-password`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: issueDataTgt.resetToken, newPassword: RESET_PASSWORD }) });
   const replayDataLeg = await replayResLeg.json();
   const replayDataTgt = await replayResTgt.json();
   assertParity('Replay Consumed Reset Ticket Fails (400)', {
@@ -214,7 +220,7 @@ export async function runFullSequentialParity() {
   // Login with new password after reset
   const rstLoginRes = await fetchBoth('/api/auth/login', {
     method: 'POST',
-    body: { email: rstEmail, password: 'ResetNewPass123!' }
+    body: { email: rstEmail, password: RESET_PASSWORD }
   });
   assertParity('Login with new password after reset succeeds (200)', rstLoginRes);
 
@@ -225,8 +231,8 @@ export async function runFullSequentialParity() {
   const lockUserLeg = await legacyPrisma.userAccount.create({ data: { email: lockJwtEmail, username: lockJwtEmail, fullName: 'Lock JWT User', passwordHash: cpHash, userType: 'internal', status: 'ACTIVE', isActive: true } });
   const lockUserTgt = await targetPrisma.userAccount.create({ data: { email: lockJwtEmail, username: lockJwtEmail, fullName: 'Lock JWT User', passwordHash: cpHash, userType: 'internal', status: 'ACTIVE', isActive: true } });
 
-  const lockLogin1 = await fetch(`${legacyBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: lockJwtEmail, password: 'Password123!' }) });
-  const lockLogin2 = await fetch(`${targetBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: lockJwtEmail, password: 'Password123!' }) });
+  const lockLogin1 = await fetch(`${legacyBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: lockJwtEmail, password: PASSWORD }) });
+  const lockLogin2 = await fetch(`${targetBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: lockJwtEmail, password: PASSWORD }) });
   const lockAccess1 = (await lockLogin1.json()).accessToken;
   const lockAccess2 = (await lockLogin2.json()).accessToken;
 
@@ -243,7 +249,7 @@ export async function runFullSequentialParity() {
   assertParity('Replay access token of locked user returns 401', replayMeRes);
 
   // Customer A attempting to access Customer B / Admin data (Tenant Isolation)
-  const caLogin = { email: 'custA@parity.test', password: 'Password123!' };
+  const caLogin = { email: 'custA@parity.test', password: PASSWORD };
   const ca1 = await fetch(`${legacyBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(caLogin) });
   const ca2 = await fetch(`${targetBase}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(caLogin) });
   const caToken1 = (await ca1.json()).accessToken;
@@ -269,7 +275,7 @@ export async function runFullSequentialParity() {
   await legacyPrisma.userAccount.deleteMany({ where: { email: lockEmail } });
   await targetPrisma.userAccount.deleteMany({ where: { email: lockEmail } });
 
-  const hash = '$2a$10$wB5E8U2L9w1iKxO1j7yK7u6ZqZpYx8s4tXh5qV0Y5nU6XkZ5tL1uG'; // Password123!
+  const hash = await bcrypt.hash(PASSWORD, 10);
   await legacyPrisma.userAccount.create({ data: { email: lockEmail, username: lockEmail, fullName: 'Lock User', passwordHash: hash, userType: 'internal', isActive: true, isLocked: false, failedLoginAttempts: 0 } });
   await targetPrisma.userAccount.create({ data: { email: lockEmail, username: lockEmail, fullName: 'Lock User', passwordHash: hash, userType: 'internal', isActive: true, isLocked: false, failedLoginAttempts: 0 } });
 
@@ -282,7 +288,7 @@ export async function runFullSequentialParity() {
   // 6th attempt: should return 401 "Account is locked."
   const lockedRes = await fetchBoth('/api/auth/login', {
     method: 'POST',
-    body: { email: lockEmail, password: 'Password123!' }
+    body: { email: lockEmail, password: PASSWORD }
   });
   assertParity('Login after 5 failed attempts returns Account is locked (401)', lockedRes);
 
@@ -312,7 +318,7 @@ export async function runFullSequentialParity() {
     method: 'POST',
     legacyToken: adminLegToken,
     targetToken: adminTgtToken,
-    body: { email: newEmail, username: newEmail, fullName: 'Seq Lifecycle User', password: 'Password123!', userType: 'internal' }
+    body: { email: newEmail, username: newEmail, fullName: 'Seq Lifecycle User', password: PASSWORD, userType: 'internal' }
   });
   assertParity('POST /api/admin/users (Create User)', createUserRes);
 

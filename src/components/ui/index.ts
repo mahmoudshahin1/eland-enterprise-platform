@@ -19,7 +19,7 @@ export type { CardProps } from './Card';
 export { StatCard } from './StatCard';
 export type { StatCardProps, StatCardIcon } from './StatCard';
 
-export { Badge, StatusBadge, statusToTone } from './Badge';
+export { Badge, StageDot, StatusBadge, statusToTone } from './Badge';
 export type { BadgeProps, BadgeTone, StatusBadgeProps } from './Badge';
 
 export { Table, THead, TBody, Tr, Th, Td } from './Table';
@@ -50,7 +50,12 @@ export { Stepper, resolveStepperState } from './Stepper';
 export type { StepperProps, StepperStep, StepperStageState } from './Stepper';
 
 export { SnapshotBanner, snapshotBannerFreezeCopy } from './SnapshotBanner';
+export { VersionLabel, QuotationVersionLabel } from './VersionLabel';
+export type { VersionLabelProps } from './VersionLabel';
 export type { SnapshotBannerProps, SnapshotLifecycle } from './SnapshotBanner';
+
+export { ActionBar, actionButtonClass } from './ActionBar';
+export type { ActionBarAction, ActionKind } from './ActionBar';
 
 export { ValidationSummary } from './ValidationSummary';
 export type { ValidationSummaryProps, ValidationSummaryTone } from './ValidationSummary';
@@ -63,6 +68,9 @@ export type { EmptyStateProps } from './EmptyState';
 
 export { ErrorState } from './ErrorState';
 export type { ErrorStateProps, ErrorStateKind } from './ErrorState';
+
+export { LoadingState } from './LoadingState';
+export type { LoadingStateProps } from './LoadingState';
 
 // Re-export the official brand logo so the design system has one entry point.
 export { BrandLogo } from '../BrandLogo';

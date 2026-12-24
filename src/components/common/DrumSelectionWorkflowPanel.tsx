@@ -53,7 +53,13 @@ import { DrumDimensionTable, drumMaterialLabel } from './DrumDimensionTable';
 import { resolveDrumDescription } from '../../services/drumMasterService';
 import { drumPlanRowsSignature, evaluateAutoConfirmDrumPlan, evaluateDrumPlanConfirmReadiness, DRUM_PLAN_CONFIRMED_STATUS_LABEL, DRUM_PLAN_NOT_CONFIRMED_STATUS_LABEL } from '../../domain/drumPlanConfirmReadiness';
 import { autoConfirmInquiryDrumPlanFromSchedule } from '../../services/confirmInquiryDrumPlanFromSchedule';
-import { formatLineTolerance, summarizeDrumSchedule, type LineTolerance } from '../../domain/drumScheduleSummary';
+import {
+  applyLineToleranceToDrumRows,
+  formatLineTolerance,
+  lineToleranceLocksDrumTolerance,
+  summarizeDrumSchedule,
+  type LineTolerance,
+} from '../../domain/drumScheduleSummary';
 
 export type DrumSelectionMode = 'MANUAL' | 'AUTOMATIC';
 
@@ -133,6 +139,11 @@ interface DrumSelectionWorkflowPanelProps {
   controlRef?: React.MutableRefObject<DrumPlanControl | null>;
   /** Line tolerance entered in the Cables & Requirements table (read-only here). */
   tolerance?: LineTolerance | null;
+  /**
+   * + tolerance (%) the automatic drum choice must hold on top of each length (Technical Office: the line's +
+   * tolerance, so a drum is never filled to its nominal capacity). Defaults to 0 (VIP keeps choosing as before).
+   */
+  automaticTolerancePercent?: number;
 }
 
 function drumSelectionDebug(message: string, payload?: Record<string, unknown>) {
@@ -157,7 +168,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   rows,
   cableTolerancePercent,
   onCableToleranceChange,
-  onRowsChange,
+  onRowsChange: onRowsChangeProp,
   onPlanValidityChange,
   error,
   inquiryId = null,
@@ -171,7 +182,12 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   onTotalRequiredCommit,
   controlRef,
   tolerance = null,
+  automaticTolerancePercent = 0,
 }) => {
+  // Phase 6: the line tolerance set outside this modal is every drum line's +/− drum tolerance and
+  // stays fixed here, so every schedule the panel emits carries it.
+  const drumToleranceLocked = lineToleranceLocksDrumTolerance(tolerance);
+  const onRowsChange = (next: DrumScheduleRow[]) => onRowsChangeProp(applyLineToleranceToDrumRows(next, tolerance));
   // Total Length First: a new line (no cutting lengths yet) opens in Automatic mode.
   // Lines that already have a schedule keep opening in Manual so nothing saved is replaced.
   const [mode, setMode] = useState<DrumSelectionMode>(() =>
@@ -231,6 +247,19 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   };
   onRowsChangeRef.current = onRowsChange;
   drumsRef.current = drums;
+  // Phase 6: an unconfirmed schedule saved before the line tolerance was set (or with another value)
+  // takes it on open. A confirmed plan is never rewritten just by opening the modal: the user applies
+  // the line tolerance with the button shown above the drum lines (toleranceMismatch).
+  const toleranceKey = drumToleranceLocked ? `${tolerance?.plusPercent ?? ''}/${tolerance?.minusPercent ?? ''}` : '';
+  const toleranceMismatch =
+    !readOnly && drumToleranceLocked && rows.length > 0 && applyLineToleranceToDrumRows(rows, tolerance) !== rows;
+  useEffect(() => {
+    if (readOnly || !drumToleranceLocked || rows.length === 0) return;
+    if (planLifecycle === 'CONFIRMED') return;
+    const next = applyLineToleranceToDrumRows(rows, tolerance);
+    if (next !== rows) onRowsChangeProp(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly, toleranceKey, rows, planLifecycle]);
   jwtTokenRef.current = jwtToken;
 
   const primaryCutting = useMemo(() => {
@@ -350,6 +379,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   }, [totalMismatch]);
 
   const cableTol = 0;
+  const autoTol = Number.isFinite(automaticTolerancePercent) && automaticTolerancePercent > 0 ? automaticTolerancePercent : 0;
   const cableToleranceReady = true;
   void cableTolerancePercent;
   void onCableToleranceChange;
@@ -703,7 +733,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
               {
                 cable: cableInput,
                 totalOrderLengthM: targetTotalM,
-                cableTolerancePercent: cableTol,
+                cableTolerancePercent: autoTol,
                 drumTolerancePercent: 0,
               },
               { token: jwtTokenRef.current, signal }
@@ -772,7 +802,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       physicalDrums: requirements.reduce((acc, req) => acc + req.requestedDrumCount, 0),
       cableDiameterMm: cableInput.cableDiameterMm,
       approxWeightKgKm: cableInput.approxWeightKgKm,
-      cableTolerancePercent: cableTol,
+      cableTolerancePercent: autoTol,
       drumCount: drumsRef.current.length,
     });
     try {
@@ -781,7 +811,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         plan = await requestAutomaticDrumPlanFromPanel({
           cable: cableInput,
           rows,
-          cableTolerancePercent: cableTol,
+          cableTolerancePercent: autoTol,
           token: jwtTokenRef.current,
           signal,
         });
@@ -835,7 +865,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
     } finally {
       if (!signal?.aborted) setBusy(false);
     }
-  }, [rows, cableToleranceReady, cableTol, cableInput, targetTotalM]);
+  }, [rows, cableToleranceReady, autoTol, cableInput, targetTotalM]);
 
   const runAutomaticRef = useRef(runAutomatic);
   runAutomaticRef.current = runAutomatic;
@@ -1244,6 +1274,24 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         </div>
       )}
 
+      {toleranceMismatch && planLifecycle === 'CONFIRMED' && (
+        <div
+          data-testid="drum-tolerance-mismatch"
+          className="flex flex-wrap items-center justify-between gap-2 border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+        >
+          <span>
+            The confirmed drum lines use a different tolerance from the line tolerance (
+            {tolerance ? formatLineTolerance(tolerance) : '—'}).
+          </span>
+          <button
+            type="button"
+            onClick={() => onRowsChangeProp(applyLineToleranceToDrumRows(rows, tolerance))}
+            className="inline-flex items-center border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+          >
+            Apply line tolerance to all drum lines
+          </button>
+        </div>
+      )}
       <DrumCuttingScheduleTable
         rows={rows}
         drums={drums}
@@ -1253,6 +1301,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         showCableTolerance={false}
         compact={compact}
         asymmetricDrumTolerance
+        drumToleranceLocked={drumToleranceLocked}
         cableDiameterMm={cableDiameterMm}
         suitableSelectOptionsForRow={mode === 'MANUAL' ? suitableSelectOptionsForRow : undefined}
         suitableSelectEmptyLabelForRow={mode === 'MANUAL' ? suitableSelectEmptyLabelForRow : undefined}

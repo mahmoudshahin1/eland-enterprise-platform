@@ -6,17 +6,21 @@
 import type { CostingPreviewResult, MaterialLinePreview } from '../costingOrchestrationService';
 import { computeCostSheetEstimate } from '../../domain/costing/costSheetEstimate';
 import { buildCostSheetGates } from '../../domain/costing/costSheetGates';
+import { cairoDay, costSheetStalenessWarnings, governedRateDates, type CostSheetStaleWarning } from '../../domain/costing/costSheetStaleness';
+import { readMetalPriceDate } from '../../domain/cableMetalPriceResolution';
 import type {
   CostSheetEstimateInput,
   CostSheetEstimateResult,
   CostSheetGateError,
 } from '../../domain/costing/costSheetTypes';
 import { roundMoney } from '../../domain/inquiryLineValue';
+import { normalizeCostingCurrency } from '../../domain/currencyConversion';
 import type { FxConversionContext, FxSnapshotEntry } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
 import type { CostingContainerStudyPinSuccess } from '../costingContainerStudyPinService';
 import { loadCostSheetInput } from './costSheetInputRepository';
+import type { CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 
 export const COSTSHEET_ENGINE = 'COSTSHEET';
 
@@ -48,6 +52,32 @@ export interface CostSheetApplyOutcome {
 
 const LEGACY_GATE = /Gate [123] Failed/;
 
+/**
+ * Old market data (OneFlow checklist): the LME price of each metal the BOM prices from the LME (not a fixed metal
+ * base) should be the previous London business day's, and each rate-table exchange rate used at most 4 days old.
+ */
+function marketStaleness(
+  input: CostSheetEstimateInput,
+  currenciesUsed: readonly string[],
+  args: { request: StructuredCostingRequest; inquiryMetalPricing: InquiryMetalPricing; fxContext: FxConversionContext },
+  now: Date = new Date()
+): CostSheetStaleWarning[] {
+  const inBom = new Set(input.bom.map((b) => b.materialCode));
+  const metals = input.metalBase.mode === 'fixed'
+    ? []
+    : (['CU', 'AL'] as const).filter((m) => input.materials.some((x) => x.metal === m && inBom.has(x.code)));
+  const metalDate = readMetalPriceDate(args.request.commercialMetadata as Record<string, unknown> | undefined);
+  const pricing = args.inquiryMetalPricing;
+  return costSheetStalenessWarnings({
+    today: cairoDay(now),
+    metals: metals.map((metal) => ({
+      metal,
+      date: (metal === 'CU' ? pricing.copperMarketQuoteDate : pricing.aluminiumMarketQuoteDate) ?? metalDate,
+    })),
+    rates: governedRateDates(currenciesUsed, args.fxContext),
+  });
+}
+
 export async function applyCostSheetEngine(
   preview: CostingPreviewResult,
   args: {
@@ -55,6 +85,8 @@ export async function applyCostSheetEngine(
     inquiryId?: string;
     inquiryLineId?: string;
     drumPlanId?: string | null;
+    /** The drum rows of a drum plan not yet in the database (Costing done); used instead of reading drumPlanId. */
+    drumPlanRows?: CostSheetPlanDrumRow[];
     csPin: CostingContainerStudyPinSuccess | null;
     inquiryMetalPricing: InquiryMetalPricing;
     fxContext: FxConversionContext;
@@ -74,6 +106,7 @@ export async function applyCostSheetEngine(
         inquiryId: args.inquiryId,
         inquiryLineId: args.inquiryLineId,
         drumPlanId: args.drumPlanId,
+        drumPlanRows: args.drumPlanRows,
         csPin: args.csPin,
         inquiryMetalPricing: args.inquiryMetalPricing,
         fxContext: args.fxContext,
@@ -81,19 +114,25 @@ export async function applyCostSheetEngine(
     : null;
 
   const outcome = loaded?.input ? computeCostSheetEstimate(loaded.input) : null;
+  // A material costed at 0 for its own missing price (R13-0 item 6) never fails the estimate; its alarm still
+  // reaches the gates the same way a hard engine error would.
   const engineErrors: CostSheetGateError[] | null = outcome
     ? outcome.ok === false
       ? outcome.errors
-      : []
+      : outcome.result.priceAlarms
     : loaded
       ? loaded.loadErrors
       : null;
+  const staleWarnings = loaded?.input
+    ? marketStaleness(loaded.input, outcome && outcome.ok === true ? Object.keys(outcome.result.ratesUsed) : [], args)
+    : [];
   const { gates, bomStatus, fxStatus } = buildCostSheetGates({
     legacyBlockingReasons: legacyReasons,
     engineErrors: outcome ? engineErrors : loaded && loaded.loadErrors.length ? loaded.loadErrors : null,
     loadErrors: outcome ? loaded?.loadErrors ?? [] : [],
     assumedDrumPlan: loaded?.assumedDrumPlan ?? false,
     drumPriceMissing: loaded?.drumPriceMissing ?? false,
+    staleWarnings,
   });
 
   const blocking = [...keptReasons];
@@ -126,10 +165,18 @@ export async function applyCostSheetEngine(
   preview.costSheet = payload;
   preview.assumedDrumPlan = payload.assumedDrumPlan;
   preview.freightIncluded = payload.freightIncluded;
-  preview.blockingReasons = blocking;
   preview.calculationWarnings = [...(preview.calculationWarnings || []), ...payload.warnings];
+  if (result && blocking.length > 0) {
+    preview.calculationWarnings = [
+      ...preview.calculationWarnings,
+      ...blocking.map((b) => `ALARM: ${b}`),
+    ];
+    preview.blockingReasons = [];
+  } else {
+    preview.blockingReasons = blocking;
+  }
 
-  if (blocking.length > 0 || !result) {
+  if (!result) {
     preview.status = 'NOT_READY';
     preview.costingStatus = 'BLOCKED';
     preview.errorCode = preview.errorCode && !/PRICE|FX_NOT/.test(preview.errorCode) ? preview.errorCode : allErrors[0]?.code || 'COSTING_NOT_READY';
@@ -148,6 +195,13 @@ export async function applyCostSheetEngine(
   preview.materialBreakdown = result.lines.map((l): MaterialLinePreview => {
     const m = rmByCode.get(l.materialCode);
     const lineCost = (l.lineValue / q) * km;
+    const sourceCurrency = m?.metal ? 'USD' : m?.currency;
+    const normalizedSourceCurrency = sourceCurrency ? normalizeCostingCurrency(sourceCurrency) : undefined;
+    const normalizedQuoteCurrency = normalizeCostingCurrency(request.currency);
+    const fxRate =
+      normalizedSourceCurrency && normalizedSourceCurrency !== normalizedQuoteCurrency
+        ? result.ratesUsed[normalizedSourceCurrency] ?? result.ratesUsed[String(sourceCurrency).trim().toUpperCase()]
+        : undefined;
     return {
       rawMaterialCode: l.materialCode,
       rawMaterialDesc: l.description || '',
@@ -160,6 +214,14 @@ export async function applyCostSheetEngine(
       unitPrice: l.costPerKg,
       priceCurrency: 'LE',
       lineCost,
+      originalLineCost:
+        fxRate != null && Number.isFinite(fxRate) && fxRate !== 0 ? lineCost / fxRate : undefined,
+      originalCurrency:
+        normalizedSourceCurrency && normalizedSourceCurrency !== normalizedQuoteCurrency
+          ? normalizedSourceCurrency
+          : undefined,
+      fxRate,
+      fxRateSource: fxRate != null ? 'COSTSHEET_RATES_USED' : undefined,
       priceId: priceIds.get(l.materialCode.toUpperCase()),
       pricingSource: COSTSHEET_ENGINE,
       metalType: m?.metal || 'NONE',

@@ -32,7 +32,6 @@ import { CostSheetParametersPanel } from './panels/CostSheetParametersPanel';
 
 type Props = {
   token: string | null;
-  lang?: 'en' | 'ar';
 };
 
 /** Global audit trail, filtered on the costing entity when one is given. */
@@ -45,8 +44,7 @@ function auditPath(intent?: PanelIntent): string {
  * Costing workspace (rc6): 6 sections in the sidebar, consolidated pages open as tabs inside their section.
  * The app top bar (with the Notification Center) sits above this shell like on every other module.
  */
-export const CostingWorkspaceShell: React.FC<Props> = ({ token, lang = 'en' }) => {
-  const rtl = lang === 'ar';
+export const CostingWorkspaceShell: React.FC<Props> = ({ token }) => {
   const navigate = useNavigate();
   const [page, setPage] = useState<CostingV3Page>('dashboard');
   const [intent, setIntent] = useState<PanelIntent | undefined>();
@@ -104,7 +102,6 @@ export const CostingWorkspaceShell: React.FC<Props> = ({ token, lang = 'en' }) =
 
   const panelProps = {
     token,
-    lang,
     data,
     loading,
     refresh,
@@ -116,7 +113,7 @@ export const CostingWorkspaceShell: React.FC<Props> = ({ token, lang = 'en' }) =
   const section = costingSectionTabsFor(page);
 
   return (
-    <div className={`min-h-full bg-brand-surface flex flex-col ${rtl ? 'rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'} data-testid="costing-workspace">
+    <div className="min-h-full bg-brand-surface flex flex-col" dir="ltr" data-testid="costing-workspace">
       <header className="bg-white border-b border-[#ccdcec] px-4 lg:px-7 pt-4 shrink-0">
         <div className="flex flex-wrap items-end justify-between gap-3 pb-3">
           <div className="min-w-0">

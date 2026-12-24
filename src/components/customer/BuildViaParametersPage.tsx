@@ -253,18 +253,30 @@ export function BuildViaParametersPage() {
                 Cleared because it no longer fits your other choices: <b>{state.cleared.map(configuratorFieldLabel).join(', ')}</b>.
               </p>
             )}
+            {/* Each parameter group is its own light bordered block with a little space between,
+                so one group is clearly separated from the next. */}
+            <div className="flex flex-col gap-2.5 bg-[#f5f8fc] p-3" data-testid="parameter-sections">
             {CONFIGURATOR_SECTIONS.map((section, i) => {
               const done = section.fields.filter((k) => Boolean(sel[k])).length;
               const status = state.sections.find((x) => x.section === section.id);
               const showSectionError = Boolean(status?.hasError && (state.showAllErrors || section.fields.some((k) => state.isTouched(k))));
               const open = openSections.has(section.id) || showSectionError;
               return (
-                <div key={section.id} className="border-b border-[#ccdcec] last:border-b-0">
+                <div
+                  key={section.id}
+                  data-testid={`parameter-section-${section.id}`}
+                  className={`rounded-none border bg-white transition-colors ${
+                    showSectionError ? 'border-[#f6b6a8]' : open ? 'border-[#99b9da]' : 'border-[#ccdcec]'
+                  }`}
+                  style={{ borderLeft: `3px solid ${showSectionError ? '#f05335' : open ? '#0050a2' : '#ccdcec'}` }}
+                >
                   <button
                     type="button"
                     aria-expanded={open}
                     onClick={() => toggleSection(section.id)}
-                    className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-[#eef4fa]"
+                    className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-[#eef4fa] ${
+                      open ? 'border-b border-[#e5eef7] bg-[#fafcfe]' : ''
+                    }`}
                   >
                     <span className="text-[14px] font-semibold text-[#003d7c]">
                       {i + 1}. {section.title.replace(/^\d+\.\s*/, '')}
@@ -286,7 +298,7 @@ export function BuildViaParametersPage() {
                     </span>
                   </button>
                   {open && (
-                    <div className="grid grid-cols-1 gap-x-4 gap-y-3 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-x-4 gap-y-3 px-4 pb-4 pt-3 sm:grid-cols-2 lg:grid-cols-3">
                       {section.fields.map((key) => (
                         <ParamSelect key={key} fieldKey={key} state={state} counts={facets[key]} />
                       ))}
@@ -317,6 +329,7 @@ export function BuildViaParametersPage() {
                 </div>
               );
             })}
+            </div>
           </section>
 
           <ResultPanel

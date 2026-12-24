@@ -1,7 +1,9 @@
+import { assertInquiryVersionWritable } from './inquiryVersionGuard';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
+import { freeLineScopedId } from './lineScopedRecordId';
 import {
   buildDrumSelectionHandoff,
   validateV2CuttingLength,
@@ -228,6 +230,7 @@ export async function persistV2CuttingLengthPlan(
   actor: RequestActor
 ) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritable(inquiry, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
   if (!line) {
     const err = new Error(`Line ${lineId} not found on inquiry ${inquiry.inquiryNumber}.`);
@@ -347,13 +350,24 @@ export async function persistV2CuttingLengthPlan(
     ? (existingRequirements[existingRequirements.length - 1]?.sequenceNo ?? 0) + 1
     : targetRequirement!.sequenceNo;
   const nextRequirementVersion = createNewRequirement ? 1 : targetRequirement!.versionNo + 1;
-  const planId = `v2cut-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestLineVersion + 1}`;
+  const planId = await freeLineScopedId(
+    `v2cut-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestLineVersion + 1}`,
+    line.id,
+    async (id) => Boolean(await prisma.v2CuttingLengthPlan.findUnique({ where: { planId: id }, select: { id: true } }))
+  );
+  const requirementId = createNewRequirement
+    ? await freeLineScopedId(
+        `v2clr-${inquiry.inquiryNumber}-L${line.lineNumber}-R${nextSequenceNo}`,
+        line.id,
+        async (id) => Boolean(await prisma.v2CuttingLengthRequirement.findUnique({ where: { requirementId: id }, select: { id: true } }))
+      )
+    : null;
 
   const result = await prisma.$transaction(async (tx) => {
     const requirement = createNewRequirement
       ? await tx.v2CuttingLengthRequirement.create({
           data: {
-            requirementId: `v2clr-${inquiry.inquiryNumber}-L${line.lineNumber}-R${nextSequenceNo}`,
+            requirementId: requirementId!,
             sequenceNo: nextSequenceNo,
             inquiryLineId: line.id,
             configurationSnapshotId: snapshot.id,

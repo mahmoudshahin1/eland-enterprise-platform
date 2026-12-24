@@ -1,164 +1,171 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Database, Inbox } from 'lucide-react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ClipboardList, Database, Home, Inbox, LayoutDashboard, Layers, ListChecks, ShieldAlert, Wrench } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { TechnicalOfficeMappingQueue } from '../cable-configurator/v2/components/TechnicalOfficeMappingQueue';
-import { TechnicalOfficeBomGovernanceQueue } from '../cable-configurator/v2/components/TechnicalOfficeBomGovernanceQueue';
-import { CustomCableQueue } from '../custom-cable/CustomCableQueue';
-import { TechnicalOfficeKpiPanel } from '../technical-office/TechnicalOfficeKpiPanel';
 import { useOrgMe } from '../technical-office/useOrgMe';
+import { isTechnicalOfficeEngineerOnly } from '../../domain/technicalOfficeLanding';
+import { TechnicalOfficeDashboardS1 } from '../technical-office/TechnicalOfficeDashboardS1';
+import { TechnicalOfficeDispatchQueueS2 } from '../technical-office/TechnicalOfficeDispatchQueueS2';
+import { TechnicalManagerOverviewS5 } from '../technical-office/TechnicalManagerOverviewS5';
+import { TechnicalOfficeMyWorkS6 } from '../technical-office/TechnicalOfficeMyWorkS6';
+import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQuotationBox';
+import { TechnicalOfficeManagerDashboard } from '../quotation-flow/TechnicalOfficeManagerDashboard';
+import { TechnicalOfficeIncomingPage } from '../quotation-flow/TechnicalOfficeIncomingPage';
+import { SharedBoxTracking } from '../quotation-flow/SharedBoxTracking';
+import { managerLegacyLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
+import { flowActorRoles } from '../../domain/quotationFlow';
 import {
-  isTechnicalOfficeEngineerOnly,
-  resolveTechnicalOfficeLanding,
-  technicalOfficeTabFor,
-  type TechnicalOfficeGovernanceTab,
-  type TechnicalOfficeTab,
-} from '../../domain/technicalOfficeLanding';
-import type { CustomCableStatusCounts } from '../../domain/customCableStatusGroups';
-import { TeMyWork } from '../technical-office/TeMyWork';
-import { TeDesignWorkbench } from '../technical-office/TeDesignWorkbench';
-import { TeApprovalRelease } from '../technical-office/TeApprovalRelease';
+  canOpenTechnicalOfficeTab,
+  initialTechnicalOfficeTab,
+  technicalOfficeManagerHomeRedirect,
+  technicalOfficeTabPage,
+  technicalOfficeTabRedirect,
+  technicalOfficeTabs,
+  vipRequestBuildPath,
+  type TechnicalOfficeTabId,
+  type TechnicalOfficeViewer,
+} from '../../domain/technicalOfficeTabs';
 import { internalPathForTab } from '../../app/shellRoutes';
+import { PageHeader } from '../ui/PageHeader';
+import { Tabs } from '../ui/Tabs';
+import { TechnicalOfficePackingData } from './packing/TechnicalOfficePackingData';
+import { TechnicalOfficeCableImport } from '../technical-office/cable-import/TechnicalOfficeCableImport';
 
-const TAB_CLASS = (active: boolean) =>
-  `px-[14px] py-3 text-[14px] flex items-center gap-2 shrink-0 border-b-[3px] ${
-    active ? 'text-[#0050a2] font-bold border-[#f05335]' : 'text-black border-transparent hover:text-[#0050a2]'
-  }`;
-const ENGINEER_TABS: readonly TechnicalOfficeTab[] = ['my_work', 'design', 'custom_cables'];
+type V3Tab = TechnicalOfficeTabId;
 
-/**
- * /internal/technical-office — rc6 five-tab bar:
- * My work · Design workbench · Approval & release · All Requests Queue · Governance & KPIs.
- * Cable master / BOM / raw materials / bulk Excel pre-import / master parameters live in Master Data.
- */
+const TAB_ICONS: Partial<Record<V3Tab, React.ComponentType<{ className?: string }>>> = {
+  dashboard: LayoutDashboard,
+  queue: Inbox,
+  overview: ShieldAlert,
+  'my-work': Wrench,
+  quotations: ClipboardList,
+  'manager-dashboard': LayoutDashboard,
+  incoming: ListChecks,
+  'vip-cables': Layers,
+  home: Home,
+};
+
 export const TechnicalOffice: React.FC = () => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const orgMe = useOrgMe(jwtToken);
-  const roleCodes = [...(currentUser?.roles || []), currentUser?.role || ''];
-
-  // Deep links (notifications) arrive as ?tab=<tab>&request=<requestId>.
-  const [searchParams] = useSearchParams();
-  const landing = resolveTechnicalOfficeLanding(searchParams.get('tab'), searchParams.get('request'));
-  const landingTab = landing.tab ? technicalOfficeTabFor(landing.tab) : null;
-  const [activeTabState, setActiveTab] = useState<TechnicalOfficeTab>(landingTab?.tab ?? 'custom_cables');
-  const [governanceTab, setGovernanceTab] = useState<TechnicalOfficeGovernanceTab>(landingTab?.governance ?? 'mapping');
+  const roleCodes = [...(currentUser?.roles || []), currentUser?.role || ''].map((r) => String(r).toUpperCase());
   const engineerOnly = isTechnicalOfficeEngineerOnly(roleCodes, orgMe);
-  const activeTab: TechnicalOfficeTab = engineerOnly
-    ? ENGINEER_TABS.includes(activeTabState)
-      ? activeTabState
-      : 'my_work'
-    : activeTabState;
-  const [teRequestId, setTeRequestId] = useState<string | null>(landing.requestId);
-  const [cableCounts, setCableCounts] = useState<CustomCableStatusCounts | null>(null);
+  const isSystemAdmin = roleCodes.includes('SYSTEM_ADMINISTRATOR');
+  const isDeptHead = Boolean((currentUser as any)?.isTechnicalOfficeDepartmentHead);
+  const canSeeS5 = isSystemAdmin || (roleCodes.includes('TECHNICAL_OFFICE_MANAGER') && isDeptHead);
+  // Technical Office path for Sales quotations: every TO role sees the box; the manager (or an admin) his Dashboard and Incoming pages.
+  const flowRoles = flowActorRoles({ roles: roleCodes });
+  const canSeeQuotationBox = flowRoles.technicalOffice;
+  const canSeeLiveDashboard = flowRoles.technicalOfficeManager;
+  const viewer: TechnicalOfficeViewer = {
+    engineerOnly,
+    manager: roleCodes.includes('TECHNICAL_OFFICE_MANAGER') && !isSystemAdmin,
+    systemAdmin: isSystemAdmin,
+    canSeeManagerView: canSeeS5,
+    canSeeQuotationBox,
+    canSeeLiveDashboard,
+  };
+  const can = (tab: V3Tab) => canOpenTechnicalOfficeTab(tab, viewer);
+
+  const rawTab = (searchParams.get('tab') || '').trim();
+  const rawRequest = (searchParams.get('request') || '').trim();
+
+  const resolveInitialTab = (): V3Tab => initialTechnicalOfficeTab(rawTab, viewer);
+
+  const [activeTab, setActiveTab] = useState<V3Tab>(resolveInitialTab);
 
   useEffect(() => {
-    if (landingTab) {
-      setActiveTab(landingTab.tab);
-      if (landingTab.governance) setGovernanceTab(landingTab.governance);
-    }
-    if (landing.requestId) setTeRequestId(landing.requestId);
-    // The landing target (tab + request in the URL) is what triggers a re-selection.
+    setActiveTab(resolveInitialTab());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [landing.tab, landing.requestId]);
+  }, [rawTab, engineerOnly, viewer.manager, canSeeS5, canSeeQuotationBox, canSeeLiveDashboard]);
 
-  const openTe = (target: 'design' | 'release' | 'custom_cables', requestId?: string) => {
-    if (requestId) setTeRequestId(requestId);
-    setActiveTab(target);
+  // Links that name another page redirect (after the hooks, so a link followed while the page is open is safe).
+  // Legacy Governance/Request deep links (PLAN.md Section 2B):
+  if (rawTab === 'mapping') {
+    return <Navigate to="/internal/master-data?tab=engineering-mapping" replace />;
+  }
+  if (rawTab === 'bom') {
+    return <Navigate to="/internal/master-data?tab=bom-governance" replace />;
+  }
+  // The retired Design Workbench (?tab=design[&request=<id>]) and VIP Custom Cables are pages of their own.
+  const pageRedirect = technicalOfficeTabRedirect(rawTab, rawRequest || null);
+  if (pageRedirect) return <Navigate to={pageRedirect} replace />;
+  if (rawRequest) {
+    return <Navigate to={`/internal/technical-office/requests/${encodeURIComponent(rawRequest)}`} replace />;
+  }
+  // The manager's retired screens (the Assign tab, the Live dashboard and its follow-up pages) open
+  // the Dashboard, its follow-up pages or Incoming with the same filters (R3); "Returned to Sales" the
+  // Sales list for a reader who may open it.
+  const legacy = canSeeLiveDashboard ? managerLegacyLink(searchParams.toString(), overviewLinkAccess(roleCodes, hasPermission).sales) : null;
+  if (legacy) return <Navigate to={legacy} replace />;
+  // R5: the manager's Dashboard (and its follow-up pages) is on his home page.
+  const managerHome = technicalOfficeManagerHomeRedirect(searchParams.toString(), viewer);
+  if (managerHome) return <Navigate to={managerHome} replace />;
+
+  const selectTab = (next: V3Tab) => {
+    const page = technicalOfficeTabPage(next);
+    if (page) {
+      navigate(page);
+      return;
+    }
+    setActiveTab(next);
+    setSearchParams({ tab: next }, { replace: true });
   };
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-[#ccdcec] px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <span className="block text-[12px] tracking-[0.14em] text-[#3373b5]">TECHNICAL OFFICE · ENGINEERING WORKBENCH</span>
-          <h1 className="eq-h1 mt-1">Technical cable requests</h1>
-          <p className="mt-1.5 text-[15px] text-black max-w-4xl">
-            Take or assign custom cable requests, design the cable and BOM, approve and release to Costing. Notifications open the
-            request&apos;s action drawer directly.
-          </p>
+      {/* Item 10.1: the shared page skeleton (PageHeader, then the shared tab bar, then the page). */}
+      <PageHeader
+        className="mb-0"
+        breadcrumbs={[
+          { label: 'Technical Office' },
+          { label: engineerOnly ? 'Engineer workspace' : 'Operations & dispatch' },
+        ]}
+        title="Technical Office Workspace"
+        description={
+          engineerOnly
+            ? 'View and process custom cable requests assigned or actively delegated to you.'
+            : 'Monitor Technical Office SLAs, assign or delegate requests, and manage escalations.'
+        }
+        actions={
+          !engineerOnly && hasPermission('masterData') ? (
+            <button type="button" className="eq-btn2" onClick={() => navigate(internalPathForTab('master_data'))}>
+              <Database className="h-4 w-4" aria-hidden /> Cable Master &amp; Governance
+            </button>
+          ) : undefined
+        }
+      />
+
+      <Tabs
+        className="eq-panel px-1"
+        label="Technical Office sections"
+        activeId={activeTab}
+        onChange={(id) => selectTab(id as V3Tab)}
+        items={technicalOfficeTabs(viewer).map((t) => ({ ...t, icon: TAB_ICONS[t.id] }))}
+      />
+
+      {/* Administrators and team supervisors keep S1; the manager's Dashboard is its own page (R3). */}
+      {activeTab === 'dashboard' && can('dashboard') && <TechnicalOfficeDashboardS1 />}
+      {activeTab === 'queue' && can('queue') && <TechnicalOfficeDispatchQueueS2 />}
+      {activeTab === 'overview' && can('overview') && <TechnicalManagerOverviewS5 />}
+      {activeTab === 'my-work' && can('my-work') && (
+        <TechnicalOfficeMyWorkS6 onOpenDesign={(reqId) => navigate(vipRequestBuildPath(reqId))} />
+      )}
+      {activeTab === 'quotations' && can('quotations') && <TechnicalOfficeQuotationBox />}
+      {activeTab === 'manager-dashboard' && can('manager-dashboard') && <TechnicalOfficeManagerDashboard />}
+      {/* R13-7A: the packing list and the drum and container safety data, to read (engineers) or work on (those who may). */}
+      {activeTab === 'packing-data' && can('packing-data') && <TechnicalOfficePackingData />}
+      {/* R13-9: the cable import template, the upload and the approval queue. */}
+      {activeTab === 'cable-import' && can('cable-import') && <TechnicalOfficeCableImport />}
+      {/* A link to other filters opens the page afresh (it reads its filters from the link once). */}
+      {activeTab === 'incoming' && can('incoming') && (
+        <div className="flex flex-col gap-4 [&>*]:min-w-0">
+          <TechnicalOfficeIncomingPage key={searchParams.toString()} />
+          {/* R13-3 rule 4: the manager's old Quotations link opens Incoming, so Shared Box and Tracking sit under it (above it on a list a dashboard card counted). */}
+          {canSeeLiveDashboard && <SharedBoxTracking />}
         </div>
-        {!engineerOnly && hasPermission('masterData') && (
-          <button type="button" className="eq-btn2" onClick={() => navigate(internalPathForTab('master_data'))}>
-            <Database className="h-4 w-4" aria-hidden /> Cable master &amp; imports
-          </button>
-        )}
-      </section>
-
-      <div className="flex items-end bg-white border border-[#ccdcec] overflow-x-auto" role="tablist" aria-label="Technical Office sections">
-        <button type="button" role="tab" aria-selected={activeTab === 'my_work'} onClick={() => setActiveTab('my_work')} className={TAB_CLASS(activeTab === 'my_work')}>
-          My work
-        </button>
-        <button type="button" role="tab" aria-selected={activeTab === 'design'} onClick={() => setActiveTab('design')} className={TAB_CLASS(activeTab === 'design')}>
-          Design workbench
-        </button>
-        {!engineerOnly && (
-          <button type="button" role="tab" aria-selected={activeTab === 'release'} onClick={() => setActiveTab('release')} className={TAB_CLASS(activeTab === 'release')}>
-            Approval &amp; release
-          </button>
-        )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'custom_cables'}
-          onClick={() => setActiveTab('custom_cables')}
-          className={TAB_CLASS(activeTab === 'custom_cables')}
-        >
-          <Inbox className="h-4 w-4" aria-hidden />
-          {engineerOnly ? 'My assigned requests' : `All Requests Queue${cableCounts ? ` (${cableCounts.all})` : ''}`}
-          {!engineerOnly && cableCounts && cableCounts.awaitingApproval > 0 && (
-            <span className="bg-[#f05335] px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-black">{cableCounts.awaitingApproval} to approve</span>
-          )}
-        </button>
-        {!engineerOnly && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'governance'}
-            onClick={() => setActiveTab('governance')}
-            className={TAB_CLASS(activeTab === 'governance')}
-          >
-            Governance &amp; KPIs
-          </button>
-        )}
-      </div>
-
-      {activeTab === 'my_work' && <TeMyWork onOpen={openTe} isSupervisor={!!orgMe?.isSupervisor} />}
-      {activeTab === 'design' && (
-        <TeDesignWorkbench requestId={teRequestId} onPick={setTeRequestId} onOpenRelease={(id) => openTe('release', id)} />
-      )}
-      {activeTab === 'release' && !engineerOnly && (
-        <TeApprovalRelease requestId={teRequestId} onPick={setTeRequestId} onOpenDesign={(id) => openTe('design', id)} />
-      )}
-
-      {/* All requests (Customer → TO → Costing → Sales); a notification deep link opens the request's action drawer. */}
-      {activeTab === 'custom_cables' && (
-        <CustomCableQueue stage="technical_office"
-          focusRequestId={landing.requestId}
-          onStatusCounts={setCableCounts}
-          onOpenDesign={(id) => openTe('design', id)}
-        />
-      )}
-
-      {activeTab === 'governance' && !engineerOnly && (
-        <section className="space-y-4" aria-label="Governance and KPIs">
-          <div role="tablist" aria-label="Governance sections" className="eq-tabs flex flex-wrap bg-white border border-[#ccdcec]">
-            <button type="button" role="tab" aria-selected={governanceTab === 'mapping'} onClick={() => setGovernanceTab('mapping')}>
-              Engineering mapping
-            </button>
-            <button type="button" role="tab" aria-selected={governanceTab === 'bom'} onClick={() => setGovernanceTab('bom')}>
-              BOM governance
-            </button>
-            {orgMe?.isSupervisor && (
-              <button type="button" role="tab" aria-selected={governanceTab === 'kpi'} onClick={() => setGovernanceTab('kpi')}>
-                Ticket KPIs
-              </button>
-            )}
-          </div>
-          {governanceTab === 'mapping' && <TechnicalOfficeMappingQueue />}
-          {governanceTab === 'bom' && <TechnicalOfficeBomGovernanceQueue />}
-          {governanceTab === 'kpi' && orgMe?.isSupervisor && <TechnicalOfficeKpiPanel token={jwtToken} />}
-        </section>
       )}
     </div>
   );

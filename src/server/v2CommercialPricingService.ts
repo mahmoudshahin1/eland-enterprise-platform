@@ -3,9 +3,11 @@
  */
 
 import { getPrisma } from './db';
+import { costBaseLabel, costingEngineOf, freightForPrice, pricingBoundaryNote, salesPriceCostBase, withFreightOnTop } from '../domain/costing/salesPriceCostBase';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
+import { v2CostingLineQuantity } from './v2CostingRunRepository';
 import {
   calculateCommercialSellingPrice,
   type PricingResolutionRequest,
@@ -23,6 +25,14 @@ function requirePrisma() {
 
 export interface V2CommercialPricingPreview {
   materialCost: number;
+  /** The cost the price is built on: materials + drums with overheads (CostSheet engine), else materialCost. */
+  costBase: number;
+  /** COSTSHEET_COST: costBase is the manufacturing cost; MATERIAL_COST: it is materialCost. */
+  costBaseBasis: 'COSTSHEET_COST' | 'MATERIAL_COST';
+  /** How costBase is labelled on screen. */
+  costBaseLabel: string;
+  /** Freight the CostSheet costing included, added on top of the price at cost (0 when none). */
+  freight: number;
   costingCurrency: string;
   pricingCurrency: string;
   finalSellingPrice: number | null;
@@ -69,25 +79,50 @@ export async function previewV2CommercialPricing(
 
   const run = await prisma.costingRun.findUnique({ where: { id: line.costingRunId } });
   const materialCost = Number(run?.materialCost ?? line.materialCost ?? 0);
+  // Owner decision (OneFlow): price on materials + drums with the overheads when the CostSheet engine costed the line.
+  // The engine is read from the calculation saved with the line's run (line.costingCalculationId), as the persist path does.
+  const runCalculation =
+    run && line.costingCalculationId
+      ? calculation.id === line.costingCalculationId
+        ? calculation
+        : await prisma.costingCalculation.findUnique({ where: { id: line.costingCalculationId }, select: { outputSnapshot: true } })
+      : null;
   const costingCurrency = run?.currency ?? line.materialCostCurrency ?? inquiry.currency;
   const pricingCurrency = (options?.pricingCurrency || inquiry.currency).toUpperCase();
+  // As the Price: freight the costing included goes on top, after the margin and the discount (no profit on freight).
+  const base = run
+    ? salesPriceCostBase(
+        {
+          materialCost,
+          manufacturingCost: run.manufacturingCost,
+          costingEngine: costingEngineOf(runCalculation?.outputSnapshot),
+          costingOutputSnapshot: runCalculation?.outputSnapshot,
+          currency: run.currency,
+        },
+        pricingCurrency
+      )
+    : null;
+  const costBaseBasis = base?.basis === 'COSTSHEET_COST' ? 'COSTSHEET_COST' : 'MATERIAL_COST';
+  const costBase = base?.basis === 'COSTSHEET_COST' ? base.cost : materialCost;
+  const freightBase = base?.basis === 'COSTSHEET_COST' ? base : null;
 
   const pricingRules = await prisma.commercialPricingRule.findMany({
     where: { isCurrent: true, workflowStatus: 'APPROVED' },
   });
 
   const request: PricingResolutionRequest = {
-    materialCost,
+    materialCost: costBase,
     currency: pricingCurrency,
     materialNumber: line.materialNumber || undefined,
     customerId: inquiry.customerMasterId || inquiry.customerId,
     pricingDate: inquiry.inquiryDate,
-    quantity: Number(line.requestedQuantity),
+    // The quantity the run was costed with, so the price per km matches the cost.
+    quantity: run ? Number(run.quantity) : v2CostingLineQuantity(inquiry, line),
     lengthMeters: Number(run?.lengthMeters ?? line.requestedLengthMeters),
     requestedDiscountPercentage: options?.requestedDiscountPercentage,
   };
 
-  const result = calculateCommercialSellingPrice(request, {
+  const priced = calculateCommercialSellingPrice(request, {
     approvedPricingRules: pricingRules.map((r) => ({
       id: r.id,
       ruleCode: r.ruleCode,
@@ -109,9 +144,16 @@ export async function previewV2CommercialPricing(
       maxDiscountAllowed: r.maxDiscountAllowed != null ? Number(r.maxDiscountAllowed) : null,
     })),
   });
+  // The insurance part of the freight is worked out on this final price (OneFlow insures the price).
+  const freight = priced.success ? freightForPrice(freightBase, priced.finalSellingPriceExact || priced.finalSellingPrice) : freightBase?.freight ?? 0;
+  const result = priced.success ? withFreightOnTop(priced, freight) : priced;
 
   const preview: V2CommercialPricingPreview = {
     materialCost,
+    costBase,
+    freight,
+    costBaseBasis,
+    costBaseLabel: costBaseLabel(costBaseBasis),
     costingCurrency,
     pricingCurrency,
     finalSellingPrice: result.success ? result.finalSellingPrice : null,
@@ -124,8 +166,7 @@ export async function previewV2CommercialPricing(
     costingCalculationId: calculation.id,
     drumPlanId: calculation.drumPlanId,
     decision5Status: DECISION5_STATUS,
-    boundaryNote:
-      'Commercial pricing consumes frozen engineering materialCost only — Direct RM is never recalculated here.',
+    boundaryNote: pricingBoundaryNote(costBaseBasis),
   };
 
   await appendServerAudit({
@@ -136,6 +177,9 @@ export async function previewV2CommercialPricing(
     action: result.success ? 'PREVIEW' : 'PREVIEW_BLOCKED',
     newValue: {
       materialCost,
+      costBase,
+      costBaseBasis,
+      freight,
       costingCurrency,
       pricingCurrency,
       finalSellingPrice: preview.finalSellingPrice,

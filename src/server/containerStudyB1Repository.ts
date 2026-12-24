@@ -284,10 +284,14 @@ export async function captureInputSnapshotFromConfirmedDrumPlan(
     if (!pin.cuttingLengthRequirementId) {
       throw issue('VALIDATION_FAILED', 'Drum plan is missing cutting-length requirement lineage.');
     }
+    // A drum plan can cover several cutting lengths (Costing done writes one per cable): each drum line keeps the
+    // requirement of its own cutting length, and the plan's requirement where the line has none.
+    const requirementByPlanLine = new Map(drumPlan.lines.map((l) => [l.id, l.cuttingLengthRequirementId]));
 
     for (const line of planLines) {
       const master = await resolveMasterPin(line.drumMasterId, line.drumCode);
       const packing = await resolvePackingForDrum(line.drumCode, line.drumMasterId);
+      const lineRequirementId = requirementByPlanLine.get(line.id) || pin.cuttingLengthRequirementId;
       pin.drumLinePins.push({
         v2DrumPlanLineId: line.id,
         lineNo: line.lineNo,
@@ -296,7 +300,7 @@ export async function captureInputSnapshotFromConfirmedDrumPlan(
         plannedCableLengthM: line.plannedCableLengthM,
         inquiryId: study.inquiryId,
         inquiryLineId: resolvedLineId,
-        cuttingLengthRequirementId: pin.cuttingLengthRequirementId,
+        cuttingLengthRequirementId: lineRequirementId,
         cuttingLengthPlanId: drumPlan.cuttingLengthPlanId,
         drumPlanId: drumPlan.id,
         cableMaterialNumber: pin.cableMaterialNumber,
@@ -311,7 +315,7 @@ export async function captureInputSnapshotFromConfirmedDrumPlan(
             ...d,
             inquiryId: study.inquiryId,
             inquiryLineId: resolvedLineId,
-            cuttingLengthRequirementId: pin.cuttingLengthRequirementId,
+            cuttingLengthRequirementId: lineRequirementId,
             drumPlanId: drumPlan.id,
             drumPlanLineId: line.id,
             cableLengthM: line.cuttingLengthM,

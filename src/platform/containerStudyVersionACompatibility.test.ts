@@ -17,6 +17,9 @@ import {
   CONTAINER_STUDY_DRUM_PLAN_UNCONFIRMED_MESSAGE,
   CONTAINER_STUDY_PHYSICAL_SCHEDULE_MISSING_MESSAGE,
 } from '../domain/inquiryContainerStudyPresentation';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_VATEST = randomTestPassword('VATest');
 
 dotenv.config();
 
@@ -68,7 +71,7 @@ describe('Container Study Version A compatibility', () => {
         email: `va-int-${suffix}@test.local`,
         fullName: 'VA Internal',
         userType: 'internal',
-        passwordHash: await hashPassword('VATest@2026!'),
+        passwordHash: await hashPassword(PW_VATEST),
         status: 'ACTIVE',
       },
     });
@@ -78,7 +81,7 @@ describe('Container Study Version A compatibility', () => {
         email: `va-a-${suffix}@test.local`,
         fullName: 'VA A',
         userType: 'customer',
-        passwordHash: await hashPassword('VATest@2026!'),
+        passwordHash: await hashPassword(PW_VATEST),
         status: 'ACTIVE',
       },
     });
@@ -88,7 +91,7 @@ describe('Container Study Version A compatibility', () => {
         email: `va-b-${suffix}@test.local`,
         fullName: 'VA B',
         userType: 'customer',
-        passwordHash: await hashPassword('VATest@2026!'),
+        passwordHash: await hashPassword(PW_VATEST),
         status: 'ACTIVE',
       },
     });
@@ -151,17 +154,17 @@ describe('Container Study Version A compatibility', () => {
     const loginInt = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: internal.email, password: 'VATest@2026!' }),
+      body: JSON.stringify({ email: internal.email, password: PW_VATEST }),
     });
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'VATest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_VATEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'VATest@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_VATEST }),
     });
     assert.equal(loginInt.status, 200, loginInt.body.error);
     assert.equal(loginA.status, 200, loginA.body.error);

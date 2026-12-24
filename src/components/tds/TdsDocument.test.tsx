@@ -30,7 +30,8 @@ describe('TdsDocument — structure of the printed sheet (reference layout)', ()
   const markup = html(cable);
 
   it('has the header branding, title, category, document metadata and material number', () => {
-    assert.match(markup, /alt="Energya Cables — Elsewedy Helal"/);
+    assert.match(markup, /<img class="tds-logo" src="\/brand\/energya-cables-logo-white\.png" alt="Energya Cables"/);
+    assert.match(markup, /<svg class="tds-wordmark"[^>]*aria-label="Elsewedy Helal"[^>]*data-wordmark="elsewedy-helal"/);
     assert.match(markup, />TECHNICAL DATA SHEET</);
     assert.match(markup, />LOW VOLTAGE POWER CABLE</);
     assert.match(markup, /Document:<\/b> TDS-10000654/);
@@ -73,6 +74,18 @@ describe('TdsDocument — structure of the printed sheet (reference layout)', ()
   it('matches the reference electrical + specification values', () => {
     assert.match(markup, /<td>1 X 95<\/td><td>0\.193<\/td><td>0\.231<\/td>/);
     assert.match(markup, /<td>1 X 95<\/td><td>18\.2<\/td><td>1078<\/td><td>275<\/td><td>—<\/td><td>wooden drum<\/td>/);
+  });
+});
+
+describe('TdsDocument — Elsewedy Helal wordmark', () => {
+  it('is drawn as vector strokes in the header band (no font needed), white letters with orange accents', () => {
+    const markup = html(cable);
+    const head = markup.slice(markup.indexOf('<header class="tds-head">'), markup.indexOf('</header>'));
+    const svg = head.slice(head.indexOf('<svg class="tds-wordmark"'));
+    const strokes = svg.match(/<path d="M[^"]+" stroke="#[0-9a-f]{6}"/g) || [];
+    assert.ok(strokes.length >= 20, 'every letter is drawn');
+    assert.ok(svg.includes('stroke="#ffffff"') && svg.includes('stroke="#f08a24"'));
+    assert.doesNotMatch(svg, /<text/, 'no text element, so no font dependency');
   });
 });
 

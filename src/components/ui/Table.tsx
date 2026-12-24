@@ -1,43 +1,52 @@
 import React from 'react';
 
 /**
- * Design-system Table primitives — a bordered, rounded container with a
- * light-gray sticky-friendly header, matching the UI Kit tables.
+ * Design-system Table primitives. Item 9.5: one calm table for the whole app. The styling lives
+ * once in the .eq-table class in src/index.css (36px rows, 11px uppercase labels with letter
+ * spacing, a light header); a figure column passes `numeric` to right-align it in tabular digits.
+ * The panel around it takes the shared panel radius and shadow (item 9.3).
  * Compose as: <Table><THead>…</THead><TBody>…</TBody></Table>.
  */
-export const Table: React.FC<{ children: React.ReactNode; className?: string }> = ({
+export const Table: React.FC<{ children: React.ReactNode; className?: string; minWidth?: number }> = ({
   children,
   className = '',
+  minWidth,
 }) => (
-  <div className={`overflow-auto border border-slate-200 rounded-none bg-white ${className}`}>
-    <table className="min-w-full text-sm">{children}</table>
+  <div className={`eq-panel overflow-auto ${className}`}>
+    <table className="eq-table min-w-full" style={minWidth ? { minWidth } : undefined}>
+      {children}
+    </table>
   </div>
 );
 
-export const THead: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <thead>{children}</thead>
-);
+export const THead: React.FC<{ children: React.ReactNode }> = ({ children }) => <thead>{children}</thead>;
 
-export const TBody: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <tbody>{children}</tbody>
-);
+export const TBody: React.FC<{ children: React.ReactNode }> = ({ children }) => <tbody>{children}</tbody>;
 
 export const Tr: React.FC<React.HTMLAttributes<HTMLTableRowElement>> = ({ className = '', ...props }) => (
   <tr className={className} {...props} />
 );
 
-export const Th: React.FC<{ children: React.ReactNode; className?: string }> = ({
+export interface CellProps extends React.TdHTMLAttributes<HTMLTableCellElement> {
+  children?: React.ReactNode;
+  className?: string;
+  /** A figure column: right-aligned, tabular digits. */
+  numeric?: boolean;
+}
+
+export const Th: React.FC<CellProps & React.ThHTMLAttributes<HTMLTableHeaderCellElement>> = ({
   children,
   className = '',
+  numeric = false,
+  ...props
 }) => (
-  <th
-    className={`px-3 py-2.5 text-left text-[12px] font-semibold text-slate-600 bg-[var(--color-surface-subtle)] border-b border-slate-200 ${className}`}
-  >
+  <th scope="col" className={`${numeric ? 'eq-num' : ''} ${className}`.trim() || undefined} {...props}>
     {children}
   </th>
 );
 
-export const Td: React.FC<{ children: React.ReactNode; className?: string }> = ({
-  children,
-  className = '',
-}) => <td className={`px-3 py-2.5 border-b border-slate-100 text-slate-800 ${className}`}>{children}</td>;
+export const Td: React.FC<CellProps> = ({ children, className = '', numeric = false, ...props }) => (
+  <td className={`${numeric ? 'eq-num' : ''} text-slate-800 ${className}`.trim()} {...props}>
+    {children}
+  </td>
+);

@@ -1,8 +1,24 @@
 import { Router, type Response } from 'express';
+import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
+import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
+import { projectInquiryForActor } from './commercialProjection';
 import { getPrisma } from './db';
-import { listDestinationPorts } from './shippingCostRepository';
+import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippingCostRepository';
+import {
+  assertCustomerPortalPermission,
+  assertCustomerPortalPermissionCode,
+  ensureDefaultCustomerPortalPermissions,
+} from './customerPortalPermissions';
+import { hashPassword } from '../domain/passwordService';
+import { appendServerAudit } from './serverAudit';
+import { customerShippingIsRestricted } from './customerShippingPolicy';
+import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
+import { accessoriesAreRestricted, customerAccessoryPolicies, customerShippingPolicies } from './customerPolicyLookups';
+import { listAccessories } from './accessoryRepository';
+import { listCustomerDocuments } from './customerDocumentRepository';
+import { customerScopeGateDenial } from './customerScope';
 
 export const customerPortalRouter = Router();
 
@@ -16,19 +32,249 @@ async function requireCustomerActor(authorization: string | undefined, res: Resp
     res.status(403).json({ error: 'This endpoint is for customer users only.', code: 'FORBIDDEN' });
     return null;
   }
+  // P4: every customer portal path needs exactly one established company; no or several companies is a 403.
+  const denied = await customerScopeGateDenial(actor);
+  if (denied) {
+    res.status(403).json({ error: denied.message, code: denied.code });
+    return null;
+  }
   return actor;
 }
+
+async function requireCustomerOwnerManager(actor: RequestActor, res: Response) {
+  const prisma = getPrisma();
+  const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+  if (!prisma || !actor.id || scope.length === 0) {
+    res.status(403).json({ error: 'Customer ownership scope is required.', code: 'FORBIDDEN' });
+    return null;
+  }
+  const link = await prisma.customerUser.findFirst({
+    where: { userAccountId: actor.id, customerId: { in: scope }, ...ACTIVE_COMPANY_LINK },
+    include: { customer: { select: { id: true, code: true, ownersCanManageUsers: true } } },
+  });
+  if (!link || link.customerRole !== 'OWNER' || !link.customer.ownersCanManageUsers) {
+    res.status(403).json({ error: 'Only an active customer owner may manage portal users.', code: 'FORBIDDEN' });
+    return null;
+  }
+  return { prisma, scope, customerId: link.customer.id };
+}
+
+export function requireCustomerScope(actor: RequestActor, res: Pick<Response, 'status'>): string[] | null {
+  const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+  if (scope.length === 0) {
+    res.status(403).json({ error: 'An active customer assignment is required.', code: 'CUSTOMER_SCOPE_REQUIRED' });
+    return null;
+  }
+  return scope;
+}
+
+customerPortalRouter.get('/profile', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const prisma = getPrisma();
+    const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+    if (!prisma || scope.length === 0) return res.status(404).json({ error: 'Customer profile not found.', code: 'NOT_FOUND' });
+    const customer = await prisma.customer.findFirst({
+      where: { id: { in: scope }, status: 'ACTIVE' },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        legalName: true,
+        countryCode: true,
+        defaultCurrency: true,
+        defaultIncoterm: true,
+        companyLogoUrl: true,
+        companyTagline: true,
+        registrationNumber: true,
+        contractStartDate: true,
+        contractEndDate: true,
+        brandPrimaryColor: true,
+        brandSecondaryColor: true,
+        commercialConditions: true,
+        catalogPolicy: true,
+        drumPolicy: true,
+        shippingPolicy: true,
+        accessoryPolicy: true,
+        ownersCanManageUsers: true,
+      },
+      orderBy: { code: 'asc' },
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer profile not found.', code: 'NOT_FOUND' });
+    res.json({ profile: customer });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to load customer profile.', code: 'INTERNAL_ERROR' });
+  }
+});
+
+customerPortalRouter.get('/accessories', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:CATALOG:VIEW');
+    const prisma = getPrisma();
+    const ids = requireCustomerScope(actor, res);
+    if (!ids) return;
+    // A6: the company's accessory policy applies whatever its status.
+    const restricted = prisma ? accessoriesAreRestricted(await customerAccessoryPolicies(prisma, ids)) : false;
+    if (!restricted) return res.json({ accessories: await listAccessories(true), restricted: false });
+    const assignments = await prisma?.customerAccessoryAssignment.findMany({ where: { customerId: { in: ids }, available: true }, include: { accessory: true }, orderBy: { accessoryCode: 'asc' } });
+    res.json({ accessories: (assignments || []).map((a) => a.accessory), restricted: true });
+  } catch (err) {
+    const error = err as Error & { code?: string };
+    res.status(error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
+  }
+});
+
+customerPortalRouter.get('/documents', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:DOCUMENT:VIEW');
+    const ids = actor.customerMasterIds ?? [];
+    const documents = (await Promise.all(ids.map((id) => listCustomerDocuments(id, true)))).flat();
+    res.json({ documents: documents.map((document) => ({ ...document, storedFile: { id: document.storedFile.id, fileName: document.storedFile.fileName, mimeType: document.storedFile.mimeType, sizeBytes: document.storedFile.sizeBytes, createdAt: document.storedFile.createdAt } })) });
+  } catch (err) {
+    const error = err as Error & { code?: string };
+    res.status(error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN' ? 403 : 500).json({ error: error.message, code: error.code || 'INTERNAL_ERROR' });
+  }
+});
+
+customerPortalRouter.get('/users', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:USER:VIEW');
+    const prisma = getPrisma();
+    const scope = actor.customerMasterIds?.length ? actor.customerMasterIds : actor.customerId ? [actor.customerId] : [];
+    if (!prisma || scope.length === 0) return res.json({ users: [] });
+    const links = await prisma.customerUser.findMany({
+      where: { customerId: { in: scope } },
+      orderBy: [{ customerId: 'asc' }, { assignedAt: 'asc' }],
+      include: {
+        customer: { select: { id: true, code: true, name: true } },
+        userAccount: { select: { id: true, email: true, fullName: true, username: true, status: true } },
+        permissions: { where: { active: true }, select: { permissionCode: true } },
+      },
+    });
+    res.json({ users: links.map((link) => ({
+      id: link.id,
+      status: link.status,
+      customerRole: link.customerRole,
+      assignedAt: link.assignedAt,
+      customer: link.customer,
+      user: link.userAccount,
+      permissionCodes: link.permissions.map((permission) => permission.permissionCode),
+    })) });
+  } catch (err) {
+    res.status(403).json({ error: err instanceof Error ? err.message : 'Unable to list customer users.', code: 'FORBIDDEN' });
+  }
+});
+
+customerPortalRouter.post('/users', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const manager = await requireCustomerOwnerManager(actor, res);
+    if (!manager) return;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const fullName = String(req.body?.fullName || '').trim();
+    const temporaryPassword = String(req.body?.temporaryPassword || '');
+    if (!email || !fullName || temporaryPassword.length < 12) {
+      return res.status(400).json({ error: 'email, fullName, and a temporaryPassword of at least 12 characters are required.', code: 'VALIDATION_FAILED' });
+    }
+    const customerId = manager.customerId;
+    const existing = await manager.prisma.userAccount.findFirst({ where: { OR: [{ email }, { username: email }] }, select: { id: true } });
+    if (existing) return res.status(409).json({ error: 'A user with this email already exists.', code: 'CONFLICT' });
+    const passwordHash = await hashPassword(temporaryPassword);
+    const created = await manager.prisma.$transaction(async (tx) => {
+      const user = await tx.userAccount.create({
+        data: {
+          username: email,
+          email,
+          fullName,
+          passwordHash,
+          passwordChangedAt: new Date(),
+          userType: 'customer',
+          customerId,
+          createdBy: actor.id,
+        },
+      });
+      const role = await tx.role.findUnique({ where: { code: 'CUSTOMER_USER' } });
+      if (!role) throw Object.assign(new Error('Customer user role is not configured.'), { code: 'CONFIGURATION_REQUIRED', http: 503 });
+      await tx.userRole.create({ data: { userId: user.id, roleId: role.id, assignedBy: actor.id } });
+      const link = await tx.customerUser.create({ data: { customerId, userAccountId: user.id, customerRole: 'USER', assignedBy: actor.id } });
+      await ensureDefaultCustomerPortalPermissions(tx, link.id, actor.id || actor.email || 'portal-owner');
+      return link;
+    });
+    await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerUser', entityId: created.id, action: 'CREATE_PORTAL_USER', newValue: { customerId, email, userId: created.userAccountId } });
+    res.status(201).json({ user: { id: created.id, status: created.status, customerRole: created.customerRole, userId: created.userAccountId, email, fullName } });
+  } catch (err) {
+    const error = err as Error & { code?: string; http?: number };
+    res.status(error.http || (error.code === 'CONFLICT' ? 409 : 400)).json({ error: error.message, code: error.code || 'BAD_REQUEST' });
+  }
+});
+
+customerPortalRouter.patch('/users/:id', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const manager = await requireCustomerOwnerManager(actor, res);
+    if (!manager) return;
+    const link = await manager.prisma.customerUser.findFirst({ where: { id: req.params.id, customerId: { in: manager.scope } } });
+    if (!link) return res.status(404).json({ error: 'Customer user assignment not found.', code: 'NOT_FOUND' });
+    const status = req.body?.status === 'INACTIVE' ? 'INACTIVE' : req.body?.status === 'ACTIVE' ? 'ACTIVE' : null;
+    if (!status) return res.status(400).json({ error: 'status must be ACTIVE or INACTIVE.', code: 'VALIDATION_FAILED' });
+    const updated = await manager.prisma.customerUser.update({ where: { id: link.id }, data: { status }, include: { userAccount: true } });
+    res.json({ user: { id: updated.id, status: updated.status, customerRole: updated.customerRole, user: { id: updated.userAccount.id, email: updated.userAccount.email, fullName: updated.userAccount.fullName } } });
+  } catch (err) {
+    res.status(403).json({ error: err instanceof Error ? err.message : 'Unable to update customer user.', code: 'FORBIDDEN' });
+  }
+});
+
+customerPortalRouter.put('/users/:id/permissions', async (req, res) => {
+  const actor = await requireCustomerActor(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    const manager = await requireCustomerOwnerManager(actor, res);
+    if (!manager) return;
+    const link = await manager.prisma.customerUser.findFirst({
+      where: { id: req.params.id, customerId: { in: manager.scope } },
+      include: { permissions: { where: { active: true }, select: { permissionCode: true } } },
+    });
+    if (!link) return res.status(404).json({ error: 'Customer user assignment not found.', code: 'NOT_FOUND' });
+    const rawCodes = Array.isArray(req.body?.permissionCodes) ? req.body.permissionCodes : [];
+    const permissionCodes = [...new Set<string>(rawCodes.map((code: unknown) => String(code).trim()).filter(Boolean))];
+    permissionCodes.forEach(assertCustomerPortalPermissionCode);
+    const previous = link.permissions.map((permission) => permission.permissionCode);
+    await manager.prisma.$transaction(async (tx) => {
+      await tx.customerUserPermission.deleteMany({ where: { customerUserId: link.id } });
+      if (permissionCodes.length) {
+        await tx.customerUserPermission.createMany({
+          data: permissionCodes.map((permissionCode) => ({ customerUserId: link.id, permissionCode, createdBy: actor.id })),
+        });
+      }
+    });
+    await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'CustomerUser', entityId: link.id, action: 'UPDATE_PORTAL_PERMISSIONS', oldValue: { permissionCodes: previous }, newValue: { permissionCodes } });
+    res.json({ userId: link.userAccountId, permissionCodes });
+  } catch (err) {
+    const error = err as Error & { code?: string };
+    res.status(error.code === 'VALIDATION_FAILED' ? 400 : 403).json({ error: error.message, code: error.code || 'FORBIDDEN' });
+  }
+});
 
 /** List inquiries belonging to this customer. */
 customerPortalRouter.get('/inquiries', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
-    const customerMasterIds = actor.customerMasterIds?.length ? actor.customerMasterIds : undefined;
-    const customerId = actor.customerId;
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
+    const customerMasterIds = requireCustomerScope(actor, res);
+    if (!customerMasterIds) return;
     const result = await listInquiries({
       customerMasterIds,
-      customerId: customerMasterIds ? undefined : customerId,
+      customerId: undefined,
       isCurrent: true,
       sortBy: 'updatedAt',
       sortDir: 'desc',
@@ -53,6 +299,10 @@ customerPortalRouter.get('/inquiries', async (req, res) => {
       pageSize: result.pageSize,
     });
   } catch (err) {
+    const error = err as Error & { code?: string };
+    if (error.code === 'FORBIDDEN' || error.code === 'UNAUTHORIZED') {
+      return res.status(403).json({ error: error.message, code: error.code });
+    }
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load inquiries.' });
   }
 });
@@ -62,7 +312,7 @@ customerPortalRouter.get('/inquiries/:id', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
-    const inquiry = await getInquiryById(req.params.id);
+    const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) {
       res.status(404).json({ error: 'Inquiry not found.' });
       return;
@@ -75,7 +325,7 @@ customerPortalRouter.get('/inquiries/:id', async (req, res) => {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
-    res.json({ inquiry });
+    res.json({ inquiry: projectInquiryForActor(inquiry, actor) });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load inquiry.' });
   }
@@ -105,6 +355,7 @@ customerPortalRouter.get('/quotations', async (req, res) => {
       select: {
         id: true,
         quotationNumber: true,
+        issuedAt: true,
         status: true,
         versionNo: true,
         createdAt: true,
@@ -117,7 +368,7 @@ customerPortalRouter.get('/quotations', async (req, res) => {
     res.json({
       quotations: quotations.map((q) => ({
         id: q.id,
-        quotationNumber: q.quotationNumber,
+        quotationNumber: customerOfferNumberLabel(q),
         status: q.status,
         version: q.versionNo,
         currency: q.currency,
@@ -137,6 +388,17 @@ customerPortalRouter.get('/destination-ports', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
   try {
+    const prisma = getPrisma();
+    const scope = requireCustomerScope(actor, res);
+    if (!scope) return;
+    // A6: the company's shipping policy applies whatever its status.
+    const policies = prisma ? await customerShippingPolicies(prisma, scope) : [];
+    const restricted = customerShippingIsRestricted(policies);
+    if (restricted) {
+      const combinations = (await Promise.all(scope.map((customerId) => listCustomerDeliveryCombinations(customerId)))).flat();
+      const unique = new Map(combinations.map((row) => [row.destinationPortCode, { code: row.destinationPortCode, name: row.destinationPortName, countryCode: row.countryCode }]));
+      return res.json({ ports: [...unique.values()] });
+    }
     const ports = await listDestinationPorts({ active: true });
     res.json({ ports: ports.map((p) => ({ code: p.code, name: p.name, countryCode: p.countryCode })) });
   } catch (err) {
@@ -159,6 +421,7 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
       select: {
         id: true,
         quotationNumber: true,
+        issuedAt: true,
         status: true,
         versionNo: true,
         createdAt: true,
@@ -205,7 +468,7 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
     res.json({
       quotation: {
         id: q.id,
-        quotationNumber: q.quotationNumber,
+        quotationNumber: customerOfferNumberLabel(q),
         status: q.status,
         quotationDate: q.createdAt,
         currency: q.currency,

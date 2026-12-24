@@ -278,6 +278,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                 <div className="rounded-none border border-slate-200 overflow-hidden">
                   <CableConfiguratorV2
                     v2InquiryId={inquiry.id}
+                    v2InquiryCommercialMetadata={inquiry.commercialMetadata}
                     v2LineId={line.id}
                     onConfigurationSaved={onV2ConfigurationSaved}
                   />

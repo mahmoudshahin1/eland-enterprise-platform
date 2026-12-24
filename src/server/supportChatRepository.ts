@@ -105,26 +105,39 @@ export async function getOrCreateSupportChatSession(actor: RequestActor, channel
     return projectSession(filterSessionForActor(existing, actor));
   }
 
-  const created = await prisma.supportChatSession.create({
-    data: {
-      customerId,
-      channel,
-      engineerStatus: 'AVAILABLE',
-      createdBy: actorLabel(actor),
-      messages:
-        channel === 'AI_ASSISTANT'
-          ? {
-              create: {
-                role: 'ASSISTANT',
-                visibility: 'CUSTOMER',
-                body: supportChatGreeting(actorFirstName(actor.name)),
-                createdByName: 'Energya Assistant',
-              },
-            }
-          : undefined,
-    },
-    include: sessionInclude,
-  });
+  let created;
+  try {
+    created = await prisma.supportChatSession.create({
+      data: {
+        customerId,
+        channel,
+        engineerStatus: 'AVAILABLE',
+        createdBy: actorLabel(actor),
+        messages:
+          channel === 'AI_ASSISTANT'
+            ? {
+                create: {
+                  role: 'ASSISTANT',
+                  visibility: 'CUSTOMER',
+                  body: supportChatGreeting(actorFirstName(actor.name)),
+                  createdByName: 'Energya Assistant',
+                },
+              }
+            : undefined,
+      },
+      include: sessionInclude,
+    });
+  } catch (err) {
+    // The page can ask twice at once on a first visit (or two tabs open): the other request created the chat a
+    // moment earlier, so read and use that one.
+    if ((err as { code?: string })?.code !== 'P2002') throw err;
+    const raced = await prisma.supportChatSession.findUnique({
+      where: { customerId_channel: { customerId, channel } },
+      include: sessionInclude,
+    });
+    if (!raced) throw err;
+    created = raced;
+  }
   return projectSession(filterSessionForActor(created, actor));
 }
 

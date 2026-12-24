@@ -1,4 +1,5 @@
 import React from 'react';
+import { realQuotationNumber } from '../../domain/quotationDraftNumber';
 import { CheckCircle2, AlertTriangle, XCircle, Loader2 } from 'lucide-react';
 import type { VipCalculateResultDto } from '../../services/v2InquiryConfigurationApiService';
 
@@ -95,7 +96,9 @@ function stageFromResult(result: VipCalculateResultDto | null, loading: boolean)
       id: 'quotation',
       label: 'Quotation',
       detail: quote
-        ? `Quotation ${quote.quotationNumber} created. Approval and issue remain governed.`
+        ? realQuotationNumber(quote)
+          ? `Quotation ${realQuotationNumber(quote)} created. Approval and issue remain governed.`
+          : 'Draft quotation created. Approval and issue remain governed.'
         : offerBlocked
           ? 'Quotation was not issued as generated because the financial offer snapshot was not created.'
           : 'Waiting.',

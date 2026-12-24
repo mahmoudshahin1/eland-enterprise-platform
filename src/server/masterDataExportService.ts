@@ -1,3 +1,4 @@
+import { bomLinesCostingReads } from './bomVersionRepository';
 import { writeAudit } from './identityService';
 import type { RequestActor } from './auth';
 import { requirePrisma } from './identityService';
@@ -12,6 +13,7 @@ import {
   workbookToBuffer,
 } from './excelWorkbook';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
+import { REGION_LABEL } from '../domain/quotationFlow';
 import { issue } from '../platform/errors/domainError';
 
 export type MasterExportEntity =
@@ -55,7 +57,7 @@ function filename(entity: string) {
 export async function exportMasterDataExcel(
   actor: RequestActor,
   entity: MasterExportEntity,
-  filter: { q?: string; status?: string; type?: string } = {}
+  filter: { q?: string; status?: string; type?: string; region?: string } = {}
 ): Promise<{ buffer: Buffer; filename: string; rowCounts: Record<string, number> }> {
   const prisma = requirePrisma();
   const wb = createWorkbook();
@@ -72,6 +74,7 @@ export async function exportMasterDataExcel(
       'Country',
       'Status',
       'Type',
+      'Default Region',
       'Classification',
       'Segment',
       'Currency',
@@ -106,6 +109,7 @@ export async function exportMasterDataExcel(
           row.countryCode,
           row.status,
           row.type,
+          row.defaultMarketRegion ? REGION_LABEL[row.defaultMarketRegion] : null,
           profile.classificationName,
           profile.segmentName,
           profile.currencyCode,
@@ -220,6 +224,9 @@ export async function exportMasterDataExcel(
         'Clearance Mm',
         'Max Load Kg',
         'Empty Drum Net Weight Kg',
+        'Lagged Empty Drum Net Weight Kg',
+        'Lagged Outer Diameter Mm',
+        'Lagged Outer Width Mm',
         'Status',
         'Updated At',
       ],
@@ -234,6 +241,9 @@ export async function exportMasterDataExcel(
         excelNumber(row.clearanceMm),
         excelNumber(row.maxWeight),
         excelNumber(row.emptyDrumNetWeightKg),
+        excelNumber(row.laggedEmptyDrumNetWeightKg),
+        excelNumber(row.laggedOuterDiameterMm),
+        excelNumber(row.laggedOuterWidthMm),
         row.status,
         excelDate(row.updatedAt),
       ])
@@ -285,15 +295,18 @@ export async function exportMasterDataExcel(
     );
     rowCounts = { cables: cables.length };
   } else if (entity === 'cable-boms') {
+    // The lines Costing reads: one BOM version per cable (the one in force), or all of a cable that has none, said in "Note".
     const boms = (
-      await prisma.cableBomLine.findMany({
-        orderBy: [{ cableMaterialNumber: 'asc' }, { rawMaterialCode: 'asc' }],
-      })
+      await bomLinesCostingReads(
+        await prisma.cableBomLine.findMany({
+          orderBy: [{ cableMaterialNumber: 'asc' }, { rawMaterialCode: 'asc' }],
+        })
+      )
     ).filter((row) => matches(`${row.cableMaterialNumber} ${row.rawMaterialCode} ${row.itemCode || ''}`));
     appendFrozenSheet(
       wb,
       'Cable_BOM',
-      ['Cable Material Number', 'Raw Material Code', 'Item Code', 'Consumption', 'UOM', 'Scrap', 'BOM Version', 'Status'],
+      ['Cable Material Number', 'Raw Material Code', 'Item Code', 'Consumption', 'UOM', 'Scrap', 'BOM Version', 'Status', 'Note'],
       boms.map((row) => [
         row.cableMaterialNumber,
         row.rawMaterialCode,
@@ -303,6 +316,7 @@ export async function exportMasterDataExcel(
         excelNumber(row.scrap),
         excelNumber(row.bomVersion),
         row.status,
+        row.noVersionInForce ? 'No BOM version in force' : '',
       ])
     );
     rowCounts = { boms: boms.length };

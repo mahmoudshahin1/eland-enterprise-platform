@@ -37,6 +37,9 @@ import {
   resolveCustomerShippingCostRate,
   seedElandCustomerShippingCostRates,
 } from './customerShippingCostRepository';
+import { randomTestPassword } from './testCredentials';
+
+const PW_SHIPE2E = randomTestPassword('ShipE2E');
 
 dotenv.config();
 
@@ -262,7 +265,7 @@ describe('shipping cost master e2e — study snapshot issue freeze', () => {
         email: `scm-e2e-${suffix}@test.local`,
         fullName: 'Shipping E2E Admin',
         userType: 'internal',
-        passwordHash: await hashPassword('ShipE2E@2026!'),
+        passwordHash: await hashPassword(PW_SHIPE2E),
         status: 'ACTIVE',
       },
     });

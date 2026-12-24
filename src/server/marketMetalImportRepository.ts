@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { writeStoredFile } from './fileStorage';
+import type { RequestActor } from './auth';
 import {
   LmeExtractedRow,
   assertImportReadyToPublish,
@@ -25,12 +27,14 @@ export async function createMarketMetalImport(
     ? parseLmeOfficialPriceTable(input.tableText)
     : { sheetDate: null, confidence: 'LOW' as const, rows: [] as LmeExtractedRow[] };
   const image = input.imageBase64 ? Buffer.from(input.imageBase64, 'base64') : null;
+  const stored = image ? await writeStoredFile(actor as RequestActor, { fileName: input.sourceFileName || 'market-metal-import.bin', mimeType: input.mimeType || 'application/octet-stream', content: image }) : null;
   const batch = await prisma.marketMetalImportBatch.create({
     data: {
       status: 'IN_REVIEW',
       sourceFileName: input.sourceFileName || null,
       mimeType: input.mimeType || null,
-      image,
+      image: null,
+      storedFileId: stored?.id || null,
       extractedJson: extracted as unknown as Prisma.InputJsonValue,
       quoteDate: extracted.sheetDate ? new Date(extracted.sheetDate) : null,
       confidence: extracted.confidence,

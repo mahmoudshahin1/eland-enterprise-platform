@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type RecordStatus } from '@prisma/client';
 import { getPrisma } from './db';
 import {
   assertSafeExpression,
@@ -440,6 +440,15 @@ export async function approveCostingFormula(formulaId: string, actor: { id?: str
 // Formulas
 // ---------------------------------------------------------------------------
 
+/**
+ * CostingVariable never goes through the Import Center (RecordStatus.REVIEW is written only by
+ * cable/drum promotion, D5); this narrows the broader RecordStatus enum back to the three values
+ * VariableDefinition has always modeled, defensively treating an unexpected REVIEW as INACTIVE.
+ */
+function narrowVariableStatus(status: RecordStatus): 'ACTIVE' | 'INACTIVE' | 'SUPERSEDED' {
+  return status === 'REVIEW' ? 'INACTIVE' : status;
+}
+
 async function loadVariableRegistry(): Promise<VariableDefinition[]> {
   const prisma = requirePrisma();
   const vars = await prisma.costingVariable.findMany();
@@ -447,7 +456,7 @@ async function loadVariableRegistry(): Promise<VariableDefinition[]> {
     code: v.code,
     name: v.name,
     kind: v.kind,
-    status: v.status,
+    status: narrowVariableStatus(v.status),
     defaultValue: v.defaultValue != null ? v.defaultValue.toString() : null,
   }));
 }

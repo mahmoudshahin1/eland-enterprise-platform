@@ -1,7 +1,13 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
+import { salesPricingApprovalFor } from './salesPricingApproval';
+import { buildPricingAlarmView } from '../domain/pricingAlarms';
+import { vipQuotationPriceWarnings } from '../domain/vipPriceWarnings';
+import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
+import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
+import { issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
 import { InquiryStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
-import { resolveRequestActor } from './auth';
+import { resolveRequestActor, type RequestActor } from './auth';
 import {
   assertCanManageInquiry,
   assertCanMutateV2Quotation,
@@ -9,6 +15,9 @@ import {
   assertCanViewCustomerQuotation,
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
+import { isInternalActor, isVipCustomer, projectV2QuotationForCustomer } from './commercialProjection';
+import { calculateAnswerFor, commercialRecordFor, v2CostingRunFor } from './bomAccess';
+import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
   createV2Inquiry,
@@ -58,6 +67,7 @@ import {
   reviseV2Quotation,
 } from './v2QuotationRepository';
 import { generateV2QuotationPdf } from './v2QuotationPdfService';
+import { withLinesFreightAtCost } from './v2QuotationFreightAtCost';
 import { calculateInquiry, projectCalculateResultForActor } from './vipCalculateService';
 import {
   assertCanCalculateVipInquiry,
@@ -65,13 +75,18 @@ import {
   assertCanViewContainerStudy,
 } from './rbac';
 import { requireCostingInquiryAuth } from './costingInquiryAuth';
+import { closeSalesQuotationAsLost, getCustomerReplyState, recordCustomerReplyOnBehalf } from './customerReplyOnBehalfService';
+import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import {
   createContainerStudy,
   createShipmentGroup,
   listContainerStudiesForInquiry,
 } from './containerStudyRepository';
+import { resolveLegacyInquiryParam } from './legacyInquiryNumber';
 
 export const v2InquiryConfigurationRouter = Router();
+// Item 6: an old INQ number of a renumbered Sales quotation still opens it.
+v2InquiryConfigurationRouter.param('id', resolveLegacyInquiryParam);
 
 async function requireV2InquiryAuth(
   req: { headers: { authorization?: string } },
@@ -96,34 +111,6 @@ async function requireV2InquiryAuth(
     throw err;
   }
   return actor;
-}
-
-function projectCustomerQuotation(quotation: Record<string, unknown> | null) {
-  if (!quotation) return null;
-  const lines = Array.isArray(quotation.lines) ? quotation.lines : [];
-  return {
-    id: quotation.id,
-    quotationNumber: quotation.quotationNumber,
-    versionNo: quotation.versionNo,
-    status: quotation.status,
-    issuedAt: quotation.issuedAt,
-    validUntil: quotation.validUntil,
-    validityDays: quotation.validityDays,
-    commercialPricingStatus: quotation.commercialPricingStatus,
-    technicalOfferStatus: quotation.technicalOfferStatus,
-    commercialOfferStatus: quotation.commercialOfferStatus,
-    sellingPrice: quotation.sellingPrice,
-    customerDecision: quotation.customerDecision,
-    customerDecisionReason: quotation.customerDecisionReason,
-    customerDecisionAt: quotation.customerDecisionAt,
-    lines: lines.map((line: Record<string, unknown>) => ({
-      id: line.id,
-      lineNumber: line.lineNumber,
-      itemDescription: line.itemDescription,
-      plannedLengthM: line.plannedLengthM,
-      sellingPrice: line.sellingPrice,
-    })),
-  };
 }
 
 function handleErr(err: unknown, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
@@ -152,7 +139,7 @@ function handleErr(err: unknown, res: { status: (n: number) => { json: (b: unkno
   if (e.code === 'VALIDATION') {
     return res.status(400).json({ error: e.message, code: e.code });
   }
-  if (e.code === 'UNAUTHORIZED') return res.status(403).json({ error: e.message, code: e.code });
+  if (e.code === 'UNAUTHORIZED' || e.code === 'FORBIDDEN') return res.status(403).json({ error: e.message, code: e.code });
   if (e.code === 'COSTING_LOCKED' || e.code === 'DRUM_PLAN_REQUIRED' || e.code === 'COSTING_REQUIRED' || e.code === 'INQUIRY_PROCESS_ACTION_DENIED') {
     return res.status(409).json({ error: e.message, code: e.code });
   }
@@ -177,6 +164,7 @@ v2InquiryConfigurationRouter.get('/', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
     const result = await listV2Inquiries(actor, {
       page: req.query.page ? Number(req.query.page) : undefined,
       pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
@@ -192,6 +180,7 @@ v2InquiryConfigurationRouter.get('/:id', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;
   try {
+    await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW');
     const inquiry = await getV2Inquiry(req.params.id, actor);
     res.json({ inquiry });
   } catch (err) {
@@ -255,6 +244,14 @@ v2InquiryConfigurationRouter.post('/:id/submit', async (req, res) => {
     const inquiry = await submitV2Inquiry(req.params.id, actor);
     res.json({ inquiry });
   } catch (err) {
+    const e = err as Error & { code?: string };
+    if (e?.code === 'INQUIRY_PROCESS_ACTION_DENIED') {
+      return res.status(409).json({
+        error: e.message,
+        code: 'WRONG_WORKFLOW_FOR_ACTION',
+        correctAction: 'CALCULATE',
+      });
+    }
     handleErr(err, res);
   }
 });
@@ -518,8 +515,9 @@ v2InquiryConfigurationRouter.post('/:id/lines/:lineId/costing-runs/preview', asy
   if (!actor) return;
   try {
     assertCanRunV2Costing(actor);
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const result = await previewV2CostingRun(req.params.id, req.params.lineId, actor);
-    res.json(result);
+    res.json(v2CostingRunFor(actor, result));
   } catch (err) {
     handleErr(err, res);
   }
@@ -530,12 +528,13 @@ v2InquiryConfigurationRouter.post('/:id/lines/:lineId/costing-runs/calculate', a
   if (!actor) return;
   try {
     assertCanRunV2Costing(actor);
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const requestedResultId =
       typeof req.body?.containerStudyResultId === 'string' ? req.body.containerStudyResultId : undefined;
     const result = await calculateV2CostingRun(req.params.id, req.params.lineId, actor, {
       containerStudyResultId: requestedResultId,
     });
-    res.json(result);
+    res.json(v2CostingRunFor(actor, result));
   } catch (err) {
     handleErr(err, res);
   }
@@ -546,8 +545,9 @@ v2InquiryConfigurationRouter.get('/:id/lines/:lineId/costing-runs/current', asyn
   if (!actor) return;
   try {
     assertCanRunV2Costing(actor);
+    await assertMayViewLineCostBreakdown(actor, req.params.id);
     const result = await getV2CurrentCostingRun(req.params.id, req.params.lineId, actor);
-    res.json(result);
+    res.json({ run: result.run && v2CostingRunFor(actor, result.run) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -560,13 +560,14 @@ v2InquiryConfigurationRouter.get(
     if (!actor) return;
     try {
       assertCanRunV2Costing(actor);
+      await assertMayViewLineCostBreakdown(actor, req.params.id);
       const result = await getV2CostingRunLineage(
         req.params.id,
         req.params.lineId,
         req.params.calculationId,
         actor
       );
-      res.json(result);
+      res.json(v2CostingRunFor(actor, result));
     } catch (err) {
       handleErr(err, res);
     }
@@ -595,27 +596,78 @@ v2InquiryConfigurationRouter.get('/:id/quotation/readiness', async (req, res) =>
       return;
     }
     const stage = (req.query.stage as string) || 'ISSUE';
-    const result = await getV2QuotationReadiness(req.params.id, actor, stage as 'CREATE_DRAFT' | 'PRICE' | 'ISSUE');
+    const result = await getV2QuotationReadiness(req.params.id, actor, stage as 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE');
     res.json(result);
   } catch (err) {
     handleErr(err, res);
   }
 });
 
-v2InquiryConfigurationRouter.get('/:id/quotation', async (req, res) => {
-  const actor = await requireV2InquiryAuth(req, res);
-  if (!actor) return;
-  try {
-    assertCanViewCustomerQuotation(actor);
-    const quotation = await getV2CurrentQuotation(req.params.id, actor);
-    if (actor.userType === 'customer') {
-      return res.json({ quotation: projectCustomerQuotation(quotation as Record<string, unknown>) });
+/** What the quotation read needs; the route passes the real ones, a test passes stubs. */
+export interface V2QuotationReadDeps {
+  authenticate: (req: Request, res: Response) => Promise<RequestActor | null>;
+  /** Throws when the actor may not view the quotation. */
+  authorizeView: (actor: RequestActor) => Promise<void>;
+  getQuotation: typeof getV2CurrentQuotation;
+  pricingApprovalFor: typeof salesPricingApprovalFor;
+  /** B3: whether this user may make, price and issue the offer and create its Sales Order. */
+  offerOwnerFor: typeof salesOfferOwnerViewFor;
+}
+
+/**
+ * GET /:id/quotation. A customer gets the customer projection only (never freightAtCost or any cost); staff get the
+ * quotation with each line's recorded freight at cost, who may approve its pricing (D2, B4) and whether they may
+ * create, price and issue the offer and create its Sales Order (B3). Asked even before a draft exists (Create draft).
+ */
+export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
+  return async (req: Request, res: Response) => {
+    const actor = await deps.authenticate(req, res);
+    if (!actor) return;
+    try {
+      await deps.authorizeView(actor);
+      const quotation = await deps.getQuotation(req.params.id, actor);
+      // Owner decision 24 Dec: a VIP quotation priced with missing data says so, to the customer and to Sales. The
+      // field is sent only then: every other answer is as before. Ordinary customers get the filtered view and,
+      // an ordinary customer never gets the warning field, even on a VIP-recorded inquiry.
+      const priceWarnings = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
+      const warned = <T extends object>(view: T | null) => (view && priceWarnings.length > 0 ? { ...view, priceWarnings } : view);
+      if (!isInternalActor(actor)) {
+        return res.json({ quotation: warned(projectV2QuotationForCustomer(quotation as Record<string, unknown>)) });
+      }
+      // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
+      const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
+      // D12: each line's alarm codes in plain words, and whether a stored approval still covers them.
+      const pricingAlarm = quotation
+        ? buildPricingAlarmView(
+            pricingApproval?.applies === true,
+            quotation.lines.map((l) => ({ id: l.id, lineNumber: l.lineNumber, alarmCodes: (l as { alarmCodes?: unknown }).alarmCodes })),
+            (quotation as { pricingAlarmApprovedCodes?: unknown }).pricingAlarmApprovedCodes
+          )
+        : null;
+      // B3: who may press Create draft, Price, Issue and Create Sales Order (the server checks again on each step).
+      const offerOwner = await deps.offerOwnerFor(req.params.id, actor);
+      // Staff only: the freight at cost the Price step recorded in each line's price, so Sales sees why it is higher.
+      const view = quotation ? commercialRecordFor(actor, withLinesFreightAtCost(quotation)) : quotation;
+      res.json({ quotation: warned(view), pricingApproval, pricingAlarm, offerOwner });
+    } catch (err) {
+      handleErr(err, res);
     }
-    res.json({ quotation });
-  } catch (err) {
-    handleErr(err, res);
-  }
-});
+  };
+}
+
+v2InquiryConfigurationRouter.get(
+  '/:id/quotation',
+  v2QuotationReadHandler({
+    authenticate: requireV2InquiryAuth,
+    authorizeView: async (actor) => {
+      await assertCustomerPortalPermission(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW');
+      assertCanViewCustomerQuotation(actor);
+    },
+    getQuotation: getV2CurrentQuotation,
+    pricingApprovalFor: salesPricingApprovalFor,
+    offerOwnerFor: salesOfferOwnerViewFor,
+  })
+);
 
 v2InquiryConfigurationRouter.post('/:id/calculate', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
@@ -623,10 +675,8 @@ v2InquiryConfigurationRouter.post('/:id/calculate', async (req, res) => {
   try {
     assertCanCalculateVipInquiry(actor);
     const body = (req.body || {}) as { recalculate?: boolean };
-    const result = projectCalculateResultForActor(
-      await calculateInquiry(req.params.id, actor, { recalculate: body.recalculate === true }),
-      actor
-    );
+    const calculated = await calculateInquiry(req.params.id, actor, { recalculate: body.recalculate === true });
+    const result = calculateAnswerFor(actor, projectCalculateResultForActor(calculated, actor));
     const status = result.status === 'COMPLETED' ? 200 : 409;
     res.status(status).json({ result });
   } catch (err) {
@@ -641,7 +691,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation', async (req, res) => {
     assertCanMutateV2Quotation(actor);
     const body = (req.body || {}) as { validityDays?: number };
     const quotation = await createV2QuotationDraft(req.params.id, actor, body);
-    res.status(201).json({ quotation });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -652,9 +702,10 @@ v2InquiryConfigurationRouter.post('/:id/quotation/price', async (req, res) => {
   if (!actor) return;
   try {
     assertCanMutateV2Quotation(actor);
-    const body = (req.body || {}) as { requestedDiscountPercentage?: number };
-    const quotation = await persistV2QuotationPricing(req.params.id, actor, body);
-    res.json({ quotation });
+    // Only these two are taken from the request: the VIP options of the function are the server's own.
+    const body = (req.body || {}) as { requestedDiscountPercentage?: number; terms?: unknown };
+    const quotation = await persistV2QuotationPricing(req.params.id, actor, { requestedDiscountPercentage: body.requestedDiscountPercentage, terms: body.terms });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -665,8 +716,9 @@ v2InquiryConfigurationRouter.post('/:id/quotation/approve', async (req, res) => 
   if (!actor) return;
   try {
     assertCanMutateV2Quotation(actor);
-    const quotation = await approveV2Quotation(req.params.id, actor);
-    res.json({ quotation });
+    const body = (req.body || {}) as { alarmApprovalReason?: string };
+    const quotation = await approveV2Quotation(req.params.id, actor, { alarmApprovalReason: body.alarmApprovalReason });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -679,7 +731,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/return', async (req, res) => {
     assertCanMutateV2Quotation(actor);
     const body = (req.body || {}) as { reason?: string };
     const quotation = await returnV2Quotation(req.params.id, actor, String(body.reason || ''));
-    res.json({ quotation });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -698,7 +750,40 @@ v2InquiryConfigurationRouter.post('/:id/quotation/customer-decision', async (req
       decision,
       reason: body.reason,
     });
-    res.json({ quotation: actor.userType === 'customer' ? projectCustomerQuotation(quotation as unknown as Record<string, unknown>) : quotation });
+    res.json({ quotation: isInternalActor(actor) ? commercialRecordFor(actor, quotation) : projectV2QuotationForCustomer(quotation as unknown as Record<string, unknown>) });
+  } catch (err) {
+    handleErr(err, res);
+  }
+});
+
+/** B2: the customer's reply as Sales sees it on the Sales quotation page (record it, close as lost). */
+v2InquiryConfigurationRouter.get('/:id/quotation/customer-reply', async (req, res) => {
+  const actor = await requireV2InquiryAuth(req, res);
+  if (!actor) return;
+  try {
+    res.json({ reply: await getCustomerReplyState(req.params.id, actor) });
+  } catch (err) {
+    handleErr(err, res);
+  }
+});
+
+/** B2: Sales records the customer's reply on the customer's behalf (a customer not on the portal). */
+v2InquiryConfigurationRouter.post('/:id/quotation/customer-reply', async (req, res) => {
+  const actor = await requireV2InquiryAuth(req, res);
+  if (!actor) return;
+  try {
+    res.json({ reply: await recordCustomerReplyOnBehalf(req.params.id, req.body || {}, actor) });
+  } catch (err) {
+    handleErr(err, res);
+  }
+});
+
+/** B2: a Sales quotation the customer rejected is closed in Sales as lost. */
+v2InquiryConfigurationRouter.post('/:id/quotation/close-as-lost', async (req, res) => {
+  const actor = await requireV2InquiryAuth(req, res);
+  if (!actor) return;
+  try {
+    res.json({ reply: await closeSalesQuotationAsLost(req.params.id, req.body || {}, actor) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -710,7 +795,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/issue', async (req, res) => {
   try {
     assertCanMutateV2Quotation(actor);
     const quotation = await issueV2Quotation(req.params.id, actor);
-    res.json({ quotation });
+    res.json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -722,7 +807,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/revise', async (req, res) => {
   try {
     assertCanMutateV2Quotation(actor);
     const quotation = await reviseV2Quotation(req.params.id, actor);
-    res.status(201).json({ quotation });
+    res.status(201).json({ quotation: commercialRecordFor(actor, quotation) });
   } catch (err) {
     handleErr(err, res);
   }
@@ -779,8 +864,19 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
         };
       })
     );
-    const document = buildDrumScheduleDocument(scheduleInputs);
     const masters = await prisma.drumMaster.findMany({ where: { status: 'ACTIVE' } });
+    // R13-7B: the lagging of each cable (the quotation's choice, the cable's, each drum row's) with the lagged weights from the Drum Master.
+    const { laggingForQuotation, drumFactsFromMasterRows } = await import('../domain/lagging/quotationLagging');
+    const header = await prisma.commercialInquiry.findUnique({ where: { id: req.params.id }, select: { commercialMetadata: true } });
+    const laggingOf = laggingForQuotation({
+      commercialMetadata: header?.commercialMetadata,
+      canChange: false,
+      drums: drumFactsFromMasterRows(masters),
+      lines: lines.map((l, i) => ({ id: l.id, configurationPayload: l.configurationPayload, drumSchedule: scheduleInputs[i].drumSchedule, cableWeightKgPerKm: null })),
+    });
+    // A customer's drum schedule is built without lagging (what the document shows of it is the owner's open question); internal readers see it.
+    const { laggingForScheduleDocument } = await import('./lagging/laggingPlan');
+    const document = buildDrumScheduleDocument(scheduleInputs.map((s, i) => ({ ...s, lagging: laggingForScheduleDocument(actor, laggingOf.byLine.get(lines[i].id)) })));
     const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     const drumSpecs = masters.map((m) => ({
       ...m,
@@ -821,7 +917,8 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
     }
     const inquiryRow = await prisma.commercialInquiry.findUnique({ where: { id: req.params.id }, select: { inquiryNumber: true } });
     const pdf = await renderDrumSchedulePdf({
-      quotationNumber: quotation.quotationNumber,
+      // The number appears once the offer is issued; a draft offer's schedule reads "Draft".
+      quotationNumber: issuedOfferNumber(quotation) ?? '',
       versionNo: quotation.versionNo,
       customerName: quotation.customerName || '',
       generatedAt: new Date().toISOString(),
@@ -831,7 +928,7 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
       cables,
     });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="drum-schedule-${quotation.quotationNumber}-V${quotation.versionNo}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="drum-schedule-${offerFileStem(quotation, inquiryRow?.inquiryNumber)}-V${quotation.versionNo}.pdf"`);
     res.send(pdf);
   } catch (err) {
     handleErr(err, res);
@@ -842,24 +939,17 @@ v2InquiryConfigurationRouter.get('/:id/quotation/pdf', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;
   try {
-    let quotation = await getV2CurrentQuotation(req.params.id, actor);
+    // Opening or downloading the offer only reads it. It never prices the inquiry: before Calculate
+    // (or, on the Standard path, before Sales prepares the quotation) there is no offer to show.
+    const quotation = await getV2CurrentQuotation(req.params.id, actor);
     if (!quotation) {
-      try {
-        const { calculateInquiry } = await import('./vipCalculateService');
-        await calculateInquiry(req.params.id, actor, { recalculate: true });
-        quotation = await getV2CurrentQuotation(req.params.id, actor);
-      } catch (autoErr) {
-        console.warn('Auto-calculate quotation for PDF draft encountered:', autoErr);
-      }
+      return res.status(404).json({
+        error: 'There is no commercial offer for this inquiry yet.',
+        code: 'NOT_FOUND',
+      });
     }
-    if (!quotation) {
-      return res.status(404).json({ error: 'No quotation found.', code: 'NOT_FOUND' });
-    }
-    const inqMeta = (quotation.inquiry?.commercialMetadata as any) || {};
-    const isVip =
-      inqMeta.inquiryProcessCode === 'VIP_FAST_TRACK' ||
-      (quotation.inquiry?.customerName || '').toLowerCase().includes('eland') ||
-      (quotation.customerName || '').toLowerCase().includes('eland');
+    // Item 15: the inquiry's recorded process decides (a sales-created Eland inquiry is Standard).
+    const isVip = isVipFastTrackOffer({ commercialMetadata: quotation.inquiry?.commercialMetadata });
     const draft = req.query.draft === '1' || req.query.draft === 'true';
     if (draft && actor.userType === 'customer' && !isVip) {
       return res.status(403).json({
@@ -882,7 +972,10 @@ v2InquiryConfigurationRouter.get('/:id/quotation/pdf', async (req, res) => {
           : '';
       return res.send(doc.html + printScript);
     }
-    const fileName = `${draft ? 'DRAFT-' : ''}${doc.quotationNumber}-REV${doc.versionNo}.pdf`;
+    // A numberless (pre-issue VIP) offer is named DRAFT-<inquiry>.pdf; never the draft placeholder.
+    const fileName = doc.quotationNumber
+      ? `${draft ? 'DRAFT-' : ''}${doc.quotationNumber}-REV${doc.versionNo}.pdf`
+      : `${offerFileStem(null, quotation.inquiry?.inquiryNumber)}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     return res.send(doc.pdf);

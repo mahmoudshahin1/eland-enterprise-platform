@@ -2,9 +2,9 @@ const fs = require('fs');
 const list = JSON.parse(fs.readFileSync('temp_phase2_clean.json', 'utf8'));
 
 // User instructions:
-// 2a: مسارات القراءة كلها لـ cables وraw-materials وboms وdrums وreference وkeys وuniqueness وdb (الـ aliases الاثنين) + ملحقات الكابل + drums/:drumCode + drum compute POSTs.
-// 2b: استيراد/تصدير ومعادن (imports, exports, metal pricing, market metals, cable scrap import/export, excel commit, cutover)
-// 2c: حوكمة (governance: engineering-mappings, bom-conflicts, raw-material-prices workflow/actions, readiness, commercial-pricing-rules)
+// 2a: All read routes for cables, raw-materials, boms, drums, reference, keys, uniqueness, and db (both aliases) + cable attachments + drums/:drumCode + drum compute POSTs.
+// 2b: Import/export and metals (imports, exports, metal pricing, market metals, cable scrap import/export, excel commit, cutover)
+// 2c: Governance (engineering-mappings, bom-conflicts, raw-material-prices workflow/actions, readiness, commercial-pricing-rules)
 
 function categorize(rawItem) {
   const p = rawItem.path.replace(/`/g, '').trim();

@@ -6,9 +6,11 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { issue } from '../platform/errors/domainError';
 import { hasPermission } from '../domain/rbacEngine';
+import { assertCanOpenAuditTrail, canWriteCommercialRecords } from './rbac';
 import type { RequestActor } from './auth';
 import { appendServerAuditTx } from './serverAudit';
 import { notifyOrderReleaseHandoff } from './orderReleaseNotifications';
+import { revisionMarksOfOrders } from './salesOrderRevisions/salesOrderRevisionMarks';
 import {
   RELEASE_STAGE_LABEL,
   RELEASE_STAGE_OWNER,
@@ -19,8 +21,10 @@ import {
   evaluateTechnicalChecks,
   nextStage,
   previousStage,
+  resolveInitialPoPrefill,
   stageAge,
   type FinanceFigures,
+  type InquiryPoSource,
   type OrderFigures,
   type ReleaseCheck,
   type ReleaseStage,
@@ -50,7 +54,8 @@ export function releaseCapabilities(actor: RequestActor) {
       (hasPermission(actor, 'COMMERCIAL', 'INQUIRY', 'VIEW') ||
         hasPermission(actor, 'FINANCE', 'COLLECTION', 'VIEW') ||
         hasPermission(actor, 'PRODUCTION', 'ORDER', 'VIEW')),
-    po: internal && hasPermission(actor, 'COMMERCIAL', 'INQUIRY', 'UPDATE'),
+    // The PO release is Sales work: a role that only views quotations (Finance) does not release it.
+    po: internal && hasPermission(actor, 'COMMERCIAL', 'INQUIRY', 'UPDATE') && canWriteCommercialRecords(actor),
     finance: internal && hasPermission(actor, 'FINANCE', 'COLLECTION', 'VIEW'),
     technical: internal && hasPermission(actor, 'PRODUCTION', 'ORDER', 'VIEW'),
   };
@@ -211,21 +216,93 @@ async function loadOrder(salesOrderId: string): Promise<OrderWithRelease> {
   return order;
 }
 
-/** Creates the release record the first time a confirmed order is opened. */
-async function ensureRelease(order: OrderWithRelease, actor: RequestActor): Promise<OrderWithRelease> {
-  if (order.release) return order;
-  if (order.status !== 'CONFIRMED') {
-    throw issue('CONFLICT', `Only confirmed sales orders enter release; ${order.salesOrderNumber} is ${order.status}.`);
+async function loadInquiryPoSource(order: Pick<OrderWithRelease, 'inquiryId' | 'quotationId'>): Promise<InquiryPoSource | null> {
+  let inquiryId = order.inquiryId;
+  if (!inquiryId && order.quotationId) {
+    const quotation = await db().commercialQuotation.findUnique({
+      where: { id: order.quotationId },
+      select: { inquiryId: true },
+    });
+    inquiryId = quotation?.inquiryId ?? null;
   }
-  await db().$transaction(async (tx) => {
-    const created = await tx.salesOrderRelease.create({
-      data: { salesOrderId: order.id, stage: 'PO_VALIDATION', createdBy: actorName(actor) },
-    });
-    await tx.salesOrderReleaseEvent.create({
-      data: { releaseId: created.id, action: 'STARTED', toStage: 'PO_VALIDATION', actorId: actor.id, actorName: actorName(actor) },
-    });
+  if (!inquiryId) return null;
+  const inquiry = await db().commercialInquiry.findUnique({
+    where: { id: inquiryId },
+    select: { id: true, inquiryNumber: true, commercialMetadata: true },
   });
-  return loadOrder(order.id);
+  if (!inquiry) return null;
+  return {
+    inquiryId: inquiry.id,
+    inquiryNumber: inquiry.inquiryNumber,
+    commercialMetadata: inquiry.commercialMetadata,
+  };
+}
+
+/** Creates the release record the first time a confirmed order is opened, pre-filling PO once if present on the inquiry. */
+async function ensureRelease(order: OrderWithRelease, actor: RequestActor): Promise<OrderWithRelease> {
+  if (!order.release) {
+    if (order.status !== 'CONFIRMED') {
+      throw issue('CONFLICT', `Only confirmed sales orders enter release; ${order.salesOrderNumber} is ${order.status}.`);
+    }
+    const inquiry = await loadInquiryPoSource(order);
+    const prefill = resolveInitialPoPrefill(null, [], inquiry);
+    await db().$transaction(async (tx) => {
+      const created = await tx.salesOrderRelease.create({
+        data: {
+          salesOrderId: order.id,
+          stage: 'PO_VALIDATION',
+          createdBy: actorName(actor),
+          ...(prefill ? { poNumber: prefill.poNumber } : {}),
+        },
+      });
+      await tx.salesOrderReleaseEvent.create({
+        data: { releaseId: created.id, action: 'STARTED', toStage: 'PO_VALIDATION', actorId: actor.id, actorName: actorName(actor) },
+      });
+      if (prefill) {
+        await tx.salesOrderReleaseEvent.create({
+          data: {
+            releaseId: created.id,
+            action: 'PREFILL_PO',
+            toStage: 'PO_VALIDATION',
+            note: prefill.note,
+            payloadJson: prefill.payload as Prisma.InputJsonValue,
+            actorId: actor.id,
+            actorName: actorName(actor),
+          },
+        });
+      }
+    });
+    return loadOrder(order.id);
+  }
+
+  // One-way first-open pre-fill fallback if a release record already existed with no PO yet and no prior PO action.
+  if (!order.release.poNumber) {
+    const inquiry = await loadInquiryPoSource(order);
+    const prefill = resolveInitialPoPrefill(order.release.poNumber, order.release.events, inquiry);
+    if (prefill) {
+      await db().$transaction(async (tx) => {
+        await tx.salesOrderRelease.update({
+          where: { id: order.release!.id },
+          data: { poNumber: prefill.poNumber },
+        });
+        await tx.salesOrderReleaseEvent.create({
+          data: {
+            releaseId: order.release!.id,
+            action: 'PREFILL_PO',
+            fromStage: order.release!.stage,
+            toStage: order.release!.stage,
+            note: prefill.note,
+            payloadJson: prefill.payload as Prisma.InputJsonValue,
+            actorId: actor.id,
+            actorName: actorName(actor),
+          },
+        });
+      });
+      return loadOrder(order.id);
+    }
+  }
+
+  return order;
 }
 
 export async function getRelease(actor: RequestActor, salesOrderId: string) {
@@ -256,6 +333,8 @@ export async function listReleaseQueue(actor: RequestActor, stage?: string) {
     orderBy: { createdAt: 'desc' },
     take: 300,
   });
+  // R13-10B: each order shows its revision (Rev.0, Rev.1, ...) and whether an amendment waits for the owner's approval.
+  const marks = await revisionMarksOfOrders(db(), orders.map((o) => o.id));
   const rows = orders.map((o) => {
     const st = (o.release?.stage as ReleaseStage) || 'PO_VALIDATION';
     const started = o.release?.stageStartedAt || o.createdAt;
@@ -277,6 +356,7 @@ export async function listReleaseQueue(actor: RequestActor, stage?: string) {
       late: age.late,
       returnedReason: o.release?.returnedReason || null,
       started: Boolean(o.release),
+      ...marks.get(o.id)!,
     };
   });
   const counts = { PO_VALIDATION: 0, FINANCIAL_RELEASE: 0, TECHNICAL_RELEASE: 0, RELEASED: 0 } as Record<ReleaseStage, number>;
@@ -493,7 +573,16 @@ const COSTING_AUDIT_ENTITIES = [
   'CommercialQuotation',
 ];
 
-export async function listCommercialAudit(actor: RequestActor, input: { q?: string; entity?: string; limit?: number }) {
+export async function listCommercialAudit(actor: RequestActor, input: {
+  q?: string;
+  entity?: string;
+  actorId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+  limit?: number;
+}) {
   if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'The audit trail is for internal users.');
   const allowed =
     hasPermission(actor, 'ADMIN', 'SECURITY', 'VIEW') ||
@@ -503,7 +592,10 @@ export async function listCommercialAudit(actor: RequestActor, input: { q?: stri
     // rc6: the Costing workspace's "Audit Trail" entry opens this global trail.
     hasPermission(actor, 'COSTING', 'COSTING_RUN', 'VIEW');
   if (!allowed) throw issue('UNAUTHORIZED', 'Your role cannot view the audit trail.');
-  const take = Math.min(Math.max(Number(input.limit) || 200, 1), 500);
+  // The audit trail page is the administrator's, the Auditor's and the Costing team's (as its menu entry).
+  assertCanOpenAuditTrail(actor);
+  const take = Math.min(Math.max(Number(input.pageSize) || Number(input.limit) || 50, 1), 300);
+  const page = Math.max(Number(input.page) || 1, 1);
   const q = (input.q || '').trim();
   const entityFilter =
     // "Costing" is a group filter: every costing master-data entity (CostingFormula, RawMaterialPrice, ...).
@@ -522,14 +614,28 @@ export async function listCommercialAudit(actor: RequestActor, input: { q?: stri
         ],
       }
     : {};
-  const events = await db().auditEvent.findMany({
-    where: { AND: [entityFilter, textFilter] },
-    orderBy: { at: 'desc' },
-    take,
-  });
+  const atFilter = input.from || input.to ? {
+    at: {
+      ...(input.from && !Number.isNaN(Date.parse(input.from)) ? { gte: new Date(input.from) } : {}),
+      ...(input.to && !Number.isNaN(Date.parse(input.to)) ? { lte: new Date(input.to) } : {}),
+    },
+  } : {};
+  const actorFilter = input.actorId ? { actorId: input.actorId } : {};
+  const where = { AND: [entityFilter, textFilter, atFilter, actorFilter] };
+  const [total, events] = await Promise.all([
+    db().auditEvent.count({ where }),
+    db().auditEvent.findMany({
+      where,
+      skip: (page - 1) * take,
+      take: take + 1,
+      orderBy: { at: 'desc' },
+    }),
+  ]);
+  const hasNext = events.length > take;
+  const pageEvents = events.slice(0, take);
   const entities = await db().auditEvent.groupBy({ by: ['entity'], _count: { _all: true }, orderBy: { _count: { entity: 'desc' } }, take: 30 });
   return {
-    events: events.map((e) => ({
+    events: pageEvents.map((e) => ({
       id: e.id,
       at: e.at,
       actorName: e.actorName,
@@ -539,5 +645,9 @@ export async function listCommercialAudit(actor: RequestActor, input: { q?: stri
       message: e.message,
     })),
     entities: entities.map((e) => ({ entity: e.entity, count: e._count._all })),
+    total,
+    page,
+    pageSize: take,
+    hasNext,
   };
 }

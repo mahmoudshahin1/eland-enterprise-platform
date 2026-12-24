@@ -1,0 +1,230 @@
+import React, { Suspense, lazy, useState } from 'react';
+import { SlidersHorizontal, Upload } from 'lucide-react';
+import { Modal } from '../ui/Modal';
+import { Tabs } from '../ui/Tabs';
+import { flowErrorMessage, type CableSearchResult, type TechnicalQuotation } from '../../services/quotationFlowApiService';
+import { cableLibraryApi, filesToUpload, type BulkCableInput, type UploadedCableFile } from '../../services/cableLibraryApiService';
+import type { CableRecordV2 } from '../cable-configurator/v2/types';
+import { readCableParameters } from '../../domain/cableLibrary/cableParameters';
+import { CableMasterBrowser } from '../cable-build/CableMasterBrowser';
+import { CableSpecRematchPanel } from '../cable-build/CableSpecRematchPanel';
+import { CableFileImport } from '../cable-build/CableFileImport';
+import { specDraftFrom, type CableSpecDraft } from '../cable-build/CableSpecForm';
+
+type CableHit = CableSearchResult['cables'][number];
+type Tab = 'all' | 'specs' | 'file';
+
+// The parameter configurator is large; it loads only when the engineer opens it.
+const CableConfiguratorV2 = lazy(() =>
+  import('../cable-configurator/v2/components/CableConfiguratorV2').then((m) => ({ default: m.CableConfiguratorV2 }))
+);
+
+/** A Cable Master cable the configurator matched, shown like a search hit. */
+export function hitFromConfigurator(cable: Pick<CableRecordV2, 'materialNumber' | 'itemCode' | 'description' | 'voltage' | 'conductorMaterial' | 'conductorSize' | 'cores'> & {
+  outerDiameterMm?: number | null;
+  approxWeightKgKm?: number | null;
+}): CableHit {
+  return {
+    materialNumber: cable.materialNumber,
+    itemCode: cable.itemCode || null,
+    description: cable.description || null,
+    voltage: cable.voltage || null,
+    conductor: cable.conductorMaterial || null,
+    conductorSize: cable.conductorSize || null,
+    cores: cable.cores || null,
+    diameter: cable.outerDiameterMm ?? null,
+    weight: cable.approxWeightKgKm ?? null,
+  };
+}
+
+export interface TechQuoteAddCableProps {
+  token: string;
+  inquiryId: string;
+  /** From the technical view: false while the Adverse / C2 source is a placeholder. */
+  adverseConnected: boolean;
+  onAdded: (next: TechnicalQuotation) => void;
+  onClose: () => void;
+}
+
+/**
+ * Add cable / Build cable. Choose from every Cable Master cable; or enter the specs (tolerance included),
+ * Rematch against the whole library with match % and differences and use a match or keep it as a new cable;
+ * or upload files, in bulk (each cable a line) or one design file per cable. Build via Parameters opens the
+ * configurator. Only technical fields are shown.
+ */
+export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inquiryId, adverseConnected, onAdded, onClose }) => {
+  const [tab, setTab] = useState<Tab>('all');
+  const [picked, setPicked] = useState<{ materialNumber: string; description: string } | null>(null);
+  const [draft, setDraft] = useState<CableSpecDraft>({});
+  const [description, setDescription] = useState('');
+  const [designFile, setDesignFile] = useState<File | null>(null);
+  const [length, setLength] = useState('1000');
+  const [tolerance, setTolerance] = useState('');
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const lengthNumber = Number(length);
+  const lengthOk = Number.isFinite(lengthNumber) && lengthNumber > 0;
+  const toleranceValue = tolerance.trim() === '' ? null : Number(tolerance);
+
+  /** Every way in ends here: the server adds each cable as a Cable Master line or a custom line with its specs. */
+  const addCables = async (cables: BulkCableInput[], files: UploadedCableFile[]) => {
+    setAdding(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await cableLibraryApi.addInBulk(token, inquiryId, cables, files);
+      onAdded(res.technical);
+      if (res.failed.length > 0) setError(res.failed.map((f) => `Cable ${f.position} (${f.description}): ${f.reason}`).join(' '));
+      else setNotice(`${res.added} cable${res.added === 1 ? '' : 's'} added.`);
+      return res.failed.length === 0;
+    } catch (e) {
+      setError(flowErrorMessage(e, 'The cable was not added.'));
+      return false;
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const addPicked = async () => {
+    if (!picked || !lengthOk) return;
+    const ok = await addCables(
+      [{ description: picked.description, lengthMeters: lengthNumber, tolerancePercent: toleranceValue, params: {}, use: { source: 'CABLE_MASTER', id: picked.materialNumber, materialNumber: picked.materialNumber } }],
+      []
+    );
+    if (ok) setPicked(null);
+  };
+
+  const addNew = async (params: BulkCableInput['params'], matchedFrom?: BulkCableInput['use']) => {
+    if (!lengthOk) return setError('Enter the required length.');
+    const files = designFile ? await filesToUpload([designFile]) : [];
+    const ok = await addCables(
+      [{ description: description.trim(), lengthMeters: lengthNumber, tolerancePercent: toleranceValue, params, fileIndex: files.length ? 0 : undefined, use: matchedFrom ?? null }],
+      files
+    );
+    if (ok) {
+      setDraft({});
+      setDescription('');
+      setDesignFile(null);
+    }
+  };
+
+  const adverseNotConnected = !adverseConnected;
+
+  return (
+    <div className="eq-panel space-y-3 border border-[#ccdcec] bg-white p-3" data-testid="techquote-add-cable">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-bold text-[#002f60]">Add or build a cable</h3>
+        <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>Close</button>
+      </div>
+      <Tabs
+        label="Add cable from"
+        activeId={tab}
+        onChange={(id) => setTab(id as Tab)}
+        items={[
+          { id: 'all', label: 'All cables' },
+          { id: 'specs', label: 'Specs & Rematch' },
+          { id: 'file', label: 'Upload files' },
+        ]}
+      />
+      <div className="flex flex-wrap items-end gap-3 text-[13px]">
+        <label>
+          <span className="block text-[11px] uppercase text-slate-500">Required length (m)</span>
+          <input type="number" min={1} aria-label="Required length" className="w-32 border border-[#ccdcec] px-2 py-1 text-right tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
+        </label>
+        <label>
+          <span className="block text-[11px] uppercase text-slate-500">Tolerance (%)</span>
+          <input type="number" min={0} max={100} aria-label="Length tolerance" className="w-24 border border-[#ccdcec] px-2 py-1 text-right tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
+        </label>
+        {tab === 'file' && <span className="text-[12px] text-slate-500">Uploaded cables use the length and tolerance read from the file.</span>}
+      </div>
+
+      {tab === 'all' && (
+        <>
+          <CableMasterBrowser token={token} inquiryId={inquiryId} chosen={picked?.materialNumber ?? null} onChoose={(c) => setPicked(c ? { materialNumber: c.materialNumber, description: c.description } : null)} />
+          {picked && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-[#ccdcec] pt-3 text-[13px]">
+              <span className="font-semibold text-[#002f60]">{picked.materialNumber} · {picked.description}</span>
+              <button type="button" className="eq-btn" disabled={!lengthOk || adding} onClick={() => void addPicked()} data-testid="techquote-add-cable-confirm">
+                {adding ? 'Adding…' : 'Add cable'}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === 'specs' && (
+        <div className="space-y-2" data-testid="techquote-custom-cable">
+          <div className="flex flex-wrap items-end gap-3 text-[13px]">
+            <label className="min-w-[280px] flex-1">
+              <span className="block text-[11px] uppercase text-slate-500">Description (optional)</span>
+              <input type="text" maxLength={500} aria-label="Custom cable description" className="w-full border border-[#ccdcec] px-2 py-1" value={description} onChange={(e) => setDescription(e.target.value)} />
+            </label>
+            <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
+              <Upload className="h-3.5 w-3.5" aria-hidden /> {designFile ? designFile.name : 'Attach design file (optional)'}
+              <input type="file" className="hidden" aria-label="Design file" onChange={(e) => { setDesignFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+            </label>
+          </div>
+          <CableSpecRematchPanel
+            token={token}
+            draft={draft}
+            onDraftChange={setDraft}
+            context={{ inquiryId, forQuotationLine: true }}
+            busy={adding}
+            newLabel="Keep as new cable"
+            onNew={(params) => void addNew(params)}
+            onUse={(c, params) => {
+              if (c.source === 'CABLE_MASTER' && c.materialNumber) {
+                setPicked({ materialNumber: c.materialNumber, description: c.description });
+                setTab('all');
+                setNotice(`${c.materialNumber} chosen from the rematch. Add it with the length above.`);
+                return;
+              }
+              void addNew({ ...params, ...c.params }, { source: c.source, id: c.id, materialNumber: null });
+            }}
+          />
+        </div>
+      )}
+
+      {tab === 'file' && <CableFileImport token={token} inquiryId={inquiryId} busy={adding} onAdd={async (cables, files) => void (await addCables(cables, files))} />}
+
+      <div className="flex flex-wrap items-center gap-2 text-[12px]" data-testid="techquote-not-in-master">
+        <span className="text-slate-600">Not in the Cable Master?</span>
+        <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setBuilderOpen(true)} disabled={adding}>
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden /> Build via Parameters
+        </button>
+        <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setTab('file')} disabled={adding} data-testid="techquote-upload-design">
+          <Upload className="h-3.5 w-3.5" aria-hidden /> Upload design file
+        </button>
+        {adverseNotConnected && <span className="text-slate-500" data-testid="techquote-adverse-note">Adverse cable source is not connected yet.</span>}
+      </div>
+
+      {builderOpen && (
+        <Modal open onClose={() => setBuilderOpen(false)} title="Build via Parameters" widthClassName="max-w-6xl">
+          <Suspense fallback={<p className="text-[12px] text-slate-500">Loading the configurator…</p>}>
+            <CableConfiguratorV2
+              onCancel={() => setBuilderOpen(false)}
+              onSelectResolvedCable={(cable) => {
+                const hit = hitFromConfigurator(cable);
+                setPicked({ materialNumber: hit.materialNumber, description: hit.description || hit.materialNumber });
+                setTab('all');
+                setBuilderOpen(false);
+              }}
+              onAddToQueue={({ construction }) => {
+                setDescription(construction);
+                setDraft(specDraftFrom(readCableParameters(construction)));
+                setTab('specs');
+                setBuilderOpen(false);
+              }}
+              queueLabels={{ add: 'Use as custom cable', anyway: 'Use as custom cable anyway' }}
+            />
+          </Suspense>
+        </Modal>
+      )}
+      {notice && <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[12px] text-[#0050a2]" role="status">{notice}</p>}
+      {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">{error}</p>}
+    </div>
+  );
+};

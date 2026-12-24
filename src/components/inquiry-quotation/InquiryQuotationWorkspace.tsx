@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { SystemNotification } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { CommercialInquiryList } from './CommercialInquiryList';
@@ -22,6 +22,17 @@ interface InquiryQuotationWorkspaceProps {
    * follows that customer's process (VIP / Standard), numbering and screens exactly like one the customer creates.
    */
   onNewInquiry?: () => void;
+  /**
+   * Told which inquiry is open (null on the list) and again after every change to it, such as a copy
+   * to a new version, which opens the new version.
+   */
+  onOpenInquiry?: (inquiryId: string | null, changeNo: number) => void;
+  /** On a Sales quotation: drop the detail's own back link (the page around it has one). */
+  detailHideBackLink?: boolean;
+  /** On a Sales quotation: drop the detail's header Workflow button (the page around it shows one). */
+  detailHideWorkflowButton?: boolean;
+  /** Changing it reloads the open quotation (for example after a send from the page around it). */
+  detailReloadSignal?: number;
 }
 
 export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps> = ({
@@ -32,11 +43,20 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
   initialStatus,
   onInitialStatusConsumed,
   onNewInquiry,
+  onOpenInquiry,
+  detailHideBackLink = false,
+  detailHideWorkflowButton = false,
+  detailReloadSignal = 0,
 }) => {
   const { jwtToken, currentUser } = useAuth();
   const [screen, setScreen] = useState<'home' | 'detail'>(initialInquiryId ? 'detail' : 'home');
   const [openId, setOpenId] = useState<string | undefined>(initialInquiryId);
   const [refreshKey, setRefreshKey] = useState(0);
+  const onOpenInquiryRef = useRef(onOpenInquiry);
+  onOpenInquiryRef.current = onOpenInquiry;
+  useEffect(() => {
+    onOpenInquiryRef.current?.(screen === 'detail' && openId ? openId : null, refreshKey);
+  }, [screen, openId, refreshKey]);
 
   useEffect(() => {
     if (initialInquiryId) {
@@ -86,8 +106,10 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
     setRefreshKey((k) => k + 1);
   }, []);
 
-  if (screen === 'home') {
-    return (
+  // Item 3: the register stays mounted while an inquiry is open, so Back returns to the same
+  // filters, page and expanded rows. Only its data refreshes.
+  const list = (
+    <div hidden={screen !== 'home'}>
       <CommercialInquiryList
         refreshKey={refreshKey}
         initialStatus={initialStatus}
@@ -98,24 +120,30 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
         }}
         onNew={() => (onNewInquiry ? onNewInquiry() : void handleNew())}
       />
-    );
-  }
+    </div>
+  );
 
-  if (!openId) {
-    return null;
+  if (screen === 'home' || !openId) {
+    return list;
   }
 
   return (
-    <CommercialInquiryDetail
-      inquiryId={openId}
-      portalMode="internal"
-      initialTab={openId === initialInquiryId ? initialTab : undefined}
-      onBack={() => {
-        setScreen('home');
-        setRefreshKey((k) => k + 1);
-      }}
-      onInquiryChanged={handleInquiryChanged}
-      onAddNotification={onAddNotification}
-    />
+    <>
+      {list}
+      <CommercialInquiryDetail
+        inquiryId={openId}
+        portalMode="internal"
+        initialTab={openId === initialInquiryId ? initialTab : undefined}
+        onBack={() => {
+          setScreen('home');
+          setRefreshKey((k) => k + 1);
+        }}
+        onInquiryChanged={handleInquiryChanged}
+        onAddNotification={onAddNotification}
+        hideBackLink={detailHideBackLink}
+        hideWorkflowButton={detailHideWorkflowButton}
+        reloadSignal={detailReloadSignal}
+      />
+    </>
   );
 };

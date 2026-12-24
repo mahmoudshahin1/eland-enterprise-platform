@@ -1,3 +1,4 @@
+import { assertInquiryIdWritable } from './inquiryVersionGuard';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -10,6 +11,7 @@ import {
 } from '../domain/v2CostingRunService';
 import { DECISION5_STATUS, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
+import { isSentOnTechnicalOfficePath } from '../domain/quotationFlow';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -25,6 +27,21 @@ function assertCostingAllowed(inquiry: { inquiryNumber: string; status: string }
     (err as Error & { code: string }).code = 'COSTING_LOCKED';
     throw err;
   }
+}
+
+/**
+ * The quantity the V2 costing multiplies the drum plan by. On a version sent to the Technical Office (its lock has
+ * sentOnce) the line's requestedQuantity is the drum count the engineer
+ * saved in Cutting & Drums, while the drum plan's total is already every metre of the line: the line is costed
+ * once (quantity 1), as Costing done costs it. VIP and standard V2 keep the line's requested quantity.
+ */
+export function v2CostingLineQuantity(
+  inquiry: { id: string; commercialMetadata: unknown },
+  line: { requestedQuantity: unknown }
+): number {
+  // A lock written by a Costing question alone (never sent) leaves Sales' own quantity on the line.
+  if (isSentOnTechnicalOfficePath(inquiry)) return 1;
+  return Number(line.requestedQuantity);
 }
 
 async function resolveV2Handoff(
@@ -68,7 +85,7 @@ export async function previewV2CostingRun(
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
       },
-      lineQuantity: Number(line.requestedQuantity),
+      lineQuantity: v2CostingLineQuantity(inquiry, line),
     },
     actor
   );
@@ -84,6 +101,8 @@ export async function previewV2CostingRun(
         blockingReasons: result.blockingReasons,
         errorCode: result.errorCode,
         drumPlanId: handoff.drumPlanId,
+        // The line number is a position that a reorder can change; the line id is not.
+        inquiryLineId: line.id,
       },
       message: `V2 costing preview blocked for ${inquiry.inquiryNumber} line ${line.lineNumber}`,
     });
@@ -98,6 +117,7 @@ export async function calculateV2CostingRun(
   actor: RequestActor,
   options?: { containerStudyResultId?: string | null }
 ) {
+  await assertInquiryIdWritable(inquiryId, actor);
   const { inquiry, line, handoff } = await resolveV2Handoff(inquiryId, lineId, actor);
   assertCostingAllowed(inquiry);
 
@@ -113,7 +133,7 @@ export async function calculateV2CostingRun(
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
       },
-      lineQuantity: Number(line.requestedQuantity),
+      lineQuantity: v2CostingLineQuantity(inquiry, line),
       containerStudyResultId: options?.containerStudyResultId,
     },
     actor
@@ -153,6 +173,7 @@ export async function calculateV2CostingRun(
       newValue: {
         blockingReasons: result.blockingReasons,
         errorCode: result.errorCode,
+        inquiryLineId: line.id,
       },
       message: `V2 costing calculate blocked (gates) for ${inquiry.inquiryNumber} line ${line.lineNumber}`,
     });

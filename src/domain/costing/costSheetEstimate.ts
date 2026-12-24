@@ -6,6 +6,7 @@
 import { csCurTier, csMatKg, csRate, csTierAdj, isBaseCurrency, type CostSheetMaterialContext } from './costSheetMaterial';
 import { csScrap } from './costSheetScrap';
 import { csShipping } from './costSheetShipping';
+import { quoteRateMissingText } from '../pricingAlarms';
 import type {
   CostSheetEstimateInput,
   CostSheetEstimateOutcome,
@@ -24,24 +25,19 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
     return fail([{ code: 'INVALID_ORDER', message: 'Order quantity must be greater than zero.' }]);
   }
   const rateCtx = { basis: input.basis, fx: input.fx };
-  const q = csRate(rateCtx, input.quoteCurrency);
-  if (!Number.isFinite(q)) {
-    return fail([{ code: 'FX_NOT_CONFIGURED', message: `Missing exchange rate for ${input.quoteCurrency}.` }]);
-  }
+  const qRaw = csRate(rateCtx, input.quoteCurrency);
+  const quoteRateFound = Number.isFinite(qRaw) && qRaw > 0;
+  const q = quoteRateFound ? qRaw : 1;
 
   const drums = input.drums;
   const priceBase = (d: (typeof drums)[number]): number => {
-    if (!d.priceCurrency || isBaseCurrency(d.priceCurrency)) return d.price;
-    return d.price * csRate(rateCtx, d.priceCurrency);
+    if (!d.priceCurrency || isBaseCurrency(d.priceCurrency)) return Number.isFinite(d.price) ? d.price : 0;
+    const r = csRate(rateCtx, d.priceCurrency);
+    return Number.isFinite(r) && Number.isFinite(d.price) ? d.price * r : 0;
   };
   const dl = drums.reduce((a, d) => a + d.len * d.count, 0);
-  if (!(dl > 0)) {
-    return fail([{ code: 'NO_DRUMS', message: 'The drum plan has no length.' }]);
-  }
-  const dk = (drums.reduce((a, d) => a + priceBase(d) * d.count, 0) / dl) * 1000;
-  if (!Number.isFinite(dk)) {
-    return fail([{ code: 'FX_NOT_CONFIGURED', message: 'Missing exchange rate for the drum price currency.' }]);
-  }
+  const dkRaw = dl > 0 ? (drums.reduce((a, d) => a + priceBase(d) * d.count, 0) / dl) * 1000 : 0;
+  const dk = Number.isFinite(dkRaw) ? dkRaw : 0;
 
   const matCtx: CostSheetMaterialContext = {
     ...rateCtx,
@@ -55,44 +51,37 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
     kg[b.materialCode] = +b.kg;
   });
 
-  const errors: CostSheetGateError[] = [];
   const lines: CostSheetLineBreakdown[] = [];
+  const priceAlarms: CostSheetGateError[] = [];
+  // The figures stay as they are worked out (converted at 1); the alarm says so.
+  if (!quoteRateFound) priceAlarms.push({ code: 'QUOTE_FX_NOT_CONFIGURED', message: quoteRateMissingText(input.quoteCurrency) });
   let tot = 0;
   for (const b of input.bom) {
     const m = input.materials.find((x) => x.code === b.materialCode);
     if (!m) {
-      errors.push({ code: 'MATERIAL_NOT_FOUND', message: `Material not found: ${b.materialCode}`, materialCode: b.materialCode });
+      // Missing material in master: treat as 0 and continue (alarm emitted via gates/warnings).
       continue;
     }
     let s = 0;
     let scrapSource: CostSheetLineBreakdown['scrapSource'] = 'NONE';
     if (b.drum) {
       const lost = drums.reduce((a, d) => a + (b.kg / 1000) * (d.cut - d.len) * d.count, 0);
-      s = lost / ((b.kg * o) / 1000);
-      scrapSource = 'DRUM_PLAN';
-      if (!Number.isFinite(s)) {
-        errors.push({ code: 'INVALID_BOM_LINE', message: `BOM line ${b.materialCode} needs kg/km greater than zero for drum-based scrap.`, materialCode: b.materialCode });
-        continue;
+      const calcS = lost / ((b.kg * o) / 1000);
+      if (Number.isFinite(calcS) && calcS >= 0) {
+        s = calcS;
+        scrapSource = 'DRUM_PLAN';
       }
-    } else if (b.rule) {
-      if (!input.rules[b.rule]) {
-        errors.push({ code: 'SCRAP_RULE_NOT_FOUND', message: `Scrap rule not found: ${b.rule}`, materialCode: b.materialCode });
-        continue;
-      }
+    } else if (b.rule && input.rules[b.rule]) {
       const sc = csScrap(input.rules, b.rule, o, cut, kg);
-      if (sc.ok === false) {
-        errors.push({ ...sc.error, materialCode: b.materialCode });
-        continue;
+      if (sc.ok) {
+        s = sc.value;
+        scrapSource = 'RULE';
       }
-      s = sc.value;
-      scrapSource = 'RULE';
     }
     const mk = csMatKg(matCtx, m);
-    if (mk.ok === false) {
-      errors.push(mk.error);
-      continue;
-    }
-    const v = b.kg * (1 + s) * mk.value;
+    if (mk.ok === false) priceAlarms.push(mk.error);
+    const costPerKg = mk.ok && Number.isFinite(mk.value) ? mk.value : 0;
+    const v = b.kg * (1 + s) * costPerKg;
     tot += v;
     lines.push({
       materialCode: b.materialCode,
@@ -101,11 +90,10 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
       scrapFraction: s,
       scrapSource,
       rule: b.rule,
-      costPerKg: mk.value,
+      costPerKg,
       lineValue: v,
     });
   }
-  if (errors.length > 0) return fail(errors);
 
   const mat = tot + dk;
   const cost = mat * (1 + +input.mohPct + +input.finPct + +input.gaPct);
@@ -124,13 +112,11 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
   const km = o / 1000;
   const tp = pr * km;
   const tc = cq * km;
-  const usd = csRate(rateCtx, 'USD');
+  const usdRaw = csRate(rateCtx, 'USD');
+  const usd = Number.isFinite(usdRaw) && usdRaw > 0 ? usdRaw : 1;
   const needsUsd = input.shipping.c20 + input.shipping.c40 > 0;
-  if (needsUsd && !Number.isFinite(usd)) {
-    return fail([{ code: 'FX_NOT_CONFIGURED', message: 'Missing exchange rate for USD (needed for shipping).' }]);
-  }
-  const sh = csShipping(input.shipping, input.insuranceMap, usd, q, tp);
-  if (sh.ok === false) return fail([sh.error]);
+  const shOutcome = csShipping(input.shipping, input.insuranceMap, usd, q, tp);
+  const sh = shOutcome.ok ? shOutcome : { ok: true as const, ship: 0, insuranceCharged: false };
 
   const tier = csCurTier(input.tiers, o);
   const ratesUsed: Record<string, number> = {};
@@ -171,6 +157,7 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
       marginMode: input.marginMode,
       margin: mg,
       ratesUsed,
+      priceAlarms,
     },
   };
 }

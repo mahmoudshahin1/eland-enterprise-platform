@@ -9,6 +9,7 @@ import {
   orderOriginLabel,
   parseFulfillmentWorkspaceView,
   resolveFulfillmentActions,
+  salesOrderInquiryLabel,
 } from './commercialFulfillmentWorkflow';
 
 describe('commercialFulfillmentWorkflow — exception classification', () => {
@@ -100,6 +101,30 @@ describe('commercialFulfillmentWorkflow — exception classification', () => {
     });
     assert.ok(agSteps.some((s) => s.value === 'Q-1 V2'));
     assert.ok(agSteps.some((s) => s.value === 'REL-1 → SO-9'));
+  });
+
+  it('shows the readable inquiry number (with version) in SO traceability, linked to the inquiry, never the raw id', () => {
+    const steps = buildSalesOrderTraceability(
+      {
+        orderOrigin: 'QUOTATION',
+        inquiryId: 'cmxpz76eg0006y8cgydbq7frf',
+        inquiry: { id: 'cmxpz76eg0006y8cgydbq7frf', inquiryNumber: 'INQ26-00010', versionNo: 2 },
+        quotation: { quotationNumber: 'QUO26-00009', versionNo: 1 },
+        lines: [{ costingRunId: 'cmrun', costingRunNumber: 'CR-00012', costingCalculationId: 'cmcalc', costingCalculationNumber: 'CC-00034' }],
+      },
+      { inquiryHref: (id) => `/internal/quotations?inquiry=${id}` }
+    );
+    const inquiry = steps.find((s) => s.key === 'inquiry');
+    assert.equal(inquiry?.value, 'INQ26-00010 V2');
+    assert.equal(inquiry?.href, '/internal/quotations?inquiry=cmxpz76eg0006y8cgydbq7frf');
+    assert.equal(steps.find((s) => s.key === 'costing')?.value, 'CR-00012 · CC-00034');
+    assert.ok(!steps.some((s) => s.value.includes('cmxpz76eg')), 'no raw inquiry id is shown');
+
+    const unresolved = buildSalesOrderTraceability({ inquiryId: 'cmxpz76eg0006y8cgydbq7frf', quotationId: 'cmquo' });
+    assert.equal(unresolved.find((s) => s.key === 'inquiry')?.value, 'Linked inquiry');
+    assert.equal(unresolved.find((s) => s.key === 'quotation')?.value, 'Linked quotation');
+    assert.equal(salesOrderInquiryLabel({ inquiryNumber: 'INQ26-00010' }), 'INQ26-00010 V1');
+    assert.equal(salesOrderInquiryLabel(null), null);
   });
 
   it('exposes titles for each exception kind', () => {

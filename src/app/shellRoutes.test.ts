@@ -4,12 +4,14 @@ import { UNIFIED_LOGIN_PATH } from '../auth/loginRoutes';
 import { ModulePermissions, UserAccount } from '../types';
 import {
   CUSTOMER_HOME_PATH,
+  INTERNAL_DESIGN_PREVIEW_PATH,
   INTERNAL_HOME_PATH,
   V2_HOME_PATH,
   customerPathForTab,
   customerTabFromPath,
   customerInquiryIdFromPath,
   isCustomerInquiryDetailPath,
+  isDesignPreviewPath,
   defaultHomePath,
   internalPathForTab,
   internalTabFromPath,
@@ -173,6 +175,14 @@ describe('Application shell route map', () => {
     );
   });
 
+  it('marks an unknown internal address as not found so the overview can say so', () => {
+    const internal = user({ userType: 'internal' });
+    assert.deepEqual(
+      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/internal/quotations/new' }),
+      { action: 'redirect', to: INTERNAL_HOME_PATH, notFound: true }
+    );
+  });
+
   it('sends logout and unknown authenticated URLs to a safe destination', () => {
     const customer = user({ userType: 'customer' });
     assert.equal(UNIFIED_LOGIN_PATH, '/login');
@@ -248,9 +258,42 @@ describe('Application shell route map', () => {
     );
   });
 
-  it('allows internal users on V2 platform paths and blocks customers from the platform navigator', () => {
+  it('R13-2 (D9): the design preview is the system administrator\'s own; every other role is sent home', () => {
+    const admin = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] });
+    const auditor = user({ userType: 'internal', role: 'AUDITOR', roles: ['AUDITOR'] });
     const customer = user({ userType: 'customer' });
-    const internal = user({ userType: 'internal' });
+    assert.equal(isDesignPreviewPath(INTERNAL_DESIGN_PREVIEW_PATH), true);
+    assert.equal(isDesignPreviewPath('/internal/design-preview/'), true);
+    assert.equal(isDesignPreviewPath('/internal/profile'), false);
+    assert.deepEqual(
+      resolveShellNavigation({ isAuthenticated: true, user: admin, pathname: INTERNAL_DESIGN_PREVIEW_PATH }),
+      { action: 'allow' }
+    );
+    assert.deepEqual(
+      resolveShellNavigation({ isAuthenticated: true, user: auditor, pathname: INTERNAL_DESIGN_PREVIEW_PATH }),
+      { action: 'redirect', to: postLoginPath(auditor) }
+    );
+    assert.deepEqual(
+      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: INTERNAL_DESIGN_PREVIEW_PATH }),
+      { action: 'redirect', to: CUSTOMER_HOME_PATH }
+    );
+    assert.deepEqual(
+      resolveShellNavigation({ isAuthenticated: false, pathname: INTERNAL_DESIGN_PREVIEW_PATH }),
+      { action: 'redirect', to: UNIFIED_LOGIN_PATH }
+    );
+  });
+
+  it('allows the administrator on V2 platform paths and blocks customers from the platform navigator', () => {
+    const customer = user({ userType: 'customer' });
+    const internal = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] });
+    // Item 28: every other internal user, a role the menus do not know included, goes to their own home.
+    for (const other of [user({ userType: 'internal' }), user({ userType: 'internal', role: 'AUDITOR', roles: ['AUDITOR'] })]) {
+      assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: other, pathname: '/v2' }), {
+        action: 'redirect',
+        to: postLoginPath(other),
+      });
+      assert.equal(postLoginPath(other).startsWith('/v2'), false);
+    }
     assert.equal(isV2AppPath('/v2'), true);
     assert.equal(isV2AppPath('/v2/security'), true);
     assert.equal(isV2AppPath('/v2/modules/customer/master/customers'), true);
@@ -304,7 +347,8 @@ describe('Application shell route map', () => {
 
   it('enforces P1.5-03 customer and internal product-shell isolation', () => {
     const customer = user({ userType: 'customer' });
-    const internal = user({ userType: 'internal' });
+    // The V2 shells are the administrator's (item 28).
+    const internal = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] });
 
     assert.deepEqual(
       resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: V2_CUSTOMER_HOME_PATH }),

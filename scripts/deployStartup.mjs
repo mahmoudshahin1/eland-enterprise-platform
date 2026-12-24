@@ -1,4 +1,14 @@
 import { spawn } from 'child_process';
+import { readFileSync } from 'fs';
+
+function readAppVersion() {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    return String(pkg.version || '0.0.0');
+  } catch {
+    return 'unknown';
+  }
+}
 
 function runCommand(command, args = []) {
   return new Promise((resolve, reject) => {
@@ -16,6 +26,8 @@ function runCommand(command, args = []) {
 }
 
 async function start() {
+  const appVersion = readAppVersion();
+  console.log(`🚀 [Deploy] Energya Connect v${appVersion}`);
   if (process.env.DATABASE_URL) {
     console.log('🔄 [Deploy] Applying database migrations (prisma migrate deploy)...');
     try {
@@ -31,6 +43,27 @@ async function start() {
         await runCommand('node', ['docker/applyCostingSeed.cjs']);
       } catch (err) {
         console.error('⚠️ [Deploy] Costing seed warning:', err.message);
+      }
+    }
+
+    if (process.env.APPLY_CABLE_CONSTRUCTION_BACKFILL !== '0') {
+      // Idempotent: fills blank Cable Master construction columns from descriptions (no-op once filled).
+      try {
+        await runCommand('npx', ['tsx', 'scripts/backfillCableConstruction.ts']);
+      } catch (err) {
+        console.error('⚠️ [Deploy] Cable construction backfill warning:', err.message);
+      }
+    }
+
+    if (process.env.APPLY_SALES_QUOTATION_RENUMBER !== '0') {
+      // Item 6, idempotent: Sales quotations still numbered INQ… become QUO… (no-op once done).
+      // Runs before this instance's web server starts. In a rolling deploy, instances of the previous release
+      // may still create INQ-numbered Sales quotations (or INQ versions of renumbered ones) while and after it
+      // runs; the next start picks those up (see src/server/salesQuotationRenumber.ts).
+      try {
+        await runCommand('npx', ['tsx', 'scripts/renumberSalesQuotations.ts']);
+      } catch (err) {
+        console.error('⚠️ [Deploy] Sales quotation renumber warning:', err.message);
       }
     }
 

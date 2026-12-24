@@ -6,7 +6,9 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { updateRequestIfUnchanged } from './customCableAtomicTransition';
+import { clearSalesOwnerChangeOnAssign, lockSalesOwnerFamily } from './quotationSalesOwnerRepository';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
+import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 
 export const SALES_ROLE_CODES_FOR_ASSIGNMENT = ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] as const;
 const SALES_TCR_STATES = ['SALES_READY', 'CUSTOMER_NOTIFIED'] as const;
@@ -60,14 +62,24 @@ function requirePrisma() {
   return prisma;
 }
 
-/** The inquiries that have reached Sales: stamped on entry, or (older data) ready for commercial / quoted / with a costed custom cable. */
+/**
+ * The inquiries that have reached Sales: stamped on entry, or (older data) ready for commercial / quoted / with a
+ * costed custom cable. A VIP inquiry stays DRAFT until its offer is issued, so a stamped DRAFT counts too.
+ * A version the customer replaced stays on the list, closed, as "Cancelled by the customer" with the reason.
+ */
 const IN_SALES_STAGE: Prisma.CommercialInquiryWhereInput = {
-  isCurrent: true,
-  status: { notIn: ['DRAFT', 'CANCELLED'] },
   OR: [
-    { salesReceivedAt: { not: null } },
-    { status: { in: ['READY_FOR_COMMERCIAL', 'QUOTED'] } },
-    { technicalOfficeRequests: { some: { customCableState: { in: [...SALES_TCR_STATES] } } } },
+    {
+      isCurrent: true,
+      status: { notIn: ['CANCELLED'] },
+      OR: [
+        { salesReceivedAt: { not: null } },
+        { status: { in: ['READY_FOR_COMMERCIAL', 'QUOTED'] } },
+        { technicalOfficeRequests: { some: { customCableState: { in: [...SALES_TCR_STATES] } } } },
+      ],
+      NOT: { status: 'DRAFT', salesReceivedAt: null },
+    },
+    { salesReceivedAt: { not: null }, salesOutcome: SALES_OUTCOME_CANCELLED_BY_CUSTOMER },
   ],
 };
 
@@ -131,15 +143,6 @@ export async function costingSnapshotsFor(calculationIds: string[]): Promise<Map
   return new Map(rows.map((r) => [r.id, r.outputSnapshot]));
 }
 
-export async function bomRowsFor(materialNumbers: string[]) {
-  if (materialNumbers.length === 0) return [];
-  return requirePrisma().cableBomLine.findMany({
-    where: { cableMaterialNumber: { in: materialNumbers } },
-    include: { rawMaterial: { select: { description: true } } },
-    orderBy: [{ cableMaterialNumber: 'asc' }, { processStage: 'asc' }],
-  });
-}
-
 export async function engineerAssignedAt(requestId: string): Promise<Array<{ createdAt: Date; metadata: unknown }>> {
   return requirePrisma().technicalOfficeRequestEvent.findMany({
     where: { requestId },
@@ -148,13 +151,22 @@ export async function engineerAssignedAt(requestId: string): Promise<Array<{ cre
   });
 }
 
-/** Assign / take: succeeds only while nobody holds the inquiry (the loser of a race updates zero rows). */
+/**
+ * Assign / take: succeeds only while nobody holds the inquiry (the loser of a race updates zero rows). The new
+ * assignee replaces an earlier manager's Change owner, in the same transaction.
+ */
 export async function assignIfUnassigned(inquiryId: string, userId: string): Promise<boolean> {
-  const { count } = await requirePrisma().commercialInquiry.updateMany({
-    where: { id: inquiryId, salesAssigneeUserId: null, salesOutcome: null },
-    data: { salesAssigneeUserId: userId, salesAssignedAt: new Date() },
+  return requirePrisma().$transaction(async (tx) => {
+    // Every version first, in id order, as Change owner locks them: otherwise this would hold the assigned row
+    // while waiting for an older version Change owner holds, and the two would deadlock.
+    await lockSalesOwnerFamily(tx, inquiryId);
+    const { count } = await tx.commercialInquiry.updateMany({
+      where: { id: inquiryId, salesAssigneeUserId: null, salesOutcome: null },
+      data: { salesAssigneeUserId: userId, salesAssignedAt: new Date() },
+    });
+    if (count > 0) await clearSalesOwnerChangeOnAssign(tx, inquiryId, userId);
+    return count > 0;
   });
-  return count > 0;
 }
 
 /** Release: only while the holder is still the one the decision was made against. */

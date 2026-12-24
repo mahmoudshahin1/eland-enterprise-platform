@@ -10,11 +10,18 @@
  */
 
 import type { CustomCableNotificationEvent } from './customCableWorkflow';
+import { notificationPaths } from './notificationTargets';
 
 export type WorkflowNotificationEvent =
   | 'CUSTOMER_TO_SALES'
   | 'CUSTOMER_ACCEPTED_TO_SALES'
   | 'SALES_ORDER_CREATED'
+  /** R13-3: Planning (view-only) is told when a Sales Order is created, with the order number and quotation version. */
+  | 'SALES_ORDER_CREATED_TO_PLANNING'
+  /** Owner decision, 24 Dec: the Technical Office is told too when a quotation it worked on becomes a Sales Order (never a VIP inquiry). */
+  | 'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE'
+  /** R13-10B: the owning Sales Rep approved a Sales Order Amendment: Planning (view-only) is told the order is now at its next revision. */
+  | 'SALES_ORDER_AMENDED_TO_PLANNING'
   /** Sales approved the printed Sales Order; the customer gets the PDF by e-mail and a portal notice. */
   | 'SALES_ORDER_DOCUMENT_APPROVED'
   | 'CUSTOMER_TO_TO_SALES_OWNER'
@@ -26,18 +33,30 @@ export type WorkflowNotificationEvent =
   | 'CUSTOMER_TCR_MESSAGE'
   /** A department leader replied to the customer on a custom cable request. */
   | 'STAFF_TCR_REPLY'
-  /** Sales workbench (inquiry-level; deep link /internal/quotations?request=<inquiryId>). */
+  /** Sales workbench (inquiry-level; deep link /internal/quotations?inquiry=<inquiryId>, the quotation itself). */
   | 'SALES_ASSIGNED'
   | 'SALES_RELEASED'
   | 'SALES_RETURNED_TO_COSTING'
   | 'SALES_RETURNED_TO_TO'
   | 'SALES_WON'
   | 'SALES_LOST'
+  /** The customer cancelled an inquiry that had reached Sales (no sales order yet): the request closes. */
+  | 'CUSTOMER_CANCELLED_INQUIRY'
+  /** The customer asked to cancel after the sales order was created: Sales confirms or declines. */
+  | 'CUSTOMER_CANCEL_REQUESTED'
+  /** Sales confirmed the customer's cancel request (inquiry and sales order cancelled). */
+  | 'SALES_CANCEL_REQUEST_CONFIRMED'
+  /** Sales declined the customer's cancel request, with a reply. */
+  | 'SALES_CANCEL_REQUEST_DECLINED'
+  | 'TO_REASSIGNED_FROM_ENGINEER'
+  | 'C2_BATCH_PROMOTED'
+  | 'WORKFLOW_EMERGENCY_PUBLICATION'
   | CustomCableNotificationEvent;
 
 export const SALES_ROLE_CODES = ['SALES_REPRESENTATIVE', 'SALES_MANAGER'] as const;
 export const TECHNICAL_OFFICE_ROLE_CODES = ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER'] as const;
 export const COSTING_ROLE_CODES = ['COSTING_USER', 'COSTING_MANAGER'] as const;
+export const PLANNING_ROLE_CODES = ['PLANNING_USER'] as const;
 export interface WorkflowNotificationContext {
   inquiryId?: string | null;
   inquiryNumber?: string | null;
@@ -56,6 +75,10 @@ export interface WorkflowNotificationContext {
   /** Commercial total of the accepted quotation, already formatted with its currency. */
   grandTotalLabel?: string | null;
   salesOrderNumber?: string | null;
+  /** R13-10B: the revision number a Sales Order was amended to (Rev.1 = 1). */
+  salesOrderRevisionNo?: number | null;
+  /** The sales order the notice is about (its page opens that order). */
+  salesOrderId?: string | null;
   /** Technical Office request reference, e.g. TCR-2026-000001. */
   requestNumber?: string | null;
   /** Technical Office request id (the deep-link target of internal notifications). */
@@ -72,6 +95,8 @@ export interface WorkflowNotificationContext {
   salesOwnerUserIds?: readonly string[] | null;
   /** The Technical Office engineer the request is assigned or returned to. */
   engineerUserId?: string | null;
+  /** The Technical Office engineer displaced when a request is reassigned to someone else. */
+  previousEngineerUserId?: string | null;
   /** VIP_AUTO_COST_FALLBACK only: 'tech_lead' addresses the Tech Lead copy; default is the Costing team. */
   recipientGroup?: 'costing' | 'tech_lead' | null;
   /** CUSTOMER_TCR_MESSAGE: the department that currently holds the request (selects the deep link). */
@@ -87,6 +112,16 @@ export interface WorkflowNotificationContext {
   emailAttachments?: ReadonlyArray<{ filename: string; contentType: string; contentBase64: string }> | null;
   /** e.g. APP_BASE_URL; when absent the email links are site-relative. */
   baseUrl?: string | null;
+  workflowTemplateCode?: string | null;
+  workflowTemplateVersion?: number | null;
+  /**
+   * SALES_WON / SALES_LOST: the department copy this plan is for. Each department gets its own notice with its own
+   * page (the Sales quotation page is not in the Technical Office's or Costing's menu). Default: the Sales managers.
+   */
+  outcomeDepartment?: 'sales' | 'technical_office' | 'costing' | null;
+  /** C2_BATCH_PROMOTED: Import Center batch number and promoted row count. */
+  batchNumber?: string | null;
+  promotedRowCount?: number | null;
 }
 
 export type NotificationAudience =
@@ -105,7 +140,7 @@ export interface CustomerNotice {
 }
 
 /** What the stored in-app notification points at (the click handler navigates by `link`, then by this entity). */
-export type NotificationEntityType = 'CommercialInquiry' | 'TechnicalOfficeRequest';
+export type NotificationEntityType = 'CommercialInquiry' | 'TechnicalOfficeRequest' | 'EpcSalesOrder';
 
 interface PlanTarget {
   path: string;
@@ -141,7 +176,21 @@ function cableRef(ctx: WorkflowNotificationContext): string {
   return parts.length ? ` (${parts.join(', ')})` : '';
 }
 
-function absolute(path: string, baseUrl?: string | null): string {
+/**
+ * Owner decision (18 Dec): the customer is never told when an engineer is assigned or reassigned (they follow the
+ * request's stage in the app instead). A configured notification rule cannot address the customer for these.
+ */
+export const ENGINEER_ASSIGNMENT_EVENTS: ReadonlySet<WorkflowNotificationEvent> = new Set<WorkflowNotificationEvent>([
+  'TO_ASSIGNED_TO_ENGINEER',
+  'TO_REASSIGNED_FROM_ENGINEER',
+]);
+
+export function customerNeverNotifiedOf(event: WorkflowNotificationEvent): boolean {
+  return ENGINEER_ASSIGNMENT_EVENTS.has(event);
+}
+
+/** A link that works from an email: the app's base URL in front of a path inside the app. */
+export function absolute(path: string, baseUrl?: string | null): string {
   const base = (baseUrl || '').replace(/\/+$/, '');
   return base ? `${base}${path}` : path;
 }
@@ -152,24 +201,30 @@ export function planWorkflowNotification(
 ): WorkflowNotificationPlan {
   const customer = ctx.customerName || 'A customer';
   const reason = (ctx.reason || '').trim();
-  const inquiryPath = ctx.inquiryId ? `/customer/inquiries/${encodeURIComponent(ctx.inquiryId)}` : '/customer/inquiries';
+  const inquiryPath = ctx.inquiryId ? notificationPaths.customerInquiry(ctx.inquiryId) : '/customer/inquiries';
 
   const inquiryTarget = (path: string): PlanTarget => ({ path, entityType: 'CommercialInquiry', entityId: ctx.inquiryId ?? null });
   const requestId = (ctx.requestId || '').trim();
-  // With a request id the link opens that request; without one it is the department landing page.
-  const technicalOfficeTarget = (): PlanTarget =>
+  const inquiryId = (ctx.inquiryId || '').trim();
+  // Every link opens the record itself (feedback item 5): the request page when there is a request,
+  // otherwise the inquiry's own page in that department; the department landing page only when neither is known.
+  const technicalOfficeTarget = (opts: { engineerBuild?: boolean } = {}): PlanTarget =>
     requestId
-      ? { path: `/internal/technical-office?tab=custom_cables&request=${encodeURIComponent(requestId)}`, entityType: 'TechnicalOfficeRequest', entityId: requestId }
-      : inquiryTarget('/internal/technical-office');
+      ? {
+          path: opts.engineerBuild ? notificationPaths.vipBuildForRequest(requestId) : notificationPaths.toRequest(requestId),
+          entityType: 'TechnicalOfficeRequest',
+          entityId: requestId,
+        }
+      : inquiryTarget(inquiryId ? notificationPaths.vipBuildForInquiry(inquiryId) : '/internal/technical-office');
   const costingTarget = (): PlanTarget =>
     requestId
-      ? { path: `/internal/costing?request=${encodeURIComponent(requestId)}`, entityType: 'TechnicalOfficeRequest', entityId: requestId }
-      : inquiryTarget('/internal/costing');
-  // Sales rows keep the inquiry as their entity: the current Sales module opens inquiries; the workbench (later phase) reads `request`.
-  // rc6: without a TCR the inquiry id itself focuses the Sales workbench drawer (it accepts inquiry or TCR ids).
-  const salesFocusId = requestId || (ctx.inquiryId || '').trim();
+      ? { path: notificationPaths.costingRequest(requestId), entityType: 'TechnicalOfficeRequest', entityId: requestId }
+      : inquiryTarget(inquiryId ? notificationPaths.costingInquiry(inquiryId) : '/internal/costing');
+  // Sales opens the quotation itself (that version); a request without an inquiry is focused in the Sales workbench.
   const salesTarget = (): PlanTarget =>
-    inquiryTarget(salesFocusId ? `/internal/quotations?request=${encodeURIComponent(salesFocusId)}` : '/internal/quotations');
+    inquiryTarget(
+      inquiryId ? notificationPaths.salesQuotation(inquiryId) : requestId ? notificationPaths.salesRequest(requestId) : '/internal/quotations'
+    );
 
   const build = (
     audience: NotificationAudience,
@@ -238,13 +293,50 @@ export function planWorkflowNotification(
         ].filter(Boolean).join('\n')
       );
     }
+    case 'SALES_ORDER_CREATED_TO_PLANNING': {
+      const so = ctx.salesOrderNumber || 'a Sales Order';
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ''}` : '';
+      return build(
+        { kind: 'roles', roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} created${quotation ? ` — ${quotation}` : ''}`,
+        `Sales created Sales Order ${so}${quotation ? ` from quotation ${quotation}` : ''} for ${customer}.`,
+        ctx.salesOrderId
+          ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId }
+          : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : '/internal/order-release'),
+        [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : '', `Customer: ${customer}`].filter(Boolean).join('\n')
+      );
+    }
+    case 'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE': {
+      const so = ctx.salesOrderNumber || 'a Sales Order';
+      return build(
+        { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
+        `Sales Order ${so} created from ${ref(ctx)}`,
+        `The customer ordered ${ref(ctx)}: Sales created Sales Order ${so} for ${customer}.`,
+        { path: inquiryId ? notificationPaths.toQuotation(inquiryId) : '/internal/technical-office', entityType: 'CommercialInquiry', entityId: inquiryId ?? null },
+        [`Sales Order No.: ${so}`, `Quotation: ${ref(ctx)}`, `Customer: ${customer}`].join('\n')
+      );
+    }
+    case 'SALES_ORDER_AMENDED_TO_PLANNING': {
+      const so = ctx.salesOrderNumber || 'a Sales Order';
+      const rev = ctx.salesOrderRevisionNo != null ? ` Rev.${ctx.salesOrderRevisionNo}` : '';
+      const quotation = ctx.quotationNumber ? `${ctx.quotationNumber}${ctx.quotationVersion ? ` V${ctx.quotationVersion}` : ''}` : '';
+      return build(
+        { kind: 'roles', roleCodes: PLANNING_ROLE_CODES },
+        `Sales Order ${so} amended to${rev || ' a new revision'}`,
+        `Sales Order ${so} was amended to${rev || ' a new revision'}${quotation ? ` from quotation ${quotation}` : ''} for ${customer}. The earlier revisions are kept.`,
+        ctx.salesOrderId
+          ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId }
+          : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : '/internal/order-release'),
+        [`Sales Order No.: ${so}${rev}`, quotation ? `Quotation: ${quotation}` : '', `Customer: ${customer}`].filter(Boolean).join('\n')
+      );
+    }
     case 'SALES_ORDER_DOCUMENT_APPROVED': {
       const so = ctx.salesOrderNumber || 'your Sales Order';
       return build(
         { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
         `Sales Order ${so} approved — ${ref(ctx)}`,
         `Sales approved Sales Order ${so} for your inquiry ${ref(ctx)}. The approved Sales Order is attached and available in the portal.`,
-        '/customer/sales-orders',
+        ctx.salesOrderId ? { path: notificationPaths.customerOrder(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId } : ctx.inquiryId ? inquiryPath : '/customer/sales-orders',
         [
           `Sales Order No.: ${so}`,
           `Inquiry No.: ${ref(ctx)}`,
@@ -372,6 +464,15 @@ export function planWorkflowNotification(
         { kind: 'users', userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} assigned to you`,
         `The Tech Lead assigned custom cable request ${requestRef} from ${customer}${cableRef(ctx)} to you.`,
+        technicalOfficeTarget({ engineerBuild: true })
+      );
+    }
+    case 'TO_REASSIGNED_FROM_ENGINEER': {
+      const requestRef = ctx.requestNumber || ref(ctx);
+      return build(
+        { kind: 'users', userIds: ctx.previousEngineerUserId ? [ctx.previousEngineerUserId] : [] },
+        `${requestRef} reassigned to another engineer`,
+        `Custom cable request ${requestRef} from ${customer}${cableRef(ctx)} was reassigned from you to another Technical Office engineer.`,
         technicalOfficeTarget()
       );
     }
@@ -390,7 +491,7 @@ export function planWorkflowNotification(
         { kind: 'users', userIds: ctx.engineerUserId ? [ctx.engineerUserId] : [] },
         `${requestRef} returned to you by the Tech Lead`,
         `The Tech Lead returned the custom cable${cableRef(ctx)} of ${requestRef} for rework.${reason ? ` Reason: ${reason}` : ''}`,
-        technicalOfficeTarget()
+        technicalOfficeTarget({ engineerBuild: true })
       );
     }
     case 'VIP_AUTO_COSTED_TO_SALES': {
@@ -452,7 +553,7 @@ export function planWorkflowNotification(
         `New reply on ${requestRef}`,
         `Energya replied on ${requestRef} (inquiry ${ref(ctx)})${preview ? `: "${preview}"` : '.'}`,
         {
-          path: requestId ? `/customer/cable-requests?request=${encodeURIComponent(requestId)}` : '/customer/cable-requests',
+          path: requestId ? notificationPaths.customerCableRequest(requestId) : '/customer/cable-requests',
           entityType: 'TechnicalOfficeRequest',
           entityId: requestId || null,
         }
@@ -489,11 +590,65 @@ export function planWorkflowNotification(
     case 'SALES_WON':
     case 'SALES_LOST': {
       const won = event === 'SALES_WON';
+      const department = ctx.outcomeDepartment ?? 'sales';
+      const audience: Record<typeof department, string> = { sales: 'SALES_MANAGER', technical_office: 'TECHNICAL_OFFICE_MANAGER', costing: 'COSTING_MANAGER' };
+      const target = department === 'technical_office' ? technicalOfficeTarget() : department === 'costing' ? costingTarget() : salesTarget();
       return build(
-        { kind: 'roles', roleCodes: ['SALES_MANAGER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_MANAGER'] },
+        { kind: 'roles', roleCodes: [audience[department]] },
         `Inquiry ${won ? 'won' : 'lost'}: ${ref(ctx)}`,
         `Sales marked inquiry ${ref(ctx)} for ${customer} as ${won ? 'won' : 'lost'}.${reason ? ` Reason: ${reason}` : ''}`,
+        target
+      );
+    }
+    case 'CUSTOMER_CANCELLED_INQUIRY':
+      return build(
+        { kind: 'roles', roleCodes: SALES_ROLE_CODES },
+        `Inquiry cancelled by the customer: ${ref(ctx)}`,
+        `${customer} cancelled inquiry ${ref(ctx)}. The Sales request is closed.${reason ? ` Reason: ${reason}` : ''}`,
         salesTarget()
+      );
+    case 'CUSTOMER_CANCEL_REQUESTED':
+      return build(
+        { kind: 'roles', roleCodes: SALES_ROLE_CODES },
+        `Cancel request from ${customer}: ${ref(ctx)}`,
+        `${customer} asks to cancel inquiry ${ref(ctx)}, which already has a sales order. Confirm or decline the request in the Sales workbench.${reason ? ` Reason: ${reason}` : ''}`,
+        salesTarget()
+      );
+    case 'SALES_CANCEL_REQUEST_CONFIRMED':
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Cancellation confirmed: ${ref(ctx)}`,
+        `Sales confirmed your request to cancel inquiry ${ref(ctx)}. The inquiry and its sales order are cancelled.`,
+        inquiryPath
+      );
+    case 'SALES_CANCEL_REQUEST_DECLINED':
+      return build(
+        { kind: 'customer', customerMasterId: ctx.customerMasterId ?? null },
+        `Cancel request declined: ${ref(ctx)}`,
+        `Sales declined your request to cancel inquiry ${ref(ctx)}.${reason ? ` Sales replied: ${reason}` : ''}`,
+        inquiryPath
+      );
+    case 'WORKFLOW_EMERGENCY_PUBLICATION': {
+      const version = ctx.workflowTemplateVersion ? ` v${ctx.workflowTemplateVersion}` : '';
+      const template = `${ctx.workflowTemplateCode || 'workflow'}${version}`;
+      return build(
+        { kind: 'roles', roleCodes: ['SYSTEM_ADMINISTRATOR'] },
+        `Emergency workflow publication: ${template}`,
+        `Workflow template ${template} was published under the emergency path. A second-person retrospective approval is required before normal workflow publication can continue.${reason ? ` Reason: ${reason}` : ''}`,
+        '/internal/administration?tab=workflows'
+      );
+    }
+    case 'C2_BATCH_PROMOTED': {
+      const batchRef = (ctx.batchNumber || 'Import batch').trim();
+      const countNote =
+        ctx.promotedRowCount != null && Number.isFinite(ctx.promotedRowCount)
+          ? ` (${ctx.promotedRowCount} record${ctx.promotedRowCount === 1 ? '' : 's'} promoted)`
+          : '';
+      return build(
+        { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
+        `New candidate cables uploaded (${batchRef})`,
+        `Import Center batch ${batchRef} added cables to the cable library${countNote}. Use Rematch on a VIP build page or a Technical Office quotation to match them to open cables.`,
+        notificationPaths.vipCables()
       );
     }
     default: {
@@ -501,6 +656,18 @@ export function planWorkflowNotification(
       throw new Error(`Unknown workflow notification event ${String(never)}`);
     }
   }
+}
+
+/** Events several departments hear about: one notice per department, each opening that department's own page of the record. */
+const OUTCOME_DEPARTMENTS = ['sales', 'technical_office', 'costing'] as const;
+
+/**
+ * Every notice of one event (feedback item 5): most events have one audience; Sales won / lost goes to the Sales,
+ * Technical Office and Costing managers, each with a link to a page that department can open.
+ */
+export function planWorkflowNotifications(event: WorkflowNotificationEvent, ctx: WorkflowNotificationContext): WorkflowNotificationPlan[] {
+  if (event !== 'SALES_WON' && event !== 'SALES_LOST') return [planWorkflowNotification(event, ctx)];
+  return OUTCOME_DEPARTMENTS.map((outcomeDepartment) => planWorkflowNotification(event, { ...ctx, outcomeDepartment }));
 }
 
 /** Distinct, trimmed, plausibly valid email addresses (invalid ones are dropped, never thrown on). */

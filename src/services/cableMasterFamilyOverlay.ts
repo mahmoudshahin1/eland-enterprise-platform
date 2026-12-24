@@ -1,3 +1,4 @@
+import { withCableVersionContext } from '../server/cableVersions/cableVersionContext';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as XLSX from 'xlsx';
@@ -193,10 +194,9 @@ export async function applyCableMasterFamilyOverlay(
       }
     }
     if (Object.keys(data).length === 0) return;
-    await prisma.cableMaster.update({
-      where: { materialNumber: patch.materialNumber },
-      data,
-    });
+    await withCableVersionContext(prisma, { by: 'System (family overlay)', reason: 'Construction values completed from the family overlay' }, (tx) =>
+      tx.cableMaster.update({ where: { materialNumber: patch.materialNumber }, data })
+    );
     if (data.family) {
       if (fromParameters) parameterUpdated += 1;
       else energyaFamilyUpdated += 1;

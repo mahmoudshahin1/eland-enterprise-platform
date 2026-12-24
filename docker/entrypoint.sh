@@ -51,5 +51,12 @@ if [ "${SEED_TEST_ACCOUNTS:-0}" = "1" ]; then
   npx tsx scripts/seedTestAccounts.ts
 fi
 
+echo "[entrypoint] customer portal permission backfill (idempotent)"
+npx tsx scripts/backfillCustomerPortalPermissions.ts
+
+echo "[entrypoint] Phase 3A/3B costing English-only & org hierarchy backfill (idempotent)"
+npx tsx scripts/fixCostingArabicData.ts
+npx tsx scripts/backfillOrgHierarchy.ts
+
 echo "[entrypoint] starting web server on port ${PORT:-3860}"
 exec node dist/server.cjs

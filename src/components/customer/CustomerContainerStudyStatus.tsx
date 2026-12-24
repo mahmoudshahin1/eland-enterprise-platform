@@ -11,9 +11,10 @@ import {
 } from '../../domain/financialOfferCustomerProjection';
 import { Package } from 'lucide-react';
 
-export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refreshToken?: number }> = ({
+export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refreshToken?: number; hideFreight?: boolean }> = ({
   inquiryId,
   refreshToken = 0,
+  hideFreight = false,
 }) => {
   const { jwtToken } = useAuth();
   const [view, setView] = useState<CustomerContainerStudyVisibility | null>(null);
@@ -127,7 +128,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
                 })}
               </ul>
             )}
-            {shipmentPresentation.amountLine ? (
+            {!hideFreight && shipmentPresentation.amountLine ? (
               <div className="text-right space-y-0.5">
                 <p className="font-semibold">{shipmentPresentation.amountLine}</p>
                 {shipmentPresentation.reason ? (

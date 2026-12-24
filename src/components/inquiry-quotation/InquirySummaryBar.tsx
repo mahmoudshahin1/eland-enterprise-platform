@@ -1,4 +1,5 @@
 import React from 'react';
+import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from '../../domain/financialOfferCustomerProjection';
 
 export interface InquirySummaryData {
   totalLines: number;
@@ -13,6 +14,8 @@ interface InquirySummaryBarProps {
   commercialValue?: number | null;
   recalculationRequired?: boolean;
   freightValue?: number | null;
+  /** Every group's freight is inside the cable prices: the helper says so in place of a 0 freight amount. */
+  freightIncludedInPrices?: boolean;
   grandTotalValue?: number | null;
   totalsPending?: boolean;
   incoterm?: string | null;
@@ -24,6 +27,7 @@ export const InquirySummaryBar: React.FC<InquirySummaryBarProps> = ({
   commercialValue = null,
   recalculationRequired = false,
   freightValue = null,
+  freightIncludedInPrices = false,
   grandTotalValue = null,
   totalsPending = false,
   incoterm = 'DAP',
@@ -63,7 +67,9 @@ export const InquirySummaryBar: React.FC<InquirySummaryBarProps> = ({
                 })} ${summary.currency}`,
             helper: totalsPending
               ? 'Recalculate to update totals'
-              : `Incl. $${freightValue!.toLocaleString()} Freight (${containerType})`,
+              : freightIncludedInPrices
+                ? `Freight (${containerType}): ${CUSTOMER_FREIGHT_IN_CABLE_PRICES}`
+                : `Incl. $${freightValue!.toLocaleString()} Freight (${containerType})`,
             isHighlight: true,
           },
         ]

@@ -1,15 +1,23 @@
+import { resolveInquiryProcess } from './inquiryProcessRepository';
+import { readLineNewCable, withServerLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { InquiryStatus, Prisma } from '@prisma/client';
+import { CREATED_BY_USER_ID_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
+import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { isDemoFallbackAllowed } from './demoMode';
 import { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
-import { allocateNextNumber, allocateVipInquiryNumber } from './numberSequenceService';
+import { freeLineScopedId } from './lineScopedRecordId';
+import { allocateNextNumberTx } from './numberSequenceService';
+import { inquiryNumberSequenceFor } from '../domain/salesQuotationNumber';
 import {
   assertCustomerBusinessScope,
   lookupCustomerMasterId,
   resolveCustomerScope,
 } from './customerScope';
-import { assertCanAccessInquiryOwnership, assertCanManageInquiry } from './rbac';
+import { assertCanAccessInquiryOwnership, assertCanManageInquiry, assertCanWriteCommercialRecords } from './rbac';
 import { assertStandardSubmitAllowed } from '../domain/inquiryProcessCommands';
 import { startStandardInquiryWorkflow } from './workflowRuntimeRepository';
 import {
@@ -35,9 +43,12 @@ import { evaluatePersistedCable, createTechnicalOfficeRequest } from './masterDa
 import {
   applyInquiryProcessToMetadata,
   commercialMetadataRecord,
-  resolveInquiryProcess,
+  inquiryProcessForCreator,
 } from '../domain/inquiryProcessResolver';
 import { applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
+import { notifyWorkflowTransition } from './workflowNotificationService';
+import { assertInquiryVersionWritable } from './inquiryVersionGuard';
+import { inquiryVersionState } from '../domain/inquiryVersioning';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -398,22 +409,13 @@ export async function loadV2InquiryScoped(id: string, actor: RequestActor) {
 
 export async function createV2Inquiry(input: CreateV2InquiryInput, actor: RequestActor) {
   assertCanManageInquiry(actor);
+  assertCanWriteCommercialRecords(actor);
   const prisma = requirePrisma();
   const { customerId, customerMasterId, customerName } = await resolveV2Customer(actor);
-  const resolvedProcess = await resolveInquiryProcess(customerMasterId);
-
-  const allocateInquiryNumber = async () => {
-    // VIP Fast Track: INQ-YY-MM-000001, lock-safe, no fallback. Standard: unchanged below.
-    if (resolvedProcess.processCode === 'VIP_FAST_TRACK') {
-      return allocateVipInquiryNumber(actor);
-    }
-    try {
-      return (await allocateNextNumber('INQ_COMMERCIAL', actor)).value;
-    } catch {
-      const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-      return `INQ-${stamp}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    }
-  };
+  // A6: no new inquiry for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, customerMasterId);
+  // Item 15: the same rule as every other create — sales-created runs the Standard path.
+  const resolvedProcess = inquiryProcessForCreator(actor.userType, await resolveInquiryProcess(customerMasterId));
 
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(
     {
@@ -423,12 +425,14 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
     { copper: null, aluminium: null }
   );
 
-  let inquiry: Awaited<ReturnType<typeof prisma.commercialInquiry.create>> | undefined;
   let inquiryNumber = '';
-  for (let attempt = 0; attempt < 8; attempt++) {
-    inquiryNumber = await allocateInquiryNumber();
-    try {
-      inquiry = await prisma.commercialInquiry.create({
+  const commercialMetadata = applyInquiryProcessToMetadata(baseMetadata, resolvedProcess);
+  // Owner rules match the creator by id (item 0).
+  commercialMetadata[CREATED_BY_USER_ID_KEY] = actor.id ?? null;
+  const inquiry = await prisma.$transaction(async (tx) => {
+    // Item 6: a Sales quotation is numbered QUO…, a customer's inquiry INQ….
+    inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(commercialMetadata), new Date())).value;
+    return tx.commercialInquiry.create({
         data: {
           inquiryNumber,
           customerId,
@@ -440,20 +444,15 @@ export async function createV2Inquiry(input: CreateV2InquiryInput, actor: Reques
           projectName: input.projectName || null,
           notes: input.notes || null,
           status: 'DRAFT',
-          commercialMetadata: applyInquiryProcessToMetadata(baseMetadata, resolvedProcess) as Prisma.InputJsonValue,
-          inquiryGroupKey: input.customerReference || inquiryNumber,
+          commercialMetadata: commercialMetadata as Prisma.InputJsonValue,
+          // The inquiry number is the stable parent key; a shared customer reference must not merge two inquiries.
+          inquiryGroupKey: inquiryNumber,
           createdBy: actor.name || actor.email || actor.id || null,
           modifiedBy: actor.name || actor.email || actor.id || null,
         },
         include: inquiryInclude,
-      });
-      break;
-    } catch (err) {
-      const unique = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-      if (!unique || attempt === 7) throw err;
-    }
-  }
-  if (!inquiry) throw new Error('Failed to allocate a unique V2 inquiry number.');
+    });
+  });
 
   await appendServerAudit({
     actorId: actor.id,
@@ -550,6 +549,7 @@ export async function addV2InquiryLine(
   actor: RequestActor
 ) {
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  assertInquiryVersionWritable(inquiry, actor);
   if (inquiry.status !== 'DRAFT') {
     const err = new Error(`Inquiry ${inquiry.inquiryNumber} must be DRAFT to add lines.`);
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -700,12 +700,12 @@ async function buildPersistedValidation(
         cpr: 'No',
         approvedStatus: (decision.cable.approvalStatus as 'Released') || 'Released',
         outerDiameterMm: decision.cable.diameter ?? 0,
-        approxWeightKgKm: 0,
+        approxWeightKgKm: decision.cable.approxWeightKgKm ?? 0,
       } as import('../components/cable-configurator/v2/types').CableRecordV2,
       similarCables: [],
       summaryDescription: decision.cable.description || summaryDesc,
       estimatedDiameterMm: decision.cable.diameter ?? null,
-      estimatedWeightKgKm: null,
+      estimatedWeightKgKm: decision.cable.approxWeightKgKm ?? null,
     };
   }
   if (decision.code === 'TECHNICALLY_VALID_NOT_MASTER') {
@@ -747,6 +747,7 @@ export async function persistV2ConfigurationSnapshot(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  assertInquiryVersionWritable(inquiry, actor);
   if (inquiry.status !== 'DRAFT') {
     const err = new Error('Submitted inquiries are immutable — create a new inquiry revision for configuration changes.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -755,7 +756,11 @@ export async function persistV2ConfigurationSnapshot(
 
   const prisma = requirePrisma();
   const latestVersion = line.v2Snapshots?.[0]?.versionNo ?? 0;
-  const snapshotId = `v2cfg-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestVersion + 1}`;
+  const snapshotId = await freeLineScopedId(
+    `v2cfg-${inquiry.inquiryNumber}-L${line.lineNumber}-v${latestVersion + 1}`,
+    line.id,
+    async (id) => Boolean(await prisma.v2ConfigurationSnapshot.findUnique({ where: { snapshotId: id }, select: { id: true } }))
+  );
   const validation = await buildPersistedValidation(
     input.selections,
     input.cableDescription || describeCableConstruction(input.selections)
@@ -765,7 +770,19 @@ export async function persistV2ConfigurationSnapshot(
   const unresolvedBomConflictCount = await countUnresolvedBomConflicts(matchedMaterial);
   const snapshot = buildServerSnapshot(input, actor, snapshotId, validation, unresolvedBomConflictCount);
 
+  let createdToRequestNumber: string | null = null;
+  let createdToRequestId: string | null = null;
+  let removedTds: string[] = [];
+
   const result = await prisma.$transaction(async (tx) => {
+    // Same lock order as line edits, Release and the new-cable build/approve: the quotation row first.
+    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+    const fresh = await tx.commercialInquiryLine.findUnique({
+      where: { id: line.id },
+      select: { materialNumber: true, configurationPayload: true },
+    });
+    const storedMaterialNumber = fresh ? fresh.materialNumber : line.materialNumber;
+    const storedPayload = fresh ? fresh.configurationPayload : line.configurationPayload;
     const row = await tx.v2ConfigurationSnapshot.create({
       data: {
         snapshotId: snapshot.snapshotId,
@@ -799,7 +816,11 @@ export async function persistV2ConfigurationSnapshot(
       snapshot.validationStatus === 'TECHNICALLY_VALID_NOT_MASTER' &&
       !technicalOfficeRequestId
     ) {
-      const reqNum = `TCR-${inquiry.inquiryNumber}-L${line.lineNumber}`;
+      const reqNum = await freeLineScopedId(
+        `TCR-${inquiry.inquiryNumber}-L${line.lineNumber}`,
+        line.id,
+        async (id) => Boolean(await prisma.technicalOfficeRequest.findUnique({ where: { requestNumber: id }, select: { id: true } }))
+      );
       const toReq = await createTechnicalOfficeRequest({
         requestNumber: reqNum,
         canonicalStatus: 'SUBMITTED',
@@ -813,6 +834,8 @@ export async function persistV2ConfigurationSnapshot(
         reason: `V2 configuration snapshot ${snapshot.snapshotId} — Cable Master record not found.`,
       });
       technicalOfficeRequestId = toReq.requestNumber;
+      createdToRequestNumber = toReq.requestNumber;
+      createdToRequestId = toReq.id;
     }
 
     await tx.commercialInquiryLine.update({
@@ -823,7 +846,13 @@ export async function persistV2ConfigurationSnapshot(
         itemCode: snapshot.itemCode,
         customerCode: snapshot.customerCode,
         cableDescription: snapshot.summaryDescription || line.cableDescription,
-        configurationPayload: snapshot.configInput as Prisma.InputJsonValue,
+        // The new-cable record (toNewCable) is the server's: kept while the line keeps its cable, never taken
+        // from the configuration sent.
+        configurationPayload: withServerLineNewCable(
+          snapshot.configInput,
+          storedPayload,
+          (snapshot.cableMaterialNumber ?? null) === (storedMaterialNumber ?? null)
+        ) as Prisma.InputJsonValue,
         cableAuthorityStatus: snapshot.validationStatus,
         technicalOfficeRequestId,
         requestedQuantity: input.requestedQuantity ?? line.requestedQuantity,
@@ -837,6 +866,7 @@ export async function persistV2ConfigurationSnapshot(
               : 'CONFIGURATION_REQUIRED',
       },
     });
+    if ((snapshot.cableMaterialNumber ?? null) !== (storedMaterialNumber ?? null)) removedTds = await removeTdsOfPreviousCable(tx, line.id);
 
     const meta = commercialMetadataRecord(inquiry.commercialMetadata);
     const snapshotCount =
@@ -861,6 +891,14 @@ export async function persistV2ConfigurationSnapshot(
     return row;
   });
 
+  await recordRemovedTds(line.id, removedTds, actor);
+
+  // The line left a new cable built on it (it now has another cable): taken out once no line names it.
+  const leftNewCable = readLineNewCable(line.configurationPayload);
+  if (leftNewCable && (snapshot.cableMaterialNumber ?? null) !== (line.materialNumber ?? null)) {
+    await removeOrphanQuotationCableQuietly(prisma, inquiry.id, leftNewCable.materialNumber);
+  }
+
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -875,6 +913,18 @@ export async function persistV2ConfigurationSnapshot(
     },
     message: `Persisted V2 configuration snapshot ${result.snapshotId}`,
   });
+
+  if (createdToRequestNumber) {
+    await notifyWorkflowTransition('CUSTOMER_TO_TO', {
+      inquiryId: inquiry.id,
+      inquiryNumber: inquiry.inquiryNumber,
+      requestNumber: createdToRequestNumber,
+      requestId: createdToRequestId,
+      customerName: inquiry.customerName,
+      customerMasterId: inquiry.customerMasterId,
+      constructionDescription: snapshot.summaryDescription || undefined,
+    });
+  }
 
   const refreshed = await getV2Inquiry(inquiry.id, actor);
   const refreshedLine = refreshed.lines.find((l) => l.id === lineId)!;
@@ -1061,6 +1111,10 @@ export async function transitionV2InquiryEngineeringStatus(
     throw err;
   }
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
+  // Item 8: earlier and cancelled versions never move. An approved version may only be closed.
+  if (!(toStatus === 'CLOSED' && inquiry.isCurrent && inquiryVersionState(inquiry) === 'APPROVED')) {
+    assertInquiryVersionWritable(inquiry, actor);
+  }
   assertV2StatusTransition(inquiry.status, toStatus);
 
   if (toStatus === 'READY_FOR_COMMERCIAL') {

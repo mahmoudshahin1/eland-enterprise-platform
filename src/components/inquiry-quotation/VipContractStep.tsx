@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { FulfillmentType } from '../../services/commercialFulfillmentApiService';
 import { fetchCustomerOrderTracking, type CustomerOrderTrackingRow } from '../../services/customerPortalApiService';
 import { vipLiveJourney, type VipJourneyStep } from './vipContractModel';
+import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from '../../domain/financialOfferCustomerProjection';
 
 /**
  * Customer step 6 "Submit & contract → live order" (canvas VipContract, rc7). Replaces the contract-type modal and
@@ -12,10 +13,13 @@ import { vipLiveJourney, type VipJourneyStep } from './vipContractModel';
 export interface VipContractStepProps {
   inquiryId: string;
   inquiryNumber: string;
+  /** The issued offer's "number · version"; null before Sales issues it (the offer is a numberless draft). */
   quotationLabel: string | null;
   currency: string;
   productsTotal: number | null;
   freightTotal: number | null;
+  /** Every group's freight is inside the cable prices: the freight reads CUSTOMER_FREIGHT_IN_CABLE_PRICES, not 0.00. */
+  freightIncludedInPrices?: boolean;
   grandTotal: number | null;
   metalBasisDate: string | null;
   validUntil: string | null;
@@ -106,7 +110,8 @@ export function VipContractStep(props: VipContractStepProps) {
                     <p className="mt-2 text-[20px] font-semibold text-[#0050a2] tabular-nums">
                       {money(props.grandTotal, props.currency)}
                       <span className="block text-[12px] font-normal text-[#3373b5]">
-                        products {money(props.productsTotal, props.currency)} · freight {money(props.freightTotal, props.currency)}
+                        products {money(props.productsTotal, props.currency)} · freight{' '}
+                        {props.freightIncludedInPrices && props.freightTotal != null ? CUSTOMER_FREIGHT_IN_CABLE_PRICES : money(props.freightTotal, props.currency)}
                       </span>
                     </p>
                   )}
@@ -248,7 +253,9 @@ export function VipContractStep(props: VipContractStepProps) {
             </Link>
           </div>
           <div className="border border-[#ccdcec] p-4">
-            <strong className="text-[14px] text-[#003d7c]">Official commercial offer {props.quotationLabel || ''}</strong>
+            <strong className="text-[14px] text-[#003d7c]">
+              {props.quotationLabel ? `Official commercial offer ${props.quotationLabel}` : 'Draft commercial offer (not yet issued)'}
+            </strong>
             <p className="mt-1 text-[13px]">Review and print the offer with unit rates, delivery terms and metal pricing indices.</p>
             <button type="button" className="eq-btn2 mt-2 w-full" onClick={props.onOpenOffer}>
               View commercial offer

@@ -1,0 +1,32 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=registry.npmmirror.com
+      - name: Typecheck against known baseline (41)
+        run: |
+          set +e; NODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit > tsc.log 2>&1; rc=$?; set -e
+          test "$rc" -eq 0 -o "$rc" -eq 2
+          count=$(grep -c 'error TS' tsc.log || true)
+          echo "tsc errors: $count (baseline 41)"
+          test "$count" -le 41
+      - run: npm run check:secrets
+      - run: npm run check:design
+      - name: Registered tests are all registered
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          reg=set(l.strip() for l in open('scripts/registered-tests.txt') if l.strip())
+          allf=subprocess.check_output(['git','ls-files'],text=True).splitlines()
+          unreg=[f for f in allf if '.test.' in f and f.startswith('src/') and f not in reg]
+          allowed={'src/components/inquiry-quotation/internalScreenBytePreservation.test.tsx','src/server/customerMasterExcelExport.test.ts'}
+          extra=[f for f in unreg if f not in allowed]
+          print('unregistered:',unreg)
+          raise SystemExit(1 if extra else 0)
+          PY
+      - run: NODE_OPTIONS=--max-old-space-size=4096 npm run build

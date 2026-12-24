@@ -1,7 +1,7 @@
 import { CustomerPortalTab, InternalPortalTab, ModulePermissions, UserAccount } from '../types';
 import { UNIFIED_LOGIN_PATH, isLoginPath, platformModeForUser } from '../auth/loginRoutes';
 import { CUSTOMER_PORTAL_VISIBLE_TABS } from './customerPortalNav';
-import { focusedHomeTab } from '../domain/internalNavPolicy';
+import { isSystemAdministrator, isV2PlatformAllowed, roleHome } from '../domain/internalNavPolicy';
 
 export const CUSTOMER_HOME_PATH = '/customer';
 export const INTERNAL_HOME_PATH = '/internal';
@@ -22,8 +22,24 @@ export function v2CustomerInquiryIdFromPath(pathname: string): string | null {
   return id ? decodeURIComponent(id) : null;
 }
 
+/**
+ * Staff "New Quotation": Sales starts a quotation for a customer chosen from Customer Master (RFQ intake,
+ * the Standard path). It is the New Quotation tab of the Sales quotations page, reachable at its own path.
+ */
+export const INTERNAL_NEW_INQUIRY_PATH = '/internal/new-inquiry';
+
+export function isInternalNewInquiryPath(pathname: string): boolean {
+  return normalizeAppPath(pathname) === INTERNAL_NEW_INQUIRY_PATH;
+}
+
 export const CUSTOMER_PROFILE_PATH = '/customer/profile';
 export const INTERNAL_PROFILE_PATH = '/internal/profile';
+/** R13-2 (D9): the system administrator's own preview of the UI_PILOT_R13 pilot component library. */
+export const INTERNAL_DESIGN_PREVIEW_PATH = '/internal/design-preview';
+
+export function isDesignPreviewPath(pathname: string): boolean {
+  return normalizeAppPath(pathname) === INTERNAL_DESIGN_PREVIEW_PATH;
+}
 export const CUSTOMER_INQUIRIES_PATH = '/customer/inquiries';
 export const CUSTOMER_QUOTATIONS_PATH = '/customer/quotations';
 export const CUSTOMER_PRODUCTS_PATH = '/customer/products';
@@ -88,6 +104,9 @@ export const INTERNAL_TAB_PATHS: Record<InternalPortalTab, string> = {
   customer_service: '/internal/customer-service',
   order_release: '/internal/order-release',
   audit_trail: '/internal/audit',
+  procurement_box: '/internal/procurement',
+  planning_box: '/internal/planning',
+  sales_dashboard: '/internal/sales-dashboard',
 };
 
 const CUSTOMER_PATH_ALIASES: Record<string, CustomerPortalTab> = {
@@ -118,6 +137,7 @@ const INTERNAL_PATH_ALIASES: Record<string, InternalPortalTab> = {
   '/internal/costing-calculator': 'costing_pricing',
   '/internal/quotations': 'sales_quotations',
   '/internal/sales-quotations': 'sales_quotations',
+  [INTERNAL_NEW_INQUIRY_PATH]: 'sales_quotations',
   '/internal/sales-orders': 'sales_orders',
   '/internal/sales-agreements': 'sales_orders',
   '/internal/fulfillment': 'sales_orders',
@@ -138,6 +158,9 @@ const INTERNAL_PATH_ALIASES: Record<string, InternalPortalTab> = {
   '/internal/release': 'order_release',
   '/internal/audit': 'audit_trail',
   '/internal/audit-trail': 'audit_trail',
+  '/internal/procurement': 'procurement_box',
+  '/internal/planning': 'planning_box',
+  '/internal/sales-dashboard': 'sales_dashboard',
 };
 
 export const INTERNAL_TAB_PERMISSION: Record<InternalPortalTab, keyof ModulePermissions> = {
@@ -158,6 +181,9 @@ export const INTERNAL_TAB_PERMISSION: Record<InternalPortalTab, keyof ModulePerm
   customer_service: 'salesQuotations',
   order_release: 'overview',
   audit_trail: 'overview',
+  procurement_box: 'overview',
+  planning_box: 'overview',
+  sales_dashboard: 'salesQuotations',
 };
 
 /** Retired customer routes (VIP wizard / process diagram) → the single standard inquiry journey. */
@@ -189,8 +215,16 @@ export function customerTabFromPath(pathname: string): CustomerPortalTab | null 
   return CUSTOMER_PATH_ALIASES[path] ?? null;
 }
 
+/**
+ * Pages under the Technical Office tab: a Sales quotation's TO page, a VIP request's page, and VIP Custom
+ * Cables (the list and one inquiry's build page).
+ */
+const TECHNICAL_OFFICE_SUB_PATHS = /^\/internal\/technical-office\/(?:(?:quotations|requests)\/[^/]+|vip-cables(?:\/[^/]+)?)$/;
+
 export function internalTabFromPath(pathname: string): InternalPortalTab | null {
-  return INTERNAL_PATH_ALIASES[normalizeAppPath(pathname)] ?? null;
+  const path = normalizeAppPath(pathname);
+  if (TECHNICAL_OFFICE_SUB_PATHS.test(path)) return 'technical_office';
+  return INTERNAL_PATH_ALIASES[path] ?? null;
 }
 
 export function isCustomerAppPath(pathname: string): boolean {
@@ -233,6 +267,12 @@ export function resolveAuthenticatedShellKind(pathname: string): AuthenticatedSh
   if (isV2InternalProductPath(pathname)) return 'v2_internal';
   if (isV2AppPath(pathname)) return 'v2_platform';
   return 'v1';
+}
+
+/** Where an internal user lands (roleHome): their box or stage, or the home page /internal (Sales, the TO manager, others). */
+export function internalHomePathForRoles(roles: readonly string[]): string {
+  const home = roleHome(roles);
+  return home ? `${internalPathForTab(home.tab)}${home.search}` : INTERNAL_HOME_PATH;
 }
 
 export function defaultHomePath(user: Pick<UserAccount, 'userType'>): string {
@@ -280,8 +320,7 @@ export function customerAssociationStatus(
  */
 export function resolvePostLoginDestination(user: UserAccount): PostLoginDestination {
   if (user.userType === 'internal') {
-    const focusedHome = focusedHomeTab([...(user.roles || []), user.role || '']);
-    return { ok: true, path: focusedHome ? internalPathForTab(focusedHome) : INTERNAL_HOME_PATH };
+    return { ok: true, path: internalHomePathForRoles([...(user.roles || []), user.role || '']) };
   }
   if (user.userType === 'customer') {
     const association = customerAssociationStatus(user);
@@ -321,7 +360,11 @@ export function isCustomerTabAllowed(user: UserAccount, tab: CustomerPortalTab):
 
 export type ShellNavDecision =
   | { action: 'allow' }
-  | { action: 'redirect'; to: string };
+  /** notFound: the address is no page of the app (the landing page says so in one line). */
+  | { action: 'redirect'; to: string; notFound?: true };
+
+/** Router state that marks a redirect from an address that is no page of the app. */
+export const PAGE_NOT_FOUND_STATE_KEY = 'pageNotFound';
 
 export function resolveShellNavigation(args: {
   isAuthenticated: boolean;
@@ -368,6 +411,11 @@ export function resolveShellNavigation(args: {
   if (isCustomerAppPath(path)) {
     return { action: 'redirect', to: INTERNAL_HOME_PATH };
   }
+  // The V2 Platform is the administrator's (feedback item 28): every other internal user goes to their own home.
+  const internalRoles = [...(args.user.roles || []), args.user.role || ''];
+  if (isV2AppPath(path) && !isV2PlatformAllowed(internalRoles)) {
+    return { action: 'redirect', to: dest.path };
+  }
   if (isV2CustomerProductPath(path)) {
     return { action: 'redirect', to: V2_INTERNAL_HOME_PATH };
   }
@@ -377,9 +425,12 @@ export function resolveShellNavigation(args: {
   if (path === INTERNAL_PROFILE_PATH) {
     return { action: 'allow' };
   }
+  if (path === INTERNAL_DESIGN_PREVIEW_PATH) {
+    return isSystemAdministrator(internalRoles) ? { action: 'allow' } : { action: 'redirect', to: dest.path };
+  }
   const tab = internalTabFromPath(path);
   if (!tab) {
-    return { action: 'redirect', to: INTERNAL_HOME_PATH };
+    return { action: 'redirect', to: INTERNAL_HOME_PATH, notFound: true };
   }
   return { action: 'allow' };
 }
@@ -389,4 +440,35 @@ export function firstAuthorizedInternalTab(
 ): InternalPortalTab {
   const order = Object.keys(INTERNAL_TAB_PERMISSION) as InternalPortalTab[];
   return order.find((tab) => hasPermission(INTERNAL_TAB_PERMISSION[tab])) || 'overview';
+}
+
+/**
+ * Where an old link to a retired page goes (feedback items 28-29), or null when the page is not retired.
+ * Department Workspaces' boxes moved to their own pages (`?box=procurement&inquiry=<id>` keeps the quotation),
+ * Production and Finance are stages of Order Release, Power BI Analytics repeated the overview, and the Sales dashboard
+ * is the first part of the Sales home page (R5).
+ */
+export function retiredInternalPageRedirect(tab: InternalPortalTab, search: string, homePath: string): string | null {
+  const params = new URLSearchParams(search);
+  switch (tab) {
+    case 'departments': {
+      const box = params.get('box');
+      const inquiry = params.get('inquiry');
+      const query = inquiry ? `?${new URLSearchParams({ inquiry }).toString()}` : '';
+      if (box === 'procurement') return `${INTERNAL_TAB_PATHS.procurement_box}${query}`;
+      if (box === 'planning') return `${INTERNAL_TAB_PATHS.planning_box}${query}`;
+      return homePath;
+    }
+    case 'orders_production':
+      return `${INTERNAL_TAB_PATHS.order_release}?stage=TECHNICAL_RELEASE`;
+    case 'finance_collections':
+      return `${INTERNAL_TAB_PATHS.order_release}?stage=FINANCIAL_RELEASE`;
+    case 'reports_analytics':
+      return homePath;
+    // R5: the Sales dashboard is the first part of the Sales home page.
+    case 'sales_dashboard':
+      return INTERNAL_HOME_PATH;
+    default:
+      return null;
+  }
 }

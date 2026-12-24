@@ -24,6 +24,9 @@ import { containerStudyRequiredForCosting } from './costingContainerStudyPin';
 export const CUSTOMER_VIP_SHIPPING_NOTICE =
   'Shipping is not configured. Shipping total is 0. This is not free shipping.';
 
+/** Shown in place of the amount for a shipment whose freight is inside the cable prices. */
+export const CUSTOMER_FREIGHT_IN_CABLE_PRICES = 'Included in cable prices';
+
 export const CUSTOMER_SHIPPING_CHARGES_ZERO_NOTICE =
   'Calculation completed using available data. Charge values that were not available were treated as 0.';
 
@@ -98,6 +101,11 @@ export type CustomerOfferShippingLine = {
   quantity: number;
   rate: string;
   total: string;
+  /**
+   * The freight of this shipment is inside the cable prices: rate and total carry no amount (the shipping total leaves
+   * it out), and the row shows CUSTOMER_FREIGHT_IN_CABLE_PRICES, so the rows add up to the shipping total.
+   */
+  includedInCablePrices?: boolean;
 };
 
 export type CustomerFinancialOfferProjection = {
@@ -135,6 +143,8 @@ export type CustomerOfferSourceShipmentLine = {
   incotermCode: string;
   groupTotal: string;
   shipmentCostSnapshotId: string | null;
+  /** The group's freight is inside the cable prices (the offer adds 0 for it). */
+  freightInProductPrices?: boolean;
   typeLines: CustomerOfferSourceTypeLine[];
 };
 
@@ -191,6 +201,21 @@ export function projectCustomerFinancialOffer(
   );
   const shipping: CustomerOfferShippingLine[] = [];
   for (const line of source.shipmentLines) {
+    if (line.freightInProductPrices) {
+      const rows = line.typeLines.length ? line.typeLines : [null];
+      for (const typeLine of rows) {
+        shipping.push({
+          destination: line.destinationPortCode,
+          incoterm: line.incotermCode,
+          containerType: typeLine?.containerTypeCode ?? '',
+          quantity: typeLine?.containerQuantity ?? 0,
+          rate: '',
+          total: CUSTOMER_FREIGHT_IN_CABLE_PRICES,
+          includedInCablePrices: true,
+        });
+      }
+      continue;
+    }
     if (line.typeLines.length === 0) {
       shipping.push({
         destination: line.destinationPortCode,

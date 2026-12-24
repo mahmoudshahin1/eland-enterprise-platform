@@ -19,7 +19,7 @@ export const IdenticalBomsPanel: React.FC<{ token: string | null }> = ({ token }
   }, [token]);
 
   return (
-    <section aria-label="Identical BOMs" className="space-y-2 rounded-none border border-slate-200 bg-white p-4">
+    <section aria-label="Identical BOMs" className="space-y-2 eq-panel eq-panel-pad">
       <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
         <Copy className="h-4 w-4 text-amber-600" />
         Identical BOMs

@@ -8,13 +8,16 @@ interface CreateSalesOrderButtonProps {
   onClick: () => void;
   /** 'header' is the slim primary action next to the grand total; 'panel' is the larger one in the Quotation tab. */
   variant?: 'header' | 'panel';
+  /** B3: the server's reason this user may not create it (not the quotation's Sales owner or a Sales manager). */
+  disabledReason?: string | null;
 }
 
-export const CreateSalesOrderButton: React.FC<CreateSalesOrderButtonProps> = ({ label, busy, error, onClick, variant = 'header' }) => (
+export const CreateSalesOrderButton: React.FC<CreateSalesOrderButtonProps> = ({ label, busy, error, onClick, variant = 'header', disabledReason = null }) => (
   <div className="flex flex-col items-end gap-1">
     <button
       type="button"
-      disabled={busy}
+      disabled={busy || Boolean(disabledReason)}
+      title={disabledReason ?? undefined}
       onClick={onClick}
       className={`inline-flex items-center gap-1.5 rounded-none bg-brand-600 font-bold text-white hover:bg-brand-700 disabled:opacity-60 ${
         variant === 'header' ? 'h-9 px-4 text-xs' : 'h-10 px-5 text-sm'
@@ -23,6 +26,11 @@ export const CreateSalesOrderButton: React.FC<CreateSalesOrderButtonProps> = ({ 
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}
       <span>{busy ? 'Creating…' : label}</span>
     </button>
+    {disabledReason && !error ? (
+      <p role="note" className="max-w-xs text-end text-[11px] text-slate-600" data-testid="create-sales-order-owner-only">
+        {disabledReason}
+      </p>
+    ) : null}
     {error ? (
       <p role="alert" className="max-w-xs text-end text-[11px] text-red-700">
         {error}

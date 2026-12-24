@@ -19,14 +19,19 @@ export type CostSheetScrapKind = 'percent' | 'fixed_length_m' | 'per_cut_m' | 'f
 export type CostSheetGateCode =
   | 'INVALID_ORDER'
   | 'FX_NOT_CONFIGURED'
+  /** The quotation currency has no exchange rate: the figures were converted at 1. */
+  | 'QUOTE_FX_NOT_CONFIGURED'
   | 'NO_DRUMS'
   | 'MATERIAL_NOT_FOUND'
   | 'MISSING_PRICE'
+  /** R13-14.5: a price typed in this quotation counts and is not approved yet. */
+  | 'PRICE_NOT_APPROVED'
   | 'MISSING_LME'
   | 'FIXED_METAL_BASE_MISSING'
   | 'SCRAP_RULE_NOT_FOUND'
   | 'SCRAP_RULE_INVALID'
   | 'INVALID_BOM_LINE'
+  | 'BOM_UNIT_NOT_KG'
   | 'MARGIN_INVALID'
   | 'SHIPPING_RATE_MISSING'
   | 'SETTINGS_MISSING';
@@ -53,6 +58,9 @@ export interface CostSheetMaterial {
   clrPct: number;
   factor: number;
   metal: CostSheetMetal;
+  /** The raw material price record used, and whether it was approved when it was used (kept in the locked costing). */
+  priceId?: string;
+  priceApproved?: boolean;
 }
 
 export interface CostSheetScrapPart {
@@ -183,6 +191,13 @@ export interface CostSheetEstimateResult {
   margin: number;
   /** Rates (base per unit, on `basis`) of every currency that was needed. */
   ratesUsed: Record<string, number>;
+  /**
+   * A material line costed at 0 because its own price could not be resolved (missing LME, missing raw-material
+   * price, a missing fixed metal base or FX rate): never blocks the estimate, costed at 0 and continued, but kept
+   * here so the caller can raise it as an alarm (R13-0 item 6) instead of silently losing it. A quotation currency
+   * without a rate is raised here too (QUOTE_FX_NOT_CONFIGURED): its figures were converted at 1.
+   */
+  priceAlarms: CostSheetGateError[];
 }
 
 export type CostSheetEstimateOutcome =

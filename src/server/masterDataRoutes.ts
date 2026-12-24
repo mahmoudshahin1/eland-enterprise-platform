@@ -1,10 +1,14 @@
 import path from 'path';
+import crypto from 'node:crypto';
+import * as XLSX from 'xlsx';
 import { assertCanApproveMappingInOrg, isMappingSupervisor, sanitizeRequestedMappingStatus } from './engineeringMappingApprovalGuard';
 import { listIdenticalBomPairs } from './bomIdenticalRepository';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
+import { sendHttpError } from './httpErrorMapper';
 import { checkDatabase } from './db';
+import { enqueueJob } from './jobs/jobQueue';
 import { listConfiguratorCatalogForCustomer } from './configuratorCatalogRepository';
 import {
   assertCanApproveBomGovernance,
@@ -29,15 +33,22 @@ import {
   getCable,
   listBomDuplicateObservations,
   listBoms,
+  listBomsInForce,
   listCables,
   listDrums,
   listImportHistory,
+  findImportByIdempotencyKey,
+  findImportByBatchNumber,
+  getImportReport,
+  approveImportBatch,
   listRawMaterialPrices,
   listRawMaterials,
   listReference,
   increment5Readiness,
   persistImportBatchOnly,
   persistImportTransaction,
+  rollbackImportBatch,
+  ImportRollbackError,
   persistCableBomExcelCommit,
   PersistenceUnavailableError,
   searchCables,
@@ -50,8 +61,17 @@ import {
   listCableMasterAttachments,
   upsertCableMasterAttachment,
 } from './attachmentRepository';
-import { commitKind, memoryImportStores, previewKind } from '../services/importPipelineService';
+import { BOM_REFUSED_MESSAGE, bomClosedToSales, importBatchFor, mayOpenCableFile } from './bomAccess';
+import {
+  commitKind,
+  memoryImportStores,
+  previewKind,
+  resolveWorkbookImportRows,
+  workbookFromArrayBuffer,
+} from '../services/importPipelineService';
 import { CableBomRawMaterial, MasterImportKind } from '../types';
+import { ImportFileSecurityError, validateImportFile } from '../services/importFileSecurity';
+import { computeMasterDataQuality } from '../services/masterDataQualityService';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
 } from '../services/engineeringMapping';
@@ -77,6 +97,7 @@ import {
   commitCableScrapImport,
   previewCableScrapImport,
 } from '../services/cableScrapTemplateService';
+import { analyzeWorkbook } from '../services/importWorkbookAnalysis';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -116,7 +137,8 @@ async function requireWriteAuth(req: { headers: { authorization?: string } }, re
 async function requireMasterReadAuth(
   req: { headers: { authorization?: string } },
   res: { status: (n: number) => { json: (b: unknown) => unknown } },
-  message = 'Sign in is required to view master data.'
+  message = 'Sign in is required to view master data.',
+  resource?: 'DRUMS' | 'CABLES'
 ) {
   const actor = await actorFromRequest(req);
   if (!actor.id && !actor.email && !actor.name) {
@@ -124,7 +146,7 @@ async function requireMasterReadAuth(
     return null;
   }
   try {
-    assertCanViewMasterDataCatalog(actor);
+    assertCanViewMasterDataCatalog(actor, resource);
   } catch (err) {
     if (err instanceof DomainError) {
       const status = /sign in/i.test(err.message) ? 401 : 403;
@@ -132,6 +154,20 @@ async function requireMasterReadAuth(
       return null;
     }
     throw err;
+  }
+  return actor;
+}
+
+/** Master data that names the materials of a cable: as the catalog, and closed to Sales (bomAccess.ts). */
+async function requireBomReadAuth(
+  req: { headers: { authorization?: string } },
+  res: { status: (n: number) => { json: (b: unknown) => unknown } }
+) {
+  const actor = await requireMasterReadAuth(req, res);
+  if (!actor) return null;
+  if (bomClosedToSales(actor)) {
+    res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
+    return null;
   }
   return actor;
 }
@@ -208,6 +244,7 @@ function pgError(res: { status: (n: number) => { json: (b: unknown) => unknown }
 
 export const masterDataRouter = Router();
 export const platformDbRouter = Router();
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 platformDbRouter.get('/db', async (_req, res) => {
   const health = await checkDatabase();
@@ -272,10 +309,12 @@ masterDataRouter.get('/cables', async (req, res) => {
 });
 
 masterDataRouter.get('/cables/:materialNumber', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.');
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.', 'CABLES');
   if (!actor) return;
   try {
-    const cable = await getCable(req.params.materialNumber);
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+    });
     if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     res.json({ cable });
   } catch (err) {
@@ -334,9 +373,15 @@ masterDataRouter.put('/cables/:materialNumber', async (req, res) => {
 });
 
 masterDataRouter.get('/cables/:materialNumber/attachments', async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.', 'CABLES');
+  if (!actor) return;
   try {
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+    });
+    if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     const attachments = await listCableMasterAttachments(req.params.materialNumber);
-    res.json({ attachments });
+    res.json({ attachments: attachments.filter((a) => mayOpenCableFile(actor, a.kind)) });
   } catch (err) {
     pgError(res, err);
   }
@@ -357,8 +402,15 @@ masterDataRouter.post('/cables/:materialNumber/attachments', async (req, res) =>
 });
 
 masterDataRouter.get('/cables/:materialNumber/attachments/:attachmentId', async (req, res) => {
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.', 'CABLES');
+  if (!actor) return;
   try {
+    const cable = await getCable(req.params.materialNumber, {
+      customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
+    });
+    if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     const row = await getCableMasterAttachmentContent(req.params.materialNumber, req.params.attachmentId);
+    if (!mayOpenCableFile(actor, row.kind)) return res.status(404).json({ error: 'Attachment not found.' });
     res.setHeader('Content-Type', row.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
     res.send(Buffer.from(row.content));
@@ -382,10 +434,10 @@ masterDataRouter.delete('/cables/:materialNumber/attachments/:attachmentId', asy
 });
 
 masterDataRouter.get('/boms', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
-    res.json({ boms: await listBoms() });
+    res.json({ boms: await listBomsInForce() });
   } catch (err) {
     pgError(res, err);
   }
@@ -845,7 +897,7 @@ masterDataRouter.post('/raw-material-prices/import/commit', async (req, res) => 
 });
 
 masterDataRouter.get('/drums', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view drums.');
+  const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view drums.', 'DRUMS');
   if (!actor) return;
   try {
     res.json({ drums: await listDrums() });
@@ -1071,8 +1123,41 @@ masterDataRouter.get('/readiness', async (req, res) => {
   }
 });
 
+async function requireGovernanceReadAuth(
+  req: { headers: { authorization?: string } },
+  res: import('express').Response,
+  message = 'Sign in is required to view master data.'
+) {
+  const actor = await actorFromRequest(req);
+  if (!actor.id && !actor.email && !actor.name) {
+    res.status(401).json({ error: message, code: 'UNAUTHORIZED' });
+    return null;
+  }
+  try {
+    assertCanViewMasterDataCatalog(actor);
+  } catch (err) {
+    sendHttpError(res, err, { fallbackMessage: message, authenticated: true });
+    return null;
+  }
+  return actor;
+}
+
+function sendGovernanceAuthError(res: import('express').Response, err: unknown) {
+  if (err instanceof DomainError) {
+    return sendHttpError(res, err, { fallbackMessage: 'Authorization failed.' });
+  }
+  return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+}
+
+function sendGovernanceError(res: import('express').Response, err: unknown) {
+  if (err instanceof PersistenceUnavailableError) {
+    return res.status(503).json({ error: err.message, code: 'DB_UNAVAILABLE', postgresql: false });
+  }
+  return sendHttpError(res, err, { fallbackMessage: 'Governance request failed.', authenticated: true });
+}
+
 masterDataRouter.get('/engineering-mappings', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireGovernanceReadAuth(req, res);
   if (!actor) return;
   try {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
@@ -1080,7 +1165,7 @@ masterDataRouter.get('/engineering-mappings', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     res.json({ mappings: await listEngineeringMappings({ status, workflowStatus, q }) });
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1089,8 +1174,7 @@ masterDataRouter.get('/engineering-mappings-export', async (req, res) => {
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1126,19 +1210,19 @@ masterDataRouter.get('/engineering-mappings-export', async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="Engineering_Mapping_Export.xlsx"');
     res.send(buf);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
 masterDataRouter.get('/engineering-mappings/:materialNumber', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireGovernanceReadAuth(req, res);
   if (!actor) return;
   try {
     const detail = await getEngineeringMappingDetail(req.params.materialNumber);
-    if (!detail) return res.status(404).json({ error: 'Engineering mapping not found.' });
+    if (!detail) return res.status(404).json({ error: 'Engineering mapping not found.', code: 'NOT_FOUND' });
     res.json(detail);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1147,8 +1231,7 @@ masterDataRouter.put('/engineering-mappings/:materialNumber', async (req, res) =
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
   try {
     const body = { ...(req.body || {}) };
@@ -1157,9 +1240,7 @@ masterDataRouter.put('/engineering-mappings/:materialNumber', async (req, res) =
     const mapping = await updateEngineeringMappingDraft(req.params.materialNumber, body, actor);
     res.json({ mapping, message: 'Draft engineering mapping updated successfully.' });
   } catch (err: any) {
-    if (err.code === 'INVALID_PARAMETERS') return res.status(400).json({ error: err.message, errors: err.errors, code: err.code });
-    if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1168,15 +1249,14 @@ masterDataRouter.post('/engineering-mappings/bulk/validate', async (req, res) =>
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
   const materialNumbers = Array.isArray(req.body?.materialNumbers) ? req.body.materialNumbers : [];
   try {
     const report = await validateBulkEngineeringMappings(materialNumbers);
     res.json(report);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1184,7 +1264,7 @@ masterDataRouter.post('/engineering-mappings/bulk/actions', async (req, res) => 
   const actor = await actorFromRequest(req);
   const action = String(req.body?.action || '').toUpperCase() as 'SUBMIT' | 'ASSIGN' | 'APPROVE' | 'REJECT' | 'CANCEL';
   if (!['SUBMIT', 'ASSIGN', 'APPROVE', 'REJECT', 'CANCEL'].includes(action)) {
-    return res.status(400).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, APPROVE, REJECT, CANCEL` });
+    return res.status(422).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, APPROVE, REJECT, CANCEL`, code: 'UNPROCESSABLE_ENTITY' });
   }
 
   try {
@@ -1195,8 +1275,7 @@ masterDataRouter.post('/engineering-mappings/bulk/actions', async (req, res) => 
       assertCanEditEngineeringMapping(actor);
     }
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   const materialNumbers = Array.isArray(req.body?.materialNumbers) ? req.body.materialNumbers : [];
@@ -1213,11 +1292,7 @@ masterDataRouter.post('/engineering-mappings/bulk/actions', async (req, res) => 
     );
     res.json(outcome);
   } catch (err: any) {
-    if (err.code === 'APPROVAL_BLOCKED_INVALID_COMPATIBILITY') {
-      return res.status(422).json({ error: err.message, details: err.details, code: err.code });
-    }
-    if (err.code === 'EMPTY_SELECTION') return res.status(400).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1226,8 +1301,7 @@ masterDataRouter.post('/engineering-mappings/import/preview', async (req, res) =
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
@@ -1235,7 +1309,7 @@ masterDataRouter.post('/engineering-mappings/import/preview', async (req, res) =
 
   const { getPrisma } = await import('./db');
   const prisma = getPrisma();
-  if (!prisma) return res.status(503).json({ error: 'Database unavailable' });
+  if (!prisma) return res.status(503).json({ error: 'Database unavailable', code: 'DB_UNAVAILABLE' });
 
   try {
     const [cables, parameters, compatibility] = await Promise.all([
@@ -1251,7 +1325,7 @@ masterDataRouter.post('/engineering-mappings/import/preview', async (req, res) =
     const preview = validateMappingImportRows(rows, { existingCables: existingMap, parameters, compatibility }, sourceFile);
     res.json({ preview });
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1260,8 +1334,7 @@ masterDataRouter.post('/engineering-mappings/import/commit', async (req, res) =>
   try {
     assertCanEditEngineeringMapping(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   const supervisor = await isMappingSupervisor(actor);
@@ -1280,10 +1353,7 @@ masterDataRouter.post('/engineering-mappings/import/commit', async (req, res) =>
     const result = await importEngineeringMappingsFromRows(rows, sourceFile, actor);
     res.json(result);
   } catch (err: any) {
-    if (err.code === 'IMPORT_VALIDATION_FAILED') {
-      return res.status(422).json({ error: err.message, preview: err.preview, code: err.code });
-    }
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1291,7 +1361,7 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
   const actor = await actorFromRequest(req);
   const action = String(req.body?.action || '').toUpperCase() as 'SUBMIT' | 'ASSIGN' | 'REVIEW' | 'APPROVE' | 'REJECT' | 'CANCEL';
   if (!['SUBMIT', 'ASSIGN', 'REVIEW', 'APPROVE', 'REJECT', 'CANCEL'].includes(action)) {
-    return res.status(400).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, REVIEW, APPROVE, REJECT, CANCEL` });
+    return res.status(422).json({ error: `Invalid action "${action}". Allowed: SUBMIT, ASSIGN, REVIEW, APPROVE, REJECT, CANCEL`, code: 'UNPROCESSABLE_ENTITY' });
   }
 
   try {
@@ -1302,8 +1372,7 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
       assertCanEditEngineeringMapping(actor);
     }
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1319,19 +1388,13 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
     );
     res.json({ mapping: updated, action, message: `Action ${action} completed successfully.` });
   } catch (err: any) {
-    if (err.code === 'APPROVAL_BLOCKED_INVALID_COMPATIBILITY') {
-      return res.status(422).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'INVALID_WORKFLOW_TRANSITION') {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
 /** Official source workbooks: internal users only, fixed allow-list, never a public static file. */
-const OFFICIAL_SOURCE_FILES = ['Raw Material List.xlsx', 'Drum List.xlsx', 'Energya Cable Master Data.xlsx'] as const;
+const CABLE_SOURCE_FILE = 'Energya Cable Master Data.xlsx';
+const OFFICIAL_SOURCE_FILES = ['Raw Material List.xlsx', 'Drum List.xlsx', CABLE_SOURCE_FILE] as const;
 
 masterDataRouter.get('/source-files/:name', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res, 'Sign in is required to download source files.');
@@ -1339,11 +1402,13 @@ masterDataRouter.get('/source-files/:name', async (req, res) => {
   if (actor.userType === 'customer') return res.status(403).json({ error: 'Customer users cannot download source files.', code: 'UNAUTHORIZED' });
   const name = OFFICIAL_SOURCE_FILES.find((n) => n === req.params.name);
   if (!name) return res.status(404).json({ error: 'Source file not found.', code: 'NOT_FOUND' });
+  // The cable workbook holds the Cable Materials sheet: every official cable's BOM.
+  if (name === CABLE_SOURCE_FILE && bomClosedToSales(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   res.download(path.resolve('data/official-source', name), name);
 });
 
 masterDataRouter.get('/bom-identical-pairs', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     res.json({ pairs: await listIdenticalBomPairs() });
@@ -1353,8 +1418,9 @@ masterDataRouter.get('/bom-identical-pairs', async (req, res) => {
 });
 
 masterDataRouter.get('/bom-conflicts', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireGovernanceReadAuth(req, res);
   if (!actor) return;
+  if (bomClosedToSales(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   try {
     const investigationStatus = typeof req.query.investigationStatus === 'string' ? req.query.investigationStatus : undefined;
     const classification = typeof req.query.classification === 'string' ? req.query.classification : undefined;
@@ -1373,7 +1439,7 @@ masterDataRouter.get('/bom-conflicts', async (req, res) => {
       ],
     });
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1382,8 +1448,7 @@ masterDataRouter.get('/bom-conflicts-export', async (req, res) => {
   try {
     assertCanInvestigateBomGovernance(actor);
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1454,7 +1519,7 @@ masterDataRouter.get('/bom-conflicts-export', async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="BOM_Conflicts_Register.xlsx"');
     res.send(buf);
   } catch (err) {
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
@@ -1463,7 +1528,7 @@ masterDataRouter.post('/bom-conflicts/:conflictId/actions', async (req, res) => 
   const action = String(req.body?.action || '').toUpperCase() as 'ASSIGN' | 'START_REVIEW' | 'DECIDE' | 'RESOLVE' | 'APPROVE' | 'REJECT' | 'REOPEN';
 
   if (!['ASSIGN', 'START_REVIEW', 'DECIDE', 'RESOLVE', 'APPROVE', 'REJECT', 'REOPEN'].includes(action)) {
-    return res.status(400).json({ error: `Invalid BOM governance action: "${action}"` });
+    return res.status(422).json({ error: `Invalid BOM governance action: "${action}"`, code: 'UNPROCESSABLE_ENTITY' });
   }
 
   try {
@@ -1473,8 +1538,7 @@ masterDataRouter.post('/bom-conflicts/:conflictId/actions', async (req, res) => 
       assertCanInvestigateBomGovernance(actor);
     }
   } catch (err) {
-    if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
-    return res.status(401).json({ error: 'Sign in required.', code: 'UNAUTHORIZED' });
+    return sendGovernanceAuthError(res, err);
   }
 
   try {
@@ -1486,19 +1550,12 @@ masterDataRouter.post('/bom-conflicts/:conflictId/actions', async (req, res) => 
     );
     res.json({ conflict: updated, action, message: `BOM Governance action ${action} executed successfully.` });
   } catch (err: any) {
-    if (err.code === 'INVALID_DECISION_EVIDENCE' || err.code === 'APPROVAL_BLOCKED_NO_GOVERNED_WEIGHT' || err.code === 'INVALID_PROCESS_STAGE') {
-      return res.status(422).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'INVALID_WORKFLOW_TRANSITION') {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
-    if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
-    pgError(res, err);
+    sendGovernanceError(res, err);
   }
 });
 
 masterDataRouter.get('/costing-readiness', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     const materialNumber = typeof req.query.materialNumber === 'string' ? req.query.materialNumber : undefined;
@@ -1560,7 +1617,7 @@ masterDataRouter.get('/uniqueness', async (req, res) => {
 });
 
 masterDataRouter.get('/bom-duplicate-observations', async (req, res) => {
-  const actor = await requireMasterReadAuth(req, res);
+  const actor = await requireBomReadAuth(req, res);
   if (!actor) return;
   try {
     res.json({ observations: await listBomDuplicateObservations() });
@@ -1573,8 +1630,98 @@ masterDataRouter.get('/imports', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res);
   if (!actor) return;
   try {
-    res.json({ imports: await listImportHistory() });
+    const imports = await listImportHistory();
+    res.json({ imports: imports.map((batch) => importBatchFor(actor, batch)) });
   } catch (err) {
+    pgError(res, err);
+  }
+});
+
+masterDataRouter.get('/imports/:batchNumber/report', async (req, res) => {
+  const actor = await requireBomReadAuth(req, res);
+  if (!actor) return;
+  try {
+    const report = await getImportReport(req.params.batchNumber);
+    if (!report) return res.status(404).json({ error: 'Import batch not found.', code: 'NOT_FOUND' });
+    const workbook = XLSX.utils.book_new();
+    const addSheet = (name: string, rows: unknown[]) => XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows.length ? rows : [{ message: 'No rows' }]), name);
+    addSheet('Summary', [report.summary]);
+    addSheet('Issues', report.issues);
+    addSheet('Applied', report.applied);
+    addSheet('Rollback', report.rollback);
+    const bytes = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.batchNumber}-report.xlsx"`);
+    res.send(bytes);
+  } catch (err) {
+    pgError(res, err);
+  }
+});
+
+masterDataRouter.get('/quality', async (req, res) => {
+  const actor = await requireBomReadAuth(req, res);
+  if (!actor) return;
+  try {
+    const [cables, boms, drums, rawMaterials] = await Promise.all([
+      listCables(),
+      listBoms(),
+      listDrums(),
+      listRawMaterials(),
+    ]);
+    res.json({ quality: computeMasterDataQuality({ cables, boms, drums, rawMaterials }), generatedAt: new Date().toISOString() });
+  } catch (err) {
+    pgError(res, err);
+  }
+});
+
+masterDataRouter.post('/imports/analyze', async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const body = req.body || {};
+    const encoded = typeof body.workbookBase64 === 'string'
+      ? body.workbookBase64.replace(/^data:.*?;base64,/, '').trim()
+      : '';
+    if (!encoded) return res.status(400).json({ error: 'workbookBase64 is required.', code: 'VALIDATION_ERROR' });
+    const workbookBytes = Buffer.from(encoded, 'base64');
+    validateImportFile(workbookBytes, typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx');
+    const workbook = workbookFromArrayBuffer(workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength));
+    const analysis = analyzeWorkbook(workbook, {
+      sourceFile: typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx',
+      requestedKind: body.kind,
+      fingerprint: encoded,
+    });
+    res.json({ analysis, analyzedBy: actor.id || actor.name });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to analyze workbook.';
+    res.status(400).json({ error: message, code: 'INVALID_WORKBOOK' });
+  }
+});
+
+masterDataRouter.post('/imports/:batchNumber/approve', async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const batch = await approveImportBatch(req.params.batchNumber, actor, typeof req.body?.reason === 'string' ? req.body.reason : undefined);
+    if (!batch) return res.status(404).json({ error: 'Import preview not found.', code: 'NOT_FOUND' });
+    res.json({ batch, approved: true, message: 'Import approved. Submit the same workbook with approvedBatchNumber to execute it.' });
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    const status = code === 'IMPORT_NOT_PREVIEWED' || code === 'IMPORT_HAS_ERRORS' ? 409 : 500;
+    res.status(status).json({ error: err instanceof Error ? err.message : 'Unable to approve import.', code });
+  }
+});
+
+masterDataRouter.post('/imports/:batchNumber/rollback', async (req, res) => {
+  const actor = await requireImportAuth(req, res);
+  if (!actor) return;
+  try {
+    const result = await rollbackImportBatch(req.params.batchNumber, actor);
+    res.json({ batchNumber: req.params.batchNumber, rolledBack: true, ...result });
+  } catch (err) {
+    if (err instanceof ImportRollbackError) {
+      return res.status(err.code === 'IMPORT_ROLLBACK_UNAVAILABLE' ? 409 : 422).json({ error: err.message, code: err.code });
+    }
     pgError(res, err);
   }
 });
@@ -1656,13 +1803,37 @@ async function runImport(req: {
     kind?: MasterImportKind;
     rows?: Record<string, unknown>[];
     sourceFile?: string;
+    workbookBase64?: string;
+    sheetName?: string;
+    idempotencyKey?: string;
+    approvedBatchNumber?: string;
   };
   headers: { authorization?: string };
 }, persist: boolean) {
-  const kind = req.body.kind;
-  const rows = req.body.rows;
+  let kind = req.body.kind;
+  let rows = req.body.rows;
+  if ((!Array.isArray(rows) || !kind) && typeof req.body.workbookBase64 === 'string') {
+    const encoded = req.body.workbookBase64.replace(/^data:.*?;base64,/, '').trim();
+    const workbookBytes = Buffer.from(encoded, 'base64');
+    try {
+      validateImportFile(workbookBytes, req.body.sourceFile || 'upload.xlsx');
+    } catch (error) {
+      if (error instanceof ImportFileSecurityError) throw Object.assign(error, { http: 400 });
+      throw error;
+    }
+    const workbook = workbookFromArrayBuffer(
+      workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength)
+    );
+    const resolved = resolveWorkbookImportRows(workbook, kind || 'cables');
+    kind = kind || resolved.kind;
+    rows = req.body.sheetName
+      ? (workbook.Sheets[req.body.sheetName]
+          ? (await import('xlsx')).utils.sheet_to_json(workbook.Sheets[req.body.sheetName], { defval: '' }) as Record<string, unknown>[]
+          : [])
+      : resolved.rows;
+  }
   if (!kind || !Array.isArray(rows)) {
-    throw Object.assign(new Error('kind and rows[] are required.'), { http: 400 });
+    throw Object.assign(new Error('kind and rows[] or workbookBase64 are required.'), { http: 400 });
   }
   const actor = await actorFromRequest(req);
   const importedBy = actor.name || 'api-user';
@@ -1696,6 +1867,11 @@ async function runImport(req: {
         referenceParameters: parameters,
         enforceForeignKeys: true,
       });
+  const fingerprintInput = typeof req.body.workbookBase64 === 'string'
+    ? req.body.workbookBase64.replace(/^data:.*?;base64,/, '').trim()
+    : JSON.stringify(rows);
+  result.batch.workbookSha256 = crypto.createHash('sha256').update(fingerprintInput || '').digest('hex');
+  if (persist) result.batch.idempotencyKey = String(req.body.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`);
   return { result, actor, kind };
 }
 
@@ -1731,6 +1907,25 @@ masterDataRouter.post('/imports/commit', async (req, res) => {
   if (!actor) return;
   try {
     const { result, kind } = await runImport(req, true);
+    const approvedBatchNumber = typeof req.body.approvedBatchNumber === 'string' ? req.body.approvedBatchNumber.trim() : '';
+    if (!approvedBatchNumber) {
+      return res.status(409).json({ error: 'A previously previewed and approved batch is required before execution.', code: 'IMPORT_APPROVAL_REQUIRED' });
+    }
+    const approval = await findImportByBatchNumber(approvedBatchNumber);
+    if (!approval?.approvedAt) {
+      return res.status(409).json({ error: 'The referenced import preview has not been approved.', code: 'IMPORT_APPROVAL_REQUIRED' });
+    }
+    if (approval.workbookSha256 && approval.workbookSha256 !== result.batch.workbookSha256) {
+      return res.status(409).json({ error: 'The uploaded workbook does not match the approved preview.', code: 'IMPORT_FINGERPRINT_MISMATCH' });
+    }
+    result.batch.approvedById = approval.approvedById || undefined;
+    result.batch.approvedBy = approval.approvedBy || undefined;
+    result.batch.approvedAt = approval.approvedAt?.toISOString();
+    result.batch.approvalReason = approval.approvalReason || undefined;
+    if (result.batch.idempotencyKey) {
+      const previous = await findImportByIdempotencyKey(result.batch.idempotencyKey);
+      if (previous) return res.status(200).json({ batch: previous, committed: previous.status === 'COMMITTED', queued: false, duplicate: true, message: 'This import fingerprint was already processed.' });
+    }
     if (result.batch.errorCount > 0) {
       await persistImportBatchOnly(result.batch, 'REJECTED').catch(() => undefined);
       return res.status(422).json({
@@ -1739,30 +1934,39 @@ masterDataRouter.post('/imports/commit', async (req, res) => {
         message: 'Import rejected. No ERROR rows were written. Duplicate BOM weights were not auto-resolved.',
       });
     }
-    await persistImportTransaction({
-      kind,
-      batch: {
-        ...result.batch,
-        status: 'COMMITTED',
-        successCount:
-          result.cables?.length || result.boms?.length || result.drums?.length || result.rawMaterials?.length || 0,
-      },
-      cables: result.cables,
-      boms: result.boms,
-      drums: result.drums,
-      rawMaterials: result.rawMaterials,
-      duplicateObservations: result.duplicateObservations,
-      actor,
+    const batch = {
+      ...result.batch,
+      status: 'COMMITTED' as const,
+      successCount:
+        result.cables?.length || result.boms?.length || result.drums?.length || result.rawMaterials?.length || 0,
+    };
+    const job = await enqueueJob({
+      type: 'C2_IMPORT_EXECUTE',
+      payload: {
+        kind,
+        batch,
+        cables: result.cables,
+        boms: result.boms,
+        drums: result.drums,
+        rawMaterials: result.rawMaterials,
+        duplicateObservations: result.duplicateObservations,
+        actor: { id: actor.id, name: actor.name },
+      } as any,
+      // The import fingerprint must also be the queue key; batch numbers are
+      // generated per request and would allow duplicate jobs during a race.
+      idempotencyKey: result.batch.idempotencyKey || `C2_IMPORT:${result.batch.workbookSha256}`,
     });
-    res.json({
-      batch: { ...result.batch, status: 'COMMITTED' },
-      committed: true,
-      postgresql: true,
+    res.status(202).json({
+      batch,
+      committed: false,
+      queued: true,
+      jobId: job.id,
       valid: result.cables?.length || result.boms?.length || result.drums?.length || result.rawMaterials?.length || 0,
       errors: 0,
       warnings: result.batch.warningCount,
       duplicates: result.batch.duplicateCount || 0,
       skipped: result.batch.skippedCount || 0,
+      message: 'Import validated and queued for durable worker execution.',
     });
   } catch (err: any) {
     if (err.http === 400) return res.status(400).json({ error: err.message });

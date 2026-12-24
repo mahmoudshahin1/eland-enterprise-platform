@@ -43,8 +43,20 @@ describe('Decision 5 sign-off then quotation issue', () => {
         await prisma.auditEvent.delete({ where: { id: createdAuditId } }).catch(() => undefined);
       }
       if (quotationId) {
+        const quotation = await prisma.commercialQuotation.findUnique({
+          where: { id: quotationId },
+          select: { inquiryId: true },
+        });
         await prisma.emailOutbox.deleteMany({
-          where: { entityType: 'CommercialQuotation', entityId: quotationId, eventCode: 'QUOTATION_ISSUED' },
+          where: {
+            eventCode: { in: ['QUOTATION_ISSUED', 'STANDARD_QUOTATION_ISSUED'] },
+            OR: [
+              { entityType: 'CommercialQuotation', entityId: quotationId },
+              ...(quotation?.inquiryId
+                ? [{ entityType: 'CommercialInquiry', entityId: quotation.inquiryId }]
+                : []),
+            ],
+          },
         });
       }
       await deleteCostingArtifactsForInquiryLines(prisma, ownedLineIds);
@@ -95,7 +107,7 @@ describe('Decision 5 sign-off then quotation issue', () => {
     };
     const internal: RequestActor = {
       id: 'u-decision5-signer',
-      name: 'Decision 5 Signer',
+      name: 'Commercial Offer Signer',
       email: 'admin@energya.com',
       userType: 'internal',
       permissions: { salesQuotations: true, costingPricing: true, masterData: true, technicalOffice: true },
@@ -303,7 +315,13 @@ describe('Decision 5 sign-off then quotation issue', () => {
     assert.notEqual((official.commercialOffer as { draft?: boolean }).draft, true);
 
     const emails = await prisma.emailOutbox.findMany({
-      where: { eventCode: 'QUOTATION_ISSUED', entityType: 'CommercialQuotation', entityId: issued.id },
+      where: {
+        eventCode: { in: ['QUOTATION_ISSUED', 'STANDARD_QUOTATION_ISSUED'] },
+        OR: [
+          { entityType: 'CommercialQuotation', entityId: issued.id },
+          { entityType: 'CommercialInquiry', entityId: inquiry.id },
+        ],
+      },
     });
     assert.ok(emails.length > 0);
 

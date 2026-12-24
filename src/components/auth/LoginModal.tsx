@@ -5,12 +5,10 @@ import { isDemoAuthenticationAllowed } from '../../domain/demoAuth';
 import { EnergyaLogo } from '../common/EnergyaLogo';
 import {
   Lock,
-  Globe,
   Mail,
   Eye,
   EyeOff,
   CheckCircle2,
-  ChevronDown,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -50,8 +48,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   } = useAuth();
 
   const demoAuthEnabled = isDemoAuthenticationAllowed((import.meta as { env?: { PROD?: boolean } }).env?.PROD ? 'production' : process.env.NODE_ENV);
-  const [selectedLanguage, setSelectedLanguage] = useState<string>('English');
-  const [showLanguageDropdown, setShowLanguageDropdown] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [emailInput, setEmailInput] = useState<string>('');
@@ -155,41 +151,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0 bg-white">
-          <section className="relative flex flex-col flex-1 bg-white overflow-y-auto">
-            <div className="flex justify-end p-5 relative z-10">
-              <div className="relative flex items-center gap-3 text-[13px] text-slate-600">
-                <button
-                  type="button"
-                  onClick={() => setShowLanguageDropdown(!showLanguageDropdown)}
-                  className="inline-flex items-center gap-1.5 hover:text-brand-600"
-                >
-                  <Globe className="h-4 w-4" />
-                  English
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </button>
-                <span className="text-slate-400">العربية</span>
-                {showLanguageDropdown && (
-                  <div className="absolute right-0 top-8 w-44 bg-white border border-slate-200 rounded-none shadow-lg py-1 z-20">
-                    {['English', 'العربية', 'Français', 'Español'].map((lang) => (
-                      <button
-                        key={lang}
-                        type="button"
-                        onClick={() => {
-                          setSelectedLanguage(lang);
-                          setShowLanguageDropdown(false);
-                        }}
-                        className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-slate-50 ${
-                          selectedLanguage === lang ? 'text-brand-600 font-semibold' : 'text-slate-700'
-                        }`}
-                      >
-                        {lang}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
+          <section className="relative flex flex-col flex-1 bg-white overflow-y-auto pt-8">
             <div className="flex-1 flex items-center justify-center px-6 pb-16 relative z-10">
               <div className="w-full max-w-[420px] bg-white rounded-none border border-slate-100 p-8">
                 <EnergyaLogo size="md" className="mb-5" />

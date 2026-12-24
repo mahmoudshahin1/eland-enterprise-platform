@@ -11,6 +11,8 @@ import {
   portalCanCreateRevision,
   portalCanceledSubtitle,
   portalInquiryEditable,
+  portalInquiryHeaderEditable,
+  lockedHeaderFieldChanged,
   portalLifecycleFromInquiry,
   portalLifecycleLabel,
   portalRevisionWindowOpen,
@@ -47,7 +49,7 @@ describe('portal inquiry lifecycle', () => {
     assert.equal(portalVersionLabel(2), 'V2');
   });
 
-  it('keeps an approved inquiry locked and opens a revision only inside the window', () => {
+  it('keeps an approved inquiry locked and opens a revision until the sales order (no window)', () => {
     const acceptedAt = '2026-11-01T00:00:00.000Z';
     const deadline = revisionDeadlineAtFrom(acceptedAt, 7);
     const inside = new Date(acceptedAt).getTime() + 7 * 24 * 60 * 60 * 1000;
@@ -62,8 +64,8 @@ describe('portal inquiry lifecycle', () => {
     assert.equal(portalRevisionWindowOpen({ ...approved, now: inside }), true);
     assert.equal(portalRevisionWindowOpen({ ...approved, now: outside }), false);
     assert.equal(portalCanCreateRevision({ ...approved, vip: true, now: inside }).ok, true);
-    const closed = portalCanCreateRevision({ ...approved, vip: true, now: outside });
-    assert.equal(closed.ok, false);
+    const late = portalCanCreateRevision({ ...approved, vip: true, now: outside });
+    assert.equal(late.ok, true);
     assert.equal(portalCanCreateRevision({ ...approved, vip: true, now: inside, salesOrderSent: true }).ok, false);
     assert.equal(
       portalCanCreateRevision({
@@ -215,5 +217,20 @@ describe('portal inquiry lifecycle', () => {
     }
     const clean = projectCalculateResultForActor({ status: 'COMPLETED' } as { status: string; partial?: boolean }, { userType: 'customer' }) as Record<string, unknown>;
     assert.equal('pricingWarning' in clean, false);
+  });
+
+  it('a header-locked version (made after Approve & Send to Sales) keeps its header terms; other fields stay free', () => {
+    const locked = { status: 'DRAFT', commercialMetadata: { portalLifecycle: 'OPEN', headerLocked: true, destinationPortCode: 'EGALY' } };
+    assert.equal(portalInquiryEditable(locked), true, 'the cable lines stay editable');
+    assert.equal(portalInquiryHeaderEditable(locked), false);
+    assert.equal(portalInquiryHeaderEditable({ status: 'DRAFT', commercialMetadata: { portalLifecycle: 'OPEN' } }), true);
+    const existing = { currency: 'USD', incoterms: 'FOB', paymentTerms: '30 days', requestedDeliveryDate: '2027-01-10T00:00:00.000Z', ...locked };
+    assert.equal(lockedHeaderFieldChanged(existing, { currency: 'usd', incoterms: 'FOB ' }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { currency: 'EUR' }), 'currency');
+    assert.equal(lockedHeaderFieldChanged(existing, { requestedDeliveryDate: '2027-01-10' }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { requestedDeliveryDate: '2027-02-10' }), 'requestedDeliveryDate');
+    assert.equal(lockedHeaderFieldChanged(existing, { customerReference: 'PO-1', notes: 'call first' }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { commercialMetadata: { destinationPortCode: 'EGALY', preferredContainerType: '40HC' } }), null);
+    assert.equal(lockedHeaderFieldChanged(existing, { commercialMetadata: { destinationPortCode: 'SAJED' } }), 'destinationPortCode');
   });
 });

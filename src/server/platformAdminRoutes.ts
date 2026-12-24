@@ -17,13 +17,101 @@ import {
   upsertPlatformFieldDefinition,
 } from './platformConfigurationRepository';
 import { getPlatformKpis } from './dashboardKpiService';
+import { getCompanyOverview, getMyDepartmentOverview } from './companyOverviewService';
 import { runWhitelistedReport } from './reportRuntimeService';
+import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type AdminSettingKey } from './platform/settingsRegistry';
+import { getUiPilotR13ForActor, setUiPilotR13ForActor } from './uiPilotService';
+import { listBackgroundJobs, requestJobCancellation, retryFailedJob } from './jobs/jobQueue';
+import { appendServerAudit } from './serverAudit';
 
 export const platformAdminRouter = Router();
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
 }
+
+platformAdminRouter.get('/settings', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanViewPlatformMetadata(actor);
+    res.json({ settings: await listAdminSettings() });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.put('/settings/:key', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    const key = req.params.key as AdminSettingKey;
+    if (!(key in ADMIN_SETTING_DEFINITIONS)) {
+      return res.status(404).json({ error: `Unknown platform setting ${key}`, code: 'NOT_FOUND' });
+    }
+    const setting = await setAdminSetting(key, req.body?.value, actor.id || actor.email || undefined);
+    await appendServerAudit({
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'AdminSetting',
+      entityId: key,
+      action: 'UPDATE',
+      newValue: req.body?.value,
+    });
+    res.json({ setting });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.get('/jobs', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanViewPlatformMetadata(actor);
+    res.json({ jobs: await listBackgroundJobs(Number(req.query.limit) || 100) });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.post('/jobs/:id/cancel', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    const result = await requestJobCancellation(req.params.id);
+    if (result.count === 0) return res.status(404).json({ error: 'Job not found or already terminal.', code: 'NOT_FOUND' });
+    await appendServerAudit({
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'BackgroundJob',
+      entityId: req.params.id,
+      action: 'CANCEL',
+      message: 'Background job cancellation requested by platform administrator.',
+    });
+    res.json({ cancelled: true });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.post('/jobs/:id/retry', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    const result = await retryFailedJob(req.params.id);
+    if (result.count === 0) return res.status(404).json({ error: 'Failed job not found or not eligible for retry.', code: 'NOT_FOUND' });
+    await appendServerAudit({
+      actorId: actor.id || actor.email || null,
+      actorName: actor.name || actor.email || null,
+      entity: 'BackgroundJob',
+      entityId: req.params.id,
+      action: 'RETRY',
+      message: 'Failed background job re-queued by platform administrator.',
+    });
+    res.json({ retried: true });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
 
 function handleAuthError(err: unknown, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
   if (err instanceof DomainError) {
@@ -40,7 +128,13 @@ function handleAuthError(err: unknown, res: { status: (n: number) => { json: (b:
     return res.status(status).json({ error: err.message, code: err.code });
   }
   const e = err as Error & { code?: string; http?: number };
-  return res.status(e.http || 403).json({ error: e.message, code: e.code || 'FORBIDDEN' });
+  return res.status(otherErrorStatus(e)).json({ error: e.message, code: e.code || 'FORBIDDEN' });
+}
+
+/** A database that cannot be reached is a server problem (503), not a refusal (403). */
+export function otherErrorStatus(e: { code?: string; http?: number }): number {
+  if (e.http) return e.http;
+  return e.code === 'DB_UNAVAILABLE' ? 503 : 403;
 }
 
 // Dashboard KPIs (real data)
@@ -50,6 +144,48 @@ platformAdminRouter.get('/dashboard/kpis', async (req, res) => {
     assertCanViewPlatformDashboard(actor);
     const kpis = await getPlatformKpis();
     res.json({ kpis });
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+// Item 30: the read-only, whole-company overview, every department's numbers. R13-1: management only
+// (SYSTEM_ADMINISTRATOR, AUDITOR, REPORT_VIEWER); every other internal role reads /dashboard/my-department instead.
+platformAdminRouter.get('/dashboard/overview', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json({ overview: await getCompanyOverview(actor) });
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+// R13-1: every internal user's own department section (and only its own), for the Home page's department panel.
+platformAdminRouter.get('/dashboard/my-department', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json(await getMyDepartmentOverview(actor));
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+// R13-2 (D9): the UI_PILOT_R13 pilot look — every signed-in internal user reads and sets their own switch; the
+// admin-wide kill switch is the existing 'ui.pilotR13Enabled' admin setting (GET/PUT /settings above).
+platformAdminRouter.get('/ui-pilot-r13', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json(await getUiPilotR13ForActor(actor));
+  } catch (err: unknown) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.put('/ui-pilot-r13/mine', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    const mine = req.body?.mine;
+    res.json(await setUiPilotR13ForActor(actor, mine === null ? null : Boolean(mine)));
   } catch (err: unknown) {
     return handleAuthError(err, res);
   }

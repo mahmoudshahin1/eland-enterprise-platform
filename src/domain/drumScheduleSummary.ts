@@ -105,3 +105,45 @@ export function formatLineTolerance(tolerance: LineTolerance): string {
   if (plusPercent === minusPercent) return `±${plusPercent}%`;
   return `+${plusPercent ?? 0}% / −${minusPercent ?? 0}%`;
 }
+
+/**
+ * Phase 6: the line tolerance set outside the drum modal (Cables & Requirements) is the drum
+ * tolerance of every drum line. It is fixed while it is set there, so a drum line can't drift from it.
+ * A line with no tolerance set (both sides empty) leaves the drum lines as they are and editable.
+ */
+export function lineToleranceLocksDrumTolerance(tolerance: LineTolerance | null | undefined): boolean {
+  return tolerance != null && (tolerance.plusPercent != null || tolerance.minusPercent != null);
+}
+
+/** True when a stored drum tolerance holds the same number ("4.0" and 4 match; an empty value never does). */
+function sameTolerance(value: number | string | undefined | null, expected: string): boolean {
+  if (value === undefined || value === null || String(value).trim() === '') return false;
+  return Number(value) === Number(expected);
+}
+
+export function applyLineToleranceToDrumRows<
+  T extends {
+    drumTolerancePercent: number | string;
+    drumTolerancePositivePercent?: number | string;
+    drumToleranceNegativePercent?: number | string;
+  },
+>(rows: T[], tolerance: LineTolerance | null | undefined): T[] {
+  if (!lineToleranceLocksDrumTolerance(tolerance)) return rows;
+  // A missing + side reads as 0, as formatLineTolerance shows it.
+  const plus = String(tolerance!.plusPercent ?? 0);
+  const minus = String(tolerance!.minusPercent ?? tolerance!.plusPercent ?? 0);
+  let changed = false;
+  const next = rows.map((row) => {
+    if (
+      sameTolerance(row.drumTolerancePercent, plus) &&
+      // A missing side reads as the single drum tolerance, as the saved plan's signature reads it.
+      sameTolerance(row.drumTolerancePositivePercent ?? row.drumTolerancePercent, plus) &&
+      sameTolerance(row.drumToleranceNegativePercent ?? row.drumTolerancePercent, minus)
+    ) {
+      return row;
+    }
+    changed = true;
+    return { ...row, drumTolerancePercent: plus, drumTolerancePositivePercent: plus, drumToleranceNegativePercent: minus };
+  });
+  return changed ? next : rows;
+}

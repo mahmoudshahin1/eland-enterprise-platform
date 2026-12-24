@@ -1,0 +1,89 @@
+/**
+ * The new cables of an approved import, written together (R13-14.1): a file of 2000 cables and 20000 BOM lines is approved in one
+ * transaction, so the cables, their BOM lines and their first BOM versions are each written in bulk instead of cable by cable.
+ */
+import { Prisma } from '@prisma/client';
+import { normalizeBomStage } from '../../domain/customCableBom';
+import { storedImportNumber } from '../../domain/cableLibrary/cableImport';
+import type { RequestActor } from '../auth';
+import { setCableVersionContext } from '../cableVersions/cableVersionContext';
+import { IMPORT_BATCH_PREFIX } from './cableImportApply';
+import { stagedBomOf, stagedValuesOf } from './cableImportLive';
+
+type Tx = Prisma.TransactionClient;
+
+export interface NewImportRow {
+  materialNumber: string;
+  designation: string;
+  c2No: string | null;
+  params: Prisma.JsonValue;
+  bom: Prisma.JsonValue;
+  batchId: string;
+}
+
+/** Rows of one insert, so a statement never exceeds the database's parameter limit. */
+const CHUNK = 1000;
+const chunks = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK));
+
+/** Creates the cables of rows that are all of one batch. The caller has checked that no number is in the Cable Master. */
+export async function createImportedCables(tx: Tx, rows: NewImportRow[], actor: RequestActor, fileName: string): Promise<void> {
+  if (rows.length === 0) return;
+  const by = actor.name || actor.email || null;
+  const source = `${IMPORT_BATCH_PREFIX}${rows[0].batchId}`;
+  await setCableVersionContext(tx, { by, reason: `Cable import ${fileName} approved`, batch: source });
+  const number = (stored: string | undefined) => {
+    const n = storedImportNumber(stored);
+    return new Prisma.Decimal(n.ok && n.value !== null ? n.value : 0);
+  };
+  const cables = rows.map((row): Prisma.CableMasterCreateManyInput => {
+    const v = stagedValuesOf(row.params);
+    return {
+      materialNumber: row.materialNumber,
+      itemCode: row.c2No || row.materialNumber,
+      customerCode: 'GLOBAL',
+      description: row.designation,
+      family: v.Family || null,
+      voltage: v.Voltage || null,
+      conductor: v.Conductor || null,
+      conductorSize: v['Size mm2'] || null,
+      cores: v.Cores || null,
+      insulation: v.Insulation || null,
+      screen: v.Screen || null,
+      armour: v.Armour || null,
+      sheath: v.Sheath || null,
+      standard: v.Standard || null,
+      diameter: number(v['Outer Diameter mm']),
+      weight: number(v['Weight kg/km']),
+      uom: 'M',
+      approvalStatus: 'APPROVED',
+      visibilityScope: 'GLOBAL',
+      sourceBatch: source,
+      createdBy: by,
+      updatedBy: by,
+    };
+  });
+  for (const data of chunks(cables)) await tx.cableMaster.createMany({ data });
+
+  const lines = rows.flatMap((row) =>
+    stagedBomOf(row.bom).map((l): Prisma.CableBomLineCreateManyInput => ({
+      cableMaterialNumber: row.materialNumber,
+      rawMaterialCode: l.rawMaterialCode,
+      consumption: new Prisma.Decimal(l.consumption),
+      uom: String(l.uom).toLowerCase(),
+      bomVersion: 1,
+      processStage: normalizeBomStage(l.processStage),
+      sourceBatch: source,
+    }))
+  );
+  if (lines.length === 0) return;
+  for (const data of chunks(lines)) await tx.cableBomLine.createMany({ data });
+  // A new cable's lines are version 1, written down as the BomVersion its first cable version uses (what ensureFirstBomVersion does one by one).
+  const withBom = rows.filter((row) => stagedBomOf(row.bom).length > 0).map((row) => row.materialNumber);
+  for (const part of chunks(withBom)) {
+    await tx.bomVersion.createMany({
+      data: part.map((cableMaterialNumber) => ({ cableMaterialNumber, versionNo: 1, label: 'Version 1 (written down when the next BOM was added)', status: 'APPROVED' as const, source: 'R13_10A_BACKFILL', approvedAt: new Date() })),
+    });
+    await tx.$executeRaw`UPDATE "CableVersion" v SET "bomVersionId" = b."id" FROM "BomVersion" b
+      WHERE b."cableMaterialNumber" = v."cableMaterialNumber" AND b."versionNo" = 1 AND v."bomVersionId" IS NULL AND v."cableMaterialNumber" IN (${Prisma.join(part)})`;
+  }
+}

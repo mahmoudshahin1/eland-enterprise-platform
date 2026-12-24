@@ -23,7 +23,9 @@ dotenv.config();
 
 const SAMPLE_PDF = path.join(process.cwd(), 'logs', 'commercial-offer-sample.pdf');
 const VISUAL_PDF = path.join(process.cwd(), 'logs', 'commercial-offer-eland-layout.pdf');
-const BANNED = /unitCost|totalCost|marginPercent|CostingRun|Decision 5|raw material cost|internal markup/i;
+// Match implementation/costing fields, not free-text business names (for
+// example, an approver can legitimately be named after a decision).
+const BANNED = /unitCost|totalCost|marginPercent|CostingRun|raw material cost|internal markup/i;
 
 const internalActor: RequestActor = {
   id: 'offer-engine-test',

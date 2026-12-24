@@ -10,6 +10,10 @@ import { commercialCommitmentsRouter } from '../server/commercialCommitmentRoute
 import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
+import { DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES } from '../server/customerPortalPermissions';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_PORTALTEST = randomTestPassword('PortalTest');
 
 dotenv.config();
 
@@ -52,7 +56,7 @@ describe('Task 05G — customer portal journey', () => {
         email: `cpa-${suffix}@test.local`,
         fullName: 'Portal A',
         userType: 'customer',
-        passwordHash: await hashPassword('PortalTest@2026!'),
+        passwordHash: await hashPassword(PW_PORTALTEST),
         status: 'ACTIVE',
       },
     });
@@ -62,7 +66,7 @@ describe('Task 05G — customer portal journey', () => {
         email: `cpb-${suffix}@test.local`,
         fullName: 'Portal B',
         userType: 'customer',
-        passwordHash: await hashPassword('PortalTest@2026!'),
+        passwordHash: await hashPassword(PW_PORTALTEST),
         status: 'ACTIVE',
       },
     });
@@ -71,6 +75,17 @@ describe('Task 05G — customer portal journey', () => {
         { customerId: custA.id, userAccountId: userA.id, status: 'ACTIVE' },
         { customerId: custB.id, userAccountId: userB.id, status: 'ACTIVE' },
       ],
+    });
+    const portalLinks = await prisma.customerUser.findMany({
+      where: { userAccountId: { in: [userA.id, userB.id] } },
+      select: { id: true },
+    });
+    await prisma.customerUserPermission.createMany({
+      data: portalLinks.flatMap((link) => DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.map((permissionCode) => ({
+        customerUserId: link.id,
+        permissionCode,
+        createdBy: 'customer-portal-journey-test',
+      }))),
     });
     await prisma.userRole.createMany({
       data: [
@@ -91,12 +106,12 @@ describe('Task 05G — customer portal journey', () => {
     const loginA = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userA.email, password: 'PortalTest@2026!' }),
+      body: JSON.stringify({ email: userA.email, password: PW_PORTALTEST }),
     });
     const loginB = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: userB.email, password: 'PortalTest@2026!' }),
+      body: JSON.stringify({ email: userB.email, password: PW_PORTALTEST }),
     });
     tokenA = loginA.body.accessToken as string;
     tokenB = loginB.body.accessToken as string;

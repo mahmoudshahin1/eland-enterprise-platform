@@ -1,0 +1,608 @@
+From 3697ebe3fd3e4e432bcc8db021c3e184964d26b1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 13:09:01 +0000
+Subject: [PATCH 2/2] WIP (handoff, not reviewed): costing preview panel client
+ in progress; 1 tsc error in costingPreview.db.test.ts
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../quotation-flow/CostPreview.dom.test.tsx   | 186 +++++++++++++++++
+ .../quotation-flow/CostPreviewModel.ts        |  56 ++++++
+ .../quotation-flow/CostPreviewPanel.tsx       | 187 ++++++++++++++++++
+ .../quotation-flow/DepartmentQuotationBox.tsx |  10 +-
+ src/components/quotation-flow/DeptBoxModel.ts |  16 ++
+ .../quotation-flow/useCostPreview.ts          |  39 ++++
+ src/services/quotationFlowApiService.ts       |   5 +
+ 7 files changed, 496 insertions(+), 3 deletions(-)
+ create mode 100644 src/components/quotation-flow/CostPreview.dom.test.tsx
+ create mode 100644 src/components/quotation-flow/CostPreviewModel.ts
+ create mode 100644 src/components/quotation-flow/CostPreviewPanel.tsx
+ create mode 100644 src/components/quotation-flow/useCostPreview.ts
+
+diff --git a/src/components/quotation-flow/CostPreview.dom.test.tsx b/src/components/quotation-flow/CostPreview.dom.test.tsx
+new file mode 100644
+index 0000000..b73a2f8
+--- /dev/null
++++ b/src/components/quotation-flow/CostPreview.dom.test.tsx
+@@ -0,0 +1,186 @@
++/**
++ * Costing box: the cost preview sits between the Technical Office's work (technical view) and Costing done. It shows
++ * each cable and the quotation total, Refresh preview asks the server again, a line that would stop Costing done
++ * says why, and nobody without Costing done (Sales) gets a preview. The server is a mocked fetch.
++ */
++import { afterEach, describe, it } from 'node:test';
++import assert from 'node:assert/strict';
++import React from 'react';
++import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
++import { DepartmentQuotationBox } from './DepartmentQuotationBox';
++import type { CostPreview, FlowAction } from '../../services/quotationFlowApiService';
++
++const costing: TestUser = { id: 'c1', fullName: 'Cara Costing', roles: ['COSTING_USER'], permissions: { costingPricing: true } };
++const sales: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: {} };
++
++const counters = {
++  totalWorkingDays: 1,
++  technicalOfficeWorkingDays: 1,
++  technicalOfficeDueDays: 3,
++  technicalOfficeTone: 'DONE',
++  departmentWorkingDays: { SALES: 0, TECHNICAL_OFFICE: 1, PROCUREMENT: 0, COSTING: 0 },
++  holdWorkingDays: 0,
++};
++
++const detail = (availableActions: FlowAction[]) => ({
++  inquiryId: 'inq-7',
++  inquiryNumber: 'QUO26-00007',
++  versionNo: 1,
++  isCurrent: true,
++  customerName: 'Nile Contracting',
++  projectName: 'Substation 4',
++  marketRegion: 'LOCAL',
++  marketRegionLabel: 'Local',
++  priority: 'NORMAL',
++  stage: 'COSTING',
++  stageLabel: 'Costing',
++  toStatus: 'RELEASED',
++  toStatusLabel: 'Released',
++  whereNow: 'Costing',
++  holderUserId: null,
++  holderName: null,
++  salesUserName: 'Sara Sales',
++  lastComment: null,
++  stageEnteredAt: '2026-12-15T08:00:00.000Z',
++  counters,
++  availableActions,
++  containerStudyShownByDefault: false,
++  sentToTechnicalOfficeAt: '2026-12-14T08:00:00.000Z',
++  onTechnicalOfficePath: true,
++  created: { at: '2026-12-14T08:00:00.000Z', byName: 'Sara Sales', byEmail: 'sara@test.local' },
++  technicalSummary: { cables: 2, cablesWithDrums: 2, drums: 3, containers: null, containerTypeCode: null, containerTypeSelected: false },
++  versions: [],
++  events: [],
++});
++
++const parts = { metal: 6100, otherMaterials: 1200.5, scrap: 61, drums: 520, overheads: 788.15, shipping: 0 };
++
++const PREVIEW: CostPreview = {
++  inquiryId: 'inq-7',
++  inquiryNumber: 'QUO26-00007',
++  versionNo: 1,
++  computedAt: '2026-12-18T09:30:00.000Z',
++  currency: 'USD',
++  lines: [
++    { lineNumber: 1, materialNumber: 'CU-4X70', description: 'NYY 4x70', metres: 1000, drums: 1, costPerMetre: 8.6697, lineTotal: 8669.65, parts, blocker: null },
++    { lineNumber: 2, materialNumber: 'PVC-3X2.5', description: 'H07RN-F', metres: 1700, drums: 3, costPerMetre: 1.2, lineTotal: 2040, parts: { ...parts, metal: 0 }, blocker: null },
++  ],
++  total: 10709.65,
++  complete: true,
++  quotationBlocker: null,
++  metals: [{ metal: 'Copper', usdPerTonne: 9000, source: 'Set on the quotation', quoteDate: '2026-12-10' }],
++  exchangeRates: [{ currency: 'USD', rate: 50, toCurrency: 'LE', source: 'Exchange rate table', date: '2026-01-01' }],
++};
++
++const MISSING: CostPreview = {
++  ...PREVIEW,
++  lines: [
++    PREVIEW.lines[0],
++    { lineNumber: 2, materialNumber: 'CD-NOBOM', description: null, metres: 1000, drums: 1, costPerMetre: null, lineTotal: null, parts: null, blocker: 'cable CD-NOBOM has no BOM' },
++  ],
++  total: 8669.65,
++  complete: false,
++};
++
++function routes(user: TestUser, available: FlowAction[], previews: CostPreview[]) {
++  let served = 0;
++  return installDom(user, (call: FetchCall) => {
++    const p = call.url.split('?')[0];
++    if (p === '/api/quotation-flow/departments/costing/quotations') return { body: { page: 1, pageSize: 20, total: 0, rows: [] } };
++    if (p === '/api/quotation-flow/quotations/inq-7') return { body: detail(available) };
++    if (p === '/api/quotation-flow/quotations/inq-7/technical') return { body: { inquiryId: 'inq-7', lines: [] } };
++    if (p === '/api/quotation-flow/quotations/inq-7/files') return { body: { files: [] } };
++    if (p === '/api/quotation-flow/quotations/inq-7/cost-preview') {
++      const body = previews[Math.min(served, previews.length - 1)];
++      served += 1;
++      return { body };
++    }
++    if (p.startsWith('/api/quotation-flow/')) return { body: {} };
++    return undefined;
++  });
++}
++
++let restore: (() => void) | null = null;
++afterEach(() => {
++  restore?.();
++  restore = null;
++});
++
++const previewCalls = (calls: FetchCall[]) => calls.filter((c) => c.url.split('?')[0].endsWith('/cost-preview'));
++
++describe('Costing box: cost preview before Costing done', { skip }, () => {
++  it('shows each cable and the total, labelled as a preview, between the technical view and Costing done', async () => {
++    const dom = routes(costing, ['costing_complete'], [PREVIEW]);
++    restore = dom.restore;
++    const page = await mount(<DepartmentQuotationBox department="costing" selectedId="inq-7" onSelect={() => undefined} />, '/internal/costing?tab=quotation_box');
++    await page.waitFor(() => Boolean(document.querySelector('[data-testid="cost-preview-table"]')), 'the preview table');
++
++    const view = document.querySelector('[data-testid="costing-technical-view"]')!;
++    const preview = document.querySelector<HTMLElement>('[data-testid="cost-preview"]')!;
++    const bar = document.querySelector<HTMLElement>('[data-testid="costing-done-bar"]')!;
++    assert.ok(view && preview && bar);
++    assert.ok(view.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING, 'the preview comes after the technical view');
++    assert.ok(preview.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING, 'Costing done comes after the preview');
++    assert.ok(page.button('Costing done', bar), 'Costing done is under the preview');
++    const aside = document.querySelector<HTMLElement>('aside[aria-label="Selected quotation"]')!;
++    assert.ok(!Array.from(aside.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Costing done'), 'and only there');
++    assert.match(aside.textContent || '', /cost preview below, then press Costing done/);
++
++    assert.equal(preview.querySelector('[data-testid="cost-preview-label"]')?.textContent, 'Preview: not saved. Costing done saves and locks it.');
++    const one = preview.querySelector<HTMLElement>('[data-testid="cost-preview-line-1"]')!.textContent || '';
++    assert.match(one, /CU-4X70/);
++    assert.match(one, /1,000 m/);
++    assert.match(one, /6,100\.00/, 'copper');
++    assert.match(one, /8\.6697/, 'cost per metre');
++    assert.match(one, /8,669\.65/, 'line total');
++    assert.match(preview.querySelector('[data-testid="cost-preview-line-2"]')!.textContent || '', /1,700 m.*3 drums/);
++    const total = preview.querySelector('[data-testid="cost-preview-total"]')!.textContent || '';
++    assert.match(total, /Total for the quotation \(USD\)/);
++    assert.match(total, /10,709\.65/);
++    const rates = preview.querySelector('[data-testid="cost-preview-rates"]')!.textContent || '';
++    assert.match(rates, /Copper: 9,000\.00 USD per tonne \(Set on the quotation, quoted 10 Dec 2026\)/);
++    assert.match(rates, /1 USD = 50 LE \(Exchange rate table, from 1 Jan 2026\)/);
++    assert.equal(preview.querySelector('[data-testid="cost-preview-missing"]'), null, 'nothing missing');
++    await page.unmount();
++  });
++
++  it('Refresh preview asks the server again and shows the new numbers; nothing is sent but the read', async () => {
++    const dom = routes(costing, ['costing_complete'], [PREVIEW, { ...PREVIEW, total: 11000, computedAt: '2026-12-18T09:45:00.000Z' }]);
++    restore = dom.restore;
++    const page = await mount(<DepartmentQuotationBox department="costing" selectedId="inq-7" onSelect={() => undefined} />, '/internal/costing?tab=quotation_box');
++    await page.waitFor(() => Boolean(document.querySelector('[data-testid="cost-preview-table"]')), 'the preview table');
++    assert.equal(previewCalls(dom.calls).length, 1);
++    await page.click(page.button(/Refresh preview/));
++    await page.waitFor(() => /11,000\.00/.test(document.querySelector('[data-testid="cost-preview-total"]')?.textContent || ''), 'the refreshed total');
++    assert.equal(previewCalls(dom.calls).length, 2);
++    assert.ok(previewCalls(dom.calls).every((c) => c.method === 'GET'), 'the preview only reads');
++    assert.equal(dom.calls.filter((c) => c.method !== 'GET').length, 0, 'no step was sent');
++    await page.unmount();
++  });
++
++  it('says which line would stop Costing done and why, and totals only the lines that can be costed', async () => {
++    const dom = routes(costing, ['costing_complete'], [MISSING]);
++    restore = dom.restore;
++    const page = await mount(<DepartmentQuotationBox department="costing" selectedId="inq-7" onSelect={() => undefined} />, '/internal/costing?tab=quotation_box');
++    await page.waitFor(() => Boolean(document.querySelector('[data-testid="cost-preview-missing"]')), 'the missing-data message');
++    const missing = document.querySelector('[data-testid="cost-preview-missing"]')!.textContent || '';
++    assert.match(missing, /Costing done will refuse this quotation until this is fixed/);
++    assert.match(missing, /Line 2 \(CD-NOBOM\): cable CD-NOBOM has no BOM/);
++    assert.match(document.querySelector('[data-testid="cost-preview-line-2"]')!.textContent || '', /Cannot be costed: cable CD-NOBOM has no BOM/);
++    const total = document.querySelector('[data-testid="cost-preview-total"]')!.textContent || '';
++    assert.match(total, /Total of the lines that can be costed \(1 of 2\)/);
++    assert.match(total, /8,669\.65/);
++    await page.unmount();
++  });
++
++  it('is not shown to Sales (no Costing done): no preview and no preview request', async () => {
++    const dom = routes(sales, [], [PREVIEW]);
++    restore = dom.restore;
++    const page = await mount(<DepartmentQuotationBox department="costing" selectedId="inq-7" onSelect={() => undefined} />, '/internal/costing?tab=quotation_box');
++    await page.waitFor(() => page.text().includes('Nothing for Costing to do'), 'the read-only selection');
++    assert.equal(document.querySelector('[data-testid="cost-preview"]'), null);
++    assert.equal(document.querySelector('[data-testid="costing-done-bar"]'), null);
++    assert.equal(previewCalls(dom.calls).length, 0);
++    await page.unmount();
++  });
++});
+diff --git a/src/components/quotation-flow/CostPreviewModel.ts b/src/components/quotation-flow/CostPreviewModel.ts
+new file mode 100644
+index 0000000..a4ab2f0
+--- /dev/null
++++ b/src/components/quotation-flow/CostPreviewModel.ts
+@@ -0,0 +1,56 @@
++/**
++ * Costing's cost preview on screen (pure): number and date formats, the cost parts shown as columns, and the
++ * plain-words lines for prices, rates and what stops Costing done. The numbers themselves come from the server.
++ */
++import type { CostPreview, CostPreviewExchangeRate, CostPreviewMetal, CostPreviewParts } from '../../services/quotationFlowApiService';
++
++export const COST_PREVIEW_LABEL = 'Preview: not saved. Costing done saves and locks it.';
++
++/** The cost parts, in the order the cost builds up, with their column titles. */
++export const COST_PART_COLUMNS: ReadonlyArray<{ key: keyof CostPreviewParts; title: string }> = [
++  { key: 'metal', title: 'Copper / aluminium' },
++  { key: 'otherMaterials', title: 'Other materials' },
++  { key: 'scrap', title: 'Scrap' },
++  { key: 'drums', title: 'Drums' },
++  { key: 'overheads', title: 'Overheads' },
++  { key: 'shipping', title: 'Freight & insurance' },
++];
++
++const MONEY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
++const PER_METRE = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
++const METRES = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
++const RATE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
++
++export const money = (n: number | null | undefined): string => (n == null ? '—' : MONEY.format(n));
++export const perMetre = (n: number | null | undefined): string => (n == null ? '—' : PER_METRE.format(n));
++export const metres = (n: number): string => `${METRES.format(n)} m`;
++
++/** A YYYY-MM-DD day as "10 Dec 2026". */
++export function dayText(day: string | null | undefined): string | null {
++  if (!day) return null;
++  const d = new Date(`${day.slice(0, 10)}T12:00:00Z`);
++  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
++}
++
++export function metalText(m: CostPreviewMetal): string {
++  const date = dayText(m.quoteDate);
++  return `${m.metal}: ${MONEY.format(m.usdPerTonne)} USD per tonne (${m.source}${date ? `, quoted ${date}` : ', no quote date'})`;
++}
++
++export function rateText(r: CostPreviewExchangeRate): string {
++  const date = dayText(r.date);
++  return `1 ${r.currency} = ${RATE.format(r.rate)} ${r.toCurrency} (${r.source}${date ? `, from ${date}` : ''})`;
++}
++
++/** What stops Costing done, one line each (the whole quotation first). */
++export function blockerLines(preview: CostPreview): string[] {
++  const lines = preview.lines.filter((l) => l.blocker).map((l) => `Line ${l.lineNumber}${l.materialNumber ? ` (${l.materialNumber})` : ''}: ${l.blocker}`);
++  return preview.quotationBlocker ? [preview.quotationBlocker, ...lines] : lines;
++}
++
++/** The total row's caption: the whole quotation, or only the lines that can be costed. */
++export function totalCaption(preview: CostPreview): string {
++  if (preview.complete) return preview.currency ? `Total for the quotation (${preview.currency})` : 'Total for the quotation';
++  const priced = preview.lines.filter((l) => l.lineTotal !== null).length;
++  return `Total of the lines that can be costed (${priced} of ${preview.lines.length})`;
++}
+diff --git a/src/components/quotation-flow/CostPreviewPanel.tsx b/src/components/quotation-flow/CostPreviewPanel.tsx
+new file mode 100644
+index 0000000..acbba6c
+--- /dev/null
++++ b/src/components/quotation-flow/CostPreviewPanel.tsx
+@@ -0,0 +1,187 @@
++import React from 'react';
++import { RefreshCw } from 'lucide-react';
++import { ACTION_LABEL, type CostPreview, type CostPreviewLine, type FlowAction } from '../../services/quotationFlowApiService';
++import { clockTime } from './ToFlowModel';
++import {
++  COST_PART_COLUMNS,
++  COST_PREVIEW_LABEL,
++  blockerLines,
++  metalText,
++  metres,
++  money,
++  perMetre,
++  rateText,
++  totalCaption,
++} from './CostPreviewModel';
++import { useCostPreview } from './useCostPreview';
++
++export interface CostPreviewPanelProps {
++  preview: CostPreview | null;
++  loading: boolean;
++  error: string | null;
++  onRefresh: () => void;
++}
++
++const COLUMN_COUNT = 5 + COST_PART_COLUMNS.length;
++
++const LineRow: React.FC<{ line: CostPreviewLine }> = ({ line }) => (
++  <tr className="border-t border-[#ccdcec] align-top" data-testid={`cost-preview-line-${line.lineNumber}`}>
++    <td className="px-2 py-1.5 tabular-nums">{line.lineNumber}</td>
++    <td className="px-2 py-1.5">
++      <div className="font-semibold text-[#002f60]">{line.materialNumber ?? 'No cable chosen'}</div>
++      {line.description && <div className="max-w-[16rem] truncate text-[12px] text-slate-500" title={line.description}>{line.description}</div>}
++    </td>
++    <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
++      {metres(line.metres)}
++      <div className="text-[12px] text-slate-500">{line.drums === 1 ? '1 drum' : `${line.drums} drums`}</div>
++    </td>
++    {line.parts ? (
++      <>
++        {COST_PART_COLUMNS.map((c) => (
++          <td key={c.key} className="px-2 py-1.5 text-right tabular-nums">{money(line.parts![c.key])}</td>
++        ))}
++        <td className="px-2 py-1.5 text-right tabular-nums">{perMetre(line.costPerMetre)}</td>
++        <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-[#002f60]">{money(line.lineTotal)}</td>
++      </>
++    ) : (
++      <td colSpan={COST_PART_COLUMNS.length + 2} className="px-2 py-1.5 text-[13px] text-[#9a3412]" data-testid="cost-preview-line-blocker">
++        Cannot be costed: {line.blocker}
++      </td>
++    )}
++  </tr>
++);
++
++/**
++ * Costing's cost preview of a quotation: each cable with its cost per metre, line total and the parts of it, the
++ * quotation total, the metal prices and exchange rates used, and what would stop Costing done. Read-only.
++ */
++export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, onRefresh }) => {
++  const blockers = preview ? blockerLines(preview) : [];
++  return (
++    <section className="eq-panel space-y-3 p-4" aria-label="Cost preview" data-testid="cost-preview">
++      <div className="flex flex-wrap items-start justify-between gap-2">
++        <div>
++          <h3 className="eq-h2">Cost preview</h3>
++          <p className="text-[12px] text-slate-500">
++            Worked out now with the same costing Costing done uses.
++            {preview ? ` Computed at ${clockTime(preview.computedAt)}.` : ''}
++          </p>
++        </div>
++        <button type="button" className="eq-btn2" onClick={onRefresh} disabled={loading} data-testid="cost-preview-refresh">
++          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden /> Refresh preview
++        </button>
++      </div>
++
++      <p className="border-l-4 border-[#0050a2] bg-[#f4f8fc] px-3 py-2 text-[13px] font-semibold text-[#002f60]" data-testid="cost-preview-label">
++        {COST_PREVIEW_LABEL}
++      </p>
++
++      {error && (
++        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">
++          {error}
++        </p>
++      )}
++      {!preview && !error && <p className="text-[13px] text-slate-500">{loading ? 'Working out the cost…' : 'No preview yet.'}</p>}
++
++      {preview && blockers.length > 0 && (
++        <div className="border-l-4 border-[#f05335] bg-[#fff6f3] px-3 py-2 text-[13px]" data-testid="cost-preview-missing">
++          <div className="font-semibold text-[#002f60]">Costing done will refuse this quotation until this is fixed:</div>
++          <ul className="mt-1 list-disc pl-5 text-slate-700">
++            {blockers.map((b) => (
++              <li key={b}>{b}</li>
++            ))}
++          </ul>
++        </div>
++      )}
++
++      {preview && preview.lines.length > 0 && (
++        <div className="overflow-x-auto">
++          <table className="w-full min-w-[60rem] text-[13px]" data-testid="cost-preview-table">
++            <caption className="sr-only">Cost of each cable{preview.currency ? ` in ${preview.currency}` : ''}</caption>
++            <thead>
++              <tr className="text-left text-[11px] uppercase text-slate-500">
++                <th className="px-2 py-1">Line</th>
++                <th className="px-2 py-1">Cable</th>
++                <th className="px-2 py-1 text-right">Quantity</th>
++                {COST_PART_COLUMNS.map((c) => (
++                  <th key={c.key} className="px-2 py-1 text-right">{c.title}</th>
++                ))}
++                <th className="px-2 py-1 text-right">Cost per metre</th>
++                <th className="px-2 py-1 text-right">Line total</th>
++              </tr>
++            </thead>
++            <tbody>
++              {preview.lines.map((line) => (
++                <LineRow key={line.lineNumber} line={line} />
++              ))}
++            </tbody>
++            <tfoot>
++              <tr className="border-t-2 border-[#0050a2]" data-testid="cost-preview-total">
++                <td colSpan={COLUMN_COUNT - 1} className="px-2 py-2 text-right font-semibold text-[#002f60]">{totalCaption(preview)}</td>
++                <td className="px-2 py-2 text-right text-[15px] font-bold tabular-nums text-[#002f60]">
++                  {money(preview.total)}
++                  {preview.currency && preview.total !== null && <span className="ml-1 text-[12px] font-semibold">{preview.currency}</span>}
++                </td>
++              </tr>
++            </tfoot>
++          </table>
++        </div>
++      )}
++
++      {preview && (preview.metals.length > 0 || preview.exchangeRates.length > 0) && (
++        <div className="grid gap-3 text-[13px] md:grid-cols-2" data-testid="cost-preview-rates">
++          {preview.metals.length > 0 && (
++            <div>
++              <h4 className="font-semibold text-[#002f60]">Metal prices</h4>
++              <ul className="text-slate-700">
++                {preview.metals.map((m) => (
++                  <li key={m.metal}>{metalText(m)}</li>
++                ))}
++              </ul>
++            </div>
++          )}
++          {preview.exchangeRates.length > 0 && (
++            <div>
++              <h4 className="font-semibold text-[#002f60]">Exchange rates</h4>
++              <ul className="text-slate-700">
++                {preview.exchangeRates.map((r) => (
++                  <li key={r.currency}>{rateText(r)}</li>
++                ))}
++              </ul>
++            </div>
++          )}
++        </div>
++      )}
++    </section>
++  );
++};
++
++/** Loads and shows the cost preview of the quotation open in the Costing box. */
++export const CostPreviewSection: React.FC<{ token: string; inquiryId: string; reloadKey?: number }> = ({ token, inquiryId, reloadKey }) => {
++  const { preview, loading, error, refresh } = useCostPreview(token, inquiryId, reloadKey);
++  return <CostPreviewPanel preview={preview} loading={loading} error={error} onRefresh={() => void refresh()} />;
++};
++
++/**
++ * The end of the Costing box for a quotation Costing can finish: the cost preview, then the Costing done button
++ * (after the technical view above it), so the order on screen is the Technical Office's work, the cost, the step.
++ */
++export const CostPreviewAndFinish: React.FC<{
++  token: string;
++  inquiryId: string;
++  reloadKey?: number;
++  actions: readonly FlowAction[];
++  onAction: (action: FlowAction) => void;
++}> = ({ token, inquiryId, reloadKey, actions, onAction }) => (
++  <>
++    <CostPreviewSection token={token} inquiryId={inquiryId} reloadKey={reloadKey} />
++    <div className="eq-panel flex flex-wrap items-center gap-3 px-4 py-3" data-testid="costing-done-bar">
++      {actions.map((a) => (
++        <button key={a} type="button" className="eq-btn" onClick={() => onAction(a)}>
++          {ACTION_LABEL[a]}
++        </button>
++      ))}
++      <span className="text-[13px] text-slate-600">Costing done builds the cutting and drum plans, locks this costing and sends the quotation back to Sales.</span>
++    </div>
++  </>
++);
+diff --git a/src/components/quotation-flow/DepartmentQuotationBox.tsx b/src/components/quotation-flow/DepartmentQuotationBox.tsx
+index aebfa0d..fc43d77 100644
+--- a/src/components/quotation-flow/DepartmentQuotationBox.tsx
++++ b/src/components/quotation-flow/DepartmentQuotationBox.tsx
+@@ -18,7 +18,8 @@ import { OlderVersionBanner } from './OlderVersionBanner';
+ import { WorkflowButton } from './WorkflowButton';
+ import { ToFlowFilters, ToFlowTable, useFlowPage, type ToFlowColumn } from './ToFlowParts';
+ import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
+-import { DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, deptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
++import { COSTING_DONE_BELOW_HINT, DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, splitDeptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
++import { CostPreviewAndFinish } from './CostPreviewPanel';
+ import { CostingTechnicalView } from './CostingTechnicalView';
+ 
+ const PAGE_SIZE = 20;
+@@ -151,7 +152,7 @@ export const DepartmentQuotationBox: React.FC<{
+     { fallbackMs: 30_000, enabled: Boolean(token), paused: Boolean(action) }
+   );
+ 
+-  const buttons = detail ? deptActions(department, detail.availableActions) : [];
++  const { top: buttons, afterPreview } = detail ? splitDeptActions(department, detail.availableActions) : { top: [], afterPreview: [] };
+ 
+   const onDone = async (done: FlowAction) => {
+     setAction(null);
+@@ -259,7 +260,7 @@ export const DepartmentQuotationBox: React.FC<{
+                     </button>
+                   ))
+                 ) : (
+-                  <span className="text-[13px] text-slate-600">{text.readOnly}</span>
++                  <span className="text-[13px] text-slate-600">{afterPreview.length > 0 ? COSTING_DONE_BELOW_HINT : text.readOnly}</span>
+                 )}
+                 <WorkflowButton inquiryId={detail.inquiryId} className="eq-btn2 ml-auto" />
+                 <button type="button" className="eq-btn2" onClick={() => onSelect(null)}>
+@@ -274,6 +275,9 @@ export const DepartmentQuotationBox: React.FC<{
+       </div>
+ 
+       {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
++      {detail && afterPreview.length > 0 && (
++        <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} actions={afterPreview} onAction={setAction} />
++      )}
+ 
+       {detail && action && (
+         <FlowActionDialog
+diff --git a/src/components/quotation-flow/DeptBoxModel.ts b/src/components/quotation-flow/DeptBoxModel.ts
+index 095be52..75f704c 100644
+--- a/src/components/quotation-flow/DeptBoxModel.ts
++++ b/src/components/quotation-flow/DeptBoxModel.ts
+@@ -19,6 +19,22 @@ export function deptActions(department: DeptBoxDepartment, available: readonly F
+   return DEPT_BOX_ACTIONS[department].filter((a) => available.includes(a));
+ }
+ 
++/**
++ * Costing done is drawn under the cost preview, not with the other buttons: on screen Costing reads the Technical
++ * Office's work, then the cost preview, then presses Costing done.
++ */
++export const DEPT_ACTIONS_AFTER_PREVIEW: readonly FlowAction[] = ['costing_complete'];
++
++/** The box's buttons split into those at the top and those under the cost preview (Costing only). */
++export function splitDeptActions(department: DeptBoxDepartment, available: readonly FlowAction[]): { top: FlowAction[]; afterPreview: FlowAction[] } {
++  const all = deptActions(department, available);
++  if (department !== 'costing') return { top: all, afterPreview: [] };
++  return { top: all.filter((a) => !DEPT_ACTIONS_AFTER_PREVIEW.includes(a)), afterPreview: all.filter((a) => DEPT_ACTIONS_AFTER_PREVIEW.includes(a)) };
++}
++
++/** What the top of the box says when its only step is under the cost preview. */
++export const COSTING_DONE_BELOW_HINT = 'Read the technical view and the cost preview below, then press Costing done.';
++
+ export function isDeptBoxDepartment(value: unknown): value is DeptBoxDepartment {
+   return value === 'procurement' || value === 'costing' || value === 'planning';
+ }
+diff --git a/src/components/quotation-flow/useCostPreview.ts b/src/components/quotation-flow/useCostPreview.ts
+new file mode 100644
+index 0000000..ba813a3
+--- /dev/null
++++ b/src/components/quotation-flow/useCostPreview.ts
+@@ -0,0 +1,39 @@
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { flowErrorMessage, quotationFlowApi, type CostPreview } from '../../services/quotationFlowApiService';
++
++/**
++ * Loads Costing's cost preview of one quotation, and again on Refresh preview or when reloadKey changes. Only the
++ * newest request for the quotation still open may fill it.
++ */
++export function useCostPreview(token: string, inquiryId: string, reloadKey?: number) {
++  const [preview, setPreview] = useState<CostPreview | null>(null);
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState<string | null>(null);
++  const seq = useRef(0);
++
++  const load = useCallback(async () => {
++    const mine = ++seq.current;
++    setLoading(true);
++    setError(null);
++    try {
++      const next = await quotationFlowApi.costPreview(token, inquiryId);
++      if (mine === seq.current) setPreview(next);
++    } catch (e) {
++      if (mine !== seq.current) return;
++      setPreview(null);
++      setError(flowErrorMessage(e, 'The cost preview is not available right now.'));
++    } finally {
++      if (mine === seq.current) setLoading(false);
++    }
++  }, [token, inquiryId]);
++
++  useEffect(() => {
++    setPreview(null);
++  }, [inquiryId]);
++
++  useEffect(() => {
++    void load();
++  }, [load, reloadKey]);
++
++  return { preview, loading, error, refresh: load };
++}
+diff --git a/src/services/quotationFlowApiService.ts b/src/services/quotationFlowApiService.ts
+index 12f52ac..2e99424 100644
+--- a/src/services/quotationFlowApiService.ts
++++ b/src/services/quotationFlowApiService.ts
+@@ -4,6 +4,9 @@
+  */
+ import { HttpError, httpClient } from '../api/httpClient';
+ import { fileToBase64 } from './rfqIntakeApiService';
++import type { CostPreview } from '../domain/costing/costPreview';
++
++export type { CostPreview, CostPreviewLine, CostPreviewParts, CostPreviewMetal, CostPreviewExchangeRate } from '../domain/costing/costPreview';
+ 
+ export type MarketRegion = 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA';
+ export type QuotationPriority = 'NORMAL' | 'URGENT';
+@@ -613,6 +616,8 @@ export const quotationFlowApi = {
+   changeSalesOwner: (token: string, inquiryId: string, userId: string) =>
+     httpClient.post<QuotationFlowDetail>(`${BASE}/quotations/${id(inquiryId)}/sales-owner`, { userId }, { token }),
+ 
++  /** Costing: what Costing done would lock, computed now and saved nowhere (dry run). */
++  costPreview: (token: string, inquiryId: string) => httpClient.get<CostPreview>(`${BASE}/quotations/${id(inquiryId)}/cost-preview`, { token }),
+   technical: (token: string, inquiryId: string) => httpClient.get<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical`, { token }),
+   addLine: (token: string, inquiryId: string, input: { materialNumber: string; requestedLengthMeters?: number }) =>
+     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines`, input, { token }),
+-- 
+2.43.0
+

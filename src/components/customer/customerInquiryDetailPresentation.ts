@@ -1,5 +1,5 @@
 import type { CommercialInquiryDto, CommercialInquiryLineDto } from '../../services/commercialInquiryApiService';
-import { displayInquiryNumber, portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
+import { displayInquiryNumber, isInquirySentOrSubmitted, portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
 import { resolveBannerDocumentIdentity, type BannerIdentity } from '../../domain/bannerDocumentIdentity';
 import { inquiryKpiBucketOf } from '../../domain/customerListKpi';
 import { isInquiryOrdered } from '../../domain/inquiryOrderState';
@@ -14,6 +14,7 @@ export type CustomerInquiryPresentationTabId =
   | 'activity'
   | 'quotation'
   | 'contract'
+  | 'history'
   | 'overview';
 
 export type CustomerInquiryPresentationTab = {
@@ -53,6 +54,9 @@ export function customerInquiryPresentationTabs(
       overflow: !(quotation.count && quotation.count > 0),
     });
   }
+  // Item 7: the customer sees every version of the inquiry.
+  const history = byId.get('history');
+  if (history) tabs.push({ id: 'history', label: 'Versions', count: history.count });
   if (byId.has('contract')) tabs.push({ id: 'contract', label: 'Submit & contract' });
   if (byId.has('overview')) {
     tabs.push({ id: 'overview', label: 'Overview', overflow: true });
@@ -78,6 +82,7 @@ export function presentationTabFromWorkspace(
   if (tab === 'documents') return 'documents';
   if (tab === 'container_study') return 'container_study';
   if (tab === 'activity' || tab === 'audit') return 'activity';
+  if (tab === 'history') return 'history';
   return 'lines';
 }
 
@@ -96,8 +101,9 @@ export type InquiryV2TabBridgeKind = 'costing' | 'cutting' | 'drums' | 'cutting_
 export function resolveInquiryV2TabBridges(input: {
   isCustomer: boolean;
   tab: InquiryWorkspaceTab;
+  combineCuttingDrums?: boolean;
 }): InquiryV2TabBridgeKind[] {
-  if (input.isCustomer && isCustomerCuttingDrumsTab(input.tab)) {
+  if ((input.isCustomer || input.combineCuttingDrums === true) && isCustomerCuttingDrumsTab(input.tab)) {
     return ['cutting_drums'];
   }
   if (input.tab === 'drum_plan') return ['drums'];
@@ -108,12 +114,14 @@ export function resolveInquiryV2TabBridges(input: {
 export function inquiryCuttingDrumsWorkspace(input: {
   isCustomer: boolean;
   tab: InquiryWorkspaceTab;
+  /** Staff on a Sales quotation: Drums and Cutting are one tab, shown like the customer's combined one. */
+  combineCuttingDrums?: boolean;
 }): {
   showPackingTable: boolean;
   showCuttingWorkbench: boolean;
   v2BridgeTabs: InquiryV2TabBridgeKind[];
 } {
-  const combined = input.isCustomer && isCustomerCuttingDrumsTab(input.tab);
+  const combined = (input.isCustomer || input.combineCuttingDrums === true) && isCustomerCuttingDrumsTab(input.tab);
   return {
     showPackingTable: input.tab === 'drum_plan' || combined,
     showCuttingWorkbench: input.tab === 'cutting' || combined,
@@ -353,7 +361,10 @@ export function resolveInquiryLifecycleSteps(
     rawStatus === 'WON' ||
     isInquiryOrdered(inquiry?.commercialMetadata);
 
-  let activeIndex = 0; // 0 = Draft, 1 = Submitted, 2 = Approved, 3 = Order
+  // 0 = Draft (editing and calculating), 1 = Submitted (the customer pressed "Approve & Send to Sales",
+  // or the inquiry was submitted), 2 = Approved (the final offer was issued or accepted), 3 = Order.
+  // Calculate alone keeps the version a Draft: the customer still edits and recalculates it.
+  let activeIndex = 0;
   if (isOrder) {
     activeIndex = 3;
   } else if (
@@ -361,17 +372,11 @@ export function resolveInquiryLifecycleSteps(
     rawStatus === 'APPROVED' ||
     rawStatus === 'ACCEPTED' ||
     rawStatus === 'CLOSED' ||
-    // The customer pressed "Approve & Send to Sales".
-    (inquiry?.commercialMetadata as Record<string, unknown> | undefined)?.submittedToSales === true ||
     // rc7: Sales approved and issued the offer (approval done at Sales).
     (inquiry?.quotations || []).some((q) => OFFER_ISSUED_STATUSES.has(String(q.status || '').toUpperCase()))
   ) {
     activeIndex = 2;
-  } else if (
-    lifecycle === 'NOT_SUBMITTED' ||
-    rawStatus === 'SUBMITTED' ||
-    rawStatus === 'QUOTED'
-  ) {
+  } else if (inquiry && isInquirySentOrSubmitted(inquiry)) {
     activeIndex = 1;
   } else {
     activeIndex = 0;
@@ -387,13 +392,14 @@ export function resolveInquiryLifecycleSteps(
 
 
 /** The VIP journey shown above the customer inquiry workspace (design: 6 steps, Cables → Contract). */
+/** Item 9.2: each step names its stage tint (src/domain/inquiryStage.ts); the optional container study has none. */
 export const VIP_JOURNEY_STEPS = [
-  { title: 'Cables', subtitle: 'Choose or build', tab: 'lines' },
-  { title: 'Cutting & drums', subtitle: 'Lengths per drum', tab: 'cutting_drums' },
-  { title: 'Container', subtitle: 'Optional loading study', tab: 'container_study' },
-  { title: 'Calculate', subtitle: 'Prices from today’s metals', tab: 'costing' },
-  { title: 'Offer', subtitle: 'Review and approve', tab: 'quotation' },
-  { title: 'Submit & contract', subtitle: 'Live order', tab: 'contract' },
+  { title: 'Cables', subtitle: 'Choose or build', tab: 'lines', stage: 'cables' },
+  { title: 'Cutting & drums', subtitle: 'Lengths per drum', tab: 'cutting_drums', stage: 'drums' },
+  { title: 'Container', subtitle: 'Optional loading study', tab: 'container_study', stage: null },
+  { title: 'Calculate', subtitle: 'Prices from today’s metals', tab: 'costing', stage: 'calculate' },
+  { title: 'Offer', subtitle: 'Review and approve', tab: 'quotation', stage: 'offer' },
+  { title: 'Submit & contract', subtitle: 'Live order', tab: 'contract', stage: 'submit' },
 ] as const;
 
 /**
@@ -412,4 +418,27 @@ export function resolveVipJourneyStep(input: {
   if (input.lineCount === 0) return 1;
   if (!input.calculated) return 2;
   return 5;
+}
+
+export type CustomerInquiryPrimaryAction = 'offer_decision' | 'copy_to_new_version' | 'send_to_sales' | 'approve' | 'calculate';
+
+/**
+ * Item 10.2: the one primary action of the customer inquiry screen. A locked version's next step is
+ * Copy to new version; after calculation it is Approve & Send to Sales (or Approve Quotation);
+ * otherwise it is Calculate. Every other action sits on the ActionBar beside it as a secondary.
+ * While an issued offer waits for the customer's decision, Accept Offer on the offer bar is the one
+ * primary action, so the inquiry bar shows none ('offer_decision').
+ */
+export function customerInquiryPrimaryAction(input: {
+  offerDecisionPending?: boolean;
+  canCreateRevision?: boolean;
+  canSendToSales?: boolean;
+  canApprove?: boolean;
+  costingLoading?: boolean;
+}): CustomerInquiryPrimaryAction {
+  if (input.offerDecisionPending) return 'offer_decision';
+  if (input.canCreateRevision) return 'copy_to_new_version';
+  if (input.canSendToSales && !input.costingLoading) return 'send_to_sales';
+  if (input.canApprove) return 'approve';
+  return 'calculate';
 }

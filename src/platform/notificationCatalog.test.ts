@@ -10,6 +10,7 @@ describe('Minimum notification catalog', () => {
     assert.ok(codes.includes('STANDARD_TO_REQUIRED'));
     assert.ok(codes.includes('STANDARD_QUOTATION_RETURNED'));
     assert.ok(codes.includes('STANDARD_QUOTATION_ISSUED'));
-    assert.equal(MINIMUM_NOTIFICATION_EVENTS.length, 5);
+    assert.ok(codes.includes('WORKFLOW_EMERGENCY_PUBLICATION'));
+    assert.equal(MINIMUM_NOTIFICATION_EVENTS.length, 6);
   });
 });

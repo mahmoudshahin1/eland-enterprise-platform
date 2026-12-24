@@ -38,15 +38,20 @@ import {
   matchCustomerDestinationPort,
 } from '../../domain/customerDeliveryCombination';
 import { requiredMetalsForLines } from '../../domain/inquiryRequiredMetals';
+import { recordNoun } from '../../domain/salesQuotationNumber';
 
 interface InquiryHeaderFormProps {
   form: InquiryHeaderFormState;
   inquiry: CommercialInquiryDto;
   visibleFields: InquiryFieldDefinition[];
   isEditable: boolean;
+  /** The customer's header was fixed at Approve & Send to Sales: only the PO reference and notes stay open. */
+  headerLocked?: boolean;
   /** When true, Cu/Al rates are locked (quotation already issued). */
   quotationIssued?: boolean;
   isCustomer: boolean;
+  /** Staff, Sales quotation: where the quotation is now on its path, shown in place of the record status. */
+  statusText?: string | null;
   canNewVersion?: boolean;
   onChange: (patch: Partial<InquiryHeaderFormState>) => void;
   onNewVersion?: () => void;
@@ -102,9 +107,11 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   form,
   inquiry,
   visibleFields,
-  isEditable,
+  isEditable: canSave,
+  headerLocked = false,
   quotationIssued = false,
   isCustomer,
+  statusText = null,
   canNewVersion,
   onChange,
   onNewVersion,
@@ -117,6 +124,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   onReturnToContainerStudy,
   customerProfile,
 }) => {
+  const isEditable = canSave && !headerLocked;
   // UX-1a2: only VIP Fast Track may edit Cu/Al; Standard always read-only; locked after Issue.
   const metalRatesEditable = isEditable && canCalculateInquiry(inquiry) && !quotationIssued;
   let jwtToken: string | null = null;
@@ -138,7 +146,9 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
       setRemarksExpanded(true);
     }
   }, [expandSignal]);
-  const statusLabel = formatInquiryStatus(inquiry.status);
+  const statusLabel = (!isCustomer && statusText) || formatInquiryStatus(inquiry.status);
+  // Item 6: a Sales quotation's header reads "Quotation Header"; a customer's (VIP) inquiry keeps "Inquiry Header".
+  const headerTitle = `${recordNoun(inquiry.commercialMetadata)} Header`;
   const inquiryProcess = readInquiryProcessFromMetadata(inquiry.commercialMetadata);
   const processLabel = inquiryProcess
     ? formatInquiryProcessLabel(inquiryProcess.processCode)
@@ -409,7 +419,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                   </>
                 }
               >
-                {isEditable ? (
+                {canSave ? (
                   <input
                     type="text"
                     value={form.customerReference}
@@ -914,7 +924,13 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
             {show('status') && (
               <HeaderField label="Status">
                 <div className="py-1">
-                  <StatusBadge status={inquiry.status} label={statusLabel} />
+                  {!isCustomer && statusText ? (
+                    <span className="text-xs font-semibold text-[#002f60]" data-testid="header-status-where-now">
+                      {statusText}
+                    </span>
+                  ) : (
+                    <StatusBadge status={inquiry.status} label={statusLabel} />
+                  )}
                 </div>
               </HeaderField>
             )}
@@ -968,7 +984,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
 
             {show('notes') && (
               <HeaderField label="Remarks">
-                {isEditable ? (
+                {canSave ? (
                   <textarea
                     rows={2}
                     value={form.notes}
@@ -1009,17 +1025,17 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
               onClick={() => setHeaderExpanded((open) => !open)}
               className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-brand-700 rounded-none hover:bg-slate-100 transition-colors"
               aria-expanded={headerExpanded}
-              aria-label="Toggle Inquiry Header"
+              aria-label={`Toggle ${headerTitle}`}
             >
               <ClipboardList className="h-4 w-4 text-brand-600" />
-              <span>Inquiry Header</span>
+              <span>{headerTitle}</span>
               <ChevronDown
                 className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${headerExpanded ? 'rotate-180' : ''}`}
               />
             </button>
           </div>
           {headerExpanded && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-4 items-start xl:grid-cols-4">
               <section className={customerCardClass}>
                 <div className={customerTitleClass}>
                   <User className="h-4 w-4 text-brand-500" />
@@ -1536,7 +1552,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
             <Building2 className="h-4 w-4" />
           </div>
           <span className="text-xs font-bold uppercase tracking-wider text-brand-800">
-            Inquiry Header
+            {headerTitle}
           </span>
           {!headerExpanded && (
             <span className="ml-2 text-xs font-medium text-slate-500">

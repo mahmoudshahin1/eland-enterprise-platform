@@ -7,19 +7,25 @@
 
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import type { RequestActor } from './auth';
 import { assertCanAccessInquiryOwnership } from './rbac';
-import { allocateNextNumber, allocateVipInquiryNumber } from './numberSequenceService';
+import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
+import { SALES_QUOTATION_RENUMBER_META_KEYS, inquiryNumberSequenceFor, isSalesQuotationRecord, versionStoredNumber } from '../domain/salesQuotationNumber';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
+import { withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import {
   commercialMetadataForCopy,
   displayInquiryNumber,
   inquiryCalculationFingerprint,
-  portalCanCreateRevision,
+  inquiryCalculationIsStale,
+  isInquirySentOrSubmitted,
   portalLifecycleFromInquiry,
   revisionDeadlineAtFrom,
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
+import { INQUIRY_LOCKED_LINE, decideCopyToNewVersion, type CopyToNewVersionMode } from '../domain/inquiryVersioning';
+import { FLOW_LOCK_META_KEY, copyOnPathRefusedReason, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   buildInquiryVersionSnapshot,
   diffInquiryVersions,
@@ -30,6 +36,10 @@ import { allocateSalesOrderNumber } from './salesOrderNumbering';
 import { notifyWorkflowTransition } from './workflowNotificationService';
 import { shouldEmitSalesHandoff, withSalesHandoffMarker } from '../domain/salesHandoff';
 import { isQuotationIssued } from '../domain/v2QuotationService';
+import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY, latestSalesOwnerChange } from '../domain/quotationSalesOwner';
+import { loadQuotationSalesOwners, type SalesOwnerFamilyRow } from './quotationSalesOwnerRepository';
+import { KEPT_SALES_PRICE_TERMS_KEY } from '../domain/salesPriceTerms';
 
 
 function requirePrisma() {
@@ -48,28 +58,9 @@ function metadataOf(value: unknown): Record<string, unknown> {
 }
 
 export async function allocatePortalInquiryNumber(actor?: RequestActor): Promise<string> {
-  const prisma = requirePrisma();
-  const code = 'INQ_PORTAL';
-  const existing = await prisma.numberSequence.findUnique({ where: { code } });
-  if (!existing) {
-    try {
-      await prisma.numberSequence.create({
-        data: {
-          code,
-          name: 'Portal inquiry',
-          prefix: 'INQ-',
-          format: '{PREFIX}{YY}-{###}',
-          nextSerial: 1,
-          active: true,
-          description: 'Short inquiry numbers such as INQ-26-001. Existing long numbers stay valid.',
-        },
-      });
-    } catch (err) {
-      const known = err as { code?: string };
-      if (known.code !== 'P2002') throw err;
-    }
-  }
-  const allocated = await allocateNextNumber(code, actor);
+  // New portal inquiries share the canonical yearly sequence with Sales/V2 inquiries.
+  // Existing INQ_PORTAL values remain valid historical identifiers but are never allocated again.
+  const allocated = await allocateNextNumber('INQ_COMMERCIAL', actor);
   return allocated.value;
 }
 
@@ -85,22 +76,36 @@ export async function loadInquiry(inquiryId: string) {
 
 function lineCreates(
   lines: Awaited<ReturnType<typeof loadInquiry>>['lines'],
-  options?: { clearCosting?: boolean }
+  options?: { clearCosting?: boolean; dropNewCable?: boolean }
 ) {
   return lines.map((line) => ({
     lineNumber: line.lineNumber,
     materialNumber: line.materialNumber,
+    // R13-10A: a revised version keeps the cable version its line was priced with.
+    cableVersionId: line.cableVersionId,
     customerCode: line.customerCode,
     itemCode: line.itemCode,
     cableDescription: line.cableDescription,
+    description2: line.description2,
     requestedQuantity: line.requestedQuantity,
     quantityUom: line.quantityUom,
     requestedLengthMeters: line.requestedLengthMeters,
     cuttingLengthMeters: line.cuttingLengthMeters,
+    // R13-7A: the Packing button of a cable goes with it to the new version (lagging travels in configurationPayload below).
+    packingEnabled: line.packingEnabled,
+    packingType: line.packingType,
+    coilType: line.coilType,
+    reelCode: line.reelCode,
+    packingPlan: line.packingPlan === null ? Prisma.JsonNull : line.packingPlan,
     drumType: line.drumType,
     cableTolerancePercent: line.cableTolerancePercent,
     drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,
-    configurationPayload: line.configurationPayload === null ? Prisma.JsonNull : line.configurationPayload,
+    configurationPayload:
+      line.configurationPayload === null
+        ? Prisma.JsonNull
+        : options?.dropNewCable
+          ? (withoutLineNewCable(line.configurationPayload) as Prisma.InputJsonValue)
+          : line.configurationPayload,
     cableAuthorityStatus: line.cableAuthorityStatus,
     technicalOfficeRequestId: line.technicalOfficeRequestId,
     costingReadinessStatus: options?.clearCosting ? 'NOT_READY' : line.costingReadinessStatus,
@@ -123,15 +128,63 @@ function inquiryInclude() {
   };
 }
 
+/**
+ * Calculate does not lock the version: the customer keeps editing it. When the cables, the drum cutting
+ * or a priced header field changed after the last Calculate, the stored prices are out of date, so the
+ * version goes back to Draft (OPEN, "recalculation required") until the customer recalculates. Every
+ * screen reads the inquiry through getInquiryById, which settles this first, and "Approve & Send to
+ * Sales" settles it again before it checks the calculation. Returns the metadata to show.
+ */
+export async function settleStaleInquiryCalculation<
+  T extends {
+    id: string;
+    status: string;
+    isCurrent: boolean | null;
+    commercialMetadata: Prisma.JsonValue | null;
+    incoterms?: string | null;
+    currency?: string | null;
+    paymentTerms?: string | null;
+    deliveryTerms?: string | null;
+    lines: Parameters<typeof inquiryCalculationIsStale>[0]['lines'];
+  },
+>(inquiry: T): Promise<T> {
+  if (!inquiryCalculationIsStale(inquiry)) return inquiry;
+  const prisma = getPrisma();
+  if (!prisma) return inquiry;
+  const next = withPortalLifecycle(inquiry.commercialMetadata, 'OPEN', {
+    commercialValueState: 'RECALCULATION_REQUIRED',
+    calculatedLineFingerprint: null,
+    calculatedSnapshot: null,
+  });
+  // Only a still-calculated, unsent draft moves; a concurrent Calculate or send wins.
+  const moved = await prisma.commercialInquiry.updateMany({
+    where: { id: inquiry.id, status: 'DRAFT', isCurrent: true, commercialMetadata: { equals: inquiry.commercialMetadata as Prisma.InputJsonValue } },
+    data: { commercialMetadata: next as Prisma.InputJsonValue },
+  });
+  return moved.count === 1 ? { ...inquiry, commercialMetadata: next as Prisma.JsonValue } : inquiry;
+}
+
 export async function preparePortalCalculateTarget(inquiryId: string, actor: RequestActor) {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const lifecycle = portalLifecycleFromInquiry(current);
   if (lifecycle === 'ACCEPTED') {
-    throwCode('This inquiry is approved and cannot be recalculated. Create a revision instead.', 'INVALID_STATE');
+    throwCode(INQUIRY_LOCKED_LINE, 'INVALID_STATE');
+  }
+  if (isInquirySentOrSubmitted(current) && String(current.status || '').toUpperCase() === 'DRAFT') {
+    throwCode(
+      `V${current.versionNo || 1} was approved and sent to Sales. Copy it to a new version to change anything.`,
+      'INVALID_STATE'
+    );
   }
   if (lifecycle === 'CANCELED' || current.status === 'CANCELLED') {
     throwCode('A canceled inquiry cannot be calculated.', 'INVALID_STATE');
+  }
+  if (current.isCurrent === false) {
+    throwCode(
+      `V${current.versionNo || 1} is an earlier version and is read-only. Open the current version, or copy this one to a new version.`,
+      'INVALID_STATE'
+    );
   }
   return {
     inquiryId: current.id,
@@ -176,15 +229,21 @@ export async function finishPortalCalculate(input: {
   });
   const before = parseInquiryVersionSnapshot(metadataOf(current?.commercialMetadata).calculatedSnapshot);
   const changes = diffInquiryVersions(before, after);
+  // The fingerprint is taken from the row as Calculate left it: Calculate itself fills blank metal prices and
+  // creates drum schedules, and a fingerprint from before would read as "changed since Calculate" at once.
+  const calculatedFingerprint = current
+    ? inquiryCalculationFingerprint({ ...current, lines: current.lines })
+    : input.fingerprint;
   const metadata = withPortalLifecycle(current?.commercialMetadata, nextLifecycle, {
-    calculatedLineFingerprint: input.fingerprint,
+    calculatedLineFingerprint: calculatedFingerprint,
     calculatedAt,
     calculatedSnapshot: after,
     ...(changes.length ? { versionChangeSummary: changes } : {}),
   });
   await prisma.commercialInquiry.update({
     where: { id: input.inquiryId },
-    data: { isCurrent: true, status: 'QUOTED', commercialMetadata: metadata as Prisma.InputJsonValue },
+    // Calculation never changes which version is current and never creates a version.
+    data: { commercialMetadata: metadata as Prisma.InputJsonValue },
   });
 
   await appendServerAudit({
@@ -329,18 +388,23 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   const prisma = requirePrisma();
-  // "Copy as new" is a new inquiry: VIP gets the monthly INQ-YY-MM-000001 number, Standard is unchanged.
-  const inquiryNumber = canCalculateInquiry(current)
-    ? await allocateVipInquiryNumber(actor)
-    : await allocatePortalInquiryNumber(actor);
+  // A6: no new inquiry / quotation for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, current.customerMasterId);
+  // "Copy as new" is a new record numbered by its type: a Sales quotation QUO…, a customer's inquiry INQ….
   const metadata = withPortalLifecycle(commercialMetadataForCopy(current.commercialMetadata), 'OPEN', {
-    displayInquiryNumber: inquiryNumber,
+    displayInquiryNumber: '',
     copiedFromInquiryId: current.id,
     copiedFromInquiryNumber: displayInquiryNumber(current),
     copiedFromVersion: current.versionNo || 1,
+    // Owner rules match the creator by id (item 0); a new record starts without the old one's Change owner.
+    [CREATED_BY_USER_ID_KEY]: actor.id ?? null,
+    [SALES_OWNER_CHANGE_KEY]: null,
   });
-  const created = await prisma.commercialInquiry.create({
-    data: {
+  const created = await prisma.$transaction(async (tx) => {
+    const inquiryNumber = (await allocateNextNumberTx(tx, inquiryNumberSequenceFor(metadata), new Date())).value;
+    metadata.displayInquiryNumber = inquiryNumber;
+    return tx.commercialInquiry.create({
+      data: {
       inquiryNumber,
       customerId: current.customerId,
       customerMasterId: current.customerMasterId,
@@ -364,9 +428,12 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
       isCurrent: true,
       createdBy: actor.name || actor.email || 'user',
       modifiedBy: actor.name || actor.email || 'user',
-      lines: { create: lineCreates(current.lines, { clearCosting: true }) },
-    },
-    include: inquiryInclude(),
+      // A copy is another quotation: the new cable the Technical Office built on the original line stays bound
+      // to that line, so the copied line does not inherit its record.
+      lines: { create: lineCreates(current.lines, { clearCosting: true, dropNewCable: true }) },
+      },
+      include: inquiryInclude(),
+    });
   });
   await appendServerAudit({
     actorId: actor.id,
@@ -384,102 +451,243 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
   return created;
 }
 
-export async function createPortalRevision(inquiryId: string, reason: string, actor: RequestActor) {
-  const trimmed = String(reason || '').trim();
-  if (!trimmed) throwCode('A revision reason is required.', 'VALIDATION_FAILED');
-  const current = await loadInquiry(inquiryId);
-  assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
-  const prisma = requirePrisma();
-  const created = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${current.id} FOR UPDATE`;
-    const locked = await tx.commercialInquiry.findUnique({
-      where: { id: current.id },
-      include: { lines: { orderBy: { lineNumber: 'asc' } } },
-    });
-    if (!locked) throwCode(`Inquiry ${inquiryId} not found.`, 'NOT_FOUND');
-    const group = locked.inquiryGroupKey || locked.inquiryNumber;
-    const family = await tx.commercialInquiry.findMany({
-      where: { OR: [{ inquiryGroupKey: group }, { inquiryNumber: group }, { id: locked.id }] },
-    });
-    const active = family.find((row) => {
-      if (row.id === locked.id || row.status === 'CANCELLED') return false;
-      const lifecycle = portalLifecycleFromInquiry(row);
-      return lifecycle === 'OPEN' || lifecycle === 'NOT_SUBMITTED';
-    });
-    if (active) throwCode(`Revision ${active.inquiryNumber} is already open.`, 'INVALID_STATE');
-    const order = await tx.epcSalesOrder.findFirst({
-      where: { inquiryId: { in: family.map((row) => row.id) }, status: { not: 'CANCELLED' } },
-      orderBy: { createdAt: 'desc' },
-    });
-    const decision = portalCanCreateRevision({
-      status: locked.status,
-      commercialMetadata: locked.commercialMetadata,
-      isCurrent: locked.isCurrent,
-      vip: canCalculateInquiry(locked),
-      salesOrderSent: Boolean(order && order.integrationStatus !== 'NOT_SENT'),
-    });
-    if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
+function familyGroupKey(row: { inquiryGroupKey?: string | null; inquiryNumber: string }) {
+  // Never the customer reference: it is free text that unrelated inquiries can share.
+  return row.inquiryGroupKey || row.inquiryNumber;
+}
 
-    const nextVersion = (locked.versionNo || 1) + 1;
-    const display = displayInquiryNumber(locked);
-    const inquiryNumber = `${display}-V${nextVersion}`;
-    const openedAt = new Date().toISOString();
-    const metadata = withPortalLifecycle(locked.commercialMetadata, 'OPEN', {
-      displayInquiryNumber: display,
-      calculatedLineFingerprint: null,
-      calculatedSnapshot: null,
-      calculatedAt: null,
-      acceptedAt: null,
-      revisionDeadlineAt: null,
-      sourceQuotationId: null,
-      sourceQuotationNumber: null,
-      sourceQuotationVersion: null,
-      releasedSalesOrderId: null,
-      releasedAgreementId: null,
-      requestedFulfillmentType: null,
-      productionStatus: null,
-      releasedToProductionAt: null,
-      supersededByVersion: null,
-      supersededByInquiryId: null,
-      supersededAt: null,
-      revisionReason: trimmed,
-      revisionOpenedAt: openedAt,
-      revisionOpenedBy: actor.name || actor.email || 'user',
-      revisionBaseSalesOrderId: order?.id ?? null,
-      revisionOfInquiryId: locked.id,
+function isUniqueViolation(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { code?: string }).code === 'P2002');
+}
+
+
+const NEW_VERSION_CONFLICT_MESSAGE =
+  'Another version of this inquiry is still a draft. Only one draft can exist at a time: finish that draft first.';
+
+/**
+ * Whether the actor is a Sales owner of the quotation (rules in src/domain/quotationSalesOwner.ts): the owner a
+ * Sales manager set with Change owner; else the Sales user assigned to it, a Sales representative who sent a
+ * version, or the Sales user who created the first version; else the Sales user who made the first staff version.
+ * Matched by user id; an older version without a stored creator id is matched by the creator's name.
+ */
+export async function isQuotationSalesOwner(
+  tx: Prisma.TransactionClient,
+  family: SalesOwnerFamilyRow[],
+  actor: RequestActor
+): Promise<boolean> {
+  if (!actor.id) return false;
+  const owners = await loadQuotationSalesOwners(tx, family);
+  return owners.ownerUserIds.includes(actor.id);
+}
+
+/**
+ * Copy to new version: the only way an inquiry version is created.
+ * Clones the source version (current or an older one) into a new Draft row in the same inquiry
+ * (same inquiryGroupKey). The source row is not changed; the previous current row only stops
+ * being current. Refused with INVALID_STATE (HTTP 409) while another version is still Draft.
+ * Race-safe: every row of the inquiry is locked inside the transaction, and the partial unique
+ * index commercial_inquiry_one_working_version_per_group backs it up in the database.
+ */
+export async function copyInquiryToNewVersion(
+  inquiryId: string,
+  actor: RequestActor,
+  options: { mode: CopyToNewVersionMode; reason?: string; numbering?: 'DISPLAY_SUFFIX' | 'ALLOCATE' }
+) {
+  const trimmed = String(options.reason || '').trim();
+  if (options.mode === 'PORTAL' && !trimmed) throwCode('A revision reason is required.', 'VALIDATION_FAILED');
+  const source = await loadInquiry(inquiryId);
+  assertCanAccessInquiryOwnership(actor, source.customerId, source.customerMasterId);
+  const prisma = requirePrisma();
+  // A6: no new inquiry / quotation version for an INACTIVE company.
+  await assertCustomerActiveForQuoting(prisma, source.customerMasterId);
+  const group = familyGroupKey(source);
+  let previousCurrent: { id: string; versionNo: number | null } | null = null;
+  let created;
+  try {
+    created = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${source.id} OR "inquiryGroupKey" = ${group} ORDER BY id FOR UPDATE`;
+      const locked = await tx.commercialInquiry.findUnique({
+        where: { id: source.id },
+        include: { lines: { orderBy: { lineNumber: 'asc' } } },
+      });
+      if (!locked) throwCode(`Inquiry ${inquiryId} not found.`, 'NOT_FOUND');
+      // Only this customer's rows: another customer's inquiry that shares an old key is not a version.
+      const family = await tx.commercialInquiry.findMany({
+        where: { OR: [{ inquiryGroupKey: group, customerId: locked.customerId }, { id: locked.id }] },
+      });
+      // Technical Office path (owner decisions, 17 Dec): only the Sales owner or a Sales manager copies it,
+      // and every version keeps the quotation's first number. Who may copy is answered before anything else.
+      const onTechnicalOfficePath = family.some((row) => isSentOnTechnicalOfficePath(row));
+      if (onTechnicalOfficePath && options.mode === 'STAFF') {
+        const refused = copyOnPathRefusedReason(actor, await isQuotationSalesOwner(tx, family, actor));
+        if (refused) throwCode(refused, 'UNAUTHORIZED');
+      }
+      const order = await tx.epcSalesOrder.findFirst({
+        where: { inquiryId: { in: family.map((row) => row.id) }, status: { not: 'CANCELLED' } },
+        orderBy: { createdAt: 'desc' },
+      });
+      const salesOrderSent = Boolean(order && order.integrationStatus !== 'NOT_SENT');
+      const decision = decideCopyToNewVersion({
+        source: locked,
+        family,
+        mode: options.mode,
+        vip: canCalculateInquiry(locked),
+        salesOrderSent,
+        sentOnPath: isSentOnTechnicalOfficePath,
+      });
+      if (decision.ok === false) throwCode(decision.reason, 'INVALID_STATE');
+      const nextVersion = decision.nextVersionNo;
+      const display = displayInquiryNumber(locked);
+      // On the path, and for every Sales quotation (item 6: a quotation from the start, so no new number is
+      // used), the number is stored as "<first number>-V<n>", so a search by the quotation number finds every version.
+      const keepsFirstNumber = onTechnicalOfficePath || isSalesQuotationRecord(locked.commercialMetadata);
+      const inquiryNumber =
+        options.numbering === 'ALLOCATE' && !keepsFirstNumber
+          ? (await allocateNextNumberTx(tx, 'INQ_COMMERCIAL', new Date())).value
+          : versionStoredNumber(display, nextVersion);
+      const openedAt = new Date().toISOString();
+      const current = family.find((row) => row.isCurrent === true) || null;
+      previousCurrent = current ? { id: current.id, versionNo: current.versionNo } : null;
+      // Owner decision (16 Dec): once the customer pressed Approve & Send to Sales, the header is fixed.
+      // A customer's new version after that changes the cable lines only.
+      // Both rules belong to the VIP journey (Approve & Send to Sales); Standard inquiries keep their own flow.
+      const vipJourney = canCalculateInquiry(locked);
+      const headerLocked =
+        options.mode === 'PORTAL' &&
+        vipJourney &&
+        (isInquirySentOrSubmitted(locked) || metadataOf(locked.commercialMetadata).headerLocked === true);
+      const metadata = withPortalLifecycle(locked.commercialMetadata, 'OPEN', {
+        displayInquiryNumber: display,
+        // A copy starts without the margin and discount Sales entered.
+        [KEPT_SALES_PRICE_TERMS_KEY]: null,
+        calculatedLineFingerprint: null,
+        calculatedSnapshot: null,
+        calculatedAt: null,
+        acceptedAt: null,
+        revisionDeadlineAt: null,
+        sourceQuotationId: null,
+        sourceQuotationNumber: null,
+        sourceQuotationVersion: null,
+        releasedSalesOrderId: null,
+        releasedAgreementId: null,
+        requestedFulfillmentType: null,
+        productionStatus: null,
+        releasedToProductionAt: null,
+        supersededByVersion: null,
+        supersededByInquiryId: null,
+        supersededAt: null,
+        cancelReason: null,
+        canceledAt: null,
+        canceledBy: null,
+        cancelNote: null,
+        cancelRequest: null,
+        submittedToSales: null,
+        submittedToSalesAt: null,
+        revisionReason: trimmed || null,
+        revisionOpenedAt: openedAt,
+        revisionOpenedBy: actor.name || actor.email || 'user',
+        revisionBaseSalesOrderId: order?.id ?? null,
+        revisionOfInquiryId: locked.id,
+        copiedFromVersionNo: locked.versionNo || 1,
+        previousCurrentInquiryId: current?.id ?? null,
+        headerLocked: headerLocked || null,
+        salesRequestCancelledByCustomer: null,
+        // Owner rules match the creator by id (item 0); the copied version's creator does not carry over.
+        [CREATED_BY_USER_ID_KEY]: actor.id ?? null,
+        // A manager's Change owner belongs to the quotation, not to one version: the newest one on any version
+        // carries over, also when an older version is copied, so the lists agree with the send rules.
+        [SALES_OWNER_CHANGE_KEY]: latestSalesOwnerChange(family) ?? null,
+        // The earlier version's path lock does not carry over; a lock for this version is written below.
+        [FLOW_LOCK_META_KEY]: null,
+        // Item 6: the new version was never known by an old INQ number and was not renumbered.
+        ...Object.fromEntries(SALES_QUOTATION_RENUMBER_META_KEYS.map((key) => [key, null])),
+      });
+      await tx.commercialInquiry.updateMany({
+        where: { id: { in: family.filter((row) => row.isCurrent).map((row) => row.id) } },
+        data: { isCurrent: false },
+      });
+      // The request Sales holds for the replaced version closes as "Cancelled by the customer", with the
+      // customer's reason. Sales sees the new version only after the customer approves and sends it again.
+      if (options.mode === 'PORTAL' && vipJourney && current && current.salesReceivedAt) {
+        const currentMeta = metadataOf(current.commercialMetadata);
+        await tx.commercialInquiry.update({
+          where: { id: current.id },
+          data: {
+            salesOutcome: SALES_OUTCOME_CANCELLED_BY_CUSTOMER,
+            salesOutcomeReason: trimmed,
+            salesClosedAt: new Date(openedAt),
+            commercialMetadata: {
+              ...currentMeta,
+              salesRequestCancelledByCustomer: {
+                at: openedAt,
+                by: actor.name || actor.email || 'customer',
+                reason: trimmed,
+                replacedByVersion: nextVersion,
+                previousSalesOutcome: current.salesOutcome ?? null,
+                previousSalesOutcomeReason: current.salesOutcomeReason ?? null,
+                previousSalesClosedAt: current.salesClosedAt ? current.salesClosedAt.toISOString() : null,
+              },
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
+      const made = await tx.commercialInquiry.create({
+        data: {
+          inquiryNumber,
+          customerId: locked.customerId,
+          customerMasterId: locked.customerMasterId,
+          customerName: locked.customerName,
+          contactPerson: locked.contactPerson,
+          customerReference: locked.customerReference,
+          inquiryDate: locked.inquiryDate,
+          requestedDeliveryDate: locked.requestedDeliveryDate,
+          currency: locked.currency,
+          incoterms: locked.incoterms,
+          paymentTerms: locked.paymentTerms,
+          deliveryTerms: locked.deliveryTerms,
+          projectName: locked.projectName,
+          marketRegion: locked.marketRegion,
+          priority: locked.priority,
+          status: 'DRAFT',
+          notes: locked.notes,
+          salesAgent: locked.salesAgent,
+          quotationOwner: locked.quotationOwner || actor.name || actor.email,
+          commercialMetadata: metadata as Prisma.InputJsonValue,
+          inquiryGroupKey: group,
+          versionNo: nextVersion,
+          isCurrent: true,
+          supersedesInquiryId: locked.id,
+          createdBy: actor.name || actor.email || locked.createdBy,
+          modifiedBy: actor.name || actor.email || locked.modifiedBy,
+          lines: { create: lineCreates(locked.lines) },
+        },
+        include: inquiryInclude(),
+      });
+      // A Sales quotation may be the customer's files only, so its files go with it to the new version (the files the
+      // Technical Office kept internal stay on the version they were added to). An Eland (VIP) inquiry copies as before.
+      if (isSalesQuotationRecord(locked.commercialMetadata)) {
+        const files = await tx.commercialInquiryAttachment.findMany({ where: { inquiryId: locked.id, visibility: { not: 'INTERNAL' } }, orderBy: { createdAt: 'asc' } });
+        for (const { id: _id, inquiryId: _inquiryId, ...file } of files) {
+          await tx.commercialInquiryAttachment.create({ data: { ...file, inquiryId: made.id } });
+        }
+      }
+      // Technical Office path: a new version of a quotation that was sent stays on the path. It starts with
+      // Sales (editable, not sent), and it is not submitted or priced until the Technical Office releases it.
+      if (onTechnicalOfficePath) {
+        const lock = { inquiryId: made.id, stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false };
+        return tx.commercialInquiry.update({
+          where: { id: made.id },
+          data: { commercialMetadata: { ...(metadata as Record<string, unknown>), [FLOW_LOCK_META_KEY]: lock } as Prisma.InputJsonValue },
+          include: inquiryInclude(),
+        });
+      }
+      return made;
     });
-    await tx.commercialInquiry.update({ where: { id: locked.id }, data: { isCurrent: false } });
-    return tx.commercialInquiry.create({
-      data: {
-        inquiryNumber,
-        customerId: locked.customerId,
-        customerMasterId: locked.customerMasterId,
-        customerName: locked.customerName,
-        contactPerson: locked.contactPerson,
-        customerReference: locked.customerReference,
-        inquiryDate: locked.inquiryDate,
-        requestedDeliveryDate: locked.requestedDeliveryDate,
-        currency: locked.currency,
-        incoterms: locked.incoterms,
-        paymentTerms: locked.paymentTerms,
-        deliveryTerms: locked.deliveryTerms,
-        projectName: locked.projectName,
-        status: 'DRAFT',
-        notes: locked.notes,
-        salesAgent: locked.salesAgent,
-        quotationOwner: locked.quotationOwner || actor.name || actor.email,
-        commercialMetadata: metadata as Prisma.InputJsonValue,
-        inquiryGroupKey: group,
-        versionNo: nextVersion,
-        isCurrent: true,
-        supersedesInquiryId: locked.id,
-        createdBy: actor.name || actor.email || locked.createdBy,
-        modifiedBy: actor.name || actor.email || locked.modifiedBy,
-        lines: { create: lineCreates(locked.lines) },
-      },
-      include: inquiryInclude(),
-    });
-  });
+  } catch (err) {
+    if (isUniqueViolation(err)) throwCode(NEW_VERSION_CONFLICT_MESSAGE, 'INVALID_STATE');
+    throw err;
+  }
+  const sourceVersion = source.versionNo || 1;
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,
@@ -487,14 +695,40 @@ export async function createPortalRevision(inquiryId: string, reason: string, ac
     entityId: created.inquiryNumber,
     action: 'REVISION_CREATED',
     newValue: {
-      reason: trimmed,
-      previousInquiryId: current.id,
-      previousVersion: current.versionNo || 1,
+      reason: trimmed || null,
+      mode: options.mode,
+      previousInquiryId: source.id,
+      previousVersion: sourceVersion,
+      previousCurrentInquiryId: (previousCurrent as { id: string } | null)?.id ?? null,
       versionNo: created.versionNo,
     },
-    message: `Opened V${created.versionNo} from V${current.versionNo || 1}: ${trimmed}`,
+    message: `Copied V${sourceVersion} to new version V${created.versionNo}${trimmed ? `: ${trimmed}` : ''}`,
   });
+  await appendServerAudit({
+    actorId: actor.id,
+    actorName: actor.name || actor.email,
+    entity: 'CommercialInquiry',
+    entityId: source.inquiryNumber,
+    action: 'COPIED_TO_NEW_VERSION',
+    newValue: { newInquiryId: created.id, newInquiryNumber: created.inquiryNumber, versionNo: created.versionNo },
+    message: `V${sourceVersion} copied to new version V${created.versionNo}. V${sourceVersion} is unchanged.`,
+  });
+  const replaced = previousCurrent as { id: string } | null;
+  if (replaced) {
+    // Technical Office path: the replaced version leaves the path and whoever had it is told. The new
+    // version already exists, so a failure here is logged and does not fail the copy.
+    try {
+      const { closeQuotationFlowForNewVersion } = await import('./quotationFlowService');
+      await closeQuotationFlowForNewVersion(replaced.id, { id: created.id, versionNo: created.versionNo || 1 }, actor);
+    } catch (err) {
+      console.error('[quotation-flow] could not close the replaced version on the Technical Office path', { inquiryId: replaced.id, err });
+    }
+  }
   return created;
+}
+
+export async function createPortalRevision(inquiryId: string, reason: string, actor: RequestActor) {
+  return copyInquiryToNewVersion(inquiryId, actor, { mode: 'PORTAL', reason, numbering: 'DISPLAY_SUFFIX' });
 }
 
 export async function discardPortalRevision(inquiryId: string, actor: RequestActor) {
@@ -507,8 +741,24 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
   if (lifecycle !== 'OPEN' && lifecycle !== 'NOT_SUBMITTED') {
     throwCode('An approved revision cannot be discarded.', 'INVALID_STATE');
   }
+  if (metadataOf(current.commercialMetadata).submittedToSales === true) {
+    throwCode('This version was approved and sent to Sales, so it can no longer be discarded. Cancel it instead.', 'INVALID_STATE');
+  }
+  // Technical Office path: the version this one replaced already left the path when it was copied, so
+  // bringing it back would leave a current version that no box shows and its last engineer could still
+  // change. A version on the path is sent (or kept) instead of discarded.
+  if (readFlowLockMeta(current.commercialMetadata, current.id)) {
+    throwCode(
+      'This version is on the Technical Office path, so it cannot be discarded: the earlier version already left the path. Send this version to the Technical Office instead.',
+      'INVALID_STATE'
+    );
+  }
   const prisma = requirePrisma();
   const discardedAt = new Date().toISOString();
+  // A copy taken from an older version restores the version that was current before the copy.
+  const previousCurrentId = metadataOf(current.commercialMetadata).previousCurrentInquiryId;
+  const restoreId =
+    typeof previousCurrentId === 'string' && previousCurrentId ? previousCurrentId : current.supersedesInquiryId!;
   await prisma.$transaction(async (tx) => {
     await tx.commercialInquiry.update({
       where: { id: current.id },
@@ -525,9 +775,32 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
       where: { inquiryId: current.id, status: { notIn: ['ACCEPTED', 'SUPERSEDED'] } },
       data: { status: 'CANCELLED', isCurrent: false },
     });
+    const restored = await tx.commercialInquiry.findUnique({ where: { id: restoreId } });
+    if (!restored || restored.status === 'CANCELLED') {
+      // A cancelled version never comes back as the current one.
+      throwCode('The version before this one was cancelled, so this version cannot be discarded. Cancel it instead.', 'INVALID_STATE');
+    }
+    const restoredMeta = metadataOf(restored?.commercialMetadata);
+    const cancelled = restoredMeta.salesRequestCancelledByCustomer;
+    const cancelledRecord =
+      cancelled && typeof cancelled === 'object' ? (cancelled as Record<string, unknown>) : null;
     await tx.commercialInquiry.update({
-      where: { id: current.supersedesInquiryId! },
-      data: { isCurrent: true },
+      where: { id: restoreId },
+      data: {
+        isCurrent: true,
+        // Discarding the new version reopens the request Sales held, as it was.
+        ...(cancelledRecord && restored?.salesOutcome === SALES_OUTCOME_CANCELLED_BY_CUSTOMER
+          ? {
+              salesOutcome: (cancelledRecord.previousSalesOutcome as string | null) ?? null,
+              salesOutcomeReason: (cancelledRecord.previousSalesOutcomeReason as string | null) ?? null,
+              salesClosedAt:
+                typeof cancelledRecord.previousSalesClosedAt === 'string'
+                  ? new Date(cancelledRecord.previousSalesClosedAt)
+                  : null,
+              commercialMetadata: { ...restoredMeta, salesRequestCancelledByCustomer: null } as Prisma.InputJsonValue,
+            }
+          : {}),
+      },
     });
   });
   await appendServerAudit({
@@ -536,10 +809,10 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
     entity: 'CommercialInquiry',
     entityId: current.inquiryNumber,
     action: 'REVISION_DISCARDED',
-    newValue: { restoredInquiryId: current.supersedesInquiryId },
+    newValue: { restoredInquiryId: restoreId },
     message: `Discarded V${current.versionNo || 1}`,
   });
-  return loadInquiry(current.supersedesInquiryId);
+  return loadInquiry(restoreId);
 }
 
 export async function acceptPortalInquiry(
@@ -585,6 +858,9 @@ export async function acceptPortalInquiry(
   const prisma = requirePrisma();
   const acceptedAt = new Date().toISOString();
   let releasedAgreementId: string | null = null;
+  let amendmentToAnnounce: { prepared: import("./salesOrderRevisions/salesOrderAmendmentService").PreparedAmendment; inquiryId: string } | null = null;
+  let revisionToAnnounce: import("./salesOrderRevisions/salesOrderAmendmentService").ApprovalDone | null = null;
+  let directOrderId: string | null = null;
   if (fulfillmentType === 'SALES_AGREEMENT') {
     const { approveCommercialQuotation, createSalesAgreementFromApprovedQuotation } = await import(
       './commercialCommitmentRepository'
@@ -621,48 +897,55 @@ export async function acceptPortalInquiry(
     if (!existing || existing.status === 'CANCELLED' || existing.integrationStatus !== 'NOT_SENT') {
       throwCode('The sales order can no longer be updated, so this revision cannot be approved.', 'INVALID_STATE');
     }
-    const previousLineCount = await prisma.epcSalesOrderLine.count({ where: { salesOrderId: existing.id } });
-    await prisma.$transaction(async (tx) => {
-      await tx.epcSalesOrderLine.deleteMany({ where: { salesOrderId: existing.id } });
-      await tx.epcSalesOrder.update({
-        where: { id: existing.id },
-        data: {
-          inquiryId: current.id,
-          quotationId: quotation.id,
-          lines: { create: salesOrderLineData(quotation.lines) },
-        },
-      });
-    });
-    await appendServerAudit({
-      actorId: actor.id,
-      actorName: actor.name || actor.email,
-      entity: 'EpcSalesOrder',
-      entityId: existing.salesOrderNumber,
-      action: 'SALES_ORDER_RELINKED',
-      newValue: {
-        salesOrderId: existing.id,
-        previousInquiryId: existing.inquiryId,
-        previousQuotationId: existing.quotationId,
-        nextInquiryId: current.id,
-        nextQuotationId: quotation.id,
-        previousLineCount,
-      },
-      message: `Relinked ${existing.salesOrderNumber} from the previous revision to V${current.versionNo || 1}`,
-    });
+    // R13-10B (D5): the customer's acceptance of a revised version never changes the order (no relink, no deleted lines, no new number). It
+    // prepares a Sales Order Amendment for the quotation's Sales owner, who approves it (a new revision) or leaves it for a newer version.
+    const { prepareSalesOrderAmendment, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    if (revisedVersionUpdatesOrderDirectly(current)) {
+      // VIP (owner answer O52): the order follows the accepted revised offer directly: same number, no Sales approval step, no Sales owner
+      // needed. It is written in the same transaction that marks the version accepted (below), so the two stand or fall together.
+      directOrderId = existing.id;
+    } else {
+      const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: existing.id, toQuotationId: quotation.id, path: 'A', actor }));
+      // The owner is told after the acceptance itself has committed (below), never before.
+      if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
+    }
   } else {
-    await createPortalSalesOrder(prisma, {
-      current,
-      quotation,
-      createdBy: actor.name || actor.email || 'user',
-      status: 'DRAFT',
-      salesOrderNumber: await allocateSalesOrderNumber(actor),
-      idempotencyKey: draftOrderIdempotencyKey(quotation.id),
-    });
+    // R13-10B: a first acceptance opens the draft order. When the family already has a live order made from another version on an internal
+    // path, the accepted version amends that order: never a second Sales Order number.
+    const { findFamilyLiveOrder } = await import('./salesOrderRevisions/salesOrderFamily');
+    const familyOrder = await findFamilyLiveOrder(prisma, current.id);
+    if (familyOrder && familyOrder.quotationId !== quotation.id) {
+      const { prepareSalesOrderAmendment, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      const live = await prisma.epcSalesOrder.findUnique({ where: { id: familyOrder.id }, select: { id: true, status: true, integrationStatus: true } });
+      if (!live || live.status === 'CANCELLED' || live.integrationStatus !== 'NOT_SENT') {
+        throwCode('The sales order can no longer be updated, so this version cannot be approved.', 'INVALID_STATE');
+      }
+      if (revisedVersionUpdatesOrderDirectly(current)) {
+        directOrderId = live.id;
+      } else {
+        const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: live.id, toQuotationId: quotation.id, path: 'A', actor }));
+        if (prepared) amendmentToAnnounce = { prepared, inquiryId: current.id };
+      }
+    } else if (!familyOrder) {
+      await createPortalSalesOrder(prisma, {
+        current,
+        quotation,
+        createdBy: actor.name || actor.email || 'user',
+        status: 'DRAFT',
+        salesOrderNumber: await allocateSalesOrderNumber(actor),
+        idempotencyKey: draftOrderIdempotencyKey(quotation.id),
+      });
+    }
   }
 
-  const previousQuotation = current.supersedesInquiryId
+  // The version this one replaced as current. When the copy was taken from an older version, that is
+  // the version that was current at the time (stored on the copy), not the copy's source.
+  const storedPrevious = metadataOf(current.commercialMetadata).previousCurrentInquiryId;
+  const previousInquiryId =
+    typeof storedPrevious === 'string' && storedPrevious ? storedPrevious : current.supersedesInquiryId;
+  const previousQuotation = previousInquiryId
     ? await prisma.commercialQuotation.findFirst({
-        where: { inquiryId: current.supersedesInquiryId, status: 'ACCEPTED', supersededByQuotationId: null },
+        where: { inquiryId: previousInquiryId, status: 'ACCEPTED', supersededByQuotationId: null },
         orderBy: { versionNo: 'desc' },
       })
     : null;
@@ -687,8 +970,12 @@ export async function acceptPortalInquiry(
         data: { status: 'SUPERSEDED', supersededByQuotationId: quotation.id },
       });
     }
-    if (current.supersedesInquiryId) {
-      const previous = await tx.commercialInquiry.findUnique({ where: { id: current.supersedesInquiryId } });
+    if (directOrderId) {
+      const { applyRevisedVersionDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+      revisionToAnnounce = await applyRevisedVersionDirectly(tx, { orderId: directOrderId, toQuotationId: quotation.id, path: 'A', actor });
+    }
+    if (previousInquiryId) {
+      const previous = await tx.commercialInquiry.findUnique({ where: { id: previousInquiryId } });
       if (previous) {
         await tx.commercialInquiry.update({
           where: { id: previous.id },
@@ -722,6 +1009,14 @@ export async function acceptPortalInquiry(
     },
     include: inquiryInclude(),
   });
+  if (amendmentToAnnounce) {
+    const { notifyOwnersOfAmendment } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    await notifyOwnersOfAmendment(amendmentToAnnounce.prepared, amendmentToAnnounce.inquiryId);
+  }
+  if (revisionToAnnounce) {
+    const { notifyPlanningOfRevision } = await import('./salesOrderRevisions/salesOrderAmendmentService');
+    await notifyPlanningOfRevision(revisionToAnnounce);
+  }
   await appendServerAudit({
     actorId: actor.id,
     actorName: actor.name || actor.email,

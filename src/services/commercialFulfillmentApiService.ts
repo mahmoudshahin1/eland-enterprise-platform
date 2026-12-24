@@ -91,6 +91,9 @@ export interface EpcSalesOrderLineDto {
   bomVersion?: string | null;
   costingRunId?: string | null;
   costingCalculationId?: string | null;
+  /** Readable costing run / calculation numbers resolved by the server (internal users only). */
+  costingRunNumber?: string | null;
+  costingCalculationNumber?: string | null;
 }
 
 export interface EpcSalesOrderDto {
@@ -107,6 +110,8 @@ export interface EpcSalesOrderDto {
   commitmentId?: string | null;
   quotationId?: string | null;
   inquiryId?: string | null;
+  /** Readable inquiry reference from the server read model (display number + version), for traceability. */
+  inquiry?: { id: string; inquiryNumber: string; versionNo: number } | null;
   /** Set once Sales approved the Sales Order document (final PDF sent to the customer). */
   documentApprovedAt?: string | null;
   agreementReleaseId?: string | null;
@@ -114,6 +119,10 @@ export interface EpcSalesOrderDto {
   d365SalesOrderNumber?: string | null;
   createdBy?: string | null;
   createdAt?: string;
+  /** The order list's figures (commercialCommitmentRepository): the offer it was placed from and its total. */
+  commercialOffer?: { inquiryId: string; quotationNumber: string; versionNo: number } | null;
+  projectName?: string | null;
+  grandTotal?: number | string | null;
   lines?: EpcSalesOrderLineDto[];
   commitment?: { id: string; commitmentNumber: string; fulfillmentType?: string } | null;
   quotation?: {
@@ -299,9 +308,10 @@ export async function createDirectMtsSalesOrderApi(
   return parseJson<{ salesOrder: EpcSalesOrderDto; message?: string }>(res);
 }
 
-export async function listSalesOrdersApi(token: string, opts?: { commitmentId?: string }) {
+export async function listSalesOrdersApi(token: string, opts?: { commitmentId?: string; scope?: 'mine' | 'all' }) {
   const q = new URLSearchParams();
   if (opts?.commitmentId) q.set('commitmentId', opts.commitmentId);
+  if (opts?.scope === 'mine') q.set('scope', 'mine');
   const suffix = q.toString() ? `?${q}` : '';
   const res = await fetch(`/api/sales-orders${suffix}`, { headers: authHeaders(token) });
   const data = await parseJson<{ salesOrders: EpcSalesOrderDto[] }>(res);

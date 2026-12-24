@@ -34,13 +34,15 @@ function gradientDef(g: GradientPaint, uid: string): string {
     : `<linearGradient id="${uid}${g.id}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>`;
 }
 
+const opacityAttr = (opacity: number | undefined) => (opacity === undefined ? '' : ` opacity="${f(opacity)}"`);
+
 function shapeMarkup(shape: DiagramShape, uid: string, gradients: Map<string, GradientPaint>): string {
   switch (shape.kind) {
     case 'circle': {
       const stroke = shape.stroke
         ? ` stroke="${shape.stroke}" stroke-width="${f(shape.strokeWidth ?? 1)}"${shape.strokeOpacity === undefined ? '' : ` stroke-opacity="${f(shape.strokeOpacity)}"`}`
         : '';
-      return `<circle cx="${f(shape.cx)}" cy="${f(shape.cy)}" r="${f(shape.r)}" fill="${paintAttr(shape.fill, uid, gradients)}"${stroke}/>`;
+      return `<circle cx="${f(shape.cx)}" cy="${f(shape.cy)}" r="${f(shape.r)}" fill="${paintAttr(shape.fill, uid, gradients)}"${stroke}${opacityAttr(shape.opacity)}/>`;
     }
     case 'ring': {
       const { cx, cy, rInner: r0, rOuter: r1 } = shape;
@@ -50,12 +52,20 @@ function shapeMarkup(shape: DiagramShape, uid: string, gradients: Map<string, Gr
       const stroke = shape.stroke
         ? ` stroke="${shape.stroke}" stroke-width="${f(shape.strokeWidth ?? 1)}"${shape.strokeOpacity === undefined ? '' : ` stroke-opacity="${f(shape.strokeOpacity)}"`}`
         : '';
-      return `<ellipse cx="${f(shape.cx)}" cy="${f(shape.cy)}" rx="${f(shape.rx)}" ry="${f(shape.ry)}" fill="${paintAttr(shape.fill, uid, gradients)}"${stroke}/>`;
+      return `<ellipse cx="${f(shape.cx)}" cy="${f(shape.cy)}" rx="${f(shape.rx)}" ry="${f(shape.ry)}" fill="${paintAttr(shape.fill, uid, gradients)}"${stroke}${opacityAttr(shape.opacity)}/>`;
     }
     case 'rect':
       return `<rect x="${f(shape.x)}" y="${f(shape.y)}" width="${f(shape.width)}" height="${f(shape.height)}" rx="${f(shape.rx)}" fill="${paintAttr(shape.fill, uid, gradients)}"/>`;
     case 'line':
       return `<line x1="${f(shape.x1)}" y1="${f(shape.y1)}" x2="${f(shape.x2)}" y2="${f(shape.y2)}" stroke="${shape.stroke}" stroke-width="${f(shape.strokeWidth)}"${shape.strokeOpacity === undefined ? '' : ` stroke-opacity="${f(shape.strokeOpacity)}"`}/>`;
+    case 'path': {
+      const d = shape.points.map(([x, y], i) => `${i ? 'L' : 'M'}${f(x)},${f(y)}`).join('') + (shape.closed ? 'Z' : '');
+      const fill = shape.fill === undefined ? 'none' : paintAttr(shape.fill, uid, gradients);
+      const stroke = shape.stroke
+        ? ` stroke="${shape.stroke}" stroke-width="${f(shape.strokeWidth ?? 1)}" stroke-linecap="round" stroke-linejoin="round"${shape.strokeOpacity === undefined ? '' : ` stroke-opacity="${f(shape.strokeOpacity)}"`}`
+        : '';
+      return `<path d="${d}" fill="${fill}"${stroke}/>`;
+    }
     case 'text':
       return `<text x="${f(shape.x)}" y="${f(shape.y)}"${shape.anchor === 'middle' ? ' text-anchor="middle"' : ''} fill="${shape.fill}" font-size="${f(shape.size)}" font-weight="${shape.weight}" font-family="${FONT}"${shape.letterSpacing ? ` letter-spacing="${f(shape.letterSpacing)}"` : ''}>${esc(shape.text)}</text>`;
   }

@@ -17,6 +17,7 @@ import { SendToTechnicalOfficeDialog } from './SendToTechnicalOfficeDialog';
 import { CuttingLengthSectionV2 } from './CuttingLengthSectionV2';
 import { DrumSelectionSectionV2 } from './DrumSelectionSectionV2';
 import { CostingSectionV2 } from './CostingSectionV2';
+import { LineCostingGate } from './LineCostingGate';
 import { QuotationSectionV2 } from './QuotationSectionV2';
 
 /**
@@ -36,6 +37,8 @@ interface CableConfiguratorV2Props {
   technicalOfficeCompany?: string;
   onTechnicalOfficeRequestSent?: (request: TechnicalOfficeRequestDto) => void;
   v2InquiryId?: string;
+  /** The V2 inquiry version's commercialMetadata, when the host has it (the offer panel reads its path lock). */
+  v2InquiryCommercialMetadata?: unknown;
   v2LineId?: string;
   customerMode?: boolean;
   onConfigurationSaved?: () => void;
@@ -43,6 +46,8 @@ interface CableConfiguratorV2Props {
   onCancel?: () => void;
   /** When set, replaces "Send to Technical Office" with "Add to Queue" — parent handles bulk submission. */
   onAddToQueue?: (data: { selections: SelectionStateV2; construction: string; requestAnyway: boolean }) => void;
+  /** Labels for the onAddToQueue buttons (default "Add to Queue"). */
+  queueLabels?: { add: string; anyway: string };
 }
 
 export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
@@ -53,10 +58,12 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
   technicalOfficeCompany,
   onTechnicalOfficeRequestSent,
   v2InquiryId,
+  v2InquiryCommercialMetadata,
   v2LineId,
   customerMode = false,
   onCancel,
   onAddToQueue,
+  queueLabels,
 }) => {
   const { jwtToken, currentUser } = useAuth();
   const isCustomerActor = customerMode || currentUser?.userType === 'customer';
@@ -187,7 +194,13 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
         <ConfiguratorParameterGrid state={state} />
       </div>
 
-      <CableResultPanelV2 state={state} onSelectMatch={handleSelectMatch} onSendToTechnicalOffice={sendAction} onAddToQueue={addToQueueAction} />
+      <CableResultPanelV2
+        state={state}
+        onSelectMatch={handleSelectMatch}
+        onSendToTechnicalOffice={sendAction}
+        onAddToQueue={addToQueueAction}
+        queueLabels={queueLabels}
+      />
       {notice && <p className="text-[12px] text-error-600">{notice}</p>}
 
       {technicalOfficeInquiryId && dialog && (
@@ -235,17 +248,22 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
         />
       )}
       {selectedCable && drumPlanConfirmed && !isCustomerActor && downstream && (
-        <CostingSectionV2
-          inquiryId={v2InquiryId}
-          lineId={v2LineId}
-          jwtToken={jwtToken}
-          drumPlanConfirmed={drumPlanConfirmed}
-          bomGovernanceBlocked={downstream.snapshot.bomGovernanceBlocked}
-          unresolvedBomConflictCount={downstream.snapshot.unresolvedBomConflictCount}
-          onCostingUpdated={() => undefined}
-        />
+        // Not for a Sales representative on a Sales quotation (the server refuses its costing runs).
+        <LineCostingGate commercialMetadata={v2InquiryCommercialMetadata}>
+          <CostingSectionV2
+            inquiryId={v2InquiryId}
+            lineId={v2LineId}
+            jwtToken={jwtToken}
+            drumPlanConfirmed={drumPlanConfirmed}
+            bomGovernanceBlocked={downstream.snapshot.bomGovernanceBlocked}
+            unresolvedBomConflictCount={downstream.snapshot.unresolvedBomConflictCount}
+            onCostingUpdated={() => undefined}
+          />
+        </LineCostingGate>
       )}
-      {v2InquiryId && selectedCable && drumPlanConfirmed && !isCustomerActor && <QuotationSectionV2 inquiryId={v2InquiryId} />}
+      {v2InquiryId && selectedCable && drumPlanConfirmed && !isCustomerActor && (
+        <QuotationSectionV2 inquiryId={v2InquiryId} commercialMetadata={v2InquiryCommercialMetadata} />
+      )}
       {selectedCable && downstream && !downstream.canCut && (
         <p className="px-3 py-2 rounded-none border border-slate-200 bg-white text-[12px] text-slate-600">
           Cutting length is blocked — flow state <strong>{downstream.snapshot.flowState}</strong>. Restore the database catalog to continue.

@@ -148,7 +148,10 @@ export function selectEligibleConfirmedDrumPlans(input: {
     );
   }
 
-  const currentDrumPlanIds = selected.map((l) => l.currentDrumPlanId!);
+  // One drum plan per id, in requirement order. A line whose cutting lengths all share one drum plan (Costing done
+  // on a Technical Office quotation writes one CONFIRMED plan per line, each plan line tied to its requirement)
+  // would otherwise list that plan once per requirement and count its drums that many times.
+  const currentDrumPlanIds = [...new Set(selected.map((l) => l.currentDrumPlanId!))];
   if (input.clientDrumPlanId) {
     const match = currentDrumPlanIds.some((id) => sameId(id, input.clientDrumPlanId));
     if (!match) {

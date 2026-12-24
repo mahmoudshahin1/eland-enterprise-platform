@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { quotationRef } from '../../domain/documentNumbers';
 import { MessageNotice } from '../ui/NoticeDialog';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   fetchCustomerOrderTracking,
@@ -62,10 +62,14 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
   const [statement, setStatement] = useState<CustomerStatementRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<CustomerOrdersTab>('orders');
+  // A notification opens one order: ?order=<id> selects it, &tab=prod opens its Production tab.
+  const [searchParams] = useSearchParams();
+  const orderParam = searchParams.get('order');
+  const tabParam = searchParams.get('tab');
+  const [tab, setTab] = useState<CustomerOrdersTab>(() => (TABS.some((t) => t.id === tabParam) ? (tabParam as CustomerOrdersTab) : 'orders'));
   const [filter, setFilter] = useState<'ALL' | 'DRAFT' | 'CONFIRMED'>(initialFilter);
   const [q, setQ] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(orderParam);
   const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -89,6 +93,12 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
   }, [load]);
 
   useEffect(() => setFilter(initialFilter), [initialFilter]);
+
+  useEffect(() => {
+    if (!orderParam) return;
+    setSelectedId(orderParam);
+    if (TABS.some((t) => t.id === tabParam)) setTab(tabParam as CustomerOrdersTab);
+  }, [orderParam, tabParam]);
 
   const flash = (m: string) => {
     setToast(m);

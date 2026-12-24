@@ -1,5 +1,13 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { isSalesRepresentativeOnly } from '../../domain/lineCostingAccess';
+import { buildInquiryVersionView } from './inquiryVersionPresentation';
+import { InquiryVersionBanner } from './InquiryVersionBanner';
+import { InquiryHeaderNav } from './InquiryHeaderNav';
+import { InquiryVersionsPanel } from './InquiryVersionsPanel';
+import { InquiryTabVersionStrip } from './InquiryTabVersionStrip';
+import { QuotationVersionLabel, VersionLabel } from '../ui/VersionLabel';
 import { MessageNotice } from '../ui/NoticeDialog';
+import { Tabs } from '../ui/Tabs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -15,7 +23,6 @@ import {
   ClipboardList,
   Copy,
   Download,
-  FileCheck2,
   FileSpreadsheet,
   FileText,
   GitBranch,
@@ -42,6 +49,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { liveTopics } from '../../domain/liveTopics';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import {
   buildHeaderFormFromInquiry,
   buildUpdatePayloadFromForm,
@@ -77,18 +86,31 @@ import {
 } from './inquiryWorkspaceTabs';
 import { isV2InquiryMetadata } from '../../domain/v2InquiryWorkflow';
 import { canCalculateInquiry, canSubmitInquiry } from '../../domain/inquiryProcessCommands';
-import { portalCanApprove, portalCanCreateRevision, portalCanceledSubtitle, portalInquiryEditable, portalLifecycleFromInquiry, portalVersionLabel } from '../../domain/inquiryPortalLifecycle';
+import {
+  portalCanApprove,
+  portalCanceledSubtitle,
+  portalInquiryEditable,
+  portalInquiryHeaderEditable,
+  portalInquiryHeaderLocked,
+  portalLifecycleFromInquiry,
+} from '../../domain/inquiryPortalLifecycle';
 import { formatVersionChangeLines, type VersionChangeItem } from '../../domain/inquiryVersionDiff';
 import { customerInquiryDetailPath } from '../../app/shellRoutes';
 import { fetchV2Quotation, v2QuotationPdfUrl, type V2QuotationDto } from '../../services/v2QuotationApiService';
 import { CustomerQuotationView } from '../customer/CustomerQuotationView';
-import { CustomerOfferDecisionBar, offerAwaitsCustomerDecision } from '../customer/CustomerOfferDecisionBar';
+import {
+  CustomerOfferDecision,
+  CustomerOfferDecisionBar,
+  customerOfferDecisionActions,
+  customerOfferDecisionPendingFor,
+} from '../customer/CustomerOfferDecisionBar';
 import { DrumScheduleButton } from './DrumScheduleButton';
 import { InquiryAutomaticProcessingPanel } from './InquiryAutomaticProcessingPanel';
 import { StaffV2QuotationPanel } from './StaffV2QuotationPanel';
 import { CommercialOfferDocumentsPanel } from './CommercialOfferDocumentsPanel';
 import { TdsMultiDocumentPanel } from '../tds/TdsMultiDocumentPanel';
 import { SalesOrderDocumentsPanel } from '../common/SalesOrderDocumentsPanel';
+import { MissingDataPriceWarning } from '../common/MissingDataPriceWarning';
 import { CreateSalesOrderButton } from './CreateSalesOrderButton';
 import { useCreateSalesOrder } from './useCreateSalesOrder';
 import { resolveBannerDocumentIdentity, pickVersionQuotation, type BannerQuotationRef } from '../../domain/bannerDocumentIdentity';
@@ -126,7 +148,6 @@ import {
   formatInquiryStatus,
   generateQuotationFromInquiry,
   inquiryDisplayRef,
-  inquiryEstimatedValue,
   inquirySummary,
   resolveInquiryLineCurrency,
   InquiryActivityEvent,
@@ -134,6 +155,7 @@ import {
   LineCostingResult,
   reorderCommercialInquiryLines,
   resolveInquiryLineTotalLengthMeters,
+  executeInquirySubmitWithRecovery,
   submitCommercialInquiry,
   updateCommercialInquiry,
   updateCommercialInquiryLine,
@@ -153,6 +175,14 @@ import { InquiryLineAttachmentsCell, inquiryLinesMissingTechnicalOffer } from '.
 import { countInquiryWorkspaceDocuments } from '../../domain/inquiryDocuments';
 import { VipContainerStudyPlanner } from './VipContainerStudyPlanner';
 import { VipContractStep } from './VipContractStep';
+import {
+  customerOfferNumberLabel,
+  customerOfferReference,
+  internalOfferNumberLabel,
+  issuedOfferNumber,
+  offerFileStem,
+  realQuotationNumber,
+} from '../../domain/quotationDraftNumber';
 import { InquiryLifecyclePanel } from './InquiryLifecyclePanel';
 import { VipCommercialOfferDocumentViewer } from './VipCommercialOfferDocumentViewer';
 import { ContainerType } from '../customer/vipCableCatalogData';
@@ -175,12 +205,15 @@ import { formatCommercialPriceAmount } from '../../domain/commercialLinePricingD
 import {
   inquiryCommercialFiguresPending,
   resolveInquiryCommercialTotals,
+  inquiryFreightLabel,
+  withoutEstimatedFreight,
   resolveSubmittedProductsTotal,
 } from '../../domain/inquiryGrandTotal';
-import { StatusBadge } from '../ui/Badge';
+import { Badge, StatusBadge } from '../ui/Badge';
 import { WoodenDrumIcon } from '../common/WoodenDrumIcon';
 import { OrderJourneyBar } from '../ui/OrderJourneyBar';
 import { isInquiryOrdered } from '../../domain/inquiryOrderState';
+import { CANCEL_REASON_MIN_LENGTH, cancelReasonProblem, customerCancelRequestNotice, isCancelRequestPending } from '../../domain/inquiryCancelRequest';
 import {
   CustomerInquiryDetailHero,
   CustomerInquiryFooterKpis,
@@ -196,6 +229,11 @@ import {
   resolveVipJourneyStep,
   VIP_JOURNEY_STEPS,
 } from '../customer/customerInquiryDetailPresentation';
+import { isSalesQuotationRecord, recordNoun } from '../../domain/salesQuotationNumber';
+import { versionWhereNowLabel } from '../../domain/quotationFlow';
+import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
+import { salesSectionShownTabs, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
+import { SalesDetailsActions } from './SalesDetailsActions';
 
 interface CommercialInquiryDetailProps {
   inquiryId: string;
@@ -205,6 +243,17 @@ interface CommercialInquiryDetailProps {
   portalMode?: 'internal' | 'customer';
   /** rc7 deep link (?tab=workflow_status): open on this tab. */
   initialTab?: InquiryWorkspaceTab;
+  /** Staff, Sales quotation only: the page around it has its own way back, so the header drops its back link. */
+  hideBackLink?: boolean;
+  /** Staff, Sales quotation only: the page around it shows the Workflow button (Where-now bar). */
+  hideWorkflowButton?: boolean;
+  /** Changing it reloads the record (the page around it changed it, for example a send from the Where-now bar). */
+  reloadSignal?: number;
+  /**
+   * Staff, Sales quotation, on the one Sales quotation page: the page draws the header, the section tabs and the
+   * next step; the detail shows only the section's part (no header bar, tab bar or second Copy button).
+   */
+  salesPage?: SalesPageEmbed;
 }
 
 type DetailTab = InquiryWorkspaceTab;
@@ -335,15 +384,238 @@ export function InquiryDetailRefreshStatus({ refreshing, refreshError }: { refre
   );
 }
 
+export async function executeDeleteSelectedLines(opts: {
+  jwtToken: string | null | undefined;
+  inquiryId: string | null | undefined;
+  lineIds: string[];
+  deleteLineApi: (token: string, inquiryId: string, lineId: string) => Promise<unknown>;
+  reload: () => Promise<void>;
+  clearSelection: () => void;
+  notify: (msg: string) => void;
+}): Promise<number> {
+  if (!opts.jwtToken || !opts.inquiryId || opts.lineIds.length === 0) return 0;
+  for (const id of opts.lineIds) {
+    await opts.deleteLineApi(opts.jwtToken, opts.inquiryId, id);
+  }
+  await opts.reload();
+  opts.clearSelection();
+  opts.notify(opts.lineIds.length === 1 ? 'Line deleted.' : `${opts.lineIds.length} lines deleted.`);
+  return opts.lineIds.length;
+}
+
+export function CableLinesToolbarLeft(props: {
+  isEditable: boolean;
+  isCustomer: boolean;
+  canExport: boolean;
+  hasSingleSelection: boolean;
+  onAddLine: () => void;
+  onExportExcel: () => void;
+  onEditSelected: () => void;
+  onDuplicateSelected: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className={`font-bold text-brand-800 ${props.isCustomer ? 'text-sm font-display flex items-center gap-1.5' : 'text-xs uppercase tracking-wider'}`}>
+        {props.isCustomer && <ClipboardList className="h-4 w-4 text-brand-500" />}
+        Cables & Requirements
+      </h3>
+      {props.isEditable && (
+        <button
+          type="button"
+          data-tour="inquiry-add-cable"
+          onClick={props.onAddLine}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-xs font-bold shadow-sm transition-colors ml-1 ${
+            props.isCustomer ? 'bg-brand-500 hover:bg-brand-600 text-white' : 'rounded-none bg-blue-600 hover:bg-blue-700 text-white'
+          }`}
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>{props.isCustomer ? 'Add Cable Line' : 'Add Line'}</span>
+        </button>
+      )}
+      {props.canExport ? (
+        <button
+          type="button"
+          onClick={props.onExportExcel}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" />
+          <span>Export Excel</span>
+        </button>
+      ) : null}
+      {props.hasSingleSelection && props.isEditable && (
+        <>
+          <button
+            type="button"
+            onClick={props.onEditSelected}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+          >
+            <Pencil className="h-3.5 w-3.5 text-slate-500" />
+            <span>Edit Line</span>
+          </button>
+          <button
+            type="button"
+            onClick={props.onDuplicateSelected}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+          >
+            <Copy className="h-3.5 w-3.5 text-slate-500" />
+            <span>Duplicate</span>
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveUp}
+            className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+            title="Move Up"
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveDown}
+            className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+            title="Move Down"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function CableLinesSelectionBar(props: {
+  selectedCount: number;
+  hasSingleSelection: boolean;
+  deleting: boolean;
+  onEditSelected: () => void;
+  onOpenCuttingDrums: () => void;
+  onDuplicateSelected: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onRequestTo: () => void;
+  onDeleteSelected: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 p-2.5 bg-blue-50/70 border border-blue-200 rounded-none text-xs">
+      <span className="font-bold text-blue-800 px-2">
+        {props.selectedCount} selected
+      </span>
+      {props.hasSingleSelection && (
+        <>
+          <button
+            type="button"
+            onClick={props.onEditSelected}
+            className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+          >
+            Edit Line
+          </button>
+          <button
+            type="button"
+            onClick={props.onOpenCuttingDrums}
+            className="px-2.5 py-1.5 rounded-none bg-blue-600 font-bold text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-2xs"
+          >
+            <Ruler className="h-3.5 w-3.5" />
+            <span>Cutting & Drums</span>
+          </button>
+          <button
+            type="button"
+            onClick={props.onDuplicateSelected}
+            className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveUp}
+            className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
+            title="Move Up"
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={props.onMoveDown}
+            className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
+            title="Move Down"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={props.onRequestTo}
+        className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+      >
+        Request TO
+      </button>
+      <button
+        type="button"
+        disabled={props.deleting}
+        onClick={props.onDeleteSelected}
+        className="px-2.5 py-1.5 rounded-none bg-white border border-red-200 font-bold text-red-600 hover:bg-red-50 ml-auto disabled:opacity-60"
+      >
+        Delete Selected
+      </button>
+    </div>
+  );
+}
+
+export function BulkDeleteLinesConfirmModal(props: {
+  count: number;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
+      <div className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
+        <h2 className="text-sm font-bold text-slate-900">
+          Delete {props.count} cable lines?
+        </h2>
+        <p className="mt-2 text-xs text-slate-600">
+          Delete {props.count} cable lines? This cannot be undone.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={props.busy}
+            onClick={props.onCancel}
+            className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={props.busy}
+            onClick={props.onConfirm}
+            className="px-3 py-2 rounded-none text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60"
+          >
+            {props.busy ? 'Deleting…' : `Delete ${props.count} lines`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = ({
-  inquiryId,
+  inquiryId: routeInquiryId,
   onBack,
   onInquiryChanged,
   onAddNotification,
   portalMode = 'internal',
   initialTab,
+  hideBackLink = false,
+  hideWorkflowButton = false,
+  reloadSignal = 0,
+  salesPage,
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
+  // Items 4 and 7: another version of the same inquiry opens in place; the route's id is the start.
+  const [inquiryId, setInquiryId] = useState(routeInquiryId);
+  useEffect(() => setInquiryId(routeInquiryId), [routeInquiryId]);
   const navigate = useNavigate();
   const location = useLocation();
   const requestedTab = (location.state as { tab?: DetailTab } | null)?.tab;
@@ -375,8 +647,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   const inquiryRef = useRef<CommercialInquiryDto | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [tab, setTab] = useState<DetailTab>(
-    initialTab || (requestedTab === 'quotation' || requestedTab === 'workflow_status' ? requestedTab : 'lines')
+    salesPage
+      ? // The section's tab is set once the user's tab list is known (below); nothing opens before it.
+        'overview'
+      : initialTab || (requestedTab === 'quotation' || requestedTab === 'workflow_status' ? requestedTab : 'lines')
   );
+  // On the Sales quotation page the page's section decides what shows; elsewhere the tab bar does.
+  const salesSection = salesPage?.section;
+  // On the page a section shows the detail's tabs this user's tab list allows (allowedTabIds, set below).
+  const shows = (id: DetailTab) => (salesSection ? salesSectionShownTabs(salesSection, allowedTabIds).includes(id) : tab === id);
+  // Another version opens through the page's address on the Sales quotation page, in place elsewhere.
+  const openVersion = (id: string) => (salesPage ? salesPage.onOpenVersion(id) : setInquiryId(id));
   const [headerForm, setHeaderForm] = useState<InquiryHeaderFormState | null>(null);
   const [savingHeader, setSavingHeader] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -387,7 +668,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   const [scheduleLineId, setScheduleLineId] = useState<string | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [confirmDeleteLinesOpen, setConfirmDeleteLinesOpen] = useState(false);
+  const [deletingLines, setDeletingLines] = useState(false);
   const [revisionDialogOpen, setRevisionDialogOpen] = useState(false);
   const [revisionReason, setRevisionReason] = useState('');
   const [revisionBusy, setRevisionBusy] = useState(false);
@@ -479,11 +763,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     // Only when a different inquiry is opened; later saves update the state directly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inquiry?.id]);
-  const isEditable = isCustomer
-    ? Boolean(inquiry && portalInquiryEditable(inquiry))
-    : (inquiry?.status === 'DRAFT' || inquiry?.status === 'UNDER_REVIEW') &&
-      portalLifecycleFromInquiry(inquiry || {}) !== 'ACCEPTED' &&
-      portalLifecycleFromInquiry(inquiry || {}) !== 'CANCELED';
+  // Item 8: Edit changes the current version in place, and only while it is Draft.
+  const versionView = useMemo(
+    () => buildInquiryVersionView({ inquiry, versions, isCustomer, actor: currentUser }),
+    [inquiry, versions, isCustomer, currentUser]
+  );
+  const isEditable = Boolean(versionView?.canEditInPlace);
   const editingLine = resolveOpenLine(inquiry?.lines, editingLineId);
   const scheduleLine = resolveOpenLine(inquiry?.lines, scheduleLineId);
 
@@ -597,6 +882,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   }, [jwtToken, inquiryId]);
 
+  // Customer: an action's answer carries no request stage, so "Where your request is" reads it again.
+  const loadCustomerStage = useCallback(
+    async (id: string) => (jwtToken ? (await fetchCommercialInquiry(jwtToken, id)).customerStage : undefined),
+    [jwtToken]
+  );
+
   const notifyInquiryChanged = (next: CommercialInquiryDto) => {
     onInquiryChangedRef.current?.(next);
     window.dispatchEvent(new CustomEvent('portal-inquiry-changed'));
@@ -612,6 +903,19 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     },
   });
 
+  // Block 2 (UX review): a quotation Sales made, on a staff screen. It follows the Technical Office path, so the
+  // header reads its where-now line and the legacy inquiry Submit / status chip are not shown.
+  const salesQuotationStaff = !isCustomer && Boolean(inquiry && isSalesQuotationRecord(inquiry.commercialMetadata));
+  // Only while the version is a draft or sent (not yet approved or issued): an older, cancelled, issued, approved
+  // or ordered version keeps its own status chip.
+  const salesQuotationBucket = inquiry
+    ? inquiryKpiBucketOf({ status: inquiry.status, isCurrent: inquiry.isCurrent !== false, commercialMetadata: inquiry.commercialMetadata })
+    : null;
+  const salesWhereNow =
+    salesQuotationStaff && inquiry && !v2Quotation?.issuedAt && (salesQuotationBucket === 'DRAFT' || salesQuotationBucket === 'SUBMITTED')
+      ? versionWhereNowLabel(inquiry.commercialMetadata, inquiry.id)
+      : null;
+
   const bannerQuotations: BannerQuotationRef[] = (inquiry?.quotations || []).map((q) => ({
     quotationNumber: q.quotationNumber || '',
     versionNo: q.versionNo,
@@ -619,7 +923,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   }));
   const bannerIdentity = inquiry
     ? resolveBannerDocumentIdentity({
-        inquiryNumber: inquiryDisplayRef(inquiry),
+        inquiryNumber: salesQuotationStaff ? inquiry.inquiryNumber : inquiryDisplayRef(inquiry),
+        salesQuotation: salesQuotationStaff ? { customerReference: inquiry.customerReference } : null,
         versionNo: inquiry.versionNo || 1,
         lifecycle: inquiryKpiBucketOf({ status: inquiry.status, isCurrent: inquiry.isCurrent !== false, commercialMetadata: inquiry.commercialMetadata }),
         quotations: bannerQuotations,
@@ -637,6 +942,35 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     setRefreshError(null);
     void load();
   }, [load]);
+
+  // The page around it asked for a reload (staff Sales quotation page; never set on the customer portal).
+  const reloadSignalSeen = useRef(reloadSignal);
+  useEffect(() => {
+    if (reloadSignal === reloadSignalSeen.current) return;
+    reloadSignalSeen.current = reloadSignal;
+    void load();
+  }, [reloadSignal, load]);
+
+  // Live refresh (item 8, internal staff only; the customer portal is unchanged): changes by others to this
+  // quotation reload it, never while the header or a line is being edited or a dialog is open.
+  useLiveRefresh([liveTopics.quotation(inquiryId)], () => void load(), {
+    enabled: !isCustomer && Boolean(jwtToken),
+    paused:
+      isEditing ||
+      savingHeader ||
+      editingLineId !== null ||
+      scheduleLineId !== null ||
+      showCableModal ||
+      showColumnModal ||
+      confirmCancelOpen ||
+      confirmDiscardOpen ||
+      confirmDeleteLinesOpen ||
+      deletingLines ||
+      revisionDialogOpen ||
+      revisionBusy ||
+      showMissingModal ||
+      showSubmitModal,
+  });
 
   useEffect(() => {
     if (inquiry?.status === 'DRAFT' || inquiry?.status === 'UNDER_REVIEW') {
@@ -709,21 +1043,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   }, [headerForm, jwtToken, inquiry?.id, isEditable, preferredContainerType]);
 
   useEffect(() => {
-    if ((tab === 'activity' || tab === 'audit') && jwtToken && inquiry) {
+    if ((shows('activity') || shows('audit')) && jwtToken && inquiry) {
       setActivityLoading(true);
       fetchInquiryActivity(jwtToken, inquiry.id)
         .then(setActivityEvents)
         .catch(() => setActivityEvents([]))
         .finally(() => setActivityLoading(false));
     }
-  }, [tab, jwtToken, inquiry?.id]);
-
-  useEffect(() => {
-    if (isCustomer || tab !== 'costing' || !jwtToken || !inquiry || !costingLineId) return;
-    fetchInquiryLineCosting(jwtToken, inquiry.id, costingLineId)
-      .then((data) => setCostingBreakdown((data.breakdown as LineCostingResult) || null))
-      .catch(() => setCostingBreakdown(null));
-  }, [isCustomer, tab, jwtToken, inquiry?.id, costingLineId]);
+  }, [tab, salesSection, jwtToken, inquiry?.id]);
 
   useEffect(() => {
     const lines = inquiry?.lines || [];
@@ -767,8 +1094,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     [inquiry?.commercialMetadata]
   );
   const cuttingDrumsWorkspace = useMemo(
-    () => inquiryCuttingDrumsWorkspace({ isCustomer, tab }),
-    [isCustomer, tab]
+    () => inquiryCuttingDrumsWorkspace({ isCustomer, tab, combineCuttingDrums: salesQuotationStaff }),
+    [isCustomer, tab, salesQuotationStaff]
+  );
+  // A Sales representative (not a manager, administrator or Costing user) on a Sales quotation: no Costing
+  // workbench or Audit Trail tab.
+  // The same rule the server applies to the line costing endpoints (src/domain/lineCostingAccess.ts).
+  const salesRepresentativeOnly = useMemo(
+    () => isSalesRepresentativeOnly({ roles: currentUser?.roles, role: currentUser?.role, hasCostingPricing: hasPermission('costingPricing') }),
+    [currentUser?.roles, currentUser?.role, hasPermission]
   );
   const v2CuttingDrumsBridgeTab = isV2Inquiry
     ? cuttingDrumsWorkspace.v2BridgeTabs[0] ?? null
@@ -776,6 +1110,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
   /** Any VIP Fast Track inquiry, with or without V2 metadata. */
   const isVipInquiry = Boolean(inquiry && canCalculateInquiry(inquiry));
+  // Item 6: a Sales quotation reads "Quotation" on this page; a customer's (Eland / VIP) inquiry keeps "Inquiry".
+  const noun = recordNoun(inquiry?.commercialMetadata);
   const isVipV2Inquiry = Boolean(
     inquiry && canCalculateInquiry(inquiry) && isV2InquiryMetadata(inquiry.commercialMetadata)
   );
@@ -792,6 +1128,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         isStandardWorkflow,
         withContract: isCustomer && isVipV2Inquiry,
         withWorkflowStatus: true,
+        salesQuotation: salesQuotationStaff ? { salesRepresentative: salesRepresentativeOnly } : null,
         counts: {
           lineCount: inquiry?.lines?.length || 0,
           documentCount: inquiry ? countInquiryWorkspaceDocuments(inquiry) : 0,
@@ -803,14 +1140,31 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           activityCount: activityEvents.length || undefined,
         },
       }),
-    [isCustomer, isVipV2Inquiry, canViewCosting, canViewExtendedInternal, isStandardWorkflow, inquiry, versions.length, activityEvents.length]
+    [isCustomer, isVipV2Inquiry, canViewCosting, canViewExtendedInternal, isStandardWorkflow, inquiry, versions.length, activityEvents.length, salesQuotationStaff, salesRepresentativeOnly]
   );
 
   const allowedTabIds = useMemo(() => tabsList.map((t) => t.id), [tabsList]);
+  /** 3F question 8: an ordinary customer reads no freight figure on the container study page, in the header and the totals around it either. */
+  const freightHiddenHere = inquiry?.freightHidden === true && shows('container_study');
 
   useEffect(() => {
     setTab((current) => normalizeInquiryTab(current, allowedTabIds));
   }, [allowedTabIds.join('|')]);
+
+  // On the Sales quotation page the section's tab is the first one this user's tab list allows (never Costing for a
+  // Sales representative), set again when the section or the tab list changes.
+  useEffect(() => {
+    if (salesSection) setTab(salesSectionTab(salesSection, allowedTabIds));
+  }, [salesSection, allowedTabIds.join('|')]);
+
+  // The line costing is loaded only on the Costing tab, and only for a user whose tab list allows it.
+  const costingTabAllowed = allowedTabIds.includes('costing');
+  useEffect(() => {
+    if (isCustomer || !costingTabAllowed || tab !== 'costing' || !jwtToken || !inquiry || !costingLineId) return;
+    fetchInquiryLineCosting(jwtToken, inquiry.id, costingLineId)
+      .then((data) => setCostingBreakdown((data.breakdown as LineCostingResult) || null))
+      .catch(() => setCostingBreakdown(null));
+  }, [isCustomer, costingTabAllowed, tab, jwtToken, inquiry?.id, costingLineId]);
 
   // rc7: older inquiries may hold released cables without their TDS attached as technical offer ("Missing Offer").
   // Internal users backfill once per inquiry; the server never replaces a manual upload.
@@ -905,45 +1259,86 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     return status || 'not calculated';
   }, [costingBreakdown]);
 
-  const versionCompare = useMemo(() => {
-    const a = versions.find((v) => v.id === compareVersionA);
-    const b = versions.find((v) => v.id === compareVersionB);
-    if (!a || !b) return null;
-    const valueA = inquiryEstimatedValue(a);
-    const valueB = inquiryEstimatedValue(b);
-    const diff = valueA != null && valueB != null ? valueB - valueA : null;
-    return { a, b, valueA, valueB, diff };
-  }, [versions, compareVersionA, compareVersionB]);
 
+  // Item 7: Compare from the header puts the shown version beside the chosen one on the Versions tab.
+  const compareWithShownVersion = (versionId: string) => {
+    if (!inquiry) return;
+    setCompareVersionA(inquiry.id);
+    setCompareVersionB(versionId);
+    setTab('history');
+    document.getElementById('inquiry-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const headerNav = inquiry ? (
+    <InquiryHeaderNav
+      versions={versions.length ? versions : [inquiry]}
+      shownId={inquiry.id}
+      allowedTabs={allowedTabIds}
+      activeTab={tab}
+      showOwner={!isCustomer}
+      showTabLinks={!salesQuotationStaff}
+      onOpenVersion={setInquiryId}
+      onCompareVersion={compareWithShownVersion}
+      onOpenTab={setTab}
+    />
+  ) : null;
+
+  // 16 Dec decision: on staff pages an older version is read-only (the server refuses every change to it too).
+  // The customer (VIP) portal keeps its own behaviour.
+  const staffOlderVersion = !isCustomer && Boolean(versionView?.isSuperseded);
+  // A Sales quotation goes to the Technical Office / Costing from the Where-now bar, not the legacy Submit.
   const canSubmit =
-    canShowInquirySubmit(inquiry?.status) && (inquiry ? canSubmitInquiry(inquiry) : false);
+    !staffOlderVersion &&
+    !salesQuotationStaff &&
+    canShowInquirySubmit(inquiry?.status) &&
+    (inquiry ? canSubmitInquiry(inquiry) : false);
   const canCalculate =
+    !staffOlderVersion &&
     canShowInquiryCalculate(inquiry?.status, inquiry?.lines?.length || 0) &&
     (inquiry ? canCalculateInquiry(inquiry) : false);
   // isVipV2Inquiry is defined above for tabsList
-  const canNewVersion =
-    inquiry?.status === 'SUBMITTED' && inquiry.isCurrent !== false && !canCalculateInquiry(inquiry);
-  const revisionDecision = inquiry
-    ? portalCanCreateRevision({
-        status: inquiry.status,
-        commercialMetadata: inquiry.commercialMetadata,
-        isCurrent: inquiry.isCurrent !== false,
-        vip: canCalculateInquiry(inquiry),
-      })
-    : { ok: false as const, reason: 'Create a revision from an approved inquiry.' };
-  const canCreateRevision = revisionDecision.ok;
+  // Item 8: Copy to new version is the only way a version is created (staff and customer alike).
+  const canCreateRevision = Boolean(versionView?.canCopyToNewVersion && !versionView.copyBlockedReason);
+
+  // The Sales quotation page: its header's Copy to new version opens this detail's copy dialog, and the page hears
+  // which version is loaded with the copy rules (one Copy button, today's rules and dialog).
+  const copyRequest = salesPage?.copyRequest ?? 0;
+  const copyRequestSeen = useRef(copyRequest);
+  useEffect(() => {
+    if (copyRequest === copyRequestSeen.current) return;
+    copyRequestSeen.current = copyRequest;
+    setRevisionDialogOpen(true);
+  }, [copyRequest]);
+  const onSalesRecordRef = useRef(salesPage?.onRecord);
+  onSalesRecordRef.current = salesPage?.onRecord;
+  const salesRecordOfferManaged = !isCustomer && isV2Inquiry && canManageV2Quotation;
+  useEffect(() => {
+    if (!inquiry || !versionView) return;
+    onSalesRecordRef.current?.({
+      inquiry,
+      copyOffered: versionView.canCopyToNewVersion,
+      copyBlockedReason: versionView.copyBlockedReason,
+      offerManaged: salesRecordOfferManaged,
+    });
+  }, [inquiry, versionView, salesRecordOfferManaged]);
   const portalLifecycle = inquiry ? portalLifecycleFromInquiry(inquiry) : 'OPEN';
   const isDraftRevision = Boolean(
     inquiry &&
       (inquiry.versionNo || 1) > 1 &&
       inquiry.supersedesInquiryId &&
-      (portalLifecycle === 'OPEN' || portalLifecycle === 'NOT_SUBMITTED')
+      (portalLifecycle === 'OPEN' || portalLifecycle === 'NOT_SUBMITTED') &&
+      // A version already approved and sent to Sales is no longer a draft to throw away.
+      (inquiry.commercialMetadata as Record<string, unknown> | null | undefined)?.submittedToSales !== true
   );
   const revisionMeta =
     inquiry?.commercialMetadata && typeof inquiry.commercialMetadata === 'object'
       ? (inquiry.commercialMetadata as Record<string, unknown>)
       : {};
-  const canCancel = inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED';
+  // A cancel request already waiting for Sales cannot be sent twice.
+  const cancelRequestPending = Boolean(inquiry && isCancelRequestPending(inquiry.commercialMetadata));
+  const canCancel = !staffOlderVersion && inquiry && inquiry.status !== 'CANCELLED' && inquiry.status !== 'CLOSED' && !cancelRequestPending;
+  // Once the sales order exists a cancel is only a request that Sales confirms or declines.
+  const cancelNeedsSales = Boolean(inquiry && isInquiryOrdered(inquiry.commercialMetadata));
+  const cancelRequestNotice = inquiry && inquiry.status !== 'CANCELLED' ? customerCancelRequestNotice(inquiry.commercialMetadata) : null;
   const headerIsDirty = useMemo(() => {
     if (!inquiry || !headerForm) return false;
     return JSON.stringify(headerForm) !== JSON.stringify(buildHeaderFormFromInquiry(inquiry));
@@ -995,10 +1390,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         ...(inquiry.commercialMetadata || {}),
         ...(payload.commercialMetadata || {}),
       };
+      // An edit never creates a version: the server saves in place or refuses.
       const updated = await updateCommercialInquiry(jwtToken, inquiry.id, payload);
       setInquiry(updated);
       setHeaderForm(buildHeaderFormFromInquiry(updated));
-      notify('Inquiry header saved.');
+      notify(`${noun} header saved.`);
       notifyInquiryChanged(updated);
       if (deliveryFocusSignal > 0) {
         setTab('container_study');
@@ -1043,14 +1439,25 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
     setSubmitting(true);
     try {
-      const updated = await submitCommercialInquiry(jwtToken, inquiry.id);
+      const outcome = await executeInquirySubmitWithRecovery({
+        submit: () => submitCommercialInquiry(jwtToken, inquiry.id),
+        refreshInquiry: async () => {
+          setShowSubmitModal(false);
+          await load();
+        },
+        onWrongWorkflow: () => {
+          notify('Workflow updated to VIP Fast Track — refreshed inquiry actions.');
+        },
+      });
+      if (!outcome.submitted) return;
+      const updated = outcome.inquiry;
       setInquiry(updated);
       setShowSubmitModal(false);
-      notify('Inquiry submitted.');
+      notify(`${noun} submitted.`);
       notifyInquiryChanged(updated);
       onAddNotification?.({
         id: `notif-${Date.now()}`,
-        title: 'Inquiry submitted',
+        title: `${noun} submitted`,
         message: `${inquiryDisplayRef(updated)} has been submitted and is awaiting review.`,
         timestamp: new Date().toLocaleString(),
         read: false,
@@ -1063,34 +1470,49 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   };
 
-  const handleNewVersion = async () => {
-    if (!jwtToken || !inquiry) return;
-    try {
-      const updated = await createCommercialInquiryVersion(jwtToken, inquiry.id);
-      setInquiry(updated);
-      notify(`Opened version V${updated.versionNo}.`);
-      notifyInquiryChanged(updated);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'New version failed');
-    }
-  };
+
+  // Staff copy dialog: Esc closes it (the customer dialog keeps its own behaviour).
+  useEffect(() => {
+    if (!revisionDialogOpen || isCustomer) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !revisionBusy) setRevisionDialogOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [revisionDialogOpen, isCustomer, revisionBusy]);
 
   const handleCreateRevision = async () => {
     if (!jwtToken || !inquiry) return;
     const reason = revisionReason.trim();
-    if (!reason) {
+    if (!reason && versionView?.copyNeedsReason) {
       notify('A revision reason is required.');
       return;
     }
     setRevisionBusy(true);
     try {
-      const created = await createPortalInquiryRevision(jwtToken, inquiry.id, reason);
+      // Copy to new version: the customer route keeps its reason rule; staff go through the same server path.
+      const created = isCustomer
+        ? await createPortalInquiryRevision(jwtToken, inquiry.id, reason)
+        : await createCommercialInquiryVersion(jwtToken, inquiry.id, reason || undefined);
       setRevisionDialogOpen(false);
       setRevisionReason('');
-      notify(`Opened revision V${created.versionNo}.`);
+      // The version number is the one the server gave the new version.
+      const copied = salesQuotationStaff
+        ? `V${created.versionNo} created. It is with you as a draft.`
+        : `Copied V${versionView?.versionNo ?? inquiry.versionNo ?? 1} to new version V${created.versionNo}.`;
+      if (salesPage) {
+        // The Sales quotation page opens the new version as a new page, and shows the notice there.
+        salesPage.onOpenVersion(created.id, copied);
+        window.dispatchEvent(new CustomEvent('portal-inquiry-changed'));
+        return;
+      }
+      notify(copied);
       notifyInquiryChanged(created);
       if (isCustomer) navigate(customerInquiryDetailPath(created.id));
-      else setInquiry(created);
+      else {
+        setInquiry(created);
+        onInquiryChangedRef.current?.(created);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Revision failed');
     } finally {
@@ -1145,14 +1567,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   };
 
-  const handleCancel = async () => {
+  const handleCancel = async (reason: string) => {
     if (!jwtToken || !inquiry) return;
     try {
-      const updated = await cancelCommercialInquiry(jwtToken, inquiry.id);
-      setInquiry(updated);
+      const result = await cancelCommercialInquiry(jwtToken, inquiry.id, reason);
+      setInquiry(result.inquiry);
       setIsEditing(false);
-      notify('Inquiry cancelled.');
-      notifyInquiryChanged(updated);
+      setCancelReason('');
+      notify(result.cancelRequested ? 'Cancel requested. Sales will confirm or decline it.' : `${noun} cancelled.`);
+      notifyInquiryChanged(result.inquiry);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Cancel failed');
     }
@@ -1226,7 +1649,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     if (!jwtToken || !inquiry) return;
     try {
       await exportInquiryExcel(jwtToken, inquiry.id);
-      notify('Inquiry exported.');
+      notify(`${noun} exported.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Export failed');
     }
@@ -1434,6 +1857,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
     setCuttingError(null);
     try {
+      // An edit never creates a version: the line is saved in place on this version.
       await updateCommercialInquiryLine(jwtToken, inquiry.id, editingLine.id, {
         cableDescription: lineEditForm.cableDescription,
         requestedQuantity,
@@ -1475,7 +1899,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             isCustomer
               ? 'Calculation complete — review your financial offer and approve when ready.'
               : result.quotation.created
-                ? `Quotation ${result.quotation.quotationNumber} created. Approval and issue remain governed.`
+                ? 'Draft quotation created. Its number is reserved when the customer sends it to Sales. Approval and issue remain governed.'
                 : 'Automatic processing complete — quotation draft updated.'
           );
         } else {
@@ -1554,17 +1978,42 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     }
   };
 
-  const deleteLine = async (lineId?: string) => {
-    const id = lineId || selectedLineId;
-    if (!jwtToken || !inquiry || !id) return;
+  const deleteSelectedLines = async (explicitIds?: string[]) => {
+    const ids = explicitIds ?? Array.from(selectedLineIds);
+    if (!jwtToken || !inquiry || ids.length === 0) return;
+    setDeletingLines(true);
     try {
-      await deleteCommercialInquiryLine(jwtToken, inquiry.id, id);
-      await load();
-      setSelectedLineIds(new Set());
-      notify('Line deleted.');
+      await executeDeleteSelectedLines({
+        jwtToken,
+        inquiryId: inquiry.id,
+        lineIds: ids,
+        deleteLineApi: deleteCommercialInquiryLine,
+        reload: load,
+        clearSelection: () => setSelectedLineIds(new Set()),
+        notify,
+      });
     } catch (err) {
+      await load();
       notify(err instanceof Error ? err.message : 'Delete line failed');
+    } finally {
+      setDeletingLines(false);
+      setConfirmDeleteLinesOpen(false);
     }
+  };
+
+  const requestBulkDeleteLines = () => {
+    if (selectedLineIds.size === 0) return;
+    if (selectedLineIds.size > 1) {
+      setConfirmDeleteLinesOpen(true);
+      return;
+    }
+    void deleteSelectedLines();
+  };
+
+  const deleteLine = async (lineId?: string) => {
+    const ids = lineId ? [lineId] : Array.from(selectedLineIds);
+    if (!jwtToken || !inquiry || ids.length === 0) return;
+    await deleteSelectedLines(ids);
   };
 
   const moveLine = async (direction: 'up' | 'down') => {
@@ -1760,6 +2209,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         const cableStatus = customLineStatuses[line.id];
         if (cableStatus) {
           if (isCustomer && cableStatus.state === 'CUSTOMER_NOTIFIED') {
+            // Customer-safe meaning: Available after Technical Office creates the cable; the API supplies the localized label.
             return (
               <div className="flex items-center gap-2">
                 <span className="px-2 py-0.5 text-[10px] font-bold border border-amber-200 bg-amber-50 text-amber-800">
@@ -1845,6 +2295,34 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   if (!inquiry) return null;
 
   const tabsListResolved = tabsList;
+  const effectiveInquiryForOffer =
+    !headerForm || v2Quotation?.issuedAt
+      ? inquiry
+      : {
+          ...inquiry,
+          customerName: headerForm.customerName || inquiry.customerName,
+          contactPerson: headerForm.contactPerson || undefined,
+          customerReference: headerForm.customerReference || undefined,
+          salesAgent: headerForm.salesAgent || undefined,
+          quotationOwner: headerForm.quotationOwner || undefined,
+          incoterms: headerForm.incoterms || undefined,
+          paymentTerms: headerForm.paymentTerms || undefined,
+          deliveryTerms: headerForm.deliveryTerms || undefined,
+          currency: headerForm.currency || inquiry.currency,
+          commercialMetadata: {
+            ...(inquiry.commercialMetadata || {}),
+            deliveryDestination: headerForm.deliveryDestination || null,
+            copperPriceRate:
+              headerForm.copperPriceRate.trim() !== '' && Number.isFinite(Number(headerForm.copperPriceRate))
+                ? Number(headerForm.copperPriceRate)
+                : null,
+            aluminiumPriceRate:
+              headerForm.aluminiumPriceRate.trim() !== '' && Number.isFinite(Number(headerForm.aluminiumPriceRate))
+                ? Number(headerForm.aluminiumPriceRate)
+                : null,
+          },
+        };
+
   const commercialDestination =
     headerForm?.deliveryDestination ||
     (typeof inquiry.commercialMetadata?.deliveryDestination === 'string'
@@ -1861,13 +2339,16 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         commercialProductsTotal: inquiry.commercialProductsTotal,
         lines: inquiry.lines,
       });
-  const commercialTotals = resolveInquiryCommercialTotals({
+  const estimatedTotals = resolveInquiryCommercialTotals({
     productsTotal: submittedProductsTotal,
     containerType: preferredContainerType,
     destination: commercialDestination,
     // Same container count as the Container Study plan, so both totals agree.
     containerCount: preferredContainerCount,
+    // Freight already inside the cable prices (costed with the container study) is not estimated again.
+    freightCoverage: inquiry.commercialFreightCoverage ?? null,
   });
+  const commercialTotals = salesPage ? withoutEstimatedFreight(estimatedTotals) : estimatedTotals;
   const releasedSalesOrderId =
     typeof inquiry.commercialMetadata?.releasedSalesOrderId === 'string'
       ? inquiry.commercialMetadata.releasedSalesOrderId
@@ -1876,6 +2357,20 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     typeof inquiry.commercialMetadata?.releasedAgreementId === 'string'
       ? inquiry.commercialMetadata.releasedAgreementId
       : null;
+  // Item 10: while an issued offer waits for the customer's decision, the offer bar's Accept is the
+  // screen's one primary action, so the inquiry bar and the quotation tab show none of their own.
+  const customerOfferDecisionPending = customerOfferDecisionPendingFor({
+    isCustomer,
+    quotation: v2Quotation,
+    inquiryStatus: inquiry.status,
+    isCurrentVersion: inquiry.isCurrent !== false,
+    grandTotal:
+      !commercialFiguresPending && commercialTotals.grandTotal != null
+        ? Number(commercialTotals.grandTotal)
+        : v2Quotation?.sellingPrice != null
+          ? Number(v2Quotation.sellingPrice)
+          : null,
+  });
   const formatCommercialMoney = (amount: number) =>
     `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`;
   const hasCalculatedQuotation = Boolean(v2Quotation?.id || inquiry.quotations?.some((row) => row.id));
@@ -1900,24 +2395,82 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     <div className="space-y-4">
       <MessageNotice message={toast} onClose={() => setToast(null)} testId="inquiry-notice" />
       <InquiryDetailRefreshStatus refreshing={refreshing} refreshError={refreshError} />
-      {(confirmCancelOpen || confirmDiscardOpen) && (
+      {confirmDeleteLinesOpen && (
+        <BulkDeleteLinesConfirmModal
+          count={selectedLineIds.size}
+          busy={deletingLines}
+          onCancel={() => setConfirmDeleteLinesOpen(false)}
+          onConfirm={() => void deleteSelectedLines()}
+        />
+      )}
+      {confirmCancelOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
+          <div
+            className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="inquiry-cancel-title"
+            data-testid="inquiry-cancel-dialog"
+          >
+            <h2 id="inquiry-cancel-title" className="text-sm font-bold text-slate-900">
+              {cancelNeedsSales ? 'Ask Sales to cancel this inquiry?' : 'Cancel this inquiry?'}
+            </h2>
+            <p className="mt-2 text-xs text-slate-600">
+              {cancelNeedsSales
+                ? 'The sales order for this inquiry already exists, so it is not cancelled yet. Sales receives your request with your reason and confirms or declines it. You will see their answer on this inquiry.'
+                : 'The inquiry will be marked Canceled at once and cannot be reopened. If it was already sent to Sales, the Sales request is closed and Sales sees your reason.'}
+            </p>
+            <label htmlFor="inquiry-cancel-reason" className="mt-3 block text-xs font-semibold text-slate-800">
+              Reason for cancelling (required)
+            </label>
+            <textarea
+              id="inquiry-cancel-reason"
+              data-testid="inquiry-cancel-reason"
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              rows={3}
+              maxLength={1000}
+              className="mt-1 w-full rounded-none border border-slate-300 px-2 py-1.5 text-xs text-slate-900"
+              placeholder="For example: the project was postponed by the end client."
+            />
+            <p className="mt-1 text-[11px] text-slate-500">At least {CANCEL_REASON_MIN_LENGTH} characters.</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCancelOpen(false)}
+                className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                Keep inquiry
+              </button>
+              <button
+                type="button"
+                data-testid="inquiry-cancel-confirm"
+                disabled={cancelReasonProblem(cancelReason) !== null}
+                onClick={() => {
+                  setConfirmCancelOpen(false);
+                  void handleCancel(cancelReason);
+                }}
+                className="px-3 py-2 rounded-none text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {cancelNeedsSales ? 'Send cancel request' : 'Cancel inquiry'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDiscardOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
           <div className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
             <h2 className="text-sm font-bold text-slate-900">
-              {confirmCancelOpen ? 'Cancel this inquiry?' : 'Discard unsaved changes?'}
+              Discard unsaved changes?
             </h2>
             <p className="mt-2 text-xs text-slate-600">
-              {confirmCancelOpen
-                ? 'The inquiry will be marked Canceled. Linked sales orders will be marked Canceled as well.'
-                : 'The header will return to the last saved values.'}
+              The header will return to the last saved values.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setConfirmCancelOpen(false);
-                  setConfirmDiscardOpen(false);
-                }}
+                onClick={() => setConfirmDiscardOpen(false)}
                 className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
               >
                 Keep editing
@@ -1925,78 +2478,89 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => {
-                  if (confirmCancelOpen) {
-                    setConfirmCancelOpen(false);
-                    void handleCancel();
-                    return;
-                  }
                   setConfirmDiscardOpen(false);
                   handleDiscardHeader();
                 }}
-                className={`px-3 py-2 rounded-none text-xs font-bold text-white ${confirmCancelOpen ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-900 hover:bg-brand-900'}`}
+                className="px-3 py-2 rounded-none text-xs font-bold text-white bg-brand-900 hover:bg-brand-900"
               >
-                {confirmCancelOpen ? 'Cancel inquiry' : 'Discard changes'}
+                Discard changes
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {isCustomer &&
-        v2Quotation &&
-        offerAwaitsCustomerDecision(v2Quotation, {
-          draft: portalLifecycle === 'OPEN' || isDraftRevision,
-          grandTotal:
-            !commercialFiguresPending && commercialTotals.grandTotal != null
-              ? Number(commercialTotals.grandTotal)
-              : v2Quotation.sellingPrice != null
-                ? Number(v2Quotation.sellingPrice)
-                : null,
-        }) && (
-        <CustomerOfferDecisionBar
-          inquiryId={inquiry.id}
-          quotation={v2Quotation}
-          grandTotalLabel={
-            !commercialFiguresPending && commercialTotals.grandTotal != null
-              ? formatCommercialMoney(commercialTotals.grandTotal)
-              : v2Quotation.sellingPrice != null
-                ? `${Number(v2Quotation.sellingPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`
-                : null
-          }
-          onDecided={() => load()}
-        />
-      )}
       {!isCustomer && v2Quotation && (
-        <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5" data-testid="internal-offer-documents">
+        <div className="eq-panel flex flex-wrap items-center gap-2 px-4 py-2.5" data-testid="internal-offer-documents">
           <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#003d7c]">
-            Offer {v2Quotation.quotationNumber} · V{v2Quotation.versionNo} · {offerStatusLabel(v2Quotation)}
+            Offer {internalOfferNumberLabel(v2Quotation)} · {offerStatusLabel(v2Quotation)}
           </span>
-          <DrumScheduleButton inquiryId={inquiry.id} fileStem={v2Quotation.quotationNumber} />
+          <QuotationVersionLabel quotation={v2Quotation} inquiry={inquiry} />
+          <DrumScheduleButton inquiryId={inquiry.id} fileStem={offerFileStem(v2Quotation, inquiry.inquiryNumber)} />
         </div>
       )}
       {isCustomer && inquiry && portalLifecycle === 'ACCEPTED' && (
         <div className="rounded-none border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
           {typeof revisionMeta.supersededByVersion === 'number' || typeof revisionMeta.supersededByVersion === 'string'
             ? `Superseded by V${revisionMeta.supersededByVersion}.`
-            : canCreateRevision && typeof revisionMeta.revisionDeadlineAt === 'string'
-              ? `Revision available until ${new Date(String(revisionMeta.revisionDeadlineAt)).toLocaleString()}.`
-              : typeof revisionMeta.revisionDeadlineAt === 'string'
-                ? `Revision window closed on ${new Date(String(revisionMeta.revisionDeadlineAt)).toLocaleString()}.`
-                : 'This inquiry is approved and locked.'}
+            : canCreateRevision
+              ? 'Approved. Press Edit to change the cables or drums: that makes a new version, until the sales order is created.'
+              : 'This inquiry is approved and locked.'}
+        </div>
+      )}
+      {isCustomer && cancelRequestNotice && (
+        <div
+          role="status"
+          data-testid="inquiry-cancel-request-notice"
+          className={`rounded-none border px-4 py-3 text-sm ${
+            cancelRequestNotice.tone === 'pending' ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-slate-300 bg-slate-50 text-slate-800'
+          }`}
+        >
+          <p className="font-bold">{cancelRequestNotice.title}</p>
+          <p className="mt-0.5">{cancelRequestNotice.body}</p>
         </div>
       )}
       {isCustomer && isDraftRevision && (
         <div className="rounded-none border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-950">
           {`Revision of V${Math.max(1, (inquiry?.versionNo || 2) - 1)}${revisionMeta.revisionReason ? ` · Reason: ${String(revisionMeta.revisionReason)}` : ''}`}
+          {inquiry && portalInquiryHeaderLocked(inquiry) ? (
+            <span className="mt-1 block text-[13px] text-slate-600" data-testid="inquiry-header-locked-note">
+              The header terms stay as approved. Change the cable lines and drums, then Calculate and Approve &amp; Send to Sales again.
+            </span>
+          ) : null}
         </div>
       )}
       {revisionDialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
-          <div className="w-full max-w-md rounded-none bg-white p-5">
-            <h2 className="text-base font-bold text-slate-900">Create revision</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              The approved inquiry stays locked. Describe why this revision is needed.
+          <div
+            className="w-full max-w-md rounded-none bg-white p-5"
+            {...(isCustomer ? {} : { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'copy-version-title', 'data-testid': 'copy-version-dialog' })}
+          >
+            <h2 className="text-base font-bold text-slate-900" {...(isCustomer ? {} : { id: 'copy-version-title' })}>{isCustomer ? 'Edit makes a new version' : 'Copy to new version'}</h2>
+            {isCustomer && (
+              <div className="mt-2 border-l-2 border-[#0050a2] bg-[#f5f8fc] px-3 py-2 text-[13px] text-slate-700" data-testid="edit-new-version-explainer">
+                <p>
+                  {inquiry ? <VersionLabel version={inquiry} /> : null} was approved and sent to Sales, so your changes go into a new
+                  version.
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  <li>Sales will see the current request as cancelled by you, with the reason you write below.</li>
+                  <li>In the new version you can change the cable lines and drum cutting. The header terms stay as approved.</li>
+                  <li>When you are done, press Calculate, then Approve &amp; Send to Sales again.</li>
+                </ul>
+              </div>
+            )}
+            <p className="mt-2 text-sm text-slate-600">
+              {/* Item 10.3: the version reads from the shared VersionLabel. */}
+              {inquiry ? <VersionLabel version={inquiry} /> : null} stays unchanged as history. The copy becomes the newest, current
+              version.
+              {versionView?.copyNeedsReason ? ' Describe why this new version is needed.' : ' A reason is optional.'}
             </p>
+            {salesQuotationStaff && (
+              <p className="mt-2 text-sm text-slate-600" data-testid="copy-version-where">
+                The new version opens here as a draft with you. Send it to the Technical Office again when it is ready.
+              </p>
+            )}
             <textarea
               className="mt-3 w-full rounded-none border border-slate-200 p-3 text-sm"
               rows={3}
@@ -2011,10 +2575,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 className="rounded-none bg-brand-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
-                disabled={revisionBusy || !revisionReason.trim()}
+                disabled={revisionBusy || (Boolean(versionView?.copyNeedsReason) && !revisionReason.trim())}
                 onClick={() => void handleCreateRevision()}
               >
-                Create Revision
+                {isCustomer ? 'Make new version' : 'Copy to new version'}
               </button>
             </div>
           </div>
@@ -2026,69 +2590,106 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <CustomerInquiryDetailHero
             inquiry={inquiry}
             headerForm={headerForm}
-            totalContractValueSlot={
+            loadCustomerStage={loadCustomerStage}
+            totalContractValue={
               (portalLifecycle === 'NOT_SUBMITTED' || portalLifecycle === 'ACCEPTED') &&
               !commercialFiguresPending &&
-              commercialTotals.grandTotal != null ? (
-                <div className="w-full rounded-none bg-white p-3.5 sm:p-4 text-left shadow-sm">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Contract Value</p>
-                  <p className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5 whitespace-nowrap">
-                    {formatCommercialMoney(commercialTotals.grandTotal)}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Commercial total for this inquiry version.</p>
-                </div>
-              ) : undefined
+              !freightHiddenHere &&
+              commercialTotals.grandTotal != null
+                ? {
+                    amount: formatCommercialMoney(commercialTotals.grandTotal),
+                    caption: `Products and freight${inquiry.incoterms ? ` (${String(inquiry.incoterms).trim().split(/\s+/)[0]})` : ''}, this version`,
+                  }
+                : undefined
             }
             actions={
-              <CustomerInquiryPrimaryActions
-                canEdit={Boolean(inquiry && portalInquiryEditable(inquiry))}
-                canSave={Boolean(inquiry && portalInquiryEditable(inquiry) && headerIsDirty)}
-                canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
-                canApprove={canApproveInquiry}
-                canSendToSales={canSendToSales}
-                canCancel={Boolean(canCancel)}
-                canCopy={Boolean(inquiry)}
-                canCreateRevision={canCreateRevision}
-                canDiscardRevision={isDraftRevision}
-                calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
-                savingHeader={savingHeader}
-                costingLoading={costingLoading}
-                hasLines={(inquiry.lines || []).length > 0}
-                onCreateRevision={() => setRevisionDialogOpen(true)}
-                onDiscardRevision={() => void handleDiscardRevision()}
-                onEdit={() => {
-                  setHeaderExpandSignal((n) => n + 1);
-                  document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                onSave={() => void saveHeader()}
-                onCalculate={() => void runCalculateInquiry()}
-                onApprove={() => openContractStep()}
-                onSendToSales={() => openContractStep()}
-                onCancel={() => setConfirmCancelOpen(true)}
-                onCopy={() => void handleCopyInquiry()}
-              />
+              <div className="flex flex-col gap-2">
+              {/* Always mounted, so a decision's success notice outlives the reload that ends the offer's wait. */}
+              <CustomerOfferDecision inquiryId={inquiry.id} quotation={v2Quotation} onDecided={() => load()}>
+                {(offer) => (
+                  <CustomerInquiryPrimaryActions
+                    offerDecisionPending={customerOfferDecisionPending}
+                    offerActions={
+                      customerOfferDecisionPending && v2Quotation
+                        ? customerOfferDecisionActions(offer, {
+                            inquiryId: inquiry.id,
+                            quotationNumber: offerFileStem(v2Quotation, inquiry.inquiryNumber),
+                          })
+                        : []
+                    }
+                    offerError={offer.error}
+                    canEdit={isEditable}
+                    editHidden={Boolean(versionView?.isSuperseded) || versionView?.state === 'CANCELED'}
+                    editBlockedReason={versionView?.copyBlockedReason || versionView?.lockedLine}
+                    canSave={Boolean(isEditable && headerIsDirty)}
+                    canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
+                    canApprove={canApproveInquiry}
+                    canSendToSales={canSendToSales}
+                    canCancel={Boolean(canCancel)}
+                    canCopy={Boolean(inquiry)}
+                    canCreateRevision={canCreateRevision}
+                    canDiscardRevision={isDraftRevision}
+                    calculateLabel={portalLifecycle === 'NOT_SUBMITTED' ? 'Recalculate' : 'Calculate'}
+                    savingHeader={savingHeader}
+                    costingLoading={costingLoading}
+                    hasLines={(inquiry.lines || []).length > 0}
+                    onCreateRevision={() => setRevisionDialogOpen(true)}
+                    onDiscardRevision={() => void handleDiscardRevision()}
+                    onEdit={() => {
+                      setHeaderExpandSignal((n) => n + 1);
+                      document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    onSave={() => void saveHeader()}
+                    onCalculate={() => void runCalculateInquiry()}
+                    onApprove={() => openContractStep()}
+                    onSendToSales={() => openContractStep()}
+                    onCancel={() => setConfirmCancelOpen(true)}
+                    onCopy={() => void handleCopyInquiry()}
+                  />
+                )}
+              </CustomerOfferDecision>
+              {headerNav}
+              </div>
             }
           />
         </div>
       )}
 
-      {/* Top Workspace Header Bar */}
-      {!isCustomer && (
-      <div className="bg-white border border-slate-200 rounded-none p-4 sm:p-5 shadow-sm space-y-3">
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to inquiries</span>
-        </button>
+      {customerOfferDecisionPending && v2Quotation && (
+        <CustomerOfferDecisionBar
+          quotation={v2Quotation}
+          grandTotalLabel={
+            freightHiddenHere
+              ? null
+              : !commercialFiguresPending && commercialTotals.grandTotal != null
+              ? formatCommercialMoney(commercialTotals.grandTotal)
+              : v2Quotation.sellingPrice != null
+                ? `${Number(v2Quotation.sellingPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency || 'USD'}`
+                : null
+          }
+        />
+      )}
+
+      {/* Top Workspace Header Bar (the Sales quotation page draws its own header) */}
+      {!isCustomer && !salesPage && (
+      <div className="eq-panel eq-panel-pad eq-panel-in space-y-3">
+        {!(salesQuotationStaff && hideBackLink) && (
+          <button
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{salesQuotationStaff ? 'Back to quotations' : 'Back to inquiries'}</span>
+          </button>
+        )}
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-1">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl sm:text-2xl font-black text-brand-800 tracking-tight font-display">
-                {bannerIdentity?.title} - V{inquiry.versionNo || 1}
+                {bannerIdentity?.title}
               </h1>
+              <VersionLabel version={inquiry} />
               {!commercialFiguresPending &&
                 commercialTotals.grandTotal != null &&
                 inquiryFinancialTotalReady(headerForm?.copperPriceRate, headerForm?.aluminiumPriceRate, requiredMetals) && (
@@ -2100,7 +2701,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 </div>
               )}
               {salesOrder.canCreate && (
-                <CreateSalesOrderButton label={salesOrder.label} busy={salesOrder.busy} error={salesOrder.error} onClick={() => void salesOrder.create()} />
+                <CreateSalesOrderButton
+                  label={salesOrder.label}
+                  busy={salesOrder.busy}
+                  error={salesOrder.error}
+                  disabledReason={salesOrder.blockedReason}
+                  onClick={() => void salesOrder.create()}
+                />
               )}
               {salesOrder.existingNumber && (
                 <span className="rounded-none border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-emerald-800">
@@ -2112,14 +2719,24 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-600">{bannerIdentity.secondaryRef}</p>
             )}
             <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500">
-              <span className="font-mono">{inquiry.inquiryNumber}</span>
-              <span>•</span>
-              <span title={portalCanceledSubtitle(inquiry.commercialMetadata) ? `Canceled · ${portalCanceledSubtitle(inquiry.commercialMetadata)}` : undefined}>
-                <StatusBadge
-                  status={inquiry.status}
-                  label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)}
-                />
-              </span>
+              {!salesQuotationStaff && (
+                <>
+                  <span className="font-mono">{inquiry.inquiryNumber}</span>
+                  <span>•</span>
+                </>
+              )}
+              {salesWhereNow ? (
+                <span data-testid="sales-quotation-where-now">
+                  <Badge tone="brand">{salesWhereNow}</Badge>
+                </span>
+              ) : (
+                <span title={portalCanceledSubtitle(inquiry.commercialMetadata) ? `Canceled · ${portalCanceledSubtitle(inquiry.commercialMetadata)}` : undefined}>
+                  <StatusBadge
+                    status={inquiry.status}
+                    label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)}
+                  />
+                </span>
+              )}
               {portalCanceledSubtitle(inquiry.commercialMetadata) && (
                 <span className="text-[11px] text-slate-500">
                   Canceled · {portalCanceledSubtitle(inquiry.commercialMetadata)}
@@ -2156,7 +2773,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </>
             )}
 
-            {isStandardWorkflow && (
+            {isStandardWorkflow && !(salesQuotationStaff && hideWorkflowButton) && (
               <button
                 type="button"
                 onClick={() => {
@@ -2300,38 +2917,30 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </button>
             )}
 
-            {!isCustomer && canCreateRevision && (
+            {!isCustomer && versionView?.canCopyToNewVersion && (
               <button
                 type="button"
                 onClick={() => setRevisionDialogOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors"
+                disabled={!canCreateRevision}
+                title={versionView.copyBlockedReason || 'Copy this version to a new version'}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Create Revision</span>
+                <span>Copy to new version</span>
               </button>
             )}
 
-            {canNewVersion && (
-              <button
-                type="button"
-                onClick={() => void handleNewVersion()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>New Version</span>
-              </button>
-            )}
+            {!isCustomer && headerNav}
 
-            {canQuote && !isVipInquiry && (
-              <button
-                type="button"
-                onClick={() => void handleGenerateQuotation()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-300 text-brand-700 bg-brand-50/40 hover:bg-brand-50 transition-colors"
-              >
-                <FileCheck2 className="h-3.5 w-3.5" />
-                <span>Generate Quotation</span>
-              </button>
-            )}
+            <GenerateQuotationHeaderButton
+              canQuote={canQuote}
+              isVipInquiry={isVipInquiry}
+              isV2Inquiry={isV2Inquiry}
+              olderVersion={staffOlderVersion}
+              isSalesQuotation={isSalesQuotationRecord(inquiry.commercialMetadata)}
+              offers={inquiry.quotations}
+              onGenerate={() => void handleGenerateQuotation()}
+            />
 
             {/* More Menu */}
             <div className="relative" ref={moreMenuRef}>
@@ -2366,7 +2975,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       className="w-full px-4 py-2.5 text-left flex items-center gap-2 hover:bg-red-50 text-red-600 font-medium border-t border-slate-100"
                     >
                       <XCircle className="h-3.5 w-3.5" />
-                      <span>Cancel Inquiry</span>
+                      <span>Cancel {noun}</span>
                     </button>
                   )}
                 </div>
@@ -2375,6 +2984,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           </div>
         </div>
       </div>
+      )}
+
+      {/* Owner decision 24 Dec: a price worked out with missing data warns the VIP customer, after Calculate and from then
+          on. The offer view (Quotation, Documents) says it itself, so it is not said twice there. */}
+      {isCustomer && !(v2Quotation && (shows('quotation') || shows('documents'))) && (
+        <MissingDataPriceWarning warnings={v2Quotation ? v2Quotation.priceWarnings : vipCalcResult?.priceWarnings} />
       )}
 
       {isCustomer && ((costingLoading && isVipV2Inquiry) || vipCalcResult) ? (
@@ -2398,19 +3013,51 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         />
       )}
 
+      {inquiry && (
+        <InquiryVersionBanner
+          inquiry={inquiry}
+          view={versionView}
+          onOpenVersion={openVersion}
+          staff={
+            isCustomer
+              ? undefined
+              : {
+                  // On the Sales quotation page the header carries Copy to new version.
+                  onCopy: versionView?.canCopyToNewVersion && !salesPage ? () => setRevisionDialogOpen(true) : undefined,
+                  copyDisabledReason: versionView?.copyBlockedReason,
+                }
+          }
+        />
+      )}
+
       {Boolean(inquiry) && (
       <div className={isCustomer ? 'min-w-0 space-y-3' : 'contents'}>
 
-      {/* 4-Section Inquiry Header Form */}
-      {headerForm && (
+      {salesSection === 'details' && (
+        <SalesDetailsActions
+          canSave={isEditable}
+          saving={savingHeader}
+          dirty={headerIsDirty}
+          canCancel={Boolean(canCancel)}
+          noun={noun}
+          onSave={() => void saveHeader()}
+          onDiscard={handleDiscardHeader}
+          onExport={() => void handleExportData()}
+          onCancel={() => setConfirmCancelOpen(true)}
+        />
+      )}
+
+      {/* 4-Section Inquiry Header Form (on the Sales quotation page: its Details section) */}
+      {headerForm && (!salesSection || salesSection === 'details') && (
         <InquiryHeaderForm
           form={headerForm}
           inquiry={inquiry}
           visibleFields={visibleHeaderFields}
           isEditable={isEditable}
+          headerLocked={isCustomer && portalInquiryHeaderLocked(inquiry)}
           quotationIssued={Boolean(v2Quotation?.issuedAt)}
           isCustomer={isCustomer}
-          canNewVersion={canNewVersion}
+          statusText={salesWhereNow}
           expandSignal={deliveryFocusSignal + headerExpandSignal}
           destinationPorts={shipmentMasters.destinationPorts}
           allMasterPorts={allMasterPorts}
@@ -2445,11 +3092,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             })();
           }}
           onChange={(patch) => setHeaderForm((prev) => (prev ? { ...prev, ...patch } : prev))}
-          onNewVersion={() => void handleNewVersion()}
         />
       )}
 
-      <WorkflowStatusIndicator inquiryId={inquiryId} refreshToken={refreshGeneration} className="mt-1" />
+      {!salesSection && (
+        <WorkflowStatusIndicator inquiryId={inquiryId} refreshToken={refreshGeneration} className="mt-1" />
+      )}
 
 
       {/* Workspace Tabs Navigation Bar */}
@@ -2485,76 +3133,76 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         );
       })()}
 
-      <div id="inquiry-workspace" className="bg-white border border-slate-200 rounded-none overflow-hidden">
-        <div className="flex items-center gap-1 px-4 border-b border-slate-200 overflow-x-auto no-scrollbar scroll-smooth">
-          {(isCustomer ? customerInquiryPresentationTabs(tabsListResolved).filter((t) => !t.overflow) : tabsListResolved).map((t) => {
-            const active = isCustomer
-              ? presentationTabFromWorkspace(tab) === t.id
-              : tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  const nextTab = isCustomer
-                    ? workspaceTabForPresentation(t.id as Parameters<typeof workspaceTabForPresentation>[0])
-                    : (t.id as typeof tab);
-                  setTab(nextTab);
-                }}
-                className={`inline-flex items-center gap-2 px-3.5 py-3 text-[13px] font-semibold border-b-2 whitespace-nowrap transition-colors ${
-                  isCustomer
-                    ? active
-                      ? 'border-accent-500 text-brand-500 font-bold bg-transparent'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
-                    : active
-                      ? 'border-blue-600 text-blue-600 bg-blue-50/20'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
-                }`}
-              >
-                <span>{t.label}</span>
-                {!isCustomer && t.count !== undefined && (
-                  <span
-                    className={`px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
+      <div id="inquiry-workspace" className="eq-panel eq-panel-in overflow-hidden" hidden={Boolean(salesSection) && salesSectionShownTabs(salesSection!, allowedTabIds).length === 0}>
+        {/* Item 9.4 / 10.7: the shared Tabs bar (sliding underline), the same for customer and staff. */}
+        {!salesPage && (
+        <Tabs
+          className="px-4 scroll-smooth"
+          label={`${noun} sections`}
+          activeId={isCustomer ? presentationTabFromWorkspace(tab) : tab}
+          onChange={(id) => {
+            const nextTab = isCustomer
+              ? workspaceTabForPresentation(id as Parameters<typeof workspaceTabForPresentation>[0])
+              : (id as typeof tab);
+            setTab(nextTab);
+          }}
+          items={(isCustomer
+            ? customerInquiryPresentationTabs(tabsListResolved).filter((t) => !t.overflow)
+            : tabsListResolved
+          ).map((t) => ({
+            id: t.id,
+            label:
+              t.count !== undefined ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{t.label}</span>
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-600 tabular-nums">
                     {t.count}
                   </span>
-                )}
-                {isCustomer && t.count !== undefined && <span>({t.count})</span>}
+                </span>
+              ) : (
+                t.label
+              ),
+          }))}
+          trailing={
+            isCustomer ? (
+              <button
+                type="button"
+                onClick={() => setHeaderExpandSignal((n) => n + 1)}
+                className="text-[12px] font-semibold text-brand-600 hover:text-brand-700 hover:underline py-3"
+              >
+                Expand All
               </button>
-            );
-          })}
-          {isCustomer && (
-            <button
-              type="button"
-              onClick={() => setHeaderExpandSignal((n) => n + 1)}
-              className="ms-auto shrink-0 text-[12px] font-semibold text-brand-600 hover:text-brand-700 hover:underline py-3"
-            >
-              Expand All
-            </button>
-          )}
-        </div>
+            ) : undefined
+          }
+        />
+
+        )}
+
+        {/* Item 4: every tab, document and offer states which version it belongs to (the Sales page's header does). */}
+        {!salesPage && <InquiryTabVersionStrip inquiry={inquiry} tab={tab} readOnlyEarlier={Boolean(versionView?.isSuperseded)} />}
 
         {/* Tab 0: Overview */}
-        {tab === 'overview' && (
+        {shows('overview') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <div data-tour="inquiry-header-cards" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="p-4 rounded-none border border-slate-200 bg-white">
-                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Inquiry Status</p>
+              <div className="eq-panel eq-panel-pad">
+                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">{noun} Status</p>
                 <div className="mt-1.5">
                   <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)} />
                 </div>
-                <p className="text-slate-400 text-[11px] mt-2 font-mono">Version V{inquiry.versionNo || 1}</p>
+                {/* Item 10.3: the version reads from the one shared VersionLabel. */}
+                <div className="mt-2">
+                  <VersionLabel version={inquiry} />
+                </div>
               </div>
-              <div className="p-4 rounded-none border border-slate-200 bg-white">
+              <div className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Commercial Terms</p>
                 <p className="font-bold text-sm text-slate-900 mt-1">{inquiry.incoterms || '—'}</p>
                 <p className="text-slate-500 text-[11px] truncate mt-0.5">
                   {inquiry.commercialMetadata?.deliveryDestination ? String(inquiry.commercialMetadata.deliveryDestination) : 'Destination not set'}
                 </p>
               </div>
-              <div data-tour="inquiry-metal-prices" className="p-4 rounded-none border border-slate-200 bg-white">
+              <div data-tour="inquiry-metal-prices" className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Metal Pricing Baseline</p>
                 <p className="font-bold text-sm text-slate-900 mt-1">
                   Cu: ${inquiry.commercialMetadata?.copperPriceRate ? Number(inquiry.commercialMetadata.copperPriceRate).toLocaleString() : '—'} / MT
@@ -2563,7 +3211,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   Al: ${inquiry.commercialMetadata?.aluminiumPriceRate ? Number(inquiry.commercialMetadata.aluminiumPriceRate).toLocaleString() : '—'} / MT
                 </p>
               </div>
-              <div className="p-4 rounded-none border border-slate-200 bg-white">
+              <div className="eq-panel eq-panel-pad">
                 <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Requirements Summary</p>
                 <p className="font-bold text-sm text-brand-800 mt-1">
                   {inquiry.lines?.length || 0} line(s) · {summary?.totalLength.toLocaleString() || 0} m
@@ -2584,7 +3232,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </button>
               <button
                 type="button"
-                onClick={() => setTab('cutting')}
+                onClick={() => setTab(allowedTabIds.includes('cutting') ? 'cutting' : 'drum_plan')}
                 className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Cutting Schedule</p>
@@ -2636,8 +3284,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab: Workflow status & lifecycle (rc7: every inquiry; stage timings below for the standard workflow) */}
-        {tab === 'workflow_status' && <InquiryLifecyclePanel inquiryId={inquiry.id} token={jwtToken} refreshKey={refreshGeneration} />}
-        {tab === 'workflow_status' && isStandardWorkflow && (
+        {shows('workflow_status') && <InquiryLifecyclePanel inquiryId={inquiry.id} token={jwtToken} refreshKey={refreshGeneration} />}
+        {shows('workflow_status') && isStandardWorkflow && (
           <WorkflowStatusWorkspaceTab
             inquiryId={inquiry.id}
             inquiryNumber={inquiry.inquiryNumber}
@@ -2649,119 +3297,30 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 1: Cables & Requirements */}
-        {tab === 'lines' && (
+        {shows('lines') && (
           <div className="p-4 sm:p-5 space-y-4">
             {/* Cables Header & Controls */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className={`font-bold text-brand-800 ${isCustomer ? 'text-sm font-display flex items-center gap-1.5' : 'text-xs uppercase tracking-wider'}`}>
-                  {isCustomer && <ClipboardList className="h-4 w-4 text-brand-500" />}
-                  Cables & Requirements
-                </h3>
-                {isEditable && (
-                  <button
-                    type="button"
-                    data-tour="inquiry-add-cable"
-                    onClick={() => void addLine()}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-xs font-bold shadow-sm transition-colors ml-1 ${
-                      isCustomer ? 'bg-brand-500 hover:bg-brand-600 text-white' : 'rounded-none bg-blue-600 hover:bg-blue-700 text-white'
-                    }`}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{isCustomer ? 'Add Cable Line' : 'Add Line'}</span>
-                  </button>
-                )}
-                {isCustomer && isEditable && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void addLine()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      Add from Template
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const input = document.createElement('input');
-                        input.type = 'file';
-                        input.accept = '.xlsx, .xls, .csv';
-                        input.onchange = () => {
-                          notify('Excel import is ready. Select lines from template or file.');
-                        };
-                        input.click();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      <Upload className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Import from Excel</span>
-                    </button>
-                  </>
-                )}
-                {jwtToken && inquiry ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void exportInquiryExcel(jwtToken, inquiry.id).catch((err) =>
-                        notify(err instanceof Error ? err.message : 'Export failed')
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Export Excel</span>
-                  </button>
-                ) : null}
-                {selectedLineId && isEditable && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const line = filteredLines.find((l) => l.id === selectedLineId);
-                        if (line) openLineEditor(line);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      <Pencil className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Edit Line</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void duplicateLine()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
-                    >
-                      <Copy className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Duplicate</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('up')}
-                      className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
-                      title="Move Up"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('down')}
-                      className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
-                      title="Move Down"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                )}
-                {selectedLineIds.size > 0 && isEditable && (
-                  <button
-                    type="button"
-                    onClick={() => void deleteLine()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-red-200 bg-red-50/50 text-red-600 font-semibold text-xs hover:bg-red-50 transition-colors"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete ({selectedLineIds.size})</span>
-                  </button>
-                )}
-              </div>
+              <CableLinesToolbarLeft
+                isEditable={isEditable}
+                isCustomer={isCustomer}
+                canExport={Boolean(jwtToken && inquiry)}
+                hasSingleSelection={Boolean(selectedLineId)}
+                onAddLine={() => void addLine()}
+                onExportExcel={() => {
+                  if (!jwtToken || !inquiry) return;
+                  void exportInquiryExcel(jwtToken, inquiry.id).catch((err) =>
+                    notify(err instanceof Error ? err.message : 'Export failed')
+                  );
+                }}
+                onEditSelected={() => {
+                  const line = filteredLines.find((l) => l.id === selectedLineId);
+                  if (line) openLineEditor(line);
+                }}
+                onDuplicateSelected={() => void duplicateLine()}
+                onMoveUp={() => void moveLine('up')}
+                onMoveDown={() => void moveLine('down')}
+              />
 
               <div className="flex items-center gap-2">
                 <div className="relative flex-1 sm:w-60">
@@ -2857,82 +3416,34 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
             {/* Line Selection Action Toolbar */}
             {selectedLineIds.size > 0 && isEditable && (
-              <div className="flex items-center gap-2 p-2.5 bg-blue-50/70 border border-blue-200 rounded-none text-xs">
-                <span className="font-bold text-blue-800 px-2">
-                  {selectedLineIds.size} selected
-                </span>
-                {selectedLineId && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const line = filteredLines.find((l) => l.id === selectedLineId);
-                        if (line) openLineEditor(line);
-                      }}
-                      className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
-                    >
-                      Edit Line
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const line = filteredLines.find((l) => l.id === selectedLineId);
-                        if (line) setScheduleLineId(line.id);
-                      }}
-                      className="px-2.5 py-1.5 rounded-none bg-blue-600 font-bold text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-2xs"
-                    >
-                      <Ruler className="h-3.5 w-3.5" />
-                      <span>Cutting & Drums</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void duplicateLine()}
-                      className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
-                    >
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('up')}
-                      className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
-                      title="Move Up"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveLine('down')}
-                      className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
-                      title="Move Down"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleBulkTechnicalOfficeRequest()}
-                  className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
-                >
-                  Request TO
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteLine()}
-                  className="px-2.5 py-1.5 rounded-none bg-white border border-red-200 font-bold text-red-600 hover:bg-red-50 ml-auto"
-                >
-                  Delete Selected
-                </button>
-              </div>
+              <CableLinesSelectionBar
+                selectedCount={selectedLineIds.size}
+                hasSingleSelection={Boolean(selectedLineId)}
+                deleting={deletingLines}
+                onEditSelected={() => {
+                  const line = filteredLines.find((l) => l.id === selectedLineId);
+                  if (line) openLineEditor(line);
+                }}
+                onOpenCuttingDrums={() => {
+                  const line = filteredLines.find((l) => l.id === selectedLineId);
+                  if (line) setScheduleLineId(line.id);
+                }}
+                onDuplicateSelected={() => void duplicateLine()}
+                onMoveUp={() => void moveLine('up')}
+                onMoveDown={() => void moveLine('down')}
+                onRequestTo={() => void handleBulkTechnicalOfficeRequest()}
+                onDeleteSelected={requestBulkDeleteLines}
+              />
             )}
 
             {/* Cable Lines Table */}
-            <div className="border border-slate-200 rounded-none overflow-hidden">
+            {/* Item 9.5: the cable lines use the shared calm table (.eq-table), no styling of their own. */}
+            <div className="eq-panel overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs tabular-nums min-w-[900px]">
-                  <thead className="bg-slate-50/75 text-slate-600 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
+                <table className="eq-table min-w-[900px]">
+                  <thead>
                     <tr>
-                      <th className="px-3 py-2 w-10 text-center">
+                      <th scope="col" className="w-10 text-center">
                         <input
                           type="checkbox"
                           checked={filteredLines.length > 0 && selectedLineIds.size === filteredLines.length}
@@ -2943,17 +3454,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       {visibleLineColumns
                         .filter((col) => col.id !== 'attachments')
                         .map((col) => (
-                          <th key={col.id} className="px-3 py-2 whitespace-nowrap">
+                          <th key={col.id} scope="col" className={col.dataType === 'number' ? 'eq-num' : undefined}>
                             {col.label}
                           </th>
                         ))}
                       {visibleLineColumns.some((col) => col.id === 'attachments') && (
-                        <th className="p-3 text-center w-36">TDS / Technical Offer</th>
+                        <th scope="col" className="text-center w-36">TDS / Technical Offer</th>
                       )}
-                      <th className="p-3 text-right w-20">Actions</th>
+                      <th scope="col" className="eq-num w-20">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {filteredLines.length === 0 ? (
                       <tr>
                         <td colSpan={visibleLineColumns.length + 3} className="py-14 text-center">
@@ -2983,7 +3494,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       filteredLines.map((line) => (
                         <tr
                           key={line.id}
-                          className={`transition-colors ${
+                          className={`${
                             isCustomer ? 'hover:bg-brand-50/40' : 'hover:bg-blue-50/40'
                           } ${
                             selectedLineIds.has(line.id)
@@ -2993,7 +3504,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               : ''
                           }`}
                         >
-                          <td className="px-3 py-1.5 text-center">
+                          <td className="text-center">
                             <input
                               type="checkbox"
                               checked={selectedLineIds.has(line.id)}
@@ -3006,13 +3517,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             .map((col) => (
                               <td
                                 key={col.id}
-                                className={col.id === 'cableDescription' ? 'px-3 py-1.5 min-w-[200px] max-w-[300px] whitespace-normal break-words' : 'px-3 py-1.5 whitespace-nowrap'}
+                                className={
+                                  col.id === 'cableDescription'
+                                    ? 'min-w-[200px] max-w-[300px] whitespace-normal break-words'
+                                    : `whitespace-nowrap ${col.dataType === 'number' ? 'eq-num' : ''}`
+                                }
                               >
                                 {lineCell(line, col.id)}
                               </td>
                             ))}
                           {visibleLineColumns.some((col) => col.id === 'attachments') && (
-                            <td className="px-3 py-1.5 text-center">
+                            <td className="text-center">
                               <InquiryLineAttachmentsCell
                                 inquiryId={inquiry.id}
                                 line={line}
@@ -3022,7 +3537,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               />
                             </td>
                           )}
-                          <td className="p-3 text-right whitespace-nowrap">
+                          <td className="eq-num whitespace-nowrap">
                             {isEditable ? (
                               <div className="flex items-center justify-end gap-1">
                                 <button
@@ -3065,15 +3580,16 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 2: Documents */}
-        {tab === 'documents' && (
+        {shows('documents') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             {isVipV2Inquiry || inquiry.commercialMetadata?.inquiryProcessCode === 'VIP_FAST_TRACK' ? (
               <VipCommercialOfferDocumentViewer
-                inquiry={inquiry}
+                inquiry={effectiveInquiryForOffer}
                 quotation={v2Quotation}
                 jwtToken={jwtToken}
                 preferredContainerType={preferredContainerType}
                 freightTotal={commercialTotals.freightTotal}
+                freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
               />
             ) : (
               <>
@@ -3082,8 +3598,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   jwtToken={jwtToken}
                   issued={Boolean(v2Quotation?.issuedAt)}
                   isCustomer={isCustomer}
-                  quotationNumber={v2Quotation?.quotationNumber}
+                  quotationNumber={v2Quotation ? (isCustomer ? issuedOfferNumber(v2Quotation) : realQuotationNumber(v2Quotation)) : null}
                   versionNo={v2Quotation?.versionNo}
+                  hasOffer={Boolean(v2Quotation)}
                 />
                 <TdsMultiDocumentPanel lines={inquiry.lines || []} />
               </>
@@ -3096,7 +3613,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             />
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-slate-800">Inquiry Documents & Attachments</h3>
+                <h3 className="font-bold text-slate-800">{noun} Documents & Attachments</h3>
                 <p className="text-slate-500 text-[11px] mt-0.5">
                   Files stored securely in PostgreSQL. Max 8 MB per file.
                 </p>
@@ -3132,7 +3649,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {(inquiry.attachments || []).map((att) => (
                   <div
                     key={att.id}
-                    className="flex items-center justify-between gap-3 rounded-none border border-slate-200 p-3 bg-white"
+                    className="eq-panel eq-panel-pad flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
                       <p className="font-bold text-slate-800 truncate">{att.fileName}</p>
@@ -3175,7 +3692,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 3: Technical Offer */}
-        {tab === 'technical_offer' && (
+        {shows('technical_offer') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <div>
               <h3 className="font-bold text-slate-800">Technical Offer Documentation</h3>
@@ -3221,14 +3738,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 4: Quotations */}
-        {tab === 'contract' && isCustomer && (
+        {shows('contract') && isCustomer && (
           <VipContractStep
             inquiryId={inquiry.id}
             inquiryNumber={inquiry.inquiryNumber}
-            quotationLabel={v2Quotation ? `${v2Quotation.quotationNumber} · Rev ${v2Quotation.versionNo}` : null}
+            quotationLabel={v2Quotation && issuedOfferNumber(v2Quotation) ? customerOfferReference(v2Quotation) : null}
             currency={inquiry.currency || 'USD'}
             productsTotal={commercialFiguresPending || commercialTotals.productsTotal == null ? null : Number(commercialTotals.productsTotal)}
             freightTotal={commercialFiguresPending || commercialTotals.freightTotal == null ? null : Number(commercialTotals.freightTotal)}
+            freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
             grandTotal={commercialFiguresPending || commercialTotals.grandTotal == null ? null : Number(commercialTotals.grandTotal)}
             metalBasisDate={headerForm?.metalPriceDate || null}
             validUntil={v2Quotation?.validUntil || null}
@@ -3246,7 +3764,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           />
         )}
 
-        {tab === 'quotation' && (
+        {shows('quotation') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <QuotationRevisionDiffPanel inquiryId={inquiry.id} refreshKey={inquiry.quotations?.length ?? 0} />
             <div className="flex items-center justify-between">
@@ -3256,7 +3774,15 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   Official quotation snapshots linked to this commercial inquiry.
                 </p>
               </div>
-              {canQuote && isEditable && !isVipInquiry && (
+              {isEditable &&
+                showHeaderGenerateQuotation({
+                  canQuote,
+                  isVipInquiry,
+                  isV2Inquiry,
+                  olderVersion: staffOlderVersion,
+                  isSalesQuotation: isSalesQuotationRecord(inquiry.commercialMetadata),
+                  offers: inquiry.quotations,
+                }) && (
                 <button
                   type="button"
                   onClick={() => void handleGenerateQuotation()}
@@ -3271,11 +3797,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             {marketPriceNotice ? <p className="text-xs text-slate-600">{marketPriceNotice}</p> : null}
             {(isVipV2Inquiry || inquiry.commercialMetadata?.inquiryProcessCode === 'VIP_FAST_TRACK') && (
               <VipCommercialOfferDocumentViewer
-                inquiry={inquiry}
+                inquiry={effectiveInquiryForOffer}
                 quotation={v2Quotation}
                 jwtToken={jwtToken}
                 preferredContainerType={preferredContainerType}
                 freightTotal={commercialTotals.freightTotal}
+                freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
               />
             )}
             <SalesOrderDocumentsPanel
@@ -3291,6 +3818,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 jwtToken={jwtToken}
                 isCustomer={isCustomer}
                 isV2Inquiry={isV2Inquiry}
+                commercialMetadata={inquiry.commercialMetadata}
                 canManageV2Quotation={canManageV2Quotation}
                 canApprovePricing={canApprovePricingStaff}
                 quotationId={v2Quotation?.id || inquiry.quotations?.[0]?.id}
@@ -3309,6 +3837,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   setRefreshGeneration((n) => n + 1);
                   void load();
                 }}
+                offer={salesPage?.offer}
               />
             )}
 
@@ -3320,20 +3849,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   <CustomerQuotationView
                     inquiryId={inquiry.id}
                     quotation={v2Quotation}
+                    showDecision={false}
                     onUpdated={() => void load()}
                   />
                 )}
                 {(inquiry.quotations || []).map((q, i) => (
                   <div
                     key={q.id || `${q.quotationNumber}-${i}`}
-                    className="p-3.5 rounded-none border border-slate-200 bg-white space-y-2"
+                    className="eq-panel eq-panel-pad space-y-2"
                   >
                     <div className="flex items-center justify-between">
                       <div>
                         <p className="font-bold text-brand-800 font-mono">
-                          {q.quotationNumber} · V{q.versionNo}
+                          {isCustomer ? customerOfferNumberLabel(q) : internalOfferNumberLabel(q)} · V{q.versionNo}
                         </p>
-                        <p className="text-slate-400 text-[11px] mt-0.5">Status: {q.status}</p>
+                        {!salesQuotationStaff && <p className="text-slate-400 text-[11px] mt-0.5">Status: {q.status}</p>}
                       </div>
                       <StatusBadge status={q.status} />
                     </div>
@@ -3345,9 +3875,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 5: Notes & Remarks */}
-        {tab === 'notes' && (
+        {shows('notes') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
-            <h3 className="font-bold text-slate-800">Inquiry Notes & Remarks</h3>
+            <h3 className="font-bold text-slate-800">{noun} Notes & Remarks</h3>
             <div className="space-y-3">
               <div className="p-3.5 rounded-none border border-slate-200 bg-slate-50">
                 <p className="font-bold text-slate-700 mb-1">Customer Remarks</p>
@@ -3368,118 +3898,22 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Tab 6: History & Versions */}
-        {tab === 'history' && (
-          <div className="p-4 sm:p-5 space-y-4 text-xs">
-            <h3 className="font-bold text-slate-800">Revision History</h3>
-            <div className="space-y-2.5">
-              {versions.map((version) => (
-                <div
-                  key={version.id}
-                  className="p-3.5 rounded-none border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900 font-mono">
-                        V{version.versionNo}
-                      </span>
-                      <StatusBadge status={version.status} label={formatInquiryStatus(version.status, version.commercialMetadata)} />
-                      {version.isCurrent && (
-                        <span className="px-2 py-0.5 rounded-none bg-blue-100 text-blue-700 text-[10px] font-bold">
-                          Current
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-slate-500 font-mono text-[11px] mt-0.5">{version.inquiryNumber}</p>
-                    <p className="text-slate-600 mt-1">
-                      Est. Value:{' '}
-                      <span className="font-bold">
-                        {inquiryEstimatedValue(version) != null
-                          ? `${inquiryEstimatedValue(version)?.toLocaleString()} ${version.currency}`
-                          : '—'}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="sm:text-right text-slate-400 text-[11px]">
-                    <p>{version.modifiedBy || version.createdBy}</p>
-                    <p>{version.updatedAt ? new Date(version.updatedAt).toLocaleString() : '—'}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Version Diff Tool */}
-            {versions.length >= 2 && (
-              <div className="p-4 rounded-none border border-blue-200 bg-blue-50/50 space-y-3 mt-4">
-                <p className="font-bold text-blue-900">Compare versions (price diff)</p>
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    value={compareVersionA}
-                    onChange={(e) => setCompareVersionA(e.target.value)}
-                    className="rounded-none border border-slate-300 px-2 py-1.5 bg-white text-xs"
-                  >
-                    <option value="">Version A</option>
-                    {versions.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        V{v.versionNo} — {formatInquiryStatus(v.status, v.commercialMetadata)}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={compareVersionB}
-                    onChange={(e) => setCompareVersionB(e.target.value)}
-                    className="rounded-none border border-slate-300 px-2 py-1.5 bg-white text-xs"
-                  >
-                    <option value="">Version B</option>
-                    {versions.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        V{v.versionNo} — {formatInquiryStatus(v.status, v.commercialMetadata)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {versionCompare && (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="p-3 rounded-none bg-white border border-slate-200">
-                      <p className="text-slate-500">V{versionCompare.a.versionNo}</p>
-                      <p className="font-bold text-lg text-slate-900">
-                        {versionCompare.valueA != null
-                          ? `${versionCompare.valueA.toLocaleString()} ${versionCompare.a.currency}`
-                          : '—'}
-                      </p>
-                    </div>
-                    <div className="p-3 rounded-none bg-white border border-slate-200">
-                      <p className="text-slate-500">V{versionCompare.b.versionNo}</p>
-                      <p className="font-bold text-lg text-slate-900">
-                        {versionCompare.valueB != null
-                          ? `${versionCompare.valueB.toLocaleString()} ${versionCompare.b.currency}`
-                          : '—'}
-                      </p>
-                    </div>
-                    <div className="p-3 rounded-none bg-white border border-slate-200">
-                      <p className="text-slate-500">Difference (B − A)</p>
-                      <p
-                        className={`font-bold text-lg ${
-                          versionCompare.diff != null && versionCompare.diff > 0
-                            ? 'text-red-600'
-                            : versionCompare.diff != null && versionCompare.diff < 0
-                              ? 'text-emerald-600'
-                              : 'text-slate-900'
-                        }`}
-                      >
-                        {versionCompare.diff != null
-                          ? `${versionCompare.diff >= 0 ? '+' : ''}${versionCompare.diff.toLocaleString()} ${versionCompare.b.currency}`
-                          : '—'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+        {shows('history') && (
+          <InquiryVersionsPanel
+            versions={versions}
+            inquiry={inquiry}
+            isCustomer={isCustomer}
+            compareVersionA={compareVersionA}
+            compareVersionB={compareVersionB}
+            setCompareVersionA={setCompareVersionA}
+            setCompareVersionB={setCompareVersionB}
+            setInquiryId={openVersion}
+            compareWithShownVersion={compareWithShownVersion}
+          />
         )}
 
         {/* Tab 7 & 8: Audit Trail & Activity */}
-        {(tab === 'audit' || tab === 'activity') && (
+        {(shows('audit') || shows('activity')) && (
           <div className="p-4 sm:p-5 space-y-3 text-xs">
             <h3 className="font-bold text-slate-800">Activity & Audit Trail</h3>
             {activityLoading ? (
@@ -3491,7 +3925,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {activityEvents.map((event) => (
                   <div
                     key={event.id}
-                    className="p-3 rounded-none border border-slate-200 bg-white flex justify-between gap-3"
+                    className="eq-panel eq-panel-pad flex justify-between gap-3"
                   >
                     <div>
                       <p className="font-bold text-slate-800">
@@ -3511,7 +3945,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         )}
 
         {/* Preserved Tab: Costing (Option B / Decision 5 Frozen) */}
-        {tab === 'costing' && (
+        {shows('costing') && (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             {isCustomer ? (
               <>
@@ -3553,7 +3987,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 </div>
 
                 {commercialTotals.productsTotal != null && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-none border border-slate-200 bg-white shadow-sm text-xs">
+                  <div className="eq-panel eq-panel-pad grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div>
                       <span className="text-slate-400 block text-[11px]">Products Subtotal:</span>
                       <span className="font-bold text-base text-brand-800 font-mono">
@@ -3563,7 +3997,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     <div>
                       <span className="text-slate-400 block text-[11px]">Sea Freight:</span>
                       <span className="font-bold text-base text-slate-800 font-mono">
-                        {commercialTotals.freightTotal == null ? '—' : formatCommercialMoney(commercialTotals.freightTotal)}
+                        {inquiryFreightLabel(commercialTotals, formatCommercialMoney) ?? '—'}
                       </span>
                     </div>
                     <div>
@@ -3575,7 +4009,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                           : 'Incomplete'}
                       </span>
                       <span className="text-slate-500 mt-1 block">
-                        {commercialDestination || 'Destination not configured'} ({headerForm?.incoterms || inquiry.incoterms || 'DAP'})
+                        {commercialDestination || 'Destination not configured'} ({headerForm?.incoterms || inquiry.incoterms || 'Not Set'})
                       </span>
                     </div>
                   </div>
@@ -3594,7 +4028,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       return (
                         <div
                           key={line.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-none border border-slate-200 bg-white p-3"
+                          className="eq-panel eq-panel-pad flex flex-wrap items-center justify-between gap-3"
                         >
                           <div>
                             <p className="font-bold text-slate-900">
@@ -3684,23 +4118,23 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 {costingBreakdown && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Status</p>
                         <p className="font-bold text-base text-slate-800">{costingBreakdown.status}</p>
                       </div>
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Material Cost</p>
                         <p className="font-bold text-base text-brand-800">
                           {costingBreakdown.totals?.materialCost || '—'}
                         </p>
                       </div>
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Scrap Adjustment</p>
                         <p className="font-bold text-base text-slate-800">
                           {costingBreakdown.totals?.scrapAdjustmentCost || '0'}
                         </p>
                       </div>
-                      <div className="p-3 rounded-none border border-slate-200 bg-white">
+                      <div className="eq-panel eq-panel-pad">
                         <p className="text-slate-400 text-[11px]">Manufacturing Total</p>
                         <p className="font-bold text-base text-brand-800">
                           {costingBreakdown.totals?.manufacturingTotal || costingBreakdown.totals?.materialCost || '—'}
@@ -3774,7 +4208,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   const range = computeCableOrderLengthRange(totalLineM, tol);
 
                   return (
-                    <div key={line.id} className="rounded-none border border-slate-200 p-4 bg-white space-y-3 shadow-2xs">
+                    <div key={line.id} className="eq-panel eq-panel-pad space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
                         <div>
                           <div className="flex items-center gap-2">
@@ -3859,7 +4293,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           </div>
         )}
 
-        {tab === 'container_study' && (
+        {shows('container_study') && (
           <div id="inquiry-container-study" className="p-4 sm:p-5 space-y-4">
             {inquiry ? (
               <>
@@ -3874,6 +4308,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   savedContainerCount={preferredContainerCount}
                   productsTotal={submittedProductsTotal}
                   currency={inquiry.currency}
+                  freightCoverage={inquiry.commercialFreightCoverage ?? null}
+                  hideFreight={freightHiddenHere}
                   onSelectContainerType={(t, count) => {
                     setPreferredContainerType(t);
                     setPreferredContainerCount(count);
@@ -3898,7 +4334,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 />
 
                 {isCustomer ? (
-                  <CustomerContainerStudyStatus inquiryId={inquiry.id} refreshToken={refreshGeneration} />
+                  <CustomerContainerStudyStatus inquiryId={inquiry.id} refreshToken={refreshGeneration} hideFreight={freightHiddenHere} />
                 ) : (
                   <InquiryContainerStudyPanel
                     key={containerStudyRefreshKey}
@@ -3938,39 +4374,36 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   ? null
                   : `${Number(inquiry.commercialProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency}`
           }
-          freightCostLabel={
-            commercialFiguresPending
-              ? '—'
-              : commercialTotals.freightTotal == null
-                ? null
-                : formatCommercialMoney(commercialTotals.freightTotal)
-          }
+          freightCostLabel={freightHiddenHere ? null : commercialFiguresPending ? '—' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
           grandTotalLabel={
-            commercialFiguresPending
+            freightHiddenHere
+              ? null
+              : commercialFiguresPending
               ? '—'
               : commercialTotals.grandTotal == null
                 ? null
                 : formatCommercialMoney(commercialTotals.grandTotal)
           }
           totalsPending={commercialFiguresPending}
-          incoterm={headerForm?.incoterms || inquiry.incoterms || 'DAP'}
-          destination={commercialDestination || 'Doncaster'}
+          incoterm={headerForm?.incoterms || inquiry.incoterms || ''}
+          destination={commercialDestination || ''}
           containerType={preferredContainerType || '20STD'}
         />
       )}
       </div>
       )}
 
-      {/* Summary KPI Bar */}
-      {!isCustomer && summary && (
+      {/* Summary KPI Bar (the Sales quotation page shows the offer total in its own header) */}
+      {!isCustomer && !salesPage && summary && (
         <InquirySummaryBar
           summary={summary}
           commercialValue={commercialFiguresPending ? null : (inquiry.commercialProductsTotal ?? null)}
           recalculationRequired={inquiry.commercialValueState === 'RECALCULATION_REQUIRED'}
           totalsPending={commercialFiguresPending}
           freightValue={commercialFiguresPending ? null : commercialTotals.freightTotal}
+          freightIncludedInPrices={commercialTotals.freightIncludedInPrices}
           grandTotalValue={commercialFiguresPending ? null : commercialTotals.grandTotal}
-          incoterm={headerForm?.incoterms || inquiry.incoterms || 'DAP'}
+          incoterm={headerForm?.incoterms || inquiry.incoterms || ''}
           containerType={preferredContainerType || '20STD'}
         />
       )}
@@ -4095,10 +4528,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="bg-white rounded-none max-w-md w-full p-5 border border-slate-200 space-y-4">
             <div className="flex items-center gap-2.5 text-emerald-600 pb-2 border-b border-slate-100">
               <Send className="h-5 w-5" />
-              <h3 className="font-bold text-base text-slate-900">Submit Commercial Inquiry</h3>
+              <h3 className="font-bold text-base text-slate-900">{noun === 'Quotation' ? 'Submit Quotation' : 'Submit Commercial Inquiry'}</h3>
             </div>
             <p className="text-xs text-slate-600">
-              Are you sure you want to submit inquiry <span className="font-bold text-slate-900 font-mono">{inquiryDisplayRef(inquiry)}</span>?
+              Are you sure you want to submit {noun.toLowerCase()} <span className="font-bold text-slate-900 font-mono">{inquiryDisplayRef(inquiry)}</span>?
               Submitting will lock the configuration and send it for technical and commercial evaluation.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
@@ -4149,7 +4582,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           line={scheduleLine}
           drums={drumMaster}
           jwtToken={jwtToken}
-          readOnly={!portalInquiryEditable(inquiry)}
+          readOnly={!portalInquiryHeaderEditable(inquiry) || Boolean(versionView?.isSuperseded)}
           onConfirmed={() => {
             void load();
           }}
@@ -4170,7 +4603,8 @@ function CanceledVersionBanner({ inquiry }: { inquiry: CommercialInquiryDto }) {
   return (
     <div className="rounded-none border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
       <p className="font-semibold">
-        Version {portalVersionLabel(inquiry.versionNo)} was canceled
+        <VersionLabel version={inquiry} className="me-1.5" />
+        This version was cancelled
         {subtitle ? ` (${subtitle}${dateLabel})` : ''}.
       </p>
       {lines.length > 0 && (

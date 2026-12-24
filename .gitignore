@@ -1,4 +1,5 @@
 node_modules/
+node_modules
 build/
 coverage/
 .DS_Store
@@ -19,4 +20,19 @@ eland-demo-*.zip
 eland-demo-db-*.dump
 test-results/
 playwright-report/
+# The e2e button harness work folder: bundle, logs, state, server pid (see docs/handoff/e2e/env.sh)
+.e2e-work/
+docs/handoff/e2e/state*.json
 .sandbox/
+.storage/
+docker/storage/*
+!docker/storage/.gitkeep
+data/c2-source/**/*.xlsx
+
+# Task 8.5 review exports contain business data; keep local only
+docs/import-center/task-8.5-final/data/
+docs/import-center/task-8.5-final/*.xlsx
+
+# E2 pending-decisions workbook contains business data
+docs/import-center/pending-decisions/*.xlsx
+dist/

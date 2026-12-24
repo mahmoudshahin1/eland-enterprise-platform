@@ -11,6 +11,10 @@ import { seedDevelopmentUsers } from '../server/identityService';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import { STANDARD_INQUIRY_TEMPLATE_CODE } from '../domain/workflowRuntimeService';
+import { randomTestPassword } from '../server/testCredentials';
+
+const PW_WFTEST = randomTestPassword('WfTest');
+const PW_WF_ADMIN = randomTestPassword('WfAdmin');
 
 dotenv.config();
 
@@ -63,7 +67,7 @@ describe('Task 05I-B — workflow runtime foundation', () => {
         email: `wf-cust-${suffix}@test.local`,
         fullName: 'Workflow Customer User',
         userType: 'customer',
-        passwordHash: await hashPassword('WfTest@2026!'),
+        passwordHash: await hashPassword(PW_WFTEST),
         status: 'ACTIVE',
       },
     });
@@ -75,8 +79,19 @@ describe('Task 05I-B — workflow runtime foundation', () => {
     assert.ok(customerRole);
     await prisma.userRole.create({ data: { userId: customerUser.id, roleId: customerRole.id } });
 
-    const admin = await prisma.userAccount.findFirst({ where: { email: 'admin@energya.com' } });
-    assert.ok(admin);
+    // Keep the workflow fixture independent from the shared development admin
+    // password. The seed intentionally does not reset existing credentials.
+    const admin = await prisma.userAccount.create({
+      data: {
+        username: `wf-admin-${suffix}`,
+        email: `wf-admin-${suffix}@test.local`,
+        fullName: 'Workflow Runtime Admin',
+        userType: 'internal',
+        passwordHash: await hashPassword(PW_WF_ADMIN),
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.userRole.create({ data: { userId: admin.id, roleId: role.id } });
 
     const app = express();
     app.use(express.json());
@@ -90,12 +105,12 @@ describe('Task 05I-B — workflow runtime foundation', () => {
     const loginAdmin = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@energya.com', password: 'Admin@2026!' }),
+      body: JSON.stringify({ email: admin.email, password: PW_WF_ADMIN }),
     });
     const loginCust = await json(base, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: customerUser.email, password: 'WfTest@2026!' }),
+      body: JSON.stringify({ email: customerUser.email, password: PW_WFTEST }),
     });
     assert.equal(loginAdmin.status, 200, JSON.stringify(loginAdmin.body));
     assert.equal(loginCust.status, 200, JSON.stringify(loginCust.body));
@@ -104,6 +119,14 @@ describe('Task 05I-B — workflow runtime foundation', () => {
   });
 
   after(async () => {
+    const prisma = getPrisma();
+    if (prisma) {
+      const admin = await prisma.userAccount.findUnique({ where: { email: `wf-admin-${suffix}@test.local` }, select: { id: true } });
+      if (admin) {
+        await prisma.userRole.deleteMany({ where: { userId: admin.id } });
+        await prisma.userAccount.delete({ where: { id: admin.id } });
+      }
+    }
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
@@ -262,6 +285,22 @@ describe('Task 05I-B — workflow runtime foundation', () => {
       where: { entity: 'WorkflowInstance', entityId: started.body.id, action: 'WORKFLOW_TRANSITION' },
     });
     assert.ok(audits.length >= 1);
+  });
+
+  it('H2 — repeated transition idempotency key returns the first result', async () => {
+    const started = await start1Instance();
+    const key = `wf-idem-${suffix}-${Math.random()}`;
+    const init = {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transitionCode: 'REQUEST_INFORMATION', idempotencyKey: key }),
+    };
+    const first = await json(base, `/api/v2/workflows/instances/${started.body.id}/transition`, init);
+    const repeated = await json(base, `/api/v2/workflows/instances/${started.body.id}/transition`, init);
+    assert.equal(first.status, 200);
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.body.id, first.body.id);
+    assert.equal(repeated.body.currentStepCode, first.body.currentStepCode);
   });
 
   it('I — getCurrentStep and getTasks endpoints', async () => {

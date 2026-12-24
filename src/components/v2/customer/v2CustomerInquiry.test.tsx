@@ -328,7 +328,7 @@ describe('V2 Wave 1 — Customer Inquiry', () => {
     assert.equal(isV2PlatformPath('/v2/modules/customer'), true);
 
     const customer = user({ userType: 'customer' });
-    const internal = user({ userType: 'internal' });
+    const internal = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] }); // V2 is the administrator's (item 28)
     assert.deepEqual(
       resolveShellNavigation({
         isAuthenticated: true,

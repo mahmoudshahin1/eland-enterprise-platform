@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { inquiryRowStage } from '../../inquiry-quotation/inquiryCardLead';
+import { inquiryVersionValueLabel } from '../../inquiry-quotation/inquiryVersionValue';
+import { Link, useNavigate } from 'react-router-dom';
+import { shouldOpenOnRowClick } from '../../ui/rowClick';
 import { useAuth } from '../../../context/AuthContext';
 import { v2CustomerInquiryDetailPath } from '../../../app/shellRoutes';
 import {
@@ -7,10 +10,11 @@ import {
   formatInquiryStatus,
   type CommercialInquiryDto,
 } from '../../../services/commercialInquiryApiService';
-import { Card, EmptyState, ErrorState, PageHeader, PermissionState, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
+import { EmptyState, ErrorState, LoadingState, PageHeader, PermissionState, QuotationVersionLabel, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '../../ui';
 import { classifyCustomerInquiryError, customerInquiryListRow } from './v2CustomerInquiryPresentation';
 
 export function V2CustomerQuotationsPage() {
+  const navigate = useNavigate();
   const { jwtToken } = useAuth();
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'empty' | 'error' | 'unauthorized' | 'forbidden'>(
     'loading'
@@ -59,9 +63,7 @@ export function V2CustomerQuotationsPage() {
         description="Issued and in-progress quotations for your account. Internal cost build-up is not shown."
       />
       {loadState === 'loading' ? (
-        <p className="text-sm text-slate-600" aria-live="polite">
-          Loading quotations…
-        </p>
+        <LoadingState text="Loading quotations…" />
       ) : null}
       {loadState === 'error' ? (
         <ErrorState
@@ -78,13 +80,13 @@ export function V2CustomerQuotationsPage() {
         />
       ) : null}
       {loadState === 'ready' ? (
-        <Card>
           <Table>
             <THead>
               <Tr>
                 <Th>Inquiry</Th>
                 <Th>Quotation</Th>
                 <Th>Status</Th>
+                <Th numeric>Value</Th>
                 <Th>Date</Th>
               </Tr>
             </THead>
@@ -92,7 +94,18 @@ export function V2CustomerQuotationsPage() {
               {rows.map((inquiry) => {
                 const row = customerInquiryListRow(inquiry);
                 return (
-                  <Tr key={inquiry.id}>
+                  <Tr
+                    key={inquiry.id}
+                    tabIndex={0}
+                    // Phase 6: a click anywhere on the row opens the quotation's inquiry.
+                    className="cursor-pointer"
+                    onClick={(event) => {
+                      if (shouldOpenOnRowClick(event)) navigate(v2CustomerInquiryDetailPath(inquiry.id));
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && event.key === 'Enter') navigate(v2CustomerInquiryDetailPath(inquiry.id));
+                    }}
+                  >
                     <Td>
                       <Link
                         to={v2CustomerInquiryDetailPath(inquiry.id)}
@@ -101,17 +114,28 @@ export function V2CustomerQuotationsPage() {
                         {row.inquiryNumber}
                       </Link>
                     </Td>
-                    <Td>{row.commercialState}</Td>
                     <Td>
-                      <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status)} />
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        <span>{row.commercialState}</span>
+                        {inquiry.quotations?.[0]?.quotationNumber ? (
+                          <QuotationVersionLabel quotation={inquiry.quotations[0]} inquiry={inquiry} />
+                        ) : null}
+                      </span>
                     </Td>
+                    <Td>
+                      <StatusBadge
+                        status={inquiry.status}
+                        label={formatInquiryStatus(inquiry.status)}
+                        stage={inquiryRowStage(inquiry)}
+                      />
+                    </Td>
+                    <Td numeric>{inquiryVersionValueLabel(inquiry)}</Td>
                     <Td>{row.date}</Td>
                   </Tr>
                 );
               })}
             </TBody>
           </Table>
-        </Card>
       ) : null}
     </div>
   );

@@ -50,6 +50,12 @@ type ReadinessRow = {
   blockingReasons?: string[];
 };
 
+/** A costing calculation in the audit trail (validate, calculate, preview or a costing run). */
+export function isCostingCalculationEvent(row: Record<string, unknown>): boolean {
+  const action = String(row.action || '').toUpperCase();
+  return ['VALIDATE', 'CALCULATE', 'PREVIEW', 'COSTING'].some((t) => action.includes(t));
+}
+
 function isToday(value: unknown): boolean {
   if (!value) return false;
   const d = new Date(String(value));
@@ -84,14 +90,8 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
       .catch(() => setReadiness([]));
   }, [token]);
 
-  const costingAuditRows = useMemo(
-    () =>
-      data.audit.filter((row) => {
-        const action = String(row.action || '').toUpperCase();
-        return ['VALIDATE', 'CALCULATE', 'PREVIEW', 'COSTING'].some((t) => action.includes(t));
-      }),
-    [data.audit]
-  );
+  // One source for the Today counter, the trend and the Recent list, so they never disagree.
+  const costingAuditRows = useMemo(() => data.audit.filter(isCostingCalculationEvent), [data.audit]);
 
   const calculationsToday = useMemo(
     () => costingAuditRows.filter((row) => isToday(row.at || row.createdAt)).length,
@@ -174,9 +174,8 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
     for (const row of data.audit) {
       const key = String(row.at || row.createdAt || '').slice(0, 10);
       if (!days[key]) continue;
-      const action = String(row.action || '').toUpperCase();
       const entity = String(row.entity || '');
-      if (['VALIDATE', 'CALCULATE', 'PREVIEW'].some((t) => action.includes(t))) days[key].calculations += 1;
+      if (isCostingCalculationEvent(row)) days[key].calculations += 1;
       if (entity.includes('RawMaterialPrice') || entity.includes('ImportBatch')) days[key].priceUpdates += 1;
     }
     return Object.values(days);
@@ -224,10 +223,10 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
         />
         <CostingKpiCard
           label="Costing Calculations (Today)"
-          value={loading ? '…' : calculationsToday || d?.costingRuns.completed || '—'}
+          value={loading ? '…' : calculationsToday}
           icon={Calculator}
           tone="orange"
-          subtitle={calculationsToday ? 'From audit events today' : 'Last 30 days if no runs today'}
+          subtitle="Calculated today; the latest are listed below"
         />
         <CostingKpiCard
           label="Materials Updated (30 Days)"
@@ -295,16 +294,22 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
               <CostingTable>
                 <thead>
                   <tr>
-                    <CostingTh>Cable</CostingTh>
+                    <CostingTh>Record</CostingTh>
                     <CostingTh>User</CostingTh>
                     <CostingTh>Calculated On</CostingTh>
                     <CostingTh>Status</CostingTh>
                   </tr>
                 </thead>
                 <tbody>
-                  {costingAuditRows.slice(0, 6).map((row) => (
+                  {costingAuditRows.slice(0, 6).map((row) => {
+                    const rawId = String(row.entityId || '—');
+                    const isCuid = /^c[a-z0-9]{20,}$/i.test(rawId);
+                    const displayLabel = isCuid
+                      ? String(row.entity || 'Costing Event').replace(/([a-z])([A-Z])/g, '$1 $2')
+                      : rawId;
+                    return (
                     <tr key={String(row.id)} className="hover:bg-slate-50">
-                      <CostingTd className="font-mono text-xs">{String(row.entityId || '—')}</CostingTd>
+                      <CostingTd className="font-mono text-xs" title={rawId}>{displayLabel}</CostingTd>
                       <CostingTd>{String(row.actorName || '—')}</CostingTd>
                       <CostingTd className="text-xs text-slate-500">
                         {row.at ? new Date(String(row.at)).toLocaleString() : '—'}
@@ -313,7 +318,8 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
                         <CostingBadge tone={statusTone(String(row.action))}>{String(row.action || '—')}</CostingBadge>
                       </CostingTd>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </CostingTable>
             </div>
@@ -322,7 +328,7 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
       </div>
 
       <div className="grid lg:grid-cols-3 gap-4">
-        <CostingCard title="Costing Readiness" subtitle="ELAND regression cable matrix">
+        <CostingCard title="Costing Readiness" subtitle="Sample cables checked for complete costing data">
           {readiness.length === 0 ? (
             <CostingEmptyState title="Readiness not loaded" hint="Requires costing preview permission." />
           ) : (

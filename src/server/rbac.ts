@@ -1,11 +1,41 @@
-import { issue } from '../platform/errors/domainError';
+import { DomainError, issue } from '../platform/errors/domainError';
 import { assertCustomerBusinessScope } from './customerScope';
 import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
+import { isInternalTabAllowed, type InternalNavTab } from '../domain/internalNavPolicy';
 
 function denyIfMissingGranular(actor: RequestActor, allowed: Array<[string, string, string]>): boolean {
   if (!actor.permissionCodes || actor.permissionCodes.length === 0) return false;
   return !allowed.some(([m, r, a]) => hasPermission(actor, m, r, a));
+}
+
+/**
+ * The role menus (src/domain/internalNavPolicy.ts) decide which department pages a role works in; the server
+ * follows the same lists, so a page a menu hides is not served by its API either. The administrator and roles
+ * the policy does not list keep the permission-driven checks; customers are checked by their own rules.
+ */
+function roleWorksInTab(actor: RequestActor, tab: InternalNavTab): boolean {
+  if (actor.userType === 'customer') return true;
+  return isInternalTabAllowed(tab, [...(actor.roles || []), actor.role || ''].filter(Boolean));
+}
+
+export function assertRoleWorksInTab(actor: RequestActor, tab: InternalNavTab, message: string): void {
+  if (!roleWorksInTab(actor, tab)) throw issue('UNAUTHORIZED', message);
+}
+
+/** Creating or changing inquiries and quotations is Sales work (Finance and the others only view them), as a yes or no. */
+export function canWriteCommercialRecords(actor: RequestActor): boolean {
+  return roleWorksInTab(actor, 'sales_quotations');
+}
+
+/** The same rule as canWriteCommercialRecords, refusing with 403. */
+export function assertCanWriteCommercialRecords(actor: RequestActor): void {
+  if (!canWriteCommercialRecords(actor)) throw issue('UNAUTHORIZED', 'Your role can view quotations but not create or change them.');
+}
+
+/** The audit trail page: administrator, auditor and the Costing team (the same list as its menu entry). */
+export function assertCanOpenAuditTrail(actor: RequestActor): void {
+  assertRoleWorksInTab(actor, 'audit_trail', 'Your role cannot view the audit trail.');
 }
 
 /** Legacy module flags: costing approvals require costingPricing, not Technical Office. */
@@ -21,7 +51,7 @@ function denyIfNotCostingTeam(actor: RequestActor): boolean {
  */
 export function assertNotTechnicalOfficeEngineer(actor: RequestActor, what = 'this action'): void {
   const roles = new Set(
-    [...(actor.roles || []), actor.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[s-]+/g, '_')).filter(Boolean)
+    [...(actor.roles || []), actor.role || ''].map((r) => String(r).trim().toUpperCase().replace(/[\s-]+/g, '_')).filter(Boolean)
   );
   if (!roles.has('TECHNICAL_OFFICE_ENGINEER')) return;
   if (roles.has('TECHNICAL_OFFICE_MANAGER') || roles.has('SYSTEM_ADMINISTRATOR')) return;
@@ -174,51 +204,62 @@ export function assertCanApproveCustomCable(actor: RequestActor): void {
   }
 }
 
+function assertNotTechnicalOfficeEngineerForGovernance(actor: RequestActor, what: string): void {
+  try {
+    assertNotTechnicalOfficeEngineer(actor, what);
+  } catch (err) {
+    if (err instanceof DomainError && err.code === 'UNAUTHORIZED') {
+      throw issue('FORBIDDEN', err.message, err.details);
+    }
+    throw err;
+  }
+}
+
 export function assertCanApproveEngineeringMapping(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'engineering mapping approval');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required for engineering mapping approval.');
   }
+  assertNotTechnicalOfficeEngineerForGovernance(actor, 'engineering mapping approval');
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot approve engineering mappings.');
+    throw issue('FORBIDDEN', 'Customer users cannot approve engineering mappings.');
   }
   if (denyIfMissingGranular(actor, [['ENGINEERING', 'MAPPING', 'APPROVE']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve engineering mappings.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve engineering mappings.');
   }
 }
 
 export function assertCanEditEngineeringMapping(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'engineering mapping changes');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to edit engineering mappings.');
   }
+  assertNotTechnicalOfficeEngineerForGovernance(actor, 'engineering mapping changes');
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot create or edit engineering mappings.');
+    throw issue('FORBIDDEN', 'Customer users cannot create or edit engineering mappings.');
   }
   if (denyIfMissingGranular(actor, [['ENGINEERING', 'MAPPING', 'UPDATE']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to edit engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to edit engineering mappings.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to edit engineering mappings.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to edit engineering mappings.');
   }
 }
 
 export function assertCanApproveBomGovernance(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'BOM governance approval');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required for BOM governance approval.');
   }
+  assertNotTechnicalOfficeEngineerForGovernance(actor, 'BOM governance approval');
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot approve BOM governance decisions.');
+    throw issue('FORBIDDEN', 'Customer users cannot approve BOM governance decisions.');
   }
   if (denyIfMissingGranular(actor, [['BOM', 'BOM_CONFLICT', 'APPROVE']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve BOM governance decisions.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve BOM governance decisions.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized to approve BOM governance decisions.');
+    throw issue('FORBIDDEN', 'Your role is not authorized to approve BOM governance decisions.');
   }
 }
 
@@ -227,13 +268,13 @@ export function assertCanInvestigateBomGovernance(actor: RequestActor): void {
     throw issue('UNAUTHORIZED', 'Sign in is required for BOM governance investigation.');
   }
   if (actor.userType === 'customer') {
-    throw issue('UNAUTHORIZED', 'Customer users cannot perform BOM governance actions.');
+    throw issue('FORBIDDEN', 'Customer users cannot perform BOM governance actions.');
   }
   if (denyIfMissingGranular(actor, [['BOM', 'BOM_CONFLICT', 'ASSIGN'], ['BOM', 'BOM_CONFLICT', 'RESOLVE'], ['BOM', 'BOM_CONFLICT', 'VIEW']])) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized for BOM governance.');
+    throw issue('FORBIDDEN', 'Your role is not authorized for BOM governance.');
   }
   if (actor.permissions && actor.permissions.technicalOffice === false && actor.permissions.masterData === false) {
-    throw issue('UNAUTHORIZED', 'Your role is not authorized for BOM governance.');
+    throw issue('FORBIDDEN', 'Your role is not authorized for BOM governance.');
   }
 }
 
@@ -359,7 +400,8 @@ export function assertCanViewServiceCase(actor: RequestActor): void {
   if (denyIfMissingGranular(actor, [['COMMERCIAL', 'SERVICE_CASE', 'VIEW'], ['COMMERCIAL', 'SERVICE_CASE', 'CREATE']])) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to view customer service cases.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -371,7 +413,8 @@ export function assertCanCreateServiceCase(actor: RequestActor): void {
   if (denyIfMissingGranular(actor, [['COMMERCIAL', 'SERVICE_CASE', 'CREATE']])) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to create customer service cases.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -383,7 +426,8 @@ export function assertCanUpdateServiceCase(actor: RequestActor): void {
   if (denyIfMissingGranular(actor, [['COMMERCIAL', 'SERVICE_CASE', 'UPDATE'], ['COMMERCIAL', 'SERVICE_CASE', 'CREATE']])) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to update customer service cases.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -487,7 +531,8 @@ export function assertCanAccessInquiryOwnership(
   inquiryCustomerId: string,
   inquiryCustomerMasterId?: string | null
 ): void {
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
     const keys = new Set(
       [
@@ -505,6 +550,25 @@ export function assertCanAccessInquiryOwnership(
     if (!owned) {
       throw issue('UNAUTHORIZED', 'Access denied: You can only view your own commercial inquiries.');
     }
+  }
+}
+
+/**
+ * The ownership check as a route asks it: the refusal to answer with (403), or null when the actor may read the record. A check that failed for
+ * any other reason throws, so the route answers an error and never the record.
+ */
+export function inquiryOwnershipRefusal(
+  actor: RequestActor,
+  customerId: string,
+  customerMasterId?: string | null,
+  check: typeof assertCanAccessInquiryOwnership = assertCanAccessInquiryOwnership
+): DomainError | null {
+  try {
+    check(actor, customerId, customerMasterId);
+    return null;
+  } catch (err) {
+    if (err instanceof DomainError) return err;
+    throw err;
   }
 }
 
@@ -550,6 +614,7 @@ export function assertCanMutateCommercialFulfillment(actor: RequestActor): void 
     throw issue('UNAUTHORIZED', 'Customer users cannot create or change sales orders, agreements, or releases.');
   }
   assertCanManageQuotations(actor);
+  assertCanWriteCommercialRecords(actor);
 }
 
 export function assertCanMutateV2Quotation(actor: RequestActor): void {
@@ -557,6 +622,7 @@ export function assertCanMutateV2Quotation(actor: RequestActor): void {
     throw issue('UNAUTHORIZED', 'Customer users cannot create, price, approve, issue, or revise quotations.');
   }
   assertCanManageQuotations(actor);
+  assertCanWriteCommercialRecords(actor);
 }
 
 export function assertCanManagePricingRules(actor: RequestActor): void {
@@ -640,6 +706,8 @@ export function assertCanViewCostingFormulas(actor: RequestActor): void {
   if (denyIfNotCostingTeam(actor)) {
     throw issue('UNAUTHORIZED', 'Costing configuration is restricted to the Costing Team, not Technical Office.');
   }
+  // Costing Configuration is the Costing team's page (and the administrator's): its menu entry and its APIs agree.
+  assertRoleWorksInTab(actor, 'costing_pricing', 'Costing configuration is restricted to the Costing Team.');
 }
 
 export function assertCanManageCostingFormulas(actor: RequestActor): void {
@@ -740,13 +808,18 @@ export function assertCanViewCostingAudit(actor: RequestActor): void {
   }
 }
 
-/** Authenticated master-data / drum read+compute — deny anonymous; customers may read drums for packaging. */
-export function assertCanViewMasterDataCatalog(actor: RequestActor): void {
+/**
+ * Authenticated master-data read — deny anonymous. A customer is refused everything except the resource kinds on
+ * this explicit allowlist (drum fields/compute for packaging, cable read for their own catalog): fail-closed, not a
+ * blanket bypass, so a new master-data route is private to internal roles unless it opts a customer in by name.
+ */
+export function assertCanViewMasterDataCatalog(actor: RequestActor, resource?: 'DRUMS' | 'CABLES'): void {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view master data.');
   }
   if (actor.userType === 'customer') {
-    return;
+    if (resource === 'DRUMS' || resource === 'CABLES') return;
+    throw issue('UNAUTHORIZED', 'Customer users cannot view this master data.');
   }
   if (
     denyIfMissingGranular(actor, [
@@ -773,9 +846,9 @@ export function assertCanViewMasterDataCatalog(actor: RequestActor): void {
   }
 }
 
-/** Drum capacity / optimize / validate — signed-in only; same catalog gate as master reads. */
+/** Drum capacity / optimize / validate — signed-in only; same catalog gate as master reads, drums allowed for customers. */
 export function assertCanUseDrumOptimization(actor: RequestActor): void {
-  assertCanViewMasterDataCatalog(actor);
+  assertCanViewMasterDataCatalog(actor, 'DRUMS');
 }
 
 function denyIfMissingWorkflow(actor: RequestActor, action: string): boolean {
@@ -869,6 +942,13 @@ export function assertCanAdminWorkflow(actor: RequestActor): void {
   }
   if (denyIfMissingWorkflow(actor, 'ADMIN')) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to administer workflows.');
+  }
+}
+
+export function assertCanEmergencyPublishWorkflow(actor: RequestActor): void {
+  assertCanAdminWorkflow(actor);
+  if (actor.permissionCodes && actor.permissionCodes.length > 0 && denyIfMissingGranular(actor, [['WORKFLOW', 'TEMPLATE', 'EMERGENCY_PUBLISH']])) {
+    throw issue('UNAUTHORIZED', 'Your role is not authorized for emergency workflow publication.');
   }
 }
 
@@ -1098,15 +1178,19 @@ export function assertCanViewCustomerFinancialOffer(actor: RequestActor): void {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view the financial offer.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
     return;
   }
   assertCanViewFinancialOfferSnapshot(actor);
 }
 
+/**
+ * The company overview (/internal) is read-only and open to every internal role (owner decision, 17 Dec),
+ * Technical Office engineers included. Reports keep their own engineer refusal (assertCanViewReports).
+ */
 export function assertCanViewPlatformDashboard(actor: RequestActor): void {
-  assertNotTechnicalOfficeEngineer(actor, 'platform dashboards');
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view dashboards.');
   }
@@ -1146,7 +1230,8 @@ export function assertCanViewCustomerContainerStudy(actor: RequestActor): void {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view shipment status.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
     return;
   }
@@ -1159,6 +1244,24 @@ export function assertCanViewCustomerContainerStudy(actor: RequestActor): void {
   ) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to view customer shipment status.');
   }
+}
+
+/** Finance keeps the customer finance figures; the same permission lets a role enter or upload them. */
+export function canEnterFinanceData(actor: RequestActor): boolean {
+  return actor.userType !== 'customer' && hasPermission(actor, 'FINANCE', 'COLLECTION', 'VIEW');
+}
+
+/**
+ * Reading the customer finance figures (credit limit, receivables): Finance, who keeps them, and the roles that
+ * manage commercial inquiries (Sales reads the credit status on each opportunity).
+ */
+export function assertCanViewFinanceData(actor: RequestActor): void {
+  if (!actor.id && !actor.email && !actor.name) {
+    throw issue('UNAUTHORIZED', 'Sign in is required to view finance data.');
+  }
+  if (actor.userType === 'customer') throw issue('UNAUTHORIZED', 'Finance data is for internal users.');
+  if (canEnterFinanceData(actor)) return;
+  assertCanManageInquiry(actor);
 }
 
 /** Finance figures (credit limit, receivables) entered by hand or uploaded until D365 is connected. */

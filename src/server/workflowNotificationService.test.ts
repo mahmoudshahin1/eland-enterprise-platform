@@ -186,7 +186,7 @@ describe('Deep link and entity persisted on every in-app row', () => {
     await notifyWorkflowTransition('CUSTOMER_TO_TO', tcr, deps);
     assert.equal(rec.notifications.length, 2);
     for (const row of rec.notifications) {
-      assert.equal(row.link, `/internal/technical-office?tab=custom_cables&request=${REQ}`);
+      assert.equal(row.link, `/internal/technical-office/requests/${REQ}`);
       assert.equal(row.entityType, 'TechnicalOfficeRequest');
       assert.equal(row.entityId, REQ);
     }
@@ -196,7 +196,7 @@ describe('Deep link and entity persisted on every in-app row', () => {
     const { deps, rec } = makeDeps({ roleMembers: [] });
     await notifyWorkflowTransition('TO_SUBMITTED_FOR_APPROVAL', tcr, deps);
     assert.deepEqual(rec.notifications.map((n) => n.roleCode), ['TECHNICAL_OFFICE_MANAGER']);
-    assert.equal(rec.notifications[0].link, `/internal/technical-office?tab=custom_cables&request=${REQ}`);
+    assert.equal(rec.notifications[0].link, `/internal/technical-office/requests/${REQ}`);
     assert.equal(rec.notifications[0].entityType, 'TechnicalOfficeRequest');
   });
 
@@ -226,18 +226,18 @@ describe('Deep link and entity persisted on every in-app row', () => {
     assert.equal(rec.notifications[0].entityId, 'inq_1');
   });
 
-  it('inquiry-level events (no request) focus the inquiry in the Sales workbench and keep the inquiry entity', async () => {
+  it('inquiry-level events (no request) open the quotation in Sales and keep the inquiry entity', async () => {
     const { deps, rec } = makeDeps({ roleMembers: [{ userId: 'u1', email: 'rep@energya.com' }] });
     await notifyWorkflowTransition('CUSTOMER_TO_SALES', ctx, deps);
-    assert.equal(rec.notifications[0].link, '/internal/quotations?request=inq_1');
+    assert.equal(rec.notifications[0].link, '/internal/quotations?inquiry=inq_1');
     assert.equal(rec.notifications[0].entityType, 'CommercialInquiry');
     assert.equal(rec.notifications[0].entityId, 'inq_1');
   });
 
-  it('Sales owner copy: rows keep the inquiry entity and carry the request link', async () => {
+  it('Sales owner copy: rows keep the inquiry entity and open the quotation', async () => {
     const { deps, rec } = makeDeps({ users: [{ id: 's1', email: 's1@energya.com' }] });
     await notifySalesOwnersCopy('CUSTOMER_TO_TO_SALES_OWNER', { ...tcr, salesOwnerUserIds: ['s1'] }, deps);
-    assert.equal(rec.notifications[0].link, `/internal/quotations?request=${REQ}`);
+    assert.equal(rec.notifications[0].link, '/internal/quotations?inquiry=inq_1');
     assert.equal(rec.notifications[0].entityType, 'CommercialInquiry');
     assert.equal(rec.notifications[0].entityId, 'inq_1');
   });
@@ -246,6 +246,67 @@ describe('Deep link and entity persisted on every in-app row', () => {
     const { deps, rec } = makeDeps({ roleMembers: [{ userId: 'tl1', email: 'tl@energya.com' }] });
     await notifyWorkflowTransition('CUSTOMER_TO_TO', { ...tcr, baseUrl: 'https://app.example.com' }, deps);
     assert.ok(rec.emails.every((e) => e.entityType === 'CommercialInquiry' && e.entityId === 'inq_1'));
-    assert.ok(String(rec.emails[0].bodyText).includes(`Open: https://app.example.com/internal/technical-office?tab=custom_cables&request=${REQ}`));
+    assert.ok(String(rec.emails[0].bodyText).includes(`Open: https://app.example.com/internal/technical-office/requests/${REQ}`));
+  });
+});
+
+/**
+ * Owner decision (18 Dec, D3): the customer is never told when an engineer is assigned or reassigned, even when an
+ * administrator configured a notification rule addressed to the customer for those events.
+ */
+describe('engineer assignment never reaches the customer (D3)', () => {
+  function withRules(rules: Array<Record<string, unknown>>) {
+    const made = makeDeps({
+      customerUsers: [{ userAccountId: 'c1', email: 'buyer@eland.com' }],
+      users: [
+        { id: 'eng-1', email: 'eng1@energya.com' },
+        { id: 'eng-0', email: 'eng0@energya.com' },
+      ],
+      roleMembers: [{ userId: 'tl-1', email: 'lead@energya.com' }],
+    });
+    const getPrisma = made.deps.getPrisma as unknown as () => Record<string, unknown>;
+    const prisma = getPrisma();
+    made.deps.getPrisma = (() => ({
+      ...prisma,
+      notificationRule: {
+        findMany: async (q: { where: { eventCode: string } }) => rules.filter((r) => r.eventCode === q.where.eventCode),
+      },
+    })) as never;
+    return made;
+  }
+  const rule = (eventCode: string, recipientType: string, recipientValue = '') => ({
+    code: `R-${eventCode}-${recipientType}`,
+    eventCode,
+    recipientType,
+    recipientValue,
+    active: true,
+    status: 'ACTIVE',
+  });
+  const assignCtx = { ...ctx, requestNumber: 'TCR-2026-000003', engineerUserId: 'eng-1', previousEngineerUserId: 'eng-0' };
+
+  for (const event of ['TO_ASSIGNED_TO_ENGINEER', 'TO_REASSIGNED_FROM_ENGINEER'] as const) {
+    it(`${event}: a rule addressed to the customer is ignored; only the engineer hears`, async () => {
+      const { deps, rec, queries } = withRules([rule(event, 'CUSTOMER'), rule(event, 'customer_users')]);
+      const result = await notifyWorkflowTransition(event, assignCtx, deps);
+      const engineer = event === 'TO_ASSIGNED_TO_ENGINEER' ? 'eng-1' : 'eng-0';
+      assert.deepEqual(rec.notifications.map((n) => n.userAccountId), [engineer]);
+      assert.deepEqual(rec.emails.map((e) => e.toAddress), [`${engineer.replace('-', '')}@energya.com`]);
+      assert.ok(!queries.some((q) => 'customerUser' in q), 'the customer users are never looked up');
+      assert.equal(result.inAppCreated, 1);
+    });
+
+    it(`${event}: a rule for staff still applies, and a mixed rule set still leaves the customer out`, async () => {
+      const { deps, rec, queries } = withRules([rule(event, 'CUSTOMER'), rule(event, 'ROLE', 'TECHNICAL_OFFICE_MANAGER')]);
+      await notifyWorkflowTransition(event, assignCtx, deps);
+      assert.deepEqual(rec.notifications.map((n) => n.userAccountId), ['tl-1']);
+      assert.deepEqual(rec.emails.map((e) => e.toAddress), ['lead@energya.com']);
+      assert.ok(!queries.some((q) => 'customerUser' in q));
+    });
+  }
+
+  it('other events keep their customer rules (Sales → Customer)', async () => {
+    const { deps, rec } = withRules([rule('TO_REJECTED', 'CUSTOMER')]);
+    await notifyWorkflowTransition('TO_REJECTED', assignCtx, deps);
+    assert.deepEqual(rec.notifications.map((n) => n.userAccountId), ['c1']);
   });
 });

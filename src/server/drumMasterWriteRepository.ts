@@ -2,6 +2,7 @@
  * Drum Master writes for Task 04 SoT cutover (additive; separate from WIP-heavy masterDataRoutes).
  */
 
+import type { Prisma } from '@prisma/client';
 import { DrumMasterRecord } from '../types';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { resolveDrumEngineeringFields } from '../services/drumMasterService';
@@ -10,6 +11,7 @@ import {
   committableDrumExcelRows,
   summarizeDrumExcelPreview,
   validateApprovedDrumTemplateHeaders,
+  type DrumExcelPreviewRow,
 } from '../domain/drumMasterExcelImport';
 import { getPrisma } from './db';
 import { drumFromRow } from './masterDataDto';
@@ -43,6 +45,23 @@ function validateDrumGeometry(input: {
   }
 }
 
+/** R13-7B: a lagged value, when entered, is a number above zero (an empty one stays "not entered"; nothing is estimated). */
+function validateLaggedValues(drum: Pick<DrumMasterRecord, 'laggedEmptyDrumNetWeightKg' | 'laggedOuterDiameterMm' | 'laggedOuterWidthMm'>) {
+  const fields: Array<[string, number | null | undefined]> = [
+    ['Lagged empty weight', drum.laggedEmptyDrumNetWeightKg],
+    ['Lagged outer diameter', drum.laggedOuterDiameterMm],
+    ['Lagged outer width', drum.laggedOuterWidthMm],
+  ];
+  for (const [label, value] of fields) {
+    if (value === null || value === undefined) continue;
+    if (!Number.isFinite(value) || value <= 0) {
+      const err = new Error(`${label} must be a number above zero, or left empty.`);
+      (err as Error & { code: string }).code = 'VALIDATION';
+      throw err;
+    }
+  }
+}
+
 function drumWriteData(drum: DrumMasterRecord) {
   return {
     drumType: drum.drumType || null,
@@ -57,6 +76,9 @@ function drumWriteData(drum: DrumMasterRecord) {
     maxWeight: drum.maxWeight ?? null,
     clearanceMm: drum.clearanceMm ?? null,
     emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null,
+    laggedEmptyDrumNetWeightKg: drum.laggedEmptyDrumNetWeightKg ?? null,
+    laggedOuterDiameterMm: drum.laggedOuterDiameterMm ?? null,
+    laggedOuterWidthMm: drum.laggedOuterWidthMm ?? null,
     capacityUom: 'CONFIGURATION_REQUIRED',
     dimensionUnitNote: 'SOURCE_UNIT_NOT_IN_FILE',
     status: drum.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -118,6 +140,7 @@ export async function createDrum(
     throw err;
   }
   validateDrumGeometry(input);
+  validateLaggedValues(input);
   const engineering = resolveDrumEngineeringFields(input.capacity, {
     clearanceMm: input.clearanceMm,
     maxLoadKg: input.maxWeight,
@@ -169,6 +192,7 @@ export async function updateDrum(
     capacity: input.capacity ?? merged.capacity,
   };
   validateDrumGeometry(next);
+  validateLaggedValues(next);
   const engineering = resolveDrumEngineeringFields(next.capacity, {
     clearanceMm: input.clearanceMm !== undefined ? input.clearanceMm : next.clearanceMm,
     maxLoadKg: input.maxWeight !== undefined ? input.maxWeight : next.maxWeight,
@@ -225,6 +249,38 @@ export async function previewDrumExcel(rows: Record<string, unknown>[]) {
   return { rows: previewRows, summary: summarizeDrumExcelPreview(previewRows), existingCount: existing.length };
 }
 
+/**
+ * One NEW or UPDATE row of a classified drum file, written inside the caller's transaction with its audit entry. The Drum Master's Excel
+ * import and the cable import (R13-14.6) both write drums here. `from` ends the audit message ("from Excel (file)").
+ */
+export async function writeDrumExcelRowTx(
+  tx: Prisma.TransactionClient,
+  row: DrumExcelPreviewRow,
+  before: unknown,
+  actor: { id?: string | null; name?: string | null; email?: string | null },
+  from: string
+): Promise<DrumMasterRecord> {
+  const uploaded = row.uploaded!;
+  validateDrumGeometry(uploaded);
+  const isNew = row.status === 'NEW';
+  const written = isNew
+    ? await tx.drumMaster.create({ data: { drumCode: uploaded.drumCode, ...drumWriteData(uploaded) } })
+    : await tx.drumMaster.update({ where: { drumCode: uploaded.drumCode }, data: drumWriteData(uploaded) });
+  await tx.auditEvent.create({
+    data: {
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'DrumMaster',
+      entityId: uploaded.drumCode,
+      action: isNew ? 'CREATE' : 'UPDATE',
+      ...(isNew ? {} : { oldValue: jsonSafe(before) }),
+      newValue: jsonSafe(written),
+      message: `Drum ${uploaded.drumCode} ${isNew ? 'created' : 'updated'} ${from}`,
+    },
+  });
+  return drumFromRow(written);
+}
+
 export async function commitDrumExcel(
   rows: Record<string, unknown>[],
   actor: { id?: string; name?: string; email?: string },
@@ -249,44 +305,10 @@ export async function commitDrumExcel(
   const updated: DrumMasterRecord[] = [];
   await prisma.$transaction(async (tx) => {
     for (const row of committable) {
-      const uploaded = row.uploaded;
-      if (!uploaded) continue;
-      validateDrumGeometry(uploaded);
-      if (row.status === 'NEW') {
-        const createdRow = await tx.drumMaster.create({
-          data: { drumCode: uploaded.drumCode, ...drumWriteData(uploaded) },
-        });
-        await tx.auditEvent.create({
-          data: {
-            actorId: actor.id,
-            actorName: actor.name || actor.email,
-            entity: 'DrumMaster',
-            entityId: uploaded.drumCode,
-            action: 'CREATE',
-            newValue: jsonSafe(createdRow),
-            message: `Drum ${uploaded.drumCode} created from Excel${sourceFile ? ` (${sourceFile})` : ''}`,
-          },
-        });
-        created.push(drumFromRow(createdRow));
-        continue;
-      }
-      const updatedRow = await tx.drumMaster.update({
-        where: { drumCode: uploaded.drumCode },
-        data: drumWriteData(uploaded),
-      });
-      await tx.auditEvent.create({
-        data: {
-          actorId: actor.id,
-          actorName: actor.name || actor.email,
-          entity: 'DrumMaster',
-          entityId: uploaded.drumCode,
-          action: 'UPDATE',
-          oldValue: jsonSafe(existingRows.find((item) => item.drumCode === uploaded.drumCode)),
-          newValue: jsonSafe(updatedRow),
-          message: `Drum ${uploaded.drumCode} updated from Excel${sourceFile ? ` (${sourceFile})` : ''}`,
-        },
-      });
-      updated.push(drumFromRow(updatedRow));
+      if (!row.uploaded) continue;
+      const before = existingRows.find((item) => item.drumCode === row.uploaded!.drumCode);
+      const written = await writeDrumExcelRowTx(tx, row, before, actor, `from Excel${sourceFile ? ` (${sourceFile})` : ''}`);
+      (row.status === 'NEW' ? created : updated).push(written);
     }
     await tx.auditEvent.create({
       data: {

@@ -1,53 +1,32 @@
 import React, { useState, useMemo } from 'react';
+import { issuedOfferNumber, offerFileStem } from '../../domain/quotationDraftNumber';
 import {
   FileText,
   ShieldCheck,
-  CheckCircle2,
-  Cpu,
   Layers,
   Award,
-  ExternalLink,
   ChevronRight,
   Download,
-  Info,
-  Printer,
 } from 'lucide-react';
-import {
-  resolveInquiryLineTotalLengthMeters,
-  type CommercialInquiryDto,
-  type CommercialInquiryLineDto,
+import type {
+  CommercialInquiryDto,
+  CommercialInquiryLineDto,
 } from '../../services/commercialInquiryApiService';
 import { fetchDrumScheduleDocument, fetchV2QuotationDocument, type V2QuotationDto } from '../../services/v2QuotationApiService';
 import { DEFAULT_VIP_CABLES } from '../customer/vipCableCatalogData';
 import { TdsViewerModal } from '../tds/TdsViewer';
 import { TdsMultiDocumentPanel } from '../tds/TdsMultiDocumentPanel';
-import { resolveInquiryCommercialTotals } from '../../domain/inquiryGrandTotal';
-
-function extractConductorWeight(desc: string, conductorMaterial?: string): { cuWeightKgPerKm: number; alWeightKgPerKm: number } {
-  const isAlu =
-    conductorMaterial?.toLowerCase().includes('alu') ||
-    desc.toLowerCase().includes('al /') ||
-    desc.toLowerCase().includes('al/');
-  const coreMatch = desc.match(/(\d+)\s*[xX*]\s*(\d+)/);
-  const cores = coreMatch ? parseInt(coreMatch[1], 10) : 1;
-  const sizeMatch = desc.match(/(\d+(?:\.\d+)?)\s*mm/i);
-  const size = coreMatch ? parseInt(coreMatch[2], 10) : (sizeMatch ? parseFloat(sizeMatch[1]) : 300);
-  
-  const totalCrossSection = cores * size;
-  if (isAlu) {
-    return {
-      cuWeightKgPerKm: 0,
-      alWeightKgPerKm: Math.round(totalCrossSection * 2.75 * 100) / 100,
-    };
-  } else {
-    // Copper density ~8.89 g/cm3 with stranding factor ~0.988 for compact RMC -> ~8.78289 kg/(km*mm2)
-    // 4 * 300 * 8.78289 = 10,539.47 kg/km
-    return {
-      cuWeightKgPerKm: Math.round(totalCrossSection * 8.7828916 * 100) / 100,
-      alWeightKgPerKm: 0,
-    };
-  }
-}
+import { MissingDataPriceWarning } from '../common/MissingDataPriceWarning';
+import {
+  ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
+  NOT_SET,
+  draftOfferMarking,
+  offerFreightInCablePrices,
+  offerQuotationNumberText,
+  presentText,
+  resolveCommercialOfferDisplayDocument,
+} from '../../domain/commercialOfferDocument';
+import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from '../../domain/financialOfferCustomerProjection';
 
 interface VipCommercialOfferDocumentViewerProps {
   inquiry: CommercialInquiryDto;
@@ -55,6 +34,8 @@ interface VipCommercialOfferDocumentViewerProps {
   jwtToken: string | null;
   preferredContainerType?: string | null;
   freightTotal?: number | null;
+  /** Every group's freight is inside the cable prices: the freight row reads "Included in cable prices", not 0.00. */
+  freightIncludedInPrices?: boolean;
 }
 
 export interface CableTdsSpecs {
@@ -290,18 +271,53 @@ export function resolveCableTdsSpecs(
   };
 }
 
+function formatOfferDate(isoValue: string | null | undefined): string {
+  if (!isoValue) return NOT_SET;
+  const parsed = new Date(isoValue);
+  if (!Number.isFinite(parsed.getTime())) return NOT_SET;
+  return parsed.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function splitOfferLineDescription(description: string): { main: string; subtitle: string } {
+  const parts = String(description || '').split('\n');
+  return {
+    main: parts[0] || NOT_SET,
+    subtitle: parts.slice(1).join(' ').trim(),
+  };
+}
+
 export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocumentViewerProps> = ({
   inquiry,
   quotation,
   jwtToken = null,
-  preferredContainerType = '40HQ',
   freightTotal = null,
+  freightIncludedInPrices = false,
 }) => {
-  const [expandedDocuments, setExpandedDocuments] = useState({ commercialOffer: false, tds: false });
+  const [expandedDocuments, setExpandedDocuments] = useState({ commercialOffer: false });
   const [tdsViewerOpen, setTdsViewerOpen] = useState(false);
-  const [selectedLineIndex, setSelectedLineIndex] = useState(0);
+  const [offerDownloadBusy, setOfferDownloadBusy] = useState(false);
+  const [offerDownloadError, setOfferDownloadError] = useState<string | null>(null);
   const [drumScheduleBusy, setDrumScheduleBusy] = useState(false);
   const [drumScheduleError, setDrumScheduleError] = useState<string | null>(null);
+
+  const lines = inquiry.lines || [];
+  const primaryLine: (CommercialInquiryLineDto & { cableMaterialNumber?: string }) | undefined = lines[0];
+
+  const resolvedOffer = useMemo(
+    () =>
+      resolveCommercialOfferDisplayDocument({
+        inquiry,
+        quotation,
+        freightTotal,
+        freightIncludedInPrices,
+      }),
+    [inquiry, quotation, freightTotal, freightIncludedInPrices]
+  );
+  const offerDoc = resolvedOffer.document;
 
   const downloadDrumSchedule = async () => {
     if (!jwtToken) return;
@@ -312,7 +328,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      anchor.download = `drum-schedule-${quotation?.quotationNumber || inquiry.inquiryNumber}.pdf`;
+      anchor.download = `drum-schedule-${offerFileStem(quotation, inquiry.inquiryNumber)}.pdf`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (err) {
@@ -322,224 +338,54 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
     }
   };
 
-  const lines = inquiry.lines || [];
-  const primaryLine: (CommercialInquiryLineDto & { cableMaterialNumber?: string }) | undefined =
-    lines[selectedLineIndex] || lines[0];
-
-  // Cable specs & dimensions
-  const desc = primaryLine?.cableDescription || 'Cu / XLPE / LSHF 0.6/1 kV 4X300 mm2 RMC IEC 60502-1';
-  const matCode = primaryLine?.materialNumber || primaryLine?.cableMaterialNumber || '10009536';
-  const totalLen = primaryLine ? resolveInquiryLineTotalLengthMeters(primaryLine) : 2000;
-  const drums = Number(
-    primaryLine?.drumSchedule?.rows?.reduce((s, r) => s + (Number(r.noOfDrums) || 0), 0) ||
-    primaryLine?.requestedQuantity ||
-    4
-  );
-  const cuttingLen = Number(
-    primaryLine?.drumSchedule?.rows?.[0]?.cuttingLengthM ||
-    primaryLine?.cuttingLengthMeters ||
-    (drums > 0 && totalLen > 0 ? Math.round(totalLen / drums) : 500)
-  );
-  const drumType =
-    primaryLine?.drumSchedule?.rows?.[0]?.drumCode ||
-    primaryLine?.drumType ||
-    'EWD2600-T26S';
-
-  const specs = resolveCableTdsSpecs(desc, primaryLine?.conductorMaterial, matCode);
-
-  // Quotation number & revision
-  // Never derive a quotation number from the inquiry: until the quotation loads there is no number to show.
-  const quoteNumber = quotation?.quotationNumber || 'Pending';
-  const revision = quotation?.versionNo || 1;
-  const quoteDate = new Date().toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-
-  // Currency & Prices
-  const currency = inquiry.currency || 'USD';
-  const productsTotal =
-    quotation?.sellingPrice ||
-    inquiry.commercialProductsTotal ||
-    (primaryLine?.sellingPrice ? Number(primaryLine.sellingPrice) : 121212.23);
-
-  const offerDestination = inquiry.commercialMetadata?.deliveryDestination
-    ? String(inquiry.commercialMetadata.deliveryDestination)
-    : null;
-  const resolvedFreight = resolveInquiryCommercialTotals({
-    productsTotal: productsTotal,
-    containerType: preferredContainerType || '40HQ',
-    destination: offerDestination,
-    containerCount: 1,
-  }).freightTotal;
-  const freightCost =
-    freightTotal != null && Number.isFinite(Number(freightTotal)) ? Number(freightTotal) : resolvedFreight || 0;
-
-  // Resolve individual line calculations, MOQ km, weights, and realistic line selling prices
-  const calculatedLines = useMemo(() => {
-    const parsed = lines.map((l, idx) => {
-      const lineTotalM = resolveInquiryLineTotalLengthMeters(l);
-      const kmNum = Math.max(
-        0.001,
-        (lineTotalM > 0 ? lineTotalM : (Number(l.requestedLengthMeters) || 2000)) / 1000
-      );
-      const kmStr = kmNum.toFixed(3);
-      const lineDrums = Number(
-        l.drumSchedule?.rows?.reduce((s, r) => s + (Number(r.noOfDrums) || 0), 0) ||
-        l.requestedQuantity ||
-        1
-      );
-      const lineCuttingM = Number(
-        l.drumSchedule?.rows?.[0]?.cuttingLengthM ||
-        l.cuttingLengthMeters ||
-        (lineDrums > 0 && lineTotalM > 0 ? Math.round(lineTotalM / lineDrums) : 500)
-      );
-      const lineCode = l.materialNumber || matCode;
-      const weights = extractConductorWeight(l.cableDescription || desc, l.conductorMaterial);
-      const qLine =
-        quotation?.lines?.find((ql) => ql.inquiryLineId === l.id || ql.lineNumber === l.lineNumber) ||
-        quotation?.lines?.[idx];
-
-      const explicitSellingPrice =
-        qLine?.sellingPrice != null && Number(qLine.sellingPrice) > 0
-          ? Number(qLine.sellingPrice)
-          : l.commercialLineTotal != null && Number(l.commercialLineTotal) > 0
-          ? Number(l.commercialLineTotal)
-          : null;
-
-      const matCost = Number(l.materialCost || 0);
-      const estimatedWeightCostBasis = kmNum * (weights.cuWeightKgPerKm + weights.alWeightKgPerKm * 0.5 + 200);
-
-      return {
-        line: l,
-        idx,
-        kmNum,
-        kmStr,
-        lineDrums,
-        lineCuttingM,
-        lineCode,
-        weights,
-        explicitSellingPrice,
-        matCost,
-        estimatedWeightCostBasis,
-      };
-    });
-
-    const totalProd = Number(productsTotal) || 0;
-    const hasAllExplicit = parsed.length > 0 && parsed.every((p) => p.explicitSellingPrice != null && p.explicitSellingPrice > 0);
-
-    if (hasAllExplicit) {
-      return parsed.map((p) => {
-        const lineTotal = p.explicitSellingPrice!;
-        const unitPriceKm = lineTotal / p.kmNum;
-        return { ...p, lineTotal, unitPriceKm };
-      });
-    }
-
-    const totalMatCost = parsed.reduce((sum, p) => sum + p.matCost, 0);
-    const useMatCost = totalMatCost > 0;
-    const totalBasis = useMatCost
-      ? totalMatCost
-      : parsed.reduce((sum, p) => sum + p.estimatedWeightCostBasis, 0);
-
-    return parsed.map((p) => {
-      let lineTotal: number;
-      if (p.explicitSellingPrice != null && parsed.length === 1) {
-        lineTotal = p.explicitSellingPrice;
-      } else if (totalBasis > 0) {
-        const basis = useMatCost ? p.matCost : p.estimatedWeightCostBasis;
-        lineTotal = Math.round(((basis / totalBasis) * totalProd) * 100) / 100;
-      } else {
-        lineTotal = Math.round((totalProd / Math.max(1, parsed.length)) * 100) / 100;
-      }
-      const unitPriceKm = lineTotal / p.kmNum;
-      return { ...p, lineTotal, unitPriceKm };
-    });
-  }, [lines, quotation?.lines, productsTotal, matCode, desc]);
-
-  const resolvedProductsTotal = useMemo(() => {
-    if (calculatedLines.length === 0) return Number(productsTotal);
-    return calculatedLines.reduce((sum, l) => sum + l.lineTotal, 0);
-  }, [calculatedLines, productsTotal]);
-
-  const resolvedGrandTotal = resolvedProductsTotal + freightCost;
-  const grandTotal = resolvedGrandTotal;
-
-  // Metal baseline rates
-  const copperRate = Number(inquiry.commercialMetadata?.copperPriceRate || 20000);
-  const aluminiumRate = Number(inquiry.commercialMetadata?.aluminiumPriceRate || 1500);
-
-  // Incoterm & Destination
-  const incoterm = inquiry.incoterms || 'DAP';
-  const rawDestination = inquiry.commercialMetadata?.deliveryDestination
-    ? String(inquiry.commercialMetadata.deliveryDestination)
-    : 'Doncaster';
-  const destination = rawDestination
-    .replace(/^(?:UK\s*\/\s*|DAP\s*\/\s*)+/gi, '')
-    .trim() || 'Doncaster';
-  const deliveryPlace = `${incoterm} ${destination}`;
-  const destinationDisplay = deliveryPlace;
-
-  const printCommercialOffer = (mode: 'print' | 'download') => {
+  const downloadCommercialOffer = async () => {
+    if (!quotation || !jwtToken || offerDownloadBusy) return;
     setExpandedDocuments((current) => ({ ...current, commercialOffer: true }));
-    const fileName = `${quotation?.quotationNumber || inquiry.inquiryNumber || 'commercial-offer'}.pdf`;
-    if (mode === 'download' && jwtToken) {
-      void fetchV2QuotationDocument(jwtToken, inquiry.id, { draft: !quotation?.issuedAt })
-        .then((blob) => {
-          const objectUrl = URL.createObjectURL(blob);
-          const anchor = document.createElement('a');
-          anchor.href = objectUrl;
-          anchor.download = fileName;
-          anchor.click();
-          window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-        })
-        .catch(() => {
-          document.body.dataset.vipPrintDocument = 'commercial_offer';
-          window.print();
-          delete document.body.dataset.vipPrintDocument;
-        });
-      return;
+    setOfferDownloadBusy(true);
+    setOfferDownloadError(null);
+    // Before issue: DRAFT-<inquiry>.pdf (no quotation number); once issued: <number>-REV<n>.pdf.
+    const issuedNumber = issuedOfferNumber(quotation);
+    const fileName = issuedNumber ? `${issuedNumber}-REV${offerDoc.versionNo}.pdf` : `${offerFileStem(null, inquiry.inquiryNumber)}.pdf`;
+    try {
+      const blob = await fetchV2QuotationDocument(jwtToken, inquiry.id, { draft: !quotation?.issuedAt });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = fileName;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setOfferDownloadError(err instanceof Error ? err.message : 'The commercial offer PDF could not be downloaded.');
+    } finally {
+      setOfferDownloadBusy(false);
     }
-    document.body.dataset.vipPrintDocument = 'commercial_offer';
-    window.setTimeout(() => {
-      window.print();
-      delete document.body.dataset.vipPrintDocument;
-    }, 80);
   };
 
+  const quoteNumberText = offerQuotationNumberText(offerDoc);
+  const quoteDate = formatOfferDate(offerDoc.generatedAt);
+  const currency = presentText(offerDoc.currency);
+  const resolvedProductsTotal = offerDoc.productsTotal ?? 0;
+  const freightCost = offerDoc.shipmentTotal ?? 0;
+  // The screen's live flag only speaks for a live draft; an issued offer shows what its own snapshot (and PDF) says.
+  const freightInCablePrices = offerFreightInCablePrices(
+    offerDoc,
+    resolvedOffer.source === 'LIVE_DRAFT' && freightIncludedInPrices
+  );
+  const resolvedGrandTotal = offerDoc.grandTotal ?? resolvedProductsTotal + freightCost;
+  const destinationDisplay = presentText(
+    [offerDoc.incoterms, offerDoc.destination].filter(Boolean).join(' ')
+  );
+
   return (
-    <div className="space-y-4 vip-document-print-root">
+    <div dir="ltr" className="space-y-4">
       <TdsViewerModal isOpen={tdsViewerOpen} materialNumber={primaryLine?.materialNumber} onClose={() => setTdsViewerOpen(false)} />
       <style>{`
         .vip-document-panel-content.is-collapsed { max-height: 0; overflow: hidden; }
         .vip-document-panel-content.is-expanded { max-height: none; overflow: visible; }
-        @media print {
-          @page { margin: 12mm; }
-          body[data-vip-print-document] * { visibility: hidden !important; position: static !important; }
-          body[data-vip-print-document="commercial_offer"] .vip-print-commercial-offer,
-          body[data-vip-print-document="commercial_offer"] .vip-print-commercial-offer *  { visibility: visible !important; }
-          body[data-vip-print-document="commercial_offer"] .vip-tds-panel { display: none !important; }
-          body[data-vip-print-document] .vip-print-commercial-offer .relative { position: relative !important; }
-          body[data-vip-print-document] .vip-print-commercial-offer .absolute { position: absolute !important; }
-          .vip-document-panel-content { max-height: none !important; overflow: visible !important; }
-          .vip-commercial-offer-panel,
-          .vip-tds-panel { overflow: visible !important; border: 0 !important; box-shadow: none !important; }
-          body[data-vip-print-document="commercial_offer"] .vip-print-commercial-offer {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            max-width: none !important;
-            margin: 0 !important;
-            border: 0 !important;
-            border-radius: 0 !important;
-            box-shadow: none !important;
-            background: white !important;
-          }
-          .vip-print-commercial-offer * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        }
       `}</style>
+
+      {/* Above the offer and outside its closed panel: read without opening anything. */}
+      <MissingDataPriceWarning warnings={quotation?.priceWarnings} />
 
       {/* Commercial Offer document controls and collapsible content */}
       <section className="vip-commercial-offer-panel overflow-hidden rounded-none border border-slate-200 bg-white shadow-sm">
@@ -554,37 +400,35 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
             <FileText className="h-4 w-4 text-brand-600" />
             <span>Commercial Offer</span>
             {quotation?.issuedAt ? (
-              <span className=" bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Official</span>
+              <span className="bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Official</span>
             ) : (
-              <span className=" bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Draft, not issued</span>
+              <span className="bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Draft, not issued</span>
             )}
           </button>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => printCommercialOffer('print')}
-              className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print
-            </button>
-            <button
-              type="button"
-              onClick={() => printCommercialOffer('download')}
-              className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              data-testid="offer-download-pdf"
+              disabled={!quotation || !jwtToken || offerDownloadBusy}
+              title={quotation ? '' : 'Available after Calculate'}
+              onClick={() => void downloadCommercialOffer()}
+              className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Download PDF
+              {offerDownloadBusy ? 'Preparing...' : 'Download PDF'}
             </button>
           </div>
         </div>
+        {offerDownloadError && (
+          <p role="alert" className="px-3.5 pb-2 text-xs text-red-700">
+            {offerDownloadError}
+          </p>
+        )}
         <div className={`vip-document-panel-content ${expandedDocuments.commercialOffer ? 'is-expanded' : 'is-collapsed'}`} aria-hidden={!expandedDocuments.commercialOffer} inert={!expandedDocuments.commercialOffer}>
 
-      {/* DOCUMENT VIEW 1: COMMERCIAL OFFER (REPLICA OF OFFICIAL ENERGYA DOCUMENT) */}
-        <div className="vip-print-commercial-offer bg-white border-2 border-slate-200 p-6 sm:p-8 space-y-6 text-[#122033] font-sans">
+        <div className="bg-white border-2 border-slate-200 p-6 sm:p-8 space-y-6 text-[#122033] font-sans">
           {/* Top Document Header */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-5 border-slate-200">
-            {/* Left: Energya Logo & Legal Header */}
             <div className="flex items-start gap-4">
               <img
                 src="/logo.png"
@@ -596,21 +440,22 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               />
               <div className="space-y-0.5 text-xs text-slate-600">
                 <h2 className="text-sm font-black text-[#003d7c] uppercase tracking-wide">
-                  Energya Power Cables
+                  {offerDoc.company.legalName}
                 </h2>
-                <p>97 Omar Bin El Khattab Street, Heliopolis, Cairo, Egypt</p>
-                <p>Tel: +20 2 2415 2371/2 | Fax: +20 2 2415 2470</p>
-                <p className="text-blue-700 font-medium">info@energyacables.com | www.energyacables.com</p>
+                {offerDoc.company.addressLines.map((addr) => (
+                  <p key={addr}>{addr}</p>
+                ))}
+                <p>Tel: {offerDoc.company.telephone} | Fax: {offerDoc.company.fax}</p>
+                <p className="text-blue-700 font-medium">{offerDoc.company.email} | {offerDoc.company.website}</p>
               </div>
             </div>
 
-            {/* Right: Hero Banner Tagline */}
             <div className="relative overflow-hidden rounded-none bg-brand-500 from-[#072A4C] to-[#003d7c] px-4 py-3 text-white text-right max-w-xs shadow-sm">
               <p className="text-xs font-bold uppercase tracking-wider text-blue-200">
-                Powering Industries · Connecting Lives
+                {ENERGYA_COMMERCIAL_OFFER_TEMPLATE.hero.lines.join(' · ')}
               </p>
               <p className="text-[10px] text-slate-300 font-semibold tracking-tight mt-0.5">
-                RELIABLE CABLES FOR A STRONGER TOMORROW
+                {ENERGYA_COMMERCIAL_OFFER_TEMPLATE.hero.caption}
               </p>
             </div>
           </div>
@@ -619,18 +464,23 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
           <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
             <div>
               <h1 className="text-2xl font-black text-[#003d7c] tracking-tight uppercase">
-                Commercial Offer
+                {offerDoc.draft ? 'Draft Commercial Offer' : 'Commercial Offer'}
               </h1>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-0.5">
-                Technical & Commercial Quotation
+                Technical &amp; Commercial Quotation
               </p>
+              {offerDoc.draft && (
+                <p data-testid="offer-draft-marking" className="mt-1 text-xs font-black uppercase tracking-wide text-red-700">
+                  {draftOfferMarking()} The quotation number is given when Sales issues the offer.
+                </p>
+              )}
             </div>
 
             <div className="flex border border-slate-300 rounded-none overflow-hidden divide-x divide-slate-300 text-xs bg-slate-50/60 shadow-sm">
               <div className="px-3.5 py-2 text-center">
                 <p className="text-[10px] uppercase font-bold text-slate-400">Quotation No.</p>
                 <p className="font-mono font-black text-[#003d7c] text-xs mt-0.5">
-                  {quoteNumber} REV.{revision}
+                  {quoteNumberText}
                 </p>
               </div>
               <div className="px-3.5 py-2 text-center">
@@ -639,58 +489,48 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               </div>
               <div className="px-3.5 py-2 text-center">
                 <p className="text-[10px] uppercase font-bold text-slate-400">Validity</p>
-                <p className="font-bold text-emerald-700 text-xs mt-0.5">48 Hours</p>
+                <p className="font-bold text-emerald-700 text-xs mt-0.5">{presentText(offerDoc.validityLabel)}</p>
               </div>
             </div>
           </div>
 
           {/* To / From Parties Grid & Greeting Box */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            {/* To Box */}
             <div className="rounded-none border border-slate-200 bg-slate-50/40 p-4 space-y-1">
               <p className="font-bold text-[11px] uppercase tracking-wider text-slate-400">To</p>
-              <p className="font-bold text-sm text-[#003d7c]">{inquiry.customerName || 'ELAND Cables'}</p>
-              <p className="font-bold text-xs text-slate-700 uppercase tracking-wide">{destination.toUpperCase()}</p>
-              <p className="text-slate-600 font-medium">{String(inquiry.commercialMetadata?.customerCountry || 'United Kingdom')}</p>
+              <p className="font-bold text-sm text-[#003d7c]">{presentText(offerDoc.customer.customerName)}</p>
+              <p className="font-bold text-xs text-slate-700 uppercase tracking-wide">{destinationDisplay}</p>
+              <p className="text-slate-600 font-medium">{presentText(offerDoc.customer.country)}</p>
               <p className="text-slate-700 pt-1">
-                <span className="font-semibold">Attn:</span> {inquiry.contactPerson || 'Eng. David Smith'}
+                <span className="font-semibold">Attn:</span> {presentText(offerDoc.customer.contactPerson)}
               </p>
               <p className="text-slate-500">
-                <span className="font-semibold">Your Ref.:</span> {inquiry.customerReference || inquiry.inquiryNumber || '155754'}
+                <span className="font-semibold">Your Ref.:</span> {presentText(offerDoc.customer.customerReference)}
               </p>
             </div>
 
-            {/* From Box */}
             <div className="rounded-none border border-slate-200 bg-slate-50/40 p-4 space-y-1">
               <p className="font-bold text-[11px] uppercase tracking-wider text-slate-400">From</p>
-              <p className="font-bold text-sm text-[#003d7c]">Energya Power Cables</p>
-              <p className="font-semibold text-slate-800">
-                {inquiry.salesAgent || 'Eng. Mohamed Ahmed'}
-              </p>
-              <p className="text-slate-500 text-[11px]">Export Coordinator / Commercial Sales</p>
+              <p className="font-bold text-sm text-[#003d7c]">{offerDoc.from.companyName}</p>
+              <p className="font-semibold text-slate-800">{presentText(offerDoc.customer.quotationOwner || offerDoc.from.name)}</p>
+              <p className="text-slate-500 text-[11px]">{presentText(offerDoc.from.title)}</p>
               <div className="pt-1 text-[11px] text-slate-600 space-y-0.5">
-                <p>@ info@energyacables.com</p>
-                <p>T +20 2 2415 2371/2</p>
-                <p>M +20 2 2415 2470</p>
+                <p>@ {offerDoc.from.email}</p>
+                <p>T {offerDoc.from.telephone}</p>
+                <p>M {offerDoc.from.mobile}</p>
               </div>
             </div>
 
-            {/* Greeting Letter Box */}
             <div className="rounded-none border border-blue-100 bg-blue-50/30 p-4 text-slate-700 text-[11.5px] leading-relaxed flex flex-col justify-between">
               <div>
-                <p className="font-bold text-slate-900 mb-1">
-                  Dear {inquiry.contactPerson ? inquiry.contactPerson.split(' ')[0] : 'Eng.'},
-                </p>
-                <p>
-                  Many thanks for your enquiry, please find our technical and commercial offer attached.
-                </p>
-                <p className="mt-1 text-slate-600">
-                  We trust this shall meet your requirements and in case of any further clarification required, please don&apos;t hesitate to contact me.
-                </p>
+                <p className="font-bold text-slate-900 mb-1">{offerDoc.greeting.salutation}</p>
+                <p className="whitespace-pre-line">{offerDoc.greeting.body}</p>
               </div>
               <div className="pt-2 text-[11px] border-t border-blue-200/50 mt-2">
-                <p className="font-semibold text-slate-900">Best Regards,</p>
-                <p className="font-medium text-slate-700">Export Coordinator · Energya Power Cables</p>
+                <p className="font-semibold text-slate-900">{offerDoc.greeting.signOff}</p>
+                <p className="font-medium text-slate-700">
+                  {offerDoc.greeting.signerTitle} · {offerDoc.greeting.companyName}
+                </p>
               </div>
             </div>
           </div>
@@ -707,7 +547,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                   <tr className="bg-[#003d7c] text-white text-[11px] font-bold uppercase tracking-wider">
                     <th className="py-2.5 px-3 w-10 text-center">#</th>
                     <th className="py-2.5 px-3">Description</th>
-                    <th className="py-2.5 px-3 text-center">MOQ (Km)</th>
+                    <th className="py-2.5 px-3 text-center">MOQ ({offerDoc.lines[0]?.quantityUom || 'Km'})</th>
                     <th className="py-2.5 px-3 text-center">CU Weight (kg/km)</th>
                     <th className="py-2.5 px-3 text-center">AL Weight (kg/km)</th>
                     <th className="py-2.5 px-3 text-right">Unit Price ({currency}/Km)</th>
@@ -715,222 +555,114 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-800">
-                  {calculatedLines.map((cl, idx) => {
-                    const l = cl.line;
+                  {offerDoc.lines.map((line) => {
+                    const { main, subtitle } = splitOfferLineDescription(line.itemDescription);
                     return (
-                      <tr key={l.id || idx} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
+                      <tr key={line.lineNumber} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-3 text-center font-bold text-slate-500">{line.lineNumber}</td>
                         <td className="py-3 px-3">
-                          <p className="font-bold text-slate-900">{l.cableDescription}</p>
-                          <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                            Code: {cl.lineCode} · {cl.lineDrums} Drums x {cl.lineCuttingM} m
-                          </p>
+                          <p className="font-bold text-slate-900">{main}</p>
+                          {subtitle ? (
+                            <p className="text-[11px] text-slate-500 font-mono mt-0.5">{subtitle}</p>
+                          ) : null}
                         </td>
-                        <td className="py-3 px-3 text-center font-mono font-medium">{cl.kmStr}</td>
-                        <td className="py-3 px-3 text-center font-mono">
-                          {cl.weights.cuWeightKgPerKm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <td className="py-3 px-3 text-center font-mono font-medium">
+                          {line.moqKm != null ? line.moqKm.toFixed(3) : NOT_SET}
                         </td>
                         <td className="py-3 px-3 text-center font-mono">
-                          {cl.weights.alWeightKgPerKm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {line.cuWeightKgPerKm != null
+                            ? line.cuWeightKgPerKm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                            : '—'}
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono">
+                          {line.alWeightKgPerKm != null
+                            ? line.alWeightKgPerKm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                            : '—'}
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-medium">
-                          {cl.unitPriceKm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {line.unitSellingPrice != null
+                            ? line.unitSellingPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                            : 'Unpriced'}
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
-                          {cl.lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {line.lineTotal != null
+                            ? line.lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                            : 'Unpriced'}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
-                {/* Table Totals Footer */}
                 <tfoot className="border-t-2 border-[#003d7c] bg-slate-50 font-sans text-xs">
                   <tr>
                     <td colSpan={5} className="py-2.5 px-3 font-semibold text-slate-700 text-right">
-                      Grand Total (Products)
+                      {offerDoc.productsTotalLabel}
                     </td>
                     <td colSpan={2} className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                      {currency} {Number(resolvedProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {currency} {resolvedProductsTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                   <tr className="border-t border-slate-200">
                     <td colSpan={5} className="py-2.5 px-3 font-semibold text-slate-700 text-right">
-                      Shipping ({deliveryPlace})
+                      {offerDoc.shippingLabel}
                     </td>
-                    <td colSpan={2} className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                      {currency} {Number(freightCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <td colSpan={2} className="py-2.5 px-3 text-right font-mono font-bold text-slate-900" data-testid="offer-freight-total">
+                      {freightInCablePrices
+                        ? CUSTOMER_FREIGHT_IN_CABLE_PRICES
+                        : `${currency} ${freightCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                     </td>
                   </tr>
                   <tr className="bg-[#003d7c] text-white font-bold">
                     <td colSpan={5} className="py-3 px-3 font-black text-right uppercase tracking-wider text-xs text-white">
-                      Grand Total {deliveryPlace}
+                      {offerDoc.grandTotalLabel}
                     </td>
                     <td colSpan={2} className="py-3 px-3 text-right font-mono font-black text-white text-sm">
-                      {currency} {Number(resolvedGrandTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {currency} {resolvedGrandTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
 
-            {/* Price Disclaimers */}
             <div className="text-[10px] text-slate-500 space-y-0.5 pt-1">
-              <p>* Prices are net and do not include any rebate, discount, taxes or any other cost not clearly mentioned in our offer.</p>
-              <p>** Shipping cost is subject to variation at the time of the order.</p>
-              <p className="font-bold text-red-600">** PRICES WILL VARY IF NUMBER OF ITEMS OR QUANTITIES CHANGE</p>
+              {offerDoc.notes.map((note, idx) => (
+                <p key={note} className={idx === offerDoc.notes.length - 1 ? 'font-bold text-red-600' : ''}>
+                  {'*'.repeat(idx === 0 ? 1 : 2)} {note}
+                </p>
+              ))}
             </div>
           </div>
 
-          {/* Section 2: TERMS & CONDITIONS */}
+          {/* Section 2: TERMS & CONDITIONS (from canonical snapshot/draft document) */}
           <div className="space-y-3 pt-3 border-t border-slate-200">
             <h3 className="text-sm font-black text-[#003d7c] uppercase tracking-wide">
               2. Terms &amp; Conditions
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              {/* 2.1 Price Adjustment */}
-              <div className="p-3.5 rounded-none border border-slate-200 bg-slate-50/50 space-y-1.5 md:col-span-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    1
-                  </span>
-                  <span className="font-bold text-slate-900 text-xs">2.1 Price Adjustment</span>
+              {offerDoc.terms.map((term, idx) => (
+                <div
+                  key={term.code}
+                  className={`p-3 rounded-none border border-slate-200 bg-slate-50/40 space-y-1.5 ${
+                    idx === 0 || idx === offerDoc.terms.length - 1 ? 'md:col-span-2' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
+                      {idx + 1}
+                    </span>
+                    <span className="font-bold text-slate-900 text-xs">
+                      2.{idx + 1} {term.title}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">{term.text}</p>
+                  {term.code === 'PRICE_ADJUSTMENT' && (
+                    <div className="p-2 rounded-none bg-white border border-slate-200 font-mono font-bold text-blue-900 text-center text-xs">
+                      {offerDoc.priceAdjustment.formula}
+                    </div>
+                  )}
                 </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Based on Copper price of <span className="font-bold font-mono text-slate-900">USD {copperRate.toLocaleString()} USD/MT</span> and Aluminium price of <span className="font-bold font-mono text-slate-900">USD {aluminiumRate.toLocaleString()} USD/MT</span>. Final prices shall be adjusted at the time of placing the order according to the following equation:
-                </p>
-                <div className="p-2.5 rounded-none bg-white border border-slate-200 font-mono font-bold text-blue-900 text-center text-xs">
-                  F.P. = U.P. + ((LME2 - LME1) * C.W. / 1000)
-                </div>
-                <p className="text-[10px] text-slate-500">
-                  <span className="font-bold">F.P.</span> Final Unit Price | <span className="font-bold">U.P.</span> Offered Unit Price | <span className="font-bold">LME2</span> LME official settlement price at time of order | <span className="font-bold">LME1</span> Offered Metal Base | <span className="font-bold">C.W.</span> Conductor weight (kg/km)
-                </p>
-              </div>
-
-              {/* 2.2 Packing */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    2
-                  </span>
-                  <span className="font-bold text-slate-900">2.2 Packing</span>
-                </div>
-                <p className="text-[11px] text-slate-600">Seaworthy export packing on wooden drums.</p>
-              </div>
-
-              {/* 2.3 Tolerance */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    3
-                  </span>
-                  <span className="font-bold text-slate-900">2.3 Tolerance</span>
-                </div>
-                <p className="text-[11px] text-slate-600">+/- 5% per drum.</p>
-              </div>
-
-              {/* 2.4 Delivery */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    4
-                  </span>
-                  <span className="font-bold text-slate-900">2.4 Delivery</span>
-                </div>
-                <p className="text-[11px] text-slate-600">Cables will be delivered {deliveryPlace}.</p>
-              </div>
-
-              {/* 2.5 Delivery Period */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    5
-                  </span>
-                  <span className="font-bold text-slate-900">2.5 Delivery Period</span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Expected dispatch 8-10 weeks, subject to confirmation at the time of placing the order. Please add 3-4 weeks for delivery under the stated incoterm, subject to shipping line availability.
-                </p>
-              </div>
-
-              {/* 2.6 Payment */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    6
-                  </span>
-                  <span className="font-bold text-slate-900">2.6 Payment</span>
-                </div>
-                <p className="text-[11px] text-slate-600">{inquiry.paymentTerms || '60 days from delivery by direct transfer to our bank account.'}</p>
-              </div>
-
-              {/* 2.7 Manufacturer */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    7
-                  </span>
-                  <span className="font-bold text-slate-900">2.7 Manufacturer</span>
-                </div>
-                <p className="text-[11px] text-slate-600">Energya Power Cables.</p>
-              </div>
-
-              {/* 2.8 Country of Origin */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    8
-                  </span>
-                  <span className="font-bold text-slate-900">2.8 Country of Origin</span>
-                </div>
-                <p className="text-[11px] text-slate-600">Egypt.</p>
-              </div>
-
-              {/* 2.9 Offer Validity */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    9
-                  </span>
-                  <span className="font-bold text-slate-900">2.9 Offer Validity</span>
-                </div>
-                <p className="text-[11px] text-slate-600">Our offer is valid for 48 hours from its date.</p>
-              </div>
-
-              {/* 2.10 VAT & Taxes */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    10
-                  </span>
-                  <span className="font-bold text-slate-900">2.10 VAT &amp; Duties</span>
-                </div>
-                <p className="text-[11px] text-slate-600">Offered prices are net; customs, duties and local taxes paid by buyer.</p>
-              </div>
-
-              {/* 2.11 Acceptance */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    11
-                  </span>
-                  <span className="font-bold text-slate-900">2.11 Acceptance</span>
-                </div>
-                <p className="text-[11px] text-slate-600">Inspection notice within six days of arrival.</p>
-              </div>
-
-              {/* 2.12 Warranty */}
-              <div className="p-3 rounded-none border border-slate-200 bg-slate-50/30 space-y-1 md:col-span-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
-                    12
-                  </span>
-                  <span className="font-bold text-slate-900">2.12 Warranty</span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Energya warrants the goods will be free from defects in material and workmanship for a period of 1 year from the date of the commercial invoice.
-                </p>
-              </div>
+              ))}
             </div>
           </div>
 
@@ -948,18 +680,16 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               </span>
             </div>
             <div className="text-right text-[11px] text-slate-400">
-              <p className="font-bold text-slate-700">More Than Cables · A Stronger Tomorrow</p>
-              <p>Energya Power Cables | Commercial Offer · Page 1 of 1</p>
+              <p className="font-bold text-slate-700">{offerDoc.footer.sloganLines.join(' · ')}</p>
+              <p>{offerDoc.company.legalName} | {offerDoc.footer.documentLabel} · Page 1 of 1</p>
             </div>
           </div>
         </div>
         </div>
       </section>
 
-      {/* Technical Data Sheets: one per cable, collapsed by default, Download All + per-cable download */}
       <TdsMultiDocumentPanel lines={lines} />
 
-      {/* Drum Schedule: its own PDF, separate from the commercial offer */}
       <section className="vip-drum-schedule-panel rounded-none border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
           <div className="flex min-h-10 flex-1 items-center gap-2 text-sm font-bold text-slate-800">

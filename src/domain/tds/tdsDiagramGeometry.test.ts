@@ -52,7 +52,24 @@ describe('TDS diagram geometry', () => {
     const numbers = scene.shapes.filter((s) => s.kind === 'text' && /^\d+$/.test(s.text)).map((s) => (s.kind === 'text' ? s.text : ''));
     assert.ok(numbers.length >= 4);
     assert.equal(new Set(numbers).size, numbers.length);
+    assert.deepEqual(
+      numbers.map(Number).sort((a, b) => a - b),
+      sheet.legend.map((l) => l.n),
+      'every legend layer has its own step and call-out'
+    );
     assert.ok(scene.shapes.some((s) => s.kind === 'circle' && s.fill === TDS_PALETTE.blue), 'call-out discs use the palette blue');
+  });
+
+  it('the cut-away draws helical wires and strands as curved paths that stay inside the view box', () => {
+    const sheet = buildTdsSheet(mvArmoured, { issuedOn });
+    const paths = buildCableHeroScene(sheet).shapes.filter((s): s is Extract<DiagramShape, { kind: 'path' }> => s.kind === 'path');
+    assert.ok(paths.filter((s) => !s.closed && s.stroke).length > 50, 'armour wires, screen wires and conductor strands');
+    for (const shape of paths) {
+      for (const [x, y] of shape.points) {
+        assert.ok(Number.isFinite(x) && Number.isFinite(y), 'finite point');
+        assert.ok(x >= 0 && x <= 930 && y >= 0 && y <= 238, `point ${x},${y} inside the view box`);
+      }
+    }
   });
 
   it('every number in every shape is finite', () => {

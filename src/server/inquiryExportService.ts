@@ -12,7 +12,15 @@ import {
   inquiryLineTotalLengthMeters,
 } from '../domain/inquiryLineExcelExport';
 import { issue } from '../platform/errors/domainError';
-import { resolveInquiryCommercialTotals, resolveSubmittedProductsTotal } from '../domain/inquiryGrandTotal';
+import {
+  inquiryFreightLabel,
+  resolveInquiryCommercialTotals,
+  resolveSubmittedProductsTotal,
+  withoutEstimatedFreight,
+  type InquiryCommercialTotals,
+} from '../domain/inquiryGrandTotal';
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import type { OfferFreightCoverage } from '../domain/offerFreightCoverage';
 import {
   appendAoaSheet,
   createWorkbook,
@@ -20,6 +28,55 @@ import {
   excelNumber,
   workbookToBuffer,
 } from './excelWorkbook';
+
+/**
+ * The export's Commercial Totals, the screens' rule: the products subtotal plus the sea freight, where freight already
+ * inside the cable prices (commercialFreightCoverage) is not estimated again.
+ */
+export function inquiryExportCommercialTotals(input: {
+  projected: { commercialProductsTotal?: unknown; commercialMetadata?: unknown };
+  lines: unknown[];
+  includeInternal: boolean;
+  destination: string | null;
+  freightCoverage: OfferFreightCoverage | null;
+}): { totals: InquiryCommercialTotals; containerType: string } {
+  const meta =
+    input.projected.commercialMetadata && typeof input.projected.commercialMetadata === 'object'
+      ? (input.projected.commercialMetadata as Record<string, unknown>)
+      : {};
+  const productsTotal = resolveSubmittedProductsTotal({
+    commercialProductsTotal: input.projected.commercialProductsTotal as number | string | null | undefined,
+    lines: input.lines.map((line) => {
+      const priced = line as {
+        commercialLineTotal?: number | string | null;
+        sellingPrice?: number | string | null;
+      };
+      return input.includeInternal
+        ? { commercialLineTotal: priced.commercialLineTotal, sellingPrice: priced.sellingPrice }
+        : { commercialLineTotal: priced.commercialLineTotal };
+    }),
+  });
+  const containerType = String(meta.preferredContainerType || '40HQ');
+  const estimated = resolveInquiryCommercialTotals({
+    productsTotal,
+    containerType,
+    destination: input.destination,
+    containerCount: 1,
+    // Freight already inside the cable prices is not estimated again, as on the screens.
+    freightCoverage: input.freightCoverage,
+  });
+  // A Sales quotation charges only what its offer says: no container freight estimate, as on its page.
+  return { totals: isSalesQuotationRecord(meta) ? withoutEstimatedFreight(estimated) : estimated, containerType };
+}
+
+/**
+ * The Commercial Totals row's Products Subtotal, Sea Freight and Grand Total cells. Freight inside the cable prices
+ * reads "Included in cable prices", as on the screens.
+ */
+export function commercialTotalsExportCells(totals: InquiryCommercialTotals): Array<string | number | null> {
+  const freight = totals.freightIncludedInPrices ? inquiryFreightLabel(totals, String) : excelNumber(totals.freightTotal);
+  return [excelNumber(totals.productsTotal), freight, excelNumber(totals.grandTotal)];
+}
 
 export async function exportInquiryExcel(inquiryId: string, actor: RequestActor) {
   const inquiry = await getInquiryById(inquiryId);
@@ -157,24 +214,12 @@ export async function exportInquiryExcel(inquiryId: string, actor: RequestActor)
     ...scheduleRows,
   ];
   const wb = createWorkbook();
-  const productsTotal = resolveSubmittedProductsTotal({
-    commercialProductsTotal: (projected as { commercialProductsTotal?: number | null }).commercialProductsTotal,
-    lines: lines.map((line) => {
-      const priced = line as {
-        commercialLineTotal?: number | string | null;
-        sellingPrice?: number | string | null;
-      };
-      return includeInternal
-        ? { commercialLineTotal: priced.commercialLineTotal, sellingPrice: priced.sellingPrice }
-        : { commercialLineTotal: priced.commercialLineTotal };
-    }),
-  });
-  const containerType = String(meta.preferredContainerType || '40HQ');
-  const totals = resolveInquiryCommercialTotals({
-    productsTotal,
-    containerType,
+  const { totals, containerType } = inquiryExportCommercialTotals({
+    projected,
+    lines,
+    includeInternal,
     destination,
-    containerCount: 1,
+    freightCoverage: (inquiry as { commercialFreightCoverage?: OfferFreightCoverage | null }).commercialFreightCoverage ?? null,
   });
   const studies = await prisma.containerStudy.findMany({
     where: { inquiryId: inquiry.id },
@@ -240,9 +285,7 @@ export async function exportInquiryExcel(inquiryId: string, actor: RequestActor)
     [
       projected.inquiryNumber as string,
       projected.currency as string,
-      excelNumber(totals.productsTotal),
-      excelNumber(totals.freightTotal),
-      excelNumber(totals.grandTotal),
+      ...commercialTotalsExportCells(totals),
       containerType,
       destination,
     ],

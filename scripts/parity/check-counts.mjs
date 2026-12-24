@@ -1,15 +1,16 @@
 import { PrismaClient as LegacyPrisma } from '../../node_modules/@prisma/client/index.js';
 import { PrismaClient as TargetPrisma } from '../../energya-backend/node_modules/@prisma/client/index.js';
+import { parityDatabaseUrl } from './parityEnv.mjs';
 
 async function main() {
   const pLegacy = new LegacyPrisma({
-    datasources: { db: { url: 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_legacy?schema=public' } }
+    datasources: { db: { url: parityDatabaseUrl('energya_legacy') } }
   });
   const pConnect = new LegacyPrisma({
-    datasources: { db: { url: 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_connect?schema=public' } }
+    datasources: { db: { url: parityDatabaseUrl('energya_connect') } }
   });
   const pNest = new TargetPrisma({
-    datasources: { db: { url: 'postgresql://energya:energya_dev@127.0.0.1:5432/energya_nest?schema=public' } }
+    datasources: { db: { url: parityDatabaseUrl('energya_nest') } }
   });
 
   const [lCables, lRms, lBoms, lDrums, lRef] = await Promise.all([

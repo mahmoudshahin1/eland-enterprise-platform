@@ -1,4 +1,5 @@
 import React from 'react';
+import { INQUIRY_STAGE_LABELS, type InquiryStage } from '../../domain/inquiryStage';
 
 /**
  * Design-system Badge + StatusBadge.
@@ -15,7 +16,9 @@ export type BadgeTone =
   | 'info'
   | 'brand'
   | 'copper'
-  | 'aluminium';
+  | 'aluminium'
+  /** Orange already means Approved; it is used for nothing else. */
+  | 'approved';
 
 const toneClasses: Record<BadgeTone, string> = {
   neutral: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -26,6 +29,7 @@ const toneClasses: Record<BadgeTone, string> = {
   brand: 'bg-brand-50 text-brand-600 border-brand-200',
   copper: 'bg-orange-50 text-orange-800 border-orange-200',
   aluminium: 'bg-sky-50 text-sky-800 border-sky-200',
+  approved: 'bg-accent-50 text-accent-700 border-accent-200',
 };
 
 export interface BadgeProps {
@@ -58,10 +62,49 @@ export interface StatusBadgeProps {
   /** Override the displayed label (defaults to the raw status). */
   label?: React.ReactNode;
   className?: string;
+  /**
+   * Item 9.2 / 9.5: the inquiry stage, shown as a dot in the stage tint before the pill, so a status
+   * cell, a card and the dashboard chart read the same colour for the same inquiry.
+   */
+  stage?: InquiryStage | null;
+  /** Item 9.5: show a dot in the status tone before the pill, for status cells with no inquiry stage. */
+  dot?: boolean;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className }) => (
-  <Badge tone={statusToTone(status)} className={className}>
-    {label ?? status ?? '—'}
-  </Badge>
+/** Item 9.2: the stage dot, coloured by the stage tokens in src/index.css. */
+export const StageDot: React.FC<{ stage: InquiryStage | null | undefined; className?: string }> = ({
+  stage,
+  className = '',
+}) => (
+  <span
+    className={`eq-stage-dot ${className}`}
+    data-stage={stage || undefined}
+    role="img"
+    aria-label={stage ? `Stage: ${INQUIRY_STAGE_LABELS[stage]}` : 'No stage'}
+    title={stage ? INQUIRY_STAGE_LABELS[stage] : undefined}
+  />
 );
+
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className, stage, dot }) => {
+  const tone = statusToTone(status);
+  const pill = (
+    <Badge tone={tone} className={className}>
+      {label ?? status ?? '\u2014'}
+    </Badge>
+  );
+  if (stage === undefined && dot) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="eq-status-dot" data-tone={tone} aria-hidden="true" />
+        {pill}
+      </span>
+    );
+  }
+  if (stage === undefined) return pill;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <StageDot stage={stage} />
+      {pill}
+    </span>
+  );
+};

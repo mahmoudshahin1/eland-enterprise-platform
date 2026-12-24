@@ -24,7 +24,7 @@ export const ENGINEERING_MASTER_BOUNDARY = {
   ] as const,
   masterSurfaces: [
     { id: 'cables', entity: 'CableMaster', v1Path: '/internal/master-data' },
-    { id: 'parameters', entity: 'CableParameter', v1Path: '/internal/cable-parameters' },
+    { id: 'parameters', entity: 'CableParameter', v1Path: '/internal/master-data' },
     { id: 'drums', entity: 'DrumMaster', v1Path: '/internal/master-data' },
   ] as const,
   ownership: {

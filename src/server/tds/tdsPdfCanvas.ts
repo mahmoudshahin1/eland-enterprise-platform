@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type PDFKit from 'pdfkit';
 import type { GradientPaint, Paint } from '../../domain/tds/tdsDiagramGeometry';
 
@@ -21,7 +23,9 @@ export interface ShapeStyle {
   fill?: Paint;
   stroke?: string;
   strokeWidth?: number;
+  /** Opacity of the fill, and of the stroke unless `strokeOpacity` is given. */
   opacity?: number;
+  strokeOpacity?: number;
   radius?: number;
 }
 
@@ -31,6 +35,8 @@ export interface PdfCanvas {
   ellipse(cx: number, cy: number, rx: number, ry: number, style: ShapeStyle): void;
   ring(cx: number, cy: number, rInner: number, rOuter: number, fill: string): void;
   line(x1: number, y1: number, x2: number, y2: number, color: string, width: number, opacity?: number): void;
+  /** Polyline (closed and filled when `closed`) with round caps and joins. */
+  path(points: Array<[number, number]>, closed: boolean, style: ShapeStyle): void;
   /** Draws text with its top edge at `y`; returns the height used. */
   text(text: string, x: number, y: number, options: TextOptions): number;
   measureText(text: string, width: number, options: Omit<TextOptions, 'color'>): number;
@@ -38,7 +44,12 @@ export interface PdfCanvas {
   textWidth(text: string, options: Omit<TextOptions, 'color'>): number;
   /** 24x24 outline icon scaled to `size` mm. */
   icon(paths: readonly string[], x: number, y: number, size: number, style: { fill?: string; stroke?: string; strokeWidth?: number }): void;
-  /** Energya Cables logo, `height` mm tall; returns its width. */
+  /**
+   * Absolute SVG path (M, L, C, Z) given in its own units, drawn at (`x`, `y`) mm and scaled by `scale` mm per unit.
+   * `strokeWidth` is in the path's units.
+   */
+  vectorPath(d: string, x: number, y: number, scale: number, style: { fill?: string; stroke?: string; strokeWidth?: number }): void;
+  /** Energya Cables logo (white, for the navy header band), `height` mm tall; returns its width. */
   logo(x: number, y: number, height: number): number;
 }
 
@@ -54,8 +65,27 @@ export function pdfSafeText(text: string): string {
     .replace(/[^\u0000-ÿ–—‘’“”•…€]/g, '?');
 }
 
-const LOGO_BLUE = '#004A99';
-const LOGO_RED = '#E23B2B';
+/**
+ * Energya Cables logo in white on a transparent background, for the navy header band. Made from the brand logo
+ * the company supplied (white wordmark and swoosh, orange CABLES); 712 x 272 px.
+ */
+const LOGO_FILES = [
+  path.join(process.cwd(), 'public', 'brand', 'energya-cables-logo-white.png'),
+  path.join(process.cwd(), 'dist', 'brand', 'energya-cables-logo-white.png'),
+];
+const LOGO_ASPECT = 712 / 272;
+let logoCache: Buffer | null | undefined;
+function logoImage(): Buffer | null {
+  if (logoCache === undefined) {
+    const file = LOGO_FILES.find((candidate) => fs.existsSync(candidate));
+    try {
+      logoCache = file ? fs.readFileSync(file) : null;
+    } catch {
+      logoCache = null;
+    }
+  }
+  return logoCache;
+}
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -88,8 +118,9 @@ export function createPdfKitCanvas(doc: PDFKit.PDFDocument): PdfCanvas {
     if (style.stroke) {
       doc.save();
       buildPath();
-      if (style.opacity !== undefined) doc.strokeOpacity(style.opacity);
-      doc.lineWidth(pt(style.strokeWidth ?? 0.2)).stroke(style.stroke);
+      const strokeOpacity = style.strokeOpacity ?? style.opacity;
+      if (strokeOpacity !== undefined) doc.strokeOpacity(strokeOpacity);
+      doc.lineWidth(pt(style.strokeWidth ?? 0.2)).lineCap('round').lineJoin('round').stroke(style.stroke);
       doc.restore();
     }
   };
@@ -108,6 +139,18 @@ export function createPdfKitCanvas(doc: PDFKit.PDFDocument): PdfCanvas {
     ellipse(cx, cy, rx, ry, style) {
       const box = { x: pt(cx - rx), y: pt(cy - ry), w: pt(2 * rx), h: pt(2 * ry) };
       paint(() => doc.ellipse(pt(cx), pt(cy), pt(rx), pt(ry)), style, box);
+    },
+    path(points, closed, style) {
+      if (points.length < 2) return;
+      const xs = points.map(([x]) => x);
+      const ys = points.map(([, y]) => y);
+      const box = { x: pt(Math.min(...xs)), y: pt(Math.min(...ys)), w: pt(Math.max(...xs) - Math.min(...xs)), h: pt(Math.max(...ys) - Math.min(...ys)) };
+      const build = () => {
+        doc.moveTo(pt(points[0][0]), pt(points[0][1]));
+        for (let i = 1; i < points.length; i++) doc.lineTo(pt(points[i][0]), pt(points[i][1]));
+        if (closed) doc.closePath();
+      };
+      paint(build, closed ? style : { ...style, fill: undefined }, box);
     },
     ring(cx, cy, rInner, rOuter, fill) {
       doc.save();
@@ -158,35 +201,27 @@ export function createPdfKitCanvas(doc: PDFKit.PDFDocument): PdfCanvas {
       }
       doc.restore();
     },
+    vectorPath(d, x, y, scale, style) {
+      doc.save();
+      doc.translate(pt(x), pt(y)).scale(pt(scale));
+      doc.lineCap('round').lineJoin('round').lineWidth(style.strokeWidth ?? 1);
+      doc.path(d);
+      if (style.fill && style.stroke) doc.fillAndStroke(style.fill, style.stroke);
+      else if (style.fill) doc.fill(style.fill);
+      else if (style.stroke) doc.stroke(style.stroke);
+      doc.restore();
+    },
     logo(x, y, height) {
-      // Vector redraw of public/brand/energya-cables-logo.svg (viewBox 360x150) with standard PDF fonts.
-      doc.save();
-      doc.translate(pt(x), pt(y)).scale(pt(height) / 150);
-      doc.save();
-      doc.translate(8, 8);
-      const mark = doc.linearGradient(0, 0, 100, 100);
-      mark.stop(0, '#1E5BB8').stop(1, LOGO_BLUE);
-      doc.path('M18 58 C10 28 28 6 58 8 C86 10 96 34 84 54 C72 74 34 78 18 58 Z').fill(mark);
-      const swoosh: Array<[string, number, number]> = [
-        ['M28 50 C34 28 56 20 74 30', 3.2, 0.9],
-        ['M32 54 C40 34 58 28 72 40', 2.5, 0.75],
-        ['M36 58 C44 40 58 36 68 48', 2, 0.6],
-      ];
-      for (const [d, w, o] of swoosh) {
-        doc.save();
-        doc.strokeOpacity(o).lineWidth(w).lineCap('round').path(d).stroke('#ffffff');
-        doc.restore();
+      const width = height * LOGO_ASPECT;
+      const image = logoImage();
+      if (image) {
+        doc.image(image, pt(x), pt(y), { width: pt(width), height: pt(height) });
+        return width;
       }
-      doc.restore();
-      doc.font('Helvetica-Bold').fillColor(LOGO_BLUE).fontSize(48).text('energya', 108, 58 - 48 * 0.8, { lineBreak: false });
-      doc.font('Helvetica-Bold').fillColor(LOGO_RED).fontSize(16).text('CABLES', 148, 86 - 16 * 0.8, { characterSpacing: 6, lineBreak: false });
-      doc.rect(108, 102, 118, 28).fill(LOGO_BLUE);
-      doc.rect(226, 102, 86, 28).fill(LOGO_RED);
-      doc.font('Helvetica-Bold').fillColor('#ffffff');
-      doc.fontSize(15).text('elsewedy', 108, 102 + 6, { width: 118, align: 'center', lineBreak: false });
-      doc.fontSize(14).text('HELAL', 226, 102 + 7, { width: 86, align: 'center', characterSpacing: 1.5, lineBreak: false });
-      doc.restore();
-      return (height * 360) / 150;
+      // Fallback when the image file is missing: the wordmark in white and orange on the navy band.
+      doc.font('Helvetica-Bold').fillColor('#ffffff').fontSize(pt(height * 0.46)).text('energya', pt(x), pt(y + height * 0.18), { lineBreak: false });
+      doc.font('Helvetica-Bold').fillColor('#f0703a').fontSize(pt(height * 0.17)).text('CABLES', pt(x + height * 0.3), pt(y + height * 0.7), { characterSpacing: pt(height * 0.03), lineBreak: false });
+      return width;
     },
   };
 }

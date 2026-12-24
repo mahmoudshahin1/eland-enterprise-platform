@@ -3,6 +3,7 @@ import { AlertCircle } from 'lucide-react';
 import { COST_SHEET_BASE_CURRENCY } from '../../../domain/costing/costSheetTypes';
 import type { CostSheetEstimateResult } from '../../../domain/costing/costSheetTypes';
 import type { CostSheetPreviewDto } from './costSheetPreviewTypes';
+import { parseNoDrumPriceWarning } from '../../../domain/costing/drumPriceWarning';
 
 const BASE = COST_SHEET_BASE_CURRENCY;
 
@@ -46,13 +47,13 @@ export function explainCostWarnings(assumed: boolean, raw: string[]): Array<{ te
   const seen = new Set<string>();
   for (const w of raw) {
     if (/drum plan (is|was) assumed/i.test(w)) continue;
-    const price = /No drum price for ([^;]+); packing (?:was )?treated as 0/i.exec(w);
-    if (price) {
-      const key = `price:${price[1]}`;
+    const unpricedDrums = parseNoDrumPriceWarning(w);
+    if (unpricedDrums) {
+      const key = `price:${unpricedDrums.join(',')}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({
-        text: `No price for drum ${price[1].trim()} — the packing (drum) cost of this line was counted as 0, so the price is too low.`,
+        text: `No price for drum ${unpricedDrums.join(', ')} — the packing (drum) cost of this line was counted as 0, so the price is too low.`,
         fix: 'Enter the drum unit price in Master data → Drum Master, then recalculate the cost.',
       });
       continue;
@@ -78,12 +79,35 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </section>
 );
 
-function Breakdown({ result, preview }: { result: CostSheetEstimateResult; preview: CostSheetPreviewDto }) {
+type CostSheetDrums = NonNullable<NonNullable<CostSheetPreviewDto['costSheet']>['input']>['drums'];
+
+const DrumList: React.FC<{ drums: CostSheetDrums }> = ({ drums }) => (
+  <p className="text-[11px] text-slate-500 tabular-nums">
+    {drums.map((d) => `${d.count} x ${d.size} drum (${num(d.len, 0)} m each)`).join(' · ')}
+  </p>
+);
+
+/** The drums of the line, in words: for a reader who gets the totals without the materials (Sales). */
+function DrumCost({ result, drums }: { result: CostSheetEstimateResult; drums: CostSheetDrums }) {
+  return (
+    <Section title={`Drums (${BASE} per km)`}>
+      <dl className="rounded-none border border-slate-200 bg-white px-3 py-1">
+        <SummaryRow label="Drum cost per km" value={num(result.drumCostPerKm)} strong />
+      </dl>
+      {drums.length > 0 && <DrumList drums={drums} />}
+    </Section>
+  );
+}
+
+function Breakdown({ result, preview }: { result: CostSheetEstimateResult & { materialLinesHidden?: boolean }; preview: CostSheetPreviewDto }) {
   const q = result.quoteCurrency;
   const drums = preview.costSheet?.input?.drums ?? [];
   const rates = Object.entries(result.ratesUsed);
   return (
     <div className="space-y-3">
+      {result.materialLinesHidden ? (
+        <DrumCost result={result} drums={drums} />
+      ) : (
       <Section title={`Bill of materials (${BASE} per km)`}>
         <div className="overflow-x-auto rounded-none border border-slate-200">
           <table className="w-full min-w-[420px] border-collapse">
@@ -122,12 +146,9 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult; previ
             </tbody>
           </table>
         </div>
-        {drums.length > 0 && (
-          <p className="text-[11px] text-slate-500 tabular-nums">
-            {drums.map((d) => `${d.count} x ${d.size} drum (${num(d.len, 0)} m each)`).join(' · ')}
-          </p>
-        )}
+        {drums.length > 0 && <DrumList drums={drums} />}
       </Section>
+      )}
 
       <Section title={`Cost and price (${q})`}>
         <dl className="rounded-none border border-slate-200 bg-white px-3 py-1">
@@ -145,7 +166,7 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult; previ
           <SummaryRow label="Grand total cost" value={num(result.grandCost)} strong />
           <SummaryRow label="Grand total price" value={num(result.grandPrice)} strong />
           <SummaryRow label="Equivalent markup on cost" value={pct(result.markup)} />
-          <SummaryRow label="Volume tier adjustment" value={result.tier ? `${pct(result.tierAdj)} (from ${num(result.tier.min, 0)} m)` : 'None'} />
+          {!result.materialLinesHidden && <SummaryRow label="Volume tier adjustment" value={result.tier ? `${pct(result.tierAdj)} (from ${num(result.tier.min, 0)} m)` : 'None'} />}
         </dl>
       </Section>
 

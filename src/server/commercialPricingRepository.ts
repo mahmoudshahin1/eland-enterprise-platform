@@ -15,6 +15,24 @@ import {
 import { resolveCommercialQuotationId } from './commercialRepository';
 import { dateOnlyToUtc, dateRangesOverlap, formatDateOnlyUtc, parseDateOnly } from '../domain/shippingCostCanonical';
 import { dayBefore } from '../domain/customerShippingCost';
+import { allocateNextNumberTx } from './numberSequenceService';
+import {
+  assertCanApproveSalesPricing,
+  lockQuotationForApproval,
+  lockQuotationForSalesPrice,
+  notifySalesPricingWaiting,
+  sameSellingPrice,
+  withSalesPricedBy,
+} from './salesPricingApproval';
+import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
+import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
+import { assertVersionPriceable } from './inquiryVersionGuard';
+import { NO_TERMS, storedTerms, termsForLine } from '../domain/salesPriceTerms';
+import { asAlarmCodeArray, mergeAlarmCodes } from '../domain/pricingAlarms';
+import { isQuotationIssued } from '../domain/v2QuotationService';
+import { freightForPrice, priceWithFreightOnTop, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
+import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
+import type { RequestActor } from './auth';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -186,9 +204,6 @@ export async function createCommercialPricingRule(
   actor: { id?: string; name?: string; email?: string }
 ) {
   const prisma = requirePrisma();
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  const ruleCode = `PR-RULE-${stamp}-${rand}`;
 
   const ruleType = input.ruleType || 'GROSS_MARGIN';
   const pct = parsePercentage(input.percentageValue, ruleType);
@@ -223,6 +238,7 @@ export async function createCommercialPricingRule(
   });
 
   const created = await prisma.$transaction(async (tx) => {
+    const ruleCode = (await allocateNextNumberTx(tx, 'PRICING_RULE')).value;
     const latest = await tx.commercialPricingRule.findFirst({
       where: { scopeKey },
       orderBy: { revision: 'desc' },
@@ -285,8 +301,8 @@ export async function createCommercialPricingRule(
     entity: 'CommercialPricingRule',
     entityId: created.ruleCode,
     action: 'CREATE',
-    newValue: { ruleCode, ruleName: created.ruleName, scope: created.scope, ruleType: created.ruleType },
-    message: `Created pricing rule ${ruleCode} in DRAFT status`,
+    newValue: { ruleCode: created.ruleCode, ruleName: created.ruleName, scope: created.scope, ruleType: created.ruleType },
+    message: `Created pricing rule ${created.ruleCode} in DRAFT status`,
   });
 
   return created;
@@ -323,10 +339,8 @@ export async function createCommercialPricingRuleVersion(
     fail('INVALID_DATE_RANGE', 'Effective To cannot be before Effective From.');
   }
 
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 8);
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-
   const created = await prisma.$transaction(async (tx) => {
+    const ruleCode = (await allocateNextNumberTx(tx, 'PRICING_RULE')).value;
     const family = await tx.commercialPricingRule.findMany({
       where: { scopeKey: current.scopeKey },
       orderBy: { revision: 'desc' },
@@ -381,7 +395,7 @@ export async function createCommercialPricingRuleVersion(
     const revision = (family[0]?.revision ?? predecessor.revision) + 1;
     const row = await tx.commercialPricingRule.create({
       data: {
-        ruleCode: `PR-RULE-${stamp}-${rand}`,
+        ruleCode,
         ruleName: current.ruleName,
         scope: current.scope,
         ruleType,
@@ -616,7 +630,7 @@ export async function priceQuotation(
     pricingDate?: Date | string;
     overridePricingRuleId?: string;
   },
-  actor: { id?: string; name?: string; email?: string }
+  actor: { id?: string; name?: string; email?: string; roles?: string[]; role?: string }
 ) {
   const prisma = requirePrisma();
   const resolvedQuotationId = await resolveCommercialQuotationId(quotationId);
@@ -635,6 +649,10 @@ export async function priceQuotation(
     (err as Error & { code: string }).code = 'NOT_FOUND';
     throw err;
   }
+  // B3: as the V2 Price, a Sales quotation is priced only by its Sales owner (or a Sales manager / administrator).
+  await assertSalesOfferOwner(quotation.inquiry, actor, 'PRICE');
+  // R13-3: a version still with the Technical Office or Costing is not priced here either (the same rule as the V2 Price).
+  assertVersionPriceable(quotation.inquiry as never);
 
   if ((quotation as { commercialApprovalStatus?: string }).commercialApprovalStatus === 'APPROVED') {
     const err = new Error(
@@ -643,6 +661,23 @@ export async function priceQuotation(
     (err as Error & { code: string }).code = 'BUSINESS_RULE_REQUIRED';
     throw err;
   }
+
+  // As the V2 Price: an issued offer is frozen, so it is never priced again.
+  if (isQuotationIssued(quotation)) {
+    const err = new Error('Issued quotations are immutable.');
+    (err as Error & { code: string }).code = 'BUSINESS_RULE_REQUIRED';
+    throw err;
+  }
+  // Sales quotation: a new price clears the earlier approval. Eland (VIP) keeps it, as before.
+  const repriceClears = approvalClearedOnReprice(quotation.inquiry);
+  // Sales quotation: the writes run later, in one locked write phase (as the V2 Price). Eland (VIP) writes as it
+  // prices, as before.
+  const salesPrice = salesPricingApprovalApplies(quotation.inquiry);
+  const deferredWrites: Array<(db: Prisma.TransactionClient) => Promise<unknown>> = [];
+  const write = async (run: (db: Prisma.TransactionClient) => Promise<unknown>) => {
+    if (salesPrice) deferredWrites.push(run);
+    else await run(prisma);
+  };
 
   const approvedRules = await prisma.commercialPricingRule.findMany({
     where: { workflowStatus: 'APPROVED' },
@@ -655,6 +690,21 @@ export async function priceQuotation(
   let hasApprovalRequired = false;
   const pricedLinesOutput: any[] = [];
 
+  // The costing runs and calculations the lines carry: a CostSheet run of the line's own calculation prices on its
+  // manufacturing cost (materials + drums with the overheads), as the V2 Price does, so every price path agrees. The
+  // freight that costing included is added on top of the price, at cost (OneFlow: grand price = price + ship).
+  const runIds = quotation.lines.map((l) => l.costingRunId).filter((id): id is string => Boolean(id));
+  const calculationIds = quotation.lines.map((l) => l.costingCalculationId).filter((id): id is string => Boolean(id));
+  const [linkedRuns, linkedCalculations] = await Promise.all([
+    runIds.length ? prisma.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, materialCost: true, manufacturingCost: true, currency: true, inquiryLineId: true, materialNumber: true } }) : [],
+    calculationIds.length
+      ? prisma.costingCalculation.findMany({
+          where: { id: { in: calculationIds } },
+          select: { id: true, outputSnapshot: true, inquiryLineId: true, materialNumber: true },
+        })
+      : [],
+  ]);
+
   for (const line of quotation.lines) {
     const matCost = line.materialCost != null ? Number(line.materialCost) : 0;
 
@@ -663,15 +713,21 @@ export async function priceQuotation(
       (err as Error & { code: string }).code = 'PRICE_NOT_READY';
       throw err;
     }
+    const linkedRun = linkedRuns.find((r) => r.id === line.costingRunId) ?? null;
+    const linkedCalculation = linkedCalculations.find((c) => c.id === line.costingCalculationId) ?? null;
+    const lineBase = quotationLineCostBase(matCost, linkedRun, linkedCalculation, quotation.currency);
+    const costBase = lineBase.cost;
 
     const customerId = quotation.customerId;
+    // A Sales quotation: the margin and discount saved in its Offer section, as the V2 Price (a discount given here replaces them).
+    const saved = salesPrice ? termsForLine(storedTerms(quotation), storedTerms(line)) : NO_TERMS;
     const context = await loadPricingResolutionContext(
       quotation.customerMasterId || quotation.customerId,
       line.materialNumber
     );
-    const calcResult = calculateCommercialSellingPrice(
+    const priced = calculateCommercialSellingPrice(
       {
-        materialCost: line.materialCost ?? matCost,
+        materialCost: costBase,
         currency: quotation.currency,
         materialNumber: line.materialNumber || undefined,
         customerId,
@@ -680,10 +736,19 @@ export async function priceQuotation(
         pricingDate: pDate,
         quantity: Number(line.quantity),
         lengthMeters: Number(line.lengthMeters),
-        requestedDiscountPercentage: options.requestedDiscountPercentage || 0,
+        requestedDiscountPercentage: options.requestedDiscountPercentage ?? saved.discountPercent ?? 0,
+        enteredMarginPercentage: saved.marginPercent,
       },
       { approvedPricingRules: storedRules }
     );
+
+    // Freight the costing included goes on top after the margin and the discount (no profit on freight); the
+    // financial offer adds nothing for that shipment group, so the offer carries it once.
+    // Its insurance part is worked out on this final price (OneFlow insures the price).
+    // The amount it added is recorded (freightAtCost) for the Sales offer's "Incl. freight at cost".
+    const { result: calcResult, freightAtCost } = priced.success
+      ? priceWithFreightOnTop(priced, freightForPrice(lineBase, priced.finalSellingPriceExact || priced.finalSellingPrice))
+      : { result: priced, freightAtCost: null };
 
     if (!calcResult.success) {
       const err = new Error(`Pricing calculation blocked for line #${line.lineNumber}: ${calcResult.blockingReasons.join('; ')}`);
@@ -703,77 +768,116 @@ export async function priceQuotation(
     }
 
     totalQuotationSellingPrice += calcResult.finalSellingPrice;
+    // D12: the line's alarms, so a discount above the limit or a price below cost asks for the same reasoned approval.
+    const alarmData = salesPrice
+      ? { alarmCodes: mergeAlarmCodes(asAlarmCodeArray(line.inquiryLine?.alarmCodes), calcResult.alarms) as unknown as Prisma.InputJsonValue }
+      : {};
 
-    const snapshot = await prisma.commercialPricingSnapshot.upsert({
-      where: { quotationLineId: line.id },
-      create: {
-        quotationId: quotation.id,
-        quotationLineId: line.id,
-        quotationNumber: quotation.quotationNumber,
-        versionNo: quotation.versionNo,
-        materialNumber: line.materialNumber || 'UNMAPPED',
-        costingRunId: line.costingRunId,
-        materialCost: line.materialCost ?? matCost,
-        currency: calcResult.currency,
-        pricingRuleId: calcResult.pricingRuleId || null,
-        pricingRuleRevision: calcResult.pricingRuleRevision || 1,
-        pricingRuleType: calcResult.pricingRuleType || 'GROSS_MARGIN',
-        pricingRuleScope: (calcResult.pricingRuleScope as PricingRuleScope | undefined) || null,
-        percentageValue: calcResult.percentageValueExact || calcResult.percentageValue || 0,
-        resolutionReason: calcResult.resolutionReason || null,
-        baseSellingPrice: calcResult.baseSellingPriceExact || calcResult.baseSellingPrice,
-        discountPercentage: calcResult.discountPercentage,
-        discountAmount: calcResult.discountAmount ?? 0,
-        finalSellingPrice: calcResult.finalSellingPriceExact || calcResult.finalSellingPrice,
-        unitSellingPrice: calcResult.unitSellingPrice ?? calcResult.finalSellingPrice,
-        pricingStatus: calcResult.pricingStatus,
-        approvalRequired: calcResult.approvalRequired,
-        approvalReason: calcResult.approvalReason || null,
-      },
-      update: {
-        pricingRuleId: calcResult.pricingRuleId || null,
-        pricingRuleRevision: calcResult.pricingRuleRevision || 1,
-        pricingRuleType: calcResult.pricingRuleType || 'GROSS_MARGIN',
-        pricingRuleScope: (calcResult.pricingRuleScope as PricingRuleScope | undefined) || null,
-        percentageValue: calcResult.percentageValueExact || calcResult.percentageValue || 0,
-        resolutionReason: calcResult.resolutionReason || null,
-        baseSellingPrice: calcResult.baseSellingPriceExact || calcResult.baseSellingPrice,
-        discountPercentage: calcResult.discountPercentage,
-        discountAmount: calcResult.discountAmount ?? 0,
-        finalSellingPrice: calcResult.finalSellingPriceExact || calcResult.finalSellingPrice,
-        unitSellingPrice: calcResult.unitSellingPrice ?? calcResult.finalSellingPrice,
-        pricingStatus: calcResult.pricingStatus,
-        approvalRequired: calcResult.approvalRequired,
-        approvalReason: calcResult.approvalReason || null,
-      },
+    await write(async (db) => {
+      const snapshot = await db.commercialPricingSnapshot.upsert({
+        where: { quotationLineId: line.id },
+        create: {
+          quotationId: quotation.id,
+          quotationLineId: line.id,
+          quotationNumber: quotation.quotationNumber,
+          versionNo: quotation.versionNo,
+          materialNumber: line.materialNumber || 'UNMAPPED',
+          costingRunId: line.costingRunId,
+          // The costing calculation this price used: the financial offer reads it to know which freight is inside.
+          v2CostingCalculationId: line.costingCalculationId,
+          materialCost: line.materialCost ?? matCost,
+          currency: calcResult.currency,
+          pricingRuleId: calcResult.pricingRuleId || null,
+          pricingRuleRevision: calcResult.pricingRuleRevision || 1,
+          pricingRuleType: calcResult.pricingRuleType || 'GROSS_MARGIN',
+          pricingRuleScope: (calcResult.pricingRuleScope as PricingRuleScope | undefined) || null,
+          percentageValue: calcResult.percentageValueExact || calcResult.percentageValue || 0,
+          resolutionReason: calcResult.resolutionReason || null,
+          baseSellingPrice: calcResult.baseSellingPriceExact || calcResult.baseSellingPrice,
+          discountPercentage: calcResult.discountPercentage,
+          discountAmount: calcResult.discountAmount ?? 0,
+          finalSellingPrice: calcResult.finalSellingPriceExact || calcResult.finalSellingPrice,
+          unitSellingPrice: calcResult.unitSellingPrice ?? calcResult.finalSellingPrice,
+          pricingStatus: calcResult.pricingStatus,
+          approvalRequired: calcResult.approvalRequired,
+          approvalReason: calcResult.approvalReason || null,
+          ...pricingSnapshotFreightAtCostData(freightAtCost),
+          ...alarmData,
+        },
+        update: {
+          // What this price used, so a re-price on another costing does not keep the earlier one's ids.
+          costingRunId: line.costingRunId,
+          v2CostingCalculationId: line.costingCalculationId,
+          pricingRuleId: calcResult.pricingRuleId || null,
+          pricingRuleRevision: calcResult.pricingRuleRevision || 1,
+          pricingRuleType: calcResult.pricingRuleType || 'GROSS_MARGIN',
+          pricingRuleScope: (calcResult.pricingRuleScope as PricingRuleScope | undefined) || null,
+          percentageValue: calcResult.percentageValueExact || calcResult.percentageValue || 0,
+          resolutionReason: calcResult.resolutionReason || null,
+          baseSellingPrice: calcResult.baseSellingPriceExact || calcResult.baseSellingPrice,
+          discountPercentage: calcResult.discountPercentage,
+          discountAmount: calcResult.discountAmount ?? 0,
+          finalSellingPrice: calcResult.finalSellingPriceExact || calcResult.finalSellingPrice,
+          unitSellingPrice: calcResult.unitSellingPrice ?? calcResult.finalSellingPrice,
+          pricingStatus: calcResult.pricingStatus,
+          approvalRequired: calcResult.approvalRequired,
+          approvalReason: calcResult.approvalReason || null,
+          ...pricingSnapshotFreightAtCostData(freightAtCost),
+          ...alarmData,
+          ...repriceClears.lineSnapshot,
+        },
+      });
+
+      // Update Quotation Line with snapshot reference and calculated selling price
+      await db.commercialQuotationLine.update({
+        where: { id: line.id },
+        data: {
+          sellingPrice: calcResult.finalSellingPrice,
+          pricingSnapshotId: snapshot.id,
+          commercialStatus: calcResult.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
+          ...alarmData,
+          ...(salesPrice && options.requestedDiscountPercentage != null ? { salesDiscountPercent: null } : {}),
+        },
+      });
+
+      pricedLinesOutput.push({ lineId: line.id, lineNumber: line.lineNumber, snapshot, calcResult });
     });
-
-    // Update Quotation Line with snapshot reference and calculated selling price
-    await prisma.commercialQuotationLine.update({
-      where: { id: line.id },
-      data: {
-        sellingPrice: calcResult.finalSellingPrice,
-        pricingSnapshotId: snapshot.id,
-        commercialStatus: calcResult.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
-      },
-    });
-
-    pricedLinesOutput.push({ lineId: line.id, lineNumber: line.lineNumber, snapshot, calcResult });
   }
 
   // Update Quotation Header with selling price and commercial status
   const finalQuoStatus = hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED';
-  const updatedQuotation = await prisma.commercialQuotation.update({
-    where: { id: quotation.id },
-    data: {
-      sellingPrice: totalQuotationSellingPrice,
-      commercialPricingStatus: finalQuoStatus,
-    },
-    include: {
-      lines: { include: { pricingSnapshot: true } },
-      inquiry: true,
-    },
-  });
+  /** The header write; `source` is the row whose commercialOfferSnapshot it extends (the locked one for Sales). */
+  const writeHeader = async (db: Prisma.TransactionClient, source: { commercialOfferSnapshot: Prisma.JsonValue | null }) => {
+    // A Sales quotation records who priced it, so that person cannot approve the pricing (D2). Null for VIP.
+    const pricedBySnapshot = withSalesPricedBy(quotation.inquiry, source.commercialOfferSnapshot, actor as RequestActor);
+    const updatedQuotation = await db.commercialQuotation.update({
+      where: { id: quotation.id },
+      data: {
+        sellingPrice: totalQuotationSellingPrice,
+        commercialPricingStatus: finalQuoStatus,
+        // Sales quotation: a new price is a new pricing, approved again. Eland (VIP) keeps its approval.
+        ...repriceClears.quotation,
+        ...(salesPrice ? { pricingAlarmApprovalReason: null, pricingAlarmApprovedCodes: Prisma.DbNull } : {}),
+        ...(salesPrice && options.requestedDiscountPercentage != null ? { salesDiscountPercent: options.requestedDiscountPercentage } : {}),
+        ...(pricedBySnapshot ? { commercialOfferSnapshot: pricedBySnapshot as Prisma.InputJsonValue } : {}),
+      },
+      include: {
+        lines: { include: { pricingSnapshot: true } },
+        inquiry: true,
+      },
+    });
+    return { updatedQuotation, pricedBySnapshot };
+  };
+  // Sales quotation: one transaction on the locked row; an approval, a commercial approval or an Issue that committed
+  // while this Price computed wins (409 CONFLICT) and nothing is written.
+  const { updatedQuotation, pricedBySnapshot } = salesPrice
+    ? await prisma.$transaction(async (tx) => {
+        // B3: the Sales owner again, through this transaction (a Change owner meanwhile wins).
+        const locked = await lockQuotationForSalesPrice(tx, quotation, quotation.inquiry ? { inquiry: quotation.inquiry, actor } : null);
+        for (const run of deferredWrites) await run(tx);
+        return writeHeader(tx, locked);
+      }, { timeout: 20_000 })
+    : await writeHeader(prisma, quotation);
 
   appendAudit({
     actorId: actor.id,
@@ -791,6 +895,16 @@ export async function priceQuotation(
     message: `Priced Quotation ${quotation.quotationNumber} V${quotation.versionNo} -> Total Selling Price: ${totalQuotationSellingPrice} ${quotation.currency}`,
   });
 
+  // As the V2 Price: the region's Sales managers hear once, when a Sales quotation starts waiting for approval.
+  if (pricedBySnapshot && pricingStartsWaitingForApproval(quotation.commercialPricingStatus, finalQuoStatus)) {
+    await notifySalesPricingWaiting({
+      inquiryId: quotation.inquiryId,
+      label: `${quotation.inquiry.inquiryNumber} V${quotation.inquiry.versionNo ?? 1}`,
+      customerName: quotation.inquiry.customerName,
+      actor: actor as RequestActor,
+    });
+  }
+
   return {
     quotation: updatedQuotation,
     pricedLines: pricedLinesOutput,
@@ -806,9 +920,11 @@ export async function submitQuotationForApproval(
   const prisma = requirePrisma();
   const resolvedSubmitId = await resolveCommercialQuotationId(quotationId);
   const current = resolvedSubmitId
-    ? await prisma.commercialQuotation.findUnique({ where: { id: resolvedSubmitId } })
+    ? await prisma.commercialQuotation.findUnique({ where: { id: resolvedSubmitId }, include: { inquiry: true } })
     : null;
   if (!current) throw Object.assign(new Error('Quotation not found'), { code: 'NOT_FOUND' });
+  // R13-3: the same pricing lock as Price: nothing is submitted while the Technical Office or Costing owns the version.
+  assertVersionPriceable(current.inquiry as never);
 
   if ((current as { commercialApprovalStatus?: string }).commercialApprovalStatus === 'APPROVED') {
     throw Object.assign(
@@ -839,7 +955,7 @@ export async function submitQuotationForApproval(
 export async function approveQuotationPricing(
   quotationId: string,
   options: { comment?: string },
-  actor: { id?: string; name?: string; email?: string }
+  actor: RequestActor
 ) {
   const prisma = requirePrisma();
   const resolvedApproveId = await resolveCommercialQuotationId(quotationId);
@@ -850,31 +966,42 @@ export async function approveQuotationPricing(
       })
     : null;
   if (!current) throw Object.assign(new Error('Quotation not found'), { code: 'NOT_FOUND' });
+  // Sales quotation: never the owner or whoever priced it; a Sales manager approves (D2). A no-op for Eland (VIP).
+  const pricingRule = await assertCanApproveSalesPricing(current.inquiryId, current, actor);
 
-  // Update all lines & snapshots as APPROVED
-  for (const l of current.lines) {
-    if (l.pricingSnapshot) {
-      await prisma.commercialPricingSnapshot.update({
-        where: { id: l.pricingSnapshot.id },
-        data: {
-          pricingStatus: 'PRICING_APPROVED',
-          approvalRequired: false,
-          approvedBy: actor.name || actor.email || 'manager',
-          approvedAt: new Date(),
-        },
+  // One transaction on the locked quotation row: the rule is checked again on the row that is approved.
+  const updated = await prisma.$transaction(async (tx) => {
+    const locked = await lockQuotationForApproval(tx, current.id);
+    if (!locked) throw Object.assign(new Error('Quotation not found'), { code: 'NOT_FOUND' });
+    if (!sameSellingPrice(locked.sellingPrice, current.sellingPrice)) {
+      throw Object.assign(new Error('The pricing changed while you were approving. Reload and check the new price.'), { code: 'CONFLICT' });
+    }
+    // Re-checked through the transaction on the locked row; Eland (VIP) is not covered, so nothing to re-check.
+    if (pricingRule.applies) await assertCanApproveSalesPricing(locked.inquiryId, locked, actor, tx);
+    // Update all lines & snapshots as APPROVED
+    for (const l of locked.lines) {
+      if (l.pricingSnapshot) {
+        await tx.commercialPricingSnapshot.update({
+          where: { id: l.pricingSnapshot.id },
+          data: {
+            pricingStatus: 'PRICING_APPROVED',
+            approvalRequired: false,
+            approvedBy: actor.name || actor.email || 'manager',
+            approvedAt: new Date(),
+          },
+        });
+      }
+      await tx.commercialQuotationLine.update({
+        where: { id: l.id },
+        data: { commercialStatus: 'PRICING_APPROVED' },
       });
     }
-    await prisma.commercialQuotationLine.update({
-      where: { id: l.id },
-      data: { commercialStatus: 'PRICING_APPROVED' },
+    return tx.commercialQuotation.update({
+      where: { id: locked.id },
+      data: { commercialPricingStatus: 'PRICING_APPROVED' },
+      include: { lines: { include: { pricingSnapshot: true } } },
     });
-  }
-
-  const updated = await prisma.commercialQuotation.update({
-    where: { id: current.id },
-    data: { commercialPricingStatus: 'PRICING_APPROVED' },
-    include: { lines: { include: { pricingSnapshot: true } } },
-  });
+  }, { timeout: 20_000 });
 
   appendAudit({
     actorId: actor.id,

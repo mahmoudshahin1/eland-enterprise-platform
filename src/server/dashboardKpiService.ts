@@ -1,4 +1,5 @@
 import { getPrisma } from './db';
+import { countInquiriesByStage, type InquiryStage } from '../domain/inquiryStage';
 
 export interface PlatformKpis {
   activeCustomers: number;
@@ -10,6 +11,8 @@ export interface PlatformKpis {
   technicalOfficeRequests: number;
   pendingApprovals: number;
   inquiryByStatus: Array<{ status: string; count: number }>;
+  /** Item 9.2: current inquiries per stage, by the same rule the cards and status dots use. */
+  inquiryByStage: Array<{ stage: InquiryStage; count: number }>;
   quotationByStatus: Array<{ status: string; count: number }>;
 }
 
@@ -27,6 +30,7 @@ export async function getPlatformKpis(): Promise<PlatformKpis> {
       technicalOfficeRequests: 0,
       pendingApprovals: 0,
       inquiryByStatus: [],
+      inquiryByStage: countInquiriesByStage([]),
       quotationByStatus: [],
     };
   }
@@ -43,6 +47,7 @@ export async function getPlatformKpis(): Promise<PlatformKpis> {
     inquiryGroups,
     quotationGroups,
     costingReady,
+    stageRows,
   ] = await Promise.all([
     prisma.customer.count({ where: { status: 'ACTIVE' } }),
     prisma.commercialInquiry.count({
@@ -63,6 +68,14 @@ export async function getPlatformKpis(): Promise<PlatformKpis> {
     prisma.commercialInquiry.groupBy({ by: ['status'], where: { isCurrent: true }, _count: true }),
     prisma.commercialQuotation.groupBy({ by: ['status'], where: { isCurrent: true }, _count: true }),
     prisma.costingCalculation.count({ where: { status: { in: ['LOCKED', 'READY'] } } }),
+    prisma.commercialInquiry.findMany({
+      where: { isCurrent: true },
+      select: {
+        status: true,
+        commercialMetadata: true,
+        lines: { select: { drumSchedule: true, cuttingLengthMeters: true, materialCost: true } },
+      },
+    }),
   ]);
 
   return {
@@ -75,6 +88,17 @@ export async function getPlatformKpis(): Promise<PlatformKpis> {
     technicalOfficeRequests,
     pendingApprovals: pendingScrap + pendingFx,
     inquiryByStatus: inquiryGroups.map((g) => ({ status: g.status, count: g._count })),
+    inquiryByStage: countInquiriesByStage(
+      stageRows.map((row) => ({
+        status: row.status,
+        commercialMetadata: row.commercialMetadata,
+        lines: row.lines.map((line) => ({
+          drumSchedule: line.drumSchedule,
+          cuttingLengthMeters: line.cuttingLengthMeters == null ? null : Number(line.cuttingLengthMeters),
+          materialCost: line.materialCost == null ? null : Number(line.materialCost),
+        })),
+      }))
+    ),
     quotationByStatus: quotationGroups.map((g) => ({ status: g.status, count: g._count })),
   };
 }

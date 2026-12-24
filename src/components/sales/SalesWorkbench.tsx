@@ -12,6 +12,12 @@ import { salesPillMatches, type SalesStatusCounts, type SalesStatusPill } from '
 import { requestMatchesSearch } from '../../domain/customCableStatusGroups';
 import { formatDuration } from '../../domain/requestSlaTimeline';
 import type { SalesRequestDto } from '../../services/salesWorkbenchApiService';
+import { shouldOpenOnRowClick } from '../ui/rowClick';
+import { useLiveRefresh } from '../../services/live/useLiveRefresh';
+import { liveTopics } from '../../domain/liveTopics';
+
+/** Requests sent to Sales are inquiries and their Technical Office requests: a change to either refreshes the list. */
+const SALES_WORKBENCH_TOPICS = [liveTopics.quotations, liveTopics.requests];
 
 const ageOf = (iso: string) => formatDuration(Date.now() - new Date(iso).getTime());
 const money = (r: SalesRequestDto) =>
@@ -37,6 +43,9 @@ export const SalesWorkbench: React.FC<{
   useEffect(() => {
     if (focusRequestId) setDrawerId(focusRequestId);
   }, [focusRequestId]);
+
+  // Live refresh (item 8): quiet reload when a request changes; held while a request's drawer is open or an action runs.
+  useLiveRefresh(SALES_WORKBENCH_TOPICS, () => void wb.load(true), { enabled: Boolean(wb.token), paused: drawerId !== null || wb.busyId !== null });
 
   const visible = useMemo(
     () =>
@@ -115,7 +124,14 @@ export const SalesWorkbench: React.FC<{
                 <tr
                   key={r.id}
                   id={`sales-request-${r.id}`}
-                  onClick={() => setDrawerId(r.id)}
+                  tabIndex={0}
+                  // Item 14: a row opens its request in place (the drawer); clicks on the row's own controls do not.
+                  onClick={(event) => {
+                    if (shouldOpenOnRowClick(event)) setDrawerId(r.id);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target === event.currentTarget && event.key === 'Enter') setDrawerId(r.id);
+                  }}
                   className={`cursor-pointer hover:bg-slate-50 ${drawerId === r.id ? 'bg-blue-50/60' : ''}`}
                 >
                   <td className="px-2 py-2 font-mono font-bold text-slate-900">{r.inquiryNumber}</td>
@@ -130,9 +146,30 @@ export const SalesWorkbench: React.FC<{
                   <td className="px-2 py-2 text-right tabular-nums text-slate-700">{money(r)}</td>
                   <td className="px-2 py-2 text-slate-700">{r.assigneeName ?? 'Unassigned'}</td>
                   <td className="px-2 py-2">
-                    <span className=" border border-slate-300 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                      {SALES_WORKBENCH_STATE_LABEL[r.state]}
-                    </span>
+                    {r.state === 'CANCELLED_BY_CUSTOMER' ? (
+                      <span className="block max-w-[220px]" data-testid="sales-row-cancelled-by-customer">
+                        <span className="border border-[#f05335] bg-[#fcddd7] px-2 py-0.5 text-[10px] font-bold text-[#7a1f0f]">
+                          {SALES_WORKBENCH_STATE_LABEL[r.state]}
+                        </span>
+                        {r.customerCancelReason ? (
+                          <span className="mt-1 block truncate text-[11px] text-slate-600" title={r.customerCancelReason}>
+                            Reason: {r.customerCancelReason}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className=" border border-slate-300 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                        {SALES_WORKBENCH_STATE_LABEL[r.state]}
+                      </span>
+                    )}
+                    {r.cancelRequestPending ? (
+                      <span
+                        className="mt-1 block w-fit border border-amber-400 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900"
+                        data-testid="sales-row-cancel-requested"
+                      >
+                        Cancel requested
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-2 py-2 text-right tabular-nums text-slate-500">{ageOf(r.receivedAt)}</td>
                   <td className="px-2 py-2">{actionsFor(r)}</td>

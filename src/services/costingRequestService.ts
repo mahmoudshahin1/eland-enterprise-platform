@@ -10,6 +10,13 @@ export interface StructuredCostingRequest {
   lengthMeters: number;
   currency: string;
   configurationVersionId?: string;
+  /** Optional approved BOM version pin; otherwise the effective approved version is resolved by date. */
+  bomVersion?: number;
+  /**
+   * R13-10A: the cable version the line is priced with. Costing then reads that version's BOM and its design and weight as they were, so a
+   * quotation made last week still costs with the version it used. Absent: the cable's current values and the date-effective BOM.
+   */
+  cableVersionId?: string | null;
   inquiryLineId?: string;
   /** Inquiry commercial metadata for FX and metal rates */
   commercialMetadata?: Record<string, unknown> | null;
@@ -28,6 +35,8 @@ export interface StructuredCostingRequest {
 
 export interface InquiryLineCostingContext {
   materialNumber?: string | null;
+  /** R13-10A: the cable version the line was bound with. */
+  cableVersionId?: string | null;
   requestedQuantity?: number | string | null;
   requestedLengthMeters?: number | string | null;
   cuttingLengthMeters?: number | string | null;
@@ -138,6 +147,7 @@ export function buildCostingRequestFromInquiryLine(
     lengthMeters,
     currency: (header.currency || 'USD').toUpperCase(),
     configurationVersionId: options?.configurationVersionId,
+    ...(line.cableVersionId ? { cableVersionId: line.cableVersionId } : {}),
     commercialMetadata: Object.keys(meta).length ? meta : undefined,
     layerInputs: buildLayerInputsFromCommercialMetadata(meta),
     previewOnly: options?.previewOnly ?? true,
