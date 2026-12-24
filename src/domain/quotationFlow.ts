@@ -998,12 +998,13 @@ export function compareBoxRows(
   return new Date(a.stageEnteredAt).getTime() - new Date(b.stageEnteredAt).getTime();
 }
 
-/** What happened to an issued offer: the customer's answer, then the Sales Order made from it. */
-export type OfferOutcome = 'ACCEPTED' | 'REJECTED' | 'ORDERED';
+/** What happened to an issued offer: the customer's answer, the Sales Order made from it, or a new draft that replaces it. */
+export type OfferOutcome = 'ACCEPTED' | 'REJECTED' | 'ORDERED' | 'REVISING';
 const OFFER_OUTCOME_LABEL: Readonly<Record<OfferOutcome, string>> = {
-  ACCEPTED: 'Offer accepted · Sales Order not created yet',
+  ACCEPTED: 'Offer accepted by the customer',
   REJECTED: 'Offer rejected by the customer',
   ORDERED: 'Sales Order created',
+  REVISING: 'With Sales · offer being revised',
 };
 
 /**

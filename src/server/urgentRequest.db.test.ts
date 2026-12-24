@@ -238,7 +238,7 @@ describe('R13-5 Urgent request and technical offer rules', { skip: !hasDb && 'DA
 
   describe('release and Issue', () => {
     it('a release without the TDS goes ahead whatever the Urgent request says, and is audited with its lines', async () => {
-      const none = await atTechnicalOffice('REL0', ['ok', 'none']);
+      const none = await atTechnicalOffice('REL0', ['ok', 'ok']);
       const pending = await atTechnicalOffice('RELP', ['ok']);
       await requestUrgent(pending.inquiryId, 'rush', people.sales);
       const approved = await atTechnicalOffice('RELOK', ['ok', 'ok']);

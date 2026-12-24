@@ -39,6 +39,7 @@ import { isQuotationIssued } from '../domain/v2QuotationService';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY, latestSalesOwnerChange } from '../domain/quotationSalesOwner';
 import { loadQuotationSalesOwners, type SalesOwnerFamilyRow } from './quotationSalesOwnerRepository';
+import { KEPT_SALES_PRICE_TERMS_KEY } from '../domain/salesPriceTerms';
 
 
 function requirePrisma() {
@@ -557,6 +558,8 @@ export async function copyInquiryToNewVersion(
         (isInquirySentOrSubmitted(locked) || metadataOf(locked.commercialMetadata).headerLocked === true);
       const metadata = withPortalLifecycle(locked.commercialMetadata, 'OPEN', {
         displayInquiryNumber: display,
+        // A copy starts without the margin and discount Sales entered.
+        [KEPT_SALES_PRICE_TERMS_KEY]: null,
         calculatedLineFingerprint: null,
         calculatedSnapshot: null,
         calculatedAt: null,

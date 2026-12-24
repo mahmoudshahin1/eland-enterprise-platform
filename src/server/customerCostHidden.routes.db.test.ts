@@ -180,7 +180,8 @@ describe('R13-18 a customer never receives a cost, a margin or how a price was m
     const { ids, token } = fixture.vip;
     // What every customer was given before R13-18: the stored record, or the old customer rules where a door had them.
     const before = { id: fixture.vip.userId, userType: 'customer', customerId: fixture.vip.customerId, customerCode: fixture.vip.code, customerMasterIds: [fixture.vip.customerId] };
-    const asJson = (value: unknown) => JSON.parse(JSON.stringify(value));
+    // Without the margin and discount Sales enters (owner, 24 December): no customer reads those.
+    const asJson = (value: unknown) => vipView.withoutSalesTerms(JSON.parse(JSON.stringify(value)));
     const read = async (path: string, key: string) => {
       const answer = await call('GET', path, token);
       assert.equal(answer.status, 200, `${path}: ${answer.text.slice(0, 200)}`);

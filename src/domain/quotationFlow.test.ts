@@ -296,7 +296,7 @@ describe('Where now after the offer (clean-install finding)', () => {
     assert.equal(whereNowLabel(released, null, 'READY_FOR_COMMERCIAL'), 'Back with Sales after costing');
     assert.equal(whereNowLabel(released, null, 'QUOTED'), 'Offer issued · waiting for the customer');
     assert.equal(whereNowLabel({ stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }, null, 'QUOTED'), 'Offer issued · waiting for the customer');
-    assert.equal(whereNowLabel(released, null, 'QUOTED', 'ACCEPTED'), 'Offer accepted · Sales Order not created yet');
+    assert.equal(whereNowLabel(released, null, 'QUOTED', 'ACCEPTED'), 'Offer accepted by the customer');
     assert.equal(whereNowLabel(released, null, 'QUOTED', 'REJECTED'), 'Offer rejected by the customer');
     assert.equal(whereNowLabel(released, null, 'QUOTED', 'ORDERED'), 'Sales Order created');
     assert.equal(whereNowLabel(released, null, 'CLOSED'), 'Closed');

@@ -278,20 +278,20 @@ function customerRelease(release: Row): Row {
 
 /** The record as it is for an internal reader and for a VIP customer (who always received it whole here), the customer view for everyone else. */
 function forActor<T>(record: T, actor: RequestActor, project: (row: Row) => Row): T {
-  if (isInternalActor(actor) || isVipCustomer(actor) || !isRow(record)) return record;
+  if (isInternalActor(actor) || !isRow(record)) return record;
+  // Whole as before for the VIP customer, except the margin and discount Sales enters: those are never a customer's.
+  if (isVipCustomer(actor)) return vipView.withoutSalesTerms(record);
   return project(record) as T;
 }
 
 /** One quotation (offer), of either path: the customer reads what is offered to them, never how it was priced. */
 export function projectQuotationForActor<T>(quotation: T, actor: RequestActor): T {
-  // The VIP customer reads its quotation whole, as before; the margin and discount Sales enters are never a customer's.
-  if (isVipCustomer(actor) && isRow(quotation)) return vipView.withoutSalesTerms(quotation) as T;
   return forActor(quotation, actor, customerQuotation);
 }
 
 /** Sales Order for the actor: internal users get everything; customers lose costing lineage and ERP bookkeeping. */
 export function projectSalesOrderForActor<T extends { lines?: unknown }>(order: T, actor: RequestActor): T {
-  if (isVipCustomer(actor)) return vipView.projectSalesOrderForActor(order, actor);
+  if (isVipCustomer(actor)) return vipView.withoutSalesTerms(vipView.projectSalesOrderForActor(order, actor));
   return forActor(order, actor, customerSalesOrder);
 }
 

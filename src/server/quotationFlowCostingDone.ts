@@ -57,7 +57,7 @@ import {
   type ComputedInquiryLineCosting,
 } from './costingOrchestrationService';
 import { readDrumStandardLengths, standardLengthOf } from '../domain/costing/costSheetDrumStandardLength';
-import { ALARM_BOM_CONFLICT, ALARM_BOM_MISSING, pricingAlarmLabel } from '../domain/pricingAlarms';
+import { ALARM_BOM_CONFLICT, ALARM_BOM_MISSING, ALARM_ESTIMATE_SETTINGS_MISSING, pricingAlarmLabel } from '../domain/pricingAlarms';
 import { costSheetScrapInputsKey } from '../domain/costing/costSheetBomScrap';
 import {
   NO_CABLES_TO_COST,
@@ -711,6 +711,11 @@ async function costPreparedLine(
   return { reason: costingLockRefusal(computed), computed };
 }
 
+/** The cost sheet could not be worked out because no Costing Estimate Setting is active: the cost is the materials alone. */
+export function estimateSettingsMissing(computed: ComputedInquiryLineCosting | null): boolean {
+  return Boolean(computed && !computed.preview.costSheet?.result && computed.preview.gates?.some((g) => g.codes?.includes('SETTINGS_MISSING')));
+}
+
 /**
  * Says the BOM alarms in words among the costing's warnings (instead of the engine's gate text). A cable with no BOM has
  * no cost at all: a drum or freight charge on its own is never taken for the cable's cost.
@@ -1036,7 +1041,7 @@ export async function writeCostingDone(tx: Tx, prepared: PreparedCostingDone, ac
     if (plan.costing) {
       saved.set(
         plan.lineId,
-        await persistInquiryLineCostingTx(tx, plan.costing, actor, { numbers: numbers.get(plan.lineId), retireAllRunsOfLine: true, alarmCodes: plan.bomAlarms })
+        await persistInquiryLineCostingTx(tx, plan.costing, actor, { numbers: numbers.get(plan.lineId), retireAllRunsOfLine: true, alarmCodes: [...plan.bomAlarms, ...(estimateSettingsMissing(plan.costing) ? [ALARM_ESTIMATE_SETTINGS_MISSING] : [])] })
       );
     }
   }

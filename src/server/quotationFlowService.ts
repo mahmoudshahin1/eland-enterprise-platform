@@ -6,6 +6,8 @@
  * notifications (bell + email, and WhatsApp once it is set up).
  */
 
+import { appendServerAudit } from './serverAudit';
+import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { isQuotableCableApproval, lineNewCablePending, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { FINISH_ACTIONS as FINISH_ACTION_NAMES, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
@@ -379,17 +381,31 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
  * with the margin and discount it had. An issued offer, one the customer or Sales committed to, or one with documents made
  * from it is not touched: copy it to a new version.
  */
-async function removeDraftOfferForNewCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<KeptSalesPriceTerms | null> {
+async function removeDraftOfferForNewCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<RemovedDraftOffer | null> {
   await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE "inquiryId" = ${inquiryId} ORDER BY id FOR UPDATE`;
   const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, include: { lines: true } });
+  // Also an offer issued earlier and then revised: the customer has it, and the revised draft points to it.
+  const issued = await tx.commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } });
   const ids = offers.map((o) => o.id);
   const documents = ids.length ? await tx.financialOfferSnapshot.count({ where: { hostQuotationId: { in: ids } } }) : 0;
-  if (documents > 0 || offers.some((o) => o.issuedAt || o.commercialApprovalStatus === 'APPROVED')) {
+  if (issued > 0 || documents > 0 || offers.some((o) => o.commercialApprovalStatus === 'APPROVED')) {
     throw new QuotationFlowError('This offer is already issued or approved. Copy it to a new version to cost it again.', 'INVALID_STATE');
   }
-  const kept = offers[0] ? keepSalesPriceTerms(offers[0]) : null;
+  const [draft] = offers;
   await tx.commercialQuotation.deleteMany({ where: { id: { in: ids } } });
-  return kept;
+  if (!draft) return null;
+  return {
+    terms: keepSalesPriceTerms(draft),
+    audit: { quotationNumber: draft.quotationNumber, versionNo: draft.versionNo, sellingPrice: draft.sellingPrice?.toString() ?? null, currency: draft.currency, approvedBy: draft.quotationApprovedBy },
+    id: draft.id,
+  };
+}
+
+interface RemovedDraftOffer {
+  id: string;
+  terms: KeptSalesPriceTerms;
+  /** What the audit log keeps of the removed draft. */
+  audit: Record<string, string | number | null>;
 }
 
 /** "Line 2: The cable has no BOM." for every line Costing done saved with an alarm; null when none has one. */
@@ -616,12 +632,12 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   // A technical offer (TDS) is optional (owner decision, 24 Dec): a cable without one is released and named in the audit.
   let releasedWithoutTds: number[] = [];
   if (action === 'release') {
-    // Sales may send files only, so the cables may not be there yet.
-    await assertLinesReadyForCosting(prisma, version);
     // A new cable built on the quotation is released only once the Technical Office manager approved it (checked
     // here for the first message, and again under the lock below).
     const waiting = await linesWithNewCableAwaitingApproval(version.id);
     if (waiting.length > 0) throw unapprovedCablesError(waiting);
+    // Sales may send files only, so the cables may not be there yet. After the check above, whose reason says more.
+    await assertLinesReadyForCosting(prisma, version);
   }
 
   // Costing done builds the V2 cutting and drum plans of every cable from the Technical Office's Cutting & Drums,
@@ -629,6 +645,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   // that cannot be costed refuses the step and nothing is written.
   let costingDone: PreparedCostingDone | null = null;
   let costingDoneSaved: SavedCostingDone = new Map();
+  let removedDraft: RemovedDraftOffer | null = null;
   // Only a V2 configuration quotation is priced from V2 plans; a Version A quotation keeps its own contract.
   if (action === 'costing_complete' && isV2InquiryMetadata(version.commercialMetadata)) {
     const outcome = await prepareCostingDone({ id: version.id, inquiryNumber: version.inquiryNumber }, actor);
@@ -654,7 +671,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       releasedWithoutTds = await linesMissingEngineerTechnicalOffer(version.id, tx);
     }
     // Back to Costing: the offer is made again on the new cost; an issued offer is final.
-    const keptTerms = action === 'return_to_costing' ? await removeDraftOfferForNewCosting(tx, version.id) : null;
+    removedDraft = action === 'return_to_costing' ? await removeDraftOfferForNewCosting(tx, version.id) : null;
+    const keptTerms = removedDraft?.terms;
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
       // Two first steps at the same moment (a double click on Send): the second one finds the row
@@ -762,6 +780,18 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   });
 
   if (costingDone) await auditCostingDone(costingDone, costingDoneSaved, actor);
+  const removed = removedDraft as RemovedDraftOffer | null;
+  if (removed) {
+    await appendServerAudit({
+      actorId: actor.id,
+      actorName: actor.name || actor.email,
+      entity: 'CommercialQuotation',
+      entityId: removed.id,
+      action: 'DELETE',
+      oldValue: removed.audit,
+      message: `Removed the draft offer of ${version.inquiryNumber}: Sales sent the quotation back to Costing`,
+    });
+  }
   if (releasedWithoutTds.length > 0) {
     // Same audit trail the Technical Office page reads (entity QuotationTechnical); a missing line never undoes the release.
     await prisma.auditEvent
@@ -1134,12 +1164,13 @@ async function offerOutcomes(inquiryIds: string[]): Promise<Map<string, OfferOut
   if (inquiryIds.length === 0) return outcomes;
   const [offers, orders] = await Promise.all([
     prisma.commercialQuotation.findMany({
-      where: { inquiryId: { in: inquiryIds }, isCurrent: true, status: { in: ['ACCEPTED', 'REJECTED'] } },
+      where: { inquiryId: { in: inquiryIds }, isCurrent: true, OR: [{ status: { in: ['ACCEPTED', 'REJECTED'] } }, { issuedAt: null, supersedesQuotationId: { not: null }, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL }] },
       select: { inquiryId: true, status: true },
     }),
-    prisma.epcSalesOrder.findMany({ where: { inquiryId: { in: inquiryIds }, status: { notIn: ['CANCELLED', 'SUPERSEDED'] } }, select: { inquiryId: true } }),
+    // The customer's acceptance prepares a DRAFT order; Sales creates the order by confirming it.
+    prisma.epcSalesOrder.findMany({ where: { inquiryId: { in: inquiryIds }, status: 'CONFIRMED' }, select: { inquiryId: true } }),
   ]);
-  for (const o of offers) if (o.inquiryId) outcomes.set(o.inquiryId, o.status === 'REJECTED' ? 'REJECTED' : 'ACCEPTED');
+  for (const o of offers) outcomes.set(o.inquiryId, o.status === 'REJECTED' ? 'REJECTED' : o.status === 'ACCEPTED' ? 'ACCEPTED' : 'REVISING');
   for (const o of orders) if (o.inquiryId) outcomes.set(o.inquiryId, 'ORDERED');
   return outcomes;
 }

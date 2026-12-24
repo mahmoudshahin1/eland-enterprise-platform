@@ -17,6 +17,7 @@ import {
   type TechnicalLine,
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
+import { technicalDrumRows } from '../../domain/costingDonePlan';
 import { linesNotReadyForCosting } from '../../domain/linesReadyForCosting';
 import { newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
 import { useLagging, type LaggingControl } from './useLagging';
@@ -361,7 +362,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       filesError,
       canEdit,
       tds,
-      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines) ?? (technical.costedFromDrums === false ? null : linesNotReadyForCosting(technical.lines.map((l) => ({ ...l, drumRows: (l.drumSchedule?.rows ?? []).length })))),
+      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines) ?? (technical.costedFromDrums === false ? null : linesNotReadyForCosting(technical.lines.map((l) => ({ ...l, drumRows: technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 }).rows.length })))),
       chatTitle,
       attachments,
       drumMaster,

@@ -1,5 +1,6 @@
 import { parseInquiryDrumSchedule } from './inquiryDrumSchedule';
 import { SALES_QUOTATION_RENUMBER_META_KEYS } from './salesQuotationNumber';
+import { KEPT_SALES_PRICE_TERMS_KEY } from './salesPriceTerms';
 
 /**
  * Customer-facing inquiry lifecycle. The Prisma InquiryStatus enum stays in place.
@@ -527,6 +528,7 @@ export function portalVersionLabel(versionNo?: number | null): string {
 }
 
 const COPY_METADATA_DENY = new Set([
+  KEPT_SALES_PRICE_TERMS_KEY,
   'headerLocked',
   'salesRequestCancelledByCustomer',
   'cancelRequest',

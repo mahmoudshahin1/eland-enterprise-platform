@@ -58,6 +58,9 @@ export interface CostPreviewDrumRow {
   standardLengthM: number | null;
 }
 
+/** Why a line Costing done accepts has no full cost: no BOM, no estimate settings, or a cost sheet the engine could not work out. */
+export type NotCostedCode = 'NO_BOM' | 'NO_SETTINGS' | 'NO_COST_SHEET';
+
 export interface CostPreviewLine {
   /** The quotation line (inquiry line) id. */
   lineId?: string;
@@ -77,6 +80,8 @@ export interface CostPreviewLine {
   blocker: string | null;
   /** Why the line has no cost although it does not stop Costing done (a cable with no BOM); absent on every other line. */
   notCosted?: string;
+  /** Which of the reasons it is, for the words beside Costing done. */
+  notCostedCode?: NotCostedCode;
   /** What the engine warned about on this line; they do not stop Costing done. */
   warnings: string[];
   /** The BOM lines the engine costed, with their scrap choice (empty when the engine did not run). */
@@ -212,6 +217,7 @@ export function costPreviewLine(input: {
   engine: CostPreviewEngineLine | null;
   blocker: string | null;
   notCosted?: string | null;
+  notCostedCode?: NotCostedCode | null;
   warnings?: readonly string[];
   bom?: readonly CostPreviewBomLine[];
   drumRows?: readonly CostPreviewDrumRow[];
@@ -230,7 +236,7 @@ export function costPreviewLine(input: {
     lineTotal: priced ? roundMoney(priced.lineTotal) : null,
     parts: priced ? costPreviewParts(priced) : null,
     blocker: priced || input.blocker || input.notCosted ? input.blocker : 'the costing engine did not price this cable',
-    ...(input.notCosted && !priced && !input.blocker ? { notCosted: input.notCosted } : {}),
+    ...(input.notCosted && !priced && !input.blocker ? { notCosted: input.notCosted, ...(input.notCostedCode ? { notCostedCode: input.notCostedCode } : {}) } : {}),
     warnings: Array.from(new Set(input.warnings ?? [])),
     bom: [...(input.bom ?? [])],
     drumRows: [...(input.drumRows ?? [])],

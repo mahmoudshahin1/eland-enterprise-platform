@@ -645,8 +645,14 @@ export async function createV2QuotationDraft(
     });
   }
 
-  const createDraft = () => prisma.commercialQuotation
-    .create({
+  const createDraft = () => prisma.$transaction(async (tx) => {
+    // A Sales quotation sent back to Costing at the same moment gets no draft: the path is read again under its lock.
+    if (salesPricingApprovalApplies(inquiry)) {
+      await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
+      const now = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { commercialMetadata: true } });
+      assertVersionPriceable({ ...inquiry, commercialMetadata: now.commercialMetadata });
+    }
+    return tx.commercialQuotation.create({
     data: {
       quotationNumber: allocated.value,
       inquiryId: inquiry.id,
@@ -679,6 +685,7 @@ export async function createV2QuotationDraft(
     },
     include: { lines: true, inquiry: true },
     });
+  }, { timeout: 20_000 });
   const isUniqueClash = (err: unknown) => (err as { code?: string })?.code === 'P2002';
   const quotation = await createDraft()
     .catch(async (err: unknown) => {
@@ -1043,6 +1050,7 @@ export async function approveV2Quotation(
   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
   // Sales quotation: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
   const pricingRule = await assertCanApproveSalesPricing(scoped.id, quotation, actor);
+  const alreadyApproved = Boolean(quotation.quotationApprovedAt);
 
   // rc7: a mapped line's Cable Master TDS is its technical offer — attach it before the readiness check.
   await attachMissingLineTds(inquiryId, actor).catch(() => []);
@@ -1142,7 +1150,7 @@ export async function approveV2Quotation(
   }
 
   // A Sales quotation: its owner hears that the offer can be issued (Eland (VIP) keeps its notices as they were).
-  if (pricingRule.applies) {
+  if (pricingRule.applies && !alreadyApproved) {
     await notifySalesPricingApproved({ inquiryId: inquiry.id, label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`, customerName: inquiry.customerName, actor });
   }
 

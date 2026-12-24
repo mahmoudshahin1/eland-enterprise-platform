@@ -13,7 +13,7 @@ import type {
   DrumStandardLengthInput,
 } from '../../services/quotationFlowApiService';
 import type { CostPreviewBomPrice } from '../../domain/costing/costPreviewPrices';
-import { costingDoneFix } from '../../domain/costing/costPreview';
+import { costingDoneFix, type NotCostedCode } from '../../domain/costing/costPreview';
 import { parseNoDrumPriceWarning } from '../../domain/costing/drumPriceWarning';
 import { DRUM_STANDARD_LENGTH_MAX_M } from '../../domain/costing/costSheetDrumStandardLength';
 
@@ -110,6 +110,13 @@ export function hasMissingPrice(preview: CostPreview): boolean {
   );
 }
 
+/** One sentence per reason a line has no full cost; none of them stops Costing done. */
+const NOT_COSTED_NOTES: ReadonlyArray<[NotCostedCode, string]> = [
+  ['NO_BOM', 'has no BOM and no cost. It does not stop Costing done, but the offer cannot be issued until the BOM is imported and the quotation is costed again.'],
+  ['NO_SETTINGS', 'is costed on its materials only: no Costing Estimate Setting is active, so overheads, freight and drums are missing. It does not stop Costing done; a Sales manager must approve the price with a reason.'],
+  ['NO_COST_SHEET', 'has no cost sheet; see the warnings above. It does not stop Costing done.'],
+];
+
 /**
  * The words beside Costing done, as the server decides it: a missing price, drum price or rate is an alarm and does not
  * stop it, nor does a cable with no BOM; a line with no drums or no diameter does, and the note names it. The button itself is never off: the
@@ -121,14 +128,11 @@ export function costingDoneState(preview: CostPreview | null): { disabled: boole
     const more = items.length > 3 ? ` And ${items.length - 3} more above.` : '';
     return { disabled: false, refused: true, note: `Costing done will be refused until this is fixed. ${items.slice(0, 3).map((t) => t.replace(/\.?$/, '.')).join(' ')}${more}` };
   }
-  const withoutSheet = preview?.lines.filter((l) => l.notCosted) ?? [];
-  const notCosted = withoutSheet.filter((l) => (l.bom ?? []).length === 0);
-  if (withoutSheet.length && !notCosted.length) {
-    return { disabled: false, note: `${withoutSheet.map(lineName).join(', ')}: the cost is not complete (${withoutSheet[0].notCosted!.replace(/\.$/, '')}). It does not stop Costing done.` };
-  }
-  if (notCosted.length) {
-    return { disabled: false, note: `${notCosted.map(lineName).join(', ')} has no BOM and no cost. It does not stop Costing done, but the offer cannot be issued until the BOM is imported and the quotation is costed again.` };
-  }
+  const notes = NOT_COSTED_NOTES.flatMap(([code, words]) => {
+    const lines = (preview?.lines ?? []).filter((l) => l.notCosted && (l.notCostedCode ?? 'NO_BOM') === code);
+    return lines.length ? [`${lines.map(lineName).join(', ')} ${words}`] : [];
+  });
+  if (notes.length) return { disabled: false, note: notes.join(' ') };
   if (preview && hasMissingPrice(preview)) {
     return { disabled: false, note: 'A missing price or rate counts as 0, with an alarm. It does not stop Costing done.' };
   }

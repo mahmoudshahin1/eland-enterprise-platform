@@ -5,8 +5,11 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { QuotationFlowError, getQuotationFlow, runQuotationFlowAction } from './quotationFlowService';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
+import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, reviseV2Quotation } from './v2QuotationRepository';
 import { priceQuotation } from './commercialPricingRepository';
+import { approveAndReleaseQuotation } from './commercialCommitmentRepository';
+import { getCostingPreview } from './costingPreviewService';
+import { recordCustomerReplyOnBehalf } from './customerReplyOnBehalfService';
 import { onlyMySalesOrders } from './mySalesOrders';
 import type { RequestActor } from './auth';
 import { cleanupCostableMasters, deleteSalesTeams, deleteTestInquiries, joinSalesTeam, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
@@ -97,6 +100,8 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     await persistV2QuotationPricing(inquiryId, people.sales);
     const reason = { alarmApprovalReason: 'Agreed with the customer' };
     await assert.rejects(approveV2Quotation(inquiryId, people.salesManager, reason), /Line 2: material cost/);
+    const unpriced = await prisma.commercialQuotation.findFirstOrThrow({ where: { inquiryId } });
+    await assert.rejects(approveAndReleaseQuotation(unpriced.id, { fulfillmentType: 'DIRECT_ORDER' }, people.salesManager), /Fix line 2 first/, 'no order around the issue');
     assert.ok((await getQuotationFlow(inquiryId, people.sales)).availableActions.includes('return_to_costing'));
 
     await prisma.cableBomLine.create({ data: { cableMaterialNumber: m.noBomMaterial, rawMaterialCode: m.rawMaterials[0], consumption: 2.69, processStage: 'CONDUCTOR', uom: 'kg', bomVersion: 1, sourceBatch: stamp } });
@@ -119,8 +124,15 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
 
     const whereNow = async () => (await getQuotationFlow(inquiryId, people.sales)).whereNow;
     assert.equal(await whereNow(), 'Offer issued · waiting for the customer');
-    await prisma.commercialQuotation.updateMany({ where: { inquiryId, isCurrent: true }, data: { status: 'ACCEPTED' } });
-    assert.equal(await whereNow(), 'Offer accepted · Sales Order not created yet');
+    await reviseV2Quotation(inquiryId, people.sales);
+    assert.equal(await whereNow(), 'With Sales · offer being revised');
+    await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'return_to_costing', comment: 'again' }, people.sales), /already issued/, 'the customer has the first offer');
+    await persistV2QuotationPricing(inquiryId, people.sales);
+    await approveV2Quotation(inquiryId, people.salesManager, reason);
+    await issueV2Quotation(inquiryId, people.sales);
+    await recordCustomerReplyOnBehalf(inquiryId, { decision: 'ACCEPT', customerReference: 'PO-1', customerDecisionDate: new Date().toISOString().slice(0, 10) }, people.sales);
+    assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId, status: 'DRAFT' } }), 1);
+    assert.equal(await whereNow(), 'Offer accepted by the customer', 'the prepared draft order is not the Sales Order');
   });
 
   it('back to Costing, then the Technical Office changes the drums and adds a cable: the new offer follows, with the margin and discount kept', async () => {
@@ -145,6 +157,30 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     const lines = [...again.lines].sort((a, b) => a.lineNumber - b.lineNumber);
     assert.deepEqual(lines.map((l) => Number(l.plannedLengthM)), [3000, 1000]);
     assert.deepEqual([Number(again.salesMarginPercent), Number(lines[0].salesDiscountPercent), lines[1].salesDiscountPercent], [20, 5, null]);
+    const kept = async (id: string) => ((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id } })).commercialMetadata as Record<string, unknown>).keptSalesPriceTerms;
+    assert.ok(await kept(inquiryId));
+    assert.equal((await kept((await copyInquiryToNewVersion(inquiryId, people.sales, { mode: 'STAFF' })).id)) ?? null, null, 'a new version starts without them');
+    assert.equal(await prisma.auditEvent.count({ where: { entityId: draft.id, action: 'DELETE' } }), 1, 'the removed draft stays in the audit log');
+  });
+
+  it('no active Costing Estimate Setting: Costing done goes on, and the price needs a reasoned approval', async () => {
+    const prisma = getPrisma()!;
+    const active = await prisma.costingEstimateSetting.findMany({ where: { status: 'ACTIVE' }, select: { id: true } });
+    const ids = active.map((r) => r.id);
+    const { inquiryId } = await quotationWithCosting(stamp, 'NOSET', [{ materialNumber: masters!.material, drums: [{ drumCode: masters!.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }], { sales: people.sales, engineer: people.engineer });
+    await prisma.costingEstimateSetting.updateMany({ where: { id: { in: ids } }, data: { status: 'INACTIVE' } });
+    try {
+      const preview = await getCostingPreview(inquiryId, people.costing);
+      assert.deepEqual([preview.costingDoneWouldPass, preview.lines[0].blocker, preview.lines[0].notCostedCode], [true, null, 'NO_SETTINGS']);
+      await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    } finally {
+      await prisma.costingEstimateSetting.updateMany({ where: { id: { in: ids } }, data: { status: 'ACTIVE' } });
+    }
+    const line = await prisma.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId } });
+    assert.ok((line.alarmCodes as string[]).includes('ESTIMATE_SETTINGS_MISSING'));
+    await createV2QuotationDraft(inquiryId, people.sales);
+    await persistV2QuotationPricing(inquiryId, people.sales, { terms: { marginPercent: 20 } });
+    await assert.rejects(approveV2Quotation(inquiryId, people.salesManager), /reason/);
   });
 
   it('a new price clears the reason written for the earlier alarms, and a 100% discount cannot be approved', async () => {

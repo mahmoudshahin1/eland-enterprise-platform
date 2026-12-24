@@ -1,6 +1,7 @@
 import { withoutLaggingState } from '../domain/lagging/laggingStorage';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
+import { KEPT_SALES_PRICE_TERMS_KEY } from '../domain/salesPriceTerms';
 import type { RequestActor } from './auth';
 import { costingForCustomer, costingTotalsOnly } from './bomAccess';
 import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
@@ -252,13 +253,14 @@ export function projectInquiryForActor<T extends InquiryRecord>(
   return projected;
 }
 
-/** The margin and discount Sales entered are internal: off the quotation and its lines for every customer reader. */
-export function withoutSalesTerms<Q extends Record<string, unknown>>(quotation: Q): Q {
-  const next: Record<string, unknown> = { ...quotation };
-  delete next.salesMarginPercent;
-  delete next.salesDiscountPercent;
-  if (Array.isArray(next.lines)) next.lines = next.lines.map((l: Record<string, unknown>) => withoutSalesTerms(l));
-  return next as Q;
+const SALES_TERMS_KEYS: ReadonlySet<string> = new Set(['salesMarginPercent', 'salesDiscountPercent', KEPT_SALES_PRICE_TERMS_KEY]);
+
+/** The margin and discount Sales entered are internal: off a record and everything inside it, for every customer reader. */
+export function withoutSalesTerms<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => withoutSalesTerms(v)) as T;
+  // Only plain objects: a date or a Prisma decimal stays what it is.
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !SALES_TERMS_KEYS.has(key)).map(([key, v]) => [key, withoutSalesTerms(v)])) as T;
 }
 
 export function projectInquiryListForActor<T extends InquiryRecord>(
@@ -274,7 +276,7 @@ export function projectQuotationListForActor<T extends { inquiry?: InquiryRecord
 ): T[] {
   return quotations.map((quotation) => {
     if (!quotation) return quotation;
-    const own = canViewInternalInquiryCosts(actor) ? quotation : (withoutSalesTerms(quotation as Record<string, unknown>) as T);
+    const own = canViewInternalInquiryCosts(actor) ? quotation : withoutSalesTerms(quotation);
     return own.inquiry ? { ...own, inquiry: projectInquiryForActor(own.inquiry, actor) } : own;
   });
 }

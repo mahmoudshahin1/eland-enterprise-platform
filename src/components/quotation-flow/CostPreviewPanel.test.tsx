@@ -98,11 +98,11 @@ describe('Cost preview panel (drawn)', () => {
 });
 
 describe('Cost preview model', () => {
-  it('no estimate settings: the line says what is missing and Costing done goes on', () => {
-    const line = { ...REFUSED.lines[1], blocker: null, notCosted: 'there is no active Costing Estimate Setting (CostSheet Parameters), so overheads and freight are not in the cost.', bom: [{ materialCode: 'CR01' }] as never };
-    const preview: CostPreview = { ...REFUSED, costingDoneWouldPass: true, lines: [PASS.lines[0], line] };
+  it('a line with no full cost: one sentence per reason, and Costing done goes on', () => {
+    const line = (lineNumber: number, notCostedCode: 'NO_BOM' | 'NO_SETTINGS') => ({ ...REFUSED.lines[1], lineNumber, blocker: null, notCosted: 'said on the row', notCostedCode });
+    const preview: CostPreview = { ...REFUSED, costingDoneWouldPass: true, lines: [line(1, 'NO_SETTINGS'), line(2, 'NO_BOM'), line(3, 'NO_SETTINGS')] };
     assert.deepEqual(blockerItems(preview), []);
-    assert.match(costingDoneState(preview).note, /^Line 2 \(RM-X\): the cost is not complete \(there is no active Costing Estimate Setting .*\)\. It does not stop Costing done\.$/);
+    assert.match(costingDoneState(preview).note, /^Line 2 \(RM-X\) has no BOM and no cost\. .* Line 1 \(RM-X\), Line 3 \(RM-X\) is costed on its materials only: .* a Sales manager must approve the price with a reason\.$/);
   });
 
   it('lists the quotation refusal first, then each line, each with what to fix', () => {

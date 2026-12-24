@@ -7,6 +7,7 @@
 import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
+import { alarmApprovalMatches, approvalRequiredLineSnapshot, asAlarmCodeArray, hasHardBlockAlarm, isPricingAlarmHardBlock, pricingAlarmLabel } from '../domain/pricingAlarms';
 import { getPrisma } from './db';
 import { assertNoOtherFamilyOrder, findFamilyLiveOrder } from './salesOrderRevisions/salesOrderFamily';
 import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
@@ -993,6 +994,26 @@ async function decorateSalesOrdersForDisplay<
   });
 }
 
+/**
+ * Owner limit (24 December): on a quotation Sales made, no order, agreement or release while a cable has no price or no cost, and,
+ * as at Issue, none while an alarm waits for a Sales manager's approval. An issued offer passed this at Issue.
+ */
+async function assertSalesQuotationPriced(quotationId: string): Promise<void> {
+  const q = await requirePrisma().commercialQuotation.findUnique({
+    where: { id: quotationId },
+    select: { issuedAt: true, workflowChannel: true, pricingAlarmApprovedCodes: true, inquiry: { select: { id: true, commercialMetadata: true } }, lines: { select: { id: true, lineNumber: true, alarmCodes: true } } },
+  });
+  if (!q || q.issuedAt || !q.inquiry || !salesPricingApprovalApplies(q.inquiry)) return;
+  const blocked = q.lines.filter((l) => hasHardBlockAlarm(asAlarmCodeArray(l.alarmCodes)));
+  if (blocked.length) {
+    throw issue('BUSINESS_RULE_REQUIRED', `Fix line ${blocked.map((l) => l.lineNumber).join(', ')} first: ${blocked.flatMap((l) => asAlarmCodeArray(l.alarmCodes).filter(isPricingAlarmHardBlock)).filter((c, i, all) => all.indexOf(c) === i).map(pricingAlarmLabel).join(' ')}`);
+  }
+  const waiting = approvalRequiredLineSnapshot(q.lines);
+  if (q.workflowChannel === V2_QUOTATION_WORKFLOW_CHANNEL && waiting.length && !alarmApprovalMatches(q.pricingAlarmApprovedCodes, waiting)) {
+    throw issue('BUSINESS_RULE_REQUIRED', "The pricing has alarms that need a Sales manager's approval with a reason first.");
+  }
+}
+
 /** Create sales agreement from SALES_AGREEMENT commitment (Spec §8.2 / §9). */
 export async function createSalesAgreementFromCommitment(
   commitmentId: string,
@@ -1429,6 +1450,7 @@ export async function createSalesOrderFromApprovedQuotation(
   });
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationRevisionId} not found.`);
   assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
+  await assertSalesQuotationPriced(quotation.id);
   // B3: before the commitment is made, so a refused Sales Order leaves nothing behind.
   await assertSalesOfferOwnerOfInquiryDomain(quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
 
@@ -1580,6 +1602,7 @@ export async function createSalesAgreementFromApprovedQuotation(
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationRevisionId} not found.`);
   assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
 
+  await assertSalesQuotationPriced(quotation.id);
   const { eligible, isV2Issued } = isCommitmentEligibleQuotation(quotation);
   if (!eligible) {
     throw issue(
@@ -1638,6 +1661,7 @@ export async function approveAndReleaseQuotation(
   });
   if (!current) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
+  await assertSalesQuotationPriced(current.id);
   // B3: a release as a direct order creates the Sales Order: checked before anything is approved.
   if (input.fulfillmentType === 'DIRECT_ORDER') await assertSalesOfferOwnerOfInquiryDomain(current.inquiryId, actor, 'CREATE_SALES_ORDER');
   if (current.commercialApprovalStatus === 'APPROVED' && current.fulfillmentType && current.fulfillmentType !== input.fulfillmentType) {

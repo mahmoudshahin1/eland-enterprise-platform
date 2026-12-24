@@ -10,6 +10,8 @@ export const ALARM_ZERO_SELLING_PRICE = 'ZERO_SELLING_PRICE';
 export const ALARM_BOM_MISSING = 'BOM_MISSING';
 /** The BOM import found two weights for a material and nobody has chosen yet: the current BOM was costed. */
 export const ALARM_BOM_CONFLICT = 'BOM_CONFLICT';
+/** No active Costing Estimate Setting: the cost has no overheads, freight or drums. Raised by Costing done (Sales quotations). */
+export const ALARM_ESTIMATE_SETTINGS_MISSING = 'ESTIMATE_SETTINGS_MISSING';
 export const ALARM_FALLBACK_0PCT_MARGIN = 'FALLBACK_0PCT_MARGIN';
 /** The discount Sales entered is above the limit (the pricing rule's, else 15%), or the price is below the cable's cost. */
 export const ALARM_DISCOUNT_ABOVE_LIMIT = 'DISCOUNT_ABOVE_LIMIT';
@@ -41,6 +43,7 @@ export const PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
   ALARM_DISCOUNT_ABOVE_LIMIT,
   ALARM_PRICE_BELOW_COST,
   ALARM_BOM_CONFLICT,
+  ALARM_ESTIMATE_SETTINGS_MISSING,
   ALARM_UNPRICED_RAW_MATERIAL,
   ALARM_PRICE_NOT_APPROVED,
   ALARM_DRUM_PRICE_MISSING,
@@ -93,6 +96,7 @@ export function quoteRateMissingText(currency: string | null | undefined): strin
 const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_BOM_MISSING]: 'The cable has no BOM.',
   [ALARM_BOM_CONFLICT]: 'The BOM of this cable has two weights for the same material; the current one was used.',
+  [ALARM_ESTIMATE_SETTINGS_MISSING]: 'The costing estimate settings are missing: overheads, freight and drums are not in the cost.',
   [ALARM_ZERO_MATERIAL_COST]: 'Material cost is zero.',
   [ALARM_ZERO_SELLING_PRICE]: 'Selling price is zero.',
   [ALARM_FALLBACK_0PCT_MARGIN]: 'No approved pricing rule matched; a 0% margin fallback was used.',
