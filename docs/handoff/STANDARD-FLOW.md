@@ -64,6 +64,9 @@ Decisions taken while building:
   Sales issues it; no bell, no mail, no queue. A price made before this rule has no mark, so it waits for a manager until it is priced
   again. A returned offer needs a new Price. The legacy price route, the zero-price block, the region rule and VIP are unchanged.
 
+The whole flow again with pictures, on invented data and in one command: `docs/handoff/e2e/flowCheck/README.md`. What it found in the
+application, and nothing is changed for yet, is in `docs/handoff/e2e/flowCheck/findings.mjs`.
+
 Migrations on old data (24 December, local test database, invented customers): a database at `20261217000000` filled by the older app
 version (`technical-office`, 7c01f16c) with 205 inquiries (ordinary and VIP; drafts, at each department, priced, issued, accepted,
 rejected, cancelled) then took the 26 later migrations, `20261231100000_sales_margin_discount` included. Every row and every existing
