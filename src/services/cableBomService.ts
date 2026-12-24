@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { CableBomRawMaterial, MasterCableCatalogItem } from '../types';
 import { getStoredCableCatalog } from './cableCatalogService';
 
-/** Non-authoritative mirror (Task 04A). Prefer loadAuthoritativeCableBoms. */
+/** Non-authoritative mirror (Task 04A). Prefer the BOM API. */
 export const BOM_STORAGE_KEY = 'energya_cable_boms_v3';
 export const BOM_LOCAL_IS_AUTHORITATIVE = false;
 export const BOM_LS_CLASS = 'NON_AUTHORITATIVE_MIRROR' as const;
@@ -13,7 +13,6 @@ export const BOM_LS_CLASS = 'NON_AUTHORITATIVE_MIRROR' as const;
  * |--------|----------------|
  * | mirrorMasterDataToLocalStorage | Mirror after PG read/write |
  * | defaultImportStores.saveBoms | Mirror after Import Center PG commit |
- * | TechnicalOffice onSuccess | Reload via loadAuthoritativeCableBoms |
  */
 
 export const BOM_TEMPLATE_HEADERS = [

@@ -25,7 +25,7 @@ import { validateCableConfigurationV2 } from './iecPrototypeValidationV2';
 
 /**
  * Updates status of a TCR; the server writes the audit event.
- * Approval is not allowed here — use approveTechnicalCableRequest.
+ * Approval is not allowed here: it has its own address (POST /api/technical-office/requests/:id/approve).
  */
 export async function updateTechnicalRequestStatus(
   requestId: string,

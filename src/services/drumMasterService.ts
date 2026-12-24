@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 
 import { DrumMasterRecord } from '../types';
 
-/** Non-authoritative mirror (Task 04A). Prefer loadAuthoritativeDrums / drum API. */
+/** Non-authoritative mirror (Task 04A). Prefer the drum API. */
 export const DRUM_MASTER_STORAGE_KEY = 'energya_drum_master_v1';
 const STORAGE_KEY = DRUM_MASTER_STORAGE_KEY;
 export const DRUM_MASTER_LOCAL_IS_AUTHORITATIVE = false;
@@ -345,7 +345,7 @@ export function findDrumByCode(
 }
 
 
-/** @deprecated Use deactivateDrumViaApi / setDrumStatusViaApi — LS-only writes are blocked (04B-11). */
+/** @deprecated Use PUT /api/master/drums/:code — LS-only writes are blocked (04B-11). */
 export function deactivateDrum(drumCode: string): DrumMasterRecord[] {
   void drumCode;
   throw new Error(

@@ -7,7 +7,7 @@
 // Rules (tests are not checked):
 // 1. rules    src/domain and src/platform hold the business rules. They import no server, no API client, no screen.
 // 2. server   src/server uses the rules, never an API client or a screen.
-// 3. client   src/services and src/api call the server's addresses. They import no server file and no screen.
+// 3. client   src/services, src/api and the session code in src/auth call the server's addresses. They import no server file and no screen.
 // 4. screens  src/components, src/app, src/context, src/hooks and the pages in src/auth never import a server file.
 //    Everything else under src (types, utils, data, config) is used by all layers, so it imports no server file, no API
 //    client and no screen: otherwise it would carry one layer into another unseen.

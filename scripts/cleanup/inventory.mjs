@@ -1,9 +1,10 @@
 // Inventory of what the built app offers: endpoints with their guards, page addresses, API addresses the screens
-// call, every text in the screens, the server and the worker, permission keys, database tables and registered tests.
+// call, the texts in the screens, the server and the worker, permission keys, database tables and registered tests.
 // It reads the built bundles, not the source files, so moving or splitting a file does not change it. Texts, addresses
 // and numbers are counted with their repeats: losing one of two "Save" buttons shows.
 //
-// It does not see logic: two versions with the same texts and numbers can still behave differently (a condition turned
+// Left out: texts without two Latin letters in a row, styles, library code and the worker's numbers. Permission keys and
+// tables are listed once each. It does not see logic: two versions with the same texts and numbers can still behave differently (a condition turned
 // round, a guard called with another person). Tests and a second reader check that.
 //
 //   node scripts/cleanup/inventory.mjs take <tree> <out.json>       build <tree> and write its inventory

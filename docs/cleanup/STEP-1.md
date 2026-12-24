@@ -6,11 +6,11 @@ Start: `main` at `5673b209`. App code (`src` and `server.ts`, without tests): 30
 - **Block A:** code nothing uses, not even a test: whole files, and unused declarations inside living files.
 - **Block B:** larger leftovers that only their own tests used, with the test cases that checked nothing else (4 test files, 24 cases in other files).
 
-Most of the screens had no caller since the first commit in this repository; `TeDesignWorkbench` and `ReleaseQueuePanel` were replaced on 17 December by the VIP Custom Cables page and the Order Release page.
+Most of the screens had no caller since the first commit in this repository; the others were replaced later: `CableConfiguratorHub` on 16 December, `TeDesignWorkbench` and `ReleaseQueuePanel` on 17 December (now the VIP Custom Cables page and the Order Release page).
 
 ## What was added
 - `scripts/cleanup/inventory.mjs`: what the built app offers, before and after. Run it for every step.
-- `npm run check:boundaries` (also in CI): fails when one part imports a part it should not. Rules: `scripts/cleanup/boundaries.mjs`. The 100 crossings of today are in `boundaries.known.json`; the list can only be shortened.
+- `npm run check:boundaries` (also in CI): fails when one part imports a part it should not. Rules: `scripts/cleanup/boundaries.mjs`. The 100 crossings of today are in `boundaries.known.json`; `--shorten` only takes lines away, and a reviewer refuses a new one.
 
 ## Before and after
 | | Before | After |
