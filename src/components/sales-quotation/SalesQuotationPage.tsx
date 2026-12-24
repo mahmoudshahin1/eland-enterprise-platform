@@ -32,6 +32,9 @@ export function salesSectionSearch(search: string, section: SalesSection, inquir
   return `?${p.toString()}`;
 }
 
+/** Approve or Issue pressed while margin or discount boxes are changed and not applied. */
+export const APPLY_TERMS_FIRST = 'You changed the margin or discount. Press Apply and price in the Offer section first.';
+
 /** Approve pricing pressed while the prices have alarms and no reason is written yet. */
 export const ALARM_REASON_FIRST = 'These prices have alarms. Write why you approve them in the Offer section (at least 10 characters), then press Approve pricing again.';
 
@@ -62,6 +65,8 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   const [action, setAction] = useState<FlowAction | null>(null);
   const [replyDialog, setReplyDialog] = useState<'record' | 'lost' | null>(null);
   const [notice, setNotice] = useState<string | null>(openedNotice);
+  /** What the user must do before the step they pressed (shown as a warning, not as a success). */
+  const [stepWarning, setStepWarning] = useState<string | null>(null);
   const [copyRequest, setCopyRequest] = useState(0);
   const [takeError, setTakeError] = useState<string | null>(null);
   // A revised version has no order number of its own: the family's order is asked of the server so its waiting amendment can be approved here.
@@ -91,6 +96,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   }, [flowShownId]);
   useEffect(() => {
     setNotice(openedNotice);
+    setStepWarning(null);
     setTakeError(null);
     // Only a new quotation resets the notice line (to the notice it was opened with).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -103,6 +109,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
 
   const runStep = async (step: SalesStep) => {
     setNotice(null);
+    setStepWarning(null);
     if (step.kind === 'flow') setAction(step.action);
     else if (step.kind === 'copy') setCopyRequest((n) => n + 1);
     else if (step.kind === 'sales_order') await salesOrder.create();
@@ -113,8 +120,12 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
     else {
       // The offer's result (and any reason it was refused) shows in the Offer section.
       if (section !== 'offer') changeSection('offer');
-      if (step.step === 'APPROVE' && offer.alarmReasonMissing) {
-        setNotice(ALARM_REASON_FIRST);
+      const first =
+        (step.step === 'APPROVE' || step.step === 'ISSUE') && offer.priceTermsChanged ? APPLY_TERMS_FIRST
+        : step.step === 'APPROVE' && offer.alarmReasonMissing ? ALARM_REASON_FIRST
+        : null;
+      if (first) {
+        setStepWarning(first);
         return;
       }
       await offer.runStep(step.step);
@@ -164,6 +175,11 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
           {notice && (
             <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">
               {notice}
+            </p>
+          )}
+          {stepWarning && (
+            <p className="border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" role="alert" data-testid="sales-step-warning">
+              {stepWarning}
             </p>
           )}
           {takeError && (

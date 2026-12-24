@@ -356,6 +356,7 @@ src/domain/salesOrderDocument.test.ts
 src/domain/salesOrderRelease.test.ts
 src/domain/salesOrderRevision/salesOrderRevisionRules.test.ts
 src/domain/salesPath.test.ts
+src/domain/salesPriceTerms.test.ts
 src/domain/salesPricingApproval.test.ts
 src/domain/salesPricingRegion.test.ts
 src/domain/salesQuotationNumber.test.ts
@@ -700,6 +701,7 @@ src/server/sendInquiryToSalesVipAndStandard.test.ts
 src/server/serverAudit.test.ts
 src/server/shippingCostMaster.e2e.test.ts
 src/server/standaloneCommercialFulfillment.test.ts
+src/server/standardFlow.db.test.ts
 src/server/supportChatSessionRace.test.ts
 src/server/t13CableMatchSchema.test.ts
 src/server/t14T15T18BatchChecks.test.ts

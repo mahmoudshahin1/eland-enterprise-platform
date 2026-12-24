@@ -2285,6 +2285,10 @@ model CommercialQuotation {
   pricingAlarmApprovalReason   String?
   pricingAlarmApprovedCodes    Json?
 
+  /// Margin (on the price) and discount Sales entered for every cable, percent; null = not entered. A line's own value wins.
+  salesMarginPercent   Decimal? @db.Decimal(7, 4)
+  salesDiscountPercent Decimal? @db.Decimal(7, 4)
+
   /// STANDARD_WORKFLOW customer decision (Accept / Reject / Clarification). Additive — does not replace commitment.
   customerDecision       String?
   customerDecisionReason String?
@@ -2368,6 +2372,9 @@ model CommercialQuotationLine {
   notes             String?
   /// D12 pricing-alarm codes of this line: costing-side (Costing done) merged with pricing-side (Price); live.
   alarmCodes        Json?
+  /// Margin and discount Sales entered for this cable, percent; null = the quotation's own value applies.
+  salesMarginPercent   Decimal? @db.Decimal(7, 4)
+  salesDiscountPercent Decimal? @db.Decimal(7, 4)
 
   /// V2 lineage pins (Task 05F)
   workflowChannel                 String?

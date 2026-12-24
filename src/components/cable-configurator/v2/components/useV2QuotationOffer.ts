@@ -17,6 +17,7 @@ import {
   type V2QuotationDto,
   type V2QuotationReadinessDto,
 } from '../../../../services/v2QuotationApiService';
+import { readPriceTermsDraft, savedPriceTermsDraft, type PriceTermsDraft } from '../../../../domain/salesPriceTerms';
 import { quotationNextStep, readinessStageFor, type QuotationNextStep } from './quotationSectionSteps';
 
 /** The version's place on the Technical Office path (its flow lock), or null for a version never on it. */
@@ -60,6 +61,11 @@ export interface V2QuotationOffer {
   setAlarmReason: (reason: string) => void;
   /** Approving now would be refused for want of a reason of at least ALARM_REASON_MIN characters. */
   alarmReasonMissing: boolean;
+  /** The margin and discount boxes (Sales quotations only); null when there is nothing to enter them on. */
+  priceTerms: PriceTermsDraft | null;
+  setPriceTerms: (draft: PriceTermsDraft) => void;
+  /** The boxes were changed since the last Price: the prices shown do not use them yet. */
+  priceTermsChanged: boolean;
   /** The next step (Create draft, Price, Approve pricing, Issue); resolves true when it went through. */
   runStep: (step: Exclude<QuotationNextStep, 'DONE'>) => Promise<boolean>;
   priceAgain: () => Promise<boolean>;
@@ -101,6 +107,8 @@ export function useV2QuotationOffer(options: {
   const [pricingAlarm, setPricingAlarm] = useState<V2PricingAlarmDto | null>(null);
   const [offerOwner, setOfferOwner] = useState<V2OfferOwnerDto | null>(null);
   const [alarmReason, setAlarmReason] = useState('');
+  // What was typed since the last Price; null = the boxes show what is saved.
+  const [typedTerms, setTypedTerms] = useState<PriceTermsDraft | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,6 +121,7 @@ export function useV2QuotationOffer(options: {
     setPricingAlarm(null);
     setOfferOwner(null);
     setAlarmReason('');
+    setTypedTerms(null);
     setLoaded(false);
     setReadiness(null);
     setError(null);
@@ -170,10 +179,21 @@ export function useV2QuotationOffer(options: {
     }
   };
 
+  const termsApply = Boolean(quotation && pricingApproval?.applies);
+  const savedTerms = quotation && termsApply ? savedPriceTermsDraft(quotation) : null;
+  const price = async (token: string) => {
+    if (!quotation || !typedTerms) return priceV2Quotation(token, inquiryId);
+    const read = readPriceTermsDraft(typedTerms, quotation.lines);
+    if ('error' in read) throw new Error(read.error);
+    const priced = await priceV2Quotation(token, inquiryId, { terms: read.terms });
+    setTypedTerms(null);
+    return priced;
+  };
+
   const runStep = (step: Exclude<QuotationNextStep, 'DONE'>) =>
     run(STEP_DONE[step], (token) => {
       if (step === 'CREATE_DRAFT') return createV2QuotationDraft(token, inquiryId);
-      if (step === 'PRICE') return priceV2Quotation(token, inquiryId);
+      if (step === 'PRICE') return price(token);
       if (step === 'APPROVE') return approveV2Quotation(token, inquiryId, { alarmApprovalReason: alarmReason.trim() || undefined });
       return issueV2Quotation(token, inquiryId);
     });
@@ -200,10 +220,14 @@ export function useV2QuotationOffer(options: {
     }
   };
 
-  const alarmReasonNeeded = Boolean(pricingAlarm?.approvalRequiredLines.length) && pricingAlarm?.approved === false;
+  // A cable with no cost cannot be approved whatever the reason: no reason is asked until it is fixed.
+  const alarmReasonNeeded = !pricingAlarm?.hardBlockedLines.length && Boolean(pricingAlarm?.approvalRequiredLines.length) && pricingAlarm?.approved === false;
 
   return {
     inquiryId,
+    priceTerms: typedTerms ?? savedTerms,
+    setPriceTerms: setTypedTerms,
+    priceTermsChanged: Boolean(typedTerms && savedTerms && JSON.stringify(typedTerms) !== JSON.stringify(savedTerms)),
     alarmReasonNeeded,
     alarmReason,
     setAlarmReason,
@@ -223,7 +247,7 @@ export function useV2QuotationOffer(options: {
     signedIn: Boolean(jwtToken),
     reload,
     runStep,
-    priceAgain: () => run('Priced again.', (token) => priceV2Quotation(token, inquiryId)),
+    priceAgain: () => run('Priced again.', price),
     returnQuotation: (reason: string) => run('Returned.', (token) => returnV2Quotation(token, inquiryId, reason)),
     revise: () => run('Revised.', (token) => reviseV2Quotation(token, inquiryId)),
     download,

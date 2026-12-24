@@ -16,6 +16,7 @@ import {
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { approvedTdsVersionNotes, attachApprovedLineTds } from './approvedLineTds';
 import { issueMissingUploadedTds } from './urgentRelease';
+import { NO_TERMS, parseSalesPriceTerms, storedTerms, termsForLine, type SalesPriceTerms } from '../domain/salesPriceTerms';
 import { visibleLineAttachments } from './lineAttachmentVisibility';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -715,11 +716,32 @@ export async function createV2QuotationDraft(
   return quotation;
 }
 
+/**
+ * The margin and discount this Price uses: the ones just sent (checked), else the ones saved on the quotation. Only a
+ * quotation Sales made takes them; an Eland (VIP) quotation is priced by its pricing rules alone.
+ */
+function salesTermsToPriceWith(
+  quotation: { salesMarginPercent?: unknown; salesDiscountPercent?: unknown; lines: Array<{ id: string; lineNumber: number; salesMarginPercent?: unknown; salesDiscountPercent?: unknown }> },
+  salesPrice: boolean,
+  sent: unknown
+): SalesPriceTerms {
+  if (!salesPrice) {
+    if (sent !== undefined) throwCode('Margin and discount are entered on quotations Sales made only.', 'VALIDATION_FAILED');
+    return { ...NO_TERMS, lines: [] };
+  }
+  if (sent === undefined) return { ...storedTerms(quotation), lines: quotation.lines.map((l) => ({ lineId: l.id, ...storedTerms(l) })) };
+  const parsed = parseSalesPriceTerms(sent, quotation.lines);
+  if ('error' in parsed) throwCode(parsed.error, 'VALIDATION_FAILED');
+  return parsed.terms;
+}
+
 export async function persistV2QuotationPricing(
   inquiryId: string,
   actor: RequestActor,
   options?: {
     requestedDiscountPercentage?: number;
+    /** The margin and discount Sales entered, as sent (checked here); replaces what was saved. Left out: the saved ones stay. */
+    terms?: unknown;
     vipOrchestratorBypassRbac?: boolean;
     vipCalculateSnapshot?: VipCalculateSnapshot;
   }
@@ -742,6 +764,7 @@ export async function persistV2QuotationPricing(
   const salesPrice = salesPricingApprovalApplies(inquiry);
   const frozen = salesPrice ? salesPriceRefusal(quotation) : null;
   if (frozen) throwCode(frozen.message, frozen.code);
+  const terms = salesTermsToPriceWith(quotation, salesPrice, options?.terms);
   assertSalesRequestNotCancelledByCustomer(inquiry);
   // Technical Office path: priced only once released and costed (Costing done), as Create draft, Approve and Issue.
   assertVersionPriceable(inquiry);
@@ -801,6 +824,8 @@ export async function persistV2QuotationPricing(
 
     const customerId = quotation.customerMasterId || quotation.customerId;
     const context = await loadPricingResolutionContext(customerId, line.materialNumber);
+    const ownTerms = terms.lines.find((t) => t.lineId === line.id) ?? NO_TERMS;
+    const lineTerms = termsForLine(terms, ownTerms);
     const priced = calculateCommercialSellingPrice(
       {
         materialCost: costBase,
@@ -814,7 +839,8 @@ export async function persistV2QuotationPricing(
         // while the line's quantity is its drum count; the price per km is over the total metres.
         quantity: pricedOnDrumPlanTotal && line.plannedLengthM != null ? 1 : Number(line.quantity),
         lengthMeters: Number(line.plannedLengthM ?? line.lengthMeters),
-        requestedDiscountPercentage: options?.requestedDiscountPercentage,
+        requestedDiscountPercentage: lineTerms.discountPercent ?? options?.requestedDiscountPercentage,
+        enteredMarginPercentage: lineTerms.marginPercent,
       },
       { approvedPricingRules: storedRules }
     );
@@ -906,6 +932,7 @@ export async function persistV2QuotationPricing(
         sellingPrice: result.finalSellingPrice,
         commercialStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
+        ...(options?.terms !== undefined && salesPrice ? { salesMarginPercent: ownTerms.marginPercent, salesDiscountPercent: ownTerms.discountPercent } : {}),
         ...(inqLine?.drumType ? { drumType: inqLine.drumType } : {}),
         ...(inqLine?.cuttingLengthMeters ? { cuttingLengthMeters: inqLine.cuttingLengthMeters } : {}),
         ...(inqLine?.requestedQuantity ? { drumQuantity: inqLine.requestedQuantity } : {}),
@@ -931,6 +958,7 @@ export async function persistV2QuotationPricing(
         materialCostTotal: totalMaterialCost,
         commercialPricingStatus: hasApprovalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
         commercialOfferStatus: 'READY',
+        ...(options?.terms !== undefined && salesPrice ? { salesMarginPercent: terms.marginPercent, salesDiscountPercent: terms.discountPercent } : {}),
         // Sales quotation: a new price is a new pricing, approved again before Issue. Eland (VIP) keeps its approval.
         ...repriceClears.quotation,
         ...(options?.vipCalculateSnapshot
@@ -1797,6 +1825,8 @@ export async function reviseV2Quotation(
         inquiryVersionNo: quotation.inquiryVersionNo,
         materialCostTotal: quotation.materialCostTotal,
         commercialPricingStatus: 'NOT_CONFIGURED',
+        salesMarginPercent: quotation.salesMarginPercent,
+        salesDiscountPercent: quotation.salesDiscountPercent,
         technicalOfferStatus: 'NOT_READY',
         commercialOfferStatus: 'NOT_READY',
         sellingPrice: null,
@@ -1835,6 +1865,8 @@ export async function reviseV2Quotation(
             drumPlanLinesSnapshot: l.drumPlanLinesSnapshot,
             lineageSnapshot: l.lineageSnapshot,
             notes: l.notes,
+            salesMarginPercent: l.salesMarginPercent,
+            salesDiscountPercent: l.salesDiscountPercent,
           })).concat(
             additionalLines.map((l) => ({
               lineNumber: l.lineNumber,

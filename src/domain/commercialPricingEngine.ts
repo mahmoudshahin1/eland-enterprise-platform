@@ -6,7 +6,8 @@ import {
   PriceWorkflowStatus,
 } from '@prisma/client';
 import { dateCovers, formatDateOnlyUtc, parseDateOnly } from './shippingCostCanonical';
-import { ALARM_FALLBACK_0PCT_MARGIN, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE } from './pricingAlarms';
+import { ALARM_DISCOUNT_ABOVE_LIMIT, ALARM_FALLBACK_0PCT_MARGIN, ALARM_PRICE_BELOW_COST, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE } from './pricingAlarms';
+import { DEFAULT_MAX_DISCOUNT_PERCENT } from './salesPriceTerms';
 
 export const PRICING_MONEY_DECIMAL_PLACES = 2;
 
@@ -43,6 +44,8 @@ export interface PricingResolutionRequest {
   quantity?: number;
   lengthMeters?: number;
   requestedDiscountPercentage?: number;
+  /** The margin on the price Sales entered (percent): used instead of the pricing rule's own percentage. */
+  enteredMarginPercentage?: number | null;
 }
 
 export interface StoredPricingRule {
@@ -587,8 +590,14 @@ export function calculateCommercialSellingPrice(
     effectiveFrom: new Date(0),
     effectiveTo: null,
   };
-  const usingFallbackRule = ruleResolution.code !== 'PRICING_RULE_FOUND' || !ruleResolution.rule;
-  const selectedRule = usingFallbackRule ? fallbackRule : ruleResolution.rule!;
+  const ruleMissing = ruleResolution.code !== 'PRICING_RULE_FOUND' || !ruleResolution.rule;
+  const governingRule = ruleMissing ? fallbackRule : ruleResolution.rule!;
+  const marginEntered = req.enteredMarginPercentage != null;
+  // Sales entered the margin: the rule's percentage is not used; its discount limit and lowest margin still are.
+  const selectedRule: StoredPricingRule = marginEntered
+    ? { ...governingRule, ruleType: 'GROSS_MARGIN', percentageValue: req.enteredMarginPercentage! }
+    : governingRule;
+  const usingFallbackRule = ruleMissing && !marginEntered;
   const percentageVal = toDecimal(selectedRule.percentageValue, 'Percentage');
 
   let baseSellingPrice: Prisma.Decimal;
@@ -638,7 +647,7 @@ export function calculateCommercialSellingPrice(
   let approvalRequired = false;
   let approvalReason: string | undefined;
 
-  const maxAllowedDisc = selectedRule.maxDiscountAllowed != null ? Number(selectedRule.maxDiscountAllowed) : 15.0;
+  const maxAllowedDisc = selectedRule.maxDiscountAllowed != null ? Number(selectedRule.maxDiscountAllowed) : DEFAULT_MAX_DISCOUNT_PERCENT;
   if (discountPercentage > maxAllowedDisc) {
     approvalRequired = true;
     approvalReason = `Requested discount (${discountPercentage}%) exceeds maximum allowed threshold (${maxAllowedDisc}%).`;
@@ -666,6 +675,8 @@ export function calculateCommercialSellingPrice(
   if (cost.isZero()) alarms.push(ALARM_ZERO_MATERIAL_COST);
   if (finalSellingPrice.isZero()) alarms.push(ALARM_ZERO_SELLING_PRICE);
   if (usingFallbackRule) alarms.push(ALARM_FALLBACK_0PCT_MARGIN);
+  if (discountPercentage > maxAllowedDisc) alarms.push(ALARM_DISCOUNT_ABOVE_LIMIT);
+  if (finalSellingPrice.lessThan(moneyDecimal(cost))) alarms.push(ALARM_PRICE_BELOW_COST);
 
   return {
     success: true,
@@ -676,14 +687,14 @@ export function calculateCommercialSellingPrice(
     quantity,
     lengthMeters,
     lengthKm,
-    pricingRuleId: usingFallbackRule ? undefined : selectedRule.id,
+    pricingRuleId: ruleMissing || marginEntered ? undefined : selectedRule.id,
     pricingRuleCode: selectedRule.ruleCode,
     pricingRuleRevision: selectedRule.revision,
     pricingRuleType: selectedRule.ruleType,
     pricingRuleScope: selectedRule.scope,
     percentageValue: Number(percentageVal),
     percentageValueExact: percentageVal.toFixed(),
-    resolutionReason: ruleResolution.resolutionReason,
+    resolutionReason: marginEntered ? 'Margin entered by Sales' : ruleResolution.resolutionReason,
     precedence: ruleResolution.precedence,
     baseSellingPrice: Number(baseSellingPrice),
     baseSellingPriceExact: baseSellingPrice.toFixed(),

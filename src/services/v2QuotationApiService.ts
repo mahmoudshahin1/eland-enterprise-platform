@@ -53,6 +53,9 @@ export interface V2QuotationDto {
   customerDecision?: string | null;
   customerDecisionReason?: string | null;
   customerDecisionAt?: string | null;
+  /** The margin and discount Sales entered for every cable, percent; null = not entered. */
+  salesMarginPercent?: number | string | null;
+  salesDiscountPercent?: number | string | null;
   /** VIP (Eland) quotations only, when the price was worked out with missing data: the sentences to show. */
   priceWarnings?: string[];
   lines: Array<{
@@ -69,6 +72,11 @@ export interface V2QuotationDto {
      * freight, added on top at cost). Null or absent when the price carries none. Never sent to customers.
      */
     freightAtCost?: number | string | null;
+    /** Staff reads only: what the discount took off this line's price (null when none). */
+    discountAmount?: number | string | null;
+    /** The margin and discount Sales entered for this cable, percent; null = the quotation's own. */
+    salesMarginPercent?: number | string | null;
+    salesDiscountPercent?: number | string | null;
     /** D12 pricing-alarm codes of this line (src/domain/pricingAlarms.ts); plain-worded on screen with pricingAlarmLabel. */
     alarmCodes?: string[] | null;
   }>;
@@ -130,7 +138,7 @@ export async function createV2QuotationDraft(
 export async function priceV2Quotation(
   token: string,
   inquiryId: string,
-  body?: { requestedDiscountPercentage?: number }
+  body?: { requestedDiscountPercentage?: number; terms?: import('../domain/salesPriceTerms').SalesPriceTerms }
 ): Promise<{ quotation: V2QuotationDto }> {
   return request(token, `/${inquiryId}/quotation/price`, {
     method: 'POST',

@@ -198,3 +198,76 @@ describe('V2 quotation panel: Price again at Issue', { skip }, () => {
     });
   }
 });
+
+describe('V2 quotation panel: margin and discount of a Sales quotation', { skip }, () => {
+  let restore: (() => void) | null = null;
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+  /** Types into a React-controlled box (its value setter is React's own, so the element's own class is used). */
+  const typeInto = async (el: HTMLInputElement, value: string) => {
+    const { act } = await import('react');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const two = {
+    ...priced,
+    salesMarginPercent: '20',
+    lines: [
+      { id: 'l1', lineNumber: 1, itemDescription: 'CU/XLPE 3x95', sellingPrice: '90', discountAmount: 10 },
+      { id: 'l2', lineNumber: 2, itemDescription: 'AL/XLPE 4x50', sellingPrice: '10' },
+    ],
+  };
+  const start = async (approval: Record<string, unknown>, extra: Record<string, unknown> = {}, quotation: unknown = two) => {
+    const base = serverWith(approval);
+    const dom = installDom(salesRep, (call: FetchCall) =>
+      pathOf(call.url) === '/api/v2/inquiries/inq1/quotation' && call.method === 'GET' ? { body: { quotation, pricingApproval: approval, ...extra } } : base(call)
+    );
+    restore = dom.restore;
+    const ui = await mount(<QuotationSectionV2 inquiryId="inq1" />, '/');
+    await ui.waitFor(() => /QUO26-00002/.test(ui.text()), 'the quotation');
+    return { dom, ui, box: (id: string) => ui.byTestId(id) as HTMLInputElement };
+  };
+  const waiting = { applies: true, canApprove: false, refusedReason: null };
+
+  it('typed for all cables and for one: Apply and price sends them, and nothing is sent before', async () => {
+    const { dom, ui, box } = await start(waiting);
+    assert.equal(box('terms-margin-all').value, '20');
+    assert.match(ui.byTestId('terms-line-1').textContent || '', /100\.00.*90\.00/, 'before the discount, then the price');
+    assert.equal((ui.byTestId('terms-apply') as HTMLButtonElement).disabled, true);
+    await typeInto(box('terms-discount-all'), '10');
+    await typeInto(box('terms-margin-2'), '30');
+    assert.match(ui.byTestId('sales-price-terms').textContent || '', /The prices do not use these numbers until you press Apply and price/);
+    await ui.click(ui.byTestId('terms-apply'));
+    const post = () => dom.calls.find((c) => pathOf(c.url).endsWith('/quotation/price'));
+    await ui.waitFor(() => Boolean(post()), 'the Price call');
+    assert.deepEqual((post()!.body as { terms: unknown }).terms, {
+      marginPercent: 20, discountPercent: 10,
+      lines: [{ lineId: 'l1', marginPercent: null, discountPercent: null }, { lineId: 'l2', marginPercent: 30, discountPercent: null }],
+    });
+    await ui.unmount();
+  });
+
+  it('a wrong number is said and not sent', async () => {
+    const { dom, ui, box } = await start(waiting);
+    await typeInto(box('terms-margin-1'), '150');
+    await ui.click(ui.byTestId('terms-apply'));
+    await ui.waitFor(() => /Margin % of line 1 must be a number from 0 to 99\./.test(ui.text()), 'the reason');
+    assert.equal(dom.calls.some((c) => pathOf(c.url).endsWith('/quotation/price')), false);
+    await ui.unmount();
+  });
+
+  it('read only for a user who may not price it; not shown on an Eland (VIP) quotation', async () => {
+    const notOwner = await start(waiting, { offerOwner: { applies: true, canAct: false, refusedReason: 'Only its Sales owner.' } });
+    assert.equal(notOwner.box('terms-margin-all').disabled, true);
+    assert.equal(notOwner.ui.host.querySelector('[data-testid="terms-apply"]'), null);
+    await notOwner.ui.unmount();
+    restore?.();
+    const vip = await start({ applies: false, canApprove: true, refusedReason: null });
+    assert.equal(vip.ui.host.querySelector('[data-testid="sales-price-terms"]'), null);
+    await vip.ui.unmount();
+  });
+});

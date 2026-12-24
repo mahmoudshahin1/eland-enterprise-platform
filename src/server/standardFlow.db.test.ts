@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import dotenv from 'dotenv';
+import { disconnectPrisma, getPrisma } from './db';
+import { ensureIdentitySeed } from './identityService';
+import { QuotationFlowError, getQuotationFlow, runQuotationFlowAction } from './quotationFlowService';
+import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
+import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
+import type { RequestActor } from './auth';
+import { cleanupCostableMasters, deleteSalesTeams, deleteTestInquiries, joinSalesTeam, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
+
+dotenv.config();
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+
+/** The ordinary quotation flow as the owner approved it on 24 December: what Sales sends, and the way back to Costing. */
+describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
+  const stamp = `SF${Date.now().toString(36)}`;
+  const people: Record<string, RequestActor> = {};
+  let masters: CostableMasters | null = null;
+
+  before(async () => {
+    await ensureIdentitySeed();
+    people.sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
+    people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
+    people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+    people.salesManager = await testPerson(stamp, 'salesmgr', 'SALES_MANAGER');
+    await joinSalesTeam(stamp, people.salesManager, 'LOCAL');
+    masters = await seedCostableMasters(stamp);
+  });
+
+  after(async () => {
+    const prisma = getPrisma()!;
+    await deleteTestInquiries(`INQ-${stamp}`);
+    await deleteSalesTeams(stamp);
+    const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
+    await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
+    await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
+    await cleanupCostableMasters(stamp, masters);
+    await disconnectPrisma();
+  });
+
+  async function emptyQuotation(name: string, files: Array<{ fileName: string; visibility?: string }>) {
+    const inquiry = await getPrisma()!.commercialInquiry.create({
+      data: {
+        inquiryNumber: `INQ-${stamp}-${name}`, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, inquiryGroupKey: `INQ-${stamp}-${name}`, createdBy: people.sales.name,
+        commercialMetadata: { workflowChannel: 'V2_CONFIGURATION', inquiryProcessSource: 'CREATED_BY_SALES' },
+        attachments: { create: files.map((f) => ({ mimeType: 'text/plain', byteSize: 2, content: Buffer.from('4x'), ...f })) },
+      },
+    });
+    return inquiry.id;
+  }
+  const send = (id: string) => runQuotationFlowAction(id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
+
+  it('Sales sends with files only; with neither a file nor a cable the server refuses', async () => {
+    const sent = await send(await emptyQuotation('FILES', [{ fileName: 'BOQ.txt' }]));
+    assert.equal(sent.stage, 'TECHNICAL_OFFICE');
+    await assert.rejects(send(await emptyQuotation('NOTHING', [])), /Attach the customer's request, or add a cable/);
+  });
+
+  it('the Technical Office cannot release a quotation that still has no cable', async () => {
+    const id = await emptyQuotation('NOCABLE', [{ fileName: 'BOQ.txt' }]);
+    await send(id);
+    await runQuotationFlowAction(id, { action: 'take' }, people.engineer);
+    await assert.rejects(runQuotationFlowAction(id, { action: 'release' }, people.engineer), /Add at least one cable before you release/);
+  });
+
+  it('a new version of a files-only quotation keeps the customer files (not the internal ones) and can be sent', async () => {
+    const id = await emptyQuotation('COPY', [{ fileName: 'BOQ.txt' }, { fileName: 'our-notes.txt', visibility: 'INTERNAL' }]);
+    await send(id);
+    await runQuotationFlowAction(id, { action: 'take' }, people.engineer);
+    await runQuotationFlowAction(id, { action: 'return_to_sales', comment: 'The voltage is missing' }, people.engineer);
+    const next = await copyInquiryToNewVersion(id, people.sales, { mode: 'STAFF' });
+    const files = await getPrisma()!.commercialInquiryAttachment.findMany({ where: { inquiryId: next.id } });
+    assert.deepEqual(files.map((f) => [f.fileName, Buffer.from(f.content!).toString()]), [['BOQ.txt', '4x']]);
+    assert.equal((await send(next.id)).stage, 'TECHNICAL_OFFICE');
+  });
+
+  it('a missing BOM added later: Sales sends it back to Costing, the old price and approval go, and the offer is issued on the new cost', async () => {
+    const prisma = getPrisma()!;
+    const m = masters!;
+    const { inquiryId, lineIds } = await quotationWithCosting(
+      stamp,
+      'BACK',
+      [
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+        { materialNumber: m.noBomMaterial, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+      ],
+      { sales: people.sales, engineer: people.engineer }
+    );
+    await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'return_to_costing', comment: 'x' }, people.sales), QuotationFlowError, 'not before Costing done');
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    await createV2QuotationDraft(inquiryId, people.sales);
+    await persistV2QuotationPricing(inquiryId, people.sales);
+    const reason = { alarmApprovalReason: 'Agreed with the customer' };
+    await assert.rejects(approveV2Quotation(inquiryId, people.salesManager, reason), /Line 2: material cost/);
+    assert.ok((await getQuotationFlow(inquiryId, people.sales)).availableActions.includes('return_to_costing'));
+
+    await prisma.cableBomLine.create({ data: { cableMaterialNumber: m.noBomMaterial, rawMaterialCode: m.rawMaterials[0], consumption: 2.69, processStage: 'CONDUCTOR', uom: 'kg', bomVersion: 1, sourceBatch: stamp } });
+    await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'return_to_costing' }, people.sales), /comment|say|why/i);
+    await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'return_to_costing', comment: 'BOM added' }, people.engineer), /Only Sales/);
+    const back = await runQuotationFlowAction(inquiryId, { action: 'return_to_costing', comment: 'The BOM of line 2 is in' }, people.sales);
+    assert.equal(back.stage, 'COSTING');
+    const cleared = await prisma.commercialQuotation.findFirstOrThrow({ where: { inquiryId, isCurrent: true }, include: { lines: true } });
+    assert.equal(cleared.sellingPrice, null);
+    assert.equal(cleared.commercialPricingStatus, 'NOT_CONFIGURED');
+    assert.ok(cleared.lines.every((l) => l.sellingPrice === null));
+
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[1] } });
+    assert.deepEqual(line.alarmCodes, []);
+    await persistV2QuotationPricing(inquiryId, people.sales);
+    await approveV2Quotation(inquiryId, people.salesManager, reason);
+    assert.ok((await issueV2Quotation(inquiryId, people.sales)).issuedAt);
+    await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'return_to_costing', comment: 'again' }, people.sales), /already issued/);
+  });
+
+  it('margin and discount: for all cables and for one, saved with the price, kept on Price again, and checked', async () => {
+    const prisma = getPrisma()!;
+    const line = { materialNumber: masters!.material, drums: [{ drumCode: masters!.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] };
+    const { inquiryId } = await quotationWithCosting(stamp, 'TERMS', [line, line], { sales: people.sales, engineer: people.engineer });
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
+    const draft = await createV2QuotationDraft(inquiryId, people.sales);
+    const [one, two] = [...draft.lines].sort((a, b) => a.lineNumber - b.lineNumber);
+    const read = async () => {
+      const q = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: draft.id }, include: { lines: { orderBy: { lineNumber: 'asc' }, include: { pricingSnapshot: true } } } });
+      const freight = q.lines.map((l) => Number(l.pricingSnapshot?.freightAtCost ?? 0));
+      return { q, price: q.lines.map((l, i) => Number(l.sellingPrice) - freight[i]) };
+    };
+    await persistV2QuotationPricing(inquiryId, people.sales, { terms: { marginPercent: 0 } });
+    const cost = (await read()).price[0];
+
+    await persistV2QuotationPricing(inquiryId, people.sales, { terms: { marginPercent: 20, discountPercent: 10, lines: [{ lineId: two.id, marginPercent: 50, discountPercent: 0 }] } });
+    const priced = await read();
+    assert.ok(Math.abs(priced.price[0] - (cost / 0.8) * 0.9) < 0.01, 'line 1 follows all cables');
+    assert.ok(Math.abs(priced.price[1] - cost / 0.5) < 0.01, 'line 2 has its own');
+    assert.deepEqual([Number(priced.q.salesMarginPercent), Number(priced.q.salesDiscountPercent), Number(priced.q.lines[1].salesMarginPercent), Number(priced.q.lines[1].salesDiscountPercent), priced.q.lines[0].salesMarginPercent], [20, 10, 50, 0, null]);
+    assert.ok(Math.abs(Number(priced.q.sellingPrice) - priced.q.lines.reduce((s, l) => s + Number(l.sellingPrice), 0)) < 0.01);
+    assert.ok(!priced.q.lines.some((l) => (l.alarmCodes as string[]).includes('FALLBACK_0PCT_MARGIN')), 'the margin was entered, so no missing-rule alarm');
+
+    await persistV2QuotationPricing(inquiryId, people.sales);
+    assert.deepEqual((await read()).price, priced.price, 'Price again keeps them');
+
+    await persistV2QuotationPricing(inquiryId, people.sales, { terms: { marginPercent: 5, discountPercent: 20, lines: [{ lineId: one.id, discountPercent: 0 }] } });
+    const codes = (await read()).q.lines.map((l) => (l.alarmCodes as string[]).filter((c) => /DISCOUNT|BELOW/.test(c)));
+    assert.deepEqual(codes, [[], ['DISCOUNT_ABOVE_LIMIT', 'PRICE_BELOW_COST']]);
+    await assert.rejects(approveV2Quotation(inquiryId, people.salesManager), /reason|alarm/i, 'above the limit: a reasoned approval');
+
+    await assert.rejects(persistV2QuotationPricing(inquiryId, people.sales, { terms: { marginPercent: 120 } }), /Margin % must be a number from 0 to 99/);
+    await assert.rejects(persistV2QuotationPricing(inquiryId, people.sales, { terms: { lines: [{ lineId: 'x' }] } }), /not on this quotation/);
+    await assert.rejects(persistV2QuotationPricing(inquiryId, people.costing, { terms: { marginPercent: 1 } }));
+    assert.equal(Number((await read()).q.salesMarginPercent), 5, 'a refused Price saves nothing');
+  });
+});

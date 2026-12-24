@@ -703,8 +703,9 @@ v2InquiryConfigurationRouter.post('/:id/quotation/price', async (req, res) => {
   if (!actor) return;
   try {
     assertCanMutateV2Quotation(actor);
-    const body = (req.body || {}) as { requestedDiscountPercentage?: number };
-    const quotation = await persistV2QuotationPricing(req.params.id, actor, body);
+    // Only these two are taken from the request: the VIP options of the function are the server's own.
+    const body = (req.body || {}) as { requestedDiscountPercentage?: number; terms?: unknown };
+    const quotation = await persistV2QuotationPricing(req.params.id, actor, { requestedDiscountPercentage: body.requestedDiscountPercentage, terms: body.terms });
     res.json({ quotation });
   } catch (err) {
     handleErr(err, res);

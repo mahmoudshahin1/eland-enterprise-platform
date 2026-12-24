@@ -11,6 +11,9 @@ export const ALARM_BOM_MISSING = 'BOM_MISSING';
 /** The BOM import found two weights for a material and nobody has chosen yet: the current BOM was costed. */
 export const ALARM_BOM_CONFLICT = 'BOM_CONFLICT';
 export const ALARM_FALLBACK_0PCT_MARGIN = 'FALLBACK_0PCT_MARGIN';
+/** The discount Sales entered is above the limit (the pricing rule's, else 15%), or the price is below the cable's cost. */
+export const ALARM_DISCOUNT_ABOVE_LIMIT = 'DISCOUNT_ABOVE_LIMIT';
+export const ALARM_PRICE_BELOW_COST = 'PRICE_BELOW_COST';
 export const ALARM_UNPRICED_RAW_MATERIAL = 'UNPRICED_RAW_MATERIAL';
 /** R13-14.5: a raw material price typed by Costing in the quotation counts there and a Costing manager has not approved it yet. */
 export const ALARM_PRICE_NOT_APPROVED = 'PRICE_NOT_APPROVED';
@@ -35,6 +38,8 @@ export const PRICING_ALARM_HARD_BLOCK_CODES = [ALARM_BOM_MISSING, ALARM_ZERO_MAT
 /** Issue is refused unless a Sales Manager (of the quotation's region) or an Admin approves these, with a reason. */
 export const PRICING_ALARM_APPROVAL_REQUIRED_CODES = [
   ALARM_FALLBACK_0PCT_MARGIN,
+  ALARM_DISCOUNT_ABOVE_LIMIT,
+  ALARM_PRICE_BELOW_COST,
   ALARM_BOM_CONFLICT,
   ALARM_UNPRICED_RAW_MATERIAL,
   ALARM_PRICE_NOT_APPROVED,
@@ -91,6 +96,8 @@ const ALARM_LABELS: Readonly<Record<string, string>> = {
   [ALARM_ZERO_MATERIAL_COST]: 'Material cost is zero.',
   [ALARM_ZERO_SELLING_PRICE]: 'Selling price is zero.',
   [ALARM_FALLBACK_0PCT_MARGIN]: 'No approved pricing rule matched; a 0% margin fallback was used.',
+  [ALARM_DISCOUNT_ABOVE_LIMIT]: 'The discount is above the allowed limit.',
+  [ALARM_PRICE_BELOW_COST]: 'The price is below the cost.',
   [ALARM_UNPRICED_RAW_MATERIAL]: 'A raw material in the BOM has no price.',
   [ALARM_PRICE_NOT_APPROVED]: 'A raw material price typed by Costing is not approved yet.',
   [ALARM_DRUM_PRICE_MISSING]: 'The chosen drum has no price.',

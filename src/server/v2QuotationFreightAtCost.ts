@@ -31,9 +31,15 @@ export function recordedFreightAtCost(line: PricedLine): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** The staff quotation read with each line's recorded freight at cost (freightAtCost, null when none). */
+/** What the discount took off one line's price, as the Price step recorded it (null when none). */
+function recordedDiscountAmount(line: PricedLine): number | null {
+  const value = Number(String(line.pricingSnapshot?.discountAmount ?? ''));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** The staff quotation read with each line's recorded freight at cost and discount (null when none). */
 export function withLinesFreightAtCost<Q extends { lines: readonly PricedLine[] }>(
   quotation: Q
-): Omit<Q, 'lines'> & { lines: Array<Q['lines'][number] & { freightAtCost: number | null }> } {
-  return { ...quotation, lines: quotation.lines.map((line) => ({ ...line, freightAtCost: recordedFreightAtCost(line) })) };
+): Omit<Q, 'lines'> & { lines: Array<Q['lines'][number] & { freightAtCost: number | null; discountAmount: number | null }> } {
+  return { ...quotation, lines: quotation.lines.map((line) => ({ ...line, freightAtCost: recordedFreightAtCost(line), discountAmount: recordedDiscountAmount(line) })) };
 }

@@ -3,6 +3,7 @@ import { internalOfferReference } from '../../../../domain/quotationDraftNumber'
 import { Badge } from '../../../ui/Badge';
 import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { readFlowLockMeta } from '../../../../domain/quotationFlow';
+import { salesOfferOwnerBlockedReason } from '../../../../domain/salesOfferOwnerRule';
 import { pricingAlarmText } from '../../../../domain/pricingAlarms';
 import { MissingDataPriceWarning } from '../../../common/MissingDataPriceWarning';
 import {
@@ -19,6 +20,7 @@ import {
   type ReasonGroup,
 } from './quotationSectionSteps';
 import { useV2QuotationOffer, type V2QuotationOffer } from './useV2QuotationOffer';
+import { SalesPriceTermsPanel } from './SalesPriceTermsPanel';
 import { OfferMoreActions } from './QuotationSectionV2More';
 
 export const V2_QUOTATION_APPROVE_PRICING_LABEL = 'Approve pricing';
@@ -193,6 +195,9 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
             <p className="mb-4 text-sm text-slate-600">No quotation draft yet.</p>
           )}
 
+          {/* Sales quotations: the margin and discount Sales enters, for all cables or one. */}
+          <SalesPriceTermsPanel offer={offer} blockedReason={salesOfferOwnerBlockedReason(offer.offerOwner)} />
+
           {/* VIP quotations only (the server's answer): Sales reads it where it prices, approves and issues. */}
           <MissingDataPriceWarning warnings={quotation?.priceWarnings} className="mb-3" />
 
@@ -201,7 +206,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
             <div className="mb-3 rounded-none border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" data-testid="v2-quotation-pricing-alarms">
               {pricingAlarm.hardBlockedLines.length > 0 && (
                 <div className="mb-1">
-                  <span className="font-medium">Blocks issue, no override: </span>
+                  <span className="font-medium">Cannot be approved or issued until fixed: </span>
                   {pricingAlarm.hardBlockedLines
                     .map((l) => `Line ${l.lineNumber}: ${l.codes.map((c) => pricingAlarmText(c, quotation?.currency)).join(' ')}`)
                     .join(' · ')}
@@ -276,7 +281,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
               <button
                 type="button"
                 data-testid="v2-quotation-approve"
-                disabled={loading || offer.alarmReasonMissing}
+                disabled={loading || offer.alarmReasonMissing || offer.priceTermsChanged}
                 onClick={() => void act(() => offer.runStep('APPROVE'))}
                 className={primaryClass}
               >
@@ -287,7 +292,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
               <button
                 type="button"
                 data-testid="v2-quotation-issue"
-                disabled={loading || !readiness?.ready || Boolean(ownerBlocked)}
+                disabled={loading || !readiness?.ready || Boolean(ownerBlocked) || offer.priceTermsChanged}
                 title={ownerBlocked ?? undefined}
                 onClick={() => void act(() => offer.runStep('ISSUE'))}
                 className="rounded-none bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
