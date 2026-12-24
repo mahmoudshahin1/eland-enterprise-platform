@@ -35,3 +35,4 @@ docs/import-center/task-8.5-final/*.xlsx
 
 # E2 pending-decisions workbook contains business data
 docs/import-center/pending-decisions/*.xlsx
+dist/
