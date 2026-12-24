@@ -72,6 +72,7 @@ export type FlowAction =
   | 'release'
   | 'costing_reply'
   | 'costing_complete'
+  | 'return_to_costing'
   | 'costing_return_to_technical_office';
 export type CounterTone = 'ON_TIME' | 'LATE' | 'DONE' | 'DONE_LATE' | 'PAUSED' | 'NOT_STARTED';
 
@@ -97,6 +98,7 @@ export const COMMENT_REQUIRED: Partial<Record<FlowAction, true>> = {
   procurement_reply: true,
   send_to_costing: true,
   costing_reply: true,
+  return_to_costing: true,
   costing_return_to_technical_office: true,
 };
 
@@ -116,6 +118,7 @@ export const ACTION_LABEL: Record<FlowAction, string> = {
   release: 'Release',
   costing_reply: 'Reply to Sales',
   costing_complete: 'Costing done',
+  return_to_costing: 'Send back to Costing',
   costing_return_to_technical_office: 'Return to Technical Office',
 };
 

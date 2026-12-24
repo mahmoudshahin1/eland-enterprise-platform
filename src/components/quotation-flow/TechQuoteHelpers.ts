@@ -110,10 +110,12 @@ export function releaseBlockedReason(progress: TdsProgress): string | null {
 }
 
 /** What the release says about cables without a technical offer (TDS), or null when every cable has one. */
-export function missingTdsNote(progress: TdsProgress): string | null {
+export function missingTdsNote(progress: TdsProgress, urgentApproved = false): string | null {
   const missing = progress.total - progress.done;
   if (missing <= 0) return null;
-  return `No technical offer (TDS) on ${missing} of ${progress.total} cables. You can release without it.`;
+  const note = `No technical offer (TDS) on ${missing} of ${progress.total} cables. You can release without it.`;
+  // Issue keeps its own rule on an approved Urgent quotation (issueMissingUploadedTds).
+  return urgentApproved ? `${note} Urgent is approved, so Costing must upload it before the offer can be issued.` : note;
 }
 
 /** Release waits while a new cable built on a line is not approved by the Technical Office manager. */
@@ -121,6 +123,15 @@ export function newCablesAwaitingApproval(lines: ReadonlyArray<Pick<TechnicalLin
   const waiting = lines.filter((l) => l.newCable?.status === 'PENDING_APPROVAL');
   if (waiting.length === 0) return null;
   return `Waiting for the Technical Office manager to approve the new cable on line ${waiting.map((l) => l.lineNumber).join(', ')}. Release after the approval.`;
+}
+
+/** Release waits for a chosen cable and saved drums on every line: Costing done refuses a line without them. */
+export function linesNotReadyForCosting(lines: ReadonlyArray<Pick<TechnicalLine, 'lineNumber' | 'materialNumber' | 'drumSchedule'>>): string | null {
+  const names = (list: typeof lines) => `line ${list.map((l) => l.lineNumber).join(', ')}`;
+  const noCable = lines.filter((l) => !l.materialNumber);
+  const noDrums = lines.filter((l) => l.materialNumber && !(l.drumSchedule?.rows ?? []).length);
+  const parts = [noCable.length ? `choose the cable of ${names(noCable)}` : '', noDrums.length ? `save the Cutting & Drums of ${names(noDrums)}` : ''].filter(Boolean);
+  return parts.length ? `Before you release: ${parts.join('; ')}.` : null;
 }
 
 /** The decisions the Technical Office page shows, in the order they appear. */

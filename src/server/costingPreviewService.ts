@@ -120,8 +120,11 @@ function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
     drums: plan ? plan.drumCount : line.drumRows.reduce((n, r) => n + r.numberOfDrums, 0),
     engine: engineLine(line.computed),
     blocker: line.reason,
-    notCosted: line.prepared?.bomAlarms.includes(ALARM_BOM_MISSING) ? `cable ${line.materialNumber} has no BOM. The offer cannot be issued with it until its BOM is imported.` : null,
-    warnings: line.computed ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates) : [],
+    notCosted: line.prepared?.bomAlarms.includes(ALARM_BOM_MISSING) ? `cable ${line.materialNumber} has no BOM. The offer cannot be issued with it: import its BOM and calculate again, or Sales sends the quotation back to Costing later.` : null,
+    // The BOM alarm is already said in words: the engine's own gate text about the same BOM is left out.
+    warnings: line.computed
+      ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates).filter((w) => !line.prepared?.bomAlarms.length || !/Gate 2 Failed/.test(w))
+      : [],
     bom: sheet?.input ? costPreviewBomLines(sheet.input, sheet.result, readBomScrapChoices(metadata, line.lineId)).map((b) => ({ ...b, costPerKg: costPerKg.get(b.materialCode) ?? null })) : [],
     drumRows: line.drumRows.map((r) => ({
       drumCode: r.drumCode,

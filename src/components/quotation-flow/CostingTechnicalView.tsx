@@ -263,6 +263,11 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
             </div>
           )}
           <UrgentPanel token={token} inquiryId={inquiryId} reloadKey={reloadKey} />
+          {canWriteTds && (technical?.lines ?? []).some((l) => !l.technicalOffer && !l.approvedTds) && (
+            <p className="border-l-4 border-[#f05335] bg-[#fff6f3] px-3 py-2 text-[13px] font-semibold text-[#9a3412]" role="status" data-testid="costing-urgent-tds">
+              Urgent is approved: upload the technical offer (TDS) of every cable here before Costing done. The offer cannot be issued without it.
+            </p>
+          )}
           <CombinedOfferPanel token={token} inquiryId={inquiryId} lines={technical?.lines ?? []} canWrite={canWriteTds} reloadKey={version} onSaved={(next) => setTechnical(next)} />
           <QuotationFilesPanel token={token} inquiryId={inquiryId} canWrite={costingOwns} files={files} onChanged={() => setVersion((n) => n + 1)} />
         </div>

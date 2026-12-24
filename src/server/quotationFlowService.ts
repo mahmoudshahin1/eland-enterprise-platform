@@ -134,7 +134,7 @@ export function requireActor(actor: RequestActor): { id: string; roles: FlowActo
  * Costing's questions and answers are about prices. Only Sales, Costing and admins read them;
  * the Technical Office, Procurement and Planning see that the step happened, without the text.
  */
-const COSTING_TALK_ACTIONS = new Set(['send_to_costing', 'costing_reply', 'costing_complete']);
+const COSTING_TALK_ACTIONS = new Set(['send_to_costing', 'costing_reply', 'costing_complete', 'return_to_costing']);
 function seesCostingTalk(roles: FlowActorRoles): boolean {
   return roles.sales || roles.costing || roles.admin;
 }
@@ -368,6 +368,32 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
   });
 }
 
+/**
+ * The version goes back to Costing: its draft offer loses its price and approval (Sales prices it again after Costing
+ * done). An issued offer or one the customer or Sales already committed to is not changed: copy it to a new version.
+ */
+async function clearOfferForNewCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE "inquiryId" = ${inquiryId} ORDER BY id FOR UPDATE`;
+  const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, select: { id: true, issuedAt: true, commercialApprovalStatus: true } });
+  if (offers.some((o) => o.issuedAt || o.commercialApprovalStatus === 'APPROVED')) {
+    throw new QuotationFlowError('This offer is already issued or approved. Copy it to a new version to cost it again.', 'INVALID_STATE');
+  }
+  const ids = offers.map((o) => o.id);
+  await tx.commercialPricingSnapshot.updateMany({ where: { quotationId: { in: ids } }, data: { pricingStatus: 'PRICING_NOT_CONFIGURED', approvalRequired: false, approvedBy: null, approvedAt: null } });
+  await tx.commercialQuotationLine.updateMany({ where: { quotationId: { in: ids } }, data: { sellingPrice: null, commercialStatus: 'MATERIAL_COST_AVAILABLE' } });
+  await tx.commercialQuotation.updateMany({
+    where: { id: { in: ids } },
+    data: {
+      commercialPricingStatus: 'NOT_CONFIGURED',
+      sellingPrice: null,
+      quotationApprovedBy: null,
+      quotationApprovedAt: null,
+      pricingAlarmApprovalReason: null,
+      pricingAlarmApprovedCodes: Prisma.DbNull,
+    },
+  });
+}
+
 /** "Line 2: The cable has no BOM." for every line Costing done saved with an alarm; null when none has one. */
 async function missingCostDataText(inquiryId: string): Promise<string | null> {
   const lines = await prismaOrThrow().commercialInquiryLine.findMany({ where: { inquiryId }, orderBy: { lineNumber: 'asc' }, select: { lineNumber: true, alarmCodes: true } });
@@ -468,7 +494,7 @@ export interface FlowActionRequest {
 }
 
 function departmentOfAction(action: FlowAction): string {
-  if (action === 'send_to_technical_office' || action === 'send_to_costing') return 'SALES';
+  if (action === 'send_to_technical_office' || action === 'send_to_costing' || action === 'return_to_costing') return 'SALES';
   if (action === 'procurement_reply') return 'PROCUREMENT';
   if (action === 'costing_reply' || action === 'costing_complete' || action === 'costing_return_to_technical_office') return 'COSTING';
   return 'TECHNICAL_OFFICE';
@@ -614,6 +640,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       if (waitingNow.length > 0) throw unapprovedCablesError(waitingNow);
       releasedWithoutTds = await linesMissingEngineerTechnicalOffer(version.id, tx);
     }
+    // Back to Costing: the offer is priced and approved again on the new cost; an issued offer is final.
+    if (action === 'return_to_costing') await clearOfferForNewCosting(tx, version.id);
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
       // Two first steps at the same moment (a double click on Send): the second one finds the row

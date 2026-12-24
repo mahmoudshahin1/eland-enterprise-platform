@@ -236,6 +236,18 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     await page.unmount();
   });
 
+  it('a cable with no BOM: not costed and said so, a warning, and Costing done is not refused', async () => {
+    const note = 'cable CD-NOBOM has no BOM. The offer cannot be issued with it.';
+    const line = { ...MISSING.lines[1], blocker: null, notCosted: note, warnings: ['The cable has no BOM.'] };
+    const { page } = await openBox(costing, ['costing_complete'], [{ ...MISSING, lines: [MISSING.lines[0], line], costingDoneWouldPass: true }]);
+    await page.waitFor(() => Boolean(q('cost-preview-line-2')), 'the line');
+    assert.match(q('cost-preview-line-2')!.textContent || '', /Not costed: cable CD-NOBOM has no BOM/);
+    assert.equal(q('cost-preview-missing'), null);
+    assert.match(q('cost-preview-warnings')!.textContent || '', /Line 2 \(CD-NOBOM\): The cable has no BOM\./);
+    assert.match(q('costing-done-note')!.textContent || '', /^Line 2 \(CD-NOBOM\) has no BOM and no cost\. It does not stop Costing done/);
+    await page.unmount();
+  });
+
   it('Costing done after a passing preview opens its dialog and sends the step', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [PREVIEW]);
     await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table');

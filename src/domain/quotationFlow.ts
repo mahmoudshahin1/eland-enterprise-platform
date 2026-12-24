@@ -41,6 +41,7 @@ export type FlowAction =
   | 'release'
   | 'costing_reply'
   | 'costing_complete'
+  | 'return_to_costing'
   | 'costing_return_to_technical_office';
 
 export const FLOW_ACTIONS: readonly FlowAction[] = [
@@ -59,6 +60,7 @@ export const FLOW_ACTIONS: readonly FlowAction[] = [
   'release',
   'costing_reply',
   'costing_complete',
+  'return_to_costing',
   'costing_return_to_technical_office',
 ];
 
@@ -106,6 +108,7 @@ export const ACTION_LABEL: Record<FlowAction, string> = {
   release: 'Released',
   costing_reply: 'Costing replied',
   costing_complete: 'Costing finished',
+  return_to_costing: 'Sent back to Costing by Sales',
   costing_return_to_technical_office: 'Returned to the Technical Office by Costing',
 };
 
@@ -255,7 +258,7 @@ const TO_ACTIVE: FlowToStatus[] = ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD'];
 
 /**
  * Works out the next state for one step, or throws a FlowRuleError with a plain reason.
- * Release's check that every cable has its technical offer file is done by the caller.
+ * Release's check that the quotation has cables is done by the caller.
  */
 export function planFlowTransition(state: FlowState, input: FlowActionInput): FlowTransition {
   const { roles } = input;
@@ -287,6 +290,15 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
       requireStage(state, ['SALES'], 'Sending a question to Costing');
       requireComment(input, 'A question to Costing');
       return { department: 'SALES', startsRound: false, next: { ...state, ...keep, stage: 'COSTING_QUESTION' } };
+    }
+    case 'return_to_costing': {
+      // After Costing done: a missing BOM or price was added since, so Costing works the cost out again (the caller
+      // checks that the offer is not issued, and clears its price and approval).
+      if (!roles.sales) throw new FlowRuleError('Only Sales sends a quotation back to Costing.', 'FORBIDDEN');
+      requireStage(state, ['SALES'], 'Sending back to Costing');
+      requireStatus(state, ['RELEASED'], 'Sending back to Costing');
+      requireComment(input, 'Sending back to Costing');
+      return { department: 'SALES', startsRound: false, next: { ...state, ...keep, stage: 'COSTING' } };
     }
     case 'costing_reply': {
       if (!roles.costing) throw new FlowRuleError('Only Costing answers a question from Sales.', 'FORBIDDEN');
@@ -439,7 +451,7 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
   }
 }
 
-/** Steps the actor may take now (for the buttons on screen). Release's file check is separate. */
+/** Steps the actor may take now (for the buttons on screen). Release's cable check is separate. */
 export function availableFlowActions(
   state: FlowState,
   actorUserId: string,

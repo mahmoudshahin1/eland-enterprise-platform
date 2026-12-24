@@ -123,7 +123,7 @@ export function costingDoneState(preview: CostPreview | null): { disabled: boole
   }
   const notCosted = preview?.lines.filter((l) => l.notCosted) ?? [];
   if (notCosted.length) {
-    return { disabled: false, note: `${notCosted.map(lineName).join(', ')} has no BOM and no cost. It does not stop Costing done; the offer waits for the BOM.` };
+    return { disabled: false, note: `${notCosted.map(lineName).join(', ')} has no BOM and no cost. It does not stop Costing done, but the offer cannot be issued until the BOM is imported and the quotation is costed again.` };
   }
   if (preview && hasMissingPrice(preview)) {
     return { disabled: false, note: 'A missing price or rate counts as 0, with an alarm. It does not stop Costing done.' };

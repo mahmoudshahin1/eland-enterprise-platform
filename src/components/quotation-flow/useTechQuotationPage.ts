@@ -17,7 +17,7 @@ import {
   type TechnicalLine,
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
-import { newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
+import { linesNotReadyForCosting, newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
 import { useLagging, type LaggingControl } from './useLagging';
 
 /** Asked before a tab, a page or a workflow step would drop cutting changes nobody saved. */
@@ -80,6 +80,9 @@ export interface TechQuotationPage {
   setConfirm: (c: ConfirmState | null) => void;
   confirmBusy: boolean;
   runConfirm: () => Promise<void>;
+  /** An approved Urgent request: Issue then needs the uploaded TDS, so the release note says it. */
+  urgentApproved: boolean;
+  onUrgentState: (s: { request: { status: string } | null }) => void;
   load: (initial: boolean) => Promise<void>;
   setTechnical: (t: TechnicalQuotation) => void;
   setNotice: (n: string | null) => void;
@@ -116,6 +119,8 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
   const [technical, setTechnical] = useState<TechnicalQuotation | null>(null);
   const [files, setFiles] = useState<QuotationFile[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
+  const [urgentApproved, setUrgentApproved] = useState(false);
+  const onUrgentState = useCallback((s: { request: { status: string } | null }) => setUrgentApproved(s.request?.status === 'APPROVED'), []);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
@@ -355,7 +360,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       filesError,
       canEdit,
       tds,
-      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines),
+      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines) ?? linesNotReadyForCosting(technical.lines),
       chatTitle,
       attachments,
       drumMaster,
@@ -382,6 +387,8 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       setConfirm,
       confirmBusy,
       runConfirm,
+      urgentApproved,
+      onUrgentState,
       load,
       setTechnical,
       setNotice,

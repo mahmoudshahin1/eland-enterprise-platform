@@ -11,7 +11,7 @@
 
 import type { RequestActor } from './auth';
 import { flowActorRoles } from '../domain/quotationFlow';
-import { PRICING_ALARM_APPROVAL_REQUIRED_CODES, alarmApprovalMatches, approvalRequiredLineSnapshot } from '../domain/pricingAlarms';
+import { PRICING_ALARM_APPROVAL_REQUIRED_CODES, alarmApprovalMatches, approvalRequiredLineSnapshot, asAlarmCodeArray, hasHardBlockAlarm } from '../domain/pricingAlarms';
 import { LIVE_INQUIRY, prismaOrThrow } from './quotationFlowService';
 import { salesScopeWhere } from './quotationChatAccess';
 import { salesPricingApprovalFor } from './salesPricingApproval';
@@ -51,6 +51,8 @@ export async function approvalWaitingInquiryIds(actor: RequestActor): Promise<st
   });
   const waiting: string[] = [];
   for (const q of candidates) {
+    // A cable with no cost blocks the approval itself, so there is nothing for the manager to decide yet.
+    if (q.lines.some((l) => hasHardBlockAlarm(asAlarmCodeArray(l.alarmCodes)))) continue;
     const snapshot = approvalRequiredLineSnapshot(q.lines);
     if (!snapshot.length || alarmApprovalMatches(q.pricingAlarmApprovedCodes, snapshot)) continue;
     const view = await salesPricingApprovalFor(q.inquiryId, q, actor);

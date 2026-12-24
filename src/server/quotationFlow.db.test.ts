@@ -147,12 +147,12 @@ describe('Technical Office path for Sales quotations', { skip: !hasDb && 'DATABA
     assert.equal(back.events[0].answer, 'NOT_AVAILABLE');
   });
 
-  it('Release needs the technical offer for every cable', async () => {
+  it('Release goes on without the technical offer of a cable, and says which one in the audit', async () => {
     await uploadTechnicalOffer(inquiryId, lineIds[0], { fileName: 'tds-1.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') }, people.eng1);
-    await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'release' }, people.eng1), /Missing: line 2/);
-    await uploadTechnicalOffer(inquiryId, lineIds[1], { fileName: 'tds-2.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1 test').toString('base64') }, people.eng1);
     const released = await runQuotationFlowAction(inquiryId, { action: 'release', comment: 'All cables standard' }, people.eng1);
     assert.equal(released.stage, 'COSTING');
+    const audit = await getPrisma()!.auditEvent.findFirst({ where: { entityId: inquiryId, action: 'RELEASED_WITHOUT_TDS' } });
+    assert.match(audit?.message ?? '', /on line 2\./);
     assert.equal(released.counters.technicalOfficeTone === 'DONE' || released.counters.technicalOfficeTone === 'DONE_LATE', true);
   });
 

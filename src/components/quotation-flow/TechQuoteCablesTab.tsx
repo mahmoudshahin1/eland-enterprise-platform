@@ -234,7 +234,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           setConfirm({
             title: 'Remove the technical offer?',
             message: `The TDS file “${offer.fileName}” is removed from line ${line.lineNumber}. ${
-              line.approvedTds ? 'The approved TDS of the cable is used instead.' : 'The quotation cannot be released until this cable has one again.'
+              line.approvedTds ? 'The approved TDS of the cable is used instead.' : 'The cable is then released without one unless you upload another.'
             }`,
             confirmLabel: 'Remove TDS',
             danger: true,

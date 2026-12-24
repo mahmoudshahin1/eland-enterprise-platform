@@ -106,6 +106,8 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
       ];
     case 'send_to_costing':
       return [{ users: [], roles: COSTING_ROLES, link: costingQuotationLink(n.inquiryId), title: `Question from Sales on ${label}`, message: withComment(`${n.actorName} asked Costing about ${label} for ${n.customerName}.`), email: true }];
+    case 'return_to_costing':
+      return [{ users: [], roles: COSTING_ROLES, link: costingQuotationLink(n.inquiryId), title: `${urgent}${label} is back at Costing`, message: withComment(`${n.actorName} sent ${label} for ${n.customerName} back to work the cost out again.`), email: true }];
     case 'costing_reply':
       return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing answered on ${label}`, message: withComment(`Costing answered your question on ${label}.`), email: true }];
     case 'assign':
@@ -213,7 +215,7 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
       ];
     }
     case 'costing_complete':
-      return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.${n.missingData ? ` Still missing: ${n.missingData}` : ''}`), email: true }];
+      return [{ users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `Costing finished ${label}`, message: withComment(`Costing finished ${label}. It is back with you.${n.missingData ? ` Still missing: ${n.missingData} Once it is added, use Send back to Costing.` : ''}`), email: true }];
     case 'return_to_box':
       return [
         // A manager's Release to box tells the engineer who held it; the holder's own Return to box tells nobody extra.

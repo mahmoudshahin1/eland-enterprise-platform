@@ -245,7 +245,7 @@ export async function decideUrgent(inquiryId: string, requestId: string, input: 
         await createUserNotification({
           userAccountId: u.id,
           title,
-          message: 'Urgent: the technical offer (TDS) can follow at Costing once the cable, BOM, cutting lengths and drums are ready.',
+          message: 'Urgent: release it as soon as the cables and drums are ready. The technical offer (TDS) can be uploaded at Costing; Issue needs it.',
           eventCode: 'QUOTATION_URGENT_APPROVED',
           entityType: 'CommercialInquiry',
           entityId: inquiry.id,

@@ -232,8 +232,15 @@ describe('R13-11 pilot Technical Office quotation screen, pressed in a real DOM'
     assert.match(second.text(), /Another engineer took it first\./, 'the server\'s message is shown');
   });
 
-  it('Release is on while technical offers are missing, and the page says how many', async () => {
+  it('Release is on while technical offers are missing, and the page says how many; a cable without drums holds it', async () => {
     availableActions = ['release', 'hold'];
+    const held = await start(engineer, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
+    await ready(held);
+    assert.equal((held.byTestId('techquote-action-release') as HTMLButtonElement).disabled, true);
+    assert.match(held.text(), /Before you release: save the Cutting & Drums of line 2\./);
+    await held.unmount();
+    env?.restore();
+    technicalOver = { lines: [line(), line({ id: 'l2', lineNumber: 2 })] };
     const page = await start(engineer, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
     await ready(page);
     const release = page.byTestId('techquote-action-release') as HTMLButtonElement;

@@ -115,6 +115,13 @@ describe('Sales quotation page: the one next step (R2, D2)', () => {
     assert.equal(salesQuotationSteps(input({ offerStep: 'DONE' })).primary, null);
   });
 
+  it('Send back to Costing is a second step after Costing done, never the first, and gone once issued', () => {
+    const at = (offerStep: 'PRICE' | 'DONE' | null) => salesQuotationSteps(input({ flow: { isCurrent: true, stage: 'SALES', toStatus: 'RELEASED', availableActions: ['return_to_costing'] }, offerStep }));
+    assert.deepEqual([at('PRICE').primary?.label, at('PRICE').others.map((s) => s.label)], ['Price', ['Send back to Costing']]);
+    assert.equal(at(null).primary, null);
+    assert.deepEqual(at('DONE').others, []);
+  });
+
   it('Issue waits for readiness, with the reason', () => {
     const r = salesQuotationSteps(input({ offerStep: 'ISSUE', offerReady: false }));
     assert.equal(r.primary?.kind === 'offer' && r.primary.disabledReason, 'Not ready to issue yet. The Offer section says why.');

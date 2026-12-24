@@ -16,6 +16,7 @@ import {
   currentVersionOf,
   groupDecisions,
   lengthDifference,
+  linesNotReadyForCosting,
   missingTdsNote,
   releaseBlockedReason,
   scheduleTotalM,
@@ -237,7 +238,17 @@ describe('TechQuote components', () => {
     assert.ok(!html.includes('techquote-action-take'));
   });
 
-  it('Release waits only for a cable to be there', () => {
+  it('names the lines Costing done would refuse: no cable chosen, no drums saved', () => {
+    const rows = [{ drumCode: 'D', noOfDrums: 1, cuttingLengthM: 100 }] as never;
+    assert.equal(linesNotReadyForCosting([{ lineNumber: 1, materialNumber: 'A', drumSchedule: { rows } as never }]), null);
+    assert.equal(
+      linesNotReadyForCosting([{ lineNumber: 1, materialNumber: null, drumSchedule: null }, { lineNumber: 2, materialNumber: 'A', drumSchedule: null }]),
+      'Before you release: choose the cable of line 1; save the Cutting & Drums of line 2.'
+    );
+    assert.match(missingTdsNote({ done: 0, total: 1, complete: false }, true) ?? '', /Urgent is approved, so Costing must upload it/);
+  });
+
+  it('Release waits for a cable to be there', () => {
     assert.match(releaseBlockedReason({ done: 0, total: 0, complete: false }) ?? '', /Add at least one cable/);
     const html = renderToStaticMarkup(
       <TechQuoteDecisions token="t" detail={detail({ availableActions: ['release', 'hold', 'reject'] })} tds={{ done: 0, total: 0, complete: false }} onChanged={noop} />

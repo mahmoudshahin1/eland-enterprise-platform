@@ -10,6 +10,8 @@ export interface TechQuoteDecisionsProps {
   tds: TdsProgress;
   /** Why Release waits for the Technical Office manager (a new cable not approved yet), or null. */
   cablesAwaitingApproval?: string | null;
+  /** An approved Urgent request: the note about a missing TDS says Issue needs it. */
+  urgentApproved?: boolean;
   /** Called after a step went through (or failed in a way that may have changed the state). */
   onChanged: (doneAction: FlowAction | null) => void;
   /** R13-6: asked before a step runs while a cutting row holds unsaved changes. */
@@ -20,8 +22,8 @@ export interface TechQuoteDecisionsProps {
  * The decisions panel, built only from the server's availableActions. Take, Resume and Return to box run
  * with one click; the others open the shared action dialog. A cable without a TDS is named, it does not hold Release.
  */
-export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, onChanged, confirmDiscard }) => {
-  const { groups, run, running, error, releaseBlocked, tdsNote, dialogProps } = useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval, onChanged, confirmDiscard });
+export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged, confirmDiscard }) => {
+  const { groups, run, running, error, releaseBlocked, tdsNote, dialogProps } = useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval, urgentApproved, onChanged, confirmDiscard });
 
   const button = (action: FlowAction, primary: boolean) => {
     const blocked = action === 'release' ? releaseBlocked : null;

@@ -28,6 +28,7 @@ const HINT: Partial<Record<FlowAction, string>> = {
   costing_reply: 'Answer Sales. The quotation goes back to Sales.',
   costing_complete:
     "Builds the cutting and drum plans and the locked cost from the Technical Office's work, then sends the quotation back to Sales to price and issue.",
+  return_to_costing: 'Say what was added since (a BOM or a price). Costing works the cost out again; the price and its approval on this offer are cleared.',
   release: 'Every cable has its technical offer file. Costing, Planning and Sales are told, with the number of drums and containers.',
   delegate: 'Pick the engineer who takes it over.',
   return_to_box: 'Say why it goes back to the box. Any engineer can take it, and the manager is told.',
@@ -79,7 +80,7 @@ export interface FlowActionDialogProps {
   routingFixed?: boolean;
   /** Who holds the quotation now: left out of the Delegate list. */
   holderUserId?: string | null;
-  /** R13-5: Release without the technical offer under an approved Urgent request, so the dialog says so. */
+  /** Some cables have no technical offer (TDS): the Release dialog says so. */
   releaseWithoutTds?: boolean;
   onClose: () => void;
   onDone: (action: FlowAction) => void;

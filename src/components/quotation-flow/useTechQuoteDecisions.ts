@@ -8,6 +8,8 @@ export interface TechQuoteDecisionsInput {
   tds: TdsProgress;
   /** Why Release waits for the Technical Office manager (a new cable not approved yet), or null. */
   cablesAwaitingApproval?: string | null;
+  /** An approved Urgent request: a missing TDS must still be uploaded before Issue, so the note says it. */
+  urgentApproved?: boolean;
   /** Called after a step went through (or failed in a way that may have changed the state). */
   onChanged: (doneAction: FlowAction | null) => void;
   /** R13-6: asked before a step runs; false (the user kept their unsaved cutting changes) stops it. Defaults to allowing it. */
@@ -21,13 +23,13 @@ export interface TechQuoteDecisionsInput {
  * server's availableActions are grouped into buttons, Take and Resume run with one click, the others open the shared
  * action dialog, and Release says which cables have no TDS without waiting for them. The server still decides and refuses what is not allowed.
  */
-export function useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval = null, onChanged, group = groupDecisions, confirmDiscard }: TechQuoteDecisionsInput) {
+export function useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApproval = null, urgentApproved = false, onChanged, group = groupDecisions, confirmDiscard }: TechQuoteDecisionsInput) {
   const [dialogAction, setDialogAction] = useState<FlowAction | null>(null);
   const [running, setRunning] = useState<FlowAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const groups = group(detail.availableActions);
   const releaseBlocked = releaseBlockedReason(tds) ?? cablesAwaitingApproval;
-  const tdsNote = missingTdsNote(tds);
+  const tdsNote = missingTdsNote(tds, urgentApproved);
 
   const run = async (action: FlowAction) => {
     // A step (Release above all) must not go out while a cutting row holds drums nobody saved: ask first, nothing is sent on No.

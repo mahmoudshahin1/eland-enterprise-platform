@@ -82,7 +82,7 @@ export function isSalesPathQuotation(flow: { onTechnicalOfficePath: boolean; rec
   return Boolean(flow && flow.onTechnicalOfficePath && flow.recordNoun === 'Quotation');
 }
 
-export type SalesFlowSend = 'send_to_technical_office' | 'send_to_costing';
+export type SalesFlowSend = 'send_to_technical_office' | 'send_to_costing' | 'return_to_costing';
 export type SalesOfferStep = Exclude<QuotationNextStep, 'DONE'>;
 
 export type SalesStep =
@@ -99,6 +99,7 @@ export type SalesStep =
 export const SALES_STEP_LABEL = {
   send_to_technical_office: 'Send to Technical Office',
   send_to_costing: 'Send to Costing',
+  return_to_costing: 'Send back to Costing',
   CREATE_DRAFT: 'Create draft',
   PRICE: 'Price',
   APPROVE: 'Approve pricing',
@@ -182,6 +183,11 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
     : null;
   if (!flow.isCurrent) return { primary: copy, others: [], offerNote: null };
 
+  // Back to Costing after a missing BOM or price was added: always a second step, and not once the offer is issued.
+  const back: SalesStep[] =
+    flow.availableActions.includes('return_to_costing') && input.offerStep !== 'DONE'
+      ? [{ kind: 'flow', action: 'return_to_costing', label: SALES_STEP_LABEL.return_to_costing }]
+      : [];
   const steps: SalesStep[] = [];
   let offerNote: string | null = null;
   // Waiting for a Sales manager to approve the pricing: the offer is the work, so nothing else takes the primary
@@ -210,11 +216,11 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
     for (const action of SENDS) if (flow.availableActions.includes(action)) steps.push({ kind: 'flow', action, label: SALES_STEP_LABEL[action] });
   }
   if (copy) steps.push(copy);
-  if (waitingForApproval && !steps.some((st) => st.kind === 'offer')) return { primary: null, others: steps, offerNote };
+  if (waitingForApproval && !steps.some((st) => st.kind === 'offer')) return { primary: null, others: [...steps, ...back], offerNote };
   const [primary = null, ...others] = steps;
   // Copy is never the first step on the current version: it is offered beside the work, not instead of it.
-  if (primary?.kind === 'copy') return { primary: null, others: [primary, ...others], offerNote };
-  return { primary, others, offerNote };
+  if (primary?.kind === 'copy') return { primary: null, others: [primary, ...others, ...back], offerNote };
+  return { primary, others: [...others, ...back], offerNote };
 }
 
 /** The offer is priced (waiting for approval, approved or issued): its total is shown in the page header. */

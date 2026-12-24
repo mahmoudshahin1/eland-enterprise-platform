@@ -16,8 +16,10 @@ import {
   inquiryFreightLabel,
   resolveInquiryCommercialTotals,
   resolveSubmittedProductsTotal,
+  withoutEstimatedFreight,
   type InquiryCommercialTotals,
 } from '../domain/inquiryGrandTotal';
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import type { OfferFreightCoverage } from '../domain/offerFreightCoverage';
 import {
   appendAoaSheet,
@@ -55,7 +57,7 @@ export function inquiryExportCommercialTotals(input: {
     }),
   });
   const containerType = String(meta.preferredContainerType || '40HQ');
-  const totals = resolveInquiryCommercialTotals({
+  const estimated = resolveInquiryCommercialTotals({
     productsTotal,
     containerType,
     destination: input.destination,
@@ -63,7 +65,8 @@ export function inquiryExportCommercialTotals(input: {
     // Freight already inside the cable prices is not estimated again, as on the screens.
     freightCoverage: input.freightCoverage,
   });
-  return { totals, containerType };
+  // A Sales quotation charges only what its offer says: no container freight estimate, as on its page.
+  return { totals: isSalesQuotationRecord(meta) ? withoutEstimatedFreight(estimated) : estimated, containerType };
 }
 
 /**

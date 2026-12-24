@@ -77,7 +77,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         onCopied={(id) => page.go(quotationFlowLinks.sales(id))}
       />
       <ReadOnlyBanner text={detail.readOnlyBanner} />
-      {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} />}
+      {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={page.onUrgentState} />}
       {detail.isCurrent && !canEdit && technical.lockedReason && (
         <div className="flex items-center gap-2 border border-[#ccdcec] bg-[#f2f6fb] px-4 py-3 text-[13px] text-[#002f60]" role="status" data-testid="techquote-locked">
           <Lock className="h-4 w-4 text-[#0050a2]" />
@@ -164,7 +164,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         </div>
 
         <aside className="space-y-4">
-          <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={page.cablesAwaitingApproval} onChanged={page.onDecision} confirmDiscard={page.confirmDiscard} />
+          <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={page.cablesAwaitingApproval} urgentApproved={page.urgentApproved} onChanged={page.onDecision} confirmDiscard={page.confirmDiscard} />
         </aside>
       </div>
 

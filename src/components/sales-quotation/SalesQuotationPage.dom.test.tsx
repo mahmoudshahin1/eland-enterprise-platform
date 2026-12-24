@@ -115,7 +115,7 @@ function server(options: { inquiry?: Over; flow?: Over; pricingApproval?: Over |
 type Ui = Awaited<ReturnType<typeof mount>>;
 async function typeInto(el: HTMLTextAreaElement, value: string) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, value);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
@@ -268,6 +268,18 @@ describe('Sales quotation page: the steps', { skip }, () => {
     const sent = dom.calls.find((c) => c.method === 'POST' && pathOf(c.url).endsWith('/quotation/approve'))!.body as { alarmApprovalReason?: string };
     assert.equal(sent.alarmApprovalReason, 'Agreed with the customer');
     await waitForStep(ui, 'Issue');
+    await ui.unmount();
+  });
+
+  it('a cable with no cost: no reason is asked, the page says what blocks the approval', async () => {
+    const offer = { id: 'v1', quotationNumber: 'QUO26-00002', versionNo: 1, status: 'DRAFT', currency: 'USD', technicalOfferStatus: 'READY', commercialPricingStatus: 'PRICING_CALCULATED', sellingPrice: '12500', lines: [] };
+    const pricingAlarm = { applies: true, hardBlockedLines: [{ lineNumber: 2, codes: ['BOM_MISSING'] }], approvalRequiredLines: [{ lineNumber: 2, codes: ['FALLBACK_0PCT_MARGIN'] }], approved: false };
+    const dom = installDom(salesManager, server({ offer, pricingAlarm, pricingApproval: { applies: true, canApprove: true, refusedReason: null, refusedCode: null } }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
+    await waitForStep(ui, 'Approve pricing');
+    await ui.waitFor(() => /Cannot be approved or issued until fixed: Line 2: The cable has no BOM\./.test(ui.text()), 'the reason');
+    assert.equal(ui.host.querySelector('[data-testid="v2-quotation-alarm-reason"]'), null);
     await ui.unmount();
   });
 

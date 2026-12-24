@@ -20,7 +20,7 @@ const line = (over: Partial<TechnicalLine> = {}): TechnicalLine =>
   ({
     id: 'l1', lineNumber: 1, materialNumber: '10009487', itemCode: 'IC-16', customerCode: null, description: 'Cu / XLPE / PVC 0.6/1 kV 1X16', description2: null,
     voltage: '0.6/1 kV', conductorMaterial: 'Cu', size: '16', cores: 1, colorCoding: null, diameterMm: 12.5, weightKgPerKm: 210, requestedQuantity: 1, quantityUom: 'M',
-    requestedLengthMeters: 1000, cuttingLengthMeters: null, drumType: null, cableTolerancePercent: 1, drumSchedule: null, notes: null, technicalOffer: null,
+    requestedLengthMeters: 1000, cuttingLengthMeters: null, drumType: null, cableTolerancePercent: 1, drumSchedule: { rows: [{ drumCode: 'D18', noOfDrums: 1, cuttingLengthM: 1000 }], source: 'MANUAL' }, notes: null, technicalOffer: null,
     ...over,
   }) as unknown as TechnicalLine;
 

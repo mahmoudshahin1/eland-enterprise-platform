@@ -660,6 +660,14 @@ export async function copyInquiryToNewVersion(
         },
         include: inquiryInclude(),
       });
+      // A Sales quotation may be the customer's files only, so its files go with it to the new version (the files the
+      // Technical Office kept internal stay on the version they were added to). An Eland (VIP) inquiry copies as before.
+      if (isSalesQuotationRecord(locked.commercialMetadata)) {
+        const files = await tx.commercialInquiryAttachment.findMany({ where: { inquiryId: locked.id, visibility: { not: 'INTERNAL' } }, orderBy: { createdAt: 'asc' } });
+        for (const { id: _id, inquiryId: _inquiryId, ...file } of files) {
+          await tx.commercialInquiryAttachment.create({ data: { ...file, inquiryId: made.id } });
+        }
+      }
       // Technical Office path: a new version of a quotation that was sent stays on the path. It starts with
       // Sales (editable, not sent), and it is not submitted or priced until the Technical Office releases it.
       if (onTechnicalOfficePath) {
