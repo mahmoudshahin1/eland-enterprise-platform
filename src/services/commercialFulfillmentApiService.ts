@@ -119,6 +119,10 @@ export interface EpcSalesOrderDto {
   d365SalesOrderNumber?: string | null;
   createdBy?: string | null;
   createdAt?: string;
+  /** The order list's figures (commercialCommitmentRepository): the offer it was placed from and its total. */
+  commercialOffer?: { inquiryId: string; quotationNumber: string; versionNo: number } | null;
+  projectName?: string | null;
+  grandTotal?: number | string | null;
   lines?: EpcSalesOrderLineDto[];
   commitment?: { id: string; commitmentNumber: string; fulfillmentType?: string } | null;
   quotation?: {
@@ -304,9 +308,10 @@ export async function createDirectMtsSalesOrderApi(
   return parseJson<{ salesOrder: EpcSalesOrderDto; message?: string }>(res);
 }
 
-export async function listSalesOrdersApi(token: string, opts?: { commitmentId?: string }) {
+export async function listSalesOrdersApi(token: string, opts?: { commitmentId?: string; scope?: 'mine' | 'all' }) {
   const q = new URLSearchParams();
   if (opts?.commitmentId) q.set('commitmentId', opts.commitmentId);
+  if (opts?.scope === 'mine') q.set('scope', 'mine');
   const suffix = q.toString() ? `?${q}` : '';
   const res = await fetch(`/api/sales-orders${suffix}`, { headers: authHeaders(token) });
   const data = await parseJson<{ salesOrders: EpcSalesOrderDto[] }>(res);

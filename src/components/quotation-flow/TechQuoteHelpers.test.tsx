@@ -16,12 +16,12 @@ import {
   currentVersionOf,
   groupDecisions,
   lengthDifference,
-  linesNotReadyForCosting,
   missingTdsNote,
   releaseBlockedReason,
   scheduleTotalM,
   tdsProgress,
 } from './TechQuoteHelpers';
+import { linesNotReadyForCosting } from '../../domain/linesReadyForCosting';
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
@@ -239,10 +239,9 @@ describe('TechQuote components', () => {
   });
 
   it('names the lines Costing done would refuse: no cable chosen, no drums saved', () => {
-    const rows = [{ drumCode: 'D', noOfDrums: 1, cuttingLengthM: 100 }] as never;
-    assert.equal(linesNotReadyForCosting([{ lineNumber: 1, materialNumber: 'A', drumSchedule: { rows } as never }]), null);
+    assert.equal(linesNotReadyForCosting([{ lineNumber: 1, materialNumber: 'A', drumRows: 1 }]), null);
     assert.equal(
-      linesNotReadyForCosting([{ lineNumber: 1, materialNumber: null, drumSchedule: null }, { lineNumber: 2, materialNumber: 'A', drumSchedule: null }]),
+      linesNotReadyForCosting([{ lineNumber: 1, materialNumber: null, drumRows: 0 }, { lineNumber: 2, materialNumber: 'A', drumRows: 0 }]),
       'Before you release: choose the cable of line 1; save the Cutting & Drums of line 2.'
     );
     assert.match(missingTdsNote({ done: 0, total: 1, complete: false }, true) ?? '', /Urgent is approved, so Costing must upload it/);

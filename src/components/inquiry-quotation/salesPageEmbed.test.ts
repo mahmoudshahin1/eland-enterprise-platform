@@ -15,23 +15,24 @@ const allowedFor = (salesRepresentative: boolean) =>
   }).map((t) => t.id);
 
 describe('Sales quotation page: the detail tabs each section shows (R2 review)', () => {
-  it('attachments sit with the lines, the offer is the quotation alone', () => {
-    assert.deepEqual(SALES_SECTION_TABS.lines, ['lines', 'documents', 'technical_offer']);
+  it('the customer files come before the cables, the offer is the quotation alone', () => {
+    assert.deepEqual(SALES_SECTION_TABS.lines, ['documents', 'lines']);
     assert.deepEqual(SALES_SECTION_TABS.offer, ['quotation']);
   });
 
-  it('a Sales manager keeps the Costing workbench under Technical Office & Costing; a representative does not get it', () => {
+  it('a Sales manager keeps the Costing workbench under Replies & progress; a representative does not get it', () => {
     assert.deepEqual(salesSectionShownTabs('technical', allowedFor(false)), ['costing']);
     assert.deepEqual(salesSectionShownTabs('technical', allowedFor(true)), []);
     assert.equal(salesSectionTab('technical', allowedFor(false)), 'costing');
     assert.equal(salesSectionTab('technical', allowedFor(true)), 'overview');
     assert.equal(salesSectionTab('technical', []), 'overview');
-    assert.equal(salesSectionTab('drums', allowedFor(true)), 'drum_plan');
+    const shown: string[] = Object.values(SALES_SECTION_TABS).flat();
+    for (const id of ['drum_plan', 'container_study', 'technical_offer', 'cutting']) assert.ok(!shown.includes(id), `${id} is the Technical Office's`);
   });
 
   it('the other sections show what the tab list allows', () => {
-    assert.deepEqual(salesSectionShownTabs('lines', allowedFor(true)), ['lines', 'documents', 'technical_offer']);
+    assert.deepEqual(salesSectionShownTabs('lines', allowedFor(true)), ['documents', 'lines']);
     assert.deepEqual(salesSectionShownTabs('details', allowedFor(true)), []);
-    assert.deepEqual(salesSectionShownTabs('workflow', allowedFor(true)), ['workflow_status', 'activity']);
+    assert.deepEqual(salesSectionShownTabs('versions', allowedFor(true)), ['history']);
   });
 });

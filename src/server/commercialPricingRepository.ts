@@ -27,6 +27,8 @@ import {
 import { approvalClearedOnReprice, pricingStartsWaitingForApproval, salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { assertVersionPriceable } from './inquiryVersionGuard';
+import { NO_TERMS, storedTerms, termsForLine } from '../domain/salesPriceTerms';
+import { asAlarmCodeArray, mergeAlarmCodes } from '../domain/pricingAlarms';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { freightForPrice, priceWithFreightOnTop, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
 import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
@@ -717,6 +719,8 @@ export async function priceQuotation(
     const costBase = lineBase.cost;
 
     const customerId = quotation.customerId;
+    // A Sales quotation: the margin and discount saved in its Offer section, as the V2 Price (a discount given here replaces them).
+    const saved = salesPrice ? termsForLine(storedTerms(quotation), storedTerms(line)) : NO_TERMS;
     const context = await loadPricingResolutionContext(
       quotation.customerMasterId || quotation.customerId,
       line.materialNumber
@@ -732,7 +736,8 @@ export async function priceQuotation(
         pricingDate: pDate,
         quantity: Number(line.quantity),
         lengthMeters: Number(line.lengthMeters),
-        requestedDiscountPercentage: options.requestedDiscountPercentage || 0,
+        requestedDiscountPercentage: options.requestedDiscountPercentage ?? saved.discountPercent ?? 0,
+        enteredMarginPercentage: saved.marginPercent,
       },
       { approvedPricingRules: storedRules }
     );
@@ -763,6 +768,10 @@ export async function priceQuotation(
     }
 
     totalQuotationSellingPrice += calcResult.finalSellingPrice;
+    // D12: the line's alarms, so a discount above the limit or a price below cost asks for the same reasoned approval.
+    const alarmData = salesPrice
+      ? { alarmCodes: mergeAlarmCodes(asAlarmCodeArray(line.inquiryLine?.alarmCodes), calcResult.alarms) as unknown as Prisma.InputJsonValue }
+      : {};
 
     await write(async (db) => {
       const snapshot = await db.commercialPricingSnapshot.upsert({
@@ -793,6 +802,7 @@ export async function priceQuotation(
           approvalRequired: calcResult.approvalRequired,
           approvalReason: calcResult.approvalReason || null,
           ...pricingSnapshotFreightAtCostData(freightAtCost),
+          ...alarmData,
         },
         update: {
           // What this price used, so a re-price on another costing does not keep the earlier one's ids.
@@ -813,6 +823,7 @@ export async function priceQuotation(
           approvalRequired: calcResult.approvalRequired,
           approvalReason: calcResult.approvalReason || null,
           ...pricingSnapshotFreightAtCostData(freightAtCost),
+          ...alarmData,
           ...repriceClears.lineSnapshot,
         },
       });
@@ -824,6 +835,8 @@ export async function priceQuotation(
           sellingPrice: calcResult.finalSellingPrice,
           pricingSnapshotId: snapshot.id,
           commercialStatus: calcResult.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
+          ...alarmData,
+          ...(salesPrice && options.requestedDiscountPercentage != null ? { salesDiscountPercent: null } : {}),
         },
       });
 
@@ -844,6 +857,8 @@ export async function priceQuotation(
         commercialPricingStatus: finalQuoStatus,
         // Sales quotation: a new price is a new pricing, approved again. Eland (VIP) keeps its approval.
         ...repriceClears.quotation,
+        ...(salesPrice ? { pricingAlarmApprovalReason: null, pricingAlarmApprovedCodes: Prisma.DbNull } : {}),
+        ...(salesPrice && options.requestedDiscountPercentage != null ? { salesDiscountPercent: options.requestedDiscountPercentage } : {}),
         ...(pricedBySnapshot ? { commercialOfferSnapshot: pricedBySnapshot as Prisma.InputJsonValue } : {}),
       },
       include: {

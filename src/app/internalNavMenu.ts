@@ -4,6 +4,7 @@ import { isInternalNavItemHidden } from '../domain/technicalOfficeHiddenModules'
 import { flowActorRoles, type FlowActorRoles } from '../domain/quotationFlow';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath, normalizeAppPath } from './shellRoutes';
 import { salesViewSearch, salesWorkspaceRoute } from './salesWorkspaceRoute';
+import { MY_ORDERS_LABEL, MY_QUOTATIONS_LABEL, isSalesStaff } from '../domain/salesQuotationPage';
 
 /**
  * The internal sidebar menu (pure): which entries a user sees, where each goes and when it is active.
@@ -43,6 +44,8 @@ export interface InternalMenuItem {
 
 interface MenuEntry extends Omit<InternalMenuItem, 'path'> {
   path?: string;
+  /** What a Sales representative or Sales manager reads instead of the label. */
+  salesLabel?: string;
   /** Who may open the page (besides the role's menu). */
   allowed: (ctx: { has: (key: keyof ModulePermissions) => boolean; flow: FlowActorRoles }) => boolean;
 }
@@ -67,13 +70,13 @@ const ENTRIES: readonly MenuEntry[] = [
     allowed: ({ has, flow }) => isTechnicalOfficeManagerMenu(flow) && has('technicalOffice'),
   },
   // Sales: one list of quotations (with where each one is now), customer requests, and one New Quotation entry.
-  { key: 'quotations', tab: 'sales_quotations', path: `${SALES_QUOTATIONS}${salesViewSearch('quotations')}`, label: 'Quotations', group: 'Commercial', icon: 'quotations', allowed: ({ has }) => has('salesQuotations') },
+  { key: 'quotations', tab: 'sales_quotations', path: `${SALES_QUOTATIONS}${salesViewSearch('quotations')}`, label: 'Quotations', salesLabel: MY_QUOTATIONS_LABEL, group: 'Commercial', icon: 'quotations', allowed: ({ has }) => has('salesQuotations') },
   { key: 'customer_requests', tab: 'sales_quotations', path: `${SALES_QUOTATIONS}${salesViewSearch('requests')}`, label: 'Customer requests', group: 'Commercial', icon: 'customer_requests', allowed: ({ has }) => has('salesQuotations') },
   { key: 'new_inquiry', tab: 'sales_quotations', path: INTERNAL_NEW_INQUIRY_PATH, label: 'New Quotation', group: 'Commercial', icon: 'new_quotation', allowed: ({ has }) => has('salesQuotations') },
   { key: 'costing_pricing', tab: 'costing_pricing', label: 'Costing Configuration', group: 'Commercial', icon: 'costing', allowed: ({ has }) => has('costingPricing') },
   { key: 'crm', tab: 'crm', label: 'CRM', group: 'Commercial', icon: 'crm', allowed: ({ has }) => has('salesQuotations') },
   { key: 'customer_service', tab: 'customer_service', label: 'Customer Service Desk', group: 'Commercial', icon: 'customer_service', allowed: ({ has }) => has('salesQuotations') },
-  { key: 'sales_orders', tab: 'sales_orders', label: 'Sales Orders', group: 'Commercial', icon: 'sales_orders', badge: 'sales_orders', allowed: ({ has }) => has('salesQuotations') },
+  { key: 'sales_orders', tab: 'sales_orders', label: 'Sales Orders', salesLabel: MY_ORDERS_LABEL, group: 'Commercial', icon: 'sales_orders', badge: 'sales_orders', allowed: ({ has }) => has('salesQuotations') },
   { key: 'procurement_box', tab: 'procurement_box', label: 'Procurement', group: 'Departments', icon: 'procurement', allowed: ({ flow }) => flow.procurement },
   { key: 'planning_box', tab: 'planning_box', label: 'Planning', group: 'Departments', icon: 'planning', allowed: ({ flow }) => flow.planning },
   {
@@ -102,7 +105,7 @@ export function internalMenuItems(roles: readonly string[], has: (key: keyof Mod
   const flow = flowActorRoles({ roles });
   const items = ENTRIES.filter(
     (e) => !isInternalNavItemHidden(e.tab, roles) && isInternalTabAllowed(e.tab as InternalNavTab, roles) && e.allowed({ has, flow })
-  ).map(({ allowed: _allowed, ...e }) => ({ ...e, path: e.path || internalPathForTab(e.tab) }));
+  ).map(({ allowed: _allowed, salesLabel, ...e }) => ({ ...e, label: (isSalesStaff({ roles }) && salesLabel) || e.label, path: e.path || internalPathForTab(e.tab) }));
   if (isV2PlatformAllowed(roles)) {
     items.push({ key: 'v2', tab: 'overview', label: 'V2 Platform', group: 'Administration', icon: 'v2', path: '/v2' });
   }

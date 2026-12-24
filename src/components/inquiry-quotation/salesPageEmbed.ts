@@ -34,17 +34,15 @@ export interface SalesPageRecord {
 /**
  * The detail's own tabs each section shows ([] for the sections the page draws itself, besides Details' form).
  * Only the tabs this user's tab list allows are shown (resolveInquiryWorkspaceTabs): the Costing workbench under
- * Technical Office & Costing is for a Sales manager, never for a Sales representative. The quotation's
- * attachments sit with its lines (the plan's order: header, lines, attachments, send).
+ * Replies & progress is for a Sales manager, never for a Sales representative. The customer's files come first, then the
+ * cables the Technical Office chose; its datasheets, drums and container screens are not Sales' (owner decision, 24 Dec).
  */
 export const SALES_SECTION_TABS: Record<SalesSection, InquiryWorkspaceTab[]> = {
   details: [],
-  lines: ['lines', 'documents', 'technical_offer'],
+  lines: ['documents', 'lines'],
   technical: ['costing'],
   offer: ['quotation'],
-  drums: ['drum_plan', 'container_study'],
   versions: ['history'],
-  workflow: ['workflow_status', 'activity'],
 };
 
 /** The detail's tabs a section shows for this user: the section's tabs that the user's tab list allows. */
@@ -55,7 +53,7 @@ export function salesSectionShownTabs(section: SalesSection, allowed: readonly I
 /**
  * The detail's tab state for a section (drives the drums workbench and the Costing workbench, which read the tab):
  * the section's first tab this user's tab list allows, never a tab the user may not open (a Sales representative
- * on Technical Office & Costing gets no Costing tab, so nothing loads the line costing).
+ * on Replies & progress gets no Costing tab, so nothing loads the line costing).
  */
 export function salesSectionTab(section: SalesSection, allowed: readonly InquiryWorkspaceTab[]): InquiryWorkspaceTab {
   return salesSectionShownTabs(section, allowed)[0] ?? 'overview';

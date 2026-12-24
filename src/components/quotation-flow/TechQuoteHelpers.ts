@@ -125,15 +125,6 @@ export function newCablesAwaitingApproval(lines: ReadonlyArray<Pick<TechnicalLin
   return `Waiting for the Technical Office manager to approve the new cable on line ${waiting.map((l) => l.lineNumber).join(', ')}. Release after the approval.`;
 }
 
-/** Release waits for a chosen cable and saved drums on every line: Costing done refuses a line without them. */
-export function linesNotReadyForCosting(lines: ReadonlyArray<Pick<TechnicalLine, 'lineNumber' | 'materialNumber' | 'drumSchedule'>>): string | null {
-  const names = (list: typeof lines) => `line ${list.map((l) => l.lineNumber).join(', ')}`;
-  const noCable = lines.filter((l) => !l.materialNumber);
-  const noDrums = lines.filter((l) => l.materialNumber && !(l.drumSchedule?.rows ?? []).length);
-  const parts = [noCable.length ? `choose the cable of ${names(noCable)}` : '', noDrums.length ? `save the Cutting & Drums of ${names(noDrums)}` : ''].filter(Boolean);
-  return parts.length ? `Before you release: ${parts.join('; ')}.` : null;
-}
-
 /** The decisions the Technical Office page shows, in the order they appear. */
 export const TECH_QUOTE_ACTIONS: FlowAction[] = [
   'take',

@@ -6,6 +6,8 @@ import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath
 import { salesListSearch, salesQuotationSearch, salesStateInquirySearch, salesViewSearch, salesWorkspaceRoute, type SalesView } from '../../app/salesWorkspaceRoute';
 import { RfqIntakeWorkspace } from '../inquiry-quotation/RfqIntakeWorkspace';
 import type { SystemNotification } from '../../types';
+import { useAuth } from '../../context/AuthContext';
+import { MY_QUOTATIONS_LABEL, isSalesStaff } from '../../domain/salesQuotationPage';
 import { SalesCustomerRequestsView } from './SalesCustomerRequestsView';
 import { SalesQuotationsView, type SalesQuotationsEditing } from './SalesQuotationsView';
 
@@ -64,6 +66,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onNewQuotationPath, location.key]);
 
+  const { currentUser } = useAuth();
   const selectView = (next: SalesView) => navigate(`${SALES_PATH}${salesViewSearch(next)}`);
   const openNewQuotation = () => navigate(INTERNAL_NEW_INQUIRY_PATH);
   // A quotation and the list each have their own address (R2: the quotation's page keeps its section there too).
@@ -110,7 +113,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     <div className="space-y-4">
       <PageHeader
         className="mb-0"
-        title="Sales quotations"
+        title={isSalesStaff(currentUser) ? MY_QUOTATIONS_LABEL : 'Sales quotations'}
         description="Your quotations with where each one is now, and the customer requests waiting for Sales."
         actions={
           <button type="button" className="eq-btn" onClick={openNewQuotation} data-testid="sales-new-inquiry">
@@ -124,7 +127,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           Home
         </button>
         <button type="button" role="tab" aria-selected={view === 'quotations'} className={tabClass(view === 'quotations')} onClick={() => selectView('quotations')}>
-          Quotations
+          {isSalesStaff(currentUser) ? MY_QUOTATIONS_LABEL : 'Quotations'}
         </button>
         <button type="button" role="tab" aria-selected={view === 'requests'} className={tabClass(view === 'requests')} onClick={() => selectView('requests')}>
           Customer requests{requestCount !== null ? ` (${requestCount})` : ''}

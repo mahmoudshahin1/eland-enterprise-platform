@@ -2,7 +2,7 @@
  * WP-T, in a browser DOM (jsdom) against the real routes and database:
  * - the Workflow button as the Technical Office engineer (TO quotation page) and as Costing (Costing box): it opens
  *   the tracking view with where the quotation came from, the route, who has it now and every step with its times;
- * - Sales (R2): the one Sales quotation page shows the same facts on its Technical Office & Costing section (the
+ * - Sales (R2): the one Sales quotation page shows the same facts on its Replies & progress section (the
  *   header's where-now, the results, and the progress tracker: Created by Sales, each move between departments,
  *   every step with its times). The page has no Workflow button of its own since R2 (98527b4);
  * - an older version opens read-only with "You're viewing V1; V2 is the newest" on the Sales page, and Copy to new
@@ -107,7 +107,7 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
   }
 
   /**
-   * The same facts on the Sales quotation page (R2), read from its header and its Technical Office & Costing section:
+   * The same facts on the Sales quotation page (R2), read from its header and its Replies & progress section:
    * where it came from (the first step, Created by Sales, with who), the departments in order (each move between
    * departments), who has it now (where now and the Costing result) and every step with where it went and how long.
    */
@@ -279,12 +279,12 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     }
   });
 
-  it('Sales opens the Sales quotation and sees every step, where it went and who has it now (Technical Office & Costing)', async () => {
+  it('Sales opens the Sales quotation and sees every step, where it went and who has it now (Replies & progress)', async () => {
     const { SalesQuotations } = await import('../internal/SalesQuotations');
     mount('Sales', `/internal/quotations?inquiry=${flowId}`, React.createElement(SalesQuotations));
-    // At Costing the page opens on Technical Office & Costing, with the tracker of every step.
+    // At Costing the page opens on Replies & progress, with the tracker of every step.
     const section = await waitFor(
-      'the Technical Office & Costing section',
+      'the Replies & progress section',
       () => one('sales-technical-section') && one('sales-technical-section').querySelectorAll('[data-testid="flow-tracker-step"]').length >= 4 && one('sales-technical-section')
     );
     assert.match(one('sales-quotation-header').querySelector('h1')?.textContent ?? '', new RegExp(`^Quotation INQ-${stamp}-1 · V1$`));

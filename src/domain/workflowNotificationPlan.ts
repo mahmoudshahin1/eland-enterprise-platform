@@ -18,6 +18,8 @@ export type WorkflowNotificationEvent =
   | 'SALES_ORDER_CREATED'
   /** R13-3: Planning (view-only) is told when a Sales Order is created, with the order number and quotation version. */
   | 'SALES_ORDER_CREATED_TO_PLANNING'
+  /** Owner decision, 24 Dec: the Technical Office is told too when a quotation it worked on becomes a Sales Order (never a VIP inquiry). */
+  | 'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE'
   /** R13-10B: the owning Sales Rep approved a Sales Order Amendment: Planning (view-only) is told the order is now at its next revision. */
   | 'SALES_ORDER_AMENDED_TO_PLANNING'
   /** Sales approved the printed Sales Order; the customer gets the PDF by e-mail and a portal notice. */
@@ -302,6 +304,16 @@ export function planWorkflowNotification(
           ? { path: notificationPaths.orderRelease(ctx.salesOrderId), entityType: 'EpcSalesOrder', entityId: ctx.salesOrderId }
           : inquiryTarget(inquiryId ? `/internal/order-release?inquiry=${encodeURIComponent(inquiryId)}` : '/internal/order-release'),
         [`Sales Order No.: ${so}`, quotation ? `Quotation: ${quotation}` : '', `Customer: ${customer}`].filter(Boolean).join('\n')
+      );
+    }
+    case 'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE': {
+      const so = ctx.salesOrderNumber || 'a Sales Order';
+      return build(
+        { kind: 'roles', roleCodes: TECHNICAL_OFFICE_ROLE_CODES },
+        `Sales Order ${so} created from ${ref(ctx)}`,
+        `The customer ordered ${ref(ctx)}: Sales created Sales Order ${so} for ${customer}.`,
+        { path: inquiryId ? notificationPaths.toQuotation(inquiryId) : '/internal/technical-office', entityType: 'CommercialInquiry', entityId: inquiryId ?? null },
+        [`Sales Order No.: ${so}`, `Quotation: ${ref(ctx)}`, `Customer: ${customer}`].join('\n')
       );
     }
     case 'SALES_ORDER_AMENDED_TO_PLANNING': {

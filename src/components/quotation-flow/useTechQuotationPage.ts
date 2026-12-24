@@ -17,7 +17,8 @@ import {
   type TechnicalLine,
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
-import { linesNotReadyForCosting, newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
+import { linesNotReadyForCosting } from '../../domain/linesReadyForCosting';
+import { newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
 import { useLagging, type LaggingControl } from './useLagging';
 
 /** Asked before a tab, a page or a workflow step would drop cutting changes nobody saved. */
@@ -360,7 +361,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       filesError,
       canEdit,
       tds,
-      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines) ?? linesNotReadyForCosting(technical.lines),
+      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines) ?? (technical.costedFromDrums === false ? null : linesNotReadyForCosting(technical.lines.map((l) => ({ ...l, drumRows: (l.drumSchedule?.rows ?? []).length })))),
       chatTitle,
       attachments,
       drumMaster,

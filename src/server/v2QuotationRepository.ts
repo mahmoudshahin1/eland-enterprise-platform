@@ -16,7 +16,7 @@ import {
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { approvedTdsVersionNotes, attachApprovedLineTds } from './approvedLineTds';
 import { issueMissingUploadedTds } from './urgentRelease';
-import { NO_TERMS, parseSalesPriceTerms, storedTerms, termsForLine, type SalesPriceTerms } from '../domain/salesPriceTerms';
+import { NO_TERMS, keptTermsData, parseSalesPriceTerms, storedTerms, termsForLine, type SalesPriceTerms } from '../domain/salesPriceTerms';
 import { visibleLineAttachments } from './lineAttachmentVisibility';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -95,6 +95,7 @@ import {
   lockQuotationForApproval,
   lockQuotationForSalesIssue,
   lockQuotationForSalesPrice,
+  notifySalesPricingApproved,
   notifySalesPricingWaiting,
   sameSellingPrice,
   withSalesPricedBy,
@@ -640,6 +641,7 @@ export async function createV2QuotationDraft(
             )
           : undefined,
       notes: line.notes,
+      ...keptTermsData(inquiry.commercialMetadata, line.id),
     });
   }
 
@@ -667,6 +669,7 @@ export async function createV2QuotationDraft(
       inquiryVersionNo: inquiry.versionNo,
       inquirySnapshot: asJson(buildInquiryHeaderSnapshot(inquiry)),
       materialCostTotal: totalMaterialCost,
+      ...keptTermsData(inquiry.commercialMetadata),
       commercialPricingStatus: 'NOT_CONFIGURED',
       technicalOfferStatus: 'NOT_READY',
       commercialOfferStatus: 'NOT_READY',
@@ -839,7 +842,8 @@ export async function persistV2QuotationPricing(
         // while the line's quantity is its drum count; the price per km is over the total metres.
         quantity: pricedOnDrumPlanTotal && line.plannedLengthM != null ? 1 : Number(line.quantity),
         lengthMeters: Number(line.plannedLengthM ?? line.lengthMeters),
-        requestedDiscountPercentage: lineTerms.discountPercent ?? options?.requestedDiscountPercentage,
+        // A Sales quotation takes the saved margin and discount only, so the screen always shows what the price used.
+        requestedDiscountPercentage: salesPrice ? lineTerms.discountPercent ?? undefined : options?.requestedDiscountPercentage,
         enteredMarginPercentage: lineTerms.marginPercent,
       },
       { approvedPricingRules: storedRules }
@@ -961,6 +965,8 @@ export async function persistV2QuotationPricing(
         ...(options?.terms !== undefined && salesPrice ? { salesMarginPercent: terms.marginPercent, salesDiscountPercent: terms.discountPercent } : {}),
         // Sales quotation: a new price is a new pricing, approved again before Issue. Eland (VIP) keeps its approval.
         ...repriceClears.quotation,
+        // The reason written for the earlier price's alarms goes too: the new price is approved with its own.
+        ...(salesPrice ? { pricingAlarmApprovalReason: null, pricingAlarmApprovedCodes: Prisma.DbNull } : {}),
         ...(options?.vipCalculateSnapshot
           ? {
               commercialOfferSnapshot: asJson({
@@ -1054,6 +1060,12 @@ export async function approveV2Quotation(
     : [];
   const alarmApprovalReason = options?.alarmApprovalReason?.trim() || '';
   if (approvalRequiredSnapshot.length > 0 && alarmApprovalReason.length < 10) {
+    // A line that can never be issued as it is: say what to fix, not that a reason is missing.
+    const blocked = quotation.lines.find((l) => hasHardBlockAlarm(asAlarmCodeArray((l as { alarmCodes?: unknown }).alarmCodes)));
+    if (blocked) {
+      const codes = asAlarmCodeArray((blocked as { alarmCodes?: unknown }).alarmCodes).filter(isPricingAlarmHardBlock);
+      throwCode(`Fix line ${blocked.lineNumber} first: ${codes.map(pricingAlarmLabel).join(' ')}`, 'BUSINESS_RULE_REQUIRED');
+    }
     throwCode('A reason of at least 10 characters is required to approve pricing with alarms.', 'BUSINESS_RULE_REQUIRED');
   }
 
@@ -1127,6 +1139,11 @@ export async function approveV2Quotation(
     await syncStandardWorkflowAfterApprove(inquiryId, actor);
   } catch (err) {
     console.warn('[standard-workflow] approve sync skipped', err);
+  }
+
+  // A Sales quotation: its owner hears that the offer can be issued (Eland (VIP) keeps its notices as they were).
+  if (pricingRule.applies) {
+    await notifySalesPricingApproved({ inquiryId: inquiry.id, label: `${inquiry.inquiryNumber} V${inquiry.versionNo ?? 1}`, customerName: inquiry.customerName, actor });
   }
 
   return updated;

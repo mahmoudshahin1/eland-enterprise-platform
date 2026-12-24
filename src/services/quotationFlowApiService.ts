@@ -584,6 +584,8 @@ export interface TechnicalQuotation {
   /** A Technical Office manager approves a new cable an engineer built on a line. */
   canApproveNewCables?: boolean;
   lines: TechnicalLine[];
+  /** The quotation is costed from its cables' saved drums (V2 configuration): Release waits for them. */
+  costedFromDrums?: boolean;
   /** Export, and not Ex-Works. */
   containerStudyShownByDefault?: boolean;
   containerStudyHiddenReason?: 'LOCAL' | 'EX_WORKS' | null;

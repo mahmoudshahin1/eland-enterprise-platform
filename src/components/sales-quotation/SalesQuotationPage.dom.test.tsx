@@ -1,14 +1,14 @@
 /**
  * R2, pressed in a real DOM (jsdom) with a mocked server: the one Sales quotation page. Old addresses open it; its
  * header carries the one next step (Send to Technical Office, Create draft, Price, Approve pricing per D2, Issue);
- * the Technical Office & Costing section has the answers and the files; Back returns to the list.
+ * the Replies & progress section has the answers and the files; Back returns to the list.
  */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
 import { SalesQuotations } from '../internal/SalesQuotations';
-import { ALARM_REASON_FIRST } from './SalesQuotationPage';
+import { ALARM_REASON_FIRST, APPLY_TERMS_FIRST } from './SalesQuotationPage';
 
 const salesRep: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
 const salesManager: TestUser = { id: 'm1', fullName: 'Mona Manager', roles: ['SALES_MANAGER'], permissions: { salesQuotations: true } };
@@ -144,12 +144,12 @@ describe('Sales quotation page: old addresses open it', { skip }, () => {
     });
   }
 
-  it('the old workflow link opens the Workflow section', async () => {
+  it('the old workflow link opens Replies & progress', async () => {
     const dom = installDom(salesRep, server());
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&tab=workflow');
     const selected = () => ui.all('[aria-label="Quotation sections"] [role="tab"]').find((t) => t.getAttribute('aria-selected') === 'true')?.textContent?.trim();
-    await ui.waitFor(() => selected() === 'Workflow', 'the Workflow section');
+    await ui.waitFor(() => selected() === 'Replies & progress', 'the progress section');
     await ui.unmount();
   });
 
@@ -271,6 +271,25 @@ describe('Sales quotation page: the steps', { skip }, () => {
     await ui.unmount();
   });
 
+  it('the header has the path line; changed margin or discount boxes are applied before Approve pricing', async () => {
+    const offer = { id: 'v1', quotationNumber: 'QUO26-00002', versionNo: 1, status: 'DRAFT', currency: 'USD', technicalOfferStatus: 'READY', commercialPricingStatus: 'PRICING_CALCULATED', sellingPrice: '100', lines: [{ id: 'l1', lineNumber: 1, itemDescription: 'CU 3x95', sellingPrice: '100' }] };
+    const dom = installDom(salesManager, server({ offer, pricingApproval: { applies: true, canApprove: true, refusedReason: null, refusedCode: null } }));
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+    await waitForStep(ui, 'Approve pricing');
+    const path = ui.byTestId('sales-quotation-header').querySelector('[data-testid="techquote-stage-strip"]')!;
+    assert.deepEqual([...path.querySelectorAll('li')].map((li) => li.getAttribute('data-state')), ['done', 'done', 'done', 'current']);
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="terms-discount-all"]')), 'the boxes');
+    await typeInto(ui.byTestId('terms-discount-all') as never, '10');
+    await ui.click(nextStep(ui)!);
+    assert.equal(ui.byTestId('sales-step-warning').textContent?.trim(), APPLY_TERMS_FIRST);
+    assert.equal(posts(dom.calls, '/quotation/approve'), 0);
+    await ui.click(ui.byTestId('terms-apply'));
+    await ui.waitFor(() => posts(dom.calls, '/quotation/price') === 1, 'the Price');
+    await ui.waitFor(() => !ui.host.querySelector('[data-testid="sales-step-warning"]'), 'the warning to go');
+    await ui.unmount();
+  });
+
   it('a cable with no cost: no reason is asked, the page says what blocks the approval', async () => {
     const offer = { id: 'v1', quotationNumber: 'QUO26-00002', versionNo: 1, status: 'DRAFT', currency: 'USD', technicalOfferStatus: 'READY', commercialPricingStatus: 'PRICING_CALCULATED', sellingPrice: '12500', lines: [] };
     const pricingAlarm = { applies: true, hardBlockedLines: [{ lineNumber: 2, codes: ['BOM_MISSING'] }], approvalRequiredLines: [{ lineNumber: 2, codes: ['FALLBACK_0PCT_MARGIN'] }], approved: false };
@@ -319,7 +338,7 @@ describe('Sales quotation page: the steps', { skip }, () => {
     await ui.unmount();
   });
 
-  it('Technical Office & Costing: the answers, the files and their download', async () => {
+  it('Replies & progress: the answers, the files and their download', async () => {
     const dom = installDom(salesRep, server());
     const saved = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
     Object.assign(URL, { createObjectURL: () => 'blob:test', revokeObjectURL: () => undefined });
@@ -341,7 +360,7 @@ describe('Sales quotation page: the steps', { skip }, () => {
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
     await ui.waitFor(() => ui.where.search === '?inquiry=q1&section=offer', 'the Offer section');
-    await ui.click(ui.button('Technical Office & Costing'));
+    await ui.click(ui.button('Replies & progress'));
     assert.equal(ui.where.search, '?inquiry=q1&section=technical');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-section"]')), 'the section');
     await ui.click(ui.button('Details'));
@@ -368,7 +387,7 @@ describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
     await ui.waitFor(() => ui.where.search === '?inquiry=q1&section=offer', 'the address');
     await new Promise((r) => setTimeout(r, 50));
     assert.ok(shown(ui, 'sales-quotation-page'), 'the page is still open');
-    await ui.click(ui.button('Lines'));
+    await ui.click(ui.button('Files & cables'));
     assert.equal(ui.where.search, '?inquiry=q1&section=lines');
     assert.ok(shown(ui, 'sales-quotation-page'));
     await ui.unmount();
@@ -380,7 +399,7 @@ describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
     { id: 'e2', versionNo: 1, action: 'costing_complete', actionLabel: 'Costing done', department: 'COSTING', actorName: 'Cora Costing', comment: null, answer: null, createdAt: '2026-12-10T09:00:00Z' },
   ];
 
-  it('Technical Office & Costing states the results without a comment; a representative gets no Costing workbench', async () => {
+  it('Replies & progress states the results without a comment; a representative gets no Costing workbench', async () => {
     const dom = installDom(salesRep, server({ flow: { events: toEvents } }));
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=technical');
@@ -399,7 +418,7 @@ describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
     await ui.unmount();
   });
 
-  it('a Sales manager keeps the Costing workbench under Technical Office & Costing, below the results', async () => {
+  it('a Sales manager keeps the Costing workbench under Replies & progress, below the results', async () => {
     const dom = installDom(salesManager, server({ flow: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', events: toEvents.slice(0, 1) } }));
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=technical');
@@ -418,12 +437,12 @@ describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
       pathOf(call.url) === '/api/inquiries/q1/lines/l1/costing' ? { body: { breakdown: null } } : base(call);
   };
 
-  it('a representative going from Lines to Technical Office & Costing never loads the line costing', async () => {
+  it('a representative going from Lines to Replies & progress never loads the line costing', async () => {
     const dom = installDom(salesRep, costingServer());
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=lines');
     await ui.waitFor(() => /CU\/XLPE 3x95/.test(ui.text()), 'the line under Lines');
-    await ui.click(ui.button('Technical Office & Costing'));
+    await ui.click(ui.button('Replies & progress'));
     assert.equal(ui.where.search, '?inquiry=q1&section=technical');
     await ui.waitFor(() => shown(ui, 'sales-path-results'), 'the results');
     await new Promise((r) => setTimeout(r, 50));
@@ -432,13 +451,13 @@ describe('Sales quotation page: R2 review follow-ups', { skip }, () => {
     await ui.unmount();
   });
 
-  it('a Sales manager going from Lines to Technical Office & Costing gets the line costing', async () => {
+  it('a Sales manager going from Lines to Replies & progress gets the line costing', async () => {
     const dom = installDom(salesManager, costingServer());
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=lines');
     await ui.waitFor(() => /CU\/XLPE 3x95/.test(ui.text()), 'the line under Lines');
     assert.equal(lineCostingCalls(dom.calls), 0, 'not loaded under Lines');
-    await ui.click(ui.button('Technical Office & Costing'));
+    await ui.click(ui.button('Replies & progress'));
     await ui.waitFor(() => lineCostingCalls(dom.calls) > 0, 'the line costing');
     await ui.waitFor(() => /Costing Engine Workbench/.test(ui.text()), 'the Costing workbench');
     await ui.unmount();

@@ -106,6 +106,18 @@ export function previewExchangeRates(costed: ComputedInquiryLineCosting[]): Cost
   return Array.from(seen.values());
 }
 
+/** Why a line Costing done accepts still has no cost sheet: no BOM, or the estimate settings are missing. Null when it has one. */
+function notCostedText(line: CheckedCostingDoneLine): string | null {
+  if (line.prepared?.bomAlarms.includes(ALARM_BOM_MISSING)) {
+    return `cable ${line.materialNumber} has no BOM. The offer cannot be issued with it: import its BOM and calculate again, or Sales sends the quotation back to Costing later.`;
+  }
+  if (line.reason || !line.computed || engineLine(line.computed)) return null;
+  const settings = line.computed.preview.gates?.some((g) => g.codes?.includes('SETTINGS_MISSING'));
+  return settings
+    ? 'there is no active Costing Estimate Setting (CostSheet Parameters), so overheads and freight are not in the cost.'
+    : 'the cost sheet of this cable cannot be worked out; see the warnings.';
+}
+
 function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
   const lengths = readDrumStandardLengths(metadata, line.lineId);
   const plan = line.prepared?.drumPlan.mapped;
@@ -120,7 +132,7 @@ function previewLine(line: CheckedCostingDoneLine, metadata: unknown) {
     drums: plan ? plan.drumCount : line.drumRows.reduce((n, r) => n + r.numberOfDrums, 0),
     engine: engineLine(line.computed),
     blocker: line.reason,
-    notCosted: line.prepared?.bomAlarms.includes(ALARM_BOM_MISSING) ? `cable ${line.materialNumber} has no BOM. The offer cannot be issued with it: import its BOM and calculate again, or Sales sends the quotation back to Costing later.` : null,
+    notCosted: notCostedText(line),
     // The BOM alarm is already said in words: the engine's own gate text about the same BOM is left out.
     warnings: line.computed
       ? costPreviewWarnings(line.computed.preview.calculationWarnings, line.computed.preview.gates).filter((w) => !line.prepared?.bomAlarms.length || !/Gate 2 Failed/.test(w))

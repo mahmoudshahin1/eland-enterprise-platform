@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MY_ORDERS_LABEL, isSalesStaff } from '../../domain/salesQuotationPage';
+import { canChangeSalesOwner } from '../../domain/quotationSalesOwner';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { liveTopics } from '../../domain/liveTopics';
 import { useSearchParams } from 'react-router-dom';
@@ -106,9 +108,13 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
   return (
     <div className="p-4 sm:p-6 max-w-[1200px] mx-auto space-y-4">
       <PageHeader
-        title="Sales fulfillment"
-        description="Cable sales paths: quotation → order, agreement releases, and Direct MTS. D365 stays future-only."
-        breadcrumbs={[{ label: 'Commercial' }, { label: 'Sales fulfillment' }]}
+        title={isSalesStaff(currentUser) ? MY_ORDERS_LABEL : 'Sales fulfillment'}
+        description={
+          isSalesStaff(currentUser)
+            ? 'The orders made from your quotations, with the customer PO, the status and the total.'
+            : 'Cable sales paths: quotation → order, agreement releases, and Direct MTS. D365 stays future-only.'
+        }
+        breadcrumbs={[{ label: 'Commercial' }, { label: isSalesStaff(currentUser) ? MY_ORDERS_LABEL : 'Sales fulfillment' }]}
       />
 
       <Tabs
@@ -168,6 +174,9 @@ function OrdersPane({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ title: string; message: string; kind?: string } | null>(null);
   const [originFilter, setOriginFilter] = useState<string>('ALL');
+  // As the list of quotations: a Sales representative starts on their own, everyone else on all.
+  const { currentUser } = useAuth();
+  const [scope, setScope] = useState<'mine' | 'all'>(isSalesStaff(currentUser) && !canChangeSalesOwner(currentUser) ? 'mine' : 'all');
   const [query, setQuery] = useState('');
 
   /** `quiet` (a live refresh) keeps the list on screen instead of a loading state. */
@@ -175,13 +184,13 @@ function OrdersPane({
     if (!quiet) setLoading(true);
     setError(null);
     try {
-      setOrders(await listSalesOrdersApi(token));
+      setOrders(await listSalesOrdersApi(token, { scope }));
     } catch (err) {
       setError(formatFulfillmentError(err));
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, scope]);
 
   useEffect(() => {
     void reload();
@@ -199,6 +208,7 @@ function OrdersPane({
         o.salesOrderNumber.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
         (o.customerReference || '').toLowerCase().includes(q) ||
+        (o.commercialOffer?.quotationNumber || '').toLowerCase().includes(q) ||
         (o.lines || []).some(
           (l) =>
             (l.materialNumber || '').toLowerCase().includes(q) ||
@@ -229,6 +239,14 @@ function OrdersPane({
             onChange={(e) => setQuery(e.target.value)}
           />
         </Field>
+        {isSalesStaff(currentUser) && (
+          <Field label="Show">
+            <Select value={scope} onChange={(e) => setScope(e.target.value as 'mine' | 'all')} data-testid="orders-scope">
+              <option value="mine">Mine</option>
+              <option value="all">All</option>
+            </Select>
+          </Field>
+        )}
         <Field label="Origin">
           <Select value={originFilter} onChange={(e) => setOriginFilter(e.target.value)}>
             <option value="ALL">All origins</option>
@@ -251,6 +269,8 @@ function OrdersPane({
           <p className="p-4 text-sm text-slate-500">
             No sales orders yet. Create from an approved quotation, an agreement release, or Direct MTS.
           </p>
+        ) : isSalesStaff(currentUser) ? (
+          <SalesOrdersTable orders={filtered} onOpen={onOpen} />
         ) : (
           <Table>
             <THead>
@@ -305,6 +325,53 @@ function OrdersPane({
       </Card>
     </div>
   );
+}
+
+/** What Sales reads on My Orders: the order, the quotation and customer PO it came from, its state and its total. */
+export function SalesOrdersTable({ orders, onOpen }: { orders: EpcSalesOrderDto[]; onOpen: (id: string) => void }) {
+  return (
+    <Table>
+      <THead>
+        <Tr>
+          <Th>Order</Th>
+          <Th>Date</Th>
+          <Th>Customer</Th>
+          <Th>Quotation</Th>
+          <Th>Customer PO</Th>
+          <Th>Cables</Th>
+          <Th>Status</Th>
+          <Th className="text-right">Total</Th>
+        </Tr>
+      </THead>
+      <TBody>
+        {orders.map((o) => (
+          <Tr key={o.id} className="cursor-pointer hover:bg-brand-50/40" onClick={() => onOpen(o.id)}>
+            <Td>
+              <button type="button" className="font-mono font-semibold text-brand-700" onClick={(e) => { e.stopPropagation(); onOpen(o.id); }}>
+                {o.salesOrderNumber}
+              </button>
+            </Td>
+            <Td className="whitespace-nowrap">{o.createdAt ? new Date(o.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</Td>
+            <Td>
+              {o.customerName}
+              {o.projectName ? <span className="block text-xs text-slate-500">{o.projectName}</span> : null}
+            </Td>
+            <Td className="whitespace-nowrap">{o.commercialOffer ? `${o.commercialOffer.quotationNumber} V${o.commercialOffer.versionNo}` : '—'}</Td>
+            <Td>{o.customerReference || '—'}</Td>
+            <Td>{o.lines?.length ?? 0}</Td>
+            <Td><OperationalStatusBadge status={o.status} /></Td>
+            <Td className="whitespace-nowrap text-right tabular-nums">{orderTotalText(o)}</Td>
+          </Tr>
+        ))}
+      </TBody>
+    </Table>
+  );
+}
+
+function orderTotalText(order: EpcSalesOrderDto): string {
+  const total = order.grandTotal == null ? null : Number(order.grandTotal);
+  if (total == null || !Number.isFinite(total)) return '—';
+  return `${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${order.currency || ''}`.trim();
 }
 
 function SalesOrderDetailView({
@@ -421,7 +488,7 @@ function SalesOrderDetailView({
               Open order release (PO · Finance · Production)
             </a>
             <a className="eq-btn2" href={`/internal/quotations?inquiry=${encodeURIComponent((order.inquiryId || order.quotation?.inquiryId) as string)}&tab=workflow`}>
-              Open the inquiry
+              Open the quotation
             </a>
           </div>
         </section>

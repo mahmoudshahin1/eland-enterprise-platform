@@ -98,6 +98,13 @@ describe('Cost preview panel (drawn)', () => {
 });
 
 describe('Cost preview model', () => {
+  it('no estimate settings: the line says what is missing and Costing done goes on', () => {
+    const line = { ...REFUSED.lines[1], blocker: null, notCosted: 'there is no active Costing Estimate Setting (CostSheet Parameters), so overheads and freight are not in the cost.', bom: [{ materialCode: 'CR01' }] as never };
+    const preview: CostPreview = { ...REFUSED, costingDoneWouldPass: true, lines: [PASS.lines[0], line] };
+    assert.deepEqual(blockerItems(preview), []);
+    assert.match(costingDoneState(preview).note, /^Line 2 \(RM-X\): the cost is not complete \(there is no active Costing Estimate Setting .*\)\. It does not stop Costing done\.$/);
+  });
+
   it('lists the quotation refusal first, then each line, each with what to fix', () => {
     const items = blockerItems({ ...REFUSED, quotationBlocker: 'This quotation has no cables to cost.' });
     assert.deepEqual(

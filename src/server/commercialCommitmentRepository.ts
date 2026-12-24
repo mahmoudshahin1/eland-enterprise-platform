@@ -26,7 +26,8 @@ import {
 import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { resolveInquiryCommercialTotals } from '../domain/inquiryGrandTotal';
+import { resolveInquiryCommercialTotals, withoutEstimatedFreight } from '../domain/inquiryGrandTotal';
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
 import { assertSalesOfferOwnerOfInquiryDomain, assertSalesOfferOwnerOfInquiryDomainInTx } from './salesOfferOwnerGuard';
@@ -959,7 +960,7 @@ async function decorateSalesOrdersForDisplay<
     const products = order.lines.reduce((sum, line) => sum + toNum(line.lineAmount), 0);
     const destination = typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null;
     const containerType = typeof meta.preferredContainerType === 'string' ? meta.preferredContainerType : null;
-    const totals =
+    const estimated =
       products > 0
         ? resolveInquiryCommercialTotals({
             productsTotal: products,
@@ -969,6 +970,8 @@ async function decorateSalesOrdersForDisplay<
             freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
           })
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
+    // A quotation Sales made: the order is its offer's prices, with no estimated container freight on top.
+    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? withoutEstimatedFreight(estimated) : estimated;
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
     return {
       ...order,
@@ -1481,9 +1484,9 @@ export async function createSalesOrderFromApprovedQuotation(
   try {
     const inquiry = await prisma.commercialInquiry.findUnique({
       where: { id: quotation.inquiryId },
-      select: { id: true, inquiryNumber: true, versionNo: true, customerName: true, customerMasterId: true },
+      select: { id: true, inquiryNumber: true, versionNo: true, customerName: true, customerMasterId: true, commercialMetadata: true },
     });
-    await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_PLANNING', {
+    const order = {
       inquiryId: quotation.inquiryId,
       inquiryNumber: inquiry?.inquiryNumber ?? null,
       inquiryVersion: inquiry?.versionNo ?? null,
@@ -1493,9 +1496,12 @@ export async function createSalesOrderFromApprovedQuotation(
       quotationVersion: quotation.versionNo,
       salesOrderNumber: created.salesOrderNumber,
       salesOrderId: created.id,
-    });
+    };
+    await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_PLANNING', order);
+    // A quotation Sales made: the Technical Office that prepared it is told too (24 Dec).
+    if (isSalesQuotationRecord(inquiry?.commercialMetadata)) await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', order);
   } catch (err) {
-    console.warn('[sales-order] planning notice failed (order kept)', err);
+    console.warn('[sales-order] order notices failed (order kept)', err);
   }
   return created;
 }

@@ -245,11 +245,20 @@ export function projectInquiryForActor<T extends InquiryRecord>(
       delete next.materialCostTotal;
       delete next.sellingPrice;
       delete next.commercialPricingStatus;
-      return next;
+      return withoutSalesTerms(next);
     }) as T['quotations'];
   }
 
   return projected;
+}
+
+/** The margin and discount Sales entered are internal: off the quotation and its lines for every customer reader. */
+export function withoutSalesTerms<Q extends Record<string, unknown>>(quotation: Q): Q {
+  const next: Record<string, unknown> = { ...quotation };
+  delete next.salesMarginPercent;
+  delete next.salesDiscountPercent;
+  if (Array.isArray(next.lines)) next.lines = next.lines.map((l: Record<string, unknown>) => withoutSalesTerms(l));
+  return next as Q;
 }
 
 export function projectInquiryListForActor<T extends InquiryRecord>(
@@ -264,7 +273,8 @@ export function projectQuotationListForActor<T extends { inquiry?: InquiryRecord
   actor: RequestActor
 ): T[] {
   return quotations.map((quotation) => {
-    if (!quotation?.inquiry) return quotation;
-    return { ...quotation, inquiry: projectInquiryForActor(quotation.inquiry, actor) };
+    if (!quotation) return quotation;
+    const own = canViewInternalInquiryCosts(actor) ? quotation : (withoutSalesTerms(quotation as Record<string, unknown>) as T);
+    return own.inquiry ? { ...own, inquiry: projectInquiryForActor(own.inquiry, actor) } : own;
   });
 }

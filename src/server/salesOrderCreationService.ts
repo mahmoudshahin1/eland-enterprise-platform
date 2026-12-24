@@ -1,3 +1,4 @@
+import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { DomainError } from '../platform/errors/domainError';
 import { salesOrderReadiness } from '../domain/salesOrderCreation';
 import type { WorkflowNotificationContext, WorkflowNotificationEvent } from '../domain/workflowNotificationPlan';
@@ -145,6 +146,21 @@ export async function createSalesOrderForInquiry(
     });
   } catch (err) {
     warnings.push(`planning notification failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  // A quotation Sales made: the Technical Office that prepared it is told too. A VIP inquiry keeps its notices as they were.
+  if (isSalesQuotationRecord(target.metadata)) {
+    try {
+      await deps.notify('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', {
+        inquiryId: target.inquiryId,
+        inquiryNumber: target.inquiryNumber,
+        inquiryVersion: target.versionNo,
+        customerName: target.customerName,
+        customerMasterId: target.customerMasterId,
+        salesOrderNumber: order.salesOrderNumber,
+      });
+    } catch (err) {
+      warnings.push(`Technical Office notification failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
   return { ...order, warnings };
 }

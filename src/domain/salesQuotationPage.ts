@@ -9,31 +9,33 @@ import { CLOSE_AS_LOST_LABEL, RECORD_CUSTOMER_REPLY_LABEL } from './customerDeci
 /** The V2 offer's next step (the same values as the offer panel's quotationNextStep). */
 export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
 
-export type SalesSection = 'details' | 'lines' | 'technical' | 'offer' | 'drums' | 'versions' | 'workflow';
+export type SalesSection = 'details' | 'lines' | 'technical' | 'offer' | 'versions';
 
+/**
+ * Sales sees its own work only (owner decision, 24 Dec): the drums, cutting and container screens are the Technical
+ * Office's, and the workflow steps are on the page's path line and under Replies & progress.
+ */
 export const SALES_SECTIONS: ReadonlyArray<{ id: SalesSection; label: string }> = [
   { id: 'details', label: 'Details' },
-  { id: 'lines', label: 'Lines' },
-  { id: 'technical', label: 'Technical Office & Costing' },
+  { id: 'lines', label: 'Files & cables' },
+  { id: 'technical', label: 'Replies & progress' },
   { id: 'offer', label: 'Offer' },
-  { id: 'drums', label: 'Drums & cutting' },
   { id: 'versions', label: 'Versions' },
-  { id: 'workflow', label: 'Workflow' },
 ];
 
 const SECTION_IDS = new Set<string>(SALES_SECTIONS.map((s) => s.id));
-const WORKFLOW_TABS = new Set(['workflow', 'workflow_status']);
+/** Older links (notifications, Sales orders, bookmarks) to parts Sales no longer has: the page opens on the progress. */
+const OLD_SECTIONS = new Set(['workflow', 'workflow_status', 'drums']);
 
 /**
- * The section an address asks for: ?section=<id>, or the older ?tab=workflow links (notifications, Sales orders)
- * that opened the register on its Workflow tab. Null when the address names none.
+ * The section an address asks for: ?section=<id>, or an older ?tab=workflow / ?section=drums link. Null when the address
+ * names none.
  */
 export function salesSectionFromSearch(search: string): SalesSection | null {
   const p = new URLSearchParams(search);
   const section = p.get('section');
   if (section && SECTION_IDS.has(section)) return section as SalesSection;
-  const tab = p.get('tab');
-  if (tab && WORKFLOW_TABS.has(tab)) return 'workflow';
+  if (OLD_SECTIONS.has(section ?? '') || OLD_SECTIONS.has(p.get('tab') ?? '')) return 'technical';
   return null;
 }
 
@@ -76,6 +78,10 @@ export function isSalesStaff(user: { roles?: readonly string[] | null; role?: st
   const roles = userRoleCodes(user);
   return roles.has('SALES_REPRESENTATIVE') || roles.has('SALES_MANAGER');
 }
+
+/** The Sales menu's names for the quotations and the orders of the signed-in Sales user (owner decision, 24 Dec). */
+export const MY_QUOTATIONS_LABEL = 'My Quotations';
+export const MY_ORDERS_LABEL = 'My Orders';
 
 /** A quotation Sales made, on the Technical Office path (the flow detail says so): the only record the page is for. */
 export function isSalesPathQuotation(flow: { onTechnicalOfficePath: boolean; recordNoun?: 'Quotation' | 'Inquiry' } | null | undefined): boolean {
@@ -213,7 +219,9 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
     }
   }
   if (flow.stage === 'SALES') {
-    for (const action of SENDS) if (flow.availableActions.includes(action)) steps.push({ kind: 'flow', action, label: SALES_STEP_LABEL[action] });
+    // Once Costing is done and Send back to Costing is open, the question step is left out: two buttons with the same words
+    // and different results. A question goes in the quotation chat.
+    for (const action of SENDS) if (!(back.length && action === 'send_to_costing') && flow.availableActions.includes(action)) steps.push({ kind: 'flow', action, label: SALES_STEP_LABEL[action] });
   }
   if (copy) steps.push(copy);
   if (waitingForApproval && !steps.some((st) => st.kind === 'offer')) return { primary: null, others: [...steps, ...back], offerNote };

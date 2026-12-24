@@ -35,6 +35,12 @@ test('no freight in the prices: the estimate exactly as before', () => {
   assert.deepEqual(row(null).cells, [12500, 3300, 15800]);
 });
 
+test('a quotation Sales made: no estimated freight on top, as its page shows', () => {
+  const sales = { ...projected, commercialMetadata: { ...projected.commercialMetadata, inquiryProcessSource: 'CREATED_BY_SALES' } };
+  const { totals } = inquiryExportCommercialTotals({ projected: sales, lines: [], includeInternal: false, destination: 'Doncaster', freightCoverage: null });
+  assert.deepEqual(commercialTotalsExportCells(totals), [12500, 0, 12500]);
+});
+
 test('no products total: the row stays empty', () => {
   const { totals } = inquiryExportCommercialTotals({ projected: {}, lines: [], includeInternal: false, destination: null, freightCoverage: coverage({ allGroupsCosted: true }) });
   assert.deepEqual(commercialTotalsExportCells(totals), [null, null, null]);

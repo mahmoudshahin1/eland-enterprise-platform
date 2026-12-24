@@ -26,7 +26,7 @@ import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from './v2QuotationRepository';
 import { writeStoredFile } from './fileStorage';
 import { signTestToken, type RequestActor } from './auth';
-import {
+import { drumSchedule,
   cleanupCostableMasters,
   deleteSalesTeams,
   deleteTestInquiries,
@@ -365,7 +365,7 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     const second = await copyInquiryToNewVersion(inquiryId, people.sales, { mode: 'STAFF' });
     // The line is removed and added again: the new one uses version 2, and gets its approved TDS as a line added on the screen does.
     await prisma.commercialInquiryLine.deleteMany({ where: { inquiryId: second.id } });
-    await prisma.commercialInquiryLine.create({ data: { inquiryId: second.id, lineNumber: 1, materialNumber: cable, cableDescription: 'added again', requestedLengthMeters: 1000 } });
+    await prisma.commercialInquiryLine.create({ data: { inquiryId: second.id, lineNumber: 1, materialNumber: cable, cableDescription: 'added again', requestedLengthMeters: 1000, drumSchedule: drumSchedule([{ drumCode: masters!.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }]) } });
     await attachMissingLineTds(second.id, people.sales);
     const files = async () => (await offersOf(second.id)).map((o) => [o.source, o.fileName]);
     assert.deepEqual(await files(), [['APPROVED_CABLE_TDS', 'car-v2.pdf']]);

@@ -121,7 +121,11 @@ export function costingDoneState(preview: CostPreview | null): { disabled: boole
     const more = items.length > 3 ? ` And ${items.length - 3} more above.` : '';
     return { disabled: false, refused: true, note: `Costing done will be refused until this is fixed. ${items.slice(0, 3).map((t) => t.replace(/\.?$/, '.')).join(' ')}${more}` };
   }
-  const notCosted = preview?.lines.filter((l) => l.notCosted) ?? [];
+  const withoutSheet = preview?.lines.filter((l) => l.notCosted) ?? [];
+  const notCosted = withoutSheet.filter((l) => (l.bom ?? []).length === 0);
+  if (withoutSheet.length && !notCosted.length) {
+    return { disabled: false, note: `${withoutSheet.map(lineName).join(', ')}: the cost is not complete (${withoutSheet[0].notCosted!.replace(/\.$/, '')}). It does not stop Costing done.` };
+  }
   if (notCosted.length) {
     return { disabled: false, note: `${notCosted.map(lineName).join(', ')} has no BOM and no cost. It does not stop Costing done, but the offer cannot be issued until the BOM is imported and the quotation is costed again.` };
   }

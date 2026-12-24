@@ -150,7 +150,7 @@ describe('Sales quotation page: Copy to new version confirms the copy on the new
       // The number is the server's: no other version number is announced.
       assert.equal(statusLines().filter((t) => /created\. It is with you as a draft/.test(t)).length, 1);
       // It stays while the version is open: a change of section keeps it.
-      await ui.click(ui.button('Lines'));
+      await ui.click(ui.button('Files & cables'));
       assert.ok(statusLines().includes(expected), 'still shown after a change of section');
       await ui.unmount();
     });
@@ -162,8 +162,8 @@ describe('Sales quotation page: Copy to new version confirms the copy on the new
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
     await copyV1(ui, dom.calls);
     await ui.waitFor(() => statusLines().includes('V3 created. It is with you as a draft.'), 'the notice');
-    // Versions (Technical Office & Costing): open V1 again.
-    await ui.click(ui.button('Technical Office & Costing'));
+    // Versions (Replies & progress): open V1 again.
+    await ui.click(ui.button('Replies & progress'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-technical-section"] button')), 'the versions');
     const openV1 = [...ui.host.querySelectorAll<HTMLButtonElement>('[data-testid="sales-technical-section"] tr')]
       .find((tr) => /^V1/.test(tr.textContent?.trim() ?? ''))

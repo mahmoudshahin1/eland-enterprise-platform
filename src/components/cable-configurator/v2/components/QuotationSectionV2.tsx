@@ -202,7 +202,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
           <MissingDataPriceWarning warnings={quotation?.priceWarnings} className="mb-3" />
 
           {/* D12: this quotation's pricing alarms (none for an Eland VIP inquiry). Shown on the Sales page too: its header approves with the reason typed here. */}
-          {pricingAlarm && (pricingAlarm.hardBlockedLines.length > 0 || pricingAlarm.approvalRequiredLines.length > 0) && (
+          {pricingAlarm && step !== 'DONE' && (pricingAlarm.hardBlockedLines.length > 0 || pricingAlarm.approvalRequiredLines.length > 0) && (
             <div className="mb-3 rounded-none border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" data-testid="v2-quotation-pricing-alarms">
               {pricingAlarm.hardBlockedLines.length > 0 && (
                 <div className="mb-1">

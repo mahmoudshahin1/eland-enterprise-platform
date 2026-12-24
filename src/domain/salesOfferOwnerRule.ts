@@ -14,12 +14,13 @@
 
 import { normalizeRoleCodes } from './internalNavPolicy';
 
-export type SalesOfferOwnerStep = 'CREATE_DRAFT' | 'PRICE' | 'ISSUE' | 'CREATE_SALES_ORDER' | 'SO_AMENDMENT';
+export type SalesOfferOwnerStep = 'CREATE_DRAFT' | 'PRICE' | 'ISSUE' | 'CREATE_SALES_ORDER' | 'SO_AMENDMENT' | 'RETURN_TO_COSTING';
 
 const STEP_WORDS: Record<SalesOfferOwnerStep, string> = {
   CREATE_DRAFT: 'create the offer draft',
   PRICE: 'price the offer',
   ISSUE: 'issue the offer',
+  RETURN_TO_COSTING: 'send the quotation back to Costing',
   CREATE_SALES_ORDER: 'create the Sales Order',
   SO_AMENDMENT: 'approve the Sales Order amendment',
 };

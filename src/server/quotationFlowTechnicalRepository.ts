@@ -8,6 +8,7 @@ import { cableAsOfVersion, lineCableVersionInfo } from './cableVersions/cableVer
 import { getPrisma } from './db';
 import { liveHub } from './live/liveHub';
 import type { RequestActor } from './auth';
+import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { containerStudyShownByDefault, flowActorRoles, flowWriteLockedReason, isViewOnlyPlanning, readFlowLockMeta } from '../domain/quotationFlow';
 import { actorMaySeeCostingTechnicalSheet } from './lineAttachmentVisibility';
 import {
@@ -337,6 +338,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     requestedDeliveryDate: inquiry.requestedDeliveryDate,
     marketRegion: inquiry.marketRegion,
     priority: inquiry.priority,
+    costedFromDrums: isV2InquiryMetadata(inquiry.commercialMetadata),
     containerStudyShownByDefault: technicalContainerStudyShownByDefault(inquiry.marketRegion, inquiry.incoterms),
     containerStudyHiddenReason: technicalContainerStudyHiddenReason(inquiry.marketRegion, inquiry.incoterms),
     containerStudy: stamp

@@ -37,11 +37,11 @@ describe('Sales page tabs (item 29)', { skip }, () => {
   const tabs = (ui: Awaited<ReturnType<typeof mount>>) =>
     ui.all('[aria-label="Sales workspace"] [role="tab"]').map((t) => ({ label: (t.textContent || '').replace(/\s*\(\d+\)$/, '').trim(), selected: t.getAttribute('aria-selected') === 'true' }));
 
-  it('shows Home, Quotations and Customer requests, and one New Quotation button (R5: Home in place of Dashboard)', async () => {
+  it('shows Home, My Quotations and Customer requests, and one New Quotation button (R5: Home in place of Dashboard)', async () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=requests');
-    assert.deepEqual(tabs(ui).map((t) => t.label), ['Home', 'Quotations', 'Customer requests']);
+    assert.deepEqual(tabs(ui).map((t) => t.label), ['Home', 'My Quotations', 'Customer requests']);
     assert.deepEqual(tabs(ui).find((t) => t.selected)?.label, 'Customer requests');
     // Requests ready for Sales and custom cables back from Costing are one view.
     assert.match(ui.text(), /Requests ready for Sales/);
@@ -55,10 +55,10 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=requests');
-    await ui.click(ui.button('Quotations'));
+    await ui.click(ui.button('My Quotations'));
     assert.equal(ui.where.search, '?tab=quotations');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotations-list"]')), 'the quotations list');
-    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'Quotations');
+    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'My Quotations');
     await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url) === '/api/quotation-flow/sales/quotations'), 'the list read');
     await ui.unmount();
   });
@@ -69,7 +69,7 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     // R2: the old Technical Office path link opens the quotation itself (its page; here the path does not take the
     // record, so the register's editor), not the list.
     let ui = await mount(<SalesQuotations />, '/internal/quotations?tab=technical_path&inquiry=q1');
-    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'Quotations');
+    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'My Quotations');
     assert.equal(ui.host.querySelector('[data-testid="sales-quotations-list"]'), null);
     await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url) === '/api/quotation-flow/quotations/q1'), 'the quotation');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-editor"]')), 'the quotation opened');
@@ -88,7 +88,7 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
-    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'Quotations');
+    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'My Quotations');
     assert.ok(ui.host.querySelector('[data-testid="sales-quotation-editor"]'));
     await ui.click(ui.byTestId('sales-back-to-quotations'));
     assert.ok(ui.host.querySelector('[data-testid="sales-quotations-list"]'));

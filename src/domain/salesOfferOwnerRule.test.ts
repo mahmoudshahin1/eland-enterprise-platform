@@ -29,6 +29,7 @@ describe('Sales offer owner rule (B3)', () => {
       ISSUE: /can issue the offer\.$/,
       CREATE_SALES_ORDER: /can create the Sales Order\.$/,
       SO_AMENDMENT: /can approve the Sales Order amendment/,
+      RETURN_TO_COSTING: /can send the quotation back to Costing\.$/,
     };
     for (const step of steps) {
       const refused = salesOfferOwnerRefusal({ step, actor: otherRep, ownerUserIds });

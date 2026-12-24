@@ -284,6 +284,8 @@ function forActor<T>(record: T, actor: RequestActor, project: (row: Row) => Row)
 
 /** One quotation (offer), of either path: the customer reads what is offered to them, never how it was priced. */
 export function projectQuotationForActor<T>(quotation: T, actor: RequestActor): T {
+  // The VIP customer reads its quotation whole, as before; the margin and discount Sales enters are never a customer's.
+  if (isVipCustomer(actor) && isRow(quotation)) return vipView.withoutSalesTerms(quotation) as T;
   return forActor(quotation, actor, customerQuotation);
 }
 

@@ -32,7 +32,7 @@ import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import { loadQuotationSalesOwners } from './quotationSalesOwnerRepository';
-import { assertSalesOfferOwnerInTx, type SalesOfferOwnerTxCheck } from './salesOfferOwnerGuard';
+import { assertSalesOfferOwnerInTx, prismaSalesOwnerIds, type SalesOfferOwnerTxCheck } from './salesOfferOwnerGuard';
 
 export class SalesPricingApprovalError extends Error {
   readonly code = 'FORBIDDEN';
@@ -302,22 +302,49 @@ export async function notifySalesPricingWaiting(input: {
     const region = inquiry.marketRegion ? ` (${REGION_LABEL[inquiry.marketRegion]})` : '';
     const title = `Pricing waits for your approval: ${input.label}`;
     const message = `${input.actor.name || input.actor.email || 'Sales'} priced ${input.label} for ${input.customerName}${region}. A Sales manager approves the pricing before the offer is issued.`;
-    const eventCode = 'SALES_PRICING_APPROVAL_WAITING';
-    for (const u of managers) {
-      await createUserNotification({ userAccountId: u.id, title, message, eventCode, entityType: 'CommercialInquiry', entityId: inquiry.id, link });
-    }
-    const emails = managers.map((u) => u.email).filter((e): e is string => Boolean(e));
-    for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
-      await enqueueEmail({
-        toAddress,
-        subject: title,
-        bodyText: `${message}\n\nOpen in Energya Quotation: ${absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
-        eventCode,
-        entityType: 'CommercialInquiry',
-        entityId: inquiry.id,
-      }).catch((err) => console.warn('[sales-pricing] email enqueue failed (pricing kept)', err));
-    }
+    await sendPricingNotice(managers, { title, message, link, eventCode: 'SALES_PRICING_APPROVAL_WAITING', inquiryId: inquiry.id });
   } catch (err) {
     console.warn('[sales-pricing] notification failed (pricing kept)', err);
+  }
+}
+
+/** Tells the quotation's Sales owners (never the approver) that the pricing is approved, so they issue the offer. */
+export async function notifySalesPricingApproved(input: { inquiryId: string; label: string; customerName: string; actor: RequestActor }): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma) return;
+  try {
+    const ownerUserIds = await prismaSalesOwnerIds({ id: input.inquiryId });
+    const owners = await prisma.userAccount.findMany({ where: { id: { in: ownerUserIds.filter((id) => id !== input.actor.id) }, isActive: true }, select: { id: true, email: true } });
+    await sendPricingNotice(owners, {
+      title: `Pricing approved: ${input.label}`,
+      message: `${input.actor.name || input.actor.email || 'A Sales manager'} approved the pricing of ${input.label} for ${input.customerName}. You can issue the offer now.`,
+      link: notificationPaths.salesQuotation(input.inquiryId),
+      eventCode: 'SALES_PRICING_APPROVED',
+      inquiryId: input.inquiryId,
+    });
+  } catch (err) {
+    console.warn('[sales-pricing] approval notice failed (approval kept)', err);
+  }
+}
+
+/** One bell per person and one email per address (through the outbox). A mail that cannot be queued never stops the rest. */
+async function sendPricingNotice(
+  people: Array<{ id: string; email: string | null }>,
+  notice: { title: string; message: string; link: string; eventCode: string; inquiryId: string }
+): Promise<void> {
+  const { title, message, link, eventCode, inquiryId } = notice;
+  for (const u of people) {
+    await createUserNotification({ userAccountId: u.id, title, message, eventCode, entityType: 'CommercialInquiry', entityId: inquiryId, link });
+  }
+  const emails = people.map((u) => u.email).filter((e): e is string => Boolean(e));
+  for (const toAddress of resolveNotificationEmailRecipients(process.env, emails)) {
+    await enqueueEmail({
+      toAddress,
+      subject: title,
+      bodyText: `${message}\n\nOpen in Energya Quotation: ${absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+      eventCode,
+      entityType: 'CommercialInquiry',
+      entityId: inquiryId,
+    }).catch((err) => console.warn('[sales-pricing] email enqueue failed (pricing kept)', err));
   }
 }

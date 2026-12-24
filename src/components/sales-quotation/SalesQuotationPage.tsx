@@ -53,8 +53,8 @@ interface SalesQuotationPageProps {
 
 /**
  * One page per Sales quotation (R2): a header with where it is now and the one next step, then its sections as
- * tabs (Details, Lines, Technical Office & Costing, Offer, Drums & cutting, Versions, Workflow). Tabs, not one long
- * page: the sections are long work areas (the line grid, the offer, the drum workbench and container study), so a
+ * tabs (Details, Files & cables, Replies & progress, Offer, Versions). Tabs, not one long
+ * page: the sections are long work areas (the files and cables, the offer), so a
  * tab keeps the header and its next step in view and loads only the section in use. The section is in the address.
  */
 export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryId, onBackToList, onOpenVersion, openedNotice = null, fallback, onAddNotification }) => {
@@ -177,7 +177,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
               {notice}
             </p>
           )}
-          {stepWarning && (
+          {stepWarning && !(stepWarning === APPLY_TERMS_FIRST && !offer.priceTermsChanged) && (
             <p className="border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" role="alert" data-testid="sales-step-warning">
               {stepWarning}
             </p>

@@ -47,7 +47,7 @@ import {
 import { applyCostSheetEngine } from './costing/costSheetCostingService';
 import type { CostSheetBreakdownPayload } from './costing/costSheetCostingService';
 import type { CostSheetGateResult } from '../domain/costing/costSheetGates';
-import { ALARM_ZERO_MATERIAL_COST, mergeAlarmCodes, pricingAlarmsFromCostGates } from '../domain/pricingAlarms';
+import { ALARM_BOM_CONFLICT, ALARM_ZERO_MATERIAL_COST, asAlarmCodeArray, mergeAlarmCodes, pricingAlarmsFromCostGates } from '../domain/pricingAlarms';
 import { packingCostingFacts } from './packing/linePackingCosting';
 import { laggingAlarmCodesOfLine } from './lagging/laggingPlan';
 import type { CostSheetPlanDrumRow } from '../domain/costing/costSheetDrumStandardLength';
@@ -1230,6 +1230,9 @@ export async function persistInquiryLineCostingTx(
   if (options.inquiryLineId) {
     // R13-7A: a line packed in spools or coils is costed without a packing price and the alarm says so (never a refusal).
     const packed = await packingCostingFacts(tx, options.inquiryLineId);
+    // Costing done finds a BOM with undecided conflicts; another costing of the line (V2 calculate) keeps that alarm.
+    const before = persistOptions.alarmCodes ? null : await tx.commercialInquiryLine.findUnique({ where: { id: options.inquiryLineId }, select: { alarmCodes: true } });
+    const keptAlarms = asAlarmCodeArray(before?.alarmCodes).filter((c) => c === ALARM_BOM_CONFLICT);
     await tx.commercialInquiryLine.update({
       where: { id: options.inquiryLineId },
       data: {
@@ -1244,7 +1247,7 @@ export async function persistInquiryLineCostingTx(
         status: 'COSTING_READY',
         // D12: the line's cost-side pricing-alarm codes (src/domain/pricingAlarms.ts), written as Prisma.JsonValue.
         alarmCodes: mergeAlarmCodes(
-          persistOptions.alarmCodes,
+          persistOptions.alarmCodes ?? keptAlarms,
           pricingAlarmsFromCostGates(preview.gates),
           materialCost === 0 ? [ALARM_ZERO_MATERIAL_COST] : [],
           packed?.alarmCodes ?? [],

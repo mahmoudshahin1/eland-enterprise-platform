@@ -224,6 +224,18 @@ describe('Create Sales Order', () => {
     assert.equal(state.notifications.filter((n) => n.eventCode === 'SALES_ORDER_CREATED' && n.userAccountId === 'c1').length, 1);
   });
 
+  it('24 Dec: a quotation Sales made also tells the Technical Office; a VIP inquiry does not', async () => {
+    const vip = makeWorld();
+    await createSalesOrderForInquiry(sales, 'inq-1', vip.deps);
+    const toTechnicalOffice = (w: typeof vip) => w.state.notifications.filter((n) => n.eventCode === 'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE');
+    assert.equal(toTechnicalOffice(vip).length, 0);
+    const own = makeWorld();
+    Object.assign(own.state.target.metadata as object, { inquiryProcessSource: 'CREATED_BY_SALES' });
+    await createSalesOrderForInquiry(sales, 'inq-1', own.deps);
+    assert.deepEqual(toTechnicalOffice(own).map((n) => n.roleCode).sort(), ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER']);
+    assert.match(String(toTechnicalOffice(own)[0].title), /^Sales Order SO26-00001 created from /);
+  });
+
   it('R13-3 negative: a Planning notice that fails never undoes the order', async () => {
     const { state, deps } = makeWorld();
     const failing = { ...deps, notify: async (event: string, ctx: never) => { if (event === 'SALES_ORDER_CREATED_TO_PLANNING') throw new Error('planning down'); return deps.notify(event as never, ctx); } };

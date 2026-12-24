@@ -4,9 +4,11 @@ import {
   projectSalesAgreementForActor,
   projectSalesOrderForActor,
   projectSalesOrderListForActor,
+  isInternalActor,
 } from './commercialProjection';
 import { Router } from 'express';
 import { getPrisma } from './db';
+import { onlyMySalesOrders } from './mySalesOrders';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
 import { assertCanApproveCommercialQuotation, assertCanCreateCustomerCommitment, assertCanManageQuotations, assertCanMutateCommercialFulfillment, assertCanViewCustomerCommitment, assertCanViewCustomerFulfillment, assertCanWriteCommercialRecords } from './rbac';
@@ -288,7 +290,9 @@ epcSalesOrdersRouter.get('/', async (req, res) => {
   try {
     const scope = await customerListFilter(actor);
     const commitmentId = typeof req.query.commitmentId === 'string' ? req.query.commitmentId : undefined;
-    const salesOrders = await listSalesOrders(actor, { ...scope, commitmentId });
+    const all = await listSalesOrders(actor, { ...scope, commitmentId });
+    // My Orders: the orders of the quotations this Sales user owns, and the ones they made without a quotation.
+    const salesOrders = req.query.scope === 'mine' && isInternalActor(actor) ? await onlyMySalesOrders(all, actor) : all;
     res.json({ salesOrders: projectSalesOrderListForActor(salesOrders, actor) });
   } catch (err) {
     sendDomainError(res, err);

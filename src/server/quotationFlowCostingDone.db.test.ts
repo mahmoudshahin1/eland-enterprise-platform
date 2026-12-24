@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
+import { Prisma } from '@prisma/client';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { runQuotationFlowAction, QuotationFlowError } from './quotationFlowService';
@@ -783,14 +784,14 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
 
   it('refuses, naming each line and why, and writes nothing', async () => {
     const m = masters!;
-    const { inquiryId } = await quotationWithCosting(
+    const { inquiryId, lineIds } = await quotationWithCosting(
       stamp,
       'REFUSE',
       [
         { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
         { materialNumber: m.noBomMaterial, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
         { materialNumber: m.unapprovedMaterial, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
-        { materialNumber: m.material, drums: null },
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
         { materialNumber: m.material, drums: [{ drumCode: 'NO-SUCH-DRUM', noOfDrums: 1, cuttingLengthM: 1000 }] },
         // 1 km of this cable does not fit on the 1400 drum.
         { materialNumber: m.material, drums: [{ drumCode: m.drums.small, noOfDrums: 1, cuttingLengthM: 1000 }] },
@@ -800,6 +801,8 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
       ],
       { sales: people.sales, engineer: people.engineer }
     );
+    // Release waits for the drums, so line 4 loses them after it (a quotation released before that rule).
+    await getPrisma()!.commercialInquiryLine.update({ where: { id: lineIds[3] }, data: { drumSchedule: Prisma.DbNull } });
     // Release took the cable as approved; the Cable Master changed before Costing done.
     await getPrisma()!.cableMaster.update({ where: { materialNumber: m.unapprovedMaterial }, data: { approvalStatus: 'DRAFT' } });
     const err = await refusal(inquiryId);
@@ -824,10 +827,12 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
       'HALF',
       [
         { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
-        { materialNumber: null, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
       ],
       { sales: people.sales, engineer: people.engineer }
     );
+    // Release refuses both, so they are made after it (a quotation released before that rule).
+    await getPrisma()!.commercialInquiryLine.update({ where: { id: lineIds[1] }, data: { materialNumber: null } });
     await getPrisma()!.commercialInquiryLine.update({
       where: { id: lineIds[0] },
       data: { drumSchedule: { rows: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: null }], source: 'MANUAL' } },

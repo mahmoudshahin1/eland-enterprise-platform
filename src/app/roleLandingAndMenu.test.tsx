@@ -157,12 +157,12 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
     });
   }
 
-  it('Sales: Home, Quotations, Customer requests and exactly one New Quotation; no TO, Costing, Audit, Departments, V2 or Power BI (R5)', () => {
+  it('Sales: Home, My Quotations, My Orders, Customer requests and exactly one New Quotation; no TO, Costing, Audit, Departments, V2 or Power BI (R5)', () => {
     const html = renderAs(accountFor('sales@energya.com', 'SALES_MANAGER'), '/internal', sidebar('overview'));
-    for (const label of ['Home', 'Quotations', 'Customer requests', 'New Quotation']) assert.match(html, new RegExp(`>${label}<`));
+    for (const label of ['Home', 'My Quotations', 'Customer requests', 'New Quotation', 'My Orders']) assert.match(html, new RegExp(`>${label}<`));
     // One home page: no second dashboard entry (the Sales dashboard is the first part of the home page).
     const items = internalMenuItems(['SALES_MANAGER'], (k) => Boolean(permissionsFor('SALES_MANAGER')[k]));
-    assert.deepEqual(items.slice(0, 2).map((i) => [i.label, i.path]), [['Home', '/internal'], ['Quotations', '/internal/quotations?tab=quotations']]);
+    assert.deepEqual(items.slice(0, 2).map((i) => [i.label, i.path]), [['Home', '/internal'], ['My Quotations', '/internal/quotations?tab=quotations']]);
     assert.doesNotMatch(html, />Company overview<|>Dashboard<|>Sales dashboard</);
     assert.equal(html.match(/>New Quotation</g)?.length, 1);
     for (const gone of ['Technical Office', 'Costing', 'Audit Trail', 'Department Workspaces', 'V2 Platform', 'Power BI', 'Production', 'Finance']) {

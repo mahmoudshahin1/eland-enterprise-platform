@@ -51,6 +51,7 @@ import {
   type FlowDepartment,
   type FlowLockMeta,
   type FlowStage,
+  type OfferOutcome,
   type FlowState,
   type FlowToStatus,
   lateState,
@@ -60,6 +61,10 @@ import { approvedTdsOfLines, attachApprovedTdsAtRelease } from './approvedLineTd
 import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
 import { TECHNICAL_OFFICE_ROLES, notifyQuotationFlow } from './quotationFlowNotifications';
 import { asAlarmCodeArray, pricingAlarmLabel } from '../domain/pricingAlarms';
+import { KEPT_SALES_PRICE_TERMS_KEY, keepSalesPriceTerms, type KeptSalesPriceTerms } from '../domain/salesPriceTerms';
+import { technicalDrumRows } from '../domain/costingDonePlan';
+import { linesNotReadyForCosting } from '../domain/linesReadyForCosting';
+import { salesOfferOwnerRefusalFor } from './salesOfferOwnerGuard';
 import { resolveRejectReason } from './rejectReasonService';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { legacyNumberWhere } from './legacyInquiryNumber';
@@ -369,29 +374,22 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
 }
 
 /**
- * The version goes back to Costing: its draft offer loses its price and approval (Sales prices it again after Costing
- * done). An issued offer or one the customer or Sales already committed to is not changed: copy it to a new version.
+ * The version goes back to Costing: its draft offer is removed, because its lines, lengths and price describe the old
+ * costing (the Technical Office may change the cables or the drums meanwhile). Sales creates it again after Costing done,
+ * with the margin and discount it had. An issued offer, one the customer or Sales committed to, or one with documents made
+ * from it is not touched: copy it to a new version.
  */
-async function clearOfferForNewCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<void> {
+async function removeDraftOfferForNewCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<KeptSalesPriceTerms | null> {
   await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE "inquiryId" = ${inquiryId} ORDER BY id FOR UPDATE`;
-  const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, select: { id: true, issuedAt: true, commercialApprovalStatus: true } });
-  if (offers.some((o) => o.issuedAt || o.commercialApprovalStatus === 'APPROVED')) {
+  const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, include: { lines: true } });
+  const ids = offers.map((o) => o.id);
+  const documents = ids.length ? await tx.financialOfferSnapshot.count({ where: { hostQuotationId: { in: ids } } }) : 0;
+  if (documents > 0 || offers.some((o) => o.issuedAt || o.commercialApprovalStatus === 'APPROVED')) {
     throw new QuotationFlowError('This offer is already issued or approved. Copy it to a new version to cost it again.', 'INVALID_STATE');
   }
-  const ids = offers.map((o) => o.id);
-  await tx.commercialPricingSnapshot.updateMany({ where: { quotationId: { in: ids } }, data: { pricingStatus: 'PRICING_NOT_CONFIGURED', approvalRequired: false, approvedBy: null, approvedAt: null } });
-  await tx.commercialQuotationLine.updateMany({ where: { quotationId: { in: ids } }, data: { sellingPrice: null, commercialStatus: 'MATERIAL_COST_AVAILABLE' } });
-  await tx.commercialQuotation.updateMany({
-    where: { id: { in: ids } },
-    data: {
-      commercialPricingStatus: 'NOT_CONFIGURED',
-      sellingPrice: null,
-      quotationApprovedBy: null,
-      quotationApprovedAt: null,
-      pricingAlarmApprovalReason: null,
-      pricingAlarmApprovedCodes: Prisma.DbNull,
-    },
-  });
+  const kept = offers[0] ? keepSalesPriceTerms(offers[0]) : null;
+  await tx.commercialQuotation.deleteMany({ where: { id: { in: ids } } });
+  return kept;
 }
 
 /** "Line 2: The cable has no BOM." for every line Costing done saved with an alarm; null when none has one. */
@@ -402,6 +400,16 @@ async function missingCostDataText(inquiryId: string): Promise<string | null> {
     return codes.length ? [`Line ${l.lineNumber}: ${codes.map(pricingAlarmLabel).join(' ')}`] : [];
   });
   return named.length ? named.join(' ') : null;
+}
+
+/** Release needs at least one cable, and a chosen cable and saved drums on every line (Costing done refuses a line without them). */
+async function assertLinesReadyForCosting(db: Prisma.TransactionClient, version: { id: string; commercialMetadata: unknown }): Promise<void> {
+  const lines = await db.commercialInquiryLine.findMany({ where: { inquiryId: version.id }, orderBy: { lineNumber: 'asc' }, select: { lineNumber: true, materialNumber: true, drumSchedule: true } });
+  if (lines.length === 0) throw new QuotationFlowError('Add at least one cable before you release.', 'VALIDATION_FAILED');
+  // Only a V2 configuration quotation is costed from the drums (as Costing done).
+  if (!isV2InquiryMetadata(version.commercialMetadata)) return;
+  const missing = linesNotReadyForCosting(lines.map((l) => ({ ...l, drumRows: technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 }).rows.length })));
+  if (missing) throw new QuotationFlowError(missing, 'VALIDATION_FAILED');
 }
 
 /** Lines still missing a technical offer: neither an engineer's upload nor an approved TDS of the line's cable version. */
@@ -599,13 +607,17 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     throw err;
   }
 
+  // It removes the offer's price, so it follows the rule of Price: the quotation's Sales owner or a Sales manager.
+  if (action === 'return_to_costing') {
+    const refused = await salesOfferOwnerRefusalFor(version, actor, 'RETURN_TO_COSTING');
+    if (refused) throw new QuotationFlowError(refused, 'FORBIDDEN');
+  }
+
   // A technical offer (TDS) is optional (owner decision, 24 Dec): a cable without one is released and named in the audit.
   let releasedWithoutTds: number[] = [];
   if (action === 'release') {
     // Sales may send files only, so the cables may not be there yet.
-    if ((await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } })) === 0) {
-      throw new QuotationFlowError('Add at least one cable before you release.', 'VALIDATION_FAILED');
-    }
+    await assertLinesReadyForCosting(prisma, version);
     // A new cable built on the quotation is released only once the Technical Office manager approved it (checked
     // here for the first message, and again under the lock below).
     const waiting = await linesWithNewCableAwaitingApproval(version.id);
@@ -638,10 +650,11 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       // Under the lock a new-cable save or approval of this quotation also takes: what is released is what was checked.
       const waitingNow = await linesWithNewCableAwaitingApproval(version.id, tx);
       if (waitingNow.length > 0) throw unapprovedCablesError(waitingNow);
+      await assertLinesReadyForCosting(tx, version);
       releasedWithoutTds = await linesMissingEngineerTechnicalOffer(version.id, tx);
     }
-    // Back to Costing: the offer is priced and approved again on the new cost; an issued offer is final.
-    if (action === 'return_to_costing') await clearOfferForNewCosting(tx, version.id);
+    // Back to Costing: the offer is made again on the new cost; an issued offer is final.
+    const keptTerms = action === 'return_to_costing' ? await removeDraftOfferForNewCosting(tx, version.id) : null;
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
       // Two first steps at the same moment (a double click on Send): the second one finds the row
@@ -727,6 +740,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     // D4: Costing's work is kept when the Technical Office takes the quotation back, and marked stale until Costing re-costs.
     if (action === 'costing_return_to_technical_office') metadata[FLOW_COSTING_STALE_META_KEY] = { at: now.toISOString(), byUserId: who.id };
     if (action === 'costing_complete') delete metadata[FLOW_COSTING_STALE_META_KEY];
+    if (keptTerms) metadata[KEPT_SALES_PRICE_TERMS_KEY] = keptTerms;
     metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
     await tx.commercialInquiry.update({
       where: { id: version.id },
@@ -884,7 +898,10 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       onSalesPath: canJoinPath(version),
       ownerUserIds: [],
     }) === null;
-  const actions = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
+  const possible = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
+  // Send back to Costing removes the draft offer, so it is offered to whoever may price it.
+  const mayReturn = !possible.includes('return_to_costing') || (await salesOfferOwnerRefusalFor(version, actor, 'RETURN_TO_COSTING')) === null;
+  const actions = mayReturn ? possible : possible.filter((a) => a !== 'return_to_costing');
   const sendBlockedReason =
     canAct && state.stage === 'SALES' && ['NOT_SENT', 'RETURNED_TO_SALES'].includes(state.toStatus)
       ? sendToTechnicalOfficeRefusedReason(who.roles, salesOwner)
@@ -909,7 +926,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     stageLabel: STAGE_LABEL[state.stage],
     toStatus: state.toStatus,
     toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null, version.status),
+    whereNow: whereNowLabel(state, state.holderUserId ? names.get(state.holderUserId) : null, version.status, (await offerOutcomes([version.id])).get(version.id)),
     /** D4: the one department that owns the quotation now, and the banner a non-owner reads (null for the owner). */
     owner: flowOwnerOf(state),
     readOnlyBanner: readOnlyBanner(flowOwnerOf(state), viewerDepartments(who.roles)),
@@ -1110,12 +1127,29 @@ export async function inquiryCounts(inquiryIds: string[]) {
   };
 }
 
+/** What happened to each quotation's issued offer (the customer's answer, the Sales Order), by inquiry id. */
+async function offerOutcomes(inquiryIds: string[]): Promise<Map<string, OfferOutcome>> {
+  const prisma = prismaOrThrow();
+  const outcomes = new Map<string, OfferOutcome>();
+  if (inquiryIds.length === 0) return outcomes;
+  const [offers, orders] = await Promise.all([
+    prisma.commercialQuotation.findMany({
+      where: { inquiryId: { in: inquiryIds }, isCurrent: true, status: { in: ['ACCEPTED', 'REJECTED'] } },
+      select: { inquiryId: true, status: true },
+    }),
+    prisma.epcSalesOrder.findMany({ where: { inquiryId: { in: inquiryIds }, status: { notIn: ['CANCELLED', 'SUPERSEDED'] } }, select: { inquiryId: true } }),
+  ]);
+  for (const o of offers) if (o.inquiryId) outcomes.set(o.inquiryId, o.status === 'REJECTED' ? 'REJECTED' : 'ACCEPTED');
+  for (const o of orders) if (o.inquiryId) outcomes.set(o.inquiryId, 'ORDERED');
+  return outcomes;
+}
+
 async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
   const prisma = prismaOrThrow();
   const names = await userNames(rows.flatMap((r) => [r.holderUserId, r.lastHolderUserId, r.salesUserId]));
   const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
   const inquiryIds = rows.filter((r) => !r.inquiryGroupKey).map((r) => r.inquiryId);
-  const [events, firstVersions, counts] = await Promise.all([
+  const [events, firstVersions, counts, outcomes] = await Promise.all([
     prisma.quotationFlowEvent.findMany({
       where: { OR: [...(groupKeys.length ? [{ inquiryGroupKey: { in: groupKeys } }] : []), ...(inquiryIds.length ? [{ inquiryId: { in: inquiryIds } }] : [])] },
       orderBy: { createdAt: 'asc' },
@@ -1125,6 +1159,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       ? prisma.commercialInquiry.groupBy({ by: ['inquiryGroupKey'], where: { inquiryGroupKey: { in: groupKeys } }, _min: { createdAt: true } })
       : Promise.resolve([] as Array<{ inquiryGroupKey: string | null; _min: { createdAt: Date | null } }>),
     inquiryCounts(rows.map((r) => r.inquiryId)),
+    offerOutcomes(rows.map((r) => r.inquiryId)),
   ]);
   const firstCreated = new Map(firstVersions.map((g) => [g.inquiryGroupKey, g._min.createdAt]));
   // Group the events once: by inquiry group, or by version for a version with no group.
@@ -1173,7 +1208,7 @@ async function decorateRows(rows: ListRow[], roles: FlowActorRoles) {
       stageLabel: STAGE_LABEL[state.stage],
       toStatus: state.toStatus,
       toStatusLabel: TO_STATUS_LABEL[state.toStatus],
-      whereNow: whereNowLabel(state, holderName, r.inquiry.status),
+      whereNow: whereNowLabel(state, holderName, r.inquiry.status, outcomes.get(r.inquiryId)),
       holderUserId: r.holderUserId,
       holderName,
       engineerName: holderName ?? (state.toStatus === 'IN_BOX' || state.toStatus === 'NOT_SENT' ? null : lastHolderName),
@@ -1883,7 +1918,7 @@ async function salesRowExtras(rows: ListRow[]) {
         }),
       ])
     : [[], []];
-  const holderNames = await userNames(versions.map((v) => v.quotationFlow?.holderUserId));
+  const [holderNames, outcomes] = await Promise.all([userNames(versions.map((v) => v.quotationFlow?.holderUserId)), offerOutcomes(versions.map((v) => v.id))]);
   const now = new Date();
   return rows.map((r) => {
     const own = versions.filter((v) => (r.inquiryGroupKey ? v.inquiryGroupKey === r.inquiryGroupKey : v.id === r.inquiryId));
@@ -1916,7 +1951,7 @@ async function salesRowExtras(rows: ListRow[]) {
             ? 'Replaced by a newer version'
             : !v.quotationFlow && !v.isCurrent
               ? 'Not sent'
-              : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null, v.status),
+              : whereNowLabel(state, v.quotationFlow?.holderUserId ? holderNames.get(v.quotationFlow.holderUserId) : null, v.status, outcomes.get(v.id)),
         };
       }),
     };

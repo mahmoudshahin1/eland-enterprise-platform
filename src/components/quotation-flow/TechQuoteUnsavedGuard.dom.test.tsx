@@ -105,7 +105,7 @@ const technical = (): TechnicalQuotation =>
     lockedReason: null,
     adverseConnected: false,
     canUseCableLibrary: true,
-    lines: [line(), line({ id: 'l2', lineNumber: 2, requestedLengthMeters: 800, drumSchedule: null })],
+    lines: [line(), line({ id: 'l2', lineNumber: 2, requestedLengthMeters: 800 })],
     containerStudyShownByDefault: true,
     drums: {},
   }) as unknown as TechnicalQuotation;

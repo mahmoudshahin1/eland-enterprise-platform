@@ -60,6 +60,25 @@ export function parseSalesPriceTerms(input: unknown, quotationLines: ReadonlyArr
   return { terms: { ...head.terms, lines } };
 }
 
+/** Where a quotation sent back to Costing keeps the margin and discount of its removed draft offer (inquiry commercialMetadata; never sent to customers). */
+export const KEPT_SALES_PRICE_TERMS_KEY = 'keptSalesPriceTerms';
+
+export interface KeptSalesPriceTerms extends PriceTerms {
+  /** By inquiry line id: the offer's own lines are made again. */
+  byInquiryLine: Record<string, PriceTerms>;
+}
+
+export function keepSalesPriceTerms(offer: StoredTermsRow & { lines: ReadonlyArray<StoredTermsRow & { inquiryLineId?: string | null }> }): KeptSalesPriceTerms {
+  return { ...storedTerms(offer), byInquiryLine: Object.fromEntries(offer.lines.filter((l) => l.inquiryLineId).map((l) => [l.inquiryLineId as string, storedTerms(l)])) };
+}
+
+/** The columns a new draft starts with (for the quotation, or for one inquiry line): what the removed draft had, else nothing. */
+export function keptTermsData(metadata: unknown, inquiryLineId?: string): { salesMarginPercent: number | null; salesDiscountPercent: number | null } {
+  const kept = metadata && typeof metadata === 'object' ? ((metadata as Record<string, unknown>)[KEPT_SALES_PRICE_TERMS_KEY] as KeptSalesPriceTerms | undefined) : undefined;
+  const terms = inquiryLineId === undefined ? kept : kept?.byInquiryLine?.[inquiryLineId];
+  return { salesMarginPercent: terms?.marginPercent ?? null, salesDiscountPercent: terms?.discountPercent ?? null };
+}
+
 /** The margin and discount boxes as typed, for every cable and per cable (by quotation line id); '' = not entered. */
 export interface PriceTermsDraft {
   margin: string;

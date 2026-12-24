@@ -3090,7 +3090,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         />
       )}
 
-      {(!salesSection || salesSection === 'workflow') && (
+      {!salesSection && (
         <WorkflowStatusIndicator inquiryId={inquiryId} refreshToken={refreshGeneration} className="mt-1" />
       )}
 

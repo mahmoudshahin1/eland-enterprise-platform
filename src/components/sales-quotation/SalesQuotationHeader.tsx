@@ -5,6 +5,7 @@ import { KeyFacts } from '../ui/KeyFacts';
 import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
 import { salesWhereNow } from '../quotation-flow/SalesPathTable';
 import { LateBadge } from '../quotation-flow/LateBadge';
+import { TechQuoteStageStrip } from '../quotation-flow/TechQuotePanels';
 import { TakeOwnershipButton } from '../quotation-flow/TakeOwnershipButton';
 
 /**
@@ -61,6 +62,8 @@ export const SalesQuotationHeader: React.FC<{
           {steps.primary && <StepButton step={steps.primary} primary busy={busy} onStep={onStep} />}
         </div>
       </div>
+      {/* The path line: where the quotation is now, moving with it (the same line the Technical Office page has). */}
+      <TechQuoteStageStrip stage={flow.stage} toStatus={flow.toStatus} />
       <KeyFacts
         label="Quotation facts"
         facts={[

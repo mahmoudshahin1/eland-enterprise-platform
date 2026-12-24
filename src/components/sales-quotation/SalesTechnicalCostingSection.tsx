@@ -39,9 +39,9 @@ const ResultRow: React.FC<{ title: string; result: SalesPathResult<string>; test
 );
 
 /**
- * Technical Office & Costing: first the results stated plainly (the Technical Office's and Costing's, by whom and
+ * Replies & progress: first the results stated plainly (the Technical Office's and Costing's, by whom and
  * when), then what they answered and said (returns, rejections, release notes, Costing replies),
- * the drums and containers they planned, the quotation's files, the chat with them, and the progress tracker.
+ * the quotation's files, the chat with them, and the progress tracker.
  */
 export const SalesTechnicalCostingSection: React.FC<{
   token: string;
@@ -53,7 +53,6 @@ export const SalesTechnicalCostingSection: React.FC<{
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const answers = departmentAnswers(flow.events);
   const results = salesPathResults(flow);
-  const summary = flow.technicalSummary;
 
   const download = async (file: QuotationFile) => {
     setDownloadError(null);
@@ -105,17 +104,6 @@ export const SalesTechnicalCostingSection: React.FC<{
               </ul>
             )}
           </section>
-
-          {summary && (
-            <section className="eq-card p-4" aria-label="Drums and containers">
-              <h3 className="mb-2 font-bold text-[#002f60]">Drums and containers</h3>
-              <p className="text-[13px] text-slate-700" data-testid="sales-technical-summary">
-                {summary.cablesWithDrums} of {summary.cables} cables on drums · {summary.drums} drums
-                {summary.containers != null ? ` · ${summary.containerMix || `${summary.containers} × ${summary.containerTypeCode ?? 'container'}`}` : ' · no container study yet'}
-                {summary.containers != null && summary.containerState ? ` (${summary.containerState === 'FINAL' ? 'final' : summary.containerState === 'LEGACY' ? 'legacy plan, not verified' : 'preliminary'})` : ''}
-              </p>
-            </section>
-          )}
 
           <section className="eq-card p-4" aria-labelledby="sales-files-title">
             <h3 id="sales-files-title" className="mb-2 font-bold text-[#002f60]">Files</h3>

@@ -293,7 +293,7 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
     }
     case 'return_to_costing': {
       // After Costing done: a missing BOM or price was added since, so Costing works the cost out again (the caller
-      // checks that the offer is not issued, and clears its price and approval).
+      // checks who owns the offer and that it is not issued, and removes its draft).
       if (!roles.sales) throw new FlowRuleError('Only Sales sends a quotation back to Costing.', 'FORBIDDEN');
       requireStage(state, ['SALES'], 'Sending back to Costing');
       requireStatus(state, ['RELEASED'], 'Sending back to Costing');
@@ -998,14 +998,22 @@ export function compareBoxRows(
   return new Date(a.stageEnteredAt).getTime() - new Date(b.stageEnteredAt).getTime();
 }
 
+/** What happened to an issued offer: the customer's answer, then the Sales Order made from it. */
+export type OfferOutcome = 'ACCEPTED' | 'REJECTED' | 'ORDERED';
+const OFFER_OUTCOME_LABEL: Readonly<Record<OfferOutcome, string>> = {
+  ACCEPTED: 'Offer accepted · Sales Order not created yet',
+  REJECTED: 'Offer rejected by the customer',
+  ORDERED: 'Sales Order created',
+};
+
 /**
  * Once the quotation is with Sales, the inquiry's commercial status says what happened next: the offer was
  * issued to the customer (QUOTED), or the inquiry was closed or cancelled. Null while none of these.
  */
-export function commercialWhereNowLabel(inquiryStatus: string | null | undefined): string | null {
+export function commercialWhereNowLabel(inquiryStatus: string | null | undefined, outcome?: OfferOutcome | null): string | null {
   switch (inquiryStatus) {
     case 'QUOTED':
-      return 'Offer issued · waiting for the customer';
+      return outcome ? OFFER_OUTCOME_LABEL[outcome] : 'Offer issued · waiting for the customer';
     case 'CLOSED':
       return 'Closed';
     case 'CANCELLED':
@@ -1016,9 +1024,9 @@ export function commercialWhereNowLabel(inquiryStatus: string | null | undefined
 }
 
 /** Plain "where is it now" line for lists. With the inquiry's status, a quotation back with Sales shows its offer. */
-export function whereNowLabel(state: { stage: FlowStage; toStatus: FlowToStatus }, holderName?: string | null, inquiryStatus?: string | null): string {
+export function whereNowLabel(state: { stage: FlowStage; toStatus: FlowToStatus }, holderName?: string | null, inquiryStatus?: string | null, outcome?: OfferOutcome | null): string {
   if (state.stage === 'SALES') {
-    const commercial = commercialWhereNowLabel(inquiryStatus);
+    const commercial = commercialWhereNowLabel(inquiryStatus, outcome);
     if (commercial) return commercial;
   }
   if (state.stage === 'TECHNICAL_OFFICE') {

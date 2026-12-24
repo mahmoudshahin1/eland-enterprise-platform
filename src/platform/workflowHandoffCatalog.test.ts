@@ -15,6 +15,7 @@ describe('workflow handoff notification catalog', () => {
       'SALES_ORDER_AMENDED_TO_PLANNING',
       'SALES_ORDER_CREATED',
       'SALES_ORDER_CREATED_TO_PLANNING',
+      'SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE',
       'SALES_ORDER_DOCUMENT_APPROVED',
       'SALES_TO_CUSTOMER',
       'TO_REJECTED',

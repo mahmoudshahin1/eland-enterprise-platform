@@ -33,15 +33,14 @@ describe('Sales quotation page: sections and addresses (R2)', () => {
   it('has the sections in order', () => {
     assert.deepEqual(
       SALES_SECTIONS.map((s) => s.id),
-      ['details', 'lines', 'technical', 'offer', 'drums', 'versions', 'workflow']
+      ['details', 'lines', 'technical', 'offer', 'versions']
     );
   });
 
   it('reads ?section=, and the older ?tab=workflow links', () => {
     assert.equal(salesSectionFromSearch('?inquiry=q1&section=offer'), 'offer');
     assert.equal(salesSectionFromSearch('?inquiry=q1&section=nonsense'), null);
-    assert.equal(salesSectionFromSearch('?inquiry=q1&tab=workflow'), 'workflow');
-    assert.equal(salesSectionFromSearch('?inquiry=q1&tab=workflow_status'), 'workflow');
+    for (const old of ['tab=workflow', 'tab=workflow_status', 'section=workflow', 'section=drums']) assert.equal(salesSectionFromSearch(`?inquiry=q1&${old}`), 'technical', old);
     assert.equal(salesSectionFromSearch('?tab=technical_path&inquiry=q1'), null);
     assert.equal(salesSectionFromSearch(''), null);
   });
@@ -204,7 +203,7 @@ describe('Sales quotation page: what the departments said', () => {
   });
 });
 
-describe('Sales quotation page: the results stated on Technical Office & Costing', () => {
+describe('Sales quotation page: the results stated on Replies & progress', () => {
   const ev = (over: Partial<SalesFlowEvent>): SalesFlowEvent => ({
     id: 'e', versionNo: 2, action: 'release', actionLabel: 'Released', department: 'TECHNICAL_OFFICE', actorName: 'Tarek TO', comment: null, answer: null, createdAt: '2026-12-01T00:00:00Z', ...over,
   });
