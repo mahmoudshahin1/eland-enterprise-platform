@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { commercialRecordFor } from './bomAccess';
+import { containerWorkspaceFor } from './customerPageDetails';
 import { resolveRequestActor } from './auth';
 import {
   assertCanCalculateContainerStudy,
@@ -270,7 +271,7 @@ containerStudyRouter.get('/inquiries/:inquiryId/container-study-workspace', asyn
   if (!actor) return;
   try {
     const region = req.query.region === 'Europe' || req.query.region === 'Africa' ? req.query.region : undefined;
-    res.json(withoutCommercialForTechnicalOffice(actor, await getInquiryContainerStudyWorkspace(req.params.inquiryId, actor, { region })));
+    res.json(withoutCommercialForTechnicalOffice(actor, containerWorkspaceFor(actor, await getInquiryContainerStudyWorkspace(req.params.inquiryId, actor, { region }))));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -281,7 +282,7 @@ containerStudyRouter.post('/inquiries/:inquiryId/container-study-workspace/calcu
   if (!actor) return;
   try {
     const region = (req.body as { region?: 'Europe' | 'Africa' })?.region;
-    res.json(withoutCommercialForTechnicalOffice(actor, await calculateInquiryContainerOptions(req.params.inquiryId, actor, { region })));
+    res.json(withoutCommercialForTechnicalOffice(actor, containerWorkspaceFor(actor, await calculateInquiryContainerOptions(req.params.inquiryId, actor, { region }))));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }
@@ -297,7 +298,7 @@ containerStudyRouter.post('/inquiries/:inquiryId/container-study-workspace/selec
   }
   try {
     const region = (req.body as { region?: 'Europe' | 'Africa' })?.region;
-    res.json(withoutCommercialForTechnicalOffice(actor, await selectInquiryContainerOption(req.params.inquiryId, actor, { typeCode, region })));
+    res.json(withoutCommercialForTechnicalOffice(actor, containerWorkspaceFor(actor, await selectInquiryContainerOption(req.params.inquiryId, actor, { typeCode, region }))));
   } catch (err) {
     if (!sendDomainError(res, err)) res.status(500).json({ error: (err as Error).message });
   }

@@ -11,6 +11,7 @@ import { setCableVersionContext } from './cableVersions/cableVersionContext';
 import { repinLinesOfPendingCable } from './cableVersions/cableVersionService';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
+import { offerWithCustomerNumber } from './customerPageDetails';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { assertCanAccessInquiryOwnership } from './rbac';
@@ -1026,7 +1027,7 @@ export async function getQuotationRevisionDiff(inquiryId: string, actor: Request
       })
     : null;
   return {
-    current: { quotationNumber: current.quotationNumber, versionNo: current.versionNo },
+    current: { quotationNumber: offerWithCustomerNumber(actor, current).quotationNumber, versionNo: current.versionNo },
     previous: previous ? { versionNo: previous.versionNo } : null,
     diff: previous ? diffQuotationRevisions(toRevisionLines(previous.lines), toRevisionLines(current.lines)) : null,
   };

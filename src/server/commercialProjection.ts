@@ -398,6 +398,8 @@ const CUSTOMER_READER: RequestActor = { userType: 'customer' };
 
 function customerInquiry(inquiry: Row): Row {
   const out = pick(inquiry, CUSTOMER_INQUIRY_FIELDS);
+  // The container study page shows no freight figure to this reader (3F question 8).
+  out.freightHidden = true;
   if ('commercialMetadata' in inquiry) out.commercialMetadata = customerCommercialMetadata(inquiry.commercialMetadata);
   projectNested(out, inquiry, 'attachments', (file) => pick(file, CUSTOMER_INQUIRY_FILE_FIELDS));
   projectNested(out, inquiry, 'lines', customerInquiryLine);

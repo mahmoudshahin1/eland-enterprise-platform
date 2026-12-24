@@ -64,6 +64,7 @@ src/components/inquiry-quotation/GenerateQuotationHeaderButton.dom.test.tsx
 src/components/inquiry-quotation/SalesQuotationDetail.dom.test.tsx
 src/components/inquiry-quotation/VipCommercialOfferDocumentViewer.freight.dom.test.tsx
 src/components/inquiry-quotation/VipContainerStudyPlanner.freightHint.dom.test.tsx
+src/components/inquiry-quotation/VipContainerStudyPlanner.hideFreight.dom.test.tsx
 src/components/inquiry-quotation/VipFreightInCablePrices.dom.test.tsx
 src/components/inquiry-quotation/VipPriceWarnings.dom.test.tsx
 src/components/inquiry-quotation/commercialInquiryCableLinesBulkDelete.test.tsx
@@ -522,6 +523,7 @@ src/server/customerCostHidden.routes.db.test.ts
 src/server/customerDefaultRegion.db.test.ts
 src/server/customerEditAfterApprove.db.test.ts
 src/server/customerListKpiService.test.ts
+src/server/customerPageDetails.routes.db.test.ts
 src/server/customerPolicies.test.ts
 src/server/customerPortalPermissions.test.ts
 src/server/customerPortalScope.test.ts

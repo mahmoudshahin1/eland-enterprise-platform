@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { canManageInquiryToo, requireCostingInquiryAuth } from './costingInquiryAuth';
+import { activityFor, offerWithCustomerNumber, type ActivityEvent } from './customerPageDetails';
 import { canReadBomOfQuotation, commercialRecordFor, messagesWithoutMaterials, quotationCostingFor } from './bomAccess';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { parseCostingOverrides } from './costing/costingInputOverrides';
@@ -845,8 +846,8 @@ inquiriesRouter.get('/:id/activity', async (req, res) => {
   if (!actor) return;
 
   try {
-    const events = await listInquiryActivity(req.params.id, actor);
-    res.json({ events: (events as unknown[]).map((event) => projectActivityEventForActor(event, actor)) });
+    const events = await activityFor(actor, (await listInquiryActivity(req.params.id, actor)) as ActivityEvent[]);
+    res.json({ events: events.map((event) => projectActivityEventForActor(event, actor)) });
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
@@ -1154,7 +1155,7 @@ quotationsRouter.get('/', async (req, res) => {
     }
     const loaded = await loadScopedQuotations(actor, req);
     const quotations = bucket ? filterQuotationsByBucket(loaded, bucket, new Date()) : loaded;
-    res.json({ quotations: projectQuotationListForActor(quotations, actor) });
+    res.json({ quotations: projectQuotationListForActor(quotations, actor).map((quotation) => offerWithCustomerNumber(actor, quotation)) });
   } catch (err: any) {
     if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
       return res.status(403).json({ error: err.message, code: err.code });
@@ -1208,7 +1209,7 @@ quotationsRouter.get('/:id', async (req, res) => {
       if (refused) return res.status(403).json({ error: refused.message, code: refused.code });
     }
 
-    res.json({ quotation: projectQuotationForActor(quotation, actor) });
+    res.json({ quotation: offerWithCustomerNumber(actor, projectQuotationForActor(quotation, actor)) });
   } catch (err: any) {
     if (err instanceof DomainError && (err.code === 'FORBIDDEN' || err.code === 'UNAUTHORIZED')) {
       return res.status(403).json({ error: err.message, code: err.code });

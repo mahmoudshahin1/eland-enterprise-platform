@@ -4302,6 +4302,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   productsTotal={submittedProductsTotal}
                   currency={inquiry.currency}
                   freightCoverage={inquiry.commercialFreightCoverage ?? null}
+                  hideFreight={inquiry.freightHidden === true}
                   onSelectContainerType={(t, count) => {
                     setPreferredContainerType(t);
                     setPreferredContainerCount(count);

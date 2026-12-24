@@ -111,6 +111,8 @@ export interface CommercialInquiryDto {
   commercialOfferShipmentTotal?: number | null;
   /** The offer's groups whose freight is already inside the cable prices (null when none). */
   commercialFreightCoverage?: OfferFreightCoverage | null;
+  /** Set for an ordinary customer: the container study page shows no freight figure. */
+  freightHidden?: true;
   attachments?: InquiryAttachmentDto[];
 }
 
