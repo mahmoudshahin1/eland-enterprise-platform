@@ -79,6 +79,6 @@ The built server and worker lose texts and numbers of removed declarations only 
 ## Tests
 
 - Full suite, one clean database per test file, on `main` and on this branch: no new failure. The same 48 files (74 cases) fail on both.
-- Click-through (`docs/handoff/e2e`) with every test account, on both versions side by side: 1,025 checks. 21 fail on both, because those steps still expect the screens from before the standard flow. 7 more failed once on this branch while three runs shared the machine; repeated on fresh databases they give the same result as `main`, and Create draft, Price, Approve pricing and Issue pass.
+- Click-through (`docs/handoff/e2e`) with every test account, on both versions side by side: 1,025 checks. 21 fail on both, so they do not come from this step; the ones looked into still expect the screens from before the standard flow. 7 more failed once on this branch while three runs shared the machine; repeated on fresh databases they give the same result as `main`, and Create draft, Price, Approve pricing and Issue pass.
 - Two steps needed today's wording ("Or paste the request", the readiness count) and a wait for the offer button. That was done in a copy, not in this branch.
 - Type check: the same 41 errors as `main`. Build, `check:secrets`, `check:design` and `check:boundaries` pass.
