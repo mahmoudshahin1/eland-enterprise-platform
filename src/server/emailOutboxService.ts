@@ -55,15 +55,34 @@ export async function drainEmailOutbox(limit = 20) {
 
 /** Enqueue a durable worker job for the next SMTP drain. */
 export async function scheduleEmailOutboxDrain(runAfter = new Date(), trigger?: string) {
-  const minuteBucket = Math.floor(runAfter.getTime() / 60_000);
-  return enqueueJob({
-    type: 'EMAIL_OUTBOX_DRAIN',
-    payload: { limit: 20, trigger: trigger ?? 'scheduler' },
-    runAfter,
-    maxAttempts: 3,
-    // One drain job per minute is enough; the worker drains a batch.
-    idempotencyKey: `EMAIL_OUTBOX_DRAIN:${minuteBucket}`,
+  // One drain job per minute is enough; the worker drains a batch.
+  const inMinute = (minute: number, at: Date) =>
+    enqueueJob({
+      type: 'EMAIL_OUTBOX_DRAIN',
+      payload: { limit: 20, trigger: trigger ?? 'scheduler' },
+      runAfter: at,
+      maxAttempts: 3,
+      idempotencyKey: `EMAIL_OUTBOX_DRAIN:${minute}`,
+    });
+  const at = new Date(Math.max(runAfter.getTime(), Date.now()));
+  const minute = Math.floor(at.getTime() / 60_000);
+  const job = await inMinute(minute, at);
+  if (job.status === 'QUEUED') return job;
+  // The minute's job already ran (or is running) and may not see this mail: without the next minute's job it would wait
+  // until some other mail is queued.
+  return inMinute(minute + 1, new Date((minute + 1) * 60_000));
+}
+
+/** The job for the mails a batch left: one due now goes before a retry that waits. None when mail does not go by SMTP. */
+export async function scheduleNextEmailOutboxDrain(transport = readMailConfig().transport) {
+  const prisma = getPrisma();
+  if (!prisma || transport !== 'smtp') return null;
+  const next = await prisma.emailOutbox.findFirst({
+    where: { status: 'QUEUED', providerConfigured: true },
+    orderBy: [{ nextAttemptAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
+    select: { nextAttemptAt: true },
   });
+  return next && scheduleEmailOutboxDrain(next.nextAttemptAt ?? new Date(), 'worker-follow-up');
 }
 
 /** Injectable collaborators (defaults are the real ones) so the enqueue/drain contract can be unit-tested. */

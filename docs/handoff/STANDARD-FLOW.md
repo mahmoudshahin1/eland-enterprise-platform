@@ -54,6 +54,10 @@ Decisions taken while building:
 - The margin and discount Sales enters, and the texts that repeat them, are left out of every customer's answers, the VIP's included.
   A copy to a new version starts without them.
 - Merged `wip/3f-01-bom-sales-vip-cost` (`9548541c`). Conflicts in `commercialProjection.ts` and `v2InquiryConfigurationRoutes.ts`: both rules kept.
+- After Send back to Costing, the draft Sales makes again keeps its margin and discount and "Apply and price" is open at once.
+- E-mail sending: one job per minute. A mail queued after that minute's job had run waited until another mail was queued (the Sales
+  Order mails did, right after the customer's reply). It now gets the next minute's job, and after a full batch of 20 a mail that is
+  due goes before one waiting for its retry.
 
 Migrations on old data (24 December, local test database, invented customers): a database at `20261217000000` filled by the older app
 version (`technical-office`, 7c01f16c) with 205 inquiries (ordinary and VIP; drafts, at each department, priced, issued, accepted,

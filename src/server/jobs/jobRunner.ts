@@ -1,8 +1,7 @@
 import { LATE_SCAN_JOB, runLateScanJob } from '../quotationLate/lateScanJob';
 import { claimNextJob, completeJob, failJob, heartbeatJob, requeueJob } from './jobQueue';
 import { persistImportTransaction } from '../masterDataRepository';
-import { drainEmailOutbox, scheduleEmailOutboxDrain } from '../emailOutboxService';
-import { getPrisma } from '../db';
+import { drainEmailOutbox, scheduleNextEmailOutboxDrain } from '../emailOutboxService';
 import { MARKET_PRICE_JOB, runMarketPriceJob } from '../market/marketPriceJobs';
 import {
   runDryRunJob,
@@ -72,19 +71,7 @@ export const handlers = new Map<string, JobHandler>([
   ['EMAIL_OUTBOX_DRAIN', async (payload) => {
     const input = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
     const result = await drainEmailOutbox(typeof input.limit === 'number' ? input.limit : 20);
-    const prisma = getPrisma();
-    let nextJobId: string | null = null;
-    if (prisma) {
-      const next = await prisma.emailOutbox.findFirst({
-        where: { status: 'QUEUED', providerConfigured: true },
-        orderBy: [{ nextAttemptAt: 'asc' }, { createdAt: 'asc' }],
-        select: { nextAttemptAt: true },
-      });
-      if (next) {
-        const job = await scheduleEmailOutboxDrain(next.nextAttemptAt ?? new Date(), 'worker-follow-up');
-        nextJobId = job.id;
-      }
-    }
+    const nextJobId = (await scheduleNextEmailOutboxDrain())?.id ?? null;
     return { ...result, nextJobId };
   }],
   // The daily market price fetch (queued by the worker's market tick): saves drafts only, never approves.

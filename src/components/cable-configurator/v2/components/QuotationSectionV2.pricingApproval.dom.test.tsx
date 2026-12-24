@@ -251,6 +251,15 @@ describe('V2 quotation panel: margin and discount of a Sales quotation', { skip 
     await ui.unmount();
   });
 
+  it('a draft made again after Costing keeps its margin, and Apply and price is open without a change', async () => {
+    const { dom, ui, box } = await start(waiting, {}, { ...two, commercialPricingStatus: 'NOT_CALCULATED' });
+    assert.equal(box('terms-margin-all').value, '20');
+    assert.equal((ui.byTestId('terms-apply') as HTMLButtonElement).disabled, false);
+    await ui.click(ui.byTestId('terms-apply'));
+    await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url).endsWith('/quotation/price')), 'the Price call');
+    await ui.unmount();
+  });
+
   it('a wrong number is said and not sent', async () => {
     const { dom, ui, box } = await start(waiting);
     await typeInto(box('terms-margin-1'), '150');
