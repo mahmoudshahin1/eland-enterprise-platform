@@ -931,8 +931,11 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       ownerUserIds: [],
     }) === null;
   const possible = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
-  // Send back to Costing removes the draft offer, so it is offered to whoever may price it.
-  const mayReturn = !possible.includes('return_to_costing') || (await salesOfferOwnerRefusalFor(version, actor, 'RETURN_TO_COSTING')) === null;
+  // Send back to Costing removes the draft offer, so it is offered to whoever may price it, and not once an offer was issued.
+  const mayReturn =
+    !possible.includes('return_to_costing') ||
+    ((await prisma.commercialQuotation.count({ where: { inquiryId: version.id, issuedAt: { not: null } } })) === 0 &&
+      (await salesOfferOwnerRefusalFor(version, actor, 'RETURN_TO_COSTING')) === null);
   const actions = mayReturn ? possible : possible.filter((a) => a !== 'return_to_costing');
   const sendBlockedReason =
     canAct && state.stage === 'SALES' && ['NOT_SENT', 'RETURNED_TO_SALES'].includes(state.toStatus)

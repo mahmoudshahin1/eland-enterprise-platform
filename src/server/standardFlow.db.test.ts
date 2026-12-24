@@ -7,8 +7,9 @@ import { QuotationFlowError, getQuotationFlow, runQuotationFlowAction } from './
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { approveV2Quotation, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, recordCustomerQuotationDecision, reviseV2Quotation } from './v2QuotationRepository';
 import { priceQuotation } from './commercialPricingRepository';
-import { approveAndReleaseQuotation } from './commercialCommitmentRepository';
+import { approveAndReleaseQuotation, approveCommercialQuotation } from './commercialCommitmentRepository';
 import { getCostingPreview } from './costingPreviewService';
+import { withoutSalesTerms } from './vipCustomerProjection';
 import { onlyMySalesOrders } from './mySalesOrders';
 import type { RequestActor } from './auth';
 import { cleanupCostableMasters, deleteSalesTeams, deleteTestInquiries, joinSalesTeam, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
@@ -101,6 +102,7 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     await assert.rejects(approveV2Quotation(inquiryId, people.salesManager, reason), /Line 2: material cost/);
     const unpriced = await prisma.commercialQuotation.findFirstOrThrow({ where: { inquiryId } });
     await assert.rejects(approveAndReleaseQuotation(unpriced.id, { fulfillmentType: 'DIRECT_ORDER' }, people.salesManager), /Fix line 2 first/, 'no order around the issue');
+    await assert.rejects(approveCommercialQuotation(unpriced.id, { fulfillmentType: 'DIRECT_ORDER' }, people.salesManager), /Fix line 2 first/, 'nor through the older approval and commitment');
     assert.ok((await getQuotationFlow(inquiryId, people.sales)).availableActions.includes('return_to_costing'));
 
     await prisma.cableBomLine.create({ data: { cableMaterialNumber: m.noBomMaterial, rawMaterialCode: m.rawMaterials[0], consumption: 2.69, processStage: 'CONDUCTOR', uom: 'kg', bomVersion: 1, sourceBatch: stamp } });
@@ -123,6 +125,7 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
 
     const whereNow = async () => (await getQuotationFlow(inquiryId, people.sales)).whereNow;
     assert.equal(await whereNow(), 'Offer issued · waiting for the customer');
+    assert.ok(!(await getQuotationFlow(inquiryId, people.sales)).availableActions.includes('return_to_costing'), 'not offered once the customer has an offer');
     await reviseV2Quotation(inquiryId, people.sales);
     assert.equal(await whereNow(), 'With Sales · offer being revised');
     await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'return_to_costing', comment: 'again' }, people.sales), /already issued/, 'the customer has the first offer');
@@ -238,6 +241,10 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     assert.deepEqual([Number(priced.q.salesMarginPercent), Number(priced.q.salesDiscountPercent), Number(priced.q.lines[1].salesMarginPercent), Number(priced.q.lines[1].salesDiscountPercent), priced.q.lines[0].salesMarginPercent], [20, 10, 50, 0, null]);
     assert.ok(Math.abs(Number(priced.q.sellingPrice) - priced.q.lines.reduce((s, l) => s + Number(l.sellingPrice), 0)) < 0.01);
     assert.ok(!priced.q.lines.some((l) => (l.alarmCodes as string[]).includes('FALLBACK_0PCT_MARGIN')), 'the margin was entered, so no missing-rule alarm');
+
+    const forVip = JSON.stringify(withoutSalesTerms(JSON.parse(JSON.stringify(priced.q))));
+    assert.doesNotMatch(forVip, /salesMargin|salesDiscount|percentageValue|discountPercentage|discountAmount|entered by Sales/, 'a VIP reader gets neither, the price snapshot included');
+    assert.match(forVip, /"finalSellingPrice"/);
 
     await persistV2QuotationPricing(inquiryId, people.sales);
     assert.deepEqual((await read()).price, priced.price, 'Price again keeps them');

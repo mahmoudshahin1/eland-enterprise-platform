@@ -252,17 +252,23 @@ export function projectInquiryForActor<T extends InquiryRecord>(
 }
 
 const SALES_TERMS_KEYS: ReadonlySet<string> = new Set(['salesMarginPercent', 'salesDiscountPercent', KEPT_SALES_PRICE_TERMS_KEY]);
+/** The same figures in a line's price snapshot, when Sales entered them on that quotation (Eland's own quotations never carry them). */
+const ENTERED_SNAPSHOT_KEYS: ReadonlySet<string> = new Set(['percentageValue', 'discountPercentage', 'discountAmount', 'baseSellingPrice', 'resolutionReason']);
 
 /** The margin and discount Sales entered are internal: off a record and everything inside it, for every customer reader.
  * A record without them comes back as it is, the same object. */
-export function withoutSalesTerms<T>(value: T): T {
+export function withoutSalesTerms<T>(value: T, entered = false): T {
   if (Array.isArray(value)) {
-    const items = value.map((v) => withoutSalesTerms(v));
+    const items = value.map((v) => withoutSalesTerms(v, entered));
     return items.some((v, i) => v !== value[i]) ? (items as T) : value;
   }
   // Only plain objects: a date or a Prisma decimal stays what it is.
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
-  const kept = Object.entries(value).map(([key, v]) => [key, withoutSalesTerms(v), v] as const).filter(([key]) => !SALES_TERMS_KEYS.has(key));
+  const row = value as Record<string, unknown>;
+  const here = entered || row.salesMarginPercent != null || row.salesDiscountPercent != null;
+  const kept = Object.entries(value)
+    .filter(([key]) => !SALES_TERMS_KEYS.has(key) && !(here && ENTERED_SNAPSHOT_KEYS.has(key)))
+    .map(([key, v]) => [key, withoutSalesTerms(v, here), v] as const);
   const same = kept.length === Object.keys(value).length && kept.every(([, now, before]) => now === before);
   return same ? value : (Object.fromEntries(kept.map(([key, now]) => [key, now])) as T);
 }

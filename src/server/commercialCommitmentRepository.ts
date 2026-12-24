@@ -280,6 +280,7 @@ export async function approveCommercialQuotation(
   if (!current) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
 
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
+  await assertSalesQuotationPriced(current.id);
 
   if (current.commercialApprovalStatus === 'APPROVED') {
     throw issue('CONFLICT', `Quotation ${current.quotationNumber} V${current.versionNo} is already commercially approved.`);
@@ -606,6 +607,7 @@ export async function createSalesOrderFromCommitment(
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
+  await assertSalesQuotationPriced(commitment.quotation.id);
   // B3: a Sales quotation's Sales Order is created by its Sales owner (or a Sales manager / administrator) only.
   await assertSalesOfferOwnerOfInquiryDomain(commitment.quotation.inquiryId, actor, 'CREATE_SALES_ORDER');
   // R13-10B: a later version never opens a second Sales Order for the inquiry family.
@@ -1027,6 +1029,7 @@ export async function createSalesAgreementFromCommitment(
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
+  await assertSalesQuotationPriced(commitment.quotation.id);
 
   if (commitment.status !== 'ACTIVE') {
     throw issue('BUSINESS_RULE_REQUIRED', `Commitment ${commitment.commitmentNumber} is not ACTIVE.`);
