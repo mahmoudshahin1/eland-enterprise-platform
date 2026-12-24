@@ -49,7 +49,7 @@ function exportCable(detail: CustomCableDetailDto) {
     weightKgKm: cable.weightKgKm,
     attributes: Object.fromEntries(CABLE_ATTRIBUTE_KEYS.map((k) => [k, cable.attributes[k] ?? ''])),
     parameters: cable.parameters,
-    bomLines: detail.bom.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: l.quantity, uom: l.unit, stage: l.processStage || 'OTHER' })),
+    bomLines: detail.bom.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: l.quantity, uom: l.unit, stage: l.processStage || 'OTHER', bomVersion: l.bomVersion })),
   });
   const book = XLSX.utils.book_new();
   for (const sheet of sheets) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(sheet.rows), sheet.name);
@@ -300,7 +300,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
                   ) : null
                 }
               >
-                <BomTable bom={detail.bom} />
+                <BomTable bom={detail.bom} version={detail.bomVersion} />
               </TaskSection>
             </>
           )}

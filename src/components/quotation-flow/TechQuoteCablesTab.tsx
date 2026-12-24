@@ -198,6 +198,10 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           const offer = line.technicalOffer;
           if (offer) download(() => quotationFlowApi.downloadTechnicalOffer(token, detail.inquiryId, line.id, offer));
         }}
+        onOpenApprovedTds={(line) => {
+          const tds = line.approvedTds;
+          if (tds) download(() => quotationFlowApi.downloadApprovedTds(token, detail.inquiryId, line.id, tds));
+        }}
         onUploadTechSheet={(line, file) =>
           void lineOp(
             line,
@@ -229,7 +233,9 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           if (!offer) return;
           setConfirm({
             title: 'Remove the technical offer?',
-            message: `The TDS file “${offer.fileName}” is removed from line ${line.lineNumber}. The quotation cannot be released until this cable has one again.`,
+            message: `The TDS file “${offer.fileName}” is removed from line ${line.lineNumber}. ${
+              line.approvedTds ? 'The approved TDS of the cable is used instead.' : 'The quotation cannot be released until this cable has one again.'
+            }`,
             confirmLabel: 'Remove TDS',
             danger: true,
             run: () => lineOp(line, () => quotationFlowApi.removeTechnicalOffer(token, detail.inquiryId, line.id, offer.id), 'Technical offer removed.'),

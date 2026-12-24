@@ -3,7 +3,8 @@ import { internalOfferReference } from '../../../../domain/quotationDraftNumber'
 import { Badge } from '../../../ui/Badge';
 import { AlertCircle, CheckCircle2, Download, FileText, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { readFlowLockMeta } from '../../../../domain/quotationFlow';
-import { pricingAlarmLabel } from '../../../../domain/pricingAlarms';
+import { pricingAlarmText } from '../../../../domain/pricingAlarms';
+import { MissingDataPriceWarning } from '../../../common/MissingDataPriceWarning';
 import {
   approveStepView,
   approveWaitingText,
@@ -196,13 +197,16 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
             <p className="mb-4 text-sm text-slate-600">No quotation draft yet.</p>
           )}
 
+          {/* VIP quotations only (the server's answer): Sales reads it where it prices, approves and issues. */}
+          <MissingDataPriceWarning warnings={quotation?.priceWarnings} className="mb-3" />
+
           {!hideNextStep && pricingAlarm && (pricingAlarm.hardBlockedLines.length > 0 || pricingAlarm.approvalRequiredLines.length > 0) && (
             <div className="mb-3 rounded-none border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" data-testid="v2-quotation-pricing-alarms">
               {pricingAlarm.hardBlockedLines.length > 0 && (
                 <div className="mb-1">
                   <span className="font-medium">Blocks issue, no override: </span>
                   {pricingAlarm.hardBlockedLines
-                    .map((l) => `Line ${l.lineNumber}: ${l.codes.map(pricingAlarmLabel).join(' ')}`)
+                    .map((l) => `Line ${l.lineNumber}: ${l.codes.map((c) => pricingAlarmText(c, quotation?.currency)).join(' ')}`)
                     .join(' · ')}
                 </div>
               )}
@@ -210,7 +214,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
                 <div>
                   <span className="font-medium">Needs a Sales manager or Admin's approval before issue: </span>
                   {pricingAlarm.approvalRequiredLines
-                    .map((l) => `Line ${l.lineNumber}: ${l.codes.map(pricingAlarmLabel).join(' ')}`)
+                    .map((l) => `Line ${l.lineNumber}: ${l.codes.map((c) => pricingAlarmText(c, quotation?.currency)).join(' ')}`)
                     .join(' · ')}
                 </div>
               )}

@@ -538,6 +538,7 @@ without the official BOM import (the X1 bug); details in the handover report.
 `docs/handoff/e2e/` (bash scripts: run them in Git Bash or WSL on Windows). It drives the real UI bundle in jsdom
 against the server that `server.sh` (or `cleanInstall.sh`) started, on a database whose name ends in `_e2e`, signs in
 as each test account and presses the buttons of the whole path. Its README lists every step.
+Windows works too: `run.mjs` runs the steps' `npx tsx` seeds with the project's own tsx and the current Node.
 
 **Stop `npm run dev` first** (or `export E2E_PORT=3850`, so every e2e script in that shell uses the same port).
 `server.sh` refuses to start when anything already answers on the port ("Something already answers on

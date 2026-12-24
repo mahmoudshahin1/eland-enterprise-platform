@@ -12,6 +12,7 @@ import {
 } from './TechQuoteHelpers';
 import { TechQuoteMoveHandle, useLineMove } from './TechQuoteLineMove';
 import { TechQuoteToleranceCell } from './TechQuoteToleranceCell';
+import { TechQuoteTdsStatus } from './TechQuoteTdsStatus';
 import { TechQuoteDrumSummary } from './TechQuoteDrumSummary';
 import { InlineEdit } from './TechQuoteInlineEdit';
 import { TechQuoteLineActions } from './TechQuoteLineActions';
@@ -62,6 +63,8 @@ export interface TechQuoteCableGridProps {
   onUploadTds: (line: TechnicalLine, file: File) => void;
   onDownloadTds: (line: TechnicalLine) => void;
   onRemoveTds: (line: TechnicalLine) => void;
+  /** R13-14.3: opens the approved TDS of the line's cable version. */
+  onOpenApprovedTds?: (line: TechnicalLine) => void;
   /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */
   onUploadTechSheet?: (line: TechnicalLine, file: File) => void;
   onDownloadTechSheet?: (line: TechnicalLine) => void;
@@ -105,6 +108,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onUploadTds,
   onDownloadTds,
   onRemoveTds,
+  onOpenApprovedTds,
   onUploadTechSheet,
   onDownloadTechSheet,
   onRemoveTechSheet,
@@ -254,18 +258,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   </td>
                   <td className="min-w-[130px]">
                     <div className="space-y-1.5">
-                      <div>
-                        {line.technicalOffer ? (
-                          <div className="space-y-0.5">
-                            <span className="inline-flex items-center border border-green-600 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">TDS Uploaded</span>
-                            <div className="max-w-[140px] truncate text-[11px] text-slate-600" title={line.technicalOffer.fileName}>
-                              {line.technicalOffer.fileName}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]">TDS Missing</span>
-                        )}
-                      </div>
+                      <TechQuoteTdsStatus line={line} onOpenApproved={onOpenApprovedTds} />
                       {line.technicalSheet && (
                         <div className="space-y-0.5 border-t border-slate-200 pt-1">
                           <span className="inline-flex items-center border border-[#0050a2] bg-[#eef5fc] px-1.5 py-0.5 text-[11px] font-semibold text-[#0050a2]" title="Visible to Technical Office and Costing only (hidden from Sales)">

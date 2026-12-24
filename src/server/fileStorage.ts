@@ -5,13 +5,15 @@ import { getPrisma } from './db';
 import { RequestActor } from './auth';
 import { issue } from '../platform/errors/domainError';
 
-const STORAGE_ROOT = path.resolve(process.env.STORAGE_ROOT || path.join(process.cwd(), '.storage'));
+/** Read when used, so a test can point it at a folder of its own. */
+const storageRoot = () => path.resolve(process.env.STORAGE_ROOT || path.join(process.cwd(), '.storage'));
 
 function safeStoragePath(storageKey: string) {
   const key = String(storageKey || '').trim();
   if (!key || key.includes('\\') || key.includes('..') || path.isAbsolute(key)) throw issue('VALIDATION_FAILED', 'Invalid storage key.');
-  const resolved = path.resolve(STORAGE_ROOT, key);
-  if (!resolved.startsWith(`${STORAGE_ROOT}${path.sep}`)) throw issue('VALIDATION_FAILED', 'Invalid storage key.');
+  const root = storageRoot();
+  const resolved = path.resolve(root, key);
+  if (!resolved.startsWith(`${root}${path.sep}`)) throw issue('VALIDATION_FAILED', 'Invalid storage key.');
   return resolved;
 }
 
@@ -89,6 +91,8 @@ export async function deleteUnusedStoredFile(id: string) {
         caseAttachments: none,
         marketMetalImportBatches: none,
         importSourceFiles: none,
+        cableImportTds: none,
+        cableTds: none,
       },
     });
     if (count === 1) await fs.rm(safeStoragePath(file.storageKey), { force: true });

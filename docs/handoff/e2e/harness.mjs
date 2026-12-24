@@ -336,6 +336,17 @@ export class Session {
     return dt;
   }
 
+  /** Several files chosen together in one file input: [{ name, content, mime }]. */
+  async uploadMany(inputEl, files) {
+    const w = this.window;
+    const list = files.map((f) => new w.File([f.content], f.name, { type: f.mime || 'application/pdf' }));
+    list.item = (i) => list[i];
+    Object.defineProperty(inputEl, 'files', { configurable: true, get: () => list });
+    inputEl.dispatchEvent(new w.Event('change', { bubbles: true }));
+    this.log('[upload]', files.map((f) => f.name).join(', '));
+    await this.settle(150);
+  }
+
   /** Navigate inside the SPA (like clicking a link / using the back button). */
   async go(urlPath) {
     this.window.history.pushState({}, '', urlPath);

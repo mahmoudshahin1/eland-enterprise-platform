@@ -2,6 +2,7 @@
  * Client for /api/quotation-flow: the Technical Office path for Sales quotations.
  * Every screen of the path (Sales, Technical Office, Procurement, Costing, Planning) uses this file.
  */
+import type { ApprovedDrumSuggestion } from '../domain/approvedCableDrum';
 import type { ContainerStudyView } from '../domain/containerStudy/containerStudyView';
 import { HttpError, httpClient } from '../api/httpClient';
 import { fileToBase64 } from './rfqIntakeApiService';
@@ -175,7 +176,7 @@ export interface FlowListRow {
   /** R13-3: the one department that owns the quotation now. */
   owner?: FlowOwner;
   /** Planning list (R13-4): the quotation's newest Sales Order, or null. */
-  salesOrder?: { id: string; salesOrderNumber: string; status: string; revisionNo: number } | null;
+  salesOrder?: { id: string; salesOrderNumber: string; status: string; revisionNo: number; amendmentPending?: boolean } | null;
   /** R13-3: "Read only — owned by {department}" when the viewer's department is not the owner. */
   readOnlyBanner?: string | null;
   /** Who holds it, or for a finished or returned one who worked on it last; null in the box. */
@@ -431,6 +432,13 @@ export interface ManualPackingRowBody {
   pieces?: number | null;
 }
 
+export interface ApprovedTdsSummary {
+  fileName: string;
+  versionNo: number;
+  approvedByName: string | null;
+  approvedAt: string;
+}
+
 export interface TechnicalLine {
   id: string;
   lineNumber: number;
@@ -463,6 +471,12 @@ export interface TechnicalLine {
   /** True for a cable built from parameters or designed by the engineer (not in the Cable Master). */
   isCustom?: boolean;
   technicalOffer: TechnicalOfferFile | null;
+  /** R13-14.3: the approved TDS of the line's cable version; it covers the line without an upload. */
+  approvedTds?: ApprovedTdsSummary | null;
+  /** R13-14.6: the cable's approved default drum and length per drum: a suggestion for Cutting & Drums, or null. */
+  approvedDrum?: ApprovedDrumSuggestion | null;
+  /** Why the approved TDS of the cable does not cover this line (it is for another version), or null. */
+  approvedTdsNote?: string | null;
   /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */
   technicalSheet?: TechnicalOfferFile | null;
   /** The design file kept on a custom cable. */
@@ -1072,6 +1086,8 @@ export const quotationFlowApi = {
     httpClient.del<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(attachmentId)}`, { token }),
   downloadTechnicalOffer: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(file.id)}`, file.fileName),
+  downloadApprovedTds: (token: string, inquiryId: string, lineId: string, tds: ApprovedTdsSummary) =>
+    download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/approved-tds`, tds.fileName),
   uploadTechnicalSheet: async (token: string, inquiryId: string, lineId: string, file: File) =>
     httpClient.post<TechnicalQuotation>(
       `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet`,

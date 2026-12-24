@@ -17,15 +17,9 @@ export interface CableVersionContext {
 }
 
 export async function setCableVersionContext(tx: Prisma.TransactionClient, ctx: CableVersionContext): Promise<void> {
-  const settings: Array<[string, string]> = [
-    ['app.cable_version_by', ctx.by?.trim() ?? ''],
-    ['app.cable_version_reason', ctx.reason?.trim().slice(0, 500) ?? ''],
-    ['app.cable_version_batch', ctx.batch?.trim() ?? ''],
-    ['app.cable_version_bom', ctx.bomVersionId?.trim() ?? ''],
-  ];
-  for (const [name, value] of settings) {
-    await tx.$queryRaw`SELECT set_config(${name}, ${value}, true)`;
-  }
+  // One round trip for all four.
+  await tx.$queryRaw`SELECT set_config('app.cable_version_by', ${ctx.by?.trim() ?? ''}, true), set_config('app.cable_version_reason', ${ctx.reason?.trim().slice(0, 500) ?? ''}, true),
+    set_config('app.cable_version_batch', ${ctx.batch?.trim() ?? ''}, true), set_config('app.cable_version_bom', ${ctx.bomVersionId?.trim() ?? ''}, true)`;
 }
 
 /** Runs a cable write in a transaction that carries the context. A caller already inside a transaction calls setCableVersionContext itself. */

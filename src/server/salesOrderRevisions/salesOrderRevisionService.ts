@@ -13,6 +13,8 @@ import { salesOrderLineData } from '../inquiryPortalLifecycleRepository';
 import { releaseCapabilities } from '../salesOrderReleaseService';
 import { findFamilyLiveOrder } from './salesOrderFamily';
 import {
+  amendmentOrderRefusal,
+  amendmentQuotationRefusal,
   compareRevisionContent,
   readHeaderSnapshot,
   readLineSnapshot,
@@ -74,6 +76,10 @@ export interface SalesOrderRevisionsView {
   canApprove: boolean;
   /** Why the viewer cannot approve (shown beside a pending amendment), or null. */
   approveBlockedReason: string | null;
+  /** Why the order itself can no longer be amended, or the waiting amendment no longer approved, whoever is looking; or null. */
+  orderRefusal: string | null;
+  /** The order was already sent to the ERP (the one refusal after which the screen still says where the amendment came from). */
+  sentToErp: boolean;
 }
 
 /** Internal users who may read the order. Customers never read revisions. */
@@ -164,15 +170,20 @@ export async function loadSalesOrderRevisionsView(idOrNumber: string, actor: Req
   const current = revisions[revisions.length - 1];
   let canApprove = false;
   let approveBlockedReason: string | null = null;
+  const ofOrder = amendmentOrderRefusal({ orderStatus: order.status, integrationStatus: order.integrationStatus });
+  let orderRefusal: string | null = ofOrder?.message ?? null;
   if (pending) {
+    // The approval's own check of the prepared quotation version, so the button is not offered where the approval would refuse it.
+    orderRefusal ??= amendmentQuotationRefusal(
+      await prisma.commercialQuotation.findUnique({ where: { id: pending.toQuotationId }, select: { status: true, commercialApprovalStatus: true, fulfillmentType: true, supersededByQuotationId: true } })
+    );
     const inquiry = order.inquiryId
       ? await prisma.commercialInquiry.findUnique({ where: { id: order.inquiryId }, select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true } })
       : null;
     approveBlockedReason = inquiry
       ? await salesOfferOwnerRefusalFor(inquiry, { id: actor.id, roles: actor.roles, role: actor.role }, 'SO_AMENDMENT')
       : 'The order has no quotation, so nobody can be named its Sales owner.';
-    if (!approveBlockedReason && order.status === 'CANCELLED') approveBlockedReason = 'The Sales Order is cancelled, so it cannot be amended.';
-    if (!approveBlockedReason && order.integrationStatus !== 'NOT_SENT') approveBlockedReason = 'Order already sent to the ERP: the amendment stays pending and nothing is sent.';
+    approveBlockedReason ??= orderRefusal;
     canApprove = approveBlockedReason === null;
   }
   return {
@@ -187,6 +198,8 @@ export async function loadSalesOrderRevisionsView(idOrNumber: string, actor: Req
     pending,
     canApprove,
     approveBlockedReason,
+    orderRefusal,
+    sentToErp: ofOrder?.code === 'ORDER_SENT_TO_ERP',
   };
 }
 

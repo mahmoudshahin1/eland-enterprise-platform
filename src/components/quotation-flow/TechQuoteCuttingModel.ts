@@ -6,6 +6,7 @@
 import type { DrumScheduleRow } from '../common/DrumCuttingScheduleTable';
 import type { DrumScheduleValue, TechnicalLine } from '../../services/quotationFlowApiService';
 import type { LineTolerancePercent } from '../../domain/technicalOfficeLine';
+import { approvedDrumRows, type ApprovedDrumSuggestion } from '../../domain/approvedCableDrum';
 
 const num = (v: unknown): number => {
   if (v === null || v === undefined || v === '') return NaN;
@@ -29,6 +30,11 @@ export function blankPanelRow(tolerance: LineTolerancePercent): DrumScheduleRow 
   };
 }
 
+/** R13-14.6: the drum lines suggested from the cable's approved drum for the required length, with the line tolerance. */
+export function approvedPanelRows(suggestion: ApprovedDrumSuggestion, requiredM: number | null, tolerance: LineTolerancePercent): DrumScheduleRow[] {
+  return approvedDrumRows(suggestion, requiredM).map((r) => ({ ...blankPanelRow(tolerance), drumCode: r.drumCode, noOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM }));
+}
+
 /** The saved drums of a line as the panel's rows; a line with no drums starts with none. */
 export function panelRowsFromLine(line: Pick<TechnicalLine, 'id' | 'drumSchedule'>): DrumScheduleRow[] {
   return (line.drumSchedule?.rows ?? []).map((r, i) => ({
@@ -42,12 +48,20 @@ export function panelRowsFromLine(line: Pick<TechnicalLine, 'id' | 'drumSchedule
   }));
 }
 
+/** What makes a drum line: the parts its completeness and its signature are read from. */
+type DrumLineParts = Pick<DrumScheduleRow, 'drumCode' | 'noOfDrums' | 'cuttingLengthM'>;
+
 const isBlank = (r: DrumScheduleRow) => !String(r.drumCode || '').trim() && !(num(r.cuttingLengthM) > 0);
-const isComplete = (r: DrumScheduleRow) => Boolean(String(r.drumCode || '').trim()) && Number.isInteger(num(r.noOfDrums)) && num(r.noOfDrums) > 0 && num(r.cuttingLengthM) > 0;
+const isComplete = (r: DrumLineParts) => Boolean(String(r.drumCode || '').trim()) && Number.isInteger(num(r.noOfDrums)) && num(r.noOfDrums) > 0 && num(r.cuttingLengthM) > 0;
 
 /** True when at least one drum line has a drum, a whole number of drums and a cutting length. */
 export function hasCompleteRow(rows: DrumScheduleRow[]): boolean {
   return rows.some(isComplete);
+}
+
+/** A line with something typed or chosen on it (a new line counts one drum) that is not yet a whole drum line. */
+export function hasHalfFilledRow(rows: DrumScheduleRow[]): boolean {
+  return rows.some((r) => !isComplete(r) && (Boolean(String(r.drumCode || '').trim()) || String(r.cuttingLengthM ?? '') !== '' || String(r.noOfDrums) !== '1'));
 }
 
 /** What stops Save: a half-filled drum line. Empty lines are left out. */
@@ -62,7 +76,7 @@ export function panelRowsProblem(rows: DrumScheduleRow[]): string | null {
 }
 
 /** Drums, counts and lengths only: the same drums give the same signature whatever their tolerance. */
-export function drumRowsSignature(rows: DrumScheduleRow[]): string {
+export function drumRowsSignature(rows: DrumLineParts[]): string {
   return rows
     .filter(isComplete)
     .map((r) => `${String(r.drumCode).trim()}x${num(r.noOfDrums)}@${num(r.cuttingLengthM)}`)

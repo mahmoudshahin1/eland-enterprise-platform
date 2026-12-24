@@ -32,8 +32,13 @@ import {
   getInquiryLineAttachmentContent,
   upsertInquiryLineAttachment,
 } from './attachmentRepository';
+import { shownApprovedTds, type ApprovedTdsFile } from './approvedLineTds';
+import { readStoredFile } from './fileStorage';
+import { approvedTdsOtherVersionNote, type LineTdsChoice } from '../domain/approvedCableTds';
 import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere, listDrums } from './masterDataRepository';
+import { approvedDrumsOfLines } from './approvedCableDrums';
+import { APPROVED_DRUM_SOURCE_WORDS, approvedDrumMisfit, approvedDrumRows, type ApprovedDrumSuggestion } from '../domain/approvedCableDrum';
 import { formatCableColourCoding, withCableConstructionFill } from '../domain/cableConstructionFill';
 import { parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
 import { inquiryDrumScheduleHasPhysicalPopulation, inquiryDrumSchedulePlanSource, parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
@@ -220,6 +225,11 @@ function withoutKind<T extends { kind: string }>(file: T): Omit<T, 'kind'> {
   return rest;
 }
 
+function approvedTdsView(choice: LineTdsChoice<ApprovedTdsFile> | undefined) {
+  const tds = choice?.tds;
+  return tds ? { fileName: tds.fileName, versionNo: tds.versionNo, approvedByName: tds.approvedByName, approvedAt: tds.approvedAt.toISOString() } : null;
+}
+
 /** The technical view: no price, cost, currency, payment or delivery terms. */
 export async function getTechnicalOfficeQuotation(inquiryId: string, actor: RequestActor) {
   await requireContentViewer(actor, inquiryId);
@@ -252,6 +262,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const byMaterial = new Map(cables.map((c) => [c.materialNumber, c]));
   // R13-10A: each line shows and plans with the cable version it was made with (its design and weight as they were), not the cable's latest.
   const cableVersions = await lineCableVersionInfo(inquiry.lines);
+  // R13-14.3: the approved TDS of each line's cable version.
+  const approvedTds = await shownApprovedTds(prisma, inquiry.id, inquiry.lines);
   const cableOf = (l: { id: string; materialNumber: string | null }) => (l.materialNumber ? cableAsOfVersion(byMaterial.get(l.materialNumber), cableVersions.get(l.id)) : undefined);
   // R13-7A: the packing of each cable whose Packing button is on (lines with it off cost no query).
   const packings = await resolveLinePackings(
@@ -265,6 +277,11 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       cable: packingCableForLine(l, cableOf(l) ?? null),
     }))
   );
+  // R13-14.6: the approved default drum of each cable, a suggestion only, with what it holds of the line's cable.
+  const approvedDrums = await approvedDrumsOfLines(prisma, inquiry, inquiry.lines.map((l) => {
+    const master = cableOf(l);
+    return { id: l.id, materialNumber: l.materialNumber, engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
+  }));
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
   const drumCodes = [
     ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean)),
@@ -389,6 +406,11 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
         newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables),
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
+        approvedTds: approvedTdsView(approvedTds.get(l.id)),
+        /** R13-14.6: the cable's approved default drum and length per drum, offered when nothing is entered; or null. */
+        approvedDrum: approvedDrums.get(l.id) ?? null,
+        /** Why the approved TDS of the cable does not cover this line (another version), or null. */
+        approvedTdsNote: approvedTdsOtherVersionNote(approvedTds.get(l.id)!),
         technicalSheet: canSeeTechSheet && techSheetFile ? withoutKind(techSheetFile) : null,
         designFile: designFile ? withoutKind(designFile) : null,
         // The − side of the line tolerance (the + side is cableTolerancePercent); null when not set.
@@ -803,8 +825,25 @@ export async function recalculateTechnicalOfficeLine(inquiryId: string, lineId: 
   requireEngineer(actor);
   const line = await assertLineOfInquiry(inquiryId, lineId);
   assertWritable(line.inquiry, actor);
-  const result = await autoOptimizeInquiryLineDrumSchedule(line.inquiryId, lineId, { totalLengthM: body.totalLengthM, cableTolerancePercent: body.cableTolerancePercent }, actor);
-  await recordTechnicalActivity(line.inquiryId, actor, 'DRUMS_RECALCULATED', `Line ${line.lineNumber}: drums recalculated, ${result.summary?.expression ?? 'saved'}.`);
+  // R13-14.6: the cable's approved drum ranks before the best fit, when it holds the length. A plan set by hand is left to the automatic
+  // path, which refuses it.
+  const length = parseAutoOptimizeTotalLength(body.totalLengthM);
+  const byHand = inquiryDrumSchedulePlanSource(parseInquiryDrumSchedule(line.drumSchedule)) === 'MANUAL';
+  const tolerance = toleranceOf(body.cableTolerancePercent, line);
+  const { use, misfit } = length != null && !byHand ? await approvedChoice(line, length, tolerance) : NO_APPROVED;
+  let done: string;
+  if (use && length != null) {
+    done = await saveApprovedDrums(line, use, length, tolerance, actor);
+  } else {
+    try {
+      const result = await autoOptimizeInquiryLineDrumSchedule(line.inquiryId, lineId, { totalLengthM: body.totalLengthM, cableTolerancePercent: body.cableTolerancePercent }, actor);
+      done = withMisfit(result.summary?.expression ?? 'saved', misfit);
+    } catch (e) {
+      if (misfit && e instanceof Error) throw new QuotationFlowError(`${misfit} ${e.message}`, 'VALIDATION_FAILED');
+      throw e;
+    }
+  }
+  await recordTechnicalActivity(line.inquiryId, actor, 'DRUMS_RECALCULATED', `Line ${line.lineNumber}: drums recalculated, ${done}.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
@@ -815,6 +854,47 @@ export interface DrumSuggestion {
   rows: Array<{ drumCode: string; noOfDrums: number; cuttingLengthM: number; drumTolerancePercent: number }>;
   summary: { drumCount: number; totalLengthM: number; expression: string };
   warnings: string[];
+  /** R13-14.6: set when the drums are the cable's approved default and not the best fit. */
+  source?: 'APPROVED_CABLE_DRUMS';
+}
+
+interface ApprovedChoice {
+  /** The approved drum, when it is the one to use. */
+  use: ApprovedDrumSuggestion | null;
+  /** Why the cable's approved drum is not used, in the capacity rule's words; null when it is, or there is none. */
+  misfit: string | null;
+}
+
+const NO_APPROVED: ApprovedChoice = { use: null, misfit: null };
+
+/** R13-14.6: the cable's approved drum for this length and + tolerance: to use, or why not (then the best fit is taken). */
+async function approvedChoice(line: DrumLine & { inquiryId: string }, lengthM: number, tolerancePercent: number): Promise<ApprovedChoice> {
+  const prisma = prismaOrThrow();
+  const inquiry = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: line.inquiryId }, select: { id: true, commercialMetadata: true } });
+  const cable = line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } }) : null;
+  const engineering = technicalLineEngineering({ masterDiameterMm: cable?.diameter, masterWeightKgPerKm: cable?.weight, configurationPayload: line.configurationPayload, description: line.cableDescription ?? null });
+  const approved = (await approvedDrumsOfLines(prisma, inquiry, [{ id: line.id, materialNumber: line.materialNumber, engineering }])).get(line.id);
+  if (!approved) return NO_APPROVED;
+  const misfit = approvedDrumMisfit(approved, lengthM, tolerancePercent);
+  return { use: misfit ? null : approved, misfit };
+}
+
+/** The + tolerance typed for this call, else the line's. */
+function toleranceOf(typed: unknown, line: DrumLine): number {
+  const n = Number(typed);
+  return typed != null && typed !== '' && Number.isFinite(n) && n >= 0 ? n : effectiveLineTolerance(line).plusPercent;
+}
+
+/** A Recalculate message that also says why the approved drum was passed over. */
+const withMisfit = (done: string, misfit: string | null) => (misfit ? `${done}. ${misfit.replace(/\.$/, '')}` : done);
+
+const drumExpression = (rows: ReadonlyArray<{ noOfDrums: number; cuttingLengthM: number }>) => rows.map((r) => `${r.noOfDrums} × ${r.cuttingLengthM} m`).join(' + ');
+
+/** Recalculate with the cable's approved drum: saved as an automatic plan, the way the best fit is. Returns what was done, in words. */
+async function saveApprovedDrums(line: { id: string; inquiryId: string }, approved: ApprovedDrumSuggestion, lengthM: number, tolerancePercent: number, actor: RequestActor): Promise<string> {
+  const rows = approvedDrumRows(approved, lengthM).map((r) => ({ ...r, drumTolerancePercent: tolerancePercent }));
+  await confirmInquiryDrumSchedule(line.inquiryId, line.id, { rows, cableTolerancePercent: tolerancePercent, planSource: 'AUTO' }, actor);
+  return `${drumExpression(rows)} on ${approved.drumCode}, ${APPROVED_DRUM_SOURCE_WORDS}`;
 }
 
 type DrumLine = {
@@ -846,11 +926,26 @@ async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: numbe
 const NO_ENGINEERING_MESSAGE = 'This cable has no diameter or weight (Cable Master or the line), so drums cannot be proposed.';
 
 /** The drums the optimizer proposes for one cable and length. Reads only; nothing is saved. */
-async function proposeDrums(line: DrumLine, totalLengthInput: unknown, toleranceInput: unknown): Promise<DrumSuggestion> {
+async function proposeDrums(line: DrumLine & { inquiryId?: string }, totalLengthInput: unknown, toleranceInput: unknown): Promise<DrumSuggestion> {
   const totalLengthM = parseAutoOptimizeTotalLength(totalLengthInput);
   if (totalLengthM == null) throw new QuotationFlowError('Enter a required length above zero first.', 'VALIDATION_FAILED');
+  // R13-14.6: the cable's approved drum ranks before the best fit, when it holds the length.
+  const tolerance = toleranceOf(toleranceInput, line);
+  const { use, misfit } = line.inquiryId ? await approvedChoice({ ...line, inquiryId: line.inquiryId }, totalLengthM, tolerance) : NO_APPROVED;
+  if (use) {
+    const rows = approvedDrumRows(use, totalLengthM).map((r) => ({ ...r, drumTolerancePercent: tolerance }));
+    return {
+      lineId: line.id,
+      totalLengthM,
+      cableTolerancePercent: tolerance,
+      rows,
+      summary: { drumCount: rows.reduce((n, r) => n + r.noOfDrums, 0), totalLengthM, expression: drumExpression(rows) },
+      warnings: [],
+      source: 'APPROVED_CABLE_DRUMS',
+    };
+  }
   const engineering = await knownLineEngineering(line);
-  if (!engineering) throw new QuotationFlowError(NO_ENGINEERING_MESSAGE, 'VALIDATION_FAILED');
+  if (!engineering) throw new QuotationFlowError(misfit ? `${misfit} ${NO_ENGINEERING_MESSAGE}` : NO_ENGINEERING_MESSAGE, 'VALIDATION_FAILED');
   const allowedDrumCodes = await allowedDrumCodesForLine(prismaOrThrow(), line.id);
   const { cableTolerancePercent, built } = buildAutoDrumProposal({
     drums: await listDrums(),
@@ -864,14 +959,14 @@ async function proposeDrums(line: DrumLine, totalLengthInput: unknown, tolerance
     storedTolerancePercent: parseInquiryDrumSchedule(line.drumSchedule)?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent,
   });
-  if (built.ok === false) throw new QuotationFlowError(built.reason, 'VALIDATION_FAILED');
+  if (built.ok === false) throw new QuotationFlowError(misfit ? `${misfit} ${built.reason}` : built.reason, 'VALIDATION_FAILED');
   return {
     lineId: line.id,
     totalLengthM,
     cableTolerancePercent,
     rows: built.rows.map((r) => ({ drumCode: r.drumCode, noOfDrums: r.noOfDrums, cuttingLengthM: r.cuttingLengthM, drumTolerancePercent: r.drumTolerancePercent })),
     summary: built.summary,
-    warnings: built.warnings,
+    warnings: misfit ? [misfit, ...built.warnings] : built.warnings,
   };
 }
 
@@ -923,6 +1018,16 @@ export async function recalculateTechnicalOfficeQuotation(inquiryId: string, act
       continue;
     }
     const length = num(line.requestedLengthMeters);
+    // R13-14.6: the cable's approved drum ranks before the best fit, when it holds the length.
+    const { use, misfit } = length && length > 0 ? await approvedChoice({ ...line, inquiryId: inquiry.id }, length, effectiveLineTolerance(line).plusPercent) : NO_APPROVED;
+    if (use) {
+      try {
+        results.push({ ...base, status: 'UPDATED', message: await saveApprovedDrums({ id: line.id, inquiryId: inquiry.id }, use, length!, effectiveLineTolerance(line).plusPercent, actor) });
+      } catch (e) {
+        results.push({ ...base, status: 'FAILED', message: e instanceof Error ? e.message : 'The drums could not be worked out.' });
+      }
+      continue;
+    }
     if (!line.materialNumber && !(await knownLineEngineering(line))) {
       results.push({ ...base, status: 'SKIPPED', message: 'Not in the Cable Master and no diameter or weight on the line: set the drums by hand.' });
       continue;
@@ -936,7 +1041,7 @@ export async function recalculateTechnicalOfficeQuotation(inquiryId: string, act
       const cableTolerancePercent = effectiveLineTolerance(line).plusPercent;
       if (line.materialNumber) {
         const done = await autoOptimizeInquiryLineDrumSchedule(inquiry.id, line.id, { totalLengthM: length, cableTolerancePercent }, actor);
-        results.push({ ...base, status: 'UPDATED', message: done.summary?.expression ?? 'Drums updated.' });
+        results.push({ ...base, status: 'UPDATED', message: withMisfit(done.summary?.expression ?? 'Drums updated.', misfit) });
       } else {
         // A custom cable: the same engine with the diameter and weight the line carries.
         const proposal = await proposeDrums(line, length, cableTolerancePercent);
@@ -944,7 +1049,8 @@ export async function recalculateTechnicalOfficeQuotation(inquiryId: string, act
         results.push({ ...base, status: 'UPDATED', message: proposal.summary.expression });
       }
     } catch (e) {
-      results.push({ ...base, status: 'FAILED', message: e instanceof Error ? e.message : 'The drums could not be worked out.' });
+      const failed = e instanceof Error ? e.message : 'The drums could not be worked out.';
+      results.push({ ...base, status: 'FAILED', message: misfit ? `${misfit} ${failed}` : failed });
     }
   }
   const updated = results.filter((r) => r.status === 'UPDATED').length;
@@ -994,6 +1100,16 @@ export async function readTechnicalOffer(inquiryId: string, lineId: string, atta
   await assertLineOfInquiry(inquiryId, lineId);
   // The technical offer, or any other file of the line (a design file), but never the Costing-only Technical Sheet.
   return getInquiryLineAttachmentContent(lineId, attachmentId, { exclude: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET });
+}
+
+/** R13-14.3: the approved TDS the line shows, before and after Release. Only that PDF, never a BOM. */
+export async function readApprovedTds(inquiryId: string, lineId: string, actor: RequestActor) {
+  await requireContentViewer(actor, inquiryId);
+  const line = await assertLineOfInquiry(inquiryId, lineId);
+  const tds = (await shownApprovedTds(prismaOrThrow(), line.inquiryId, [line])).get(line.id)?.tds;
+  if (!tds) throw new QuotationFlowError('This line has no approved TDS.', 'NOT_FOUND');
+  const { content } = await readStoredFile({ userType: 'internal', name: 'approved-tds-reader' } as RequestActor, tds.storedFileId);
+  return { fileName: tds.fileName, mimeType: 'application/pdf', content };
 }
 
 /** Costing-only Technical Sheet / BOM uploaded by the Technical Office (hidden from Sales). */

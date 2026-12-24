@@ -16,6 +16,7 @@ import { fetchDrumScheduleDocument, fetchV2QuotationDocument, type V2QuotationDt
 import { DEFAULT_VIP_CABLES } from '../customer/vipCableCatalogData';
 import { TdsViewerModal } from '../tds/TdsViewer';
 import { TdsMultiDocumentPanel } from '../tds/TdsMultiDocumentPanel';
+import { MissingDataPriceWarning } from '../common/MissingDataPriceWarning';
 import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
   NOT_SET,
@@ -382,6 +383,9 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
         .vip-document-panel-content.is-collapsed { max-height: 0; overflow: hidden; }
         .vip-document-panel-content.is-expanded { max-height: none; overflow: visible; }
       `}</style>
+
+      {/* Above the offer and outside its closed panel: read without opening anything. */}
+      <MissingDataPriceWarning warnings={quotation?.priceWarnings} />
 
       {/* Commercial Offer document controls and collapsible content */}
       <section className="vip-commercial-offer-panel overflow-hidden rounded-none border border-slate-200 bg-white shadow-sm">

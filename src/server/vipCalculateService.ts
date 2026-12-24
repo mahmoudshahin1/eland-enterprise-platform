@@ -45,6 +45,7 @@ import { approvedCatalogCableCanCalculate } from '../domain/importedCableCalcula
 import { messagesWithoutMaterials } from './bomAccess';
 import { isInternalActor, isVipCustomer, projectCalculateLineForActor } from './commercialProjection';
 import { projectCalculateResultForActor as projectPortalCalculateResult } from '../domain/calculateResultProjection';
+import { missingDataPriceWarnings } from '../domain/vipPriceWarnings';
 import {
   parseInquiryDrumSchedule,
   shouldAutoOptimizeVipDrumPlan,
@@ -105,6 +106,8 @@ export interface VipCalculateResult {
   partial?: boolean;
   /** Customer-safe, non-blocking notice that some components are pending pricing (no component detail). */
   pricingWarning?: import('../domain/calculateResultProjection').CustomerPricingWarning;
+  /** Owner decision 24 Dec: the price was worked out with missing data; the sentences the VIP customer and Sales read. */
+  priceWarnings?: string[];
 }
 
 export function projectCalculateResultForActor(
@@ -657,6 +660,9 @@ async function calculateInquiryOnTarget(
   const pricedQuotation = await persistV2QuotationPricingForVipCalculate(inquiry.id, actor, {
     vipCalculateSnapshot: buildVipCalculateSnapshot(optionalComponents),
   });
+  // Owner decision 24 Dec: the price is worked out as before when data is missing, and the answer says so.
+  const priceWarnings = missingDataPriceWarnings(pricedQuotation);
+  const warned = priceWarnings.length > 0 ? { priceWarnings } : {};
 
   let financialOffer: VipCalculateResult['financialOffer'] = null;
   try {
@@ -731,6 +737,7 @@ async function calculateInquiryOnTarget(
       financialOffer: null,
       decision5Status: DECISION5_STATUS,
       idempotent: false,
+      ...warned,
     };
   }
 
@@ -798,6 +805,7 @@ async function calculateInquiryOnTarget(
     financialOffer,
     decision5Status: DECISION5_STATUS,
     idempotent: !quotationCreated && !options?.recalculate,
+    ...warned,
   };
 }
 

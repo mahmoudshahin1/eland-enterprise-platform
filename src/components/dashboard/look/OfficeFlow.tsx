@@ -1,5 +1,5 @@
 /** What came to the Technical Office, what is there and what left it, and each engineer's day (R13-15). Counts are the server's. */
-import React from 'react';
+import React, { useCallback } from 'react';
 import type { DashboardState, OfficeListKey, StatePeriod } from '../../../domain/dashboardStates';
 import { STATE_PERIOD_WORDS } from '../../../domain/dashboardStates';
 import type { OfficeManagerFigures } from '../../../services/dashboardStatesApiService';
@@ -44,6 +44,12 @@ const Bar: React.FC<{ value: number; top: number; tone: 'dl-in' | 'dl-out'; hint
 export const ThreeParts: React.FC<{ figures: OfficeManagerFigures; onList: (list: DashboardState) => void }> = ({ figures, onList }) => {
   const { moves, withTheOffice, states } = figures;
   const top = Math.max(1, ...moves.days.flatMap((d) => [d.cameIn, d.wentOut]));
+  const newest = moves.days[moves.days.length - 1]?.day;
+  // On a phone the days scroll inside their box, which opens at the newest day. Only the box moves, and only when it is first shown or a new
+  // day arrives, so a refresh leaves the reader where they were. On a wide screen there is nothing to scroll.
+  const openAtNewest = useCallback((box: HTMLDivElement | null) => {
+    if (box) box.scrollLeft = box.scrollWidth;
+  }, [newest]);
   return (
     <LookPanel title="In and out of the Technical Office" hint={moves.days.length ? `Since ${dayLabel(moves.days[0].day)}` : undefined} testId="three-parts">
       <div className="grid gap-2 sm:grid-cols-3">
@@ -77,7 +83,7 @@ export const ThreeParts: React.FC<{ figures: OfficeManagerFigures; onList: (list
           <span className="inline-flex items-center gap-1"><span className="dl-in inline-block h-2.5 w-2.5" aria-hidden /> Came in</span>
           <span className="inline-flex items-center gap-1"><span className="dl-out inline-block h-2.5 w-2.5" aria-hidden /> Went out</span>
         </p>
-        <div className="flex gap-2">
+        <div ref={openAtNewest} className="dl-days flex gap-2" data-testid="moves-days">
           {moves.days.map((d) => (
             <div key={d.day} className="min-w-0 flex-1 text-center">
               <div className="flex h-24 items-end justify-center gap-[2px]">

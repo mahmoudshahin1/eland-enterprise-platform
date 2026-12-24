@@ -5,6 +5,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
+import { readFileSync } from 'node:fs';
 import { installDom, mount, skip, type TestUser } from '../domTestHarness';
 import { EngineerHomePanel } from '../../home/EngineerHomePanel';
 import { SalesTechnicalPathWorkspace } from '../../quotation-flow/SalesTechnicalPathWorkspace';
@@ -159,6 +160,60 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
     assert.equal((post.body as { targetUserId: string }).targetUserId, 'e2');
     await page.waitFor(() => page.text().includes('Q26-00002 is assigned.'), 'the notice');
     assert.ok(page.button('Reassign', page.byTestId('needs-late')), 'work someone has reads Reassign');
+  });
+
+  // R13-16: jsdom lays nothing out, so this pins the structure the phone rules of pilot-tokens.css act on.
+  it('Technical Office manager on a phone: every day stays on the chart in its own box, and the rows with a button stack', async () => {
+    const page = await start(officeScreen, true);
+    const box = page.byTestId('moves-days');
+    assert.ok(box.classList.contains('dl-days'));
+    assert.equal(box.children.length, officeManager.moves.days.length, 'no day is dropped');
+    const rows = page.all('[data-testid="needs-you-now"] [data-testid="work-row"]');
+    assert.ok(rows.length > 0);
+    for (const row of rows) {
+      assert.ok(row.classList.contains('dl-row-stack'));
+      assert.ok(row.lastElementChild?.matches('button.dl-btn'), 'the button comes after the name and the facts');
+      assert.ok(row.querySelector('.dl-age'));
+    }
+    const css = readFileSync('src/components/ui/pilot/pilot-tokens.css', 'utf8');
+    const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
+    assert.match(phone, /\.dash-look \.dl-days \{ overflow-x: auto;/);
+    assert.match(phone, /\.dash-look \.dl-row-stack \{ flex-direction: column;/);
+    assert.match(phone, /\.dash-look \.dl-days > \* \{ flex: 1 0 2\.75rem; \}/, 'a day keeps a readable width');
+    assert.match(phone, /\.dash-look \.dl-row-stack > \.dl-btn \{[^}]*min-height: 40px;/, 'a finger can press Assign');
+    assert.ok(!css.slice(0, css.indexOf('@media (max-width: 639px)')).includes('.dl-days'), 'a wide screen is as before');
+  });
+
+  it('Technical Office manager: the days box opens at the newest day, scrolls only itself, and a refresh leaves it where the reader put it', async () => {
+    env = installDom(officeScreen.user, server(officeScreen.scope, { newLook: true }));
+    // jsdom lays nothing out: give every element a width to scroll, and remember what is scrolled.
+    const proto = (globalThis as unknown as { window: { HTMLElement: { prototype: object } } }).window.HTMLElement.prototype;
+    const scrolled = new Map<HTMLElement, number>();
+    Object.defineProperty(proto, 'scrollWidth', { configurable: true, get: () => 720 });
+    Object.defineProperty(proto, 'scrollLeft', {
+      configurable: true,
+      get(this: HTMLElement) { return scrolled.get(this) ?? 0; },
+      set(this: HTMLElement, v: number) { scrolled.set(this, v); },
+    });
+    ui = await mount(officeScreen.element, officeScreen.url);
+    const page = ui;
+    await page.waitFor(() => page.all('[data-testid="moves-days"]').length === 1 && !page.text().includes('Loading…'), 'the chart');
+    const box = page.byTestId('moves-days');
+    assert.equal(box.scrollLeft, 720, 'at the newest day');
+    assert.deepEqual([...scrolled.keys()], [box], 'nothing else was scrolled');
+    box.scrollLeft = 100;
+    const reads = () => env!.calls.filter((c) => c.url.includes('manager-states')).length;
+    const before = reads();
+    await page.click(page.button('Refresh'));
+    await page.waitFor(() => reads() > before && !page.text().includes('Loading…'), 'the refresh');
+    assert.equal(page.byTestId('moves-days').scrollLeft, 100);
+  });
+
+  it('a row with no button (the engineer\'s own list) does not stack', async () => {
+    const page = await start(SCREENS[3], true);
+    assert.equal(page.all('[data-testid="work-row"]').length, 3);
+    assert.equal(page.all('.dl-row-stack').length, 0);
+    assert.equal(page.all('[data-testid="moves-days"]').length, 0);
   });
 
   it('Technical Office manager: the period asks the server for that period, and the finished card opens it', async () => {

@@ -123,6 +123,7 @@ model CableMaster {
   bomVersions         BomVersion[]
   cableVersions       CableVersion[]
   cableStandards      CableStandard[]
+  approvedDrums       CableDrum[]
 
   @@index([fulfillmentPolicy])
   @@index([visibilityScope, ownerCustomerId])
@@ -1896,6 +1897,10 @@ model CommercialInquiryLineAttachment {
   source                  String                 @default("MANUAL_UPLOAD")
   cableMasterAttachmentId String?
   cableMasterAttachment   CableMasterAttachment? @relation(fields: [cableMasterAttachmentId], references: [id], onDelete: SetNull)
+  /// R13-14.3: the approved TDS this file is (source APPROVED_CABLE_TDS); null for every other source. The database removes such a row
+  /// when the line moves to another cable or cable version.
+  cableTdsId              String?
+  cableTds                CableTds?              @relation(fields: [cableTdsId], references: [id], onDelete: Restrict)
   uploadedBy              String?
   /// R13-5: the cable's pages when one combined PDF is linked to several cables (1-based, inclusive); null otherwise.
   pageFrom                Int?
@@ -1905,6 +1910,7 @@ model CommercialInquiryLineAttachment {
 
   @@index([inquiryLineId])
   @@index([inquiryLineId, kind])
+  @@index([cableTdsId])
 }
 
 model CommercialInquiryLine {
@@ -5802,6 +5808,8 @@ model StoredFile {
   caseAttachments              CaseAttachment[]
   marketMetalImportBatches     MarketMetalImportBatch[]
   importSourceFiles            ImportSourceFile[]
+  cableImportTds               CableImportTds[]
+  cableTds                     CableTds[]
 
   @@index([sha256])
   @@index([ownerCustomerId, createdAt])
@@ -6136,12 +6144,17 @@ model CableImportBatch {
   uploadedByName   String?
   status           CableImportBatchStatus @default(PENDING_APPROVAL)
   rowCount         Int
+  /// R13-14.1: what the upload did not read (columns the template does not know), as a list of sentences.
+  readNotes        Json?
   decidedByUserId  String?
   decidedByName    String?
   decidedAt        DateTime?
   decisionReason   String?
   createdAt        DateTime               @default(now())
   rows             CableImportRow[]
+  tds              CableImportTds[]
+  drumRows         CableImportDrumRow[]
+  cableDrumRows    CableImportCableDrumRow[]
 
   @@index([status])
   @@index([uploadedByUserId])
@@ -6167,10 +6180,136 @@ model CableImportRow {
   decidedByUserId       String?
   decidedByName         String?
   decidedAt             DateTime?
+  tds                   CableImportTds[]
 
   @@unique([batchId, sheetRow])
   @@index([materialNumber])
   @@index([status])
+}
+
+/// R13-14.6: one row of the "Drums" sheet of a cable import: Drum Master data waiting for a Technical Office manager. Used nowhere else.
+model CableImportDrumRow {
+  id              String               @id @default(cuid())
+  batchId         String
+  batch           CableImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetRow        Int
+  drumCode        String
+  /// Every column of the drum template as read ('' = not given).
+  params          Json
+  /// True when the drum code was in the Drum Master at upload time.
+  existingDrum    Boolean              @default(false)
+  /// The fields as the upload compared them: what a decided row shows.
+  reviewAtUpload  Json
+  status          CableImportRowStatus @default(PENDING_APPROVAL)
+  decisionReason  String?
+  decidedByUserId String?
+  decidedByName   String?
+  decidedAt       DateTime?
+
+  @@unique([batchId, sheetRow])
+  @@index([drumCode])
+}
+
+/// R13-14.6: one row of the "Cable drums" sheet of a cable import. The rows of one cable are decided together. Used nowhere else.
+model CableImportCableDrumRow {
+  id              String               @id @default(cuid())
+  batchId         String
+  batch           CableImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sheetRow        Int
+  materialNumber  String
+  drumCode        String
+  lengthM         Decimal
+  isDefault       Boolean              @default(false)
+  /// The cable's approved list at upload time: what a decided row is shown against.
+  listAtUpload    Json
+  status          CableImportRowStatus @default(PENDING_APPROVAL)
+  decisionReason  String?
+  decidedByUserId String?
+  decidedByName   String?
+  decidedAt       DateTime?
+
+  @@unique([batchId, sheetRow])
+  @@index([materialNumber])
+}
+
+/// R13-14.6: the approved drum list of a cable, history kept. At most one CURRENT default per cable (partial unique index in the
+/// migration); a row is never changed except to be superseded. On a quotation it is only a suggestion.
+model CableDrum {
+  id               String      @id @default(cuid())
+  materialNumber   String
+  cable            CableMaster @relation(fields: [materialNumber], references: [materialNumber], onDelete: Cascade)
+  drumCode         String
+  lengthM          Decimal
+  isDefault        Boolean     @default(false)
+  /// CURRENT or SUPERSEDED.
+  status           String      @default("CURRENT")
+  supersededAt     DateTime?
+  uploadedByUserId String
+  uploadedByName   String?
+  approvedById     String?
+  approvedByName   String?
+  approvedAt       DateTime
+  sourceBatchId    String
+
+  @@index([materialNumber, status])
+  @@index([sourceBatchId])
+}
+
+/// R13-14.2: a TDS PDF uploaded with a cable import. It waits with its row (no row: not matched) and is never hard-deleted.
+model CableImportTds {
+  id               String           @id @default(cuid())
+  batchId          String
+  batch            CableImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  storedFileId     String
+  storedFile       StoredFile       @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
+  fileName         String
+  sha256           String
+  rowId            String?
+  row              CableImportRow?  @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  /// FILE_NAME or PERSON; null while not matched.
+  matchedBy        String?
+  /// Why the file name did not choose a cable, worked out when it was added.
+  unmatchedReason  String?
+  uploadedByUserId String
+  uploadedByName   String?
+  createdAt        DateTime         @default(now())
+  /// PENDING_APPROVAL, APPROVED, REJECTED or REMOVED.
+  status           String           @default("PENDING_APPROVAL")
+  decidedByUserId  String?
+  decidedByName    String?
+  decidedAt        DateTime?
+  decisionReason   String?
+
+  @@index([batchId])
+  @@index([rowId])
+  @@index([storedFileId])
+}
+
+/// R13-14.2: the approved TDS of a cable version, history kept. At most one CURRENT per version (partial unique index in the migration);
+/// a row is never changed except to be superseded.
+model CableTds {
+  id                  String       @id @default(cuid())
+  cableMaterialNumber String
+  cableVersionId      String
+  cableVersion        CableVersion @relation(fields: [cableVersionId], references: [id], onDelete: Restrict)
+  storedFileId        String
+  storedFile          StoredFile   @relation(fields: [storedFileId], references: [id], onDelete: Restrict)
+  fileName            String
+  uploadedByUserId    String
+  uploadedByName      String?
+  approvedById        String?
+  approvedByName      String?
+  approvedAt          DateTime
+  sourceBatchId       String
+  /// CURRENT or SUPERSEDED.
+  status              String       @default("CURRENT")
+  supersededAt        DateTime?
+  lineAttachments     CommercialInquiryLineAttachment[]
+
+  @@index([cableVersionId])
+  @@index([cableMaterialNumber])
+  @@index([sourceBatchId])
+  @@index([storedFileId])
 }
 
 /// R13-10A: a version of a cable (its design and weight as they were, the BOM version it used, who and why). Opened by database triggers on
@@ -6196,6 +6335,7 @@ model CableVersion {
   createdAt           DateTime                @default(now())
   lines               CommercialInquiryLine[]
   quotationLines      CommercialQuotationLine[]
+  tds                 CableTds[]
 
   @@unique([cableMaterialNumber, versionNo])
   @@index([cableMaterialNumber, status])

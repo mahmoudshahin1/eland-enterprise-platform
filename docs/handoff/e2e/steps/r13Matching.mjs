@@ -10,14 +10,24 @@
 //   r13MatchingReader     Another engineer (not holding it): sees the proposals and the search results, has no Use this, no accept button, no Bind.
 //   r13MatchingSales      Sales rep: the Sales quotation page shows no proposals and no search.
 //   r13ImportEngineer     Engineer on Technical Office > Cable import: Download template, a workbook missing the Armour column is refused
-//                         by name, a good one is staged (a new cable and a change to an existing one); no Approve or Reject for the uploader.
+//                         by name, a good one is staged (a new cable and a change to an existing one) together with a TDS PDF; no Approve
+//                         or Reject for the uploader. R13-14.2: Add TDS files; a file that is not a PDF fails with Send again; an unmatched
+//                         PDF is given its cable; another is removed.
 //   r13ImportOwnBatch     Manager Musab uploads a file of his own: there is no Approve or Reject on it (another manager decides).
 //   r13ImportManager      Manager Aya: Approve and Reject on the engineer's batch; Reject needs a reason (the button waits); she
-//                         approves: the new cable is created and the change to the existing one becomes its next version (R13-10A).
+//                         approves: the new cable is created and the change to the existing one becomes its next version (R13-10A). Before
+//                         that she sees the BOM line by line (same, changed, removed, added) and each row's TDS with Open; after it, who
+//                         approved each TDS and for which version.
 //   r13ImportAdmin        Admin: sets the "Technical Office Section Head" label on a user in Administration (audited badge); on Cable import
 //                         Admin has no queue and no Approve (Admin has no import approval).
 //   r13ImportAfter        The engineer again: the approved cable is in the search and can be bound; the open items were rematched and the
 //                         changed ones are marked.
+//   r13DrumsEngineer      R13-14.6: the engineer uploads a workbook of drums alone (a new drum, a changed one, and the drum list of a
+//                         cable): it is staged, with no decision for the uploader.
+//   r13DrumsManager       Manager Aya: the drums field by field (Filled in by the system, Changed) and the drum list; Approve says what
+//                         it takes and writes it.
+//   r13DrumsQuotation     The engineer: on a quotation with that cable and nothing entered, Cutting & Drums starts from the approved
+//                         drum, says so, and can be changed.
 // They run after r13Containers* (fresh.sh). Each step reads ctx.state.matching made by r13MatchingEngineer.
 import { loginAs } from '../harness.mjs';
 import { spawnSync } from 'node:child_process';
@@ -29,6 +39,7 @@ const qa = (s, id) => s.all(`[data-testid="${id}"]`);
 const main = (s) => s.document.querySelector('main') || s.document.body;
 const mainText = (s) => s.text(main(s));
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const pdfFile = (name) => ({ name, content: Buffer.from(`%PDF-1.4\n% ${name}\n%%EOF\n`), mime: 'application/pdf' });
 
 function seed() {
   const r = spawnSync('npx', ['tsx', path.join(SCRIPTS, 'seedCableMatching.mts')], { cwd: APP_ROOT, encoding: 'utf8', env: process.env, timeout: 240000, maxBuffer: 20 * 1024 * 1024 });
@@ -159,7 +170,10 @@ export async function r13ImportEngineer(ctx, report) {
   await s.waitFor(() => Boolean(q(s, 'cable-import-error')), { what: 'the refusal', timeout: 15000 }).catch(() => {});
   report.check('R13-9 engineer: a workbook missing the Armour column is refused, naming the column', /missing the column: Armour/.test(q(s, 'cable-import-error') ? s.text(q(s, 'cable-import-error')) : ''), q(s, 'cable-import-error') ? s.text(q(s, 'cable-import-error')) : 'no error');
   await openImport(s);
-  await uploadFile(s, 'c2-import.xlsx', made.goodFile);
+  // R13-14.2: the Excel and a TDS PDF are chosen together.
+  const chooser = s.all('input[type="file"]', q(s, 'cable-import-page'))[0];
+  await s.uploadMany(chooser, [{ name: 'c2-import.xlsx', content: Buffer.from(made.goodFile, 'base64'), mime: XLSX_MIME }, pdfFile(`TDS ${made.materials.imp}.pdf`)]);
+  await s.click(q(s, 'cable-import-upload'), { settle: 1500 });
   await s.waitFor(() => /2 cables staged/.test(q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : ''), { what: 'the staged notice', timeout: 20000 }).catch(() => {});
   const notice = q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : '';
   report.check('R13-9 engineer: the good workbook is staged (2 cables, 1 already in the Cable Master) and managers are told', /2 cables staged \(1 already in the Cable Master\)/.test(notice) && /Technical Office manager/.test(notice), notice);
@@ -167,6 +181,36 @@ export async function r13ImportEngineer(ctx, report) {
   report.check('R13-9 engineer: the queue shows it as waiting for approval, with the change to the existing cable', Boolean(batch) && /Waiting for approval/.test(s.text(batch)) && /Sheath: PVC → HDPE|Designation/.test(s.text(batch)), batch ? s.text(batch).slice(0, 200) : '');
   report.check('R13-9 engineer: no Approve and no Reject for the engineer', !q(s, 'cable-import-approve') && !q(s, 'cable-import-reject'), '');
   ctx.state.matching.engineerBatch = batch?.getAttribute('data-batch') ?? null;
+  if (batch) await tdsByEngineer(s, report, made);
+}
+
+const engineerBatch = (s) => qa(s, 'cable-import-batch').find((b) => /c2-import\.xlsx/.test(s.text(b)));
+const tdsOfRow = (s, material) => {
+  const row = s.all('[data-testid="cable-import-row"]', engineerBatch(s)).find((r) => r.getAttribute('data-material') === material);
+  return row ? s.text(s.all('[data-testid="cable-import-row-tds"]', row)[0]) : '';
+};
+
+/** R13-14.2: the TDS files of the engineer's waiting batch. */
+async function tdsByEngineer(s, report, made) {
+  const { imp, c } = made.materials;
+  await s.waitFor(() => tdsOfRow(s, imp).includes(`TDS ${imp}.pdf`), { what: 'the TDS sent with the Excel', timeout: 25000 }).catch(() => {});
+  report.check('R13-14.2 engineer: the PDF chosen with the Excel is on its row, by name, with Open', tdsOfRow(s, imp).includes(`TDS ${imp}.pdf`) && /Open/.test(tdsOfRow(s, imp)), tdsOfRow(s, imp));
+  report.check('R13-14.2 engineer: a row without a file says No TDS', tdsOfRow(s, c) === 'No TDS', tdsOfRow(s, c));
+  const add = () => s.all('[data-testid="cable-import-add-tds"]', engineerBatch(s))[0];
+  await s.uploadMany(add(), [{ name: 'broken.pdf', content: Buffer.from('not a pdf') }, pdfFile('loose.pdf'), pdfFile('spare.pdf')]);
+  await s.waitFor(() => qa(s, 'cable-import-unmatched-file').length === 2 && qa(s, 'cable-import-tds-failed').length === 1, { what: 'the files', timeout: 25000 }).catch(() => {});
+  const failed = q(s, 'cable-import-tds-failed');
+  report.check('R13-14.2 engineer: a file that is not a PDF fails alone, with Send again', Boolean(failed) && /1 of 3/.test(s.text(failed)) && /broken\.pdf is not a PDF file/.test(s.text(failed)) && Boolean(q(s, 'cable-import-tds-retry')), failed ? s.text(failed) : 'no failure shown');
+  const unmatched = () => q(s, 'cable-import-unmatched');
+  report.check('R13-14.2 engineer: the two PDFs that fit no cable are listed as not matched and not used', Boolean(unmatched()) && /not used/.test(s.text(unmatched())) && /loose\.pdf/.test(s.text(unmatched())) && /spare\.pdf/.test(s.text(unmatched())), unmatched() ? s.text(unmatched()) : '');
+  const select = s.document.querySelector('select[aria-label="Cable for loose.pdf"]');
+  if (select) await s.select(select, c);
+  await s.waitFor(() => tdsOfRow(s, c).includes('loose.pdf'), { what: 'the matched file', timeout: 20000 }).catch(() => {});
+  report.check('R13-14.2 engineer: choosing its cable puts the unmatched PDF on that row', tdsOfRow(s, c).includes('loose.pdf'), tdsOfRow(s, c));
+  const remove = s.document.querySelector('button[aria-label="Remove spare.pdf"]');
+  if (remove) await s.click(remove, { settle: 1500 });
+  await s.waitFor(() => !unmatched(), { what: 'the removed file to go', timeout: 20000 }).catch(() => {});
+  report.check('R13-14.2 engineer: Remove takes a PDF off the import', !unmatched(), unmatched() ? s.text(unmatched()) : '');
 }
 
 export async function r13ImportOwnBatch(ctx, report) {
@@ -193,6 +237,24 @@ export async function r13ImportManager(ctx, report) {
   const batch = qa(s, 'cable-import-batch').find((b) => /c2-import\.xlsx/.test(s.text(b)));
   report.check('R13-9 manager (Aya): sees the engineer\'s batch with Approve and Reject', Boolean(batch) && Boolean(s.all('[data-testid="cable-import-approve"]', batch).length) && Boolean(s.all('[data-testid="cable-import-reject"]', batch).length), '');
   if (!batch) return;
+  // R13-14.1: before Approve, every field and every BOM line is on the screen (a batch of five rows or fewer opens by itself).
+  await s.waitFor(() => s.all('[data-testid="cable-import-fields"]', batch).length > 0, { what: 'the fields of the rows', timeout: 20000 }).catch(() => {});
+  const reviews = s.all('[data-testid="cable-import-review"]', batch);
+  const rows = s.all('[data-testid="cable-import-row"]', batch);
+  report.check('R13-14.1 manager (Aya): every row shows its 15 fields before Approve', reviews.length === rows.length && reviews.every((r) => s.all('[data-testid="cable-import-fields"] tbody tr', r).length === 15), `${reviews.length} of ${rows.length} rows`);
+  report.check('R13-14.1 manager (Aya): every row shows its BOM lines, or says why there are none', reviews.every((r) => s.all('[data-testid="cable-import-bom"] tbody tr', r).length > 0 || /gives no BOM/.test(s.text(r))), reviews.map((r) => s.all('[data-testid="cable-import-bom"] tbody tr', r).length).join(', '));
+  await s.click(s.all('[data-testid="cable-import-show-all"]', batch)[0], { settle: 400 });
+  report.check('R13-14.1 manager (Aya): Hide all closes the rows', s.all('[data-testid="cable-import-review"]', batch).length === 0, '');
+  await s.click(s.all('[data-testid="cable-import-show-all"]', batch)[0], { settle: 400 });
+  report.check('R13-14.1 manager (Aya): Show all opens them again', s.all('[data-testid="cable-import-review"]', batch).length === rows.length, '');
+  const bomStates = s.all('[data-testid="cable-import-bom"] tbody tr', batch).map((r) => `${r.getAttribute('data-raw')}=${r.getAttribute('data-state')}`).sort().join(' ');
+  report.check('R13-14.1 manager (Aya): the BOM of the existing cable shows a same, a changed, a removed and an added line', bomStates === 'E2E9-RM1=SAME E2E9-RM2=CHANGED E2E9-RM3=REMOVED E2E9-RM4=ADDED', bomStates);
+  // R13-14.2: each row's TDS by name, and Open.
+  const opened = [];
+  s.window.open = (url) => { opened.push(url); return null; };
+  const openTds = s.all('[data-testid="cable-import-tds-open"]', batch)[0];
+  if (openTds) await s.click(openTds, { settle: 1500 });
+  report.check('R13-14.2 manager (Aya): both rows show their TDS and Open opens the PDF', s.all('[data-testid="cable-import-tds-open"]', batch).length === 2 && opened.length === 1, `${s.all('[data-testid="cable-import-tds-open"]', batch).length} files, ${opened.length} opened, ${q(s, 'cable-import-error') ? s.text(q(s, 'cable-import-error')) : ''}`);
   await s.click(s.all('[data-testid="cable-import-reject"]', batch)[0], { settle: 400 });
   const confirm = q(s, 'cable-import-reject-confirm');
   report.check('R13-9 manager (Aya): Reject waits for a reason (the button is off)', Boolean(confirm) && confirm.disabled === true, '');
@@ -204,6 +266,8 @@ export async function r13ImportManager(ctx, report) {
   report.check('R13-9 manager (Aya): Approve created the new cable and gave the existing one a new version', /1 new cable created, 1 existing cable got a new version/.test(notice), notice);
   report.check('R13-10A manager (Aya): nothing is left "waiting to be applied" (the change became a version, nothing was overwritten)', !q(s, 'cable-import-not-applied'), q(s, 'cable-import-not-applied') ? s.text(q(s, 'cable-import-not-applied')).slice(0, 160) : '');
   const done = qa(s, 'cable-import-batch').find((b) => /c2-import\.xlsx/.test(s.text(b)));
+  const approvedTds = done ? s.all('[data-testid="cable-import-row-tds"]', done).map((t) => s.text(t)) : [];
+  report.check('R13-14.2 manager (Aya): each TDS says who approved it and for which version; 2 TDS files in the notice', approvedTds.length === 2 && approvedTds.every((t) => /TDS approved by .+ for version \d+/.test(t)) && /2 TDS files approved/.test(notice), `${approvedTds.join(' | ')} | ${notice}`);
   report.check('R13-9 manager (Aya): the batch now reads Approved, by her', Boolean(done) && /Approved/.test(s.text(done)) && /Decided by/.test(s.text(done)), done ? s.text(done).slice(0, 160) : '');
 }
 
@@ -260,4 +324,60 @@ export async function r13ImportAfter(ctx, report) {
     await s.click(click, { settle: 2000 });
     report.check('R13-9 engineer after the import: Rematch item lists reports the result', Boolean(q(s, 'proposals-notice')), q(s, 'proposals-notice') ? s.text(q(s, 'proposals-notice')) : '');
   }
+}
+
+/* R13-14.6: drums in the same Excel, and the approved drum on a quotation. */
+const drumsBatch = (s) => qa(s, 'cable-import-batch').find((b) => /drums-import\.xlsx/.test(s.text(b)));
+
+export async function r13DrumsEngineer(ctx, report) {
+  const made = ctx.state.matching;
+  if (!made?.drumsFile) return;
+  const s = await loginAs('to.local.1');
+  ctx.sessions.push(s);
+  await openImport(s);
+  await uploadFile(s, 'drums-import.xlsx', made.drumsFile);
+  await s.waitFor(() => /staged/.test(q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : ''), { what: 'the staged notice', timeout: 20000 }).catch(() => {});
+  const notice = q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : '';
+  report.check('R13-14.6 engineer: a workbook of drums alone is staged, and the notice counts them', /drums-import\.xlsx: 2 drums, 1 cable drum list staged\./.test(notice), notice || (q(s, 'cable-import-error') ? s.text(q(s, 'cable-import-error')) : ''));
+  const batch = drumsBatch(s);
+  report.check('R13-14.6 engineer: the drums and the drum list are in the queue, with no Approve for the uploader', Boolean(batch) && s.all('[data-testid="cable-import-drums-row"]', batch).length === 2 && s.all('[data-testid="cable-import-cable-drums-row"]', batch).length === 1 && !s.all('[data-testid="cable-import-approve"]', batch).length, batch ? s.text(batch).slice(0, 200) : 'no batch');
+}
+
+export async function r13DrumsManager(ctx, report) {
+  const made = ctx.state.matching;
+  if (!made?.drumsFile) return;
+  const s = await loginAs('to.aya');
+  ctx.sessions.push(s);
+  await openImport(s);
+  const batch = drumsBatch(s);
+  if (!batch) return report.check('R13-14.6 manager (Aya): sees the drums import', false, 'no batch');
+  await s.waitFor(() => s.all('[data-testid="cable-import-drum-review"]', batch).length === 2, { what: 'the drums field by field', timeout: 20000 }).catch(() => {});
+  const reviews = s.all('[data-testid="cable-import-drum-review"]', batch).map((r) => s.text(r)).join(' | ');
+  report.check('R13-14.6 manager (Aya): each drum shows its 13 fields, what the system fills in and what changes', s.all('[data-testid="cable-import-drum-review"] tr[data-field]', batch).length === 26 && /Filled in by the system/.test(reviews) && /Changed/.test(reviews) && /Not given: the current value stays/.test(reviews), reviews.slice(0, 300));
+  const list = s.all('[data-testid="cable-import-cable-drum-review"]', batch)[0];
+  report.check('R13-14.6 manager (Aya): the cable\'s drum list shows both drums as Added, the default marked', Boolean(list) && s.all('tr[data-drum]', list).length === 2 && /Default/.test(s.text(list)) && /Added/.test(s.text(list)), list ? s.text(list) : '');
+  const approve = s.all('[data-testid="cable-import-approve"]', batch)[0];
+  report.check('R13-14.6 manager (Aya): Approve says what it takes', Boolean(approve) && /Approve all: 2 drums, 1 cable drum list/.test(s.text(approve)), approve ? s.text(approve) : '');
+  if (!approve) return;
+  await s.click(approve, { settle: 2500 });
+  await s.waitFor(() => /Drum Master/.test(q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : ''), { what: 'the approval notice', timeout: 20000 }).catch(() => {});
+  const notice = q(s, 'cable-import-notice') ? s.text(q(s, 'cable-import-notice')) : '';
+  report.check('R13-14.6 manager (Aya): the drums are written and the list approved', /1 drum added, 1 changed/.test(notice) && /Drum list approved for 1 cable/.test(notice), notice);
+}
+
+export async function r13DrumsQuotation(ctx, report) {
+  const made = ctx.state.matching;
+  if (!made?.drumQuotationId) return;
+  const s = await loginAs('to.local.1');
+  ctx.sessions.push(s);
+  await s.go(`/internal/technical-office/quotations/${made.drumQuotationId}`);
+  await s.waitFor(() => qa(s, 'techquote-cutting-approved-drum').length === 1, { what: 'the suggested drum', timeout: 25000 }).catch(() => {});
+  const note = q(s, 'techquote-cutting-approved-drum');
+  report.check('R13-14.6 engineer: Cutting & Drums starts from the cable\'s approved drum and says where it came from', Boolean(note) && /from the cable's approved drums/.test(s.text(note)) && s.text(note).includes(made.drums.kept), note ? s.text(note) : 'no suggestion');
+  const row = q(s, 'techquote-cutting-row');
+  const lengths = row ? s.all('input[placeholder="e.g. 1000"]', row).map((i) => i.value).join(',') : '';
+  report.check('R13-14.6 engineer: 500 m is two drums of 200 m and one of 100 m, not yet saved', lengths === '200,100' && !q(s, 'techquote-cutting-unsaved'), lengths);
+  const save = q(s, 'techquote-save-cutting');
+  if (save) await s.click(save, { settle: 2500 });
+  report.check('R13-14.6 engineer: Save keeps the suggested drums', Boolean(q(s, 'techquote-cutting-saved')), q(s, 'techquote-cutting-error') ? s.text(q(s, 'techquote-cutting-error')) : '');
 }

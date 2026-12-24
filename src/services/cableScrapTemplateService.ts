@@ -452,15 +452,22 @@ export async function commitCableScrapImport(
       continue;
     }
 
-    await bulkUpdateBomScrap(
-      row.cableMaterialNumber,
-      bom.lines.map((line) => ({
-        id: line.id,
-        source: line.source,
-        scrapPercent: row.scrapPercent,
-      })),
-      actor
-    );
+    try {
+      await bulkUpdateBomScrap(
+        row.cableMaterialNumber,
+        bom.lines.map((line) => ({
+          id: line.id,
+          source: line.source,
+          scrapPercent: row.scrapPercent,
+        })),
+        actor
+      );
+    } catch (err) {
+      // A cable whose BOM versions do not allow the change is reported on its row; the other rows still go in.
+      if ((err as { code?: string }).code !== 'BOM_VERSION_CONFLICT') throw err;
+      errors.push({ rowNumber: row.rowNumber, message: (err as Error).message, code: 'BOM_VERSION_CONFLICT' });
+      continue;
+    }
     updatedCables += 1;
   }
 

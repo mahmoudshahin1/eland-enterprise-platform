@@ -55,7 +55,8 @@ import {
   type FlowToStatus,
   lateState,
 } from '../domain/quotationFlow';
-import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, lineHasEngineerTechnicalOffer } from '../domain/inquiryLineAttachments';
+import { ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, lineHasEngineerTechnicalOffer } from '../domain/inquiryLineAttachments';
+import { approvedTdsOfLines, approvedTdsVersionNotes, attachApprovedTdsAtRelease } from './approvedLineTds';
 import { checkUrgentReleaseWithoutTds } from './urgentRelease';
 import { NOT_URGENT } from '../domain/urgentRequest';
 import { pairLinesWithPreviousVersion } from '../domain/technicalOfficeLine';
@@ -92,6 +93,7 @@ import {
 } from './quotationFlowCostingDone';
 import { officeListWhere } from './dashboardStates/officeWork';
 import { withSalesState } from './dashboardStates/salesStates';
+import { revisionMarksOfOrders } from './salesOrderRevisions/salesOrderRevisionMarks';
 
 export const CONCURRENT_CHANGE_MESSAGE = 'Someone else changed this quotation at the same moment. Try again.';
 
@@ -367,15 +369,18 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
   });
 }
 
-/** Lines still missing the technical offer file the engineer uploads (a TDS per cable). */
-export async function linesMissingEngineerTechnicalOffer(inquiryId: string): Promise<number[]> {
-  const prisma = prismaOrThrow();
-  const lines = await prisma.commercialInquiryLine.findMany({
+/** Lines still missing a technical offer: neither an engineer's upload nor an approved TDS of the line's cable version. */
+export async function linesMissingEngineerTechnicalOffer(inquiryId: string, db?: Prisma.TransactionClient): Promise<number[]> {
+  const client = db ?? prismaOrThrow();
+  const lines = await client.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: 'asc' },
-    select: { lineNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { source: true } } },
+    select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { source: true } } },
   });
-  return lines.filter((l) => !lineHasEngineerTechnicalOffer(l.attachments.map((a) => ({ kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: a.source })))).map((l) => l.lineNumber);
+  const approved = await approvedTdsOfLines(client, lines);
+  return lines
+    .filter((l) => !lineHasEngineerTechnicalOffer(l.attachments.map((a) => ({ kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: a.source })), Boolean(approved.get(l.id)?.tds)))
+    .map((l) => l.lineNumber);
 }
 
 /**
@@ -392,6 +397,7 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
         select: {
           lineNumber: true,
           materialNumber: true,
+          cableVersionId: true,
           // Ids only: the file bytes are read just for the lines that match.
           attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: 'MANUAL_UPLOAD' }, select: { id: true } },
         },
@@ -401,19 +407,23 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
   if (!previous) return;
   const lines = await tx.commercialInquiryLine.findMany({
     where: { inquiryId: version.id },
-    select: { id: true, lineNumber: true, materialNumber: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true } } },
+    select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true } } },
   });
   // Only the same Cable Master cable keeps its file: same line first, then (after a reorder) the first
   // unused earlier line with that material. A free-text cable has no material number to prove it is the
   // same cable, so the engineer uploads its file again.
   const pairs = pairLinesWithPreviousVersion(previous.lines, lines);
   for (const line of lines) {
-    if (line.attachments.length > 0) continue;
+    // R13-14.3: an approved TDS already on the line gives way to the engineer's file of the version before only when that line used the
+    // same cable version (a missing version counts as different).
+    if (line.attachments.some((a) => a.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS)) continue;
     const match = pairs.get(line.id);
     const fileId = match?.attachments[0]?.id;
     if (!fileId) continue;
+    if (line.attachments.length > 0 && !(line.cableVersionId && match.cableVersionId === line.cableVersionId)) continue;
     const file = await tx.commercialInquiryLineAttachment.findUnique({ where: { id: fileId } });
     if (!file) continue;
+    if (line.attachments.length > 0) await tx.commercialInquiryLineAttachment.deleteMany({ where: { id: { in: line.attachments.map((a) => a.id) } } });
     await tx.commercialInquiryLineAttachment.create({
       data: {
         inquiryLineId: line.id,
@@ -564,7 +574,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       const urgent = await checkUrgentReleaseWithoutTds(version, missing, actor);
       if (urgent === NOT_URGENT) {
         throw new QuotationFlowError(
-          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing.join(', ')}.`,
+          `Upload the technical offer (TDS) for every cable before release. Missing: line ${missing.join(', ')}.${await approvedTdsVersionNotes(version.id, missing)}`,
           'VALIDATION_FAILED',
           { missingLines: missing }
         );
@@ -599,6 +609,11 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       // Under the lock a new-cable save or approval of this quotation also takes: what is released is what was checked.
       const waitingNow = await linesWithNewCableAwaitingApproval(version.id, tx);
       if (waitingNow.length > 0) throw unapprovedCablesError(waitingNow);
+      const missingNow = await linesMissingEngineerTechnicalOffer(version.id, tx);
+      const changed = missingNow.filter((n) => !releasedWithoutTds.includes(n));
+      if (changed.length > 0) {
+        throw new QuotationFlowError(`The technical offer (TDS) of line ${changed.join(', ')} changed while you were releasing. Refresh and try again.`, 'CONFLICT');
+      }
     }
     let flowId = version.quotationFlow?.id;
     if (!flowId) {
@@ -651,6 +666,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         'CONFLICT'
       );
     }
+    // R13-14.3: the released quotation keeps the approved TDS files of this moment.
+    if (action === 'release') await attachApprovedTdsAtRelease(tx, version.id);
     // Under the lock, after the step is won: the plans and costings are written in the same transaction as the step.
     if (costingDone) costingDoneSaved = await writeCostingDone(tx, costingDone, actor);
     await tx.quotationFlowEvent.create({
@@ -1939,32 +1956,47 @@ export interface PlanningSalesOrder {
   id: string;
   salesOrderNumber: string;
   status: string;
+  /** Rev.0, Rev.1, ... as the Order Release queue shows it. */
   revisionNo: number;
+  amendmentPending: boolean;
 }
 
-/** The newest Sales Order of each row's quotation (any of its versions), keyed by the row's version id. */
-async function salesOrdersOfRows(rows: Array<{ inquiryId: string; inquiryGroupKey: string | null }>): Promise<Map<string, PlanningSalesOrder>> {
+/**
+ * The newest Sales Order of each row's quotation (any of its versions), keyed by the row's version id. The versions of a quotation are those
+ * familyInquiryIds names (the group key AND the customer: another customer can share an old key), read here for the whole list at once.
+ */
+async function salesOrdersOfRows(rows: Array<{ inquiryId: string }>): Promise<Map<string, PlanningSalesOrder>> {
   const prisma = prismaOrThrow();
-  const groupKeys = [...new Set(rows.map((r) => r.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
-  const family = groupKeys.length ? await prisma.commercialInquiry.findMany({ where: { inquiryGroupKey: { in: groupKeys } }, select: { id: true, inquiryGroupKey: true } }) : [];
-  const versionsOf = new Map<string, string[]>();
-  for (const v of family) versionsOf.set(v.inquiryGroupKey as string, [...(versionsOf.get(v.inquiryGroupKey as string) ?? []), v.id]);
-  const idsOf = (r: { inquiryId: string; inquiryGroupKey: string | null }) => (r.inquiryGroupKey ? versionsOf.get(r.inquiryGroupKey) ?? [r.inquiryId] : [r.inquiryId]);
+  const select = { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true } as const;
+  const own = rows.length ? await prisma.commercialInquiry.findMany({ where: { id: { in: rows.map((r) => r.inquiryId) } }, select }) : [];
+  const groupOf = (v: { inquiryGroupKey: string | null; inquiryNumber: string }) => v.inquiryGroupKey || v.inquiryNumber;
+  const groups = [...new Set(own.map(groupOf))];
+  const family = groups.length
+    ? await prisma.commercialInquiry.findMany({ where: { customerId: { in: own.map((o) => o.customerId) }, OR: [{ inquiryGroupKey: { in: groups } }, { inquiryNumber: { in: groups } }] }, select })
+    : [];
+  const ownById = new Map(own.map((o) => [o.id, o]));
+  const idsOf = (r: { inquiryId: string }) => {
+    const me = ownById.get(r.inquiryId);
+    if (!me) return [r.inquiryId];
+    const group = groupOf(me);
+    return [r.inquiryId, ...family.filter((v) => v.customerId === me.customerId && (v.inquiryGroupKey === group || v.inquiryNumber === group)).map((v) => v.id)];
+  };
   const allIds = [...new Set(rows.flatMap(idsOf))];
   const orders = allIds.length
     ? await prisma.epcSalesOrder.findMany({
         where: { inquiryId: { in: allIds } },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, inquiryId: true, salesOrderNumber: true, status: true, revisionNo: true },
+        select: { id: true, inquiryId: true, salesOrderNumber: true, status: true },
       })
     : [];
-  const out = new Map<string, PlanningSalesOrder>();
+  const shown = new Map<string, (typeof orders)[number]>();
   for (const r of rows) {
     const ids = new Set(idsOf(r));
     const newest = orders.find((o) => o.inquiryId && ids.has(o.inquiryId));
-    if (newest) out.set(r.inquiryId, { id: newest.id, salesOrderNumber: newest.salesOrderNumber, status: newest.status, revisionNo: newest.revisionNo });
+    if (newest) shown.set(r.inquiryId, newest);
   }
-  return out;
+  const marks = await revisionMarksOfOrders(prisma, [...new Set([...shown.values()].map((o) => o.id))]);
+  return new Map([...shown].map(([inquiryId, o]) => [inquiryId, { id: o.id, salesOrderNumber: o.salesOrderNumber, status: o.status, ...marks.get(o.id)! }]));
 }
 
 // ---------------------------------------------------------------------------------------------

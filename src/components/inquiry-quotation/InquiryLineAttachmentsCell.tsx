@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ATTACHMENT_SOURCE_APPROVED_CABLE_TDS,
   ATTACHMENT_SOURCE_CABLE_MASTER,
   ATTACHMENT_SOURCE_MANUAL,
   ATTACHMENT_SOURCE_REPORT_TAILOR,
@@ -31,6 +32,7 @@ function sourceLabel(source: string): string {
   if (source === ATTACHMENT_SOURCE_CABLE_MASTER) return 'Cable Master Default';
   if (source === ATTACHMENT_SOURCE_REPORT_TAILOR) return 'Report Tailor';
   if (source === ATTACHMENT_SOURCE_MANUAL) return 'Manual Upload';
+  if (source === ATTACHMENT_SOURCE_APPROVED_CABLE_TDS) return 'Approved TDS';
   return source;
 }
 

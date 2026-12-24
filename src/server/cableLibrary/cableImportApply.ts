@@ -35,7 +35,7 @@ export async function applyImportRowToExistingCable(
   approver: { name: string | null; id: string | null },
   note: { fileName: string }
 ): Promise<AppliedImportChange> {
-  const locked = await tx.$queryRaw<Array<{ materialNumber: string }>>`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR UPDATE`;
+  const locked = await tx.$queryRaw<Array<{ materialNumber: string }>>`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${row.materialNumber} FOR NO KEY UPDATE`;
   if (locked.length === 0) throw issue('CONFLICT', `Cable ${row.materialNumber} is no longer in the Cable Master.`);
   const existing = await tx.cableMaster.findUniqueOrThrow({ where: { materialNumber: row.materialNumber } });
   const values = (row.params ?? {}) as Record<string, string | undefined>;
@@ -46,7 +46,8 @@ export async function applyImportRowToExistingCable(
   let newBomVersion: { id: string; versionNo: number } | null = null;
   if (fileLines.length > 0) {
     const first = await ensureFirstBomVersion(tx, row.materialNumber);
-    const currentNo = (await tx.bomVersion.findFirst({ where: { cableMaterialNumber: row.materialNumber, status: { in: ['APPROVED', 'PUBLISHED'] } }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } }))?.versionNo ?? first?.versionNo ?? null;
+    // ensureFirstBomVersion answers with the version in force (the one Costing reads), so it is not asked for again.
+    const currentNo = first?.versionNo ?? null;
     const currentLines = await tx.cableBomLine.findMany({ where: { cableMaterialNumber: row.materialNumber, ...(currentNo != null ? { bomVersion: currentNo } : {}) } });
     const differs = !sameImportBom(
       currentLines.map((l) => ({ rawMaterialCode: l.rawMaterialCode, consumption: Number(l.consumption), uom: l.uom, processStage: String(l.processStage ?? '') })),
@@ -148,10 +149,4 @@ export async function applyLegacyBomToExistingCable(
     { fileName: batch.fileName }
   );
   return { outcome: 'NEW_VERSION', bomVersionNo: applied.bomVersionNo };
-}
-
-/** A new material: its BOM lines are version 1, written down as a BomVersion the cable's first version uses. */
-export async function recordFirstBomVersionOfNewCable(tx: Tx, materialNumber: string): Promise<void> {
-  const first = await ensureFirstBomVersion(tx, materialNumber);
-  if (first) await tx.cableVersion.updateMany({ where: { cableMaterialNumber: materialNumber, bomVersionId: null }, data: { bomVersionId: first.id } });
 }

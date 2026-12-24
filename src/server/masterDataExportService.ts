@@ -1,3 +1,4 @@
+import { bomLinesCostingReads } from './bomVersionRepository';
 import { writeAudit } from './identityService';
 import type { RequestActor } from './auth';
 import { requirePrisma } from './identityService';
@@ -294,15 +295,18 @@ export async function exportMasterDataExcel(
     );
     rowCounts = { cables: cables.length };
   } else if (entity === 'cable-boms') {
+    // The lines Costing reads: one BOM version per cable (the one in force), or all of a cable that has none, said in "Note".
     const boms = (
-      await prisma.cableBomLine.findMany({
-        orderBy: [{ cableMaterialNumber: 'asc' }, { rawMaterialCode: 'asc' }],
-      })
+      await bomLinesCostingReads(
+        await prisma.cableBomLine.findMany({
+          orderBy: [{ cableMaterialNumber: 'asc' }, { rawMaterialCode: 'asc' }],
+        })
+      )
     ).filter((row) => matches(`${row.cableMaterialNumber} ${row.rawMaterialCode} ${row.itemCode || ''}`));
     appendFrozenSheet(
       wb,
       'Cable_BOM',
-      ['Cable Material Number', 'Raw Material Code', 'Item Code', 'Consumption', 'UOM', 'Scrap', 'BOM Version', 'Status'],
+      ['Cable Material Number', 'Raw Material Code', 'Item Code', 'Consumption', 'UOM', 'Scrap', 'BOM Version', 'Status', 'Note'],
       boms.map((row) => [
         row.cableMaterialNumber,
         row.rawMaterialCode,
@@ -312,6 +316,7 @@ export async function exportMasterDataExcel(
         excelNumber(row.scrap),
         excelNumber(row.bomVersion),
         row.status,
+        row.noVersionInForce ? 'No BOM version in force' : '',
       ])
     );
     rowCounts = { boms: boms.length };

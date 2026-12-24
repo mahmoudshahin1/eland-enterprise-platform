@@ -133,6 +133,33 @@ export function amendmentPrepareRefusal(input: { orderStatus: string }): string 
 }
 
 /**
+ * Why this order, as it stands, can no longer be amended, or null. The approval refuses with it and the revisions view tells the screen with it,
+ * so the button is not offered where the approval would be refused for the order itself.
+ */
+export function amendmentOrderRefusal(input: { orderStatus: string; integrationStatus: string }): { code: 'ORDER_CANCELLED' | 'ORDER_SENT_TO_ERP'; message: string } | null {
+  if (input.orderStatus === 'CANCELLED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order is cancelled, so it cannot be amended.' };
+  if (input.orderStatus === 'SUPERSEDED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order was replaced by another order, so it cannot be amended.' };
+  if (input.integrationStatus !== 'NOT_SENT') return { code: 'ORDER_SENT_TO_ERP', message: 'Order already sent to the ERP: the amendment stays pending and nothing is sent.' };
+  return null;
+}
+
+const QUOTATION_NOT_CURRENT_MESSAGE = 'The revised quotation version is no longer the accepted or released version that prepared this amendment.';
+
+/**
+ * Why the prepared quotation version can no longer be approved into the order, or null: it must still be the accepted version, or the one
+ * approved and released as a direct order, and not superseded. The approval refuses with it and the revisions view tells the screen with it.
+ */
+export function amendmentQuotationRefusal(
+  quotation: { status: string; commercialApprovalStatus: string | null; fulfillmentType: string | null; supersededByQuotationId: string | null } | null
+): string | null {
+  const current =
+    quotation !== null &&
+    !quotation.supersededByQuotationId &&
+    (quotation.status === 'ACCEPTED' || (quotation.commercialApprovalStatus === 'APPROVED' && quotation.fulfillmentType === 'DIRECT_ORDER'));
+  return current ? null : QUOTATION_NOT_CURRENT_MESSAGE;
+}
+
+/**
  * Why the approval is refused (the server re-checks this in the transaction), or null. Open item O25 (safe defaults): an order already sent to
  * the ERP is refused, with the amendment left pending (nothing is sent); there is no decline, only approval or being replaced by a newer version.
  */
@@ -146,10 +173,9 @@ export function amendmentApprovalRefusal(input: {
   if (input.amendmentStatus !== 'PENDING_APPROVAL') {
     return { code: 'NOT_PENDING', message: input.amendmentStatus === 'APPROVED' ? 'This amendment was already approved.' : 'A newer revised version replaced this amendment.' };
   }
-  if (input.orderStatus === 'CANCELLED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order is cancelled, so it cannot be amended.' };
-  if (input.orderStatus === 'SUPERSEDED') return { code: 'ORDER_CANCELLED', message: 'The Sales Order was replaced by another order, so it cannot be amended.' };
-  if (input.integrationStatus !== 'NOT_SENT') return { code: 'ORDER_SENT_TO_ERP', message: 'Order already sent to the ERP: the amendment stays pending and nothing is sent.' };
-  if (!input.quotationStillAccepted) return { code: 'QUOTATION_NOT_CURRENT', message: 'The revised quotation version is no longer the accepted or released version that prepared this amendment.' };
+  const order = amendmentOrderRefusal(input);
+  if (order) return order;
+  if (!input.quotationStillAccepted) return { code: 'QUOTATION_NOT_CURRENT', message: QUOTATION_NOT_CURRENT_MESSAGE };
   const reason = input.reason.trim();
   if (!reason) return { code: 'REASON_REQUIRED', message: 'Say why you approve the amendment: a reason is needed.' };
   if (reason.length > AMENDMENT_REASON_MAX) return { code: 'REASON_TOO_LONG', message: `The reason can have at most ${AMENDMENT_REASON_MAX} characters.` };

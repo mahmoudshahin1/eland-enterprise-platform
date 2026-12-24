@@ -1,4 +1,5 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { attachmentDisposition } from './attachmentDisposition';
 import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
 import { inquiryStage } from '../domain/inquiryStage';
 import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
@@ -651,7 +652,7 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments/:attachmentId', async (req, 
   try {
     const row = await downloadLineAttachmentForActor(actor, req.params.id, req.params.lineId, req.params.attachmentId);
     res.setHeader('Content-Type', row.mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Disposition', attachmentDisposition(row.fileName));
     res.send(row.content);
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
