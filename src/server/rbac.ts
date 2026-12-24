@@ -400,7 +400,8 @@ export function assertCanViewServiceCase(actor: RequestActor): void {
   if (denyIfMissingGranular(actor, [['COMMERCIAL', 'SERVICE_CASE', 'VIEW'], ['COMMERCIAL', 'SERVICE_CASE', 'CREATE']])) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to view customer service cases.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -412,7 +413,8 @@ export function assertCanCreateServiceCase(actor: RequestActor): void {
   if (denyIfMissingGranular(actor, [['COMMERCIAL', 'SERVICE_CASE', 'CREATE']])) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to create customer service cases.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -424,7 +426,8 @@ export function assertCanUpdateServiceCase(actor: RequestActor): void {
   if (denyIfMissingGranular(actor, [['COMMERCIAL', 'SERVICE_CASE', 'UPDATE'], ['COMMERCIAL', 'SERVICE_CASE', 'CREATE']])) {
     throw issue('UNAUTHORIZED', 'Your role is not authorized to update customer service cases.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
   }
 }
@@ -528,7 +531,8 @@ export function assertCanAccessInquiryOwnership(
   inquiryCustomerId: string,
   inquiryCustomerMasterId?: string | null
 ): void {
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
     const keys = new Set(
       [
@@ -1174,7 +1178,8 @@ export function assertCanViewCustomerFinancialOffer(actor: RequestActor): void {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view the financial offer.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
     return;
   }
@@ -1225,7 +1230,8 @@ export function assertCanViewCustomerContainerStudy(actor: RequestActor): void {
   if (!actor.id && !actor.email && !actor.name) {
     throw issue('UNAUTHORIZED', 'Sign in is required to view shipment status.');
   }
-  if (actor.userType === 'customer') {
+  // Unknown type is treated as an ordinary customer: only a known internal actor skips the ownership check.
+  if (actor.userType !== 'internal') {
     assertCustomerBusinessScope(actor);
     return;
   }

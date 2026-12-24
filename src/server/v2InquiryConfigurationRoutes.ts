@@ -15,7 +15,7 @@ import {
   assertCanViewCustomerQuotation,
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
-import { isInternalActor, projectV2QuotationForCustomer } from './commercialProjection';
+import { isInternalActor, isVipCustomer, projectV2QuotationForCustomer } from './commercialProjection';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
@@ -627,8 +627,8 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       const quotation = await deps.getQuotation(req.params.id, actor);
       // Owner decision 24 Dec: a VIP quotation priced with missing data says so, to the customer and to Sales. The
       // field is sent only then: every other answer is as before. Ordinary customers get the filtered view and,
-      // their quotation not being VIP, no warning field.
-      const priceWarnings = vipQuotationPriceWarnings(quotation);
+      // an ordinary customer never gets the warning field, even on a VIP-recorded inquiry.
+      const priceWarnings = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
       const warned = <T extends object>(view: T | null) => (view && priceWarnings.length > 0 ? { ...view, priceWarnings } : view);
       if (!isInternalActor(actor)) {
         return res.json({ quotation: warned(projectV2QuotationForCustomer(quotation as Record<string, unknown>)) });

@@ -176,4 +176,9 @@ describe('R13-18 an ownership check that does not pass never lets a record out',
     assert.ok(inquiryOwnershipRefusal(customer, 'C-1', null, () => { throw issue('UNAUTHORIZED', 'No.'); }) instanceof DomainError);
     assert.throws(() => inquiryOwnershipRefusal(customer, 'C-1', null, () => { throw new TypeError('the check broke'); }), TypeError);
   });
+  it('an actor whose type is not known is held to ownership like an ordinary customer', () => {
+    const unknown = { id: 'u-x', customerId: 'C-1' } as RequestActor;
+    assert.equal(inquiryOwnershipRefusal(unknown, 'C-1'), null);
+    assert.ok(inquiryOwnershipRefusal(unknown, 'C-2') instanceof DomainError);
+  });
 });

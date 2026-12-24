@@ -121,8 +121,9 @@ export function projectCalculateResultForActor(
   // The header's own metal prices are the customer's to complete: those messages stay word for word (the page looks for them).
   const headerMetal = /copper price|alumini?um price|published cash ask/i;
   const reasons = (messages: string[]) => (messages || []).flatMap((m) => (headerMetal.test(m) ? [m] : messagesWithoutMaterials([m], result)));
+  const { priceWarnings: _priceWarnings, ...ordinary } = customer;
   return {
-    ...customer,
+    ...ordinary,
     gates: (customer.gates || []).map((gate) => ({ ...gate, message: reasons([gate.message])[0] ?? '' })),
     blockingReasons: reasons(customer.blockingReasons),
     optionalWarnings: reasons(customer.optionalWarnings),

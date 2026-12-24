@@ -98,7 +98,7 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     const user = await prisma.userAccount.create({
       data: { username: `eland-${stamp}`.toLowerCase(), email: `eland-${stamp}@test.local`.toLowerCase(), fullName: `Eland ${stamp}`, passwordHash: 'x', userType: 'customer', customerId: row.code, status: 'ACTIVE' },
     });
-    customer = { id: user.id, name: user.fullName, email: user.email, userType: 'customer', customerId: row.code, customerMasterIds: [row.id], customerScopeKeys: [row.code, row.id] };
+    customer = { id: user.id, name: user.fullName, email: user.email, userType: 'customer', vipCustomer: true, customerId: row.code, customerMasterIds: [row.id], customerScopeKeys: [row.code, row.id] };
     actors.customer = customer;
     actors.sales = people.manager;
 
