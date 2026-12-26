@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { ErrorState } from '../ui/ErrorState';
+import { PageHeader } from '../ui/PageHeader';
 import {
   ACTION_LABEL,
   flowErrorMessage,
@@ -192,8 +193,19 @@ export const DepartmentQuotationBox: React.FC<{
     await Promise.all([list.reload(), loadDetail(selectedId)]);
   };
 
+  // Costing's design: an open quotation is a page of its own. The list stays mounted (its filters and page), only hidden.
+  const ownPage = department === 'costing' && Boolean(selectedId);
+
   return (
     <div className="space-y-4" data-testid={`dept-box-${department}`}>
+      {ownPage && (
+        <PageHeader
+          title={detail ? `Quotation ${detail.inquiryNumber} · V${detail.versionNo}` : 'Quotation'}
+          breadcrumbs={[{ label: 'Costing' }, { label: text.title, onClick: () => onSelect(null) }, ...(detail ? [{ label: detail.inquiryNumber }] : [])]}
+          description={detail ? [detail.marketRegionLabel, detail.whereNow].filter(Boolean).join(' · ') : undefined}
+          className="mb-0"
+        />
+      )}
       {notice && (
         <div role="status" className="rounded-field border border-line bg-brand-50 px-4 py-2.5 text-[14px] text-ink">
           {notice}
@@ -202,13 +214,7 @@ export const DepartmentQuotationBox: React.FC<{
       {department === 'procurement' && <PriceRequestsPanel token={token} />}
       {/* The list takes the whole width: beside a panel its columns were cut off. The open quotation follows under it. */}
       <div className="grid grid-cols-1 gap-4">
-        <section className="eq-panel p-0" aria-label={text.title}>
-          <header className="space-y-3 border-b border-line px-4 py-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="eq-h2">{text.title}</h2>
-                <p className="text-[12px] text-muted">{text.subtitle}</p>
-              </div>
+        <section className="eq-panel space-y-3 px-4 py-3" aria-label={`${text.title} filters`} data-testid="dept-filters" hidden={ownPage}>
               {department === 'costing' && (
                 <div role="group" aria-label="Which quotations" className="inline-flex overflow-hidden rounded-btn border border-line">
                   {(['released', 'questions', 'all'] as CostingScope[]).map((s) => (
@@ -224,7 +230,6 @@ export const DepartmentQuotationBox: React.FC<{
                   ))}
                 </div>
               )}
-            </div>
             {department === 'planning' && <PlanningFilters value={planning} onChange={setPlanning} />}
             <ToFlowFilters
               value={filter}
@@ -250,6 +255,12 @@ export const DepartmentQuotationBox: React.FC<{
                 </>
               }
             />
+        </section>
+
+        <section className="eq-panel p-0" aria-label={text.title} hidden={ownPage}>
+          <header className="border-b border-line px-4 py-3">
+            <h2 className="eq-h2">{text.title}</h2>
+            <p className="text-[12px] text-muted">{text.subtitle}</p>
           </header>
           {list.error && <ErrorState className="m-3" title={`${text.title} could not be loaded`} message={list.error} next="Press Refresh to try again." />}
           <ToFlowTable

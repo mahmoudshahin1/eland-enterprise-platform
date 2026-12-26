@@ -83,8 +83,7 @@ async function mountCostingPage(url: string) {
     await settle();
   };
   const hubView = () => {
-    const selected = host.querySelector('[role="tablist"][aria-label="Costing sections"] [aria-selected="true"]');
-    return selected?.textContent?.trim();
+    return host.querySelector('[data-testid="dept-box-costing"]') ? 'Costing box' : 'Costing workspace';
   };
   const sideActive = (label: string) => sideButton(label).getAttribute('aria-current') === 'page';
   let mounted = true;

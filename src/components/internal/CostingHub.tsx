@@ -7,8 +7,8 @@ import { resolveTechnicalOfficeLanding } from '../../domain/technicalOfficeLandi
 import { StaffApprovePricingControl } from '../inquiry-quotation/StaffApprovePricingControl';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import { DepartmentQuotationBox } from '../quotation-flow/DepartmentQuotationBox';
-import { parseCostingScope } from '../quotation-flow/DeptBoxModel';
-import { Tabs } from '../ui/Tabs';
+import { DEPT_BOX_TEXT, parseCostingScope } from '../quotation-flow/DeptBoxModel';
+import { PageHeader } from '../ui/PageHeader';
 import { COSTING_TAB_EVENT, isCostingV3Page } from '../costing/v3/costingV3Nav';
 
 /** `?tab=quotation_box` opens the Costing box (the link in the path's notifications; the Costing landing page). */
@@ -48,17 +48,6 @@ export const CostingHub: React.FC = () => {
     return () => window.removeEventListener(COSTING_TAB_EVENT, onTab);
   }, []);
 
-  const selectView = (next: CostingHubView) => {
-    setView(next);
-    const params = new URLSearchParams(searchParams);
-    if (next === 'quotation_box') params.set('tab', COSTING_QUOTATION_BOX_TAB);
-    else {
-      params.delete('tab');
-      params.delete('inquiry');
-    }
-    setSearchParams(params, { replace: true });
-  };
-
   const selectInquiry = (id: string | null) => {
     const params = new URLSearchParams(searchParams);
     params.set('tab', COSTING_QUOTATION_BOX_TAB);
@@ -88,23 +77,19 @@ export const CostingHub: React.FC = () => {
     return <div className="space-y-4">{workspace}</div>;
   }
 
+  // The sidebar is the way between the box and the costing pages: the design has no tabs for it.
+  if (view === 'workspace') return <div className="space-y-4">{workspace}</div>;
   return (
-    <div className="space-y-4">
-      <Tabs
-        className="eq-panel px-1"
-        label="Costing sections"
-        activeId={view}
-        onChange={(id) => selectView(id as CostingHubView)}
-        items={[
-          { id: 'workspace', label: 'Costing workspace' },
-          { id: 'quotation_box', label: 'Costing box' },
-        ]}
-      />
-      {view === 'workspace' ? (
-        workspace
-      ) : (
-        <DepartmentQuotationBox key={`${scopeParam}:${lateParam}`} department="costing" initialScope={scopeParam} initialLate={lateParam} selectedId={inquiryParam} onSelect={selectInquiry} />
+    <div className="p-4 lg:px-7 lg:py-6 space-y-4">
+      {!inquiryParam && (
+        <PageHeader
+          title="Costing box"
+          breadcrumbs={[{ label: 'Costing' }, { label: 'Costing box' }]}
+          description={DEPT_BOX_TEXT.costing.subtitle}
+          className="mb-0"
+        />
       )}
+      <DepartmentQuotationBox key={`${scopeParam}:${lateParam}`} department="costing" initialScope={scopeParam} initialLate={lateParam} selectedId={inquiryParam} onSelect={selectInquiry} />
     </div>
   );
 };
