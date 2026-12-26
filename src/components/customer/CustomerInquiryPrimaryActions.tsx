@@ -153,5 +153,17 @@ export function CustomerInquiryPrimaryActions({
     },
   ];
 
-  return <CustomerActionBar title="Inquiry actions" testId="customer-inquiry-actions" actions={actions} error={offerError} />;
+  // The offer decision asks for reasons, which only the shared bar does. Otherwise the actions stand in the page header:
+  // the main one, Calculate and Save as buttons, the rest under More.
+  const asHeader = !offerActions.some((action) => action.reason || action.render);
+  const tucked = ['inquiry-edit', 'inquiry-discard-revision', 'inquiry-copy', 'inquiry-cancel'];
+  return (
+    <CustomerActionBar
+      title="Inquiry actions"
+      testId="customer-inquiry-actions"
+      inHeader={asHeader}
+      actions={asHeader ? actions.map((action) => ({ ...action, inMenu: action.kind !== 'primary' && tucked.includes(action.id) })) : actions}
+      error={offerError}
+    />
+  );
 }

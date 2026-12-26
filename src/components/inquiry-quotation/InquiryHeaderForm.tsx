@@ -56,6 +56,8 @@ interface InquiryHeaderFormProps {
   onChange: (patch: Partial<InquiryHeaderFormState>) => void;
   onNewVersion?: () => void;
   expandSignal?: number;
+  /** The section starts closed, with its one-line summary (a customer inquiry that already has cables). */
+  defaultCollapsed?: boolean;
   destinationPorts?: Array<{ code: string; name: string }>;
   incotermMasters?: Array<{ code: string; name: string; active?: boolean }>;
   deliveryCombinations?: Array<{
@@ -116,6 +118,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   onChange,
   onNewVersion,
   expandSignal,
+  defaultCollapsed = false,
   destinationPorts: _destinationPorts = [],
   allMasterPorts = [],
   incotermMasters = [],
@@ -136,7 +139,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   const formRef = useRef(form);
   formRef.current = form;
   const requestedMetalDate = useRef('');
-  const [headerExpanded, setHeaderExpanded] = useState(true);
+  const [headerExpanded, setHeaderExpanded] = useState(!defaultCollapsed);
   const [remarksExpanded, setRemarksExpanded] = useState(false);
   const show = (id: string) => isVisible(visibleFields, id);
 

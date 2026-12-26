@@ -131,7 +131,7 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
     assert.match(home, /data-testid="customer-home-actions"/);
   });
 
-  it('the inquiry screen shows one primary action whatever the state, the rest on the bar beside it', () => {
+  it('the inquiry screen shows one primary action whatever the state, the rest beside it and under More', () => {
     const states = [
       {},
       { canCreateRevision: true },
@@ -143,10 +143,11 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
       const html = render(<CustomerInquiryPrimaryActions {...primaryActionProps} {...state} />);
       assert.equal(countPrimaries(html), 1, JSON.stringify(state));
       assert.match(html, /aria-label="Inquiry actions"/);
-      // No "More actions" menu: every action is a button on the bar, Cancel set apart at the end.
-      assert.doesNotMatch(html, /data-action="more-actions"/);
-      assert.match(html, /data-action="inquiry-copy"[^>]*>Copy as new inquiry</);
-      assert.match(html, /class="[^"]*sm:ml-auto[^"]*"[^>]*data-action="inquiry-cancel"/);
+      // Approved design (26 Dec): Calculate and Save are buttons in the page header; Copy and Cancel stand under More.
+      assert.match(html, /data-action="more-actions"/);
+      const menu = html.slice(html.indexOf('<details'));
+      assert.match(menu, /data-action="inquiry-copy"[^>]*>(<[^>]*>)?Copy as new inquiry</);
+      assert.match(menu, /data-action="inquiry-cancel"/);
       assert.match(html, /data-action="inquiry-edit"|data-action="inquiry-copy-to-new-version"/);
     }
     assert.equal(customerInquiryPrimaryAction({ canCreateRevision: true, canSendToSales: true }), 'copy_to_new_version');

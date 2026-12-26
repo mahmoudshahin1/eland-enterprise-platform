@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 import { ActionBar, type ActionBarAction } from '../ui/ActionBar';
 import { Button } from '../ui/Button';
 
@@ -25,23 +26,41 @@ export function CustomerActionBar({
   inHeader?: boolean;
 }) {
   if (inHeader) {
+    const visible = actions.filter((action) => !action.hidden);
+    const button = (action: ActionBarAction) => (
+      <Button
+        key={action.id}
+        variant={action.kind === 'primary' ? 'primary' : 'secondary'}
+        className={action.kind === 'danger' ? 'text-error-600' : undefined}
+        disabled={action.disabled}
+        title={action.disabled ? action.hint : undefined}
+        data-action={action.id}
+        data-tour={action.tour}
+        onClick={(event) => {
+          event.currentTarget.closest('details')?.removeAttribute('open');
+          void action.onClick?.();
+        }}
+      >
+        {action.label}
+      </Button>
+    );
+    const menu = visible.filter((action) => action.inMenu);
     return (
       <div role="toolbar" aria-label={title} data-testid={testId} className="flex flex-wrap items-center gap-2">
-        {actions
-          .filter((action) => !action.hidden)
-          .map((action) => (
-            <Button
-              key={action.id}
-              variant={action.kind === 'primary' ? 'primary' : 'secondary'}
-              disabled={action.disabled}
-              title={action.disabled ? action.hint : undefined}
-              data-action={action.id}
-              data-tour={action.tour}
-              onClick={() => void action.onClick?.()}
-            >
-              {action.label}
-            </Button>
-          ))}
+        {visible.filter((action) => !action.inMenu).map(button)}
+        {menu.length > 0 && (
+          <details
+            className="relative"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.removeAttribute('open');
+            }}
+          >
+            <summary className="eq-btn2 cursor-pointer list-none" data-action="more-actions">
+              More <ChevronDown className="h-4 w-4" aria-hidden />
+            </summary>
+            <div className="eq-panel absolute end-0 z-30 mt-1 flex min-w-[220px] flex-col items-stretch gap-1 p-2">{menu.map(button)}</div>
+          </details>
+        )}
         {error ? (
           <p role="alert" className="basis-full text-[13px] text-error-600">
             {error}

@@ -43,11 +43,17 @@ export function OrderJourneyBar({
                   title={step.title}
                   aria-label={`${i + 1}. ${step.title}${state === 'done' ? ' (done)' : state === 'now' ? ' (now)' : ''}`}
                   onClick={() => onStepClick?.(i)}
-                  className={`flex w-full flex-col items-center justify-center rounded-btn border px-0.5 py-1 text-[11px] font-semibold leading-tight sm:flex-row sm:gap-1.5 sm:text-[13px] ${
-                    state === 'now' ? 'border-accent-700 bg-accent-700 text-white' : state === 'done' ? 'border-brand-50 bg-brand-50 text-brand-700 hover:border-brand-500' : 'border-line bg-white text-muted hover:border-brand-500'
+                  className={`flex w-full flex-col items-center justify-center rounded-btn border px-0.5 py-1 text-[12px] font-semibold leading-tight sm:flex-row sm:gap-1.5 sm:text-[13px] ${
+                    state === 'now' ? 'border-tint bg-tint text-ink' : 'border-line bg-white text-muted hover:border-brand-500'
                   }`}
                 >
-                  <span className="tabular-nums">{i + 1}</span>
+                  <span
+                    className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border tabular-nums text-[12px] ${
+                      state === 'now' ? 'border-brand-500 bg-brand-500 text-white' : state === 'done' ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-line'
+                    }`}
+                  >
+                    {i + 1}
+                  </span>
                   <span className="max-w-full truncate">{step.short || step.title}</span>
                 </button>
               </li>

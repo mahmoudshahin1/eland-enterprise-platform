@@ -45,16 +45,18 @@ export const InquiryHeaderNav: React.FC<{
   showOwner: boolean;
   /** The shortcuts to tabs (Activity, Documents, ...). Off on a Sales quotation, where they only repeat the tab strip. */
   showTabLinks?: boolean;
+  /** Tabs the page's own tab strip already shows: they get no shortcut here. */
+  tabsInStrip?: InquiryWorkspaceTab[];
   onOpenVersion: (versionId: string) => void;
   onCompareVersion: (versionId: string) => void;
   onOpenTab: (tab: InquiryWorkspaceTab) => void;
-}> = ({ versions, shownId, allowedTabs, activeTab, showOwner, showTabLinks = true, onOpenVersion, onCompareVersion, onOpenTab }) => {
+}> = ({ versions, shownId, allowedTabs, activeTab, showOwner, showTabLinks = true, tabsInStrip = [], onOpenVersion, onCompareVersion, onOpenTab }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [placement, setPlacement] = useState<{ offset: number; width: number } | null>(null);
   const entries = inquiryVersionMenuEntries(versions, shownId);
-  const links = showTabLinks ? inquiryHeaderNavLinks(allowedTabs) : [];
+  const links = showTabLinks ? inquiryHeaderNavLinks(allowedTabs).filter((link) => !tabsInStrip.includes(link.tab)) : [];
 
   const place = useCallback(() => {
     const toggle = toggleRef.current;

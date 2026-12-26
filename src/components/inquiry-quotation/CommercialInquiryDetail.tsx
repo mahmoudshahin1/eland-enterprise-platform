@@ -25,7 +25,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Ruler,
+   Scissors,
   Save,
   Search,
   Send,
@@ -1082,6 +1082,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       activeTab={tab}
       showOwner={!isCustomer}
       showTabLinks={!salesQuotationStaff}
+      // The customer's page already has these as tabs: only the ones its tab strip lacks stay as buttons.
+      tabsInStrip={isCustomer ? customerInquiryPresentationTabs(tabsList).filter((t) => !t.overflow).map((t) => workspaceTabForPresentation(t.id)) : []}
       onOpenVersion={setInquiryId}
       onCompareVersion={compareWithShownVersion}
       onOpenTab={setTab}
@@ -1954,6 +1956,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     );
   };
 
+  // As designed: a few facts stand under their main column instead of taking a column each, so the buttons stay in sight.
+  const tuckedUnder: Record<string, string[]> = {
+    cableDescription: ['materialNumber', 'voltage', 'conductor', 'conductorSize'],
+    drumType: ['requestedQuantity'],
+    totalValue: ['currency'],
+  };
+  const shownIds = new Set(visibleLineColumns.map((col) => col.id));
+  const tuckedIds = new Set(Object.entries(tuckedUnder).flatMap(([host, ids]) => (shownIds.has(host) ? ids : [])));
+  const tableColumns = visibleLineColumns.filter((col) => col.id !== 'attachments' && !tuckedIds.has(col.id));
+  const tucked = (host: string) => visibleLineColumns.filter((col) => tuckedUnder[host]?.includes(col.id));
+
   const lineCell = (line: CommercialInquiryLineDto, fieldId: string) => {
     const specs = parseLineSpecs(line);
     switch (fieldId) {
@@ -2212,9 +2225,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     inquiry.commercialMetadata?.submittedToSales !== true;
   // The same list Submit checks (Missing Information), shown while there is still something to submit.
   const submitNeedsShown = isEditable && !salesPage && !salesQuotationStaff && canShowInquirySubmit(inquiry.status);
-  // The drums and the container drawings need the whole width, so the side cards stand under them; an offer that waits
+  // The cable table, the drums and the container drawings need the whole width, so the side cards stand under them; an offer
   // for the customer keeps its price card beside every tab.
-  const sideCardsBeside = customerOfferDecisionPending || !['cutting', 'drum_plan', 'container_study'].includes(tab);
+  const sideCardsBeside = customerOfferDecisionPending || !['lines', 'cutting', 'drum_plan', 'container_study'].includes(tab);
 
   return (
     <div className="space-y-4">
@@ -2361,7 +2374,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 : undefined
             }
             actions={
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
               {/* While an offer waits, its Accept, Clarify and Decline stand in the price card beside it, not here. */}
               <CustomerInquiryPrimaryActions
                 offerDecisionPending={customerOfferDecisionPending}
@@ -2860,6 +2873,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           headerLocked={isCustomer && portalInquiryHeaderLocked(inquiry)}
           quotationIssued={Boolean(v2Quotation?.issuedAt)}
           isCustomer={isCustomer}
+          defaultCollapsed={isCustomer && (inquiry.lines || []).length > 0}
           statusText={salesWhereNow}
           expandSignal={deliveryFocusSignal + headerExpandSignal}
           destinationPorts={shipmentMasters.destinationPorts}
@@ -3217,9 +3231,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                           aria-label="Select all lines"
                         />
                       </th>}
-                      {visibleLineColumns
-                        .filter((col) => col.id !== 'attachments')
-                        .map((col) => (
+                      {tableColumns.map((col) => (
                           <th key={col.id} scope="col" className={col.dataType === 'number' ? 'eq-num' : undefined}>
                             {col.label}
                           </th>
@@ -3283,18 +3295,39 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               aria-label={`Select line ${line.lineNumber}`}
                             />
                           </td>}
-                          {visibleLineColumns
-                            .filter((col) => col.id !== 'attachments')
-                            .map((col) => (
+                          {tableColumns.map((col) => (
                               <td
                                 key={col.id}
                                 className={
                                   col.id === 'cableDescription'
-                                    ? 'min-w-[200px] max-w-[300px] whitespace-normal break-words'
+                                    ? 'min-w-[260px] max-w-[360px] whitespace-normal break-words'
                                     : `whitespace-nowrap ${col.dataType === 'number' ? 'eq-num' : ''}`
                                 }
                               >
-                                {lineCell(line, col.id)}
+                                {col.id === 'drumType' && line.id ? (
+                                  // The cutting lengths open from this button, in their own window.
+                                  <button
+                                    type="button"
+                                    title="Cutting lengths"
+                                    data-testid="line-cutting-lengths"
+                                    onClick={() => setScheduleLineId(line.id)}
+                                    className="eq-btn2 min-h-[34px] whitespace-nowrap px-3 text-[13px]"
+                                  >
+                                    <Scissors className="h-3.5 w-3.5" aria-hidden />
+                                    <span>Cutting lengths</span>
+                                  </button>
+                                ) : null}
+                                <div className={col.id === 'drumType' ? 'mt-1 text-[12px]' : undefined}>{lineCell(line, col.id)}</div>
+                                {tucked(col.id).length > 0 && (
+                                  <div className="text-[12px] font-normal text-muted">
+                                    {tucked(col.id).map((extra, index) => (
+                                      <React.Fragment key={extra.id}>
+                                        {index > 0 ? ' · ' : null}
+                                        {extra.label} {lineCell(line, extra.id)}
+                                      </React.Fragment>
+                                    ))}
+                                  </div>
+                                )}
                               </td>
                             ))}
                           {visibleLineColumns.some((col) => col.id === 'attachments') && (
@@ -3325,7 +3358,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                   className="rounded-btn p-2 text-brand-500 hover:bg-tint"
                                   title="Cutting"
                                 >
-                                  <Ruler className="h-3.5 w-3.5" />
+                                  <Scissors className="h-3.5 w-3.5" />
                                 </button>
                                 <button
                                   type="button"
@@ -3347,6 +3380,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 </table>
               </div>
             </div>
+
+            {/* One button downloads the data sheets of all the cables. */}
+            {(inquiry.lines || []).length > 0 && <TdsMultiDocumentPanel lines={inquiry.lines || []} />}
           </div>
         )}
 
@@ -3373,7 +3409,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   versionNo={v2Quotation?.versionNo}
                   hasOffer={Boolean(v2Quotation)}
                 />
-                <TdsMultiDocumentPanel lines={inquiry.lines || []} />
+                {!shows('lines') && <TdsMultiDocumentPanel lines={inquiry.lines || []} />}
               </>
             )}
             <SalesOrderDocumentsPanel
@@ -3978,59 +4014,28 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               [{range.minM.toLocaleString()} m – {range.maxM.toLocaleString()} m] (±{tol}%)
                             </p>
                           </div>
-                          {canEditLines && (
-                            <button
-                              type="button"
-                              onClick={() => setScheduleLineId(line.id)}
-                              className="eq-btn min-h-[34px] px-3 text-[13px] shrink-0"
-                            >
-                              <Ruler className="h-3.5 w-3.5" />
-                              <span>Edit</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            data-testid="cutting-lengths-open"
+                            onClick={() => setScheduleLineId(line.id)}
+                            className="eq-btn2 min-h-[34px] px-3 text-[13px] shrink-0"
+                          >
+                            <Scissors className="h-3.5 w-3.5" aria-hidden />
+                            <span>Cutting lengths</span>
+                          </button>
                         </div>
                       </div>
 
-                      {schedule && schedule.rows.length > 0 ? (
-                        <div className="border border-slate-100 rounded-panel overflow-hidden bg-slate-50/50">
-                          <table className="w-full text-left text-[12px]">
-                            <thead className="bg-slate-100/70 text-slate-600 font-semibold border-b border-slate-200">
-                              <tr>
-                                <th className="p-2">#</th>
-                                <th className="p-2">Drum Code</th>
-                                <th className="p-2 text-center">Drums</th>
-                                <th className="p-2 text-right">Cut Length (m)</th>
-                                <th className="p-2 text-right">Total (m)</th>
-                                <th className="p-2 text-center">Drum Tol.</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {schedule.rows.map((r, ri) => (
-                                <tr key={ri}>
-                                  <td className="p-2 tabular-nums text-muted">{ri + 1}</td>
-                                  <td className="p-2 tabular-nums font-semibold text-slate-800">{r.drumCode}</td>
-                                  <td className="p-2 text-center font-semibold">{r.noOfDrums}</td>
-                                  <td className="p-2 text-right tabular-nums">{r.cuttingLengthM.toLocaleString()} m</td>
-                                  <td className="p-2 text-right tabular-nums font-semibold text-blue-700">
-                                    {(r.noOfDrums * r.cuttingLengthM).toLocaleString()} m
-                                  </td>
-                                  <td className="p-2 text-center">
-                                    {(r.drumTolerancePositivePercent ?? r.drumTolerancePercent) ===
-                                    (r.drumToleranceNegativePercent ?? r.drumTolerancePercent)
-                                      ? `±${r.drumTolerancePositivePercent ?? r.drumTolerancePercent}%`
-                                      : `+${r.drumTolerancePositivePercent ?? r.drumTolerancePercent}% / -${r.drumToleranceNegativePercent ?? r.drumTolerancePercent}%`}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : (
-                        <div className="p-2.5 rounded-field bg-slate-50 text-slate-600 text-[13px] flex items-center justify-between">
-                          <span>Single cut length: <strong className="font-semibold">{Number(line.cuttingLengthMeters || line.requestedLengthMeters).toLocaleString()} m</strong> &times; <strong className="font-semibold">{line.requestedQuantity} drums</strong></span>
-                          <span className="text-[12px] text-muted">Drum: {line.drumType || 'Standard'}</span>
-                        </div>
-                      )}
+                      <p className="text-[13px] text-muted">
+                        {schedule && schedule.rows.length > 0 ? (
+                          <>Drum schedule: <strong className="font-semibold text-ink">{formatInquiryDrumScheduleExpression(line)}</strong></>
+                        ) : (
+                          <>
+                            Single cut length: <strong className="font-semibold text-ink">{Number(line.cuttingLengthMeters || line.requestedLengthMeters).toLocaleString()} m</strong> &times;{' '}
+                            <strong className="font-semibold text-ink">{line.requestedQuantity} drums</strong> · Drum: {line.drumType || 'Standard'}
+                          </>
+                        )}
+                      </p>
                     </div>
                   );
                 })}
