@@ -328,8 +328,7 @@ export function buildPriceAdjustmentSnapshot(input: {
   };
 }
 
-function moneyClause(base: number | null, currency: string | null, unitBasis: string | null, metal: string): string {
-  if (base == null) return `${metal} price of ${presentText('')}`;
+function moneyClause(base: number, currency: string | null, unitBasis: string | null, metal: string): string {
   const unit = unitBasis ? ` ${unitBasis}` : '';
   const cur = currency ? `${currency} ` : '';
   return `${metal} price of ${cur}${base}${unit}`.replace(/\s+/g, ' ').trim();
@@ -392,18 +391,12 @@ export function buildCommercialTerms(input: {
   const inc = text(input.incoterm);
   const dest = cleanDeliveryDestination(input.destination);
   const deliveryPlace = [inc, dest].filter(Boolean).join(' ');
-  const copper = moneyClause(
-    input.priceAdjustment.copperBase,
-    input.priceAdjustment.currency,
-    input.priceAdjustment.unitBasis,
-    'Copper'
-  );
-  const aluminium = moneyClause(
-    input.priceAdjustment.aluminiumBase,
-    input.priceAdjustment.currency,
-    input.priceAdjustment.unitBasis,
-    'Aluminium'
-  );
+  // Only the metal prices the offer has are named; a missing one is left out, never printed as "Not Set".
+  const adjustment = input.priceAdjustment;
+  const metals = ([['Copper', adjustment.copperBase], ['Aluminium', adjustment.aluminiumBase]] as const)
+    .filter(([, base]) => base != null)
+    .map(([metal, base]) => moneyClause(base as number, adjustment.currency, adjustment.unitBasis, metal));
+  const basedOn = metals.length > 0 ? `Based on ${metals.join(' and ')}. ` : '';
   const tolerance = input.toleranceText
     ? input.toleranceText
     : input.tolerancePercent != null && Number.isFinite(input.tolerancePercent)
@@ -413,7 +406,7 @@ export function buildCommercialTerms(input: {
   const clauses: Array<[CommercialTermCode, string]> = [
     [
       'PRICE_ADJUSTMENT',
-      `Based on ${copper} and ${aluminium}. Final prices shall be adjusted at the time of placing the order according to the following equation.`,
+      `${basedOn}Final prices shall be adjusted at the time of placing the order according to the following equation.`,
     ],
     ['PACKING', text(input.packingText) || template.packingDefault],
     ['TOLERANCE', tolerance],
@@ -430,7 +423,7 @@ export function buildCommercialTerms(input: {
       'OFFER_VALIDITY',
       input.validityLabel && input.validityLabel !== NOT_SET
         ? `Our offer is valid for ${input.validityLabel.toLowerCase()} from its date.`
-        : `Offer validity: ${NOT_SET}.`,
+        : 'Offer validity: to be confirmed.',
     ],
     ['VAT', template.vatDefault],
     ['ACCEPTANCE', template.acceptanceDefault],

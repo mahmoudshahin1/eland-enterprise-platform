@@ -140,7 +140,9 @@ export const FORMULA_DEFINITIONS = [
 export function firstNameFromContact(contactPerson: string | null | undefined): string {
   const raw = String(contactPerson ?? '').trim();
   if (!raw) return '';
-  return raw.split(/\s+/)[0] || '';
+  // "Eng. Ahmed Ali" is greeted as Ahmed, not as "Eng.".
+  const words = raw.split(/\s+/).filter((w) => !/^(eng|engr|dr|mr|mrs|ms|prof|m)\.?$|^(م\.?|د\.?|أ\.?|مهندس|دكتور|أستاذ|السيد)$|^(eng|engr|dr|mr|mrs|ms|prof)\.(?=.)/i.test(w));
+  return (words[0] ?? '').replace(/^(eng|engr|dr|mr|mrs|ms|prof)\./i, '');
 }
 
 export function currencySymbol(code: string | null | undefined): string {
