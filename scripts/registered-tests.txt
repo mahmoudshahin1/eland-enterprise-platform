@@ -48,6 +48,7 @@ src/components/custom-cable/CustomCableDrawerWithoutBom.dom.test.tsx
 src/components/customer/CustomerFinancialOfferPanel.dom.test.tsx
 src/components/customer/CustomerHomeHero.test.tsx
 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+src/components/customer/CustomerSendsRequest.dom.test.tsx
 src/components/customer/customerInquiryChromeGuard.test.ts
 src/components/customer/customerInquiryDetailPresentation.test.ts
 src/components/customer/customerInquiryListPresentation.test.ts
@@ -164,6 +165,7 @@ src/components/sales-quotation/SalesQuotationPage.dom.test.tsx
 src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx
 src/components/sales-quotation/salesTimesAndReplyNote.test.tsx
 src/components/sales/CostingSection.dom.test.tsx
+src/components/sales/SalesRequestDrawer.dom.test.tsx
 src/components/sales/offerReadiness.test.ts
 src/components/tds/TdsDocument.test.tsx
 src/components/technical-office/QueueViewToggle.test.tsx
@@ -268,6 +270,7 @@ src/domain/customerDecisionOnBehalf.test.ts
 src/domain/customerDeliveryCombination.test.ts
 src/domain/customerListKpi.test.ts
 src/domain/customerMasterProfile.test.ts
+src/domain/customerRequest.test.ts
 src/domain/customerRequestStage.test.ts
 src/domain/customerServiceCase.test.ts
 src/domain/customerShippingCost.test.ts
@@ -493,6 +496,7 @@ src/server/cableLibrary/quotationNewCable.db.test.ts
 src/server/cableLibrary/quotationCableUpload.db.test.ts
 src/domain/cableLibrary/bomEdit.test.ts
 src/domain/packingType.test.ts
+src/domain/salesLineAccess.test.ts
 src/components/technical-office/cable-import/CableBomEditAndMarks.dom.test.tsx
 src/server/cableVersions/cableVersions.db.test.ts
 src/server/cableVersions/cableVersionsSecondReview.db.test.ts
@@ -545,6 +549,7 @@ src/server/customerPolicies.test.ts
 src/server/customerPortalPermissions.test.ts
 src/server/customerPortalScope.test.ts
 src/server/customerReplyOnBehalf.db.test.ts
+src/server/customerRequestByFile.routes.db.test.ts
 src/server/customerRequestStage.db.test.ts
 src/server/customerRequestStage.routes.db.test.ts
 src/server/customerScopeGuard.test.ts
@@ -694,6 +699,7 @@ src/server/rbac.test.ts
 src/server/reportRuntime.persistence.test.ts
 src/server/requestCommentRepository.test.ts
 src/server/salesApprovalQueue.db.test.ts
+src/server/salesChangesNoLines.routes.db.test.ts
 src/server/salesCreatedStandardPath.db.test.ts
 src/server/salesDashboardHeadOfSalesScope.db.test.ts
 src/server/salesListRegionScope.db.test.ts

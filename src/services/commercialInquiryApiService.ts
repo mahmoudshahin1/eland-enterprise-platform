@@ -123,6 +123,7 @@ export interface InquiryAttachmentDto {
   mimeType: string;
   byteSize: number;
   uploadedBy?: string | null;
+  uploadedByDepartment?: string | null;
   createdAt: string;
 }
 

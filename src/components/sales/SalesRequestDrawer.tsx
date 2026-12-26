@@ -21,6 +21,9 @@ import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
 import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
 import { SalesCancelRequestBanner } from './SalesCancelRequestBanner';
+import { CustomerReplyDialog } from '../sales-quotation/CustomerReplyDialog';
+import { useCustomerReply } from '../sales-quotation/useCustomerReply';
+import { RECORD_CUSTOMER_REPLY_LABEL } from '../../domain/customerDecisionOnBehalf';
 import { SALES_NO_LINES_YET } from '../../domain/salesLineAccess';
 import { CostingSection, InquiryFacts, LinesTable, OfferReadiness, RequestFiles, TimelineView, offerReadiness } from './SalesDrawerSections';
 
@@ -93,6 +96,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState<{ action: ReasonAction; text: string } | null>(null);
   const [returnReason, setReturnReason] = useState<string | null>(null);
+  const [replyOpen, setReplyOpen] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
   const navigate = useNavigate();
   // Item 14: the same "create a sales order from an inquiry" flow as the inquiry page.
@@ -202,6 +206,16 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   const cancelledByCustomer = detail?.state === 'CANCELLED_BY_CUSTOMER';
   const readyTcrs = cancelledByCustomer ? [] : (detail?.tcrs || []).filter((t) => t.state === 'SALES_READY');
   const soConfirmed = salesOrder?.status === 'CONFIRMED';
+  // An ordinary customer's offer issued from here (a request on the path is answered on the quotation page; the VIP customer answers on the portal).
+  const reply = useCustomerReply({
+    token: token ?? '',
+    inquiryId,
+    enabled: Boolean(detail && !detail.vip && !onPath && issued && !accepted && !cancelledByCustomer),
+    onChanged: async () => {
+      await load();
+      onChanged();
+    },
+  });
   const confirmOnly = async () => {
     await step('Sales Order confirmed. Approve and send its document when the order details are final.', async () => {
       const created = await salesOrderFlow.createFor(inquiryId);
@@ -282,6 +296,16 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
             }),
         },
         {
+          id: 'record_customer_reply',
+          label: RECORD_CUSTOMER_REPLY_LABEL,
+          kind: 'secondary',
+          hidden: !reply.state?.canRecord,
+          onClick: () => {
+            reply.clearError();
+            setReplyOpen(true);
+          },
+        },
+        {
           // rc8: one click does both ERP steps in order — book the order (confirm SO), then approve its document and
           // send it to the customer. A draft SO prepared at the customer's acceptance is confirmed first.
           id: 'confirm_and_send_so',
@@ -334,6 +358,8 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
       ];
 
   return (
+    <>
+    <CustomerReplyDialog open={replyOpen} busy={reply.busy} error={reply.error} onClose={() => setReplyOpen(false)} onSubmit={reply.record} />
     <TaskWorkspace
       testId="sales-drawer"
       ariaLabel="Sales request details"
@@ -596,5 +622,6 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         ) : undefined
       }
     />
+    </>
   );
 };

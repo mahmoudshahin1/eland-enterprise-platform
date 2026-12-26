@@ -250,7 +250,7 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
       )}
       {selectedCable && drumPlanConfirmed && !isCustomerActor && downstream && (
         // Not for a Sales representative on a Sales quotation (the server refuses its costing runs).
-        <LineCostingGate commercialMetadata={v2InquiryCommercialMetadata}>
+        <LineCostingGate inquiryId={v2InquiryId} commercialMetadata={v2InquiryCommercialMetadata}>
           <CostingSectionV2
             inquiryId={v2InquiryId}
             lineId={v2LineId}
