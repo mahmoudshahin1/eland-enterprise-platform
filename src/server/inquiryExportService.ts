@@ -61,7 +61,7 @@ export function inquiryExportCommercialTotals(input: {
     productsTotal,
     containerType,
     destination: input.destination,
-    containerCount: 1,
+    containerCount: Number(meta.preferredContainerCount) || 1,
     // Freight already inside the cable prices is not estimated again, as on the screens.
     freightCoverage: input.freightCoverage,
   });

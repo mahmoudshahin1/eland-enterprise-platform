@@ -317,6 +317,8 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   };
 
   // rc8: nothing chosen by hand → the best container is selected (and saved) and follows every change of the drums.
+  // The count is a dependency too: it can change (Drum Master sizes arriving) while the type and drum rows do not.
+  const bestCount = getContainerDetails(bestType).containersRequired;
   useEffect(() => {
     if (!autoMode || !isEditable || drumInputs.length === 0) return;
     if (jwtToken && materialKey && !catalogLoaded) return;
@@ -325,7 +327,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     setActiveType(bestType);
     onSelectContainerType(bestType, details.containersRequired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoMode, isEditable, drumInputs.length, bestType, catalogLoaded]);
+  }, [autoMode, isEditable, drumInputs.length, bestType, bestCount, catalogLoaded]);
 
   const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // Every group's freight is already inside the cable prices: the estimate is shown for the plan only.

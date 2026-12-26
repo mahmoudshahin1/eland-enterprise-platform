@@ -979,7 +979,7 @@ async function decorateSalesOrdersForDisplay<
             productsTotal: products,
             containerType,
             destination,
-            containerCount: 1,
+            containerCount: Number(meta.preferredContainerCount) || 1,
             freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
           })
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
