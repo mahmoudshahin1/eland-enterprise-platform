@@ -81,7 +81,7 @@ export function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'at'> & { at?: str
   return full;
 }
 
-/** Legacy telemetry read — non-authoritative; prefer `/api/v2/audit/events` or domain audit APIs. */
+/** Legacy telemetry read — non-authoritative; prefer the domain audit APIs. */
 export function listAudit(filter?: { entity?: string; entityId?: string }): AuditLogEntry[] {
   return readStore().filter((e) => {
     if (filter?.entity && e.entity !== filter.entity) return false;

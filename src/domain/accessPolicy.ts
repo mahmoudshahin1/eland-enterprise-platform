@@ -113,11 +113,10 @@ export const STAFF_RULES: readonly StaffRule[] = [
   { path: /^\/(technical-office\/delegations|org\/team-engineers)(\/|$)/, roles: TECHNICAL_OFFICE, message: 'This page is for the Technical Office.' },
 
   // Numbers of the whole company, and the platform's own pages.
-  { path: /^\/admin\/platform\/dashboard\/(kpis|overview)$/, roles: MANAGEMENT, message: 'The whole-company numbers are for management.' },
+  { path: /^\/admin\/platform\/dashboard\/overview$/, roles: MANAGEMENT, message: 'The whole-company numbers are for management.' },
   { path: /^\/admin\/platform\/reports(\/|$)/, roles: [...COSTING, ...MANAGEMENT], message: 'Reports are for management.' },
   { path: /^\/v2\/workflows\/templates(\/|$)/, roles: NOBODY, message: 'Workflow templates are for the administrator.' },
-  { path: /^\/v2\/(audit|security)(\/|$)/, roles: ['AUDITOR'], message: 'This page is for the administrator.' },
-  { path: /^\/(v2\/(boundary|modules|data-ownership|master-data-sot|metadata|integrations|ia|number-sequences)|platform|d365|advaris)(\/|$)/, roles: NOBODY, message: 'This page is for the administrator.' },
+  { path: /^\/(v2\/metadata|platform|d365|advaris)(\/|$)/, roles: NOBODY, message: 'This page is for the administrator.' },
 ];
 
 const KNOWN_STAFF_ROLES: ReadonlySet<string> = new Set(INITIAL_ROLES.filter((r) => r.userType === 'internal').map((r) => r.code));

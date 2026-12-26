@@ -93,18 +93,6 @@ export async function listServerAuditEvents(filter?: {
 }
 
 /** Documented migration posture for dual-audit cutover (Task 04B-4). */
-export const AUDIT_MIGRATION_NOTE = {
-  authoritative: 'AuditEvent (PostgreSQL) — AUTHORITATIVE_SERVER_AUDIT',
-  compatibility: `${AUDIT_STORAGE_KEY} (${AUDIT_LS_CLASS})`,
-  localIsAuthoritative: AUDIT_LOCAL_IS_AUTHORITATIVE,
-  migratePath: [
-    '1. All server mutations call appendServerAudit / appendServerAuditTx (same AuditEvent construction)',
-    '2. Admin/UI reads use /api/v2/audit/events or domain audit APIs — never LS as authority',
-    '3. Empty PostgreSQL audit history does not resurrect legacy telemetry',
-    '4. Retire client appendAudit for domain events only after explicit cleanup decision',
-  ],
-};
-
 /**
  * Read authority: PostgreSQL audit wins including empty arrays.
  * Legacy telemetry is fallback only when PG is unavailable (non-authoritative).

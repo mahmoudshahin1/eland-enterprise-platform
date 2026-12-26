@@ -376,7 +376,7 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
       ['/api/master/cables', {}],
       ['/api/master/drums', {}],
       ['/api/v2/workflows/my-tasks', {}],
-      ['/api/v2/modules', {}],
+      ['/api/v2/metadata/fields', {}],
       ['/api/auth/change-password', { method: 'POST', body: JSON.stringify({}) }],
     ];
     for (const [path, init] of sample) {
@@ -390,7 +390,7 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
       assert.notEqual(activeBody.code, 'COMPANY_INACTIVE', `${path}: an ACTIVE company is not refused for its status`);
     }
     assert.equal((await request('/api/master/cables', activeToken)).status, 200, 'an ACTIVE customer reads the configurator catalogue');
-    assert.equal((await request('/api/v2/modules', staff.token)).status, 200, 'staff are not refused');
+    assert.equal((await request('/api/v2/metadata/fields', staff.token)).status, 200, 'staff are not refused');
   });
 
   it('a session-token check with a fresh session also gets 403 (per-request hydration reads the company)', async () => {

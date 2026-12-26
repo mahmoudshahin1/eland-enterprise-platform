@@ -5,8 +5,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXPECTED_OFFICIAL_CONFLICT_COUNT } from '../server/bomConflictGovernanceService';
 import { canPromoteToPostgresqlSot, sotStatusForEntity } from './masterDataSoT';
-import { listInformationalModules } from './moduleIa';
-import { getModuleById, listNavigableModules } from './moduleRegistry';
 import { isGenericBiEngineEnabled } from './reporting/reportRuntime';
 import { isGenericWorkflowEngineEnabled, vipUsesStandardInquiryTemplate } from './workflow/workflowPresentationMetadata';
 import { salesOrderIntegrationAdapter } from './integration/d365Adapters';
@@ -25,26 +23,15 @@ describe('V2 Phases 1–11 closure evidence', () => {
     assert.equal(sotStatusForEntity('RawMaterial')?.status, 'POSTGRESQL_SOT');
   });
 
-  it('Phase 3 navigator excludes PLANNED/STUB/NOT_IMPLEMENTED fakes', () => {
-    for (const m of listNavigableModules()) {
-      assert.ok(['LIVE', 'PARTIAL', 'FROZEN'].includes(m.status));
-    }
-    const info = listInformationalModules();
-    assert.ok(info.some((m) => m.moduleId === 'INVENTORY' && m.status === 'NOT_IMPLEMENTED'));
-    assert.equal(getModuleById('SALES')?.status, 'FROZEN');
-  });
-
   it('Phase 6 / 15 keep D365 honest', async () => {
     const posted = await salesOrderIntegrationAdapter.postSalesOrder('SO-CLOSURE');
     assert.equal(posted.status, 'NOT_IMPLEMENTED');
-    assert.match(getModuleById('SALES')?.invariants.join(' ') || '', /FROZEN/);
   });
 
   it('Phase 10–11 keep BI and generic workflow engines off', () => {
     assert.equal(isGenericBiEngineEnabled(), false);
     assert.equal(isGenericWorkflowEngineEnabled(), false);
     assert.equal(vipUsesStandardInquiryTemplate(), false);
-    assert.ok(getModuleById('REPORTING')?.ownedApis.some((a) => a.includes('/run')));
   });
 
   it('npm test still registers dedicated domain suites', () => {
@@ -54,7 +41,6 @@ describe('V2 Phases 1–11 closure evidence', () => {
     const required = [
       'src/server/rbac.test.ts',
       'src/platform/masterDataSoT.test.ts',
-      'src/platform/moduleIa.test.ts',
       'src/server/increment11.commercial.test.ts',
       'src/domain/costingEngine.test.ts',
       'src/server/phase1.quoteToCash.test.ts',

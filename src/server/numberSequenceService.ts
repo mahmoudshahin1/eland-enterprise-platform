@@ -162,17 +162,6 @@ async function sequenceValueIsTaken(
   }
 }
 
-export async function listNumberSequences(filter?: { moduleId?: string; active?: boolean }) {
-  const prisma = requirePrisma();
-  return prisma.numberSequence.findMany({
-    where: {
-      ...(filter?.moduleId ? { moduleId: filter.moduleId } : {}),
-      ...(filter?.active != null ? { active: filter.active } : {}),
-    },
-    orderBy: [{ moduleId: 'asc' }, { code: 'asc' }],
-  });
-}
-
 export async function upsertNumberSequence(
   input: {
     code: string;

@@ -49,9 +49,9 @@ describe('Who may call which part of the server', () => {
   });
 
   it('the numbers of the whole company are for management, the outgoing mail for the administrator', () => {
-    assert.deepEqual(who('GET', '/admin/platform/dashboard/kpis'), ['REPORT_VIEWER', 'AUDITOR']);
+    assert.deepEqual(who('GET', '/admin/platform/dashboard/overview'), ['REPORT_VIEWER', 'AUDITOR']);
     assert.deepEqual(who('GET', '/notifications/emails'), []);
-    assert.deepEqual(who('GET', '/v2/modules'), []);
+    assert.deepEqual(who('GET', '/v2/metadata/fields'), []);
     assert.equal(may('SYSTEM_ADMINISTRATOR', 'GET', '/notifications/emails'), true);
   });
 

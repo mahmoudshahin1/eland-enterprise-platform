@@ -198,11 +198,6 @@ describe('CEO demo journey — login through quotation + security + low-code', (
   it('walks LOGIN→DASHBOARD→INQUIRY→CABLE→CUTTING→DRUM CONFIRMED→delivery→CS/costing/FO gates→isolation→low-code', async () => {
     const auth = (token: string) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
 
-    const kpis = await json(base, '/api/admin/platform/dashboard/kpis', { headers: auth(tokenAdmin) });
-    assert.equal(kpis.status, 200);
-    assert.equal(typeof kpis.body.kpis.openInquiries, 'number');
-    const kpisCust = await json(base, '/api/admin/platform/dashboard/kpis', { headers: auth(tokenA) });
-    assert.equal(kpisCust.status, 403);
 
     const lowCode = await json(base, '/api/admin/platform/fields', {
       method: 'POST',
@@ -358,9 +353,6 @@ describe('CEO demo journey — login through quotation + security + low-code', (
     const projectCust = (runtimeCust.body.fields || []).find((f: { fieldCode: string }) => f.fieldCode === 'projectName');
     assert.equal(projectCust?.label, ceoLabel);
 
-    const integrations = await json(base, '/api/v2/integrations/status', { headers: auth(tokenAdmin) });
-    assert.equal(integrations.status, 200);
-    assert.equal(integrations.body.d365.status, 'NOT_IMPLEMENTED');
     const d365 = await salesOrderIntegrationAdapter.postSalesOrder('CEO-DEMO-SO');
     assert.equal(d365.status, 'NOT_IMPLEMENTED');
 

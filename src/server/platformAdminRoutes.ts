@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { resolveRequestActor } from './auth';
 import { DomainError } from '../platform/errors/domainError';
-import { assertCanManageCostingConfiguration, assertCanManagePlatformMetadata, assertCanViewCostingFormulas, assertCanViewPlatformDashboard, assertCanViewPlatformMetadata, assertCanViewReports } from './rbac';
+import { assertCanManageCostingConfiguration, assertCanManagePlatformMetadata, assertCanViewCostingFormulas, assertCanViewPlatformMetadata, assertCanViewReports } from './rbac';
 import {
   createCostingLogisticsRule,
   createCostingMetalRate,
@@ -16,7 +16,6 @@ import {
   listReportDefinitions,
   upsertPlatformFieldDefinition,
 } from './platformConfigurationRepository';
-import { getPlatformKpis } from './dashboardKpiService';
 import { getCompanyOverview, getMyDepartmentOverview } from './companyOverviewService';
 import { runWhitelistedReport } from './reportRuntimeService';
 import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type AdminSettingKey } from './platform/settingsRegistry';
@@ -157,18 +156,6 @@ export function otherErrorStatus(e: { code?: string; http?: number }): number {
   if (e.http) return e.http;
   return e.code === 'DB_UNAVAILABLE' ? 503 : 403;
 }
-
-// Dashboard KPIs (real data)
-platformAdminRouter.get('/dashboard/kpis', async (req, res) => {
-  const actor = await actorFromRequest(req);
-  try {
-    assertCanViewPlatformDashboard(actor);
-    const kpis = await getPlatformKpis();
-    res.json({ kpis });
-  } catch (err: unknown) {
-    return handleAuthError(err, res);
-  }
-});
 
 // Item 30: the read-only, whole-company overview, every department's numbers. R13-1: management only
 // (SYSTEM_ADMINISTRATOR, AUDITOR, REPORT_VIEWER); every other internal role reads /dashboard/my-department instead.
