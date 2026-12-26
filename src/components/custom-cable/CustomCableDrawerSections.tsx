@@ -15,7 +15,7 @@ const ACTION_LABEL: Record<string, string> = {
 
 const Fact: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
   <div className="min-w-0">
-    <dt className="text-[10px] text-slate-500">{label}</dt>
+    <dt className="text-[12px] text-slate-500">{label}</dt>
     <dd className="truncate text-xs font-medium text-slate-900 tabular-nums">{value}</dd>
   </div>
 );
@@ -33,7 +33,7 @@ export const RequestFacts: React.FC<{ detail: CustomCableDetailDto; statusLabel:
       <Fact label="Requested quantity" value={r.requestedQuantity != null ? r.requestedQuantity.toLocaleString() : '—'} />
       <Fact label="Requested length (m)" value={r.requestedLengthMeters != null ? r.requestedLengthMeters.toLocaleString() : '—'} />
       <div className="col-span-2">
-        <dt className="text-[10px] text-slate-500">Cable description</dt>
+        <dt className="text-[12px] text-slate-500">Cable description</dt>
         <dd className="text-xs font-medium text-slate-900">{dash(r.description)}</dd>
       </div>
     </dl>
@@ -53,7 +53,7 @@ export const CableSpecs: React.FC<{ cable: CustomCableDetailDto['cable'] }> = ({
         <Fact label="Item code" value={dash(cable.itemCode)} />
         <Fact label="Specification code" value={dash(cable.specificationCode)} />
         <div className="col-span-2">
-          <dt className="text-[10px] text-slate-500">Cable Master description</dt>
+          <dt className="text-[12px] text-slate-500">Cable Master description</dt>
           <dd className="text-xs font-medium text-slate-900">{dash(cable.description)}</dd>
         </div>
       </dl>
@@ -88,9 +88,9 @@ export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: Cu
     <p className="text-xs text-slate-500">No BOM lines yet.</p>
   ) : (
     <>
-    {version && <p className="mb-1 text-[11px] text-slate-500" data-testid="bom-version-shown">{bomVersionText(version)}</p>}
-    <table className="w-full text-left text-[11px]">
-      <thead className="text-[10px] text-slate-500">
+    {version && <p className="mb-1 text-[12px] text-slate-500" data-testid="bom-version-shown">{bomVersionText(version)}</p>}
+    <table className="w-full text-left text-[12px]">
+      <thead className="text-[12px] text-slate-500">
         <tr>
           <th className="py-1 pr-2">Code</th>
           <th className="py-1 pr-2">Name</th>
@@ -123,7 +123,7 @@ export const CommentsList: React.FC<{ comments: CustomCableDetailDto['comments']
     <ul className="space-y-1.5">
       {comments.map((c) => (
         <li key={c.id} className="rounded-field bg-slate-50 p-2 text-xs">
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[12px] text-slate-500">
             {c.authorName} · {new Date(c.createdAt).toLocaleString()}
           </p>
           <p className="whitespace-pre-wrap text-slate-800">{c.content}</p>
@@ -251,7 +251,7 @@ export const EngineerAndTimeline: React.FC<{ detail: CustomCableDetailDto }> = (
       <Fact label="Waiting for Tech Lead" value={formatDuration(detail.sla.waitingForLeadMs)} />
     </dl>
     {detail.engineerHistory.length > 0 && (
-      <ol className="space-y-0.5 text-[11px] text-slate-700">
+      <ol className="space-y-0.5 text-[12px] text-slate-700">
         {detail.engineerHistory.map((h, i) => (
           <li key={`${h.at}-${i}`}>
             <span className="tabular-nums text-slate-500">{new Date(h.at).toLocaleString()}</span> · {ACTION_LABEL[h.action] || h.action}

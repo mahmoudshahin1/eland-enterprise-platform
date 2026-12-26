@@ -57,26 +57,26 @@ export const CustomerMessagesPanel: React.FC<{ requestId: string; token: string 
 
   return (
     <div className="space-y-2 eq-panel eq-panel-pad" aria-label="Customer messages">
-      <p className="text-[11px] text-slate-500">Visible to the customer. Do not include internal notes, costs or engineer names.</p>
+      <p className="text-[12px] text-slate-500">Visible to the customer. Do not include internal notes, costs or engineer names.</p>
       {error && (
-        <p role="alert" className="flex items-start gap-1.5 text-[11px] text-red-700">
+        <p role="alert" className="flex items-start gap-1.5 text-[12px] text-red-700">
           <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
           {error}
         </p>
       )}
-      {messages.length === 0 && !error && <p className="text-[11px] text-slate-500">The customer has not written on this request.</p>}
+      {messages.length === 0 && !error && <p className="text-[12px] text-slate-500">The customer has not written on this request.</p>}
       <ul className="space-y-1.5">
         {messages.map((m) => (
-          <li key={m.id} className={`rounded-field px-2 py-1.5 text-xs ${m.from === 'customer' ? 'bg-amber-50' : 'bg-slate-50'}`}>
-            <div className="flex items-start justify-between gap-2 text-[10px] text-slate-500">
+          <li key={m.id} className={`rounded-field px-2 py-1.5 text-xs ${m.from === 'customer' ? 'bg-near-tint' : 'bg-brand-surface'}`}>
+            <div className="flex items-start justify-between gap-2 text-[12px] text-slate-500">
               <UserIdentityText
                 fullName={m.from === 'customer' ? `${m.authorName} (customer)` : m.authorName}
                 role={m.from === 'customer' ? 'CUSTOMER_USER' : m.authorRole}
                 nameClassName="text-xs font-semibold text-slate-800"
-                titleClassName="text-[10px] font-medium text-slate-500"
+                titleClassName="text-[12px] font-medium text-slate-500"
                 suffix={
                   m.from === 'staff' ? (
-                    <span className="rounded-chip border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
+                    <span className="rounded-chip border border-slate-200 bg-white px-1 text-[12px] font-semibold text-slate-600">
                       {staffRoleLabel(m.authorRole)}
                     </span>
                   ) : null
@@ -95,13 +95,13 @@ export const CustomerMessagesPanel: React.FC<{ requestId: string; token: string 
         maxLength={CUSTOMER_MESSAGE_MAX_LENGTH}
         placeholder="Reply to the customer"
         aria-label="Reply to the customer"
-        className="w-full rounded-field border border-slate-300 p-1.5 text-xs"
+        className="eq-input w-full !h-auto"
       />
       <button
         type="button"
         disabled={busy || !text.trim()}
         onClick={() => void reply()}
-        className="h-9 rounded-btn border border-brand-600 bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+        className="eq-btn"
       >
         Send reply
       </button>

@@ -169,7 +169,7 @@ export const BulkImportPanel: React.FC<CostingPanelProps> = ({ token, refresh, s
               >
                 {i + 1}
               </span>
-              <span className={`mt-1 text-[11px] leading-tight ${i === step ? 'text-brand-500 font-semibold' : 'text-slate-500'}`}>
+              <span className={`mt-1 text-[12px] leading-tight ${i === step ? 'text-brand-500 font-semibold' : 'text-slate-500'}`}>
                 {label}
               </span>
             </div>

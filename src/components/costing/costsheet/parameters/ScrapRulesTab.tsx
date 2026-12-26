@@ -44,11 +44,11 @@ const RuleCard: React.FC<{
     <div className="space-y-2 rounded-panel border border-slate-200 bg-white p-3">
       <div className="grid grid-cols-1 items-end gap-x-3 gap-y-2 md:grid-cols-[180px_1fr_auto_auto]">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-medium text-slate-600">Rule name</span>
+          <span className="mb-1 block text-[12px] font-medium text-slate-600">Rule name</span>
           <input className={CONTROL} value={ruleName} disabled={Boolean(rule)} placeholder="CONDUCTOR" onChange={(e) => setRuleName(e.target.value)} />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-medium text-slate-600">Description</span>
+          <span className="mb-1 block text-[12px] font-medium text-slate-600">Description</span>
           <input className={CONTROL} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="flex h-9 items-center gap-1.5 text-xs text-slate-700">
@@ -85,7 +85,7 @@ const RuleCard: React.FC<{
             {p.kind === 'FIXED_MASS_KG' ? (
               <input aria-label="Raw material codes" className={CONTROL} placeholder="Raw material codes, comma separated" value={p.group} onChange={(e) => setPart(i, { group: e.target.value })} />
             ) : (
-              <span className="text-[11px] text-slate-500">{p.kind === 'PERCENT' ? '% of the material mass' : p.kind === 'PER_CUT_M' ? 'metres lost at each cut' : 'metres lost per order'}</span>
+              <span className="text-[12px] text-slate-500">{p.kind === 'PERCENT' ? '% of the material mass' : p.kind === 'PER_CUT_M' ? 'metres lost at each cut' : 'metres lost per order'}</span>
             )}
             <button type="button" className={GHOST_BTN} onClick={() => setParts(parts.filter((_, index) => index !== i))}>
               Remove

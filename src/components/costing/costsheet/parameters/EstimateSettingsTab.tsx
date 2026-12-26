@@ -30,9 +30,9 @@ const toDraft = (s: EstimateSettingRow | null): Draft =>
 
 const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
   <label className="block">
-    <span className="mb-1 block text-[11px] font-medium text-slate-600">{label}</span>
+    <span className="mb-1 block text-[12px] font-medium text-slate-600">{label}</span>
     {children}
-    {hint && <span className="mt-0.5 block text-[11px] text-slate-500">{hint}</span>}
+    {hint && <span className="mt-0.5 block text-[12px] text-slate-500">{hint}</span>}
   </label>
 );
 

@@ -434,7 +434,7 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
           title="Bulk Data Management"
           subtitle="Template → Upload → Validate → Preview → Apply. Uploads enter Draft and are never auto-approved."
         >
-          <div className="flex flex-wrap gap-2 mb-3 text-[11px] font-semibold text-slate-500">
+          <div className="flex flex-wrap gap-2 mb-3 text-[12px] font-semibold text-slate-500">
             {['Template', 'Upload', 'Validate', 'Preview', 'Apply'].map((step, i) => (
               <span key={step} className="inline-flex items-center gap-1">
                 <span className="h-5 w-5 rounded-chip bg-slate-100 text-slate-700 inline-flex items-center justify-center">{i + 1}</span>

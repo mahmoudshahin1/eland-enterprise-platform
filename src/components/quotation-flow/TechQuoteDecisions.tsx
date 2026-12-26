@@ -38,7 +38,7 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
       >
         {running === action ? 'Working…' : ACTION_LABEL[action]}
         {action === 'release' && (
-          <span className="ml-1 text-[11px] font-normal opacity-90">
+          <span className="ml-1 text-[12px] font-normal opacity-90">
             (TDS {tds.done} of {tds.total})
           </span>
         )}

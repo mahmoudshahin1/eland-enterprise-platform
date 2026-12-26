@@ -86,7 +86,7 @@ export interface TechQuoteCableGridProps {
 /** What the cable or the BOM uploaded on this quotation waits for in the Cable Master. The quotation goes on with it. */
 const LineMasterMark: React.FC<{ state: NonNullable<TechnicalLine['masterState']> }> = ({ state }) =>
   state.state === 'RETURNED' ? (
-    <span className="inline-flex flex-wrap items-center gap-1"><Badge tone="error">Returned</Badge>{state.reason && <span className="text-[11px] font-normal text-accent-700">{state.reason}</span>}</span>
+    <span className="inline-flex flex-wrap items-center gap-1"><Badge tone="error">Returned</Badge>{state.reason && <span className="text-[12px] font-normal text-accent-700">{state.reason}</span>}</span>
   ) : (
     <Badge tone="warning">{state.state === 'NEW_BOM_WAITING' ? 'New BOM, not in master yet' : 'Not in master yet'}</Badge>
   );
@@ -200,20 +200,20 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   <td className="min-w-[180px]">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
                       {line.isCustom ? (
-                        <span className="inline-flex border border-accent-500 px-1.5 py-0.5 text-[11px] font-semibold text-accent-700" title="Not in the Cable Master">
+                        <span className="inline-flex border border-accent-500 px-1.5 py-0.5 text-[12px] font-semibold text-accent-700" title="Not in the Cable Master">
                           Custom
                         </span>
                       ) : (
                         <span>{displayValue(line.itemCode ?? line.materialNumber)}</span>
                       )}
                       {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
-                        <span className="text-[11px] font-normal text-slate-500">({line.materialNumber})</span>
+                        <span className="text-[12px] font-normal text-slate-500">({line.materialNumber})</span>
                       )}
                       {line.newCable?.status === 'PENDING_APPROVAL' && <Badge tone="warning">Not in master yet</Badge>}
                       {line.masterState && <LineMasterMark state={line.masterState} />}
                       {line.cableVersion && (
                         <span
-                          className="inline-flex border border-line px-1.5 py-0.5 text-[11px] font-normal text-slate-700"
+                          className="inline-flex border border-line px-1.5 py-0.5 text-[12px] font-normal text-slate-700"
                           title={line.cableVersion.isLatest ? 'The line is made with the latest version of this cable.' : `Version ${line.cableVersion.latestVersionNo} of this cable is available.`}
                           data-testid={`line-cable-version-chip-${line.lineNumber}`}
                         >
@@ -223,7 +223,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.designFile && onDownloadDesign && (
                         <button
                           type="button"
-                          className="inline-flex items-center gap-1 text-[11px] font-normal text-brand-500 underline"
+                          className="inline-flex items-center gap-1 text-[12px] font-normal text-brand-500 underline"
                           onClick={() => onDownloadDesign(line)}
                           title={`Download the design file ${line.designFile.fileName}`}
                         >
@@ -232,7 +232,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       )}
                     </div>
                     <div className="mt-0.5 text-[12px] text-slate-800">{displayValue(line.description)}</div>
-                    <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-slate-600">
+                    <div className="mt-1 flex flex-wrap gap-1.5 text-[12px] text-slate-600">
                       {line.voltage && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.voltage}</span>}
                       {line.conductorMaterial && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.conductorMaterial}</span>}
                       {line.cores && line.size && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.cores}×{line.size} mm²</span>}
@@ -261,21 +261,21 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       <span className="font-semibold tabular-nums text-ink" data-testid="techquote-drum-count">
                         {rows.length ? `${lineDrumCount(line)} drum${lineDrumCount(line) === 1 ? '' : 's'}` : '—'}
                       </span>
-                      <span className={`text-[11px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
+                      <span className={`text-[12px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
                         {progress.label}
                       </span>
                     </div>
-                    {rows.length > 0 && <div className="text-[11px] tabular-nums text-slate-500">{formatMetres(progress.cutM)} cut</div>}
+                    {rows.length > 0 && <div className="text-[12px] tabular-nums text-slate-500">{formatMetres(progress.cutM)} cut</div>}
                   </td>
                   <td className="min-w-[130px]">
                     <div className="space-y-1.5">
                       <TechQuoteTdsStatus line={line} onOpenApproved={onOpenApprovedTds} />
                       {line.technicalSheet && (
                         <div className="space-y-0.5 border-t border-slate-200 pt-1">
-                          <span className="inline-flex items-center border border-brand-500 bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-500" title="Visible to Technical Office and Costing only (hidden from Sales)">
+                          <span className="inline-flex items-center border border-brand-500 bg-brand-50 px-1.5 py-0.5 text-[12px] font-semibold text-brand-500" title="Visible to Technical Office and Costing only (hidden from Sales)">
                             Tech Sheet (Costing)
                           </span>
-                          <div className="max-w-[140px] truncate text-[11px] text-slate-600" title={line.technicalSheet.fileName}>
+                          <div className="max-w-[140px] truncate text-[12px] text-slate-600" title={line.technicalSheet.fileName}>
                             {line.technicalSheet.fileName}
                           </div>
                         </div>

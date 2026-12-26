@@ -135,11 +135,11 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
       {tab === 'c2' && <QuotationCableUpload token={token} inquiryId={inquiryId} onAdded={onAdded} />}
       {tab !== 'c2' && <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
-          <span className="block text-[11px] text-slate-500">Required length (m)</span>
+          <span className="block text-[12px] text-slate-500">Required length (m)</span>
           <input type="number" min={1} aria-label="Required length" className="w-32 border border-line px-2 py-1 text-right tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
         </label>
         <label>
-          <span className="block text-[11px] text-slate-500">Tolerance (%)</span>
+          <span className="block text-[12px] text-slate-500">Tolerance (%)</span>
           <input type="number" min={0} max={100} aria-label="Length tolerance" className="w-24 border border-line px-2 py-1 text-right tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
         </label>
         {tab === 'file' && <span className="text-[12px] text-slate-500">Uploaded cables use the length and tolerance read from the file.</span>}
@@ -163,7 +163,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         <div className="space-y-2" data-testid="techquote-custom-cable">
           <div className="flex flex-wrap items-end gap-3 text-[13px]">
             <label className="min-w-[280px] flex-1">
-              <span className="block text-[11px] text-slate-500">Description (optional)</span>
+              <span className="block text-[12px] text-slate-500">Description (optional)</span>
               <input type="text" maxLength={500} aria-label="Custom cable description" className="w-full border border-line px-2 py-1" value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
             <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">

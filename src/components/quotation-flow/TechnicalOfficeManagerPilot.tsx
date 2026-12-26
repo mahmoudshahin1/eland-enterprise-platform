@@ -119,7 +119,7 @@ export const ManagerPilotFigures: React.FC<{ dash: ReturnType<typeof useTechnica
                     </button>
                   </td>
                   <td className="text-right tabular-nums font-semibold">{c.total.count}</td>
-                  <td className="pl-2 text-right text-[11px]" style={{ color: 'var(--pilot-fg-subtle)' }}>
+                  <td className="pl-2 text-right text-[12px]" style={{ color: 'var(--pilot-fg-subtle)' }}>
                     {c.byStatus
                       .filter((s) => s.count > 0)
                       .map((s) => (

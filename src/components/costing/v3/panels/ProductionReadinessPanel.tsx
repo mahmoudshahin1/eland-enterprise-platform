@@ -203,7 +203,7 @@ export const ProductionReadinessPanel: React.FC<CostingPanelProps> = ({ token, o
                   <CostingTd>
                     <p className="font-semibold text-slate-800">
                       {row.label}
-                      {row.mandatory ? <span className="text-[10px] text-slate-400 ml-1">MANDATORY</span> : null}
+                      {row.mandatory ? <span className="text-[12px] text-slate-400 ml-1">MANDATORY</span> : null}
                     </p>
                     {row.detail && <p className="text-xs text-slate-500 mt-0.5">{row.detail}</p>}
                   </CostingTd>

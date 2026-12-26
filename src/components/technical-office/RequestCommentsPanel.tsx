@@ -59,25 +59,25 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
 
   return (
     <div className="space-y-2 eq-panel eq-panel-pad" aria-label="Internal comments">
-      <p className="text-[11px] font-bold text-slate-500">Internal comments</p>
+      <p className="text-[12px] font-bold text-slate-500">Internal comments</p>
       {error && (
-        <p role="alert" className="flex items-start gap-1.5 text-[11px] text-red-700">
+        <p role="alert" className="flex items-start gap-1.5 text-[12px] text-red-700">
           <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
           {error}
         </p>
       )}
-      {comments.length === 0 && !error && <p className="text-[11px] text-slate-500">No comments yet.</p>}
+      {comments.length === 0 && !error && <p className="text-[12px] text-slate-500">No comments yet.</p>}
       <ul className="space-y-1.5">
         {comments.map((c) => (
           <li key={c.id} className="rounded-field bg-slate-50 px-2 py-1.5 text-xs">
-            <div className="flex items-start justify-between gap-2 text-[10px] text-slate-500">
+            <div className="flex items-start justify-between gap-2 text-[12px] text-slate-500">
               <UserIdentityText
                 fullName={c.authorName}
                 role={c.authorRole}
                 nameClassName="text-xs font-semibold text-slate-800"
-                titleClassName="text-[10px] font-medium text-slate-500"
+                titleClassName="text-[12px] font-medium text-slate-500"
                 suffix={
-                  <span className="rounded-chip border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
+                  <span className="rounded-chip border border-slate-200 bg-white px-1 text-[12px] font-semibold text-slate-600">
                     {staffRoleLabel(c.authorRole)}
                   </span>
                 }

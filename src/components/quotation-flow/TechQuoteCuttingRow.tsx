@@ -341,12 +341,12 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
           {CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE} <span className="font-normal text-slate-500">· line {line.lineNumber}</span>
         </h4>
         {dirty && (
-          <span className="border border-accent-500 px-1.5 py-0.5 text-[11px] font-semibold text-accent-700" role="status" data-testid="techquote-cutting-unsaved">
+          <span className="border border-accent-500 px-1.5 py-0.5 text-[12px] font-semibold text-accent-700" role="status" data-testid="techquote-cutting-unsaved">
             Unsaved changes
           </span>
         )}
         {!dirty && savedNote && (
-          <span className="border border-green-600 px-1.5 py-0.5 text-[11px] font-semibold text-green-700" role="status" data-testid="techquote-cutting-saved">
+          <span className="border border-green-600 px-1.5 py-0.5 text-[12px] font-semibold text-green-700" role="status" data-testid="techquote-cutting-saved">
             Saved
           </span>
         )}
@@ -360,7 +360,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
 
       <div className="flex flex-wrap items-end gap-4">
         <label className="block w-48 text-xs">
-          <span className="text-[11px] font-medium text-slate-500">Required length (m)</span>
+          <span className="text-[12px] font-medium text-slate-500">Required length (m)</span>
           <input
             type="number"
             min={0}

@@ -43,7 +43,7 @@ export const RequestHistoryList: React.FC<{ detail: CustomCableDetailDto & { eve
             </p>
             {ev.notes && <p className="mt-0.5 text-muted">{ev.notes}</p>}
             {ev.metadata?.executedViaDelegation && (
-              <span className="mt-1 inline-block border border-accent-500 bg-accent-50 px-2 py-0.5 text-[11px] text-accent-700">
+              <span className="mt-1 inline-block border border-accent-500 bg-accent-50 px-2 py-0.5 text-[12px] text-accent-700">
                 Executed via delegation ({ev.metadata.delegationId})
               </span>
             )}

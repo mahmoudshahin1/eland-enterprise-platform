@@ -28,7 +28,7 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
       >
         {running === action ? 'Working…' : ACTION_LABEL[action]}
         {action === 'release' && (
-          <span className="text-[11px] font-normal opacity-90">
+          <span className="text-[12px] font-normal opacity-90">
             (TDS {tds.done} of {tds.total})
           </span>
         )}

@@ -8,12 +8,12 @@ import { formatKg } from './TechQuoteHelpers';
 export const STATE_WORDS: Record<'PRELIMINARY' | 'FINAL', string> = { PRELIMINARY: 'Preliminary: not verified', FINAL: 'Final: verified' };
 
 export const StateBadge: React.FC<{ state: 'PRELIMINARY' | 'FINAL' | null; legacy?: boolean; testId?: string }> = ({ state, legacy, testId = 'techquote-container-state' }) => {
-  if (legacy) return <span className="border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700" data-testid={testId}>Legacy plan, not verified</span>;
+  if (legacy) return <span className="border border-slate-300 bg-slate-50 px-2 py-0.5 text-[12px] font-semibold text-slate-700" data-testid={testId}>Legacy plan, not verified</span>;
   if (!state) return null;
   const final = state === 'FINAL';
   return (
     <span
-      className={`border px-2 py-0.5 text-[11px] font-semibold ${final ? 'border-green-700 bg-green-50 text-green-800' : 'border-amber-500 bg-amber-50 text-amber-800'}`}
+      className={`border px-2 py-0.5 text-[12px] font-semibold ${final ? 'border-green-700 bg-green-50 text-green-800' : 'border-amber-500 bg-amber-50 text-amber-800'}`}
       data-testid={testId}
     >
       {STATE_WORDS[state]}
@@ -46,7 +46,7 @@ export const TechQuoteContainerCards: React.FC<{ options: StudyOptionView[]; sel
           data-testid={`techquote-container-type-${optionTypeKey(o)}`}
         >
           {o.recommended && (
-            <span className="absolute -top-2.5 right-3 flex items-center gap-1 bg-green-700 px-2 py-0.5 text-[10px] font-bold text-white">
+            <span className="absolute -top-2.5 right-3 flex items-center gap-1 bg-green-700 px-2 py-0.5 text-[12px] font-bold text-white">
               <Sparkles className="h-2.5 w-2.5" /> Recommended
             </span>
           )}
@@ -63,13 +63,13 @@ export const TechQuoteContainerCards: React.FC<{ options: StudyOptionView[]; sel
               {o.plan.mix}
             </span>
           </div>
-          <dl className="grid grid-cols-2 gap-1 border-t border-line pt-1 text-[11px]">
+          <dl className="grid grid-cols-2 gap-1 border-t border-line pt-1 text-[12px]">
             <dt className="text-slate-500">Weight load</dt>
             <dd className="text-right font-semibold tabular-nums">{weight === null ? '—' : `${weight}%`}</dd>
             <dt className="text-slate-500">Length load</dt>
             <dd className="text-right font-semibold tabular-nums">{length === null ? '—' : `${length}%`}</dd>
           </dl>
-          <p className="text-[11px] text-slate-600">{o.plan.state === 'FINAL' ? 'Final: verified' : 'Preliminary: not verified'}{o.stacked ? ' · can be stacked' : ''}</p>
+          <p className="text-[12px] text-slate-600">{o.plan.state === 'FINAL' ? 'Final: verified' : 'Preliminary: not verified'}{o.stacked ? ' · can be stacked' : ''}</p>
         </button>
       );
     })}
@@ -93,7 +93,7 @@ export const TechQuoteContainerTotals: React.FC<{ plan: StudyPlanView; units: St
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="techquote-container-totals">
       {items.map(([label, value]) => (
         <div key={label} className="border border-line bg-white px-3 py-2">
-          <dt className="text-[10px] font-semibold text-slate-500">{label}</dt>
+          <dt className="text-[12px] font-semibold text-slate-500">{label}</dt>
           <dd className="text-[14px] font-bold tabular-nums text-ink">{value}</dd>
         </div>
       ))}

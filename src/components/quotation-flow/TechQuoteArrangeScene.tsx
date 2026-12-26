@@ -187,7 +187,7 @@ export default function TechQuoteArrangeScene({ control, floor, canEdit }: { con
           <DragWatcher active={Boolean(drag)} onMove={(p) => setDrag((d) => (d ? { ...d, pointer: p } : d))} onDrop={drop} onCancel={() => setDrag(null)} />
         </Canvas>
         {labels.element}
-        <p className="pointer-events-none absolute left-3 top-3 z-10 border border-white/10 bg-brand-900/70 px-2 py-1 text-[10px] font-semibold text-slate-300">
+        <p className="pointer-events-none absolute left-3 top-3 z-10 border border-white/10 bg-brand-900/70 px-2 py-1 text-[12px] font-semibold text-slate-300">
           Drag a drum or pallet over the floor. Let go on another drum to stand it on top. Esc cancels.
         </p>
       </div>

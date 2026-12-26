@@ -46,7 +46,7 @@ interface Props {
 
 const FIELD = 'mt-1 w-full rounded-field border border-slate-300 p-1.5 text-xs';
 const GRID = 'grid grid-cols-[1fr_6rem_5rem_7rem_auto] gap-1.5';
-const LABEL = 'text-[11px] font-semibold text-slate-700';
+const LABEL = 'text-[12px] font-semibold text-slate-700';
 const parameterRows = (parameters: Record<string, string>): ParameterRow[] =>
   Object.entries(parameters).map(([label, value]) => ({ label, value }));
 
@@ -282,7 +282,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
           Export to Excel
         </button>
       </div>
-      {fileMessage && <p role="status" className="text-[11px] text-slate-700">{fileMessage}</p>}
+      {fileMessage && <p role="status" className="text-[12px] text-slate-700">{fileMessage}</p>}
       {fileCables.length > 1 && (
         <label className={LABEL}>
           Cable in file
@@ -306,7 +306,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
         </label>
       )}
       {warnings.length > 0 && (
-        <ul aria-label="Import warnings" className="list-disc rounded-field border border-amber-200 bg-amber-50 py-1.5 pl-6 pr-2 text-[11px] text-amber-900">
+        <ul aria-label="Import warnings" className="list-disc rounded-field border border-amber-200 bg-amber-50 py-1.5 pl-6 pr-2 text-[12px] text-amber-900">
           {warnings.map((w, i) => (
             <li key={i}>{w}</li>
           ))}
@@ -329,8 +329,8 @@ export const CustomCableBomForm: React.FC<Props> = ({
       </div>
 
       <fieldset className="space-y-1.5">
-        <legend className="text-[11px] font-bold text-slate-700">Specifications</legend>
-        <p className="text-[11px] text-slate-500">Blank fields take the value the customer configured.</p>
+        <legend className="text-[12px] font-bold text-slate-700">Specifications</legend>
+        <p className="text-[12px] text-slate-500">Blank fields take the value the customer configured.</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {CABLE_ATTRIBUTE_KEYS.map((key) => (
             <React.Fragment key={key}>
@@ -354,9 +354,9 @@ export const CustomCableBomForm: React.FC<Props> = ({
       </fieldset>
 
       <div className="space-y-1.5">
-        <p className="text-[11px] font-bold text-slate-700">Bill of materials ({bom.length})</p>
-        {rawMaterialsError && <p className="text-[11px] text-amber-700">{rawMaterialsError}</p>}
-        <div className={`${GRID} text-[10px] font-bold text-slate-500`}>
+        <p className="text-[12px] font-bold text-slate-700">Bill of materials ({bom.length})</p>
+        {rawMaterialsError && <p className="text-[12px] text-amber-700">{rawMaterialsError}</p>}
+        <div className={`${GRID} text-[12px] font-bold text-slate-500`}>
           <span>Raw material</span>
           <span>Quantity</span>
           <span>Unit</span>
@@ -414,7 +414,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
       </div>
 
       {problems.length > 0 && (
-        <ul role="alert" className="list-disc rounded-field border border-red-200 bg-red-50 py-1.5 pl-6 pr-2 text-[11px] text-red-800">
+        <ul role="alert" className="list-disc rounded-field border border-red-200 bg-red-50 py-1.5 pl-6 pr-2 text-[12px] text-red-800">
           {problems.map((p, i) => (
             <li key={i}>{p}</li>
           ))}

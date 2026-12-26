@@ -41,7 +41,7 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
             <td className="font-semibold text-ink">
               {r.drumCode}
               {r.lagged && (
-                <span className="ml-1 border border-brand-500 px-1 text-[10px] font-bold text-brand-500" data-testid="techquote-drum-lagged" title="This drum is lagged">
+                <span className="ml-1 border border-brand-500 px-1 text-[12px] font-bold text-brand-500" data-testid="techquote-drum-lagged" title="This drum is lagged">
                   lagged
                 </span>
               )}

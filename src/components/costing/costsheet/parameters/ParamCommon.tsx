@@ -14,7 +14,7 @@ export const fromPercent = (text: string): number => Number((Number(text) / 100)
 export const isNumber = (text: string): boolean => text.trim() !== '' && Number.isFinite(Number(text));
 
 export const Th: React.FC<{ children?: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`whitespace-nowrap px-2 py-2 text-[11px] font-bold text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
+  <th className={`whitespace-nowrap px-2 py-2 text-[12px] font-bold text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
 );
 
 export const Cell: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (

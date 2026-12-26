@@ -6,7 +6,7 @@ export const CoworkerFilter: React.FC<{
   value: string;
   onChange: (userId: string) => void;
 }> = ({ coworkers, value, onChange }) => (
-  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+  <label className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-700">
     Co-worker
     <select
       value={value}

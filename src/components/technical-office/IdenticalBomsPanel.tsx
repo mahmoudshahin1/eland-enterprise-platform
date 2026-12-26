@@ -24,13 +24,13 @@ export const IdenticalBomsPanel: React.FC<{ token: string | null }> = ({ token }
         <Copy className="h-4 w-4 text-amber-600" />
         Identical BOMs
       </h3>
-      <p className="text-[11px] text-slate-500">Two different cables with the same materials, stages and quantities. This is a warning only.</p>
+      <p className="text-[12px] text-slate-500">Two different cables with the same materials, stages and quantities. This is a warning only.</p>
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       {pairs && pairs.length === 0 && <p className="text-xs text-slate-500">No identical BOMs found.</p>}
       {pairs && pairs.length > 0 && (
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b border-slate-200 text-left text-[11px] text-slate-500">
+            <tr className="border-b border-slate-200 text-left text-[12px] text-slate-500">
               <th className="py-1 font-semibold">Cable A</th>
               <th className="py-1 font-semibold">Cable B</th>
             </tr>

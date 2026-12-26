@@ -53,7 +53,7 @@ const Row: React.FC<{
         ) : (
           <>
             <span className="font-mono text-xs">{d.rawMaterialCode}</span>
-            <span className="block max-w-[260px] truncate text-[11px] text-slate-500">{description}</span>
+            <span className="block max-w-[260px] truncate text-[12px] text-slate-500">{description}</span>
           </>
         )}
       </Cell>

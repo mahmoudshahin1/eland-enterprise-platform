@@ -72,11 +72,11 @@ export const TechQuotePackingManual: React.FC<{
 
   return (
     <div className="mt-2 space-y-2 border border-line bg-white p-2" data-testid="techquote-packing-manual">
-      <p className="text-[11px] font-semibold text-slate-600">Choose the packing by hand. A cable can use drums and packings together.</p>
-      {loadError && <p className="text-[11px] text-accent-700">{loadError}</p>}
+      <p className="text-[12px] font-semibold text-slate-600">Choose the packing by hand. A cable can use drums and packings together.</p>
+      {loadError && <p className="text-[12px] text-accent-700">{loadError}</p>}
       {rows.map((r, i) => (
         <div key={r.key} className="flex flex-wrap items-end gap-2" data-testid="techquote-packing-manual-row">
-          <label className="text-[11px] font-semibold text-slate-600">
+          <label className="text-[12px] font-semibold text-slate-600">
             Packing {i + 1}
             <select
               className="mt-1 block min-w-[14rem] border border-line bg-white px-2 py-1 text-[12px] font-normal"
@@ -107,7 +107,7 @@ export const TechQuotePackingManual: React.FC<{
               ))}
             </select>
           </label>
-          <label className="text-[11px] font-semibold text-slate-600">
+          <label className="text-[12px] font-semibold text-slate-600">
             Piece length (m)
             <input
               className="mt-1 block w-24 border border-line px-2 py-1 text-[12px] font-normal"
@@ -118,7 +118,7 @@ export const TechQuotePackingManual: React.FC<{
               onChange={(e) => change(r.key, { pieceLengthM: e.target.value })}
             />
           </label>
-          <label className="text-[11px] font-semibold text-slate-600">
+          <label className="text-[12px] font-semibold text-slate-600">
             Pieces
             <input
               className="mt-1 block w-20 border border-line px-2 py-1 text-[12px] font-normal"

@@ -171,15 +171,15 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
       <TechnicalOfficeSection title="Summary" testId="to-section-summary">
         <dl className="grid grid-cols-1 gap-3 text-[13px] md:grid-cols-3">
           <div>
-            <dt className="text-[11px] text-muted">Created cable material</dt>
+            <dt className="text-[12px] text-muted">Created cable material</dt>
             <dd className="font-semibold">{request.createdMaterialNumber || 'Not created yet'}</dd>
           </div>
           <div>
-            <dt className="text-[11px] text-muted">Process</dt>
+            <dt className="text-[12px] text-muted">Process</dt>
             <dd className="font-semibold">{request.processCode || 'STANDARD_WORKFLOW'}</dd>
           </div>
           <div>
-            <dt className="text-[11px] text-muted">Last change</dt>
+            <dt className="text-[12px] text-muted">Last change</dt>
             <dd className="font-semibold">{request.lastReason || '—'}</dd>
           </div>
         </dl>
@@ -192,7 +192,7 @@ export const TechnicalOfficeRequestDetailS3: React.FC<{ requestId: string }> = (
       <TechnicalOfficeSection title="Assignment" testId="to-section-assignment">
         <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
           <div>
-            <span className="block text-[11px] text-muted">Assigned engineer</span>
+            <span className="block text-[12px] text-muted">Assigned engineer</span>
             {request.holderName ? (
               <UserIdentityText fullName={request.holderName} role="TECHNICAL_OFFICE_ENGINEER" />
             ) : (

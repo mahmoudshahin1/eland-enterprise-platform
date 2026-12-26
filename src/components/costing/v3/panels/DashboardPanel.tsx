@@ -249,7 +249,7 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
           tone="red"
           breakdown={
             openValidations.total > 0 ? (
-              <div className="flex gap-2 mt-1 text-[10px]">
+              <div className="flex gap-2 mt-1 text-[12px]">
                 <span className="text-red-600 font-semibold">Critical {openValidations.critical}</span>
                 <span className="text-amber-600 font-semibold">Warning {openValidations.warning}</span>
               </div>
@@ -393,7 +393,7 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
                   key={item.label}
                   type="button"
                   onClick={() => onNavigate(item.page, item.intent)}
-                  className="flex flex-col items-center gap-2 text-center text-[11px] font-semibold text-slate-700 border border-slate-200 rounded-btn px-2 py-3 hover:bg-slate-50 hover:border-brand-300 transition-colors"
+                  className="flex flex-col items-center gap-2 text-center text-[12px] font-semibold text-slate-700 border border-slate-200 rounded-btn px-2 py-3 hover:bg-slate-50 hover:border-brand-300 transition-colors"
                 >
                   <span className="h-9 w-9 rounded-chip bg-brand-50 text-brand-700 flex items-center justify-center">
                     <Icon className="h-4 w-4" />

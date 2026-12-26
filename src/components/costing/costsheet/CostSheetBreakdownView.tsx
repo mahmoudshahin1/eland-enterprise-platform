@@ -12,7 +12,7 @@ const num = (value: number, digits = 2) =>
 const pct = (fraction: number, digits = 2) => `${num(fraction * 100, digits)} %`;
 
 const Th: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`px-2 py-1.5 text-[10px] font-bold text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
+  <th className={`px-2 py-1.5 text-[12px] font-bold text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
 );
 const Td: React.FC<{ children: React.ReactNode; right?: boolean; strong?: boolean }> = ({ children, right, strong }) => (
   <td className={`px-2 py-1.5 text-xs tabular-nums ${right ? 'text-right' : 'text-left'} ${strong ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{children}</td>
@@ -67,14 +67,14 @@ export function explainCostWarnings(assumed: boolean, raw: string[]): Array<{ te
 
 const SummaryRow: React.FC<{ label: string; value: string; strong?: boolean }> = ({ label, value, strong }) => (
   <div className="flex items-baseline justify-between gap-3 border-b border-slate-100 py-1 last:border-0">
-    <dt className="text-[11px] text-slate-600">{label}</dt>
+    <dt className="text-[12px] text-slate-600">{label}</dt>
     <dd className={`text-xs tabular-nums ${strong ? 'font-bold text-slate-900' : 'font-medium text-slate-800'}`}>{value}</dd>
   </div>
 );
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="space-y-1.5">
-    <h4 className="text-[11px] font-bold text-slate-500">{title}</h4>
+    <h4 className="text-[12px] font-bold text-slate-500">{title}</h4>
     {children}
   </section>
 );
@@ -82,7 +82,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 type CostSheetDrums = NonNullable<NonNullable<CostSheetPreviewDto['costSheet']>['input']>['drums'];
 
 const DrumList: React.FC<{ drums: CostSheetDrums }> = ({ drums }) => (
-  <p className="text-[11px] text-slate-500 tabular-nums">
+  <p className="text-[12px] text-slate-500 tabular-nums">
     {drums.map((d) => `${d.count} x ${d.size} drum (${num(d.len, 0)} m each)`).join(' · ')}
   </p>
 );
@@ -125,12 +125,12 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult & { ma
                 <tr key={l.materialCode}>
                   <Td>
                     <span className="font-mono">{l.materialCode}</span>
-                    {l.description && <span className="block max-w-[200px] truncate text-[10px] text-slate-500">{l.description}</span>}
+                    {l.description && <span className="block max-w-[200px] truncate text-[12px] text-slate-500">{l.description}</span>}
                   </Td>
                   <Td right>{num(l.kgPerKm, 3)}</Td>
                   <Td right>
                     {pct(l.scrapFraction, 3)}
-                    {l.scrapSource === 'DRUM_PLAN' && <span className="block text-[10px] text-slate-500">drum plan</span>}
+                    {l.scrapSource === 'DRUM_PLAN' && <span className="block text-[12px] text-slate-500">drum plan</span>}
                   </Td>
                   <Td right>{num(l.costPerKg, 4)}</Td>
                   <Td right strong>{num(l.lineValue)}</Td>

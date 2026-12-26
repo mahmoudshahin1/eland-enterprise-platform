@@ -142,7 +142,7 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
                     selectedContainerType={plan.containers[0]?.typeCode ?? '40HQ'}
                   />
                 </Suspense>
-                {view.units.some((u) => u.kind === 'PALLET') && <p className="mt-1 text-[11px] text-slate-500">The 3D view shows the drums; the pallets are in the table below.</p>}
+                {view.units.some((u) => u.kind === 'PALLET') && <p className="mt-1 text-[12px] text-slate-500">The 3D view shows the drums; the pallets are in the table below.</p>}
               </div>
               <div className="space-y-2">
                 <h3 className="text-[12px] font-bold text-ink">Plan {control.option?.recommended ? '· the recommended plan is selected' : '· chosen by hand'}</h3>

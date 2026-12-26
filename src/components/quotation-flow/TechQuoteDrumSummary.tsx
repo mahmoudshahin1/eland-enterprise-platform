@@ -46,7 +46,7 @@ export const TechQuoteDrumSummary: React.FC<{ line: TechnicalLine; open: boolean
                 compact
               />
             )}
-            {lag?.lagged && !lagging && <span className="text-[10px] font-bold text-brand-500">lagged</span>}
+            {lag?.lagged && !lagging && <span className="text-[12px] font-bold text-brand-500">lagged</span>}
           </span>
         );
       })}

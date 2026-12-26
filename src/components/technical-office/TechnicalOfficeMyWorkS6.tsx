@@ -58,7 +58,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
     return (
       <div className="flex flex-wrap items-center gap-1.5" data-row-click="ignore">
         {item.isDelegated && (
-          <span className="border border-accent-500 bg-accent-50 px-2 py-0.5 text-[11px] font-semibold text-accent-700">Delegated</span>
+          <span className="border border-accent-500 bg-accent-50 px-2 py-0.5 text-[12px] font-semibold text-accent-700">Delegated</span>
         )}
         {/* Item 10.2: no primary on a list; the next step is a row action. */}
         <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" data-action="next-step" onClick={() => open(item)}>

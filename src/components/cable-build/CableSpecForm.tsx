@@ -43,7 +43,7 @@ export const CableSpecForm: React.FC<CableSpecFormProps> = ({ draft, onChange, t
   <div className="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 lg:grid-cols-7" data-testid="cable-spec-form">
     {CABLE_PARAM_FIELDS.map((f) => (
       <label key={f.key} className="block">
-        <span className="block text-[11px] text-slate-500">
+        <span className="block text-[12px] text-slate-500">
           {f.label}
           {f.unit ? ` (${f.unit})` : ''}
         </span>
@@ -62,7 +62,7 @@ export const CableSpecForm: React.FC<CableSpecFormProps> = ({ draft, onChange, t
     ))}
     {onToleranceChange && (
       <label className="block">
-        <span className="block text-[11px] text-slate-500">Tolerance (%)</span>
+        <span className="block text-[12px] text-slate-500">Tolerance (%)</span>
         <input
           type="number"
           min={0}

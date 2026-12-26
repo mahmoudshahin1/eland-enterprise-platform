@@ -165,7 +165,7 @@ const CableReadinessDetailPanel: React.FC<{
                 </CostingCard>
               )}
               {detail.engineProbe && (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[12px] text-slate-400">
                   Engine probe: {detail.engineProbe.status || 'NOT_CHECKED'} (persist: false). Gate 5 uses the same orchestrator as inquiry costing preview.
                 </p>
               )}

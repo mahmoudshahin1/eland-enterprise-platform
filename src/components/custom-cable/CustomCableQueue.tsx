@@ -348,21 +348,21 @@ export const CustomCableQueue: React.FC<{
               <>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-mono text-[11px] font-bold text-slate-900">
+                  <p className="font-mono text-[12px] font-bold text-slate-900">
                     {request.inquiryNumber || '—'} · line {request.lineNumber ?? '—'} · {request.requestNumber}
                   </p>
                   <p className="mt-0.5 font-medium text-slate-800">{request.description}</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[12px] text-slate-500">
                     {request.customerName || 'Customer'}
                     {request.requestedLengthMeters ? ` · ${request.requestedLengthMeters.toLocaleString()} m requested` : ''}
                     {request.createdMaterialNumber ? ` · cable ${request.createdMaterialNumber}` : ''}
                     {stage === 'technical_office' ? ` · ${nameOf(request) ? `Assigned to ${nameOf(request)}` : 'Unassigned'}` : ''}
                   </p>
-                  {request.lastReason && <p className="mt-0.5 text-[11px] text-amber-700">Note: {request.lastReason}</p>}
+                  {request.lastReason && <p className="mt-0.5 text-[12px] text-amber-700">Note: {request.lastReason}</p>}
                 </div>
                 <div className="flex items-center gap-1.5">
                   <ProcessBadge processCode={request.processCode} />
-                  <span className=" border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                  <span className=" border border-slate-300 bg-white px-2 py-0.5 text-[12px] font-bold text-slate-700">
                     {STATE_LABEL[request.state] || request.state}
                   </span>
                 </div>
@@ -376,7 +376,7 @@ export const CustomCableQueue: React.FC<{
                 {stage === 'technical_office' && canAssign && canOfferTakeOrAssign(request.state, request.holderUserId, { canDistribute }) && (
                   <select
                     aria-label={`Assign ${request.requestNumber} to`}
-                    className="h-9 rounded-field border border-slate-300 bg-white px-2 text-[11px]"
+                    className="h-9 rounded-field border border-slate-300 bg-white px-2 text-[12px]"
                     value=""
                     disabled={busy}
                     onChange={(e) => {
@@ -437,7 +437,7 @@ export const CustomCableQueue: React.FC<{
                       </>
                     )}
                     {request.state === 'CABLE_CREATED' && !canApprove && (
-                      <span className="self-center text-[11px] text-slate-500">Submitted. Awaiting Tech Lead approval.</span>
+                      <span className="self-center text-[12px] text-slate-500">Submitted. Awaiting Tech Lead approval.</span>
                     )}
                     {canApprove && (
                       <button
@@ -516,7 +516,7 @@ export const CustomCableQueue: React.FC<{
                         </button>
                       </>
                     ) : (
-                      <span className="self-center text-[11px] text-slate-500">Only the Costing manager or an administrator can approve costing.</span>
+                      <span className="self-center text-[12px] text-slate-500">Only the Costing manager or an administrator can approve costing.</span>
                     )}
                   </>
                 )}
@@ -556,7 +556,7 @@ export const CustomCableQueue: React.FC<{
 
               {reasonFor?.id === request.id && (
                 <div className="space-y-1.5 rounded-field border border-slate-200 bg-white p-2">
-                  <label className="block text-[11px] font-semibold text-slate-700">
+                  <label className="block text-[12px] font-semibold text-slate-700">
                     Reason (required)
                     <textarea
                       value={reasonFor.text}

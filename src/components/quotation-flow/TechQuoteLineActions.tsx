@@ -63,7 +63,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
     {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}
     {laggingToggle}
     {onTogglePacking && packingError && (
-      <p className="w-full text-[11px] font-semibold text-accent-700" role="alert" data-testid="techquote-packing-button-error">
+      <p className="w-full text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-packing-button-error">
         {packingError}
       </p>
     )}

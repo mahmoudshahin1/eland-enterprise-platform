@@ -90,7 +90,7 @@ export const RawMaterialCombobox: React.FC<Props> = ({ value, onChange, options,
       />
       {open && (
         <ul role="listbox" className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-panel border border-slate-200 bg-white py-1 shadow-lg">
-          {results.length === 0 && <li className="px-2 py-1.5 text-[11px] text-slate-500">No raw material matches.</li>}
+          {results.length === 0 && <li className="px-2 py-1.5 text-[12px] text-slate-500">No raw material matches.</li>}
           {results.map((m, i) => (
             <li
               key={m.rawMaterialCode}
@@ -101,7 +101,7 @@ export const RawMaterialCombobox: React.FC<Props> = ({ value, onChange, options,
                 choose(m);
               }}
               onMouseEnter={() => setActive(i)}
-              className={`cursor-pointer px-2 py-1.5 text-[11px] ${i === active ? 'bg-blue-50 text-blue-900' : 'text-slate-700'}`}
+              className={`cursor-pointer px-2 py-1.5 text-[12px] ${i === active ? 'bg-blue-50 text-blue-900' : 'text-slate-700'}`}
             >
               <span className="font-mono font-bold">{m.rawMaterialCode}</span> — {m.description}
             </li>
