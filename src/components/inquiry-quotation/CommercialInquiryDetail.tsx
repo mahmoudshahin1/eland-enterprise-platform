@@ -3219,8 +3219,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             {/* Cable Lines Table */}
             {/* Item 9.5: the cable lines use the shared calm table (.eq-table), no styling of their own. */}
             <div className="eq-panel overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="eq-table min-w-[900px] [&_td]:px-2 [&_th]:px-2">
+              <div className="overflow-x-auto [&_td]:px-2 [&_th]:px-2">
+                <table className="eq-table min-w-[900px]">
                   <thead>
                     <tr>
                       {!salesReadsLines && <th scope="col" className="w-10 text-center">
