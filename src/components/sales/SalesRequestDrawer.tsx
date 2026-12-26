@@ -22,7 +22,7 @@ import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { SalesCancelRequestBanner } from './SalesCancelRequestBanner';
 import { CustomerReplyDialog } from '../sales-quotation/CustomerReplyDialog';
 import { useCustomerReply } from '../sales-quotation/useCustomerReply';
-import { RECORD_CUSTOMER_REPLY_LABEL } from '../../domain/customerDecisionOnBehalf';
+import { customerReplyLabel } from '../../domain/customerDecisionOnBehalf';
 import { SALES_NO_LINES_YET } from '../../domain/salesLineAccess';
 import { ReasonStep, ReturnToCustomerStep, SalesMoreActions, reasonAction, type MoreActionItem, type ReasonAction } from './SalesDrawerActions';
 import { CostingSection, InquiryFacts, LinesTable, OfferReadiness, RequestFiles, TimelineView, offerReadiness } from './SalesDrawerSections';
@@ -274,7 +274,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         },
         {
           id: 'record_customer_reply',
-          label: RECORD_CUSTOMER_REPLY_LABEL,
+          label: customerReplyLabel(reply.state?.vipCustomer),
           kind: 'secondary',
           hidden: !reply.state?.canRecord,
           onClick: () => {
@@ -379,7 +379,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
 
   return (
     <>
-      <CustomerReplyDialog open={replyOpen} busy={reply.busy} error={reply.error} onClose={() => setReplyOpen(false)} onSubmit={reply.record} />
+      <CustomerReplyDialog open={replyOpen} vipCustomer={reply.state?.vipCustomer} busy={reply.busy} error={reply.error} onClose={() => setReplyOpen(false)} onSubmit={reply.record} />
       <TaskWorkspace
         testId="sales-drawer"
         ariaLabel="Sales request details"

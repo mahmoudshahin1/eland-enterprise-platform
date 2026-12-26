@@ -4,7 +4,7 @@
  * server still decides every step (availableActions, copy access, offer readiness) and checks it again.
  */
 import { normalizeRoleCodes } from './internalNavPolicy';
-import { CLOSE_AS_LOST_LABEL, RECORD_CUSTOMER_REPLY_LABEL } from './customerDecisionOnBehalf';
+import { CLOSE_AS_LOST_LABEL, customerReplyLabel } from './customerDecisionOnBehalf';
 
 /** The V2 offer's next step (the same values as the offer panel's quotationNextStep). */
 export type QuotationNextStep = 'CREATE_DRAFT' | 'PRICE' | 'APPROVE' | 'ISSUE' | 'DONE';
@@ -144,14 +144,14 @@ export interface SalesStepsInput {
    */
   offerOwnerBlocked?: string | null;
   /** B2: the server's answer on the customer's reply (record it on their behalf, close as lost). Absent: neither. */
-  customerReply?: { canRecord: boolean; canCloseAsLost: boolean } | null;
+  customerReply?: { canRecord: boolean; canCloseAsLost: boolean; vipCustomer?: boolean } | null;
 }
 
 /**
  * The one next step for the Sales user (the header's primary button) and the other steps open to them now
  * (shown beside it, never again elsewhere on the page):
  * - an older version: Copy to new version;
- * - a Sales order ready to create, then (B2) Record customer reply on an issued offer and Close as lost after a
+ * - a Sales order ready to create, then (B2) Approve offer on an issued offer and Close as lost after a
  *   rejection, then the offer step once Costing is done (Create draft, Price, Approve pricing, Issue), then Send to
  *   Technical Office, then Send to Costing;
  * - Copy to new version on the current version stays a second step.
@@ -208,7 +208,7 @@ export function salesQuotationSteps(input: SalesStepsInput): SalesSteps {
     steps.push({ kind: 'sales_order', label: input.salesOrder.label, disabledReason: input.salesOrder.blockedReason ?? null });
   }
   // B2: the offer is issued and waits for the customer: Sales records the reply, or closes a rejected one.
-  if (input.customerReply?.canRecord) steps.push({ kind: 'customer_reply', label: RECORD_CUSTOMER_REPLY_LABEL });
+  if (input.customerReply?.canRecord) steps.push({ kind: 'customer_reply', label: customerReplyLabel(input.customerReply.vipCustomer) });
   if (input.customerReply?.canCloseAsLost) steps.push({ kind: 'close_lost', label: CLOSE_AS_LOST_LABEL });
   if (flow.stage === 'SALES' && salesCostingDone(flow)) {
     const { step, note, waiting } = offerStepFor(input);

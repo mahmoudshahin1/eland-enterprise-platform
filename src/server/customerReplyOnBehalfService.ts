@@ -93,6 +93,7 @@ async function loadContext(inquiryId: string, actor: RequestActor) {
     customerResolved: customerMasterId !== null,
     isSalesManager,
     isSalesOwner,
+    vipCustomer: isVipCustomer,
     vipCustomerOnPortal: isVipCustomerOnPortal({ isVipCustomer, activePortalUsers }),
   };
 }
@@ -105,6 +106,8 @@ export interface CustomerReplyState {
   /** Why not (null when canRecord, or when the offer is simply not issued yet and nothing is to be said). */
   recordRefusedReason: string | null;
   canCloseAsLost: boolean;
+  /** A VIP customer (their answer is recorded, never approved by Sales). */
+  vipCustomer: boolean;
   /** The decision on the offer: by the customer on the portal or recorded by Sales. */
   decision: { decision: string; at: string | null; by: string | null; reason: string | null } | null;
   /** The reply Sales recorded on the customer's behalf (PO, date, attachment, who and when). */
@@ -139,6 +142,7 @@ function stateOf(ctx: ReplyContext): CustomerReplyState {
     canRecord: recordRefusedReason === null,
     recordRefusedReason,
     canCloseAsLost: closeRefusal === null && ctx.inquiry.isCurrent,
+    vipCustomer: ctx.vipCustomer,
     decision: q && answer
       ? {
           decision: answer,

@@ -4,7 +4,7 @@ import {
   CUSTOMER_DECISION_LABEL,
   CUSTOMER_REPLY_FILE_ACCEPT,
   cairoToday,
-  customerReplyFileRefusal,
+  customerReplyFileRefusal, customerReplyLabel,
   parseCustomerReplyInput,
   type CustomerDecision,
 } from '../../domain/customerDecisionOnBehalf';
@@ -28,12 +28,13 @@ export const CustomerReplyDialog: React.FC<{
   open: boolean;
   /** The choice the window opens on (Accepted when left out); every choice stays open to the user. */
   startWith?: CustomerDecision;
+  vipCustomer?: boolean;
   busy: boolean;
   /** The server's refusal of the last try. */
   error: string | null;
   onClose: () => void;
   onSubmit: (form: CustomerReplyForm) => Promise<boolean>;
-}> = ({ open, startWith = 'ACCEPT', busy, error, onClose, onSubmit }) => {
+}> = ({ open, startWith = 'ACCEPT', vipCustomer, busy, error, onClose, onSubmit }) => {
   const [form, setForm] = useState<CustomerReplyForm>(() => emptyForm(startWith));
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
@@ -74,7 +75,7 @@ export const CustomerReplyDialog: React.FC<{
     <Modal
       open={open}
       onClose={onClose}
-      title={startWith === 'ACCEPT' ? 'Record customer reply' : 'Record a refusal or a question'}
+      title={startWith === 'ACCEPT' ? customerReplyLabel(vipCustomer) : 'Record a refusal or a question'}
       footer={
         <>
           <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>

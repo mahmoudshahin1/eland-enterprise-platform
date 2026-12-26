@@ -264,6 +264,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
           <CustomerReplyDialog
             open={replyDialog === 'accept' || replyDialog === 'other'}
             startWith={replyDialog === 'other' ? 'REJECT' : 'ACCEPT'}
+            vipCustomer={customerReply.state?.vipCustomer}
             busy={customerReply.busy}
             error={customerReply.error}
             onClose={() => setReplyDialog(null)}

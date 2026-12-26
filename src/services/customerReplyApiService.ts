@@ -6,6 +6,7 @@ export interface CustomerReplyStateDto {
   canRecord: boolean;
   recordRefusedReason: string | null;
   canCloseAsLost: boolean;
+  vipCustomer?: boolean;
   decision: { decision: string; at: string | null; by: string | null; reason: string | null } | null;
   record: CustomerReplyRecord | null;
   salesOutcome: string | null;

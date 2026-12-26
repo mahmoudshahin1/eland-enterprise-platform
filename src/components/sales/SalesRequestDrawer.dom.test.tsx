@@ -62,8 +62,8 @@ describe('Customer requests: the request drawer', { skip }, () => {
 
   it('an offer issued from here to an ordinary customer: Sales records the answer with the same dialog', async () => {
     const { dom, ui } = await open(detail({}), issued);
-    await ui.waitFor(() => labels(ui).includes('Record customer reply'), 'the step');
-    await ui.click(ui.button('Record customer reply'));
+    await ui.waitFor(() => labels(ui).includes('Approve offer'), 'the step');
+    await ui.click(ui.button('Approve offer'));
     await ui.click(ui.byTestId('customer-reply-save'));
     await ui.waitFor(() => dom.calls.some((c) => c.method === 'POST' && pathOf(c.url).endsWith('/customer-reply')), 'the reply');
     await ui.unmount();
@@ -71,7 +71,7 @@ describe('Customer requests: the request drawer', { skip }, () => {
 
   it('the VIP request never offers it, and never asks the server', async () => {
     const { dom, ui } = await open(detail({ vip: true }), issued);
-    assert.ok(!labels(ui).includes('Record customer reply'));
+    assert.ok(!labels(ui).includes('Approve offer'));
     assert.equal(dom.calls.some((c) => pathOf(c.url).endsWith('/customer-reply')), false);
     await ui.unmount();
   });

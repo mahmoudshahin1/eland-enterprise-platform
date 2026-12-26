@@ -25,7 +25,15 @@ export const CUSTOMER_DECISION_LABEL: Record<CustomerDecision, string> = {
   CLARIFICATION: 'Clarification requested',
 };
 
-export const RECORD_CUSTOMER_REPLY_LABEL = 'Record customer reply';
+/**
+ * The step's name (owner decision): on an ordinary offer Sales approves it; for a VIP customer Sales only records what
+ * the customer answered.
+ */
+export const RECORD_CUSTOMER_REPLY_LABEL = 'Approve offer';
+export const VIP_CUSTOMER_REPLY_LABEL = 'Record customer reply';
+export function customerReplyLabel(vipCustomer: boolean | undefined): string {
+  return vipCustomer ? VIP_CUSTOMER_REPLY_LABEL : RECORD_CUSTOMER_REPLY_LABEL;
+}
 export const CLOSE_AS_LOST_LABEL = 'Close as lost';
 
 const MAX_REFERENCE = 100;

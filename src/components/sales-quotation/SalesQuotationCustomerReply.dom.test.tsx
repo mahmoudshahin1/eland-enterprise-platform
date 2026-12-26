@@ -155,7 +155,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     const dom = installDom(salesRep, server());
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
-    await waitForStep(ui, 'Record customer reply');
+    await waitForStep(ui, 'Approve offer');
     await ui.click(nextStep(ui)!);
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-save"]')), 'the reply dialog');
     await type(ui.byTestId('customer-reply-reference'), 'PO-4500123');
@@ -176,7 +176,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     const dom = installDom(salesRep, server());
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
-    await waitForStep(ui, 'Record customer reply');
+    await waitForStep(ui, 'Approve offer');
     await ui.click(nextStep(ui)!);
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-save"]')), 'the reply dialog');
     assert.match(ui.text(), /You can approve the offer without waiting for the customer\./);
@@ -215,7 +215,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     const dom = installDom(salesRep, server());
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
-    await waitForStep(ui, 'Record customer reply');
+    await waitForStep(ui, 'Approve offer');
     await ui.click(nextStep(ui)!);
     await ui.click(ui.byTestId('customer-reply-reject'));
     assert.equal(ui.host.querySelector('[data-testid="customer-reply-reference"]'), null, 'no PO for a rejection');
@@ -248,7 +248,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-panel"]')), 'the reply panel');
     assert.equal(nextStep(ui), null);
-    assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Record customer reply'), false);
+    assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Approve offer'), false);
     assert.match(ui.byTestId('customer-reply-by').textContent || '', /^Recorded by Portal Buyer on the portal/);
     await ui.unmount();
   });
@@ -261,7 +261,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
         await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-note"]')), 'the note');
         assert.equal(ui.byTestId('customer-reply-note').textContent, reason);
         assert.equal(ui.host.querySelector('[data-testid="customer-reply-panel"]'), null);
-        assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Record customer reply'), false);
+        assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Approve offer'), false);
         await ui.unmount();
       } finally {
         dom.restore();
@@ -300,7 +300,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-load-error"]')), 'the error line');
     assert.equal(ui.byTestId('customer-reply-load-error').textContent, "The customer's reply could not be loaded. Reload the page to try again.");
-    assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Record customer reply'), false);
+    assert.equal(ui.all('button').some((b) => b.textContent?.trim() === 'Approve offer'), false);
     await ui.unmount();
     restore();
     restore = null;
@@ -319,7 +319,7 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     const dom = installDom(salesRep, server());
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
-    await waitForStep(ui, 'Record customer reply');
+    await waitForStep(ui, 'Approve offer');
     await ui.click(nextStep(ui)!);
     const input = ui.byTestId('customer-reply-file') as HTMLInputElement;
     assert.equal(input.getAttribute('accept'), '.pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.msg,.eml');

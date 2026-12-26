@@ -16,12 +16,14 @@ const input = (over: Partial<SalesStepsInput> = {}): SalesStepsInput => ({
 });
 
 describe('Sales quotation page: the customer reply steps (B2)', () => {
-  it('an issued offer the server lets this user answer: Record customer reply is the next step', () => {
+  it('an issued offer the server lets this user answer: Approve offer is the next step; a VIP customer keeps Record customer reply', () => {
     const r = salesQuotationSteps(input({ customerReply: { canRecord: true, canCloseAsLost: false } }));
     assert.equal(r.primary?.kind, 'customer_reply');
-    assert.equal(r.primary?.label, 'Record customer reply');
+    assert.equal(r.primary?.label, 'Approve offer');
     assert.equal(salesStepKey(r.primary!), 'customer_reply');
     assert.deepEqual(r.others, []);
+    const vip = salesQuotationSteps(input({ customerReply: { canRecord: true, canCloseAsLost: false, vipCustomer: true } }));
+    assert.equal(vip.primary?.label, 'Record customer reply');
   });
 
   it('after a rejection: Close as lost', () => {
