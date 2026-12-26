@@ -391,6 +391,7 @@ src/domain/technicalOfficeHiddenModules.test.ts
 src/domain/technicalOfficeKpi.test.ts
 src/domain/technicalOfficeLanding.test.ts
 src/domain/technicalOfficeManagerOverview.test.ts
+src/domain/technicalOfficeSectionHead.test.ts
 src/domain/technicalOfficeTabs.test.ts
 src/domain/totalLengthDrumPlan.test.ts
 src/domain/uiPilot.test.ts

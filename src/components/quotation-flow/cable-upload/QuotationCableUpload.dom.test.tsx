@@ -27,7 +27,14 @@ describe('C2 cables on a quotation', { skip }, () => {
     const added: unknown[] = [];
     dom = installDom((call: FetchCall) => {
       if (/\/cables\/(read|find)$/.test(call.url)) return { body: { cables: [], items: [], unusedFiles: [], ...review } };
-      if (call.url.endsWith('/cables/add')) return { body: { added: (call.body as { cables: Array<{ materialNumber: string }> }).cables.map((c, i) => ({ materialNumber: c.materialNumber, lineId: `line-${i}`, lineNumber: i + 1, waits: true })), technical: { lines: [] } } };
+      if (call.url.endsWith('/cables/add')) {
+        const sent = (call.body as { cables: Array<{ materialNumber: string; updateLine?: { lineId: string } }> }).cables;
+        return { body: {
+          added: sent.filter((c) => !c.updateLine).map((c, i) => ({ materialNumber: c.materialNumber, lineId: `line-${i}`, lineNumber: i + 1, waits: true })),
+          updated: sent.filter((c) => c.updateLine).map((c) => ({ materialNumber: c.materialNumber, lineId: c.updateLine!.lineId, lineNumber: 4, changes: [], drumsToRedo: true, tdsRemoved: [], waits: false })),
+          technical: { lines: [] },
+        } };
+      }
       if (call.url.endsWith('/tds')) return tds?.() ?? { body: { technical: { lines: [] } } };
       return undefined;
     });
@@ -118,6 +125,61 @@ describe('C2 cables on a quotation', { skip }, () => {
     await type('Sales item of 10000005', 'i1');
     assert.equal(need('10000005'), 'Ready');
     assert.equal(ui!.host.querySelectorAll('[aria-label="Sales item of 10000006"] option').length, 1, 'only None is left');
+  });
+
+  const onLine = (lineNumber: number, over: Record<string, unknown> = {}) => ({
+    lineId: `on-${lineNumber}`, lineNumber, description: 'Cu / XLPE / PVC 4x16', lengthMeters: 800, tolerancePercent: 2, tdsFileName: 'old.pdf', hasDrums: true, stamp: `stamp-${lineNumber}`,
+    design: { bom: [{ code: 'CR01', quantity: 55, uom: 'kg' }, { code: 'ZZ1', quantity: 24, uom: 'kg' }], weightKgKm: 79, diameterMm: 24.5 }, fromMaster: null, ...over,
+  });
+  const change = (no: string) => ui!.byTestId(`cable-on-line-changes-${no}`).textContent;
+
+  it('a cable that is on a line: what the update changes is shown, the line is the choice already, and only the button sends it', async () => {
+    await open({ cables: [cable('10000007', { onLines: [onLine(4)], updateLineId: 'on-4', ownOfLine: 'UPLOADED' })] });
+    await choose(['a.xlsx']);
+    assert.match(ui!.byTestId('cable-on-line-10000007').textContent!, /Already on line 4.*Update line 4.*Add as a new line/);
+    assert.equal(ui!.host.querySelector<HTMLInputElement>('[aria-label="Update line 4 for 10000007"]')!.checked, true);
+    assert.equal(need('10000007'), 'Ready', 'the length and tolerance of the line are taken');
+    assert.match(change('10000007')!, /CR01.*55 kg.*60 kg.*Weight.*79 kg\/km.*84 kg\/km/);
+    assert.doesNotMatch(change('10000007')!, /Length|Tolerance|Description/);
+    assert.match(ui!.byTestId('cable-on-line-drums-10000007').textContent!, /Cutting & Drums of line 4 are taken off/);
+    assert.match(ui!.text(), /The TDS old\.pdf is of the design before/);
+    await type('Length of 10000007', '900');
+    assert.match(change('10000007')!, /Length800 m900 m/);
+    assert.match(ui!.byTestId('quotation-cable-add').textContent!, /^Update 1 line$/);
+    assert.equal(bodyOf('/cables/add').length, 0);
+    await ui!.click(ui!.byTestId('quotation-cable-add'));
+    await ui!.waitFor(() => /1 line updated/.test(ui!.text()), 'the answer');
+    const sent = bodyOf('/cables/add')[0].cables[0];
+    assert.deepEqual([sent.updateLine, sent.addAsNew, sent.lengthMeters, sent.tolerancePercent], [{ lineId: 'on-4', stamp: 'stamp-4' }, undefined, 900, 2]);
+    assert.match(ui!.byTestId('quotation-cable-notice').textContent!, /1 line updated\. Save the Cutting & Drums of line 4 again/);
+  });
+
+  it('two lines with the number: the engineer picks one, or a new line', async () => {
+    await open({ cables: [cable('10000008', { onLines: [onLine(1), onLine(3, { lengthMeters: 500, hasDrums: false })], updateLineId: null, lengthMeters: 700 })] });
+    await choose(['a.xlsx']);
+    assert.match(ui!.byTestId('cable-on-line-10000008').textContent!, /Already on line 1 and line 3.*Update line 1 \(800 m\).*Update line 3 \(500 m\)/);
+    assert.equal(need('10000008'), 'Choose the line to update, or a new line');
+    await click('Update line 3 (500 m) for 10000008');
+    assert.equal(need('10000008'), 'Ready');
+    assert.equal(ui!.all('[data-testid="cable-on-line-drums-10000008"]').length, 0, 'that line has no drums to lose');
+    await click('Add as a new line for 10000008');
+    assert.equal(ui!.all('[data-testid="cable-on-line-changes-10000008"]').length, 0);
+    await ui!.click(ui!.byTestId('quotation-cable-add'));
+    await ui!.waitFor(() => /1 cable added/.test(ui!.text()), 'the answer');
+    const sent = bodyOf('/cables/add')[0].cables[0];
+    assert.deepEqual([sent.updateLine, sent.addAsNew, sent.lengthMeters], [undefined, true, 700]);
+  });
+
+  it('nothing differs, a cable built on its line, and a list the Technical Office added', async () => {
+    await open({
+      cables: [cable('10000009', { state: 'IN_MASTER', onLines: [onLine(2)], updateLineId: 'on-2' }), cable('10000010', { onLines: [onLine(5)], updateLineId: 'on-5', ownOfLine: 'BUILT' })],
+      items: [{ id: 'i1', itemNo: 1, text: '4x16', lengthMeters: 700, fromSales: false }],
+    });
+    await choose(['a.xlsx']);
+    assert.match(ui!.byTestId('cable-on-line-same-10000009').textContent!, /Nothing differs from line 2/);
+    assert.equal(ui!.host.querySelector('[aria-label="Add as a new line for 10000010"]'), null, 'it stays on its line until it is in the master');
+    assert.match(ui!.byTestId('quotation-cable-review').textContent!, /List item and TDS/);
+    assert.doesNotMatch(ui!.byTestId('quotation-cable-review').textContent!, /Sales/);
   });
 
   it('a TDS that was not sent is named, and the cables stay added; PDFs alone are explained', async () => {
