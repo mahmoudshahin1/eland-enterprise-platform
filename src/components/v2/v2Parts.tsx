@@ -39,7 +39,7 @@ export function Note({ title, tone = 'info', action, children }: { title?: React
 /** Opens the current screen that does the work; a full page load, as before. */
 export function V1Bridge({ href, label, primary = false }: { href: string; label: string; primary?: boolean }) {
   return (
-    <a href={href} className={`${primary ? 'eq-btn' : 'eq-btn2'} max-w-full whitespace-normal`}>
+    <a href={href} className={`${primary ? 'eq-btn' : 'eq-btn2'} max-w-full max-sm:whitespace-normal`}>
       <ExternalLink className="h-4 w-4 shrink-0" aria-hidden />
       {label}
     </a>

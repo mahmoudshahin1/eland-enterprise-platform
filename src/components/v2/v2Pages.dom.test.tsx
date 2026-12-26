@@ -115,4 +115,29 @@ describe('V2 pages', { skip }, () => {
     assert.equal(saved.displayOrder, 5);
     await page.unmount();
   });
+
+  it('Effective Access: shows each check with its answer, and an error in words', async () => {
+    const reasons = [
+      { layer: 'auth', outcome: 'pass', message: 'Authenticated.' },
+      { layer: 'permission', outcome: 'fail', message: 'Missing permission COMMERCIAL:INQUIRY:VIEW.' },
+    ];
+    const page = await openV2('/v2/security', (call) => {
+      if (!call.url.startsWith('/api/v2/security/effective-access/explain')) return undefined;
+      if (call.url.includes('userId=nobody')) return { status: 404, body: { error: 'User not found.' } };
+      return { body: { result: { allowed: false, code: 'DENY_PERMISSION', permissionCode: 'COMMERCIAL:INQUIRY:VIEW', reasons }, profile: { roles: ['PLANNER'], groups: [], chain: { dataScope: 'all', roles: ['PLANNER'] } } } };
+    });
+    const userId = document.querySelector<HTMLInputElement>('#access-user')!;
+    assert.ok(page.button('Explain access').disabled, 'nothing to explain without a user');
+    await page.write(userId, 'u9');
+    await page.click(page.button('Explain access'));
+    assert.match(page.text(), /Decision: DENY_PERMISSION \(DENIED\)/);
+    assert.match(page.text(), /\[auth\] PASS/);
+    assert.match(page.text(), /\[permission\] FAILMissing permission/);
+    assert.match(page.text(), /Data scopeall/);
+    await page.write(userId, 'nobody');
+    await page.click(page.button('Explain access'));
+    assert.match(page.text(), /User not found\./);
+    assert.doesNotMatch(page.text(), /Decision/);
+    await page.unmount();
+  });
 });
