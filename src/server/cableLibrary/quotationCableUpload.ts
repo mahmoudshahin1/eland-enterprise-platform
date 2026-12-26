@@ -79,6 +79,8 @@ export interface CableUploadReview {
   /** The open items of the Sales list, to choose from. */
   items: ReviewItem[];
   unusedFiles: Array<{ fileName: string; reason: string }>;
+  /** Lines of the quotation with no material number: no upload can update them. */
+  linesWithoutCable: Array<{ lineNumber: number; description: string }>;
 }
 
 function db() {
