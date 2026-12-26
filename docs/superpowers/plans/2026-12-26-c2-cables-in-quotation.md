@@ -1,5 +1,7 @@
 # C2 Cables in the Quotation: Implementation Plan
 
+> **Since 26 December evening the work goes on from [the handover](2026-12-26-handover-claude-code.md).** Read that first; where the two differ, it wins.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The Technical Office drops C2 BOM and TDS files on a quotation, the quotation goes through Costing to Sales without waiting, and a manager or Section Head adds the cables to the Cable Master separately.
