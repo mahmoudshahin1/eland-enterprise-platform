@@ -7,7 +7,7 @@ import { ContainerScene, type ContainerZoomRequest } from './ContainerScene';
 import { SceneLabelLayer, useSceneLabelLayer } from './SceneLabel';
 
 const hudButton =
-  'inline-flex items-center gap-1 rounded-field border border-white/15 bg-brand-900/70 px-2.5 py-1.5 text-[11px] font-semibold text-slate-100 hover:bg-brand-900';
+  'inline-flex items-center gap-1 rounded-field border border-white/15 bg-brand-900/70 px-2.5 py-1.5 text-[12px] font-semibold text-slate-100 hover:bg-brand-900';
 
 export default function ContainerCanvas({
   container,
@@ -78,7 +78,7 @@ export default function ContainerCanvas({
         </SceneLabelLayer>
       </Canvas>
       {labels.element}
-      <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-slate-300">
+      <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-slate-300">
         <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">Grid: 1 m sections</span>
         <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">
           <span className="mr-1 inline-block h-2 w-2 rounded-chip bg-emerald-400/80 align-middle" />
@@ -128,8 +128,8 @@ export default function ContainerCanvas({
         <aside className="flex w-64 shrink-0 flex-col gap-2 border-l border-white/10 bg-brand-900/90 p-4 text-slate-100">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-[10px] font-bold text-slate-400">Selected drum</p>
-              <p className="text-sm font-black text-white">{selectedDrum.drumCode}</p>
+              <p className="text-[12px] font-semibold text-slate-300">Selected drum</p>
+              <p className="text-sm font-semibold text-white">{selectedDrum.drumCode}</p>
             </div>
             <button
               type="button"
@@ -140,13 +140,13 @@ export default function ContainerCanvas({
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <dl className="space-y-1.5 text-xs">
-            <div className="flex justify-between gap-3"><dt className="text-slate-400">Row</dt><dd className="font-semibold">{selectedDrum.rowIdx}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-400">Flange</dt><dd className="font-semibold">{selectedDrum.flangeMm} mm</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-400">Width</dt><dd className="font-semibold">{selectedDrum.widthMm} mm</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-400">Cutting length</dt><dd className="font-semibold">{lengthLabel}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-400">Gross weight</dt><dd className="font-semibold">{selectedDrum.grossWeightKg.toLocaleString()} kg</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-400">Net weight</dt><dd className="font-semibold">—</dd></div>
+          <dl className="space-y-1.5 text-[13px]">
+            <div className="flex justify-between gap-3"><dt className="text-slate-300">Row</dt><dd className="font-semibold">{selectedDrum.rowIdx}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-300">Flange</dt><dd className="font-semibold">{selectedDrum.flangeMm} mm</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-300">Width</dt><dd className="font-semibold">{selectedDrum.widthMm} mm</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-300">Cutting length</dt><dd className="font-semibold">{lengthLabel}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-300">Gross weight</dt><dd className="font-semibold">{selectedDrum.grossWeightKg.toLocaleString()} kg</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-300">Net weight</dt><dd className="font-semibold">—</dd></div>
           </dl>
         </aside>
       )}

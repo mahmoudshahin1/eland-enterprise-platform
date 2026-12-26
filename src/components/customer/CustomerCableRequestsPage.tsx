@@ -1,5 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Calculator, CheckCircle2, ClipboardList, FileText, Ruler } from 'lucide-react';
+import { Badge, Button, Card, EmptyState, Table, TBody, Td, Th, THead, Tr } from '../ui';
+import { CustomerStats, type CustomerStat } from './CustomerStats';
+import { usePhoneWidth } from './usePhoneWidth';
+import { CustomerCableRequestPanel } from './CustomerCableRequestPanel';
+import { day, requestLook, stepIndex } from './customerCableRequestLook';
 import { CustomerPageHero } from './CustomerPageHero';
 import { useCustomerCableRequests } from './useCustomerCableRequests';
 import { CUSTOMER_HOME_PATH, customerInquiryDetailPath } from '../../app/shellRoutes';
@@ -13,63 +19,34 @@ import {
 } from '../../domain/customerCableRequestList';
 import {
   cancelCustomerCableRequestApi,
-  listCustomerCableMessagesApi,
-  sendCustomerCableMessageApi,
   type CustomerCableRequestDto,
 } from '../../services/customerCableRequestApiService';
-import type { CustomerCableMessageDto } from '../../domain/customerCableRequestView';
 import { QueueViewToggle, useQueueView } from '../technical-office/QueueViewToggle';
 
 /**
  * Customer "Custom cable requests" (canvas PortalTickets, rc7) — replaces the old cards/drawer page.
- * Requests are grouped per inquiry; each TCR shows the 4-step track (Technical Office → Costing → Sales / Quotation →
- * Sales order). The panel on the right holds the selected request and its message thread with the team that holds it.
+ * Cards are grouped per inquiry; the panel shows the 4-step track (Technical Office → Costing → Sales / Quotation →
+ * Sales order). The panel also
+ * holds the message thread with the team that has the request.
  */
 
-const KPI_COLORS: Record<string, string> = {
-  TOTAL: '#0050a2',
-  TECHNICAL_OFFICE: '#f05335',
-  COSTING: '#3373b5',
-  SALES: '#003d7c',
-  COMPLETED: '#99b9da',
+const KPI_LOOK: Record<string, Pick<CustomerStat, 'icon' | 'tone'>> = {
+  TOTAL: { icon: ClipboardList, tone: 'info' },
+  TECHNICAL_OFFICE: { icon: Ruler, tone: 'info' },
+  COSTING: { icon: Calculator, tone: 'honey' },
+  SALES: { icon: FileText, tone: 'copper' },
+  COMPLETED: { icon: CheckCircle2, tone: 'done' },
 };
-
-const HOLDER_TEAM: Record<string, string> = {
-  TECHNICAL_OFFICE: 'Technical Office',
-  COSTING: 'Costing',
-  SALES: 'Sales',
-  SALES_ORDER: 'Sales',
-  CLOSED: 'Technical Office',
-};
-
-function statusChip(r: CustomerCableRequestDto): { bg: string; fg: string } {
-  switch (r.lifecycle.holderDepartment) {
-    case 'TECHNICAL_OFFICE':
-      return { bg: '#fcddd7', fg: '#000' };
-    case 'COSTING':
-      return { bg: '#eef4fa', fg: '#0050a2' };
-    case 'SALES':
-      return { bg: '#3373b5', fg: '#fff' };
-    case 'SALES_ORDER':
-      return { bg: '#0050a2', fg: '#fff' };
-    default:
-      return { bg: '#ccdcec', fg: '#000' };
-  }
-}
-
-const day = (v?: string | null) =>
-  v ? new Date(v).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
-
-function stepIndex(r: CustomerCableRequestDto): number {
-  const i = r.lifecycle.steps.findIndex((s) => s.status === 'current' || s.status === 'rejected');
-  return i < 0 ? r.lifecycle.steps.length : i;
-}
 
 export const CustomerCableRequestsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { token, requests, loading, error, reload } = useCustomerCableRequests();
   // Item 11: opens on the table on every visit; the card choice is not stored.
-  const [view, setView] = useQueueView();
+  const [chosenView, setView] = useQueueView();
+  // A phone has no room for the wide table: it shows the cards.
+  const phone = usePhoneWidth();
+  const view = phone ? 'cards' : chosenView;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<CableRequestStatusFilter>('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -117,6 +94,14 @@ export const CustomerCableRequestsPage: React.FC = () => {
     }
   };
 
+  /** The panel stands beside the list, and under it on a narrow screen: there it comes into view. */
+  const openRequest = (id: string) => {
+    setSelectedId(id);
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1279px)').matches) {
+      window.requestAnimationFrame(() => document.getElementById('cable-request-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  };
+
   const kpiSelected = status === 'REJECTED' ? '' : status;
 
   return (
@@ -126,141 +111,139 @@ export const CustomerCableRequestsPage: React.FC = () => {
         title="Custom cable requests"
         subtitle="Follow each custom cable request from the Technical Office to your quotation, and message the team that holds it."
         actions={
-          <Link to="/customer/build-cable" className="eq-btn3">
+          <Link to="/customer/build-cable" className="eq-btn">
             + Request new cables
           </Link>
         }
       />
 
-      <section className="eq-card flex flex-wrap items-center gap-2 p-3">
-        <input
-          className="eq-input min-w-[240px] flex-1"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={CABLE_REQUEST_SEARCH_PLACEHOLDER}
-          aria-label="Search custom cable requests"
-        />
-        <select className="eq-input" value={status} onChange={(e) => setStatus(e.target.value as CableRequestStatusFilter)} aria-label="Status">
-          {CABLE_REQUEST_STATUS_OPTIONS.map((o) => (
-            <option key={o.value || 'all'} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <QueueViewToggle value={view} onChange={setView} label="Requests view" />
-      </section>
+      <CustomerStats
+        label="Request counts"
+        stats={CABLE_REQUEST_KPI_CARDS.map((k) => ({
+          id: k.bucket,
+          label: k.label,
+          value: k.bucket === 'TOTAL' ? requests.length : (counts[k.bucket as keyof typeof counts] ?? 0),
+          note: k.caption,
+          ...KPI_LOOK[k.bucket],
+          pressed: k.bucket === 'TOTAL' ? kpiSelected === '' : kpiSelected === k.bucket,
+          onClick: () => setStatus(k.bucket === 'TOTAL' ? '' : (k.bucket as CableRequestStatusFilter)),
+        }))}
+      />
 
-      <section className="grid grid-cols-2 gap-2 md:grid-cols-5" aria-label="Request counts">
-        {CABLE_REQUEST_KPI_CARDS.map((k) => {
-          const n = k.bucket === 'TOTAL' ? requests.length : counts[k.bucket as keyof typeof counts] ?? 0;
-          const on = k.bucket === 'TOTAL' ? kpiSelected === '' : kpiSelected === k.bucket;
-          return (
-            <button
-              key={k.bucket}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setStatus(k.bucket === 'TOTAL' ? '' : (k.bucket as CableRequestStatusFilter))}
-              className={`eq-card flex items-center justify-between px-3 py-3 text-left ${on ? 'bg-brand-50' : ''}`}
-              style={{ borderLeft: `4px solid ${KPI_COLORS[k.bucket] || '#0050a2'}` }}
-            >
-              <span className="text-[13px] text-brand-700">{k.label}</span>
-              <span className="text-[24px] font-semibold text-brand-500">{n}</span>
-            </button>
-          );
-        })}
-      </section>
+      <Card>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className="eq-input w-full flex-1 sm:w-auto sm:min-w-[240px]"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={CABLE_REQUEST_SEARCH_PLACEHOLDER}
+            aria-label="Search custom cable requests"
+          />
+          <select className="eq-input" value={status} onChange={(e) => setStatus(e.target.value as CableRequestStatusFilter)} aria-label="Status">
+            {CABLE_REQUEST_STATUS_OPTIONS.map((o) => (
+              <option key={o.value || 'all'} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          {phone ? null : <QueueViewToggle value={view} onChange={setView} label="Requests view" />}
+        </div>
+      </Card>
 
       {(actionError || (error && !loading)) && (
-        <p className="border border-accent-500 bg-accent-50 px-3 py-2 text-[13px]">{actionError || error}</p>
+        <p role="alert" className="rounded-field border border-error-500 bg-error-50 px-3 py-2 text-[13px] text-error-600">{actionError || error}</p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-3">
+      <div className="grid grid-cols-1 items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-4">
           {loading && <p className="eq-muted">Loading custom cable requests…</p>}
           {!loading && visible.length === 0 && (
-            <div className="eq-card px-4 py-10 text-center">
-              <p className="text-[14px] font-semibold">{search || status ? 'No requests match your filters' : 'No custom cable requests yet'}</p>
-              <p className="mt-1 text-[13px] text-muted">
-                Build a cable via parameters; a design with no released match is sent to the Technical Office and tracked here with its TCR number.
-              </p>
-            </div>
+            <EmptyState
+              title={search || status ? 'No requests match your filters' : 'No custom cable requests yet'}
+              hint="Build a cable via parameters; a design with no released match is sent to the Technical Office and tracked here with its TCR number."
+            />
           )}
 
           {!loading && view === 'cards' &&
             groups.map((g) => (
-              <section key={g.key} className="eq-card" data-testid="cable-request-group">
-                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-brand-50 px-4 py-2.5">
-                  <div className="text-[13px]">
-                    Inquiry{' '}
-                    {g.inquiryId ? (
-                      <Link className="font-semibold text-brand-500 hover:underline" to={customerInquiryDetailPath(g.inquiryId)}>
-                        {g.inquiryNumber}
-                      </Link>
-                    ) : (
-                      <strong>—</strong>
-                    )}
-                    <span className="text-muted">
-                      {' '}
-                      · {g.items.length} cable{g.items.length > 1 ? 's' : ''} · {g.open} open · {g.items.length - g.open} closed · submitted {day(g.submittedAt)}
-                    </span>
+              <section key={g.key} className="space-y-2" data-testid="cable-request-group">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="eq-h2">
+                      Inquiry{' '}
+                      {g.inquiryId ? (
+                        <Link className="eq-link" to={customerInquiryDetailPath(g.inquiryId)}>
+                          {g.inquiryNumber}
+                        </Link>
+                      ) : (
+                        '—'
+                      )}
+                    </h2>
+                    <p className="eq-muted">
+                      {g.items.length} cable{g.items.length > 1 ? 's' : ''} · {g.open} open · {g.items.length - g.open} closed · submitted {day(g.submittedAt)}
+                    </p>
                   </div>
-                  <span className={`eq-chip ${g.open ? 'bg-accent-50 text-ink' : 'bg-line text-ink'}`}>{g.open ? 'Open' : 'Closed'}</span>
+                  <Badge tone={g.open ? 'info' : 'neutral'}>{g.open ? 'Open' : 'Closed'}</Badge>
                 </header>
-                <div className="divide-y divide-line">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {g.items.map((r) => {
-                    const chip = statusChip(r);
+                    const look = requestLook(r);
                     const pos = stepIndex(r);
-                    const isSel = selected?.id === r.id;
+                    const steps = r.lifecycle.steps;
                     const priced = r.lifecycle.holderDepartment === 'SALES' || r.lifecycle.holderDepartment === 'SALES_ORDER';
                     return (
-                      <article key={r.id} className={`p-4 ${isSel ? 'outline outline-2 -outline-offset-2 outline-brand-500' : ''}`}>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => setSelectedId(r.id)}>
-                            {r.requestNumber}
-                          </button>
-                          <span className="text-[12px] text-muted">Line {r.lineNumber ?? '—'}</span>
-                          <span className="eq-chip" style={{ background: chip.bg, color: chip.fg }}>
-                            {r.lifecycle.customerLabel}
-                          </span>
-                          {r.messageCount > 0 && <span className="text-[12px] text-muted">{r.messageCount} messages</span>}
-                        </div>
-                        <p className="mt-1 text-[14px]">{r.construction}</p>
-                        <dl className="mt-1 flex flex-wrap gap-x-5 text-[12px]">
-                          <div><dt className="inline text-muted">Material no. </dt><dd className="inline font-mono">{r.materialNumber || '—'}</dd></div>
-                          <div><dt className="inline text-muted">Quantity </dt><dd className="inline">{r.quantity != null ? `${r.quantity.toLocaleString()} ${r.quantityUom || 'm'}` : '—'}</dd></div>
-                          <div><dt className="inline text-muted">Submitted </dt><dd className="inline">{day(r.submittedAt)}</dd></div>
-                        </dl>
-                        <ol className="mt-3 grid grid-cols-4 gap-1" aria-label="Request progress">
-                          {r.lifecycle.steps.map((s, i) => (
-                            <li
-                              key={s.key}
-                              className="border-t-4 pt-1 text-[11px]"
-                              style={{
-                                borderColor: s.status === 'done' ? '#0050a2' : s.status === 'current' || s.status === 'rejected' ? '#f05335' : '#ccdcec',
-                                fontWeight: i === pos ? 700 : 400,
-                              }}
-                            >
-                              {i + 1} · {s.label}
-                            </li>
-                          ))}
-                        </ol>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {r.canCancel && (
-                            <button type="button" className="eq-btn2" onClick={() => void handleCancel(r)}>
-                              Cancel
+                      <article
+                        key={r.id}
+                        data-tone={look.row}
+                        className={`eq-row flex min-w-0 flex-col gap-3 !p-4 ${selected?.id === r.id ? 'outline outline-2 outline-brand-500' : ''}`}
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button type="button" className="eq-row-no text-[15px] hover:underline" onClick={() => openRequest(r.id)}>
+                              {r.requestNumber}
                             </button>
-                          )}
+                            <Badge tone={look.badge}>{r.lifecycle.customerLabel}</Badge>
+                            {r.messageCount > 0 && <Badge>{r.messageCount} {r.messageCount === 1 ? 'message' : 'messages'}</Badge>}
+                          </div>
+                          <p className="mt-1 break-words text-[14px]">{r.construction}</p>
+                        </div>
+                        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px]">
+                          <dt className="text-muted">Line</dt>
+                          <dd>{r.lineNumber ?? '—'}</dd>
+                          <dt className="text-muted">Material no.</dt>
+                          <dd>{r.materialNumber || '—'}</dd>
+                          <dt className="text-muted">Quantity</dt>
+                          <dd>{r.quantity != null ? `${r.quantity.toLocaleString()} ${r.quantityUom || 'm'}` : '—'}</dd>
+                          <dt className="text-muted">Submitted</dt>
+                          <dd>{day(r.submittedAt)}</dd>
+                          <dt className="text-muted">Request progress</dt>
+                          <dd>
+                            <span className="mt-1.5 block h-2 overflow-hidden rounded-chip bg-line" aria-hidden>
+                              <span className="block h-2 rounded-chip bg-brand-500" style={{ width: `${(Math.min(pos + 1, steps.length) / Math.max(steps.length, 1)) * 100}%` }} />
+                            </span>
+                            <span className="mt-1 block font-semibold">
+                              {Math.min(pos + 1, steps.length)} of {steps.length} · {steps[Math.min(pos, steps.length - 1)]?.label}
+                            </span>
+                          </dd>
+                        </dl>
+                        <div className="mt-auto flex flex-wrap gap-2">
+                          <Button variant="secondary" size="sm" onClick={() => openRequest(r.id)}>
+                            Message
+                          </Button>
                           {priced && r.inquiryId && (
-                            <Link
-                              className="eq-btn2"
-                              to={r.lifecycle.holderDepartment === 'SALES_ORDER' ? '/customer/sales-orders' : customerInquiryDetailPath(r.inquiryId)}
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => navigate(r.lifecycle.holderDepartment === 'SALES_ORDER' ? '/customer/sales-orders' : customerInquiryDetailPath(r.inquiryId as string))}
                             >
                               {r.lifecycle.holderDepartment === 'SALES_ORDER' ? 'Open sales order' : 'View quotation'}
-                            </Link>
+                            </Button>
                           )}
-                          <button type="button" className="eq-btn" onClick={() => setSelectedId(r.id)}>
-                            Message
-                          </button>
+                          {r.canCancel && (
+                            <Button variant="tertiary" size="sm" className="!text-error-600" onClick={() => void handleCancel(r)}>
+                              Cancel
+                            </Button>
+                          )}
                         </div>
                       </article>
                     );
@@ -270,136 +253,44 @@ export const CustomerCableRequestsPage: React.FC = () => {
             ))}
 
           {!loading && view === 'table' && visible.length > 0 && (
-            <section className="eq-card overflow-x-auto">
-              <table className="eq-table">
-                <thead>
-                  <tr>
-                    <th>TCR No.</th>
-                    <th>Inquiry</th>
-                    <th>Line</th>
-                    <th>Cable construction</th>
-                    <th>Material No. / cable code</th>
-                    <th>Cable status</th>
-                    <th>Progress</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((r) => (
-                    <tr key={r.id} className={selected?.id === r.id ? 'bg-brand-50' : ''}>
-                      <td>
-                        <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => setSelectedId(r.id)}>
+            <Table raised minWidth={860}>
+              <THead>
+                <tr>
+                  <Th>TCR No.</Th>
+                  <Th>Inquiry</Th>
+                  <Th>Line</Th>
+                  <Th>Cable construction</Th>
+                  <Th>Material No. / cable code</Th>
+                  <Th>Cable status</Th>
+                  <Th>Progress</Th>
+                </tr>
+              </THead>
+              <TBody>
+                {visible.map((r) => {
+                  const look = requestLook(r);
+                  return (
+                    <Tr key={r.id} tone={look.row} className={selected?.id === r.id ? 'outline outline-2 outline-brand-500' : ''}>
+                      <Td>
+                        <button type="button" className="eq-row-no hover:underline" onClick={() => openRequest(r.id)}>
                           {r.requestNumber}
                         </button>
-                      </td>
-                      <td>{r.inquiryNumber || '—'}</td>
-                      <td>{r.lineNumber ?? '—'}</td>
-                      <td>{r.construction}</td>
-                      <td className="font-mono">{r.materialNumber || '—'}</td>
-                      <td>{r.lifecycle.customerLabel}</td>
-                      <td>{Math.min(stepIndex(r) + 1, 4)} / 4</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
+                      </Td>
+                      <Td className="whitespace-nowrap">{r.inquiryNumber || '—'}</Td>
+                      <Td>{r.lineNumber ?? '—'}</Td>
+                      <Td className="break-words">{r.construction}</Td>
+                      <Td>{r.materialNumber || '—'}</Td>
+                      <Td><Badge tone={look.badge}>{r.lifecycle.customerLabel}</Badge></Td>
+                      <Td className="whitespace-nowrap">{Math.min(stepIndex(r) + 1, 4)} / 4</Td>
+                    </Tr>
+                  );
+                })}
+              </TBody>
+            </Table>
           )}
         </div>
 
-        <RequestPanel request={selected} token={token} onSent={() => void reload()} />
+        <CustomerCableRequestPanel request={selected} token={token} onSent={() => void reload()} />
       </div>
     </div>
   );
 };
-
-function RequestPanel({ request, token, onSent }: { request: CustomerCableRequestDto | null; token: string | null; onSent: () => void }) {
-  const [messages, setMessages] = useState<CustomerCableMessageDto[]>([]);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const requestId = request?.id;
-
-  const load = useCallback(async () => {
-    if (!requestId || !token) return setMessages([]);
-    try {
-      setMessages(await listCustomerCableMessagesApi(token, requestId));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Messages could not be loaded.');
-    }
-  }, [requestId, token]);
-
-  useEffect(() => {
-    setText('');
-    void load();
-  }, [load]);
-
-  if (!request) {
-    return (
-      <aside className="eq-card h-fit p-4 text-[13px] text-muted" aria-label="Selected request">
-        Select a request to see its track and messages.
-      </aside>
-    );
-  }
-
-  const team = HOLDER_TEAM[request.lifecycle.holderDepartment] || 'Technical Office';
-  const chip = statusChip(request);
-  const send = async () => {
-    if (!text.trim() || !token) return;
-    setBusy(true);
-    try {
-      await sendCustomerCableMessageApi(token, request.id, text.trim());
-      setText('');
-      await load();
-      onSent();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Your message could not be sent.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <aside className="eq-card h-fit space-y-3 p-4 lg:sticky lg:top-[84px]" aria-label="Selected request" data-testid="cable-request-panel">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong className="text-[16px] text-brand-500">{request.requestNumber}</strong>
-        <span className="eq-chip" style={{ background: chip.bg, color: chip.fg }}>{request.lifecycle.customerLabel}</span>
-      </div>
-      <p className="text-[13px]">{request.construction}</p>
-      <p className="text-[12px] text-muted">
-        Inquiry {request.inquiryNumber || '—'} · line {request.lineNumber ?? '—'} · now with <strong className="text-ink">{team}</strong>
-      </p>
-      <h2 className="eq-h2">Messages to {team}</h2>
-      <div className="max-h-[320px] space-y-2 overflow-y-auto">
-        {messages.length === 0 && (
-          <p className="text-[12px] text-muted">No messages yet. Your message goes to the team currently handling this request.</p>
-        )}
-        {messages.map((m) => {
-          const mine = m.from === 'customer';
-          return (
-            <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[85%] px-3 py-2 text-[13px] ${mine ? 'bg-brand-500 text-white' : 'bg-brand-50 text-ink'}`}>
-                <div className="text-[11px] opacity-80">
-                  <strong>{m.senderLabel}</strong> · {day(m.createdAt)}
-                </div>
-                {m.body}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {error && <p className="text-[12px] text-accent-700">{error}</p>}
-      <label className="eq-label">
-        New message
-        <textarea className="eq-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a message about this request" />
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="eq-btn" disabled={busy || !text.trim()} onClick={() => void send()}>
-          {busy ? 'Sending…' : 'Send'}
-        </button>
-        <Link to="/customer/support" className="text-[13px] text-brand-500 underline">
-          Open a support case
-        </Link>
-      </div>
-    </aside>
-  );
-}

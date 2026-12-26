@@ -352,12 +352,12 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
 
       {/* 2. Container cards: a click selects and saves the container type */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="eq-h2 flex items-center gap-1.5">
             <Package className="h-4 w-4 text-blue-600" />
             <span>Container Type for Quotation & Shipping Plan</span>
           </h4>
-          <span className="flex items-center gap-3 text-[11px] text-slate-500 font-medium">
+          <span className="flex flex-wrap items-center gap-3 text-[13px] text-muted font-medium">
             {isEditable && (
               <label className="flex items-center gap-1.5 text-slate-700" title="The container follows the drums of the inquiry until you pick one by hand.">
                 <input
@@ -385,7 +385,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
           {CONTAINER_KEYS.map((type) => {
             const { spec, containersRequired, unitFreight } = getContainerDetails(type);
             const isSelected = activeType === type;
@@ -398,14 +398,14 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
                 disabled={!isEditable}
                 aria-pressed={isSelected}
                 onClick={() => handleSelect(type)}
-                className={`text-start rounded-btn border-2 p-3.5 transition-all space-y-3 relative ${isEditable ? 'cursor-pointer' : 'cursor-default'} ${
+                className={`text-start rounded-panel border-2 p-3.5 transition-all space-y-3 relative ${isEditable ? 'cursor-pointer' : 'cursor-default'} ${
                   isSelected
-                    ? 'border-blue-600 bg-blue-50/50 ring-2 ring-blue-500/20'
+                    ? 'border-brand-500 bg-tint'
                     : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50/80'
                 }`}
               >
                 {isOptimal && (
-                  <span className="absolute -top-2.5 right-3 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 shadow-sm flex items-center gap-1">
+                  <span className="absolute -top-2.5 right-3 rounded-chip bg-success-50 text-success-700 text-[12px] font-semibold px-2 py-0.5 flex items-center gap-1">
                     <Sparkles className="h-2.5 w-2.5" />
                     <span>Best fit</span>
                   </span>
@@ -413,12 +413,12 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <div className={`p-2 rounded-field ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                    <div className={`p-2 rounded-field ${isSelected ? 'bg-white text-brand-500' : 'bg-brand-50 text-brand-500'}`}>
                       <Package className="h-4 w-4" />
                     </div>
                     <div>
-                      <p className="font-bold text-xs text-slate-900">{spec.name}</p>
-                      <p className="text-[10px] text-slate-400 font-mono">{spec.dims}</p>
+                      <p className="font-semibold text-[13px] text-slate-900">{spec.name}</p>
+                      <p className="text-[12px] text-muted tabular-nums">{spec.dims}</p>
                     </div>
                   </div>
                   {isSelected ? (
@@ -428,30 +428,30 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-slate-100">
+                <div className="grid grid-cols-2 gap-2 text-[12px] pt-1 border-t border-slate-100">
                   <div>
-                    <span className="text-slate-400 block">Max Payload:</span>
-                    <span className="font-semibold text-slate-700 font-mono">{(spec.maxPayloadKg / 1000).toFixed(1)} t</span>
+                    <span className="text-muted block">Max Payload:</span>
+                    <span className="font-semibold text-slate-700 tabular-nums">{(spec.maxPayloadKg / 1000).toFixed(1)} t</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Internal Volume:</span>
-                    <span className="font-semibold text-slate-700 font-mono">{spec.volumeM3} m³</span>
+                    <span className="text-muted block">Internal Volume:</span>
+                    <span className="font-semibold text-slate-700 tabular-nums">{spec.volumeM3} m³</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Door Height:</span>
-                    <span className="font-semibold text-slate-700 font-mono">{type === '40HQ' ? '2.58 m' : '2.28 m'}</span>
+                    <span className="text-muted block">Door Height:</span>
+                    <span className="font-semibold text-slate-700 tabular-nums">{type === '40HQ' ? '2.58 m' : '2.28 m'}</span>
                   </div>
                   {!hideFreight && (
                     <div>
-                      <span className="text-slate-400 block">Freight / Unit:</span>
-                      <span className="font-bold text-brand-700 font-mono">${unitFreight.toLocaleString()}</span>
+                      <span className="text-muted block">Freight / Unit:</span>
+                      <span className="font-semibold text-brand-700 tabular-nums">${unitFreight.toLocaleString()}</span>
                     </div>
                   )}
                 </div>
 
-                <div className="rounded-field bg-slate-50 p-2 text-[11px] text-slate-600 flex justify-between items-center">
+                <div className="rounded-field bg-slate-50 p-2 text-[12px] text-slate-600 flex justify-between items-center">
                   <span>Containers Needed:</span>
-                  <span className="font-bold font-mono text-slate-800">
+                  <span className="font-semibold tabular-nums text-slate-800">
                     {containersRequired} &times; {type}
                   </span>
                 </div>
@@ -462,33 +462,33 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
       </div>
 
       {/* 3. Shipping plan summary of the selected container */}
-      <div className="rounded-panel border border-blue-200 bg-white p-4 shadow-sm space-y-1">
-        <p className="font-bold text-xs text-slate-800">
-          Shipping Plan: <span className="text-blue-700 font-mono">{currentDetails.spec.name}</span>
+      <div className="eq-panel eq-panel-pad space-y-1">
+        <p className="eq-h2">
+          Shipping Plan: <span className="text-blue-700 tabular-nums">{currentDetails.spec.name}</span>
         </p>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600">
           <span>
             Container Count:{' '}
-            <strong className="text-slate-900 font-mono">
+            <strong className="text-slate-900 tabular-nums">
               {currentDetails.containersRequired} {currentDetails.containersRequired === 1 ? 'Container' : 'Containers'}
             </strong>
           </span>
           <span>•</span>
           <span>
-            Weight Load (CWLE): <strong className="text-emerald-700 font-mono">{currentDetails.cwlePercent}%</strong>
+            Weight Load (CWLE): <strong className="text-emerald-700 tabular-nums">{currentDetails.cwlePercent}%</strong>
           </span>
           <span>•</span>
           <span>
-            Length Load (CLLE): <strong className="text-brand-700 font-mono">{currentDetails.cllePercent}%</strong>
+            Length Load (CLLE): <strong className="text-brand-700 tabular-nums">{currentDetails.cllePercent}%</strong>
           </span>
           {!hideFreight && (
             <>
               <span>•</span>
               <span>
                 Estimated Sea Freight:{' '}
-                <strong className="text-brand-800 font-mono font-bold">${currentDetails.totalFreight.toLocaleString()} USD</strong>
+                <strong className="text-brand-800 tabular-nums font-semibold">${currentDetails.totalFreight.toLocaleString()} USD</strong>
                 {freightInCablePrices && (
-                  <span className="ml-1 text-[11px] text-slate-500" data-testid="planner-freight-in-prices">
+                  <span className="ml-1 text-[12px] text-muted" data-testid="planner-freight-in-prices">
                     (in cable prices)
                   </span>
                 )}
@@ -498,22 +498,22 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
         </div>
 
         {!hideFreight && (
-          <div className="pt-2 mt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2 py-0.5 rounded-chip bg-slate-100 text-slate-700 font-mono text-[11px]">
+          <div className="pt-2 mt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="px-2 py-0.5 rounded-chip bg-slate-100 text-slate-700 tabular-nums text-[12px]">
               Products Total: <strong>{productsKnown ? `$${money(productsTotal as number)}` : '—'}</strong>
             </span>
-            <span className="text-slate-400 font-bold">+</span>
-            <span className="px-2 py-0.5 rounded-chip bg-blue-50 text-blue-700 font-mono text-[11px] border border-blue-200">
+            <span className="text-muted font-semibold">+</span>
+            <span className="px-2 py-0.5 rounded-chip bg-blue-50 text-blue-700 tabular-nums text-[12px] border border-blue-200">
               Sea Freight ({activeType}): <strong>{inquiryFreightLabel(chipFreight, (n) => `$${money(n)}`)}</strong>
             </span>
-            <span className="text-slate-400 font-bold">=</span>
-            <span className="px-2.5 py-0.5 rounded-chip bg-emerald-50 text-emerald-800 font-mono font-bold text-[11px] border border-emerald-200">
+            <span className="text-muted font-semibold">=</span>
+            <span className="px-2.5 py-0.5 rounded-chip bg-emerald-50 text-emerald-800 tabular-nums font-semibold text-[12px] border border-emerald-200">
               Grand Total ({incoterm || 'DAP'} {destination || '—'}):{' '}
               <strong>
                 {productsKnown ? `$${money((productsTotal as number) + chipFreight.freightTotal)} ${currency || 'USD'}` : '—'}
               </strong>
             </span>
-            {!productsKnown && <span className="text-[11px] font-semibold text-amber-700">Recalculate to update totals</span>}
+            {!productsKnown && <span className="text-[12px] font-semibold text-amber-700">Recalculate to update totals</span>}
           </div>
         )}
       </div>

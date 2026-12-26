@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Palette } from 'lucide-react';
+import { Card } from '../ui/Card';
 import { useUiPilotR13 } from '../ui/pilot/useUiPilotR13';
 
 type Choice = 'on' | 'off' | 'default';
@@ -33,14 +33,9 @@ export const NewDesignSwitch: React.FC = () => {
     ['off', 'Off'],
   ];
   return (
-    <div className="bg-white rounded-panel border border-slate-200 shadow-sm p-6 sm:p-8" data-testid="new-design-switch">
-      <div className="flex items-center gap-2 mb-2">
-        <Palette className="h-4 w-4 text-accent-700" />
-        <h2 className="text-sm font-extrabold text-slate-500">New design</h2>
-      </div>
-      <p className="mb-3 text-xs text-slate-600">Choose whether the dashboards use the new look. It changes how the pages look, never what you can do.</p>
-      {loading && <p className="text-xs text-slate-500">Loading…</p>}
-      {!loading && !state && <p className="text-xs text-slate-500">The switch is not available right now.</p>}
+    <Card title="New design" subtitle="Choose whether the dashboards use the new look. It changes how the pages look, never what you can do." data-testid="new-design-switch">
+      {loading && <p className="text-[13px] text-muted">Loading…</p>}
+      {!loading && !state && <p className="text-[13px] text-muted">The switch is not available right now.</p>}
       {state && (
         <div role="radiogroup" aria-label="New design" className="flex flex-wrap gap-2">
           {options.map(([value, label]) => (
@@ -51,7 +46,7 @@ export const NewDesignSwitch: React.FC = () => {
               aria-checked={current === value}
               disabled={busy}
               onClick={() => void pick(value)}
-              className={`px-3 py-1.5 text-xs font-bold border ${current === value ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-brand-500 border-slate-300'}`}
+              className={`min-h-[34px] rounded-btn border px-3 py-1 text-[13px] font-semibold ${current === value ? 'border-brand-500 bg-tint text-brand-500' : 'border-line-strong bg-white text-muted hover:text-brand-500'}`}
               data-testid={`new-design-${value}`}
             >
               {label}
@@ -59,9 +54,9 @@ export const NewDesignSwitch: React.FC = () => {
           ))}
         </div>
       )}
-      {state && <p className="mt-2 text-xs text-slate-500" data-testid="new-design-now">The new design is {state.enabled ? 'on' : 'off'} for you now.</p>}
-      {saved && <p className="mt-1 text-xs font-semibold text-emerald-700">Saved.</p>}
-      {error && <p className="mt-1 text-xs font-semibold text-red-600" role="alert">{error}</p>}
-    </div>
+      {state && <p className="mt-2 text-[13px] text-muted" data-testid="new-design-now">The new design is {state.enabled ? 'on' : 'off'} for you now.</p>}
+      {saved && <p className="mt-1 text-[13px] font-semibold text-success-500">Saved.</p>}
+      {error && <p className="mt-1 text-[13px] font-semibold text-error-600" role="alert">{error}</p>}
+    </Card>
   );
 };

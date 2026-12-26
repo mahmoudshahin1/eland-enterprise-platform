@@ -25,62 +25,50 @@ export interface CustomerInquiryTotalContractValue {
   caption?: string;
 }
 
-/**
- * The journey panel on the right of the inquiry header: the four phases with a slim progress bar, and,
- * once the inquiry is priced, the Total Contract Value beside them in the same navy panel.
- */
-export function CustomerInquiryJourneySummary({
-  inquiry,
-  totalContractValue,
-}: {
-  inquiry: CommercialInquiryDto;
-  totalContractValue?: CustomerInquiryTotalContractValue | null;
-}) {
+/** The inquiry's four phases (Draft, Submitted, Approved, Order) on the shared Steps, with how many are behind it. */
+export function CustomerInquiryJourneySummary({ inquiry }: { inquiry: CommercialInquiryDto }) {
   const lifecycleSteps = resolveInquiryLifecycleSteps(inquiry);
   // rc7: progress follows the four phases (Draft, Submitted, Approved, Order) — 100% when the order exists.
   const progress = calculateInquiryPhaseProgress(lifecycleSteps, lifecycleSteps[3]?.state === 'current');
   return (
-    <div
-      data-testid="inquiry-journey-summary"
-      className="flex w-full flex-col items-stretch border border-brand-400 bg-brand-700 text-white sm:w-auto sm:flex-row"
-    >
-      <div className="flex flex-col justify-center gap-2 px-4 py-3">
-        <InquiryLifecycleStepper steps={lifecycleSteps} />
-        <div className="flex items-center gap-2" data-testid="inquiry-journey-progress">
+    <section aria-label="Inquiry phases" data-testid="inquiry-journey-summary" className="eq-panel eq-panel-pad flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2" data-testid="inquiry-journey-progress">
+        <h2 className="eq-h2">Inquiry progress</h2>
+        <div className="flex items-center gap-2">
           <div
-            className="h-1 flex-1 bg-white/20"
+            className="h-2 w-24 overflow-hidden rounded-full bg-brand-50"
             role="progressbar"
             aria-label="Inquiry progress"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progress.percentage}
           >
-            <div className="h-1 bg-white transition-all duration-700 ease-out" style={{ width: `${progress.percentage}%` }} />
+            <div className="h-full rounded-full bg-success-500" style={{ width: `${progress.percentage}%` }} />
           </div>
-          <span className="whitespace-nowrap text-[11px] font-medium tabular-nums text-white/75">{progress.label}</span>
+          <span className="whitespace-nowrap text-[13px] tabular-nums text-muted">{progress.label}</span>
         </div>
       </div>
-      {totalContractValue && (
-        <div
-          data-testid="total-contract-value"
-          className="flex flex-col justify-center border-t border-white/15 px-5 py-3 sm:min-w-[240px] sm:border-l sm:border-t-0"
-        >
-          <p className="text-[11px] font-bold text-white/70">Total contract value</p>
-          <p className="mt-0.5 whitespace-nowrap text-xl font-black tabular-nums tracking-tight sm:text-2xl">
-            {totalContractValue.amount}
-          </p>
-          {totalContractValue.caption && <p className="mt-0.5 text-[11px] text-white/65">{totalContractValue.caption}</p>}
-        </div>
-      )}
+      <InquiryLifecycleStepper steps={lifecycleSteps} />
+    </section>
+  );
+}
+
+/** What the inquiry is worth, once it has a price: a quiet figure at the end of the title line. */
+function TotalContractValue({ value }: { value: CustomerInquiryTotalContractValue }) {
+  return (
+    <div data-testid="total-contract-value" className="min-w-0 sm:text-end">
+      <p className="text-[13px] font-semibold text-muted">Total contract value</p>
+      <p className="break-words text-[24px] font-semibold tabular-nums leading-tight text-ink">{value.amount}</p>
+      {value.caption && <p className="text-[13px] text-muted">{value.caption}</p>}
     </div>
   );
 }
 
 /**
- * The customer inquiry screen's header (item 10.1): the shared PageHeader with the breadcrumb, the
- * inquiry title, the shared VersionLabel and the status, lined up on the centre with the journey panel
- * (phases, progress and, once priced, the Total Contract Value) on its right. The ActionBar (passed as
- * `actions`) follows the header.
+ * The customer inquiry screen's header (item 10.1): the shared PageHeader with the breadcrumb, the inquiry title, the
+ * shared VersionLabel, the status and, once priced, the Total Contract Value. The ActionBar (passed as `actions`)
+ * follows, then the two progress lines. They stay two: the phases also tell a draft, an approval and an order, and the
+ * request's stage (from the server) can go back to a department after an offer was sent, so neither says the other's state.
  */
 export function CustomerInquiryDetailHero({
   inquiry,
@@ -115,14 +103,13 @@ export function CustomerInquiryDetailHero({
           <span className="flex flex-wrap items-center gap-2">
             <VersionLabel version={inquiry} />
             <Badge tone={customerFacingInquiryStatusTone(inquiry.status, inquiry.commercialMetadata)}>{customerFacingInquiryStatusLabel(inquiry.status, inquiry.commercialMetadata)}</Badge>
-            {identity.secondaryRef && (
-              <span className="font-mono text-xs tabular-nums text-slate-500">{identity.secondaryRef}</span>
-            )}
+            {identity.secondaryRef && <span className="min-w-0 break-words text-[14px]">{identity.secondaryRef}</span>}
           </span>
         }
-        actions={<CustomerInquiryJourneySummary inquiry={inquiry} totalContractValue={totalContractValue} />}
+        actions={totalContractValue ? <TotalContractValue value={totalContractValue} /> : undefined}
       />
       {actions}
+      <CustomerInquiryJourneySummary inquiry={inquiry} />
       <CustomerRequestStageTrack inquiryId={inquiry.id} stage={inquiry.customerStage} refreshKey={inquiry} loadStage={loadCustomerStage} />
     </section>
   );

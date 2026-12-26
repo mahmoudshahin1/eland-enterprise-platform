@@ -8,10 +8,13 @@ import type { CustomerInquiryRowAction } from './customerInquiryListPresentation
 export function IconButton({
   label,
   onClick,
+  menuOpen,
   children,
 }: {
   label: string;
   onClick: () => void;
+  /** Set on a button that opens a menu: whether the menu is open. */
+  menuOpen?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -19,13 +22,22 @@ export function IconButton({
       type="button"
       title={label}
       aria-label={label}
+      aria-haspopup={menuOpen === undefined ? undefined : 'menu'}
+      aria-expanded={menuOpen}
       onClick={onClick}
-      className="h-8 w-8 inline-flex items-center justify-center rounded-btn text-slate-500 hover:bg-brand-50 hover:text-brand-700"
+      className="inline-flex h-9 w-9 items-center justify-center rounded-btn text-brand-500 hover:bg-tint"
     >
       {children}
     </button>
   );
 }
+
+const MENU_LABELS: Array<{ action: CustomerInquiryRowAction; label: string }> = [
+  { action: 'edit', label: 'Edit' },
+  { action: 'continue', label: 'Continue Inquiry' },
+  { action: 'copy', label: 'Copy as new draft' },
+  { action: 'view_quotation', label: 'View Quotation' },
+];
 
 export function RowActions({
   actions,
@@ -42,7 +54,7 @@ export function RowActions({
   onToggleMenu: () => void;
   onAction: (action: CustomerInquiryRowAction) => void;
 }) {
-  const extra = actions.filter((action) => action !== 'view' && action !== 'download_pdf');
+  const extra: CustomerInquiryRowAction[] = actions.filter((action) => action !== 'view' && action !== 'download_pdf');
   return (
     <div className="relative flex justify-end gap-0.5" ref={menuRef}>
       <IconButton label="View inquiry" onClick={onView}>
@@ -50,31 +62,24 @@ export function RowActions({
       </IconButton>
       {extra.length > 0 && (
         <>
-          <IconButton label="More actions" onClick={onToggleMenu}>
+          <IconButton label="More actions" onClick={onToggleMenu} menuOpen={open}>
             <MoreHorizontal className="h-4 w-4" />
           </IconButton>
           {open && (
-            <div data-row-click="ignore" className="absolute end-0 top-9 z-20 min-w-[11rem] rounded-panel border border-slate-200 bg-white py-1 shadow-lg">
-              {extra.includes('edit') && (
-                <button type="button" className="w-full text-start px-3 py-2 text-xs hover:bg-slate-50" onClick={() => onAction('edit')}>
-                  Edit
+            <div
+              data-row-click="ignore"
+              className="absolute end-0 top-10 z-20 min-w-[12rem] rounded-field border border-line-strong bg-white p-1 shadow-[var(--panel-shadow)]"
+            >
+              {MENU_LABELS.filter((item) => extra.includes(item.action)).map((item) => (
+                <button
+                  key={item.action}
+                  type="button"
+                  className="block w-full rounded-field px-3 py-2 text-start text-[13px] font-semibold text-brand-500 hover:bg-tint"
+                  onClick={() => onAction(item.action)}
+                >
+                  {item.label}
                 </button>
-              )}
-              {extra.includes('continue') && (
-                <button type="button" className="w-full text-start px-3 py-2 text-xs hover:bg-slate-50" onClick={() => onAction('continue')}>
-                  Continue Inquiry
-                </button>
-              )}
-              {extra.includes('copy') && (
-                <button type="button" className="w-full text-start px-3 py-2 text-xs hover:bg-slate-50" onClick={() => onAction('copy')}>
-                  Copy as new draft
-                </button>
-              )}
-              {extra.includes('view_quotation') && (
-                <button type="button" className="w-full text-start px-3 py-2 text-xs hover:bg-slate-50" onClick={() => onAction('view_quotation')}>
-                  View Quotation
-                </button>
-              )}
+              ))}
             </div>
           )}
         </>
@@ -95,16 +100,7 @@ export function InquiryStatusBadge({
   return (
     <span className="inline-flex flex-col items-start gap-0.5" title={detail ? `${label} · ${detail}` : undefined}>
       <Badge tone={tone}>{label}</Badge>
-      {detail ? <span className="text-[10px] leading-tight text-slate-500">{detail}</span> : null}
+      {detail ? <span className="text-[12px] leading-tight text-muted">{detail}</span> : null}
     </span>
-  );
-}
-
-export function ExpandField({ label, value, className = '' }: { label: string; value: string; className?: string }) {
-  return (
-    <div className={className}>
-      <p className="text-slate-400">{label}</p>
-      <p className="text-slate-800 font-medium mt-0.5">{value}</p>
-    </div>
   );
 }

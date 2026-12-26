@@ -1,4 +1,6 @@
 import React, { useEffect } from 'react';
+import { X } from 'lucide-react';
+import { Badge } from './Badge';
 
 /**
  * rc7 full-screen task workspace (replaces the narrow side drawers for Sales, Technical Office and Costing tasks).
@@ -47,25 +49,27 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
 
   return (
     <div role="dialog" aria-modal="true" aria-label={ariaLabel} data-testid={testId} className="fixed inset-0 z-40 flex flex-col bg-brand-surface">
-      <header className="shrink-0 bg-brand-500 text-white">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-start justify-between gap-3 px-5 py-3">
+      <header className="shrink-0 border-b border-line bg-white">
+        <div className="mx-auto flex max-w-[1440px] items-start justify-between gap-3 px-5 py-3.5">
           <div className="min-w-0">
-            <div className="flex items-center gap-3 text-[12px] text-line-strong">
-              <button type="button" onClick={onClose} className="font-semibold text-white hover:underline">
-                ← Back to queue
-              </button>
-              <span aria-hidden>·</span>
-              <span className=" ">{kicker}</span>
-            </div>
-            <h1 className="mt-1 truncate font-mono text-[22px] font-bold leading-tight">{title}</h1>
-            {subtitle ? <p className="mt-0.5 truncate text-[13px] text-white/85">{subtitle}</p> : null}
-          </div>
-          <div className="flex items-center gap-2">
-            {badges}
-            <button type="button" aria-label="Close details" onClick={onClose} className="px-2 py-1 text-[20px] leading-none text-white hover:bg-white/10">
-              ×
+            <button type="button" onClick={onClose} className="eq-link text-[13px]">
+              ← Back to queue
             </button>
+            <h1 className="mt-1 break-words text-[21px] font-bold leading-tight text-ink">{title}</h1>
+            {subtitle ? <p className="mt-1 break-words text-[14px] text-muted">{subtitle}</p> : null}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <Badge>{kicker}</Badge>
+              {badges}
+            </div>
           </div>
+          <button
+            type="button"
+            aria-label="Close details"
+            onClick={onClose}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500"
+          >
+            <X className="h-5 w-5" aria-hidden />
+          </button>
         </div>
       </header>
 
@@ -78,7 +82,7 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1440px] px-5 py-4">
           {sections && sections.length > 1 && (
-            <nav aria-label="Sections" className="mb-3 flex flex-wrap gap-1.5">
+            <nav aria-label="Sections" className="mb-4 flex flex-wrap gap-1.5">
               {sections.map((s) => (
                 <a
                   key={s}
@@ -87,16 +91,16 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
                     e.preventDefault();
                     document.getElementById(sectionId(s))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
-                  className="border border-line-strong bg-white px-2.5 py-1 text-[12px] font-semibold text-brand-500 hover:bg-brand-50"
+                  className="rounded-chip border border-line-strong bg-white px-3 py-1 text-[13px] font-semibold text-brand-500 hover:bg-tint"
                 >
                   {s}
                 </a>
               ))}
             </nav>
           )}
-          <div className={side ? 'grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]' : ''}>
-            <div className="min-w-0 space-y-4">{main}</div>
-            {side ? <aside className="space-y-4 xl:sticky xl:top-0">{side}</aside> : null}
+          <div className={side ? 'grid grid-cols-1 items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_400px]' : ''}>
+            <div className="min-w-0 space-y-[18px]">{main}</div>
+            {side ? <aside className="min-w-0 space-y-[18px] xl:sticky xl:top-0">{side}</aside> : null}
           </div>
         </div>
       </div>
@@ -113,12 +117,12 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
 /** A card section of the task workspace (title bar + body), anchor target of the jump chips. */
 export function TaskSection({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
-    <section id={sectionId(title)} className="scroll-mt-4 border border-line bg-white">
-      <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+    <section id={sectionId(title)} className="eq-panel min-w-0 scroll-mt-4">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-[18px] pt-4">
         <h2 className="eq-h2">{title}</h2>
         {aside}
       </header>
-      <div className="space-y-2 px-4 py-3 text-[13px]">{children}</div>
+      <div className="space-y-2 px-[18px] pb-[18px] pt-3 text-[14px]">{children}</div>
     </section>
   );
 }

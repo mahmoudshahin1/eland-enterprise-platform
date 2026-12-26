@@ -28,7 +28,7 @@ function visibleHorizontalBounds(element: HTMLElement): { left: number; right: n
 }
 
 const buttonClass =
-  'inline-flex items-center gap-1.5 px-3 py-2 rounded-panel text-xs font-bold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500';
+  'inline-flex items-center gap-1.5 px-3 py-2 rounded-panel text-[13px] font-semibold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500';
 
 /**
  * Item 7: the Version control and the header shortcuts. Versions are listed newest first with state,
@@ -121,7 +121,7 @@ export const InquiryHeaderNav: React.FC<{
             id="inquiry-version-menu"
             role="dialog"
             aria-label="Versions of this inquiry"
-            className="absolute left-0 top-full z-50 mt-1.5 w-[22rem] max-w-[calc(100vw-1rem)] border border-slate-200 bg-white py-1.5 text-xs shadow-xl"
+            className="absolute left-0 top-full z-50 mt-1.5 w-[22rem] max-w-[calc(100vw-1rem)] border border-slate-200 bg-white py-1.5 text-[13px] shadow-xl"
             style={placement ? { left: placement.offset, width: placement.width, maxWidth: 'none' } : { visibility: 'hidden' }}
           >
             <ul className="max-h-80 overflow-y-auto">
@@ -130,9 +130,9 @@ export const InquiryHeaderNav: React.FC<{
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <VersionLabel version={version} />
-                      {shown && <span className="text-[10px] font-bold text-slate-500">Shown</span>}
+                      {shown && <span className="text-[12px] font-semibold text-muted">Shown</span>}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
+                    <p className="mt-0.5 text-[12px] text-muted">
                       {inquiryVersionStateLabel(inquiryVersionState(version))} · {versionDate(version)}
                       {showOwner && (version.modifiedBy || version.createdBy) ? ` · ${version.modifiedBy || version.createdBy}` : ''}
                     </p>
@@ -145,7 +145,7 @@ export const InquiryHeaderNav: React.FC<{
                         setOpen(false);
                         onOpenVersion(version.id);
                       }}
-                      className="px-2 py-1 border border-brand-200 text-brand-700 font-bold hover:bg-brand-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="eq-btn2 min-h-[34px] px-3 text-[13px]"
                     >
                       Open
                     </button>
@@ -156,7 +156,7 @@ export const InquiryHeaderNav: React.FC<{
                         setOpen(false);
                         onCompareVersion(version.id);
                       }}
-                      className="px-2 py-1 border border-slate-200 text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="eq-btn2 min-h-[34px] px-3 text-[13px]"
                     >
                       Compare
                     </button>
@@ -171,7 +171,7 @@ export const InquiryHeaderNav: React.FC<{
                   setOpen(false);
                   goToTab('history');
                 }}
-                className="w-full px-3 py-2 text-left font-bold text-brand-700 hover:bg-slate-50"
+                className="w-full px-3 py-2 text-left font-semibold text-brand-700 hover:bg-slate-50"
               >
                 All versions
               </button>

@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { GitCompare } from 'lucide-react';
+import { Badge, type BadgeTone } from '../ui/Badge';
 import { useAuth } from '../../context/AuthContext';
 import { fetchQuotationRevisionDiff, type QuotationRevisionDiffDto } from '../../services/customCableRequestApiService';
+
+const KIND: Record<'ADDED' | 'CHANGED' | 'REMOVED', { label: string; tone: BadgeTone }> = {
+  ADDED: { label: 'Added', tone: 'success' },
+  CHANGED: { label: 'Changed', tone: 'warning' },
+  REMOVED: { label: 'Removed', tone: 'error' },
+};
 
 /**
  * "Changes vs previous version": what V2 added, changed or removed compared with V1.
@@ -31,37 +38,35 @@ export const QuotationRevisionDiffPanel: React.FC<{ inquiryId: string; refreshKe
     };
   }, [jwtToken, inquiryId, refreshKey]);
 
-  if (error) return <p className="text-xs text-red-700">{error}</p>;
+  if (error) return <p role="alert" className="text-[13px] text-error-600">{error}</p>;
   if (!revision?.diff || !revision.previous) return null;
   const { diff } = revision;
 
   return (
     <section
       aria-label="Changes versus previous version"
-      className="rounded-panel border border-blue-200 bg-blue-50/60 p-3 text-xs text-slate-800"
+      className="eq-panel eq-panel-pad text-[14px] text-ink"
     >
-      <h3 className="flex items-center gap-1.5 font-bold text-blue-900">
-        <GitCompare className="h-3.5 w-3.5" />
-        Version V{revision.current.versionNo} is the current offer — changes vs V{revision.previous.versionNo}
+      <h3 className="eq-h2 flex items-start gap-2">
+        <GitCompare className="mt-1 h-4 w-4 shrink-0 text-brand-500" aria-hidden />
+        Version V{revision.current.versionNo} is the current offer: changes from V{revision.previous.versionNo}
       </h3>
-      <p className="mt-1 text-[11px] text-slate-600">
+      <p className="eq-muted mt-1">
         {diff.added} added · {diff.changed} changed · {diff.removed} removed · {diff.unchanged} unchanged. V{revision.previous.versionNo} is
         superseded; V{revision.current.versionNo} continues the process.
       </p>
       {diff.changes.length > 0 && (
-        <ul className="mt-2 space-y-1">
+        <ul className="mt-3 divide-y divide-line">
           {diff.changes.map((change, index) => {
             const line = change.kind === 'CHANGED' ? change.after : change.line;
-            const tone =
-              change.kind === 'ADDED' ? 'text-emerald-700' : change.kind === 'REMOVED' ? 'text-red-700' : 'text-amber-700';
             return (
-              <li key={`${change.kind}-${line.lineNumber}-${index}`} className="flex flex-wrap items-baseline gap-x-2">
-                <span className={`font-bold ${tone}`}>{change.kind}</span>
+              <li key={`${change.kind}-${line.lineNumber}-${index}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2">
+                <Badge tone={KIND[change.kind].tone}>{KIND[change.kind].label}</Badge>
                 <span className="font-semibold">Line {line.lineNumber}</span>
-                <span className="font-mono text-[11px]">{line.materialNumber || '—'}</span>
-                <span className="text-slate-600">{line.description}</span>
+                <span className="font-semibold text-brand-500">{line.materialNumber || '—'}</span>
+                <span className="min-w-0 break-words">{line.description}</span>
                 {change.kind === 'CHANGED' && (
-                  <span className="text-slate-500">({change.fields.join(', ')} changed)</span>
+                  <span className="text-muted">({change.fields.join(', ')} changed)</span>
                 )}
               </li>
             );

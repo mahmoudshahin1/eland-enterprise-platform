@@ -107,21 +107,21 @@ export function CustomerInquiryFooterKpis({
               card.isGrandTotal ? 'border-emerald-300' : ''
             }`}
           >
-            <div className="flex items-center gap-2.5 text-slate-500">
+            <div className="flex items-center gap-2.5 text-muted">
               <span className={`inline-flex h-8 w-8 items-center justify-center rounded-chip shrink-0 ${card.wrap}`}>
                 <Icon className="h-4 w-4" />
               </span>
-              <span className={`text-[12px] font-semibold leading-tight text-slate-600 ${card.isGrandTotal ? 'font-bold text-emerald-950' : ''}`}>
+              <span className={`text-[12px] font-semibold leading-tight text-slate-600 ${card.isGrandTotal ? 'font-semibold text-emerald-950' : ''}`}>
                 {card.label}
               </span>
             </div>
-            <p className={`mt-2.5 text-xl leading-tight font-display font-bold tabular-nums whitespace-nowrap ${
-              card.isGrandTotal ? 'text-emerald-900 font-black' : 'text-brand-800'
+            <p className={`mt-2.5 text-xl leading-tight font-display font-semibold tabular-nums whitespace-nowrap ${
+              card.isGrandTotal ? 'text-emerald-900 font-semibold' : 'text-brand-800'
             }`}>
               {card.value}
             </p>
             {card.helper ? (
-              <p className={`mt-1 text-[11px] break-words ${card.isGrandTotal ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>
+              <p className={`mt-1 text-[12px] break-words ${card.isGrandTotal ? 'text-emerald-700 font-semibold' : 'text-muted'}`}>
                 {card.helper}
               </p>
             ) : null}

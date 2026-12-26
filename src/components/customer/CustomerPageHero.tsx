@@ -1,10 +1,8 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '../ui/PageHeader';
 
-/**
- * Kept for call sites that still pass a photo; the redesigned header no longer shows a photo strip.
- * (Energya Quotation redesign: flat header card, uppercase Electric Blue title, actions on the right.)
- */
+/** Kept for call sites that still pass a photo; the header shows none. */
 export const CUSTOMER_PAGE_HERO_IMAGE = '/login-cables.jpg';
 
 export type CustomerPageHeroCrumb = {
@@ -18,43 +16,29 @@ export type CustomerPageHeroProps = {
   breadcrumbs?: CustomerPageHeroCrumb[];
   titleAccessory?: React.ReactNode;
   actions?: React.ReactNode;
-  /** @deprecated The redesigned header has no photo. Accepted for API compatibility. */
+  /** @deprecated The header has no photo. Accepted for API compatibility. */
   photoSrc?: string;
 };
 
-/**
- * Shared customer-portal page header (redesign "PortalCatalog" header card):
- * breadcrumb, uppercase title in Electric Blue, one line of guidance, page actions on the right.
- */
+/** Page header of the customer pages: the shared PageHeader, with breadcrumbs that take a path. */
 export function CustomerPageHero({ title, subtitle, breadcrumbs, titleAccessory, actions }: CustomerPageHeroProps) {
-  const hasCrumbs = Boolean(breadcrumbs && breadcrumbs.length > 0);
-
+  const navigate = useNavigate();
   return (
-    <section className="bg-white border border-line px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0 flex-1">
-        {hasCrumbs ? (
-          <nav className="flex flex-wrap items-center gap-1 text-[12px] text-muted" aria-label="Breadcrumb">
-            {breadcrumbs!.map((crumb, index) => (
-              <React.Fragment key={`${crumb.label}-${index}`}>
-                {index > 0 ? <span aria-hidden>/</span> : null}
-                {crumb.to ? (
-                  <Link to={crumb.to} className="text-brand-500 hover:text-muted">
-                    {crumb.label}
-                  </Link>
-                ) : (
-                  <span>{crumb.label}</span>
-                )}
-              </React.Fragment>
-            ))}
-          </nav>
-        ) : null}
-        <div className={`${hasCrumbs ? 'mt-1' : ''} flex flex-wrap items-center gap-2.5 min-w-0`}>
-          <h1 className="m-0 text-[30px] leading-tight font-normal text-brand-500">{title}</h1>
-          {titleAccessory}
-        </div>
-        {subtitle ? <p className="mt-1.5 text-[15px] text-ink max-w-3xl leading-relaxed">{subtitle}</p> : null}
-      </div>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
-    </section>
+    <PageHeader
+      className="mb-0"
+      breadcrumbs={breadcrumbs?.map(({ label, to }) => ({ label, onClick: to ? () => navigate(to) : undefined }))}
+      title={
+        titleAccessory ? (
+          <span className="flex flex-wrap items-center gap-2.5">
+            {title}
+            {titleAccessory}
+          </span>
+        ) : (
+          title
+        )
+      }
+      description={subtitle}
+      actions={actions}
+    />
   );
 }

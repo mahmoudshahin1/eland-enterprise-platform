@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { FileText, Search } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { CUSTOMER_HOME_PATH } from '../../app/shellRoutes';
 import { CustomerPageHero } from './CustomerPageHero';
+import { Button, Card, Input } from '../ui';
 import { TdsViewerModal } from '../tds/TdsViewer';
 
 /**
@@ -14,46 +15,35 @@ export const TdsDocumentLibrary: React.FC = () => {
   const trimmed = code.trim();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[18px]">
       <CustomerPageHero
         breadcrumbs={[{ label: 'Home', to: CUSTOMER_HOME_PATH }, { label: 'Documents' }]}
         title="Technical offer & Documents"
         subtitle="Open the Technical Data Sheet of a cable and save it as PDF."
       />
 
-      <div className="space-y-4 rounded-panel border border-slate-200 bg-white p-6">
+      <Card>
         <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-end"
           onSubmit={(event) => {
             event.preventDefault();
             if (trimmed) setOpenFor(trimmed);
           }}
         >
-          <label className="relative block max-w-md flex-1 text-xs font-semibold text-slate-700">
+          <label className="eq-label max-w-md">
             Cable code (material number)
-            <Search className="absolute bottom-2.5 left-3 h-4 w-4 text-slate-400" aria-hidden="true" />
-            <input
-              type="text"
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder="e.g. 10009491"
-              className="mt-1 w-full rounded-field border border-slate-300 bg-slate-50 py-2 pl-9 pr-4 font-mono text-xs text-slate-900 outline-none"
-            />
+            <Input type="text" value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. 10009491" />
           </label>
-          <button
-            type="submit"
-            disabled={!trimmed}
-            className="inline-flex items-center justify-center gap-1.5 rounded-btn bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow transition-all hover:bg-blue-700 disabled:opacity-50"
-          >
-            <FileText className="h-4 w-4" />
-            View / Download TDS (PDF)
-          </button>
+          <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+            <p className="eq-muted min-w-0 max-w-2xl flex-1 basis-72">
+              The sheet is a product document: it carries the cable&apos;s construction, electrical and packing data and is marked DRAFT until the
+              Technical Office has approved the cable. It does not contain any customer name or logo.
+            </p>
+            <Button type="submit" disabled={!trimmed} leadingIcon={FileText}>
+              View / Download TDS (PDF)
+            </Button>
+          </div>
         </form>
-        <p className="text-[11px] text-slate-500">
-          The sheet is a product document: it carries the cable&apos;s construction, electrical and packing data and is marked DRAFT until the
-          Technical Office has approved the cable. It does not contain any customer name or logo.
-        </p>
-      </div>
+      </Card>
 
       <TdsViewerModal isOpen={Boolean(openFor)} materialNumber={openFor} onClose={() => setOpenFor(null)} />
     </div>

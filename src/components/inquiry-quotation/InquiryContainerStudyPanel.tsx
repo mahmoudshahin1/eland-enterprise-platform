@@ -110,25 +110,25 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
   };
 
   return (
-    <div className="space-y-4 text-xs">
+    <div className="space-y-4 text-[13px]">
       <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
         <div>
-          <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+          <h3 className="font-semibold text-slate-800 text-sm flex items-center gap-2">
             <Package className="h-4 w-4 text-blue-600" />
             Container Study
           </h3>
-          <p className="text-slate-500 text-[11px] mt-0.5">
+          <p className="text-muted text-[12px] mt-0.5">
             Calculate container options from the confirmed physical drum population. Selecting a container does
             not change cutting lengths or drum selection.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+          <label className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-600">
             Region
             <select
               value={region}
               onChange={(e) => setRegion(e.target.value === 'Africa' ? 'Africa' : 'Europe')}
-              className="rounded-field border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-800 bg-white"
+              className="rounded-field border border-slate-200 px-2 py-1.5 text-[13px] font-semibold text-slate-800 bg-white"
             >
               <option value="Europe">Europe</option>
               <option value="Africa">Africa</option>
@@ -138,7 +138,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
             type="button"
             onClick={() => void runCalculate()}
             disabled={readOnly || busy || loading || Boolean(workspace && !workspace.readiness.ok)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-btn bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50"
+            className="eq-btn"
           >
             {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Calculator className="h-3.5 w-3.5" />}
             {calculateLabel}
@@ -155,7 +155,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
 
       {!hideShippingCost && workspace?.shippingCostFinancial ? (
         <div className="rounded-panel border border-slate-200 bg-slate-50 p-3 text-slate-700">
-          <p className="font-bold text-slate-800">Shipping cost</p>
+          <p className="font-semibold text-slate-800">Shipping cost</p>
           {workspace.shippingCostFinancial.resolutionCode === 'APPLIED' && workspace.shippingCostFinancial.amount != null ? (
             <p className="mt-1">
               {workspace.shippingCostFinancial.amount} {workspace.shippingCostFinancial.currency} · v
@@ -165,7 +165,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
           ) : (
             <p className="mt-1 font-semibold">{workspace.shippingCostFinancial.resolutionCode}</p>
           )}
-          <p className="mt-1 text-slate-500">Physical packing still runs when shipping cost is not configured.</p>
+          <p className="mt-1 text-muted">Physical packing still runs when shipping cost is not configured.</p>
         </div>
       ) : null}
 
@@ -174,7 +174,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
           <div className="flex flex-wrap items-center gap-2">
             <span
               data-physical-drums-status={(workspace.physicalDrums.length || 0) > 0 ? 'available' : 'missing'}
-              className={`inline-flex px-2 py-0.5 border font-bold ${
+              className={`inline-flex px-2 py-0.5 border font-semibold ${
                 (workspace.physicalDrums.length || 0) > 0
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                   : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -184,7 +184,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
             </span>
             <span
               data-container-study-status={workspace.readiness.ok ? 'ready' : 'not-ready'}
-              className={`inline-flex px-2 py-0.5 border font-bold ${
+              className={`inline-flex px-2 py-0.5 border font-semibold ${
                 workspace.readiness.ok
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                   : 'bg-amber-50 text-amber-900 border-amber-200'
@@ -195,14 +195,14 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <p className="text-slate-500 text-[10px] font-semibold">Destination Port</p>
+              <p className="text-muted text-[12px] font-semibold">Destination Port</p>
               <p
                 data-destination-port-label="true"
                 data-destination-configured={workspace.shipmentIdentity?.destinationConfigured ? 'true' : 'false'}
                 data-customer-master-destination={
                   workspace.shipmentIdentity?.destinationConfigured ? 'configured' : 'not-configured'
                 }
-                className={`mt-1 font-bold ${
+                className={`mt-1 font-semibold ${
                   workspace.shipmentIdentity?.destinationConfigured ? 'text-slate-900' : 'text-slate-700'
                 }`}
               >
@@ -220,10 +220,10 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
               ) : null}
             </div>
             <div>
-              <p className="text-slate-500 text-[10px] font-semibold">Incoterm</p>
+              <p className="text-muted text-[12px] font-semibold">Incoterm</p>
               <p
                 data-incoterm-label="true"
-                className={`mt-1 font-bold ${
+                className={`mt-1 font-semibold ${
                   workspace.shipmentIdentity?.incotermConfigured ? 'text-slate-900' : 'text-amber-900'
                 }`}
               >
@@ -242,7 +242,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
             <button
               type="button"
               onClick={onOpenDeliveryInformation}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-slate-300 bg-white text-slate-800 font-bold hover:bg-slate-50"
+              className="eq-btn2 min-h-[34px] px-3 text-[13px]"
             >
               Open Delivery Information
             </button>
@@ -252,7 +252,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
 
       {workspace && !workspace.readiness.ok && (
         <div className="rounded-panel border border-amber-200 bg-amber-50 p-3 text-amber-900 space-y-1">
-          <p className="font-bold">Container Study is not ready to calculate</p>
+          <p className="font-semibold">Container Study is not ready to calculate</p>
           {workspace.readiness.issues.map((issue) => (
             <p key={`${issue.code}-${issue.message}`}>{issue.message}</p>
           ))}
@@ -261,7 +261,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
 
       {workspace?.incompleteContainerTypes.length ? (
         <div className="rounded-panel border border-slate-200 bg-slate-50 p-3 text-slate-700">
-          <p className="font-bold text-slate-800">Incomplete / unapproved container master data</p>
+          <p className="font-semibold text-slate-800">Incomplete / unapproved container master data</p>
           <p className="mt-1">
             {workspace.incompleteContainerTypes
               .map((type) => `${type.code} (${type.dimensionsStatus || 'INCOMPLETE'})`)
@@ -305,11 +305,11 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
       </div>
 
       <div className="rounded-panel border border-slate-200 overflow-hidden">
-        <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+        <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 font-semibold text-slate-700">
           Physical drums from current drum plan
         </div>
         {workspace && workspace.physicalDrums.length > 1 ? (
-          <div className="px-3 py-2 text-[11px] text-slate-600 border-b border-slate-100 flex flex-wrap gap-2">
+          <div className="px-3 py-2 text-[12px] text-slate-600 border-b border-slate-100 flex flex-wrap gap-2">
             {groupPhysicalDrumsByInquiryLine(workspace.physicalDrums).map((group) => (
               <span
                 key={group.inquiryLineId}
@@ -322,14 +322,14 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
           </div>
         ) : null}
         {loading && !workspace ? (
-          <p className="p-4 text-slate-500 flex items-center gap-2">
+          <p className="p-4 text-muted flex items-center gap-2">
             <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Loading physical drums…
           </p>
         ) : (workspace?.physicalDrums.length || 0) === 0 ? (
-          <p className="p-4 text-slate-500">No confirmed physical drums are available for this inquiry.</p>
+          <p className="p-4 text-muted">No confirmed physical drums are available for this inquiry.</p>
         ) : (
           <table className="w-full text-left">
-            <thead className="bg-white text-[10px] text-slate-500">
+            <thead className="bg-white text-[12px] text-muted">
               <tr>
                 <th className="px-3 py-2">Line</th>
                 <th className="px-3 py-2">Drum</th>
@@ -345,12 +345,12 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
                   <td className="px-3 py-2 text-slate-800" data-drum-code={drum.drumCode}>
                     <div className="font-semibold">{drum.drumDescription || drum.drumLabel || drum.drumCode}</div>
                     {drum.drumDescription ? (
-                      <div className="font-mono text-[10px] text-slate-500">{drum.drumCode}</div>
+                      <div className="tabular-nums text-[12px] text-muted">{drum.drumCode}</div>
                     ) : null}
                   </td>
                   <td className="px-3 py-2 text-slate-600">{drum.instanceIndex}</td>
-                  <td className="px-3 py-2 text-right font-mono">{drum.cuttingLengthM.toLocaleString()} m</td>
-                  <td className="px-3 py-2 text-right font-mono">
+                  <td className="px-3 py-2 text-right tabular-nums">{drum.cuttingLengthM.toLocaleString()} m</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
                     {drum.grossWeightKg != null ? `${drum.grossWeightKg.toLocaleString()} kg` : 'Not Available'}
                   </td>
                 </tr>
@@ -361,12 +361,12 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
       </div>
 
       <div className="rounded-panel border border-slate-200 overflow-hidden">
-        <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+        <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 font-semibold text-slate-700">
           Container options
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left min-w-[880px]">
-            <thead className="text-[10px] text-slate-500">
+            <thead className="text-[12px] text-muted">
               <tr>
                 <th className="px-3 py-2">Container Type</th>
                 <th className="px-3 py-2">Internal Dimensions</th>
@@ -385,28 +385,28 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
                   className={`border-t border-slate-100 ${option.selected ? 'bg-blue-50/40' : 'bg-white'}`}
                 >
                   <td className="px-3 py-2.5">
-                    <div className="font-bold text-slate-800">{option.description}</div>
-                    <div className="font-mono text-slate-500">{option.typeCode}</div>
+                    <div className="font-semibold text-slate-800">{option.description}</div>
+                    <div className="tabular-nums text-muted">{option.typeCode}</div>
                     {option.recommended && (
-                      <div className="text-[10px] font-bold text-emerald-700 mt-0.5">Recommended</div>
+                      <div className="text-[12px] font-semibold text-emerald-700 mt-0.5">Recommended</div>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 font-mono">{option.internalDimensionsLabel}</td>
-                  <td className="px-3 py-2.5 font-mono">{option.maxPayloadLabel}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{option.internalDimensionsLabel}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{option.maxPayloadLabel}</td>
                   <td className="px-3 py-2.5">{option.volumeLabel}</td>
-                  <td className="px-3 py-2.5 font-mono">{option.requiredContainersLabel}</td>
-                  <td className="px-3 py-2.5 font-mono">{option.utilizationLabel}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{option.requiredContainersLabel}</td>
+                  <td className="px-3 py-2.5 tabular-nums">{option.utilizationLabel}</td>
                   <td className="px-3 py-2.5">
-                    <span className={`inline-flex px-2 py-0.5 border font-bold ${statusClass(option.allocationStatus)}`}>
+                    <span className={`inline-flex px-2 py-0.5 border font-semibold ${statusClass(option.allocationStatus)}`}>
                       {option.allocationStatus.replace('_', ' ')}
                     </span>
                     {option.notReadyReason ? (
-                      <div className="text-[10px] text-slate-500 mt-1">{option.notReadyReason}</div>
+                      <div className="text-[12px] text-muted mt-1">{option.notReadyReason}</div>
                     ) : null}
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     {option.selected ? (
-                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-chip border border-blue-200 bg-blue-50 text-blue-800 font-bold">
+                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-chip border border-blue-200 bg-blue-50 text-blue-800 font-semibold">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Selected
                       </span>
@@ -415,7 +415,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
                         type="button"
                         disabled={readOnly || !option.selectable || busy}
                         onClick={() => void runSelect(option.typeCode)}
-                        className="px-3 py-1.5 rounded-btn border border-slate-200 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                        className="eq-btn2 min-h-[34px] px-3 text-[13px]"
                       >
                         Select
                       </button>
@@ -430,7 +430,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
 
       {(workspace?.unallocated.length || 0) > 0 && (
         <div className="rounded-panel border border-red-200 bg-red-50 p-3 text-red-800 space-y-1">
-          <p className="font-bold">UNALLOCATED drums</p>
+          <p className="font-semibold">UNALLOCATED drums</p>
           {workspace?.unallocated.map((item) => (
             <p key={item.physicalDrumKey}>
               {item.physicalDrumKey}: {item.reasonCode} — {item.detail}
@@ -443,7 +443,7 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
       )}
 
       {workspace?.historicalResultIds.length ? (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[12px] text-muted">
           Historical results remain readable: {workspace.historicalResultIds.join(', ')}
           {workspace.algorithmVersionCode ? ` · ${workspace.algorithmVersionCode}` : ''}
           {workspace.configurationVersion ? ` / ${workspace.configurationVersion}` : ''}
@@ -456,9 +456,9 @@ export const InquiryContainerStudyPanel: React.FC<InquiryContainerStudyPanelProp
 function SummaryCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="p-3 rounded-panel border border-slate-200 bg-white">
-      <p className="text-slate-500 text-[10px] font-semibold">{label}</p>
-      <p className="font-bold text-sm text-slate-900 mt-1">{value}</p>
-      {hint ? <p className="text-[10px] text-slate-400 mt-0.5">{hint}</p> : null}
+      <p className="text-muted text-[12px] font-semibold">{label}</p>
+      <p className="font-semibold text-sm text-slate-900 mt-1">{value}</p>
+      {hint ? <p className="text-[12px] text-muted mt-0.5">{hint}</p> : null}
     </div>
   );
 }
