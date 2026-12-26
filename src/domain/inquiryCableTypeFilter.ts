@@ -39,8 +39,6 @@ export function inquiryApplicationLabel(inquiry: CableTypeInquiryInput): string 
   return '—';
 }
 
-export const CABLE_TYPE_FILTER_VALUES = ['power', 'control', 'instrumentation', 'lv', 'mv'] as const;
-
 export function inquiryMatchesCableTypeFilter(inquiry: CableTypeInquiryInput, filter: string): boolean {
   if (!filter) return true;
   const blob = descriptionBlob(inquiry);

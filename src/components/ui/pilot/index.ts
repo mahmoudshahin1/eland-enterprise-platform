@@ -17,4 +17,3 @@ export type { PilotTabItem } from './PilotTabs';
 export { ReadOnlyBanner } from './ReadOnlyBanner';
 export { useUiPilotR13 } from './useUiPilotR13';
 export type { UiPilotR13State } from './useUiPilotR13';
-export { PILOT_MOTION_EASE, PILOT_MOTION_FAST_MS, prefersReducedMotion } from './motion';

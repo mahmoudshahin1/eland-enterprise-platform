@@ -769,11 +769,3 @@ export async function shippingFactsToFreezeOnIssue(inquiryId: string, effectiveD
     appliedAt: new Date().toISOString(),
   };
 }
-
-export async function loadQuotationShippingSnapshot(quotationId: string) {
-  const prisma = requirePrisma();
-  return prisma.shippingCostTransactionSnapshot.findUnique({
-    where: { quotationId },
-    include: { incoterm: true, shippingCostRate: true },
-  });
-}

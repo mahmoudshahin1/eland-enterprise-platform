@@ -13,9 +13,6 @@ export type SalesWorkbenchState =
   /** The customer replaced this version with a new one: the request is closed and read-only for Sales. */
   | 'CANCELLED_BY_CUSTOMER';
 
-export const SALES_OUTCOMES = ['WON', 'LOST', 'RETURNED'] as const;
-export type SalesOutcome = (typeof SALES_OUTCOMES)[number];
-
 export const SALES_WORKBENCH_STATE_LABEL: Record<SalesWorkbenchState, string> = {
   READY_FOR_SALES: 'Ready for Sales',
   IN_PROGRESS: 'In Progress',

@@ -311,7 +311,6 @@ export const approveBatch = (token: string, batchId: string, reason?: string) =>
   call<unknown>(token, `/batches/${batchId}/approve`, { method: 'POST', body: { reason } });
 export const rejectBatch = (token: string, batchId: string, reason: string) =>
   call<unknown>(token, `/batches/${batchId}/reject`, { method: 'POST', body: { reason } });
-export const cancelBatch = (token: string, batchId: string) => call<unknown>(token, `/batches/${batchId}/cancel`, { method: 'POST', body: {} });
 /** Execute sends the approved batch number and the staged-file fingerprint the approval covered. */
 export const executeBatch = (token: string, batchId: string, input: { approvedBatchNumber: string; workbookSha256: string }) =>
   call<{ jobId: string }>(token, `/batches/${batchId}/execute`, { method: 'POST', body: input });

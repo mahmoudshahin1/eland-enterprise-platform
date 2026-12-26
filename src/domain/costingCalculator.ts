@@ -61,13 +61,6 @@ export const PARAMETER_TYPE_LABELS: Record<CalculatorParameterType, string> = {
   CUSTOM: 'Custom',
 };
 
-export const BASIS_LABELS: Record<CalculatorBasis, string> = {
-  FIXED_VALUE: 'Fixed value',
-  PERCENT_OF_BASE: '% of base / running total',
-  PER_UNIT: 'Per unit',
-  CONSUMPTION_QTY: 'Consumption × qty',
-};
-
 const DEFAULT_INCOTERM_CHARGE_PERCENT: Record<string, number> = {
   FOB: 2,
   CIF: 5,

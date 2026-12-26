@@ -46,16 +46,6 @@ export interface WorkflowInstanceSummary {
   events?: WorkflowEventSummary[];
 }
 
-export interface MyWorkflowTask {
-  id: string;
-  stepCode: string;
-  title: string;
-  status: string;
-  instanceId: string;
-  entityId: string;
-  currentStepCode: string;
-}
-
 function authHeaders(token?: string): HeadersInit {
   return {
     'Content-Type': 'application/json',
@@ -76,11 +66,4 @@ export async function fetchWorkflowForInquiry(
     throw new Error(body.error || `Failed to load workflow (${res.status})`);
   }
   return res.json();
-}
-
-export async function fetchMyWorkflowTasks(token?: string): Promise<MyWorkflowTask[]> {
-  const res = await fetch('/api/v2/workflows/my-tasks', { headers: authHeaders(token) });
-  if (!res.ok) return [];
-  const body = await res.json().catch(() => ({ tasks: [] }));
-  return Array.isArray(body.tasks) ? body.tasks : [];
 }

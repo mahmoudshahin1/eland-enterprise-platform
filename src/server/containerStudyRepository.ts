@@ -1608,11 +1608,3 @@ export async function persistContainerStudyEngineOutputIfIntegrityPasses(
   });
   return { persisted, priorResultId, snapshotId: snapshot.id };
 }
-
-export async function mutateConfirmedSnapshot(studyId: string, actor: RequestActor): Promise<never> {
-  const study = await loadStudyScoped(studyId, actor);
-  if (isConfirmedImmutable(study.status as ContainerStudyLifecycleStatus)) {
-    throw issue('CONFLICT', 'Cannot modify a CONFIRMED or SUPERSEDED Container Study snapshot.');
-  }
-  throw issue('VALIDATION_FAILED', 'No mutable snapshot operation requested.');
-}

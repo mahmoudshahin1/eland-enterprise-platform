@@ -295,12 +295,7 @@ export async function listUrgentRequests(actor: RequestActor): Promise<{ request
   return { requests: views, total: views.length };
 }
 
-export async function pendingUrgentCount(actor: RequestActor): Promise<number> {
-  return (await listUrgentRequests(actor)).total;
-}
-
 /** The raw state the release and Issue checks read (no actor scoping): is this version's Urgent APPROVED. */
 export async function isUrgentApproved(inquiryId: string): Promise<boolean> {
   return (await urgentStatusOf(inquiryId)) === 'APPROVED';
 }
-

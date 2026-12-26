@@ -3,8 +3,6 @@ import { RequestActor } from './auth';
 import { issue } from '../platform/errors/domainError';
 import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
 
-export const CUSTOMER_PORTAL_PERMISSION_PREFIX = 'CUSTOMER_PORTAL:';
-
 export const CUSTOMER_PORTAL_PERMISSION_CODES = [
   'CUSTOMER_PORTAL:CATALOG:VIEW',
   'CUSTOMER_PORTAL:INQUIRY:VIEW',

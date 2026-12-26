@@ -1,11 +1,5 @@
 import { RawMaterialPricingCategory } from './inquiryMetalPricing';
 
-export const PRICING_CATEGORIES = [
-  'MARKET_METAL_COPPER',
-  'MARKET_METAL_ALUMINIUM',
-  'STANDARD_RAW_MATERIAL',
-] as const;
-
 export const METAL_TYPES = ['COPPER', 'ALUMINIUM', 'NONE'] as const;
 
 export type MetalType = (typeof METAL_TYPES)[number];
@@ -105,13 +99,4 @@ export function isExcludedFromDirectRawMaterialCost(
   if (/END CAP/.test(d) || /^A-EC/.test(c)) return true;
   void uom;
   return false;
-}
-
-export function suggestedClassificationForPair(
-  pricingCategory: RawMaterialPricingCategory,
-  metalType: MetalType
-): { pricingCategory: RawMaterialPricingCategory; metalType: MetalType } {
-  if (pricingCategory === 'MARKET_METAL_COPPER') return { pricingCategory, metalType: 'COPPER' };
-  if (pricingCategory === 'MARKET_METAL_ALUMINIUM') return { pricingCategory, metalType: 'ALUMINIUM' };
-  return { pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE' };
 }

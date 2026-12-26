@@ -14,16 +14,6 @@ export async function fetchCustomerFinancialOffer(
   );
 }
 
-export async function fetchCustomerFinancialOfferById(
-  token: string,
-  offerId: string
-): Promise<CustomerFinancialOfferProjection> {
-  return get<CustomerFinancialOfferProjection>(
-    `/api/v2/customer-financial-offers/${encodeURIComponent(offerId)}`,
-    { token }
-  );
-}
-
 export async function fetchCustomerContainerStudyVisibility(
   token: string,
   inquiryId: string

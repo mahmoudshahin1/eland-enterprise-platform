@@ -66,24 +66,3 @@ export function printIsolatedHtml(html: string) {
   doc.close();
   void whenImagesSettled(doc).then(() => printFrame(iframe));
 }
-
-/** Print one element in a hidden iframe, with the page styles copied across. */
-export function printIsolatedElement(element: HTMLElement, title: string) {
-  const iframe = mountPrintFrame();
-  const doc = iframe.contentDocument;
-  if (!doc) {
-    iframe.remove();
-    return;
-  }
-  doc.open();
-  doc.write(`<!doctype html><html><head><title>${escapeHtml(title)}</title></head><body style="margin:0;background:#fff"></body></html>`);
-  doc.close();
-  document.querySelectorAll('link[rel="stylesheet"], style').forEach((node) => {
-    doc.head.appendChild(node.cloneNode(true));
-  });
-  const clone = element.cloneNode(true) as HTMLElement;
-  clone.style.maxHeight = 'none';
-  clone.style.overflow = 'visible';
-  doc.body.appendChild(clone);
-  printFrame(iframe);
-}

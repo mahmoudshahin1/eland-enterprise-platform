@@ -93,5 +93,3 @@ export function useCustomerReply(options: {
 
   return { state, loadError, busy, error, clearError: () => setError(null), reload: load, record, closeAsLost };
 }
-
-export type CustomerReplyData = ReturnType<typeof useCustomerReply>;

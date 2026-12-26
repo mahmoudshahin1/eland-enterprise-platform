@@ -55,9 +55,6 @@ export interface ScopedRequestRow {
   customCableState?: string | null;
 }
 
-/** Unassigned requests waiting in the Technical Office pool (manager/supervisor S2 dispatch only). */
-export const POOL_STATES = ['SUBMITTED_TO_TO', 'RETURNED_TO_TO'] as const;
-
 /** In-memory twin of `technicalOfficeRequestWhere` for single-request checks. */
 export function requestIsInScope(
   visibility: TechnicalOfficeVisibility,

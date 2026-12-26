@@ -95,15 +95,3 @@ export interface CreateQuotationInput {
   validUntil?: string | Date;
   remarks?: string;
 }
-
-export interface LineCableValidationSummary {
-  cableAuthorityStatus: string;
-  materialNumber?: string;
-  isExistingCable: boolean;
-  technicalOfficeRequired: boolean;
-  technicalOfficeRequestId?: string;
-  costingReadinessStatus: string;
-  materialCost?: number | null;
-  materialCostCurrency?: string;
-  blockingReasons: string[];
-}

@@ -110,7 +110,6 @@ export const CRM_LEAD_SOURCES = [
 
 export const CRM_SEGMENTS = ['EPC contractor', 'Utility', 'Distributor', 'Industrial end user', 'Consultant', 'Other'] as const;
 export const CRM_LEAD_STATUSES = ['NEW', 'CONTACTED', 'QUALIFIED', 'UNQUALIFIED', 'CONVERTED'] as const;
-export type CrmLeadStatus = (typeof CRM_LEAD_STATUSES)[number];
 
 export type LeadQualification = { budget?: boolean | null; authority?: boolean | null; need?: boolean | null; timing?: boolean | null };
 

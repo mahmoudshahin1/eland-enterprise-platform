@@ -1,6 +1,5 @@
 import { getPrisma } from './db';
 import { permissionCode } from '../domain/permissionCatalog';
-import type { RequestActor } from './auth';
 
 /**
  * Resolve permission codes granted via SecurityGroup → Role → Permission,
@@ -141,11 +140,4 @@ export async function loadUserAccessProfile(userId: string) {
       dataScope: 'customerScope / CustomerUser',
     },
   };
-}
-
-export function actorWithGroupCodes(
-  actor: RequestActor,
-  groupPermissionCodes: string[]
-): RequestActor & { groupPermissionCodes: string[] } {
-  return { ...actor, groupPermissionCodes };
 }

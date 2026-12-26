@@ -47,7 +47,6 @@ const CUSTOMER_REGISTER_FILES = [
 const CHROME_FILES = [
   `${C}/CustomerInquiryDetailChrome.tsx`,
   `${C}/CustomerInquiryPrimaryActions.tsx`,
-  `${C}/CustomerInquiryRails.tsx`,
   `${C}/CustomerInquiryFooterKpis.tsx`,
 ];
 const V2_VIEW_FILES = [

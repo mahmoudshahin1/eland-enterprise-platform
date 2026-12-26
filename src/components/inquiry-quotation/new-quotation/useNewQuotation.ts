@@ -205,5 +205,3 @@ export function useNewQuotation(onCreated: CreatedHandler) {
     submit,
   };
 }
-
-export type NewQuotationController = ReturnType<typeof useNewQuotation>;

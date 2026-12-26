@@ -135,24 +135,3 @@ const Tds3DPanel: React.FC<{ sheet: TdsSheet }> = ({ sheet }) => {
     </section>
   );
 };
-
-/** Inline (page) preview of the sheet for a cable; shows a calm message while loading or when unavailable. */
-export const InlineTdsPreview: React.FC<{ materialNumber: string | null | undefined }> = ({ materialNumber }) => {
-  const { sheet, loading, error } = useTdsSheet(materialNumber);
-  if (!materialNumber) return <p className="p-4 text-sm text-slate-500">Select a cable on the inquiry line to see its Technical Data Sheet.</p>;
-  if (loading) {
-    return (
-      <p className="flex items-center gap-2 p-4 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading Technical Data Sheet…
-      </p>
-    );
-  }
-  if (error) {
-    return (
-      <p role="alert" className="p-4 text-sm text-red-700">
-        {error}
-      </p>
-    );
-  }
-  return sheet ? <TdsSheetPreview sheet={sheet} scale={0.8} /> : null;
-};

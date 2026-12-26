@@ -2,15 +2,12 @@ import {
   CableFamilyMaster,
   VoltageMaster,
   ConductorMaterialMaster,
-  ConductorClassMaster,
-  CoreConfigurationMaster,
   InsulationMaterialMaster,
   ScreenTypeMaster,
   ArmourTypeMaster,
   SheathingMaterialMaster,
   SheathingColorMaster,
   CableStandardMaster,
-  AllCableParameterMasters,
 } from '../types';
 
 // ==========================================
@@ -332,112 +329,6 @@ export const INITIAL_CONDUCTOR_MATERIALS: ConductorMaterialMaster[] = [
     active: true,
     sortOrder: 3,
     applicableStandards: ['IEC 60228'],
-  },
-];
-
-// ==========================================
-// 4. CONDUCTOR CLASS MASTERS
-// ==========================================
-export const INITIAL_CONDUCTOR_CLASSES: ConductorClassMaster[] = [
-  {
-    id: 'class_1',
-    code: 'CL1',
-    classNumber: 1,
-    description: 'Class 1',
-    flexibilityType: 'Solid',
-    active: true,
-    sortOrder: 1,
-    applicableStandards: ['IEC 60228'],
-  },
-  {
-    id: 'class_2',
-    code: 'CL2',
-    classNumber: 2,
-    description: 'Class 2',
-    flexibilityType: 'Stranded Compacted',
-    active: true,
-    sortOrder: 2,
-    applicableStandards: ['IEC 60228'],
-  },
-  {
-    id: 'class_5',
-    code: 'CL5',
-    classNumber: 5,
-    description: 'Class 5',
-    flexibilityType: 'Flexible',
-    active: true,
-    sortOrder: 3,
-    applicableStandards: ['IEC 60228'],
-  },
-  {
-    id: 'class_6',
-    code: 'CL6',
-    classNumber: 6,
-    description: 'Class 6',
-    flexibilityType: 'Extra Flexible',
-    active: true,
-    sortOrder: 4,
-    applicableStandards: ['IEC 60228'],
-  },
-];
-
-// ==========================================
-// 5. CORE CONFIGURATION MASTERS
-// ==========================================
-export const INITIAL_CORES: CoreConfigurationMaster[] = [
-  {
-    id: 'core_1',
-    code: '1C',
-    coreCount: 1,
-    description: '1 Core',
-    coreType: 'Single',
-    active: true,
-    sortOrder: 1,
-  },
-  {
-    id: 'core_2',
-    code: '2C',
-    coreCount: 2,
-    description: '2 Core',
-    coreType: 'Multi-Core',
-    active: true,
-    sortOrder: 2,
-  },
-  {
-    id: 'core_3',
-    code: '3C',
-    coreCount: 3,
-    description: '3 Core',
-    coreType: 'Multi-Core',
-    active: true,
-    sortOrder: 3,
-  },
-  {
-    id: 'core_4',
-    code: '4C',
-    coreCount: 4,
-    description: '4 Core',
-    coreType: 'Multi-Core',
-    active: true,
-    sortOrder: 4,
-  },
-  {
-    id: 'core_5',
-    code: '5C',
-    coreCount: 5,
-    description: '5 Core',
-    coreType: 'Multi-Core',
-    active: true,
-    sortOrder: 5,
-  },
-  {
-    id: 'core_multi',
-    code: 'MULTI',
-    coreCount: 'Multi-Core',
-    description: 'Multi-Core',
-    coreType: 'Multi-Core',
-    active: true,
-    sortOrder: 6,
   },
 ];
 
@@ -815,20 +706,3 @@ export const INITIAL_CABLE_STANDARDS: CableStandardMaster[] = [
     applicableFamilies: ['UGC', 'LV', 'MV', 'HV', 'EHV', 'OHTL', 'SINGLE', 'CONTROL'],
   },
 ];
-
-// ==========================================
-// ALL COMBINED INITIAL MASTERS
-// ==========================================
-export const ALL_INITIAL_CABLE_PARAMETER_MASTERS: AllCableParameterMasters = {
-  families: INITIAL_CABLE_FAMILIES,
-  voltages: INITIAL_VOLTAGES,
-  conductorMaterials: INITIAL_CONDUCTOR_MATERIALS,
-  conductorClasses: INITIAL_CONDUCTOR_CLASSES,
-  cores: INITIAL_CORES,
-  insulations: INITIAL_INSULATIONS,
-  screenTypes: INITIAL_SCREEN_TYPES,
-  armours: INITIAL_ARMOURS,
-  sheathings: INITIAL_SHEATHINGS,
-  sheathingColors: INITIAL_SHEATHING_COLORS,
-  standards: INITIAL_CABLE_STANDARDS,
-};

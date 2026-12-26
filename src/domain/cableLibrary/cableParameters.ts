@@ -91,10 +91,6 @@ export function cableVoltageLabel(raw: unknown): string {
 
 export const CORE_PARAM_KEYS: readonly CableParamKey[] = ['conductor', 'cores', 'sizeMm2', 'voltage'];
 
-export function paramLabel(key: CableParamKey): string {
-  return CABLE_PARAM_FIELDS.find((f) => f.key === key)?.label ?? String(key);
-}
-
 /** "1,500" is fifteen hundred; "32,5" is thirty-two and a half. */
 export function num(text: string): number {
   const t = String(text).trim();

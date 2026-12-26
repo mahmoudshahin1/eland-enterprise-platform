@@ -17,6 +17,7 @@ jobs:
           test "$count" -eq 0
       - run: npm run check:secrets
       - run: npm run check:design
+      - run: npm run check:boundaries
       - name: Registered tests are all registered
         run: |
           python3 - <<'PY'

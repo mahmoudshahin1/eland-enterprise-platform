@@ -2,7 +2,7 @@
  * V2 module surface pages — wrap / deep-link existing V1 screens (no rebuild).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -420,77 +420,4 @@ export function V2ModuleSurfacePage() {
       </p>
     </SurfaceShell>
   );
-}
-
-/** Lightweight customer field metadata demo for ErpFormPanel (typed, not EAV). */
-export function useCustomerFieldManifest() {
-  const [fields, setFields] = useState<
-    import('../../platform/metadata/metadataService').PlatformFieldMetadata[]
-  >([]);
-  const { jwtToken } = useAuth();
-  const token = jwtToken || (typeof localStorage !== 'undefined' ? localStorage.getItem('jwt_access_token') : null);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/v2/metadata/fields?entity=CUSTOMER', {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled) setFields(data.fields || []);
-      } catch {
-        /* structural fallback below */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  return useMemo(() => {
-    if (fields.length) return fields;
-    return [
-      {
-        entityCode: 'CUSTOMER',
-        fieldCode: 'code',
-        label: 'Customer code',
-        dataType: 'string',
-        section: 'Identity',
-        required: true,
-        readOnly: false,
-        visible: true,
-        customerVisible: false,
-        displayOrder: 1,
-        source: 'CODE_MANIFEST' as const,
-      },
-      {
-        entityCode: 'CUSTOMER',
-        fieldCode: 'name',
-        label: 'Name',
-        dataType: 'string',
-        section: 'Identity',
-        required: true,
-        readOnly: false,
-        visible: true,
-        customerVisible: false,
-        displayOrder: 2,
-        source: 'CODE_MANIFEST' as const,
-      },
-      {
-        entityCode: 'CUSTOMER',
-        fieldCode: 'defaultCurrency',
-        label: 'Default currency',
-        dataType: 'string',
-        section: 'Commercial defaults',
-        required: false,
-        readOnly: false,
-        visible: true,
-        customerVisible: false,
-        displayOrder: 3,
-        source: 'CODE_MANIFEST' as const,
-      },
-    ];
-  }, [fields]);
 }

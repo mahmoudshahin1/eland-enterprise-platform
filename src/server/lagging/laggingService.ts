@@ -24,8 +24,6 @@ const prismaOrThrow = () => {
   return prisma;
 };
 
-export type LaggingLevel = 'QUOTATION' | 'LINE' | 'DRUM';
-
 const word = (choice: LaggingChoice) => (choice === 'INHERIT' ? 'back to what it inherits' : choice === 'ON' ? 'on' : 'off');
 
 export async function setTechnicalLagging(inquiryId: string, body: Record<string, unknown>, actor: RequestActor): Promise<void> {

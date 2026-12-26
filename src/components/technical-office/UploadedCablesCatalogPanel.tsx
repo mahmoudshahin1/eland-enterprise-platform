@@ -10,7 +10,7 @@ const CHIP_STYLE: Record<UploadedCableRowDto['statusChip'], string> = {
 };
 
 /**
- * Uploaded Cables / Matching screen (T16 Requirement H) reachable from TeDesignWorkbench.
+ * Uploaded Cables / Matching screen (T16 Requirement H). No page opens it yet.
  * Backed by BOM:VIEW endpoint GET /api/custom-cable-requests/design-boms (never requires masterData).
  */
 export function UploadedCablesCatalogPanel({
