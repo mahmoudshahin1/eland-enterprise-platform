@@ -34,7 +34,11 @@ export class Scenario {
     const s = { who, text, shot: null, checks: [] };
     const page = target && (typeof target.goto === 'function' ? target : target.page());
     const size = page?.viewportSize();
-    if (wide) { await page.setViewportSize({ width: 1760, height: 900 }); await page.waitForTimeout(700); }
+    if (wide) {
+      await page.setViewportSize({ width: 1760, height: 900 });
+      await page.waitForTimeout(700);
+      await page.getByText('Working out the cost').waitFor({ state: 'detached', timeout: 90000 }); // the preview may be worked out again
+    }
     if (target) {
       s.shot = `${this.key}-${String(this.n).padStart(2, '0')}.jpg`;
       const opts = { path: path.join(SHOTS, s.shot), type: 'jpeg', quality: 72 };
@@ -119,7 +123,8 @@ export async function as(user) {
   p.setDefaultTimeout(20000);
   p.setDefaultNavigationTimeout(90000);
   p.failures = [];
-  p.on('pageerror', (e) => p.failures.push(`page error: ${e.message.slice(0, 200)}`));
+  // The development server's live reload socket is not part of the app (another server may hold its port).
+  p.on('pageerror', (e) => /WebSocket closed without opened/.test(e.message) || p.failures.push(`page error: ${e.message.slice(0, 200)}`));
   p.on('response', async (r) => {
     if (!r.url().includes('/api/') || r.status() < 400) return;
     const body = await r.text().catch(() => '');

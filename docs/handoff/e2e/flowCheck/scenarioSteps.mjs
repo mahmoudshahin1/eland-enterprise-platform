@@ -379,7 +379,7 @@ async function s6(sc) {
   await sc.step('مهندس المكتب الفني', 'رفع الـ TDS للكابل، نسخة 1', main(e));
   const v2 = { ...LSHF, bom: LSHF.bom.map(([code, kg, stage]) => [code, code === 'FC-LSHF' ? 330 : kg, stage]), weight: 1440 };
   await go(e, '/internal/technical-office?tab=cable-import');
-  await e.getByLabel('Template file').setInputFiles(cableFile('FC version 2.xlsx', [v2]));
+  await e.getByLabel('Cable files').setInputFiles(cableFile('FC version 2.xlsx', [v2]));
   await e.getByTestId('cable-import-upload').click();
   await e.getByTestId('cable-import-notice').waitFor();
   const m = await as('to.aya');

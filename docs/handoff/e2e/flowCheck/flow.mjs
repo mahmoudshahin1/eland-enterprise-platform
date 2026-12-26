@@ -183,7 +183,7 @@ export async function price(p, { margin, discount, lines = {} } = {}) {
   await settle(p, 4500);
 }
 /** The offer's own panel: lines, margin and discount, alarms and buttons. */
-export const offerPanel = (p) => p.getByTestId('v2-quotation-status').locator('xpath=ancestor::*[.//*[normalize-space()="V2 Quotation"]][1]');
+export const offerPanel = (p) => p.getByTestId('v2-quotation-section');
 export const offerStatus = (p) => p.getByTestId('v2-quotation-status').first().innerText();
 /** Whether the signed-in person can press Issue now. */
 export async function canIssue(p) {

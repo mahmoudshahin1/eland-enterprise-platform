@@ -53,7 +53,7 @@ parts.prices = async (sc) => {
 parts.cables = async (sc) => {
   const e = await as('to.local.1');
   await go(e, '/internal/technical-office?tab=cable-import');
-  await e.getByLabel('Template file').setInputFiles(cableFile('FC cables.xlsx', CABLES, DRUMS));
+  await e.getByLabel('Cable files').setInputFiles(cableFile('FC cables.xlsx', CABLES, DRUMS));
   await e.getByTestId('cable-import-upload').click();
   await e.getByTestId('cable-import-notice').waitFor();
   await sc.step('مهندس المكتب الفني', 'رفع ملف الكابلات: 5 كابلات والـ BOM و4 درامات', e);
@@ -201,8 +201,8 @@ parts.pricingRules = async (sc) => {
 parts.shipping = async (sc) => {
   const p = await as('admin.test');
   await go(p, '/internal/master-data?tab=shipping', 3500);
-  const card = p.getByRole('heading', { name: 'Shipping Cost Master' }).locator('xpath=..');
-  const at = (label) => card.locator('label', { hasText: new RegExp(`^\\s*${label}`) }).locator('select, input').first();
+  const card = p.getByRole('heading', { name: 'Shipping Cost Master' }).locator('xpath=ancestor::*[.//button[normalize-space()="Save New Rate"]][1]');
+  const at = (label) => card.getByLabel(new RegExp(`^${label}`)).first();
   const pick = async (label, wanted) => {
     const s = at(label);
     const option = (await s.locator('option').allInnerTexts()).find((t) => wanted.test(t));

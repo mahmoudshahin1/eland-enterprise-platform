@@ -35,8 +35,8 @@ export async function checkContainers(sc, plan, lines) {
   const text = (await plan.innerText()).replace(/\s+/g, ' ');
   const shownMix = /CONTAINERS (.+?) DRUMS/i.exec(text)?.[1] ?? '';
   sc.check('عدد ونوع الـ containers', mix === shownMix.split(/\s*[+,]\s*/).sort().join(' + '), { expected: mix, shown: shownMix, hand: true });
-  sc.figure('عدد الدرامات', units.length, number(/DRUMS (\d+)/.exec(text)?.[1]), 0);
-  sc.figure('الوزن الإجمالي (كجم)', units.reduce((a, u) => a + u.kg, 0), number(/GROSS WEIGHT ([\d,]+)/.exec(text)?.[1]), 0);
+  sc.figure('عدد الدرامات', units.length, number(/DRUMS\s*(\d+)/i.exec(text)?.[1]), 0);
+  sc.figure('الوزن الإجمالي (كجم)', units.reduce((a, u) => a + u.kg, 0), number(/GROSS WEIGHT\s*([\d,]+)/i.exec(text)?.[1]), 0);
   const first = boxes[0];
   sc.figure('وزن أول container (كجم)', first.kg, number(/([\d,]+) \/ [\d,]+ kg/.exec(text)?.[1]), 0);
   sc.figure('الطول المستخدم في أول container (مم)', first.usedMm, number(/([\d,]+) \/ [\d,]+ mm/.exec(text)?.[1]), 0);
