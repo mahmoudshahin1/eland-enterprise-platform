@@ -6,7 +6,6 @@ import {
   CUSTOMER_HOME_PATH,
   INTERNAL_DESIGN_PREVIEW_PATH,
   INTERNAL_HOME_PATH,
-  V2_HOME_PATH,
   customerPathForTab,
   customerTabFromPath,
   customerInquiryIdFromPath,
@@ -15,16 +14,9 @@ import {
   defaultHomePath,
   internalPathForTab,
   internalTabFromPath,
-  isV2AppPath,
-  isV2CustomerProductPath,
-  isV2InternalProductPath,
-  isV2PlatformPath,
   postLoginPath,
-  resolveAuthenticatedShellKind,
   resolvePostLoginDestination,
   resolveShellNavigation,
-  V2_CUSTOMER_HOME_PATH,
-  V2_INTERNAL_HOME_PATH,
 } from './shellRoutes';
 
 function user(partial: Partial<UserAccount> & Pick<UserAccount, 'userType'>): UserAccount {
@@ -283,138 +275,22 @@ describe('Application shell route map', () => {
     );
   });
 
-  it('allows the administrator on V2 platform paths and blocks customers from the platform navigator', () => {
+  it('the V2 pages are gone: an old address opens the home page, for staff with the line that says so', () => {
     const customer = user({ userType: 'customer' });
     const internal = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] });
-    // Item 28: every other internal user, a role the menus do not know included, goes to their own home.
-    for (const other of [user({ userType: 'internal' }), user({ userType: 'internal', role: 'AUDITOR', roles: ['AUDITOR'] })]) {
-      assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: other, pathname: '/v2' }), {
-        action: 'redirect',
-        to: postLoginPath(other),
-      });
-      assert.equal(postLoginPath(other).startsWith('/v2'), false);
+    for (const pathname of ['/v2', '/v2/security', '/v2/master-data', '/v2/modules/engineering/master/cables', '/v2/internal/commercial', '/v2/customer/inquiries']) {
+      assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: internal, pathname }), { action: 'redirect', to: INTERNAL_HOME_PATH, notFound: true }, pathname);
+      assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: customer, pathname }), { action: 'redirect', to: CUSTOMER_HOME_PATH }, pathname);
     }
-    assert.equal(isV2AppPath('/v2'), true);
-    assert.equal(isV2AppPath('/v2/security'), true);
-    assert.equal(isV2AppPath('/v2/modules/customer/master/customers'), true);
-    assert.equal(isV2AppPath('/v2/master-data'), true);
-    assert.equal(V2_HOME_PATH, '/v2');
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/v2' }),
-      { action: 'allow' }
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/v2/security' }),
-      { action: 'allow' }
-    );
-    assert.deepEqual(
-      resolveShellNavigation({
-        isAuthenticated: true,
-        user: internal,
-        pathname: '/v2/modules/engineering/master/cables',
-      }),
-      { action: 'allow' }
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: '/v2' }),
-      { action: 'redirect', to: CUSTOMER_HOME_PATH }
-    );
   });
 
-  it('distinguishes V2 product shells from /v2/modules/customer and the platform catch-all prefix', () => {
-    assert.equal(isV2CustomerProductPath('/v2/customer'), true);
-    assert.equal(isV2CustomerProductPath('/v2/customer/inquiries'), true);
-    assert.equal(isV2CustomerProductPath('/v2/modules/customer'), false);
-    assert.equal(isV2CustomerProductPath('/v2/modules/customer/master/customers'), false);
-    assert.equal(isV2InternalProductPath('/v2/internal'), true);
-    assert.equal(isV2InternalProductPath('/v2/internal/costing'), true);
-    assert.equal(isV2PlatformPath('/v2'), true);
-    assert.equal(isV2PlatformPath('/v2/security'), true);
-    assert.equal(isV2PlatformPath('/v2/master-data'), true);
-    assert.equal(isV2PlatformPath('/v2/modules/customer'), true);
-    assert.equal(isV2PlatformPath('/v2/not-a-real-page'), true);
-    assert.equal(isV2PlatformPath('/v2/customer'), false);
-    assert.equal(isV2PlatformPath('/v2/internal'), false);
-    assert.equal(resolveAuthenticatedShellKind('/v2/customer'), 'v2_customer');
-    assert.equal(resolveAuthenticatedShellKind('/v2/customer/quotations'), 'v2_customer');
-    assert.equal(resolveAuthenticatedShellKind('/v2/internal'), 'v2_internal');
-    assert.equal(resolveAuthenticatedShellKind('/v2'), 'v2_platform');
-    assert.equal(resolveAuthenticatedShellKind('/v2/not-a-real-page'), 'v2_platform');
-    assert.equal(resolveAuthenticatedShellKind('/v2/modules/customer'), 'v2_platform');
-    assert.equal(resolveAuthenticatedShellKind('/customer/inquiries'), 'v1');
-    assert.equal(resolveAuthenticatedShellKind('/internal/costing'), 'v1');
-  });
-
-  it('enforces P1.5-03 customer and internal product-shell isolation', () => {
+  it('keeps customers and staff each in their own part of the application', () => {
     const customer = user({ userType: 'customer' });
-    // The V2 shells are the administrator's (item 28).
     const internal = user({ userType: 'internal', role: 'SYSTEM_ADMINISTRATOR', roles: ['SYSTEM_ADMINISTRATOR'] });
-
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: V2_CUSTOMER_HOME_PATH }),
-      { action: 'redirect', to: CUSTOMER_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: `${V2_CUSTOMER_HOME_PATH}/inquiries` }),
-      { action: 'redirect', to: CUSTOMER_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: `${V2_CUSTOMER_HOME_PATH}/inquiries/inq-other` }),
-      { action: 'redirect', to: CUSTOMER_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: '/v2' }),
-      { action: 'redirect', to: CUSTOMER_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: '/v2/modules/customer' }),
-      { action: 'redirect', to: CUSTOMER_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: '/v2/internal' }),
-      { action: 'redirect', to: CUSTOMER_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: '/customer/support' }),
-      { action: 'allow' },
-    );
-
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: V2_INTERNAL_HOME_PATH }),
-      { action: 'allow' },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: `${V2_INTERNAL_HOME_PATH}/costing` }),
-      { action: 'allow' },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/v2' }),
-      { action: 'allow' },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/v2/master-data' }),
-      { action: 'allow' },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/v2/modules/engineering' }),
-      { action: 'allow' },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: V2_CUSTOMER_HOME_PATH }),
-      { action: 'redirect', to: V2_INTERNAL_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: `${V2_CUSTOMER_HOME_PATH}/inquiries` }),
-      { action: 'redirect', to: V2_INTERNAL_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: `${V2_CUSTOMER_HOME_PATH}/inquiries/inq-other` }),
-      { action: 'redirect', to: V2_INTERNAL_HOME_PATH },
-    );
-    assert.deepEqual(
-      resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/internal/costing' }),
-      { action: 'allow' },
-    );
+    assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: '/customer/support' }), { action: 'allow' });
+    assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: customer, pathname: '/internal/costing' }), { action: 'redirect', to: CUSTOMER_HOME_PATH });
+    assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/internal/costing' }), { action: 'allow' });
+    assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: internal, pathname: '/customer/inquiries' }), { action: 'redirect', to: INTERNAL_HOME_PATH });
   });
 
   it('retired VIP journey / process routes send customers to the standard inquiry journey', () => {

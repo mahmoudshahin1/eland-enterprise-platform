@@ -70,10 +70,10 @@ export function DrumMasterParameterGrid({ drum }: { drum: DrumMasterRecord | nul
           key={field.key}
           className="rounded-field border border-slate-200 bg-slate-50 px-1.5 py-1"
         >
-          <div className="text-[9px] font-bold text-slate-500">
+          <div className="text-[12px] font-semibold text-slate-500">
             {field.label}
           </div>
-          <div className="font-mono text-[10px] font-extrabold text-slate-900 truncate">
+          <div className="tabular-nums text-[12px] font-semibold text-slate-900 truncate">
             {formatParam(
               drum
                 ? field.key === 'resolvedDescription'

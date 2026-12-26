@@ -131,7 +131,7 @@ export function AdvancedCableSearchPanel(props: {
 
   const field = (label: string, key: keyof typeof EMPTY_FILTERS, options?: string[], placeholder?: string) => (
     <div>
-      <label className="block text-xs font-bold text-slate-700 mb-1">{label}</label>
+      <label className="block text-[13px] font-semibold text-slate-700 mb-1">{label}</label>
       {options ? (
         <Select value={filters[key]} onChange={set(key)}>
           <option value="">Any</option>
@@ -142,14 +142,14 @@ export function AdvancedCableSearchPanel(props: {
           ))}
         </Select>
       ) : (
-        <Input value={filters[key]} onChange={set(key)} placeholder={placeholder} className="font-mono" />
+        <Input value={filters[key]} onChange={set(key)} placeholder={placeholder} className="tabular-nums" />
       )}
     </div>
   );
 
   return (
-    <div className="space-y-4 text-xs">
-      <p className="text-[11px] text-slate-500">
+    <div className="space-y-4 text-[13px]">
+      <p className="text-[12px] text-muted">
         Search existing Cable Master records. This is discovery only — not an engineering compatibility engine.
       </p>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -180,7 +180,7 @@ export function AdvancedCableSearchPanel(props: {
         <Button variant="secondary" size="sm" onClick={onClear} leadingIcon={RotateCcw}>
           Clear
         </Button>
-        <span className="text-slate-500 font-semibold">
+        <span className="text-muted font-semibold">
           {searched ? `${total} existing Cable Master record${total === 1 ? '' : 's'}` : 'Run a search to list existing cables'}
         </span>
       </div>
@@ -188,7 +188,7 @@ export function AdvancedCableSearchPanel(props: {
       <div className="overflow-x-auto border border-slate-200 rounded-panel">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+            <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
               <th className="p-2">Material Number</th>
               <th className="p-2">Item Code</th>
               <th className="p-2">Family</th>
@@ -207,8 +207,8 @@ export function AdvancedCableSearchPanel(props: {
           <tbody className="divide-y divide-slate-200">
             {hits.map((hit) => (
               <tr key={hit.materialNumber} className="hover:bg-slate-50">
-                <td className="p-2 font-mono font-bold text-brand-600">{hit.materialNumber}</td>
-                <td className="p-2 font-mono">{hit.itemCode}</td>
+                <td className="p-2 tabular-nums font-semibold text-brand-600">{hit.materialNumber}</td>
+                <td className="p-2 tabular-nums">{hit.itemCode}</td>
                 <td className="p-2">
                   <Badge tone="neutral">{hit.family || '—'}</Badge>
                 </td>
@@ -225,7 +225,7 @@ export function AdvancedCableSearchPanel(props: {
                   <button
                     type="button"
                     onClick={() => props.onSelect(hit)}
-                    className="px-3 py-1 bg-brand-500 hover:bg-brand-600 text-white rounded-btn font-bold"
+                    className="eq-btn min-h-[34px] px-3 text-[13px]"
                   >
                     Select Cable
                   </button>
@@ -236,7 +236,7 @@ export function AdvancedCableSearchPanel(props: {
               <tr>
                 <td colSpan={13} className="p-8 text-center text-slate-600">
                   <p className="font-semibold">Required cable was not found in the existing Cable Master.</p>
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-[12px] text-muted">
                     Do not create a Material Number here. Request Technical Office review if the construction is still needed.
                   </p>
                   <div className="mt-3 flex justify-center">
@@ -268,7 +268,7 @@ export function AdvancedCableSearchPanel(props: {
           >
             Previous
           </Button>
-          <span className="font-semibold text-slate-500">
+          <span className="font-semibold text-muted">
             Page {page} of {pageCount}
           </span>
           <Button

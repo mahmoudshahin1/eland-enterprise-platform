@@ -10,7 +10,8 @@ import { PilotProvider } from '../../ui/pilot';
 import { NeedsAttentionStrip, type AttentionChip } from '../DashboardShell';
 
 export const LookPage: React.FC<{
-  title: string;
+  /** Left out where the page above already names the dashboard (the Sales home). */
+  title?: string;
   note?: string;
   testId: string;
   generatedAt?: string | null;
@@ -30,7 +31,7 @@ export const LookPage: React.FC<{
       <div className="dash-look space-y-4 pt-4" data-testid={testId}>
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-[18px] font-bold">{title}</h2>
+            {title && <h2 className="text-[18px] font-bold">{title}</h2>}
             <p className="dl-quiet" aria-live="polite">
               {generatedAt ? `Updated ${agoText(generatedAt, nowMs)}` : loading ? 'Loading…' : 'Not loaded yet'}
               {note ? ` · ${note}` : ''}
@@ -63,10 +64,10 @@ export const LookPanel: React.FC<{ title: string; hint?: string; testId?: string
   </section>
 );
 
-/** What is used less often: folded, and still on the page. */
-export const MoreOnThisPage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <details className="dl-panel dl-more" data-testid="more-on-this-page">
-    <summary>More on this page</summary>
+/** What is used less often: in a fold, and still on the page. `startOpen`: the fold opens with the page. */
+export const MoreOnThisPage: React.FC<{ title?: string; startOpen?: boolean; children: React.ReactNode }> = ({ title = 'More on this page', startOpen = false, children }) => (
+  <details className="dl-panel dl-more" data-testid="more-on-this-page" open={startOpen || undefined}>
+    <summary>{title}</summary>
     <div className="space-y-4 p-4">{children}</div>
   </details>
 );

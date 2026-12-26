@@ -5,96 +5,88 @@ import type { SalesDetailDto, SalesLineDto } from '../../services/salesWorkbench
 import { CostSheetBreakdownView } from '../costing/costsheet/CostSheetBreakdownView';
 import { asCostSheetPreview } from '../costing/costsheet/costSheetPreviewTypes';
 import { SALES_WORKBENCH_STATE_LABEL } from '../../domain/salesWorkbench';
+import { Badge, type BadgeTone } from '../ui/Badge';
+import { KeyFacts } from '../ui/KeyFacts';
+import { Table, TBody, Td, Th, THead, Tr } from '../ui/Table';
 import { drumFlagsFromCosting, type LineDrumFlags } from '../../domain/costing/drumReadiness';
 
 const dash = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : String(value));
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
 
-const Fact: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
-  <div className="min-w-0">
-    <dt className="text-[10px] text-slate-500">{label}</dt>
-    <dd className="truncate text-xs font-medium text-slate-900 tabular-nums">{value}</dd>
-  </div>
-);
-
 export const InquiryFacts: React.FC<{ detail: SalesDetailDto }> = ({ detail }) => {
   const { inquiry } = detail;
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
-      <Fact label="Customer" value={inquiry.customerName} />
-      <Fact label="Contact" value={dash(inquiry.contactPerson)} />
-      <Fact label="Status" value={SALES_WORKBENCH_STATE_LABEL[detail.state]} />
-      <Fact label="Sales Rep" value={detail.assigneeName ?? 'Unassigned'} />
-      <Fact label="Quotation" value={inquiry.quotation ? `${internalOfferReference(inquiry.quotation)} · ${offerStatusLabel(inquiry.quotation)}` : 'None yet'} />
-      <Fact label="Currency" value={inquiry.currency} />
-      <Fact label="Incoterms" value={dash(inquiry.incoterms)} />
-      <Fact label="Payment terms" value={dash(inquiry.paymentTerms)} />
-      <Fact label="Delivery date" value={inquiry.requestedDeliveryDate ? new Date(inquiry.requestedDeliveryDate).toLocaleDateString() : '—'} />
-      {inquiry.outcome && (
-        <Fact
-          label="Outcome"
-          value={`${inquiry.outcome === 'CANCELLED_BY_CUSTOMER' ? 'Cancelled by the customer' : inquiry.outcome}${inquiry.outcomeReason ? `: ${inquiry.outcomeReason}` : ''}`}
-        />
-      )}
-    </dl>
+    <KeyFacts
+      label="Inquiry"
+      facts={[
+        { label: 'Customer', value: inquiry.customerName },
+        { label: 'Contact', value: dash(inquiry.contactPerson) },
+        { label: 'Status', value: SALES_WORKBENCH_STATE_LABEL[detail.state] },
+        { label: 'Sales Rep', value: detail.assigneeName ?? 'Unassigned' },
+        { label: 'Quotation', value: inquiry.quotation ? `${internalOfferReference(inquiry.quotation)} · ${offerStatusLabel(inquiry.quotation)}` : 'None yet' },
+        { label: 'Currency', value: inquiry.currency },
+        { label: 'Incoterms', value: dash(inquiry.incoterms) },
+        { label: 'Payment terms', value: dash(inquiry.paymentTerms) },
+        { label: 'Delivery date', value: inquiry.requestedDeliveryDate ? new Date(inquiry.requestedDeliveryDate).toLocaleDateString() : '—' },
+        ...(inquiry.outcome
+          ? [{ label: 'Outcome', value: `${inquiry.outcome === 'CANCELLED_BY_CUSTOMER' ? 'Cancelled by the customer' : inquiry.outcome}${inquiry.outcomeReason ? `: ${inquiry.outcomeReason}` : ''}` }]
+          : []),
+      ]}
+    />
   );
 };
 
 export const LinesTable: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => (
-  <div className="overflow-x-auto rounded-panel border border-slate-200">
-    <table className="w-full min-w-[460px] border-collapse text-xs">
-      <thead className="bg-slate-50 text-[10px] font-bold text-slate-500">
-        <tr>
-          <th className="px-2 py-1.5 text-left">Line</th>
-          <th className="px-2 py-1.5 text-left">Cable</th>
-          <th className="px-2 py-1.5 text-right">Qty</th>
-          <th className="px-2 py-1.5 text-right">Length (m)</th>
-          <th className="px-2 py-1.5 text-left">TCR #</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-slate-100">
-        {lines.map((l) => (
-          <tr key={l.id}>
-            <td className="px-2 py-1.5 tabular-nums">{l.lineNumber}</td>
-            <td className="px-2 py-1.5">
-              <span className="font-mono">{dash(l.materialNumber)}</span>
-              <span className="block max-w-[260px] truncate text-[10px] text-slate-500">{l.description}</span>
-            </td>
-            <td className="px-2 py-1.5 text-right tabular-nums">
-              {l.quantity} {l.uom}
-            </td>
-            <td className="px-2 py-1.5 text-right tabular-nums">{l.lengthMeters.toLocaleString()}</td>
-            <td className="px-2 py-1.5 font-mono text-[11px]">{l.tcr?.requestNumber ?? '—'}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
+  <Table minWidth={520}>
+    <THead>
+      <tr>
+        <Th>Line</Th>
+        <Th>Cable</Th>
+        <Th numeric>Qty</Th>
+        <Th numeric>Length (m)</Th>
+        <Th>TCR #</Th>
+      </tr>
+    </THead>
+    <TBody>
+      {lines.map((l) => (
+        <Tr key={l.id}>
+          <Td className="tabular-nums">{l.lineNumber}</Td>
+          <Td className="break-words">
+            <b className="font-semibold">{l.description}</b>
+            <span className="block text-[13px] text-muted">{dash(l.materialNumber)}</span>
+          </Td>
+          <Td numeric className="whitespace-nowrap">
+            {l.quantity} {l.uom}
+          </Td>
+          <Td numeric>{l.lengthMeters.toLocaleString()}</Td>
+          <Td className="whitespace-nowrap">{l.tcr?.requestNumber ?? '—'}</Td>
+        </Tr>
+      ))}
+    </TBody>
+  </Table>
 );
 
 export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => {
   const costed = lines.filter((l) => l.costing);
-  if (costed.length === 0) return <p className="text-xs text-slate-500">No costing snapshot is stored for this inquiry yet.</p>;
+  if (costed.length === 0) return <p className="text-[14px] text-muted">No costing snapshot is stored for this inquiry yet.</p>;
   return (
     <div className="space-y-3">
       {costed.map((l) => {
         const preview = asCostSheetPreview(l.costing?.preview);
         return (
           <div key={l.id} className="space-y-1.5">
-            <p className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+            <p className="flex items-center gap-2 text-[14px] font-semibold text-ink">
               Line {l.lineNumber}
               {l.costing?.label && (
-                <span className="rounded-chip border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                  {l.costing.label}
-                </span>
+                <Badge tone="success">{l.costing.label}</Badge>
               )}
             </p>
             {preview ? (
               <CostSheetBreakdownView preview={preview} />
             ) : l.costing?.breakdownWithheld ? (
-              <p className="text-xs text-slate-500">Costing is done. The cost breakdown is for the Sales manager and Costing.</p>
+              <p className="text-[14px] text-muted">Costing is done. The cost breakdown is for the Sales manager and Costing.</p>
             ) : (
-              <p className="text-xs text-slate-500">The stored snapshot has no CostSheet breakdown.</p>
+              <p className="text-[14px] text-muted">The stored snapshot has no CostSheet breakdown.</p>
             )}
           </div>
         );
@@ -105,18 +97,18 @@ export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) =
 
 export const TimelineView: React.FC<{ detail: SalesDetailDto }> = ({ detail }) => (
   <div className="space-y-1">
-    <ol className="divide-y divide-slate-100 rounded-field border border-slate-200">
+    <ol className="divide-y divide-line">
       {detail.timeline.steps.map((s) => (
-        <li key={s.key} className="grid grid-cols-[1fr_auto] gap-x-3 px-2 py-1.5 text-xs">
+        <li key={s.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-2 text-[14px]">
           <div className="min-w-0">
-            <p className="font-semibold text-slate-800">{s.label}</p>
-            <p className="truncate text-[10px] text-slate-500">{[when(s.at), s.detail].filter(Boolean).join(' · ')}</p>
+            <p className="font-semibold text-ink">{s.label}</p>
+            <p className="break-words text-[13px] text-muted">{[when(s.at), s.detail].filter(Boolean).join(' · ')}</p>
           </div>
-          <span className="self-center tabular-nums text-slate-600">{s.duration}</span>
+          <span className="self-center text-[13px] tabular-nums text-muted">{s.duration}</span>
         </li>
       ))}
     </ol>
-    <p className="text-xs font-semibold text-slate-800">
+    <p className="border-t border-line pt-2 text-[14px] font-semibold text-ink">
       Total end-to-end: <span className="tabular-nums">{detail.timeline.total}</span>
     </p>
   </div>
@@ -133,11 +125,11 @@ interface ReadinessItem {
   where: string;
 }
 
-const CHECK_STYLE: Record<CheckState, { mark: string; cls: string; label: string }> = {
-  done: { mark: '✓', cls: 'bg-success-50 text-success-700 border-success-100', label: 'Done' },
-  todo: { mark: '!', cls: 'bg-accent-50 text-accent-700 border-accent-200', label: 'Sales to do' },
-  wait: { mark: '…', cls: 'bg-brand-50 text-brand-500 border-line', label: 'Waiting' },
-  warn: { mark: '!', cls: 'bg-warning-50 text-warning-700 border-warning-500', label: 'Check' },
+const CHECK_STYLE: Record<CheckState, { mark: string; cls: string; tone: BadgeTone; label: string }> = {
+  done: { mark: '✓', cls: 'bg-success-50 text-success-700', tone: 'success', label: 'Done' },
+  todo: { mark: '!', cls: 'bg-accent-50 text-accent-700', tone: 'info', label: 'Sales to do' },
+  wait: { mark: '…', cls: 'bg-tint text-brand-500', tone: 'neutral', label: 'Waiting' },
+  warn: { mark: '!', cls: 'bg-warning-50 text-warning-700', tone: 'warning', label: 'Check' },
 };
 
 /** Drum facts of a line: the server's flags where it withholds the breakdown, otherwise read from the breakdown. */
@@ -233,7 +225,7 @@ export const OfferReadiness: React.FC<{ items: ReadinessItem[] }> = ({ items }) 
   const open = items.filter((i) => i.state !== 'done');
   return (
     <div data-testid="offer-readiness">
-      <p className="mb-2 text-[13px] text-slate-700">
+      <p className="mb-1 text-[14px] text-muted">
         {open.length === 0 ? (
           <b className="text-success-700">Everything is complete.</b>
         ) : (
@@ -242,18 +234,18 @@ export const OfferReadiness: React.FC<{ items: ReadinessItem[] }> = ({ items }) 
           </>
         )}
       </p>
-      <ol className="divide-y divide-slate-100 border border-slate-200">
+      <ol className="divide-y divide-line">
         {items.map((i) => {
           const st = CHECK_STYLE[i.state];
           return (
-            <li key={i.key} className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-2 px-2.5 py-2">
-              <span className={`mt-0.5 flex h-6 w-6 items-center justify-center border text-[12px] font-bold ${st.cls}`}>{st.mark}</span>
+            <li key={i.key} className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-3 py-2.5">
+              <span className={`flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-bold ${st.cls}`}>{st.mark}</span>
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-slate-900">{i.label}</p>
-                <p className="text-[12.5px] text-slate-700">{i.detail}</p>
-                {i.state !== 'done' && <p className="text-[12px] text-brand-500">Where: {i.where}</p>}
+                <p className="text-[14px] font-semibold text-ink">{i.label}</p>
+                <p className="break-words text-[13px] text-muted">{i.detail}</p>
+                {i.state !== 'done' && <p className="break-words text-[13px] text-brand-500">Where: {i.where}</p>}
               </div>
-              <span className={`border px-1.5 py-0.5 text-[11px] font-bold ${st.cls}`}>{st.label}</span>
+              <Badge tone={st.tone}>{st.label}</Badge>
             </li>
           );
         })}

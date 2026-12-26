@@ -52,9 +52,9 @@ export const OlderVersionBanner: React.FC<{
     }
   };
   return (
-    <div className="space-y-1 border border-accent-500 bg-orange-50 px-4 py-3 text-[13px] text-brand-900" role="status" data-testid={testId}>
+    <div className="space-y-1 break-words rounded-panel border border-warning-100 bg-near-tint px-[18px] py-3.5 text-[14px] text-ink" role="status" data-testid={testId}>
       <div className="flex flex-wrap items-center gap-3">
-        <Lock className="h-4 w-4 text-accent-700" aria-hidden />
+        <Lock className="h-4 w-4 shrink-0 text-near" aria-hidden />
         <span className="font-semibold">
           You're viewing V{detail.versionNo}
           {newest ? `; V${newest.versionNo} is the newest.` : '.'}
@@ -79,10 +79,10 @@ export const OlderVersionBanner: React.FC<{
         )}
       </div>
       {showCopy && blocked && (
-        <p className="text-[12px] text-slate-600">{blocked}</p>
+        <p className="text-[13px] text-muted">{blocked}</p>
       )}
       {error && (
-        <p className="text-[12px] text-red-700" role="alert">
+        <p className="text-[13px] text-error-600" role="alert">
           {error}
         </p>
       )}

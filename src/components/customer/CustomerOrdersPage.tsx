@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { quotationRef } from '../../domain/documentNumbers';
+import { CheckCircle2, Clock, Package } from 'lucide-react';
 import { MessageNotice } from '../ui/NoticeDialog';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   fetchCustomerOrderTracking,
@@ -9,19 +10,16 @@ import {
   type CustomerStatementRow,
 } from '../../services/customerPortalApiService';
 import { fetchV2QuotationDocument } from '../../services/v2QuotationApiService';
-import { soLineLengthKm, formatSoLineLength } from '../../domain/salesOrderLineLength';
+import { formatSoLineLength } from '../../domain/salesOrderLineLength';
 import { CustomerPageHero } from './CustomerPageHero';
 import { CUSTOMER_HOME_PATH, customerInquiryDetailPath } from '../../app/shellRoutes';
 import { exportRowsToExcel } from '../../utils/exportRowsToExcel';
 import { SalesOrderFormPanel } from '../common/SalesOrderFormPanel';
-import {
-  customerOrderProgress,
-  customerOrderStatusLabel,
-  RELEASE_TRACK,
-  releaseTrackState,
-  shipmentStatus,
-  type CustomerOrdersTab,
-} from './customerOrdersModel';
+import { Badge, Button, Card, Table, TBody, Tabs, Td, Th, THead, Tr } from '../ui';
+import { customerOrderProgress, customerOrderStatusLabel, type CustomerOrdersTab } from './customerOrdersModel';
+import { customerOrderLook, day, itemsSummary, lineCountLabel, money, num } from './customerOrderFormat';
+import { CustomerStats } from './CustomerStats';
+import { OrderProductionTab, OrderReleaseTrack, OrderShipmentsTab, OrderStatementTab } from './CustomerOrderTabs';
 
 /**
  * Customer "Sales orders · production · shipments · statement" (canvas PortalOrders, rc7).
@@ -35,29 +33,9 @@ const TABS: Array<{ id: CustomerOrdersTab; label: string }> = [
   { id: 'stmt', label: 'Statement & invoices' },
 ];
 
-const MES_STAGES = ['Drawing', 'Stranding', 'Insulation', 'Armoring', 'Sheathing', 'Testing', 'Packing'];
-
-const num = (v: unknown): number => {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
-const money = (v: unknown, currency = 'USD') =>
-  `${num(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
-const day = (v?: string | null) =>
-  v ? new Date(v).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
-
-function itemsSummary(o: CustomerOrderTrackingRow): string {
-  const lines = o.lines || [];
-  const parts = lines.slice(0, 2).map((l) => {
-    const km = soLineLengthKm(l as never);
-    const qtyText = km != null ? `${km.toLocaleString(undefined, { maximumFractionDigits: 3 })} km` : '—';
-    return `${l.materialNumber || l.itemDescription || 'Line ' + l.lineNumber} (${qtyText})`;
-  });
-  return parts.join(' · ') + (lines.length > 2 ? ` +${lines.length - 2}` : '') || '—';
-}
-
 export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'CONFIRMED' }> = ({ initialFilter = 'ALL' }) => {
   const { jwtToken } = useAuth();
+  const navigate = useNavigate();
   const [orders, setOrders] = useState<CustomerOrderTrackingRow[]>([]);
   const [statement, setStatement] = useState<CustomerStatementRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -167,8 +145,6 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
       { header: 'Order date', value: (o) => (o.createdAt ? String(o.createdAt).slice(0, 10) : ''), width: 14 },
     ]);
 
-  const latest = statement[0] || null;
-
   return (
     <div className="space-y-4" data-testid="customer-orders-page">
       <CustomerPageHero
@@ -177,339 +153,182 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
         subtitle="Draft orders await Sales confirmation. Confirmed orders are released for production planning. Amounts are the grand total."
         actions={
           <>
-            <Link to="/customer/support" className="eq-btn2">Report an issue</Link>
             <Link to="/customer/products" className="eq-btn">+ New inquiry</Link>
+            <Link to="/customer/support" className="eq-btn2">Report an issue</Link>
           </>
         }
       />
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Order counts">
-        {([
-          ['ALL', 'All', counts.all, '#0050a2'],
-          ['DRAFT', 'Awaiting confirmation', counts.draft, '#f05335'],
-          ['CONFIRMED', 'Confirmed', counts.confirmed, '#003d7c'],
-        ] as const).map(([id, label, n, color]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={filter === id}
-            onClick={() => {
-              setFilter(id);
-              setTab('orders');
-            }}
-            className={`eq-card flex items-center justify-between px-4 py-3 text-left ${filter === id ? 'bg-brand-50' : ''}`}
-            style={{ borderLeft: `4px solid ${color}` }}
-          >
-            <span className="text-[13px] text-brand-700">{label}</span>
-            <span className="text-[26px] font-semibold" style={{ color }}>{n}</span>
-          </button>
-        ))}
-      </section>
+      <CustomerStats
+        label="Order counts"
+        stats={([
+          ['ALL', 'All', counts.all, Package, 'info', undefined],
+          ['DRAFT', 'Awaiting confirmation', counts.draft, Clock, 'copper', 'so-awaiting'],
+          ['CONFIRMED', 'Confirmed', counts.confirmed, CheckCircle2, 'done', 'so-confirmed'],
+        ] as const).map(([id, label, value, icon, tone, tour]) => ({
+          id,
+          label,
+          value,
+          icon,
+          tone,
+          tour,
+          pressed: filter === id,
+          onClick: () => {
+            setFilter(id);
+            setTab('orders');
+          },
+        }))}
+      />
 
-      <section className="eq-card">
-        <nav className="eq-tabs flex flex-wrap border-b border-line px-2" aria-label="Orders sections" role="tablist">
-          {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
-              {t.label}
-            </button>
-          ))}
-        </nav>
+      <Tabs label="Orders sections" items={TABS} activeId={tab} onChange={(id) => setTab(id as CustomerOrdersTab)} />
 
-        <div className="p-4">
-          {error && <p className="mb-3 border border-accent-500 bg-accent-50 px-3 py-2 text-[13px]">{error}</p>}
-          {loading && <p className="eq-muted">Loading your orders…</p>}
+      {error && <p role="alert" className="rounded-field border border-error-500 bg-error-50 px-3 py-2 text-[13px] text-error-600">{error}</p>}
+      {loading && <p className="eq-muted">Loading your orders…</p>}
 
-          {!loading && tab === 'orders' && (
-            <div className="space-y-3" data-testid="customer-orders-table">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  className="eq-input min-w-[240px] flex-1"
-                  placeholder="Search by SO #, date, inquiry or project"
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  aria-label="Search orders"
-                />
-                <select className="eq-input" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label="Order status">
-                  <option value="ALL">All</option>
-                  <option value="DRAFT">Awaiting confirmation</option>
-                  <option value="CONFIRMED">Confirmed</option>
-                </select>
-                <button type="button" className="eq-btn2" onClick={exportExcel} disabled={!visible.length}>
-                  Export Excel
-                </button>
-              </div>
-              {visible.length === 0 ? (
-                <p className="border border-dashed border-line px-4 py-6 text-center text-[13px] text-muted">
-                  No sales orders yet. An order appears here when you accept a quotation and Sales creates it.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="eq-table">
-                    <thead>
-                      <tr>
-                        <th>Sales order #</th>
-                        <th>Project · inquiry</th>
-                        <th>Order specs &amp; line items</th>
-                        <th className="text-right">Total amount</th>
-                        <th>Order status</th>
-                        <th>Progress</th>
-                        <th>Order / delivery</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visible.map((o) => {
-                        const pct = customerOrderProgress(o);
-                        const isSel = selected?.id === o.id;
-                        const draft = String(o.status).toUpperCase() === 'DRAFT';
-                        return (
-                          <tr key={o.id} className={isSel ? 'bg-brand-50' : ''}>
-                            <td>
-                              <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => setSelectedId(o.id)}>
-                                {o.salesOrderNumber}
-                              </button>
-                            </td>
-                            <td>
-                              {o.inquiryId ? (
-                                <Link className="text-brand-500 hover:underline" to={customerInquiryDetailPath(o.inquiryId)}>
-                                  {o.inquiryNumber || 'Open inquiry'}
-                                </Link>
-                              ) : (
-                                '—'
-                              )}
-                              <div className="text-[12px] text-muted">PO ref: {o.customerReference || '—'}</div>
-                            </td>
-                            <td>
-                              <code className="text-[12px]">{itemsSummary(o)}</code>
-                              <div className="text-[12px] text-muted">{(o.lines || []).length} lines</div>
-                            </td>
-                            <td className="text-right font-semibold tabular-nums">{money(o.grandTotal, o.currency || 'USD')}</td>
-                            <td>
-                              <span className={`eq-chip ${draft ? 'bg-accent-50 text-ink' : 'bg-brand-500 text-white'}`}>{customerOrderStatusLabel(o)}</span>
-                            </td>
-                            <td className="min-w-[110px]">
-                              <div className="h-2 bg-line" aria-hidden>
-                                <div className="h-2 bg-brand-500" style={{ width: `${pct}%` }} />
-                              </div>
-                              <div className="mt-1 text-[12px]">{pct}%</div>
-                            </td>
-                            <td className="whitespace-nowrap text-[12px]">
-                              Order {day(o.createdAt)}
-                              <br />
-                              Delivery {day(o.requestedDeliveryDate)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+      {!loading && tab === 'orders' && (
+        <div className="space-y-3" data-testid="customer-orders-table">
+          <Card>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="eq-input w-full flex-1 sm:w-auto sm:min-w-[240px]"
+                placeholder="Search by SO #, date, inquiry or project"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                aria-label="Search orders"
+              />
+              <select className="eq-input" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label="Order status">
+                <option value="ALL">All</option>
+                <option value="DRAFT">Awaiting confirmation</option>
+                <option value="CONFIRMED">Confirmed</option>
+              </select>
+              <Button variant="secondary" onClick={exportExcel} disabled={!visible.length}>
+                Export Excel
+              </Button>
             </div>
-          )}
-
-          {!loading && tab === 'prod' && (
-            <div className="space-y-3" data-testid="customer-orders-production">
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="eq-label">
-                  Order
-                  <select className="eq-input" value={selected?.id || ''} onChange={(e) => setSelectedId(e.target.value)}>
-                    {orders.map((o) => (
-                      <option key={o.id} value={o.id}>{o.salesOrderNumber}</option>
-                    ))}
-                  </select>
-                </label>
-                <p className="eq-muted">Release track and work orders for {selected?.salesOrderNumber || '—'}</p>
-              </div>
-              {selected ? (
-                <>
-                  <ReleaseTrack order={selected} />
-                  {(selected.release?.workOrders || []).length > 0 ? (
-                    <div className="space-y-2">
-                      {(selected.release?.workOrders || []).map((w, i) => (
-                        <div key={i} className="border border-line p-3">
-                          <div className="flex flex-wrap justify-between gap-2 text-[13px]">
-                            <strong>
-                              {w.workOrder || `L${w.lineNumber ?? i + 1}`} · {w.description || 'Cable line'}
-                            </strong>
-                            <span className="text-muted">
-                              {w.quantityKm != null ? `${num(w.quantityKm).toLocaleString()} km` : ''}
-                              {w.plannedFinish ? ` · planned finish ${day(w.plannedFinish)}` : ''}
-                            </span>
-                          </div>
-                          <ol className="mt-2 grid grid-cols-7 gap-1" aria-label="Production stages">
-                            {MES_STAGES.map((s) => (
-                              <li key={s} className="border-t-4 border-line pt-1 text-center text-[11px] text-muted">{s}</li>
-                            ))}
-                          </ol>
-                        </div>
-                      ))}
-                      <p className="eq-muted">Stage-by-stage progress (drawing → packing) appears once the plant MES feed is connected.</p>
-                    </div>
-                  ) : (
-                    <p className="border border-dashed border-line px-4 py-4 text-[13px] text-muted">
-                      Work orders are created when Energya releases this order to production.
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className="eq-muted">No orders yet.</p>
-              )}
-            </div>
-          )}
-
-          {!loading && tab === 'ship' && (
-            <div className="space-y-3" data-testid="customer-orders-shipments">
-              <div className="overflow-x-auto">
-                <table className="eq-table">
-                  <thead>
-                    <tr>
-                      <th>Loading plan</th>
-                      <th>Order</th>
-                      <th>Containers</th>
-                      <th>Drums</th>
-                      <th>Deliver to</th>
-                      <th>Status</th>
-                      <th>Requested delivery</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orders.map((o) => {
-                      const st = shipmentStatus(o);
-                      return (
-                        <tr key={o.id}>
-                          <td><strong>{o.containerPlan?.studyNumber || '—'}</strong></td>
-                          <td>{o.salesOrderNumber}</td>
-                          <td>{o.containerPlan ? `${o.containerPlan.containerTypes || o.containerPlan.containers}` : '—'}</td>
-                          <td>{o.containerPlan ? `${o.containerPlan.drums} drums` : '—'}</td>
-                          <td>{o.shipTo || '—'}</td>
-                          <td><span className={`eq-chip ${st.tone === 'done' ? 'bg-brand-500 text-white' : st.tone === 'now' ? 'bg-accent-50 text-ink' : 'bg-brand-50 text-brand-700'}`}>{st.label}</span></td>
-                          <td>{day(o.requestedDeliveryDate)}</td>
-                        </tr>
-                      );
-                    })}
-                    {orders.length === 0 && (
-                      <tr><td colSpan={7} className="text-center text-muted">No orders yet.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <p className="eq-muted">
-                The loading plan is the container study of your inquiry. Packing list, bill of lading and certificates are added to{' '}
-                <Link className="text-brand-500 underline" to="/customer/documents">Documents</Link> when the shipment is booked.
+          </Card>
+          {visible.length === 0 ? (
+            <Card>
+              <p className="eq-muted py-4 text-center">
+                No sales orders yet. An order appears here when you accept a quotation and Sales creates it.
               </p>
-            </div>
-          )}
-
-          {!loading && tab === 'stmt' && (
-            <div className="space-y-3" data-testid="customer-orders-statement">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                {[
-                  ['Credit used', latest?.creditUsed],
-                  ['Open invoices', latest?.openInvoices],
-                  ['Overdue', latest?.overdueAmount],
-                  ['Credit limit', latest?.creditLimit],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className="border border-line px-4 py-3">
-                    <div className="text-[12px] text-brand-700">{label as string} ({latest?.currency || 'USD'})</div>
-                    <div className={`text-[22px] font-semibold ${label === 'Overdue' && num(value) > 0 ? 'text-accent-700' : 'text-brand-500'}`}>
-                      {value == null ? '—' : num(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <p className="eq-muted">
-                {latest ? `As of ${day(latest.asOfDate)} · payment terms ${latest.paymentTerms || '—'}` : 'Energya Finance has not published a statement for your account yet.'}
-              </p>
-              <div className="overflow-x-auto">
-                <table className="eq-table">
-                  <thead>
-                    <tr>
-                      <th>As of date</th>
-                      <th className="text-right">Open invoices</th>
-                      <th className="text-right">Overdue</th>
-                      <th className="text-right">Credit used</th>
-                      <th>Payment terms</th>
-                      <th>Note</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {statement.map((s, i) => (
-                      <tr key={i}>
-                        <td>{day(s.asOfDate)}</td>
-                        <td className="text-right tabular-nums">{s.openInvoices == null ? '—' : money(s.openInvoices, s.currency)}</td>
-                        <td className="text-right tabular-nums">{s.overdueAmount == null ? '—' : money(s.overdueAmount, s.currency)}</td>
-                        <td className="text-right tabular-nums">{s.creditUsed == null ? '—' : money(s.creditUsed, s.currency)}</td>
-                        <td>{s.paymentTerms || '—'}</td>
-                        <td>{s.note || ''}</td>
-                      </tr>
-                    ))}
-                    {statement.length === 0 && (
-                      <tr><td colSpan={6} className="text-center text-muted">No statement entries yet.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <p className="eq-muted">Figures are published by Energya Finance (upload) until the ERP is connected; invoice-level detail follows with the ERP link.</p>
-            </div>
+            </Card>
+          ) : (
+            <Table raised minWidth={1000}>
+              <THead>
+                <tr>
+                  <Th>Sales order #</Th>
+                  <Th>Project · inquiry</Th>
+                  <Th>Order specs &amp; line items</Th>
+                  <Th numeric>Total amount</Th>
+                  <Th>Order status</Th>
+                  <Th>Progress</Th>
+                  <Th>Order / delivery</Th>
+                </tr>
+              </THead>
+              <TBody>
+                {visible.map((o) => {
+                  const pct = customerOrderProgress(o);
+                  const look = customerOrderLook(o);
+                  return (
+                    <Tr key={o.id} tone={look.row} className={selected?.id === o.id ? 'outline outline-2 outline-brand-500' : ''}>
+                      <Td>
+                        <button type="button" className="eq-row-no hover:underline" onClick={() => setSelectedId(o.id)}>
+                          {o.salesOrderNumber}
+                        </button>
+                      </Td>
+                      <Td className="break-words">
+                        {o.projectName ? <span className="block">{o.projectName}</span> : null}
+                        {o.inquiryId ? (
+                          <Link className="eq-link" to={customerInquiryDetailPath(o.inquiryId)}>
+                            {o.inquiryNumber || 'Open inquiry'}
+                          </Link>
+                        ) : (
+                          '—'
+                        )}
+                        <span className="block text-[13px] text-muted">PO ref: {o.customerReference || '—'}</span>
+                      </Td>
+                      <Td className="break-words">
+                        {itemsSummary(o)}
+                        <span className="block text-[13px] text-muted">{lineCountLabel((o.lines || []).length)}</span>
+                      </Td>
+                      <Td numeric className="whitespace-nowrap font-semibold">{money(o.grandTotal, o.currency || 'USD')}</Td>
+                      <Td>
+                        <Badge tone={look.badge}>{customerOrderStatusLabel(o)}</Badge>
+                      </Td>
+                      <Td className="min-w-[110px]">
+                        <span className="block h-2 overflow-hidden rounded-chip bg-line" aria-hidden>
+                          <span className="block h-2 rounded-chip bg-brand-500" style={{ width: `${pct}%` }} />
+                        </span>
+                        <span className="mt-1 block text-[13px]">{pct}%</span>
+                      </Td>
+                      <Td className="whitespace-nowrap text-[13px]">
+                        Order {day(o.createdAt)}
+                        <br />
+                        Delivery {day(o.requestedDeliveryDate)}
+                      </Td>
+                    </Tr>
+                  );
+                })}
+              </TBody>
+            </Table>
           )}
         </div>
-      </section>
+      )}
+
+      {!loading && tab === 'prod' && <OrderProductionTab orders={orders} selected={selected} onSelect={setSelectedId} />}
+      {!loading && tab === 'ship' && <OrderShipmentsTab orders={orders} />}
+      {!loading && tab === 'stmt' && <OrderStatementTab statement={statement} />}
 
       {tab === 'orders' && selected && (
-        <section className="eq-card space-y-3 p-4" data-testid="customer-order-selected">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="text-[12px] text-muted">Selected order</div>
-              <strong className="text-[18px] text-brand-500">{selected.salesOrderNumber}</strong>
-              <div className="text-[13px]">
-                {selected.inquiryNumber || '—'} · PO ref {selected.customerReference || '—'} · {(selected.lines || []).length} lines ·{' '}
-                {money(selected.grandTotal, selected.currency || 'USD')}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="eq-btn2" onClick={() => setTab('prod')}>Production progress</button>
-              <button type="button" className="eq-btn2" onClick={() => setTab('ship')}>Shipments</button>
-              <button type="button" className="eq-btn2" onClick={() => openOrderPdf(selected)}>Order confirmation (PDF)</button>
+        <section className="space-y-4" data-testid="customer-order-selected">
+          <Card
+            title={`Selected order ${selected.salesOrderNumber}`}
+            subtitle={`${selected.inquiryNumber || '—'} · PO ref ${selected.customerReference || '—'} · ${lineCountLabel((selected.lines || []).length)} · ${money(selected.grandTotal, selected.currency || 'USD')}`}
+          >
+            <div className="mb-3 flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => openOrderPdf(selected)}>Order confirmation (PDF)</Button>
               {selected.commercialOffer && (
-                <button type="button" className="eq-btn2" onClick={() => openOffer(selected)}>
+                <Button variant="secondary" size="sm" onClick={() => openOffer(selected)}>
                   Commercial offer {quotationRef(selected.commercialOffer as never)}
-                </button>
+                </Button>
               )}
-              <Link to="/customer/documents" className="eq-btn2">Documents</Link>
+              <Button variant="tertiary" size="sm" onClick={() => setTab('prod')}>Production progress</Button>
+              <Button variant="tertiary" size="sm" onClick={() => setTab('ship')}>Shipments</Button>
+              <Button variant="tertiary" size="sm" onClick={() => navigate('/customer/documents')}>Documents</Button>
             </div>
-          </div>
-          <ReleaseTrack order={selected} />
-          <div className="overflow-x-auto" data-testid="customer-order-lines">
-            <table className="eq-table">
-              <thead>
-                <tr>
-                  <th>Line</th>
-                  <th>Cable</th>
-                  <th>Ordered length</th>
-                  <th>Drums × cutting</th>
-                  <th className="text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(selected.lines || []).map((l) => (
-                  <tr key={l.lineNumber}>
-                    <td>{l.lineNumber}</td>
-                    <td>
-                      <span className="font-mono text-[12px]">{l.materialNumber || '—'}</span>
-                      <div className="text-[12px] text-muted">{l.itemDescription}</div>
-                    </td>
-                    <td className="whitespace-nowrap">{formatSoLineLength(l as never)}</td>
-                    <td className="whitespace-nowrap">
-                      {num(l.drumQuantity) > 0 && num(l.cuttingLengthMeters) > 0
-                        ? `${num(l.drumQuantity)} × ${num(l.cuttingLengthMeters).toLocaleString()} m${l.drumType ? ` · ${l.drumType}` : ''}`
-                        : 'Planned by Energya'}
-                    </td>
-                    <td className="text-right tabular-nums">{l.lineAmount != null ? money(l.lineAmount, selected.currency || 'USD') : '—'}</td>
+            <div className="-mx-[18px] overflow-x-auto" data-testid="customer-order-lines">
+              <table className="eq-table min-w-[640px]">
+                <thead>
+                  <tr>
+                    <Th>Line</Th>
+                    <Th>Cable</Th>
+                    <Th numeric>Ordered length</Th>
+                    <Th>Drums × cutting</Th>
+                    <Th numeric>Amount</Th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {(selected.lines || []).map((l) => (
+                    <tr key={l.lineNumber}>
+                      <Td>{l.lineNumber}</Td>
+                      <Td className="break-words">
+                        <b className="font-semibold">{l.materialNumber || '—'}</b>
+                        <span className="block text-[13px] text-muted">{l.itemDescription}</span>
+                      </Td>
+                      <Td numeric className="whitespace-nowrap">{formatSoLineLength(l as never)}</Td>
+                      <Td className="whitespace-nowrap">
+                        {num(l.drumQuantity) > 0 && num(l.cuttingLengthMeters) > 0
+                          ? `${num(l.drumQuantity)} × ${num(l.cuttingLengthMeters).toLocaleString()} m${l.drumType ? ` · ${l.drumType}` : ''}`
+                          : 'Planned by Energya'}
+                      </Td>
+                      <Td numeric className="whitespace-nowrap font-semibold">{l.lineAmount != null ? money(l.lineAmount, selected.currency || 'USD') : '—'}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          <OrderReleaseTrack order={selected} />
           <SalesOrderFormPanel
             key={selected.id}
             orderId={selected.id}
@@ -531,27 +350,3 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
     </div>
   );
 };
-
-function ReleaseTrack({ order }: { order: CustomerOrderTrackingRow }) {
-  return (
-    <ol className="grid grid-cols-2 gap-2 md:grid-cols-5" aria-label="Order release track" data-testid="customer-order-release-track">
-      {RELEASE_TRACK.map((step, i) => {
-        const st = releaseTrackState(order, i);
-        return (
-          <li
-            key={step.title}
-            className={`p-3 text-[12px] ${st === 'done' ? 'border border-brand-500 bg-brand-50' : st === 'now' ? 'border-2 border-accent-500 bg-white' : 'border border-line bg-white'}`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <strong className="text-[13px]">{i + 1}. {step.title}</strong>
-              <span className={`eq-chip ${st === 'done' ? 'bg-brand-500 text-white' : st === 'now' ? 'bg-accent-50 text-ink' : 'bg-brand-50 text-ink'}`}>
-                {st === 'done' ? 'Done' : st === 'now' ? 'Now' : 'Upcoming'}
-              </span>
-            </div>
-            <p className="mt-1 text-muted">{step.text}</p>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}

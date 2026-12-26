@@ -18,7 +18,7 @@ const HINT: Record<CustomerDecision, string> = {
   CLARIFICATION: 'Enter what the customer asks. The offer stays open for their final reply.',
 };
 
-const emptyForm = (): CustomerReplyForm => ({ decision: 'ACCEPT', customerReference: '', customerDecisionDate: cairoToday(), reason: '', file: null });
+const emptyForm = (decision: CustomerDecision): CustomerReplyForm => ({ decision, customerReference: '', customerDecisionDate: cairoToday(), reason: '', file: null });
 
 /**
  * B2: Sales records the customer's reply to the issued offer on the customer's behalf (the customer answered by
@@ -26,20 +26,22 @@ const emptyForm = (): CustomerReplyForm => ({ decision: 'ACCEPT', customerRefere
  */
 export const CustomerReplyDialog: React.FC<{
   open: boolean;
+  /** The choice the window opens on (Accepted when left out); every choice stays open to the user. */
+  startWith?: CustomerDecision;
   busy: boolean;
   /** The server's refusal of the last try. */
   error: string | null;
   onClose: () => void;
   onSubmit: (form: CustomerReplyForm) => Promise<boolean>;
-}> = ({ open, busy, error, onClose, onSubmit }) => {
-  const [form, setForm] = useState<CustomerReplyForm>(emptyForm);
+}> = ({ open, startWith = 'ACCEPT', busy, error, onClose, onSubmit }) => {
+  const [form, setForm] = useState<CustomerReplyForm>(() => emptyForm(startWith));
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     if (open) {
-      setForm(emptyForm());
+      setForm(emptyForm(startWith));
       setProblem(null);
     }
-  }, [open]);
+  }, [open, startWith]);
   const set = (patch: Partial<CustomerReplyForm>) => {
     setProblem(null);
     setForm((f) => ({ ...f, ...patch }));
@@ -72,21 +74,21 @@ export const CustomerReplyDialog: React.FC<{
     <Modal
       open={open}
       onClose={onClose}
-      title="Record customer reply"
+      title={startWith === 'ACCEPT' ? 'Record customer reply' : 'Record a refusal or a question'}
       footer={
-        <div className="flex justify-end gap-2">
+        <>
           <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button type="button" className="eq-btn" onClick={() => void submit()} disabled={busy} data-testid="customer-reply-save">
             {busy ? 'Saving…' : 'Record reply'}
           </button>
-        </div>
+        </>
       }
     >
-      <p className="text-[13px] text-slate-600">Recorded on behalf of the customer, with your name and the time, in the quotation's history.</p>
-      <fieldset className="space-y-1.5 text-[13px]">
-        <legend className="mb-1 font-semibold text-slate-800">The customer</legend>
+      <p className="text-[14px] text-muted">Recorded on behalf of the customer, with your name and the time, in the quotation's history.</p>
+      <fieldset className="space-y-2 text-[14px]">
+        <legend className="mb-1.5 text-[13px] font-semibold text-ink">The customer</legend>
         {CHOICES.map((d) => (
           <label key={d} className="flex items-center gap-2">
             <input type="radio" name="customer-reply-decision" value={d} checked={form.decision === d} onChange={() => set({ decision: d })} data-testid={`customer-reply-${d.toLowerCase()}`} />
@@ -94,36 +96,36 @@ export const CustomerReplyDialog: React.FC<{
           </label>
         ))}
       </fieldset>
-      <p className="text-[12px] text-slate-600">{HINT[form.decision]}</p>
+      <p className="rounded-field bg-brand-50 px-3.5 py-2.5 text-[13px] text-ink">{HINT[form.decision]}</p>
       {isAccept && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-[13px]">
+          <label className="eq-label">
             PO / reference number
-            <input className="mt-1 w-full border border-line px-2 py-1.5" value={form.customerReference} maxLength={100} onChange={(e) => set({ customerReference: e.target.value })} data-testid="customer-reply-reference" />
+            <input className="eq-input w-full" value={form.customerReference} maxLength={100} onChange={(e) => set({ customerReference: e.target.value })} data-testid="customer-reply-reference" />
           </label>
-          <label className="block text-[13px]">
+          <label className="eq-label">
             Date
-            <input type="date" className="mt-1 w-full border border-line px-2 py-1.5" value={form.customerDecisionDate} max={cairoToday()} onChange={(e) => set({ customerDecisionDate: e.target.value })} data-testid="customer-reply-date" />
+            <input type="date" className="eq-input w-full" value={form.customerDecisionDate} max={cairoToday()} onChange={(e) => set({ customerDecisionDate: e.target.value })} data-testid="customer-reply-date" />
           </label>
         </div>
       )}
-      <label className="block text-[13px]">
+      <label className="eq-label">
         {form.decision === 'ACCEPT' ? 'Note (optional)' : form.decision === 'REJECT' ? 'Reason' : 'What the customer asks'}
-        <textarea className="mt-1 w-full border border-line px-2 py-1.5" rows={3} maxLength={2000} value={form.reason} onChange={(e) => set({ reason: e.target.value })} data-testid="customer-reply-reason" />
+        <textarea className="eq-input h-auto w-full" rows={3} maxLength={2000} value={form.reason} onChange={(e) => set({ reason: e.target.value })} data-testid="customer-reply-reason" />
       </label>
-      <label className="block text-[13px]">
+      <label className="eq-label">
         {isAccept ? "Customer's written acceptance (optional)" : "Customer's letter (optional)"}
         <input
           type="file"
           accept={CUSTOMER_REPLY_FILE_ACCEPT}
-          className="mt-1 block w-full text-[13px]"
+          className="block w-full text-[13px] font-normal"
           onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
           data-testid="customer-reply-file"
         />
-        <span className="mt-0.5 block text-[12px] text-slate-500">PDF, PNG, JPG, Word, Excel, MSG or EML, up to 8 MB.</span>
+        <span className="block text-[13px] font-normal text-muted">PDF, PNG, JPG, Word, Excel, MSG or EML, up to 8 MB.</span>
       </label>
       {shownError && (
-        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">
+        <p className="rounded-field border border-red-200 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600" role="alert">
           {shownError}
         </p>
       )}

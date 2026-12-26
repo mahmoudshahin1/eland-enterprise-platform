@@ -5,7 +5,7 @@ import React from 'react';
 import { buildCableWorkbook, parseCableWorkbook } from '../../domain/cableWorkbook';
 import { installDom, mount, skip, type TestUser } from '../dashboard/domTestHarness';
 import { BomTable } from '../custom-cable/CustomCableDrawerSections';
-import { BomGrid } from './MasterDataHub';
+import { BomGrid } from './masterData/BomGrid';
 
 const user: TestUser = { id: 't1', fullName: 'Tamer TO', roles: ['TECHNICAL_OFFICE_MANAGER'], permissions: { technicalOffice: true } };
 const line = { rawMaterialCode: 'CR01', rawMaterialName: 'Copper', quantity: 12, unit: 'kg', processStage: 'CONDUCTOR' };

@@ -1,46 +1,69 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { TRANSACTION_TYPE_OPTIONS } from '../../domain/salesQuotationListFilters';
 import { CustomerPicker } from '../inquiry-quotation/new-quotation/CustomerPicker';
-import { salesFieldCls } from './SalesPathFilterBar';
 import type { SalesPathList } from './useSalesPathList';
+
+type FilterName = 'Created from' | 'Created to' | 'Customer' | 'Sales owner' | 'Transaction type' | 'Has attachments';
+const NAMES: readonly FilterName[] = ['Created from', 'Created to', 'Customer', 'Sales owner', 'Transaction type', 'Has attachments'];
 
 /**
  * The list's second filter row (B1): Created From / To, the customer, the Sales owner (a Sales manager's; a
  * representative keeps Mine / All), the transaction type and Has attachments. Every filter is applied by the server.
+ * Folded until one is set; the fold's line names the ones in use.
  */
 export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }) => {
   const { filters, updateFilter } = list;
   const anySet = Boolean(filters.dateFrom || filters.dateTo || filters.customer || filters.owner || filters.transactionType || filters.hasAttachments);
+  const needed = anySet || Boolean(list.rangeProblem);
+  // Opened by a filter that is set; from then on only the reader closes it, so clearing a filter leaves the fields in place.
+  const [open, setOpen] = useState(needed);
+  useEffect(() => {
+    if (needed) setOpen(true);
+  }, [needed]);
+  const isSet: Record<FilterName, boolean> = {
+    'Created from': Boolean(filters.dateFrom),
+    'Created to': Boolean(filters.dateTo),
+    Customer: Boolean(filters.customer),
+    'Sales owner': Boolean(filters.owner),
+    'Transaction type': Boolean(filters.transactionType),
+    'Has attachments': Boolean(filters.hasAttachments),
+  };
+  const set = NAMES.filter((n) => isSet[n]);
   return (
-    <div className="flex flex-wrap items-end gap-3 border-b border-line bg-brand-surface p-3" data-testid="sales-more-filters">
-      <label className="text-[12px] text-slate-600">
-        <span className="mb-1 block">Created from</span>
+    <details className="eq-panel" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="sales-more-filters">
+      <summary className="cursor-pointer px-[18px] py-3 text-[14px]">
+        <b className="font-semibold text-brand-500">{set.length ? set.join(', ') : 'More filters'}</b>
+        <span className="ml-2 text-[13px] text-muted">{NAMES.filter((n) => (n !== 'Sales owner' || list.isManager) && !set.includes(n)).join(', ')}</span>
+      </summary>
+      <div className="flex flex-wrap items-end gap-3 border-t border-line px-[18px] py-4">
+      <label className="eq-label">
+        <span>Created from</span>
         <input
           type="date"
-          className={salesFieldCls}
+          className="eq-input"
           value={filters.dateFrom ?? ''}
           max={filters.dateTo || undefined}
           onChange={(e) => updateFilter({ dateFrom: e.target.value || undefined })}
           data-testid="sales-filter-created-from"
         />
       </label>
-      <label className="text-[12px] text-slate-600">
-        <span className="mb-1 block">Created to</span>
+      <label className="eq-label">
+        <span>Created to</span>
         <input
           type="date"
-          className={salesFieldCls}
+          className="eq-input"
           value={filters.dateTo ?? ''}
           min={filters.dateFrom || undefined}
           onChange={(e) => updateFilter({ dateTo: e.target.value || undefined })}
           data-testid="sales-filter-created-to"
         />
       </label>
-      <div className="w-64 text-[12px] text-slate-600">
-        <span className="mb-1 block">Customer</span>
+      <div className="eq-label w-64">
+        <span>Customer</span>
         {filters.customer ? (
-          <span className="flex items-center gap-2 border border-brand-500 bg-brand-surface px-2 py-1.5 text-[13px] text-ink" data-testid="sales-filter-customer-chosen">
-            <span className="min-w-0 flex-1 truncate font-semibold">{filters.customer}</span>
+          <span className="eq-input flex items-center gap-2" data-testid="sales-filter-customer-chosen">
+            <span className="min-w-0 flex-1 truncate font-semibold" title={filters.customer}>{filters.customer}</span>
             <button
               type="button"
               className="inline-flex items-center text-brand-500 hover:underline"
@@ -68,10 +91,10 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
         )}
       </div>
       {list.isManager && (
-        <label className="text-[12px] text-slate-600">
-          <span className="mb-1 block">Sales owner</span>
+        <label className="eq-label">
+          <span>Sales owner</span>
           <select
-            className={`${salesFieldCls} max-w-[220px]`}
+            className="eq-input max-w-[220px]"
             value={filters.owner ?? ''}
             onChange={(e) => updateFilter({ owner: e.target.value || undefined })}
             data-testid="sales-filter-owner"
@@ -84,10 +107,10 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
           </select>
         </label>
       )}
-      <label className="text-[12px] text-slate-600">
-        <span className="mb-1 block">Transaction type</span>
+      <label className="eq-label">
+        <span>Transaction type</span>
         <select
-          className={salesFieldCls}
+          className="eq-input"
           value={filters.transactionType ?? ''}
           onChange={(e) => updateFilter({ transactionType: e.target.value || undefined })}
           data-testid="sales-filter-type"
@@ -98,7 +121,7 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
           ))}
         </select>
       </label>
-      <label className="flex items-center gap-2 pb-2 text-[13px] text-ink">
+      <label className="flex min-h-[42px] items-center gap-2 text-[14px] text-ink">
         <input
           type="checkbox"
           checked={Boolean(filters.hasAttachments)}
@@ -110,17 +133,18 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
       {anySet && (
         <button
           type="button"
-          className="pb-2 text-[13px] text-brand-500 hover:underline"
+          className="eq-link min-h-[42px]"
           onClick={() => updateFilter({ dateFrom: undefined, dateTo: undefined, customer: undefined, owner: undefined, transactionType: undefined, hasAttachments: undefined })}
         >
           Clear these filters
         </button>
       )}
       {list.rangeProblem && (
-        <p className="w-full text-[13px] text-red-700" role="alert">
+        <p className="w-full text-[13px] text-error-600" role="alert">
           {list.rangeProblem}
         </p>
       )}
-    </div>
+      </div>
+    </details>
   );
 };

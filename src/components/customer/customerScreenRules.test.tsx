@@ -9,11 +9,6 @@ import { CustomerHomeHero } from './CustomerHomeHero';
 import { CustomerInquiryDetailHero, CustomerInquiryPrimaryActions } from './CustomerInquiryDetailChrome';
 import { customerInquiryPrimaryAction } from './customerInquiryDetailPresentation';
 import { CustomerOfferDecisionBar, customerOfferDecisionActions, customerOfferDecisionPendingFor } from './CustomerOfferDecisionBar';
-import {
-  V2CustomerDashboardView,
-  V2CustomerInquiryDetailView,
-  V2CustomerInquiryListView,
-} from '../v2/customer/V2CustomerInquiryViews';
 import { portalCanceledSubtitle } from '../../domain/inquiryPortalLifecycle';
 
 /**
@@ -32,7 +27,6 @@ const countPrimaries = (html: string) =>
   (html.match(/border-brand-500 bg-brand-500 text-white/g) || []).length + (html.match(/bg-brand-500 hover:bg-brand-700/g) || []).length;
 
 const C = 'src/components/customer';
-const V = 'src/components/v2/customer';
 
 const CUSTOMER_REGISTER_FILES = [
   `${C}/CustomerInquiryList.tsx`,
@@ -49,12 +43,6 @@ const CHROME_FILES = [
   `${C}/CustomerInquiryPrimaryActions.tsx`,
   `${C}/CustomerInquiryFooterKpis.tsx`,
 ];
-const V2_VIEW_FILES = [
-  `${V}/V2CustomerInquiryViews.tsx`,
-  `${V}/V2CustomerDashboardView.tsx`,
-  `${V}/V2CustomerInquiryListView.tsx`,
-  `${V}/V2CustomerInquiryDetailView.tsx`,
-];
 const IN_SCOPE_FILES = [
   `${C}/CustomerDashboard.tsx`,
   `${C}/CustomerHomeHero.tsx`,
@@ -63,11 +51,6 @@ const IN_SCOPE_FILES = [
   `${C}/CustomerActionBar.tsx`,
   ...CUSTOMER_REGISTER_FILES,
   ...CHROME_FILES,
-  ...V2_VIEW_FILES,
-  `${V}/V2CustomerDashboardPage.tsx`,
-  `${V}/V2CustomerInquiryListPage.tsx`,
-  `${V}/V2CustomerInquiryDetailPage.tsx`,
-  `${V}/V2CustomerQuotationsPage.tsx`,
 ];
 
 const inquiry = (overrides: Partial<CommercialInquiryDto> = {}): CommercialInquiryDto =>
@@ -134,86 +117,18 @@ describe('item 10.1: the customer pages use the shared PageHeader', () => {
     assert.doesNotMatch(priced, /eq-panel eq-panel-pad text-left/);
   });
 
-  it('the V2 customer views render PageHeader; the V2 pages and the detail wrapper are documented wrappers', () => {
-    const dashboard = render(
-      <V2CustomerDashboardView greetingName="Pat" loadState="ready" total={1} draftTotal={1} submittedTotal={0} quotedTotal={0} recent={[inquiry()]} />
-    );
-    const list = render(
-      <V2CustomerInquiryListView
-        loadState="ready"
-        rows={[inquiry()]}
-        total={1}
-        page={1}
-        pageSize={25}
-        search=""
-        status=""
-        creating={false}
-        projectName=""
-        customerReference=""
-        onSearchChange={() => undefined}
-        onStatusChange={() => undefined}
-        onApplyFilters={() => undefined}
-        onPageChange={() => undefined}
-        onProjectNameChange={() => undefined}
-        onCustomerReferenceChange={() => undefined}
-        onCreate={() => undefined}
-      />
-    );
-    const detail = render(<V2CustomerInquiryDetailView loadState="ready" inquiry={inquiry()} />);
-    for (const [name, html] of [
-      ['dashboard', dashboard],
-      ['list', list],
-      ['detail', detail],
-    ] as const) {
-      assert.match(html, /class="eq-h1/, name);
-    }
-    assert.match(read(`${V}/V2CustomerQuotationsPage.tsx`), /<PageHeader/);
-    for (const file of [
-      `${V}/V2CustomerDashboardPage.tsx`,
-      `${V}/V2CustomerInquiryListPage.tsx`,
-      `${V}/V2CustomerInquiryDetailPage.tsx`,
-      `${C}/CustomerInquiryDetail.tsx`,
-    ]) {
-      assert.match(read(file), /Wrapper \(item 10\)/, `${file} is documented as a wrapper`);
-    }
+  it('the detail wrapper is a documented wrapper', () => {
+    assert.match(read(`${C}/CustomerInquiryDetail.tsx`), /Wrapper \(item 10\)/);
     assert.match(read(`${C}/CustomerQuotationView.tsx`), /not a page of its own/);
     assert.match(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx'), /<CustomerInquiryDetailHero/);
   });
 });
 
 describe('item 10.2: one primary action per customer screen, in the shared ActionBar', () => {
-  it('Home, the V2 dashboard and the V2 list each show exactly one primary action', () => {
+  it('Home shows exactly one primary action', () => {
     const home = render(<CustomerHomeHero firstName="Pat" onNewInquiry={() => undefined} />);
     assert.equal(countPrimaries(home), 1);
     assert.match(home, /data-testid="customer-home-actions"/);
-    const dashboard = render(
-      <V2CustomerDashboardView greetingName="Pat" loadState="ready" total={1} draftTotal={1} submittedTotal={0} quotedTotal={0} recent={[inquiry()]} />
-    );
-    assert.equal(countPrimaries(dashboard), 1);
-    assert.match(dashboard, /href="\/v2\/customer\/inquiries"[^>]*>My Inquiries</);
-    const list = render(
-      <V2CustomerInquiryListView
-        loadState="ready"
-        rows={[inquiry()]}
-        total={1}
-        page={1}
-        pageSize={25}
-        search=""
-        status=""
-        creating={false}
-        projectName=""
-        customerReference=""
-        onSearchChange={() => undefined}
-        onStatusChange={() => undefined}
-        onApplyFilters={() => undefined}
-        onPageChange={() => undefined}
-        onProjectNameChange={() => undefined}
-        onCustomerReferenceChange={() => undefined}
-        onCreate={() => undefined}
-      />
-    );
-    assert.equal(countPrimaries(list), 1);
-    assert.match(list, /New Inquiry/);
   });
 
   it('the inquiry screen shows one primary action whatever the state, the rest on the bar beside it', () => {
@@ -347,13 +262,7 @@ describe('item 10.5: shared loading, empty and error pieces', () => {
     const register = read(`${C}/CustomerInquiryList.tsx`);
     for (const piece of ['<LoadingState', '<EmptyState', '<ErrorState']) assert.ok(register.includes(piece), piece);
     assert.doesNotMatch(register, /Loader2|animate-spin|border-amber-200 bg-amber-50/);
-    for (const file of [`${V}/V2CustomerDashboardView.tsx`, `${V}/V2CustomerInquiryListView.tsx`, `${V}/V2CustomerInquiryDetailView.tsx`, `${V}/V2CustomerQuotationsPage.tsx`]) {
-      assert.match(read(file), /<LoadingState/, file);
-      assert.doesNotMatch(read(file), /aria-busy="true"|function LoadingState/, file);
-    }
     assert.match(read(`${C}/CustomerQuotationView.tsx`), /<ErrorState/);
-    const loading = render(<V2CustomerInquiryDetailView loadState="loading" inquiry={null} />);
-    assert.match(loading, /role="status"[^>]*>.*Loading inquiry…/s);
   });
 
   it('the Technical Office S5 card and the S2 queue row use the shared loading piece', () => {
@@ -365,15 +274,13 @@ describe('item 10.5: shared loading, empty and error pieces', () => {
 
 describe('item 10.6: large customer files are split into smaller files in the same folder', () => {
   it('the split files exist and the large files are now small', () => {
-    for (const file of [...CUSTOMER_REGISTER_FILES, ...CHROME_FILES, ...V2_VIEW_FILES, `${V}/v2CustomerLoadState.ts`]) {
+    for (const file of [...CUSTOMER_REGISTER_FILES, ...CHROME_FILES]) {
       assert.ok(existsSync(file), file);
       assert.ok(lineCount(file) <= 400, `${file} has ${lineCount(file)} lines`);
     }
     assert.ok(lineCount(`${C}/CustomerInquiryList.tsx`) <= 300, 'CustomerInquiryList.tsx was 1266 lines');
-    assert.ok(lineCount(`${V}/V2CustomerInquiryViews.tsx`) <= 300, 'V2CustomerInquiryViews.tsx was 520 lines');
     assert.ok(lineCount(`${C}/CustomerInquiryDetailChrome.tsx`) <= 300, 'CustomerInquiryDetailChrome.tsx was 481 lines');
     // The old modules keep their exports for existing imports.
-    assert.match(read(`${V}/V2CustomerInquiryViews.tsx`), /export \{ V2CustomerInquiryListView \}/);
     assert.match(read(`${C}/CustomerInquiryDetailChrome.tsx`), /export \{ CustomerInquiryFooterKpis \}/);
   });
 

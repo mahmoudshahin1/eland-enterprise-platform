@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { History } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { Badge, Button, Card, Field, Input, LoadingState, Modal, Select, TBody, Td, Th, THead, Tr } from '../ui';
+import { CardTable, FieldGroup, Note, type NoteTone } from './masterData/MasterParts';
+import { inUseTone, sentence } from './masterData/masterDataWords';
 
 type OptionCustomer = { id: string; code: string; name: string };
 type OptionIncoterm = { id: string; code: string; name: string };
@@ -22,8 +26,10 @@ type RateRow = {
   updatedBy: string | null;
 };
 
-const inputClass =
-  'w-full rounded-panel border border-slate-200 bg-white px-3 py-2 text-xs';
+/** What a person must fill before the server takes a rate (createCustomerShippingCostRate), in the order of the form. */
+const REQUIRED: readonly string[] = ['customerId', 'deliveryPoint', 'incotermId', 'containerType', 'amount', 'currency', 'effectiveFrom'];
+
+const money = (n: number): string => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function ShippingCostMasterPanel() {
   const { jwtToken } = useAuth();
@@ -32,9 +38,9 @@ export function ShippingCostMasterPanel() {
   const [incoterms, setIncoterms] = useState<OptionIncoterm[]>([]);
   const [deliveryPoints, setDeliveryPoints] = useState<string[]>([]);
   const [containerTypes, setContainerTypes] = useState<string[]>([]);
-  const [rates, setRates] = useState<RateRow[]>([]);
-  const [history, setHistory] = useState<RateRow[] | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [rates, setRates] = useState<RateRow[] | null>(null);
+  const [history, setHistory] = useState<{ of: RateRow; versions: RateRow[] } | null>(null);
+  const [message, setMessage] = useState<{ tone: NoteTone; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     customerId: '',
@@ -47,6 +53,8 @@ export function ShippingCostMasterPanel() {
     effectiveTo: '',
     status: 'ACTIVE',
   });
+
+  const refuse = (text: string) => setMessage({ tone: 'error', text });
 
   const load = useCallback(async () => {
     if (!jwtToken) return;
@@ -66,7 +74,8 @@ export function ShippingCostMasterPanel() {
       setRates(data.rates || []);
     } else {
       const data = await ratesRes.json().catch(() => ({}));
-      setMessage(data.error || 'Could not load shipping cost rates.');
+      setRates([]);
+      refuse(data.error || 'Could not load shipping cost rates.');
     }
   }, [jwtToken]);
 
@@ -89,10 +98,10 @@ export function ShippingCostMasterPanel() {
     const data = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) {
-      setMessage(data.error || 'Could not save the rate.');
+      refuse(data.error || 'Could not save the rate.');
       return;
     }
-    setMessage(`Saved version ${data.version}.`);
+    setMessage({ tone: 'success', text: `Saved version ${data.version}.` });
     setForm((prev) => ({ ...prev, amount: '' }));
     await load();
   };
@@ -107,173 +116,132 @@ export function ShippingCostMasterPanel() {
     const res = await fetch(`/api/v2/customer-shipping-cost-rates/history?${params}`, { headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setMessage(data.error || 'Could not load history.');
+      refuse(data.error || 'Could not load history.');
       return;
     }
-    setHistory(data.versions || []);
+    setHistory({ of: row, versions: data.versions || [] });
   };
+
+  type Key = keyof typeof form;
+  const props = (key: Key) => ({
+    id: `shipping-${key}`,
+    value: form[key],
+    required: REQUIRED.includes(key),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((prev) => ({ ...prev, [key]: key === 'currency' ? e.target.value.toUpperCase() : e.target.value })),
+  });
+  const field = (key: Key, label: string, control: React.ReactNode, hint?: string) => (
+    <Field label={label} htmlFor={`shipping-${key}`} required={REQUIRED.includes(key)} hint={hint}>
+      {control}
+    </Field>
+  );
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
-        <h3 className="text-sm font-bold">Shipping Cost Master</h3>
-        <p className="text-[11px] text-slate-500">
-          Save New Rate creates the next version. Historical amounts stay unchanged.
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <label className="text-[11px] font-semibold text-slate-600">
-            Customer
-            <select className={inputClass} value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}>
-              <option value="">Select customer</option>
-              {customers.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.code} — {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Delivery Point
-            <select className={inputClass} value={form.deliveryPoint} onChange={(e) => setForm({ ...form, deliveryPoint: e.target.value })}>
-              <option value="">Select delivery point</option>
-              {deliveryPoints.map((point) => (
-                <option key={point} value={point}>
-                  {point}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Incoterm
-            <select className={inputClass} value={form.incotermId} onChange={(e) => setForm({ ...form, incotermId: e.target.value })}>
-              <option value="">Select incoterm</option>
-              {incoterms.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.code} — {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Container Type
-            <select className={inputClass} value={form.containerType} onChange={(e) => setForm({ ...form, containerType: e.target.value })}>
-              <option value="">Select container</option>
-              {containerTypes.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Shipping Cost
-            <input className={inputClass} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Currency
-            <input className={inputClass} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Effective From
-            <input className={inputClass} type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Effective To
-            <input className={inputClass} type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} />
-          </label>
-          <label className="text-[11px] font-semibold text-slate-600">
-            Status
-            <select className={inputClass} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="SUPERSEDED">SUPERSEDED</option>
-            </select>
-          </label>
-        </div>
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={saving}
-          className="px-4 py-2 rounded-btn bg-blue-600 text-white text-xs font-bold disabled:opacity-50"
-        >
-          Save New Rate
-        </button>
-        {message ? <p className="text-xs font-semibold text-slate-700">{message}</p> : null}
-      </div>
-
-      <div className="bg-white rounded-panel border border-slate-200 overflow-x-auto">
-        <table className="min-w-full text-xs">
-          <thead className="bg-slate-50 text-left">
-            <tr>
-              {['Customer', 'Delivery Point', 'Incoterm', 'Container', 'Cost', 'Currency', 'Effective From', 'Status', 'Version', 'Actions'].map((label) => (
-                <th key={label} className="px-3 py-2 font-bold">
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rates.map((row) => (
-              <tr key={row.id} className="border-t border-slate-100">
-                <td className="px-3 py-2">{row.customerName || row.customerCode}</td>
-                <td className="px-3 py-2">{row.deliveryPoint}</td>
-                <td className="px-3 py-2">{row.incotermCode}</td>
-                <td className="px-3 py-2">{row.containerType}</td>
-                <td className="px-3 py-2">{row.amount}</td>
-                <td className="px-3 py-2">{row.currency}</td>
-                <td className="px-3 py-2">{row.effectiveFrom}</td>
-                <td className="px-3 py-2">{row.status}</td>
-                <td className="px-3 py-2">{row.version}</td>
-                <td className="px-3 py-2">
-                  <button type="button" className="font-bold text-blue-700" onClick={() => void openHistory(row)}>
-                    History
-                  </button>
-                </td>
-              </tr>
+      <Card title="Shipping Cost Master" subtitle="Save New Rate creates the next version. Historical amounts stay unchanged.">
+        <div className="space-y-5">
+          <FieldGroup title="Route">
+            {field('customerId', 'Customer', (
+              <Select {...props('customerId')}>
+                <option value="">Select customer</option>
+                {customers.map((row) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}
+              </Select>
             ))}
-            {rates.length === 0 ? (
-              <tr>
-                <td className="px-3 py-4 text-slate-500" colSpan={10}>
-                  No current shipping cost rates.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+            {field('deliveryPoint', 'Delivery Point', (
+              <Select {...props('deliveryPoint')}>
+                <option value="">Select delivery point</option>
+                {deliveryPoints.map((point) => <option key={point} value={point}>{point}</option>)}
+              </Select>
+            ))}
+            {field('incotermId', 'Incoterm', (
+              <Select {...props('incotermId')}>
+                <option value="">Select incoterm</option>
+                {incoterms.map((row) => <option key={row.id} value={row.id}>{row.code} — {row.name}</option>)}
+              </Select>
+            ))}
+            {field('containerType', 'Container Type', (
+              <Select {...props('containerType')}>
+                <option value="">Select container</option>
+                {containerTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+              </Select>
+            ))}
+          </FieldGroup>
+          <FieldGroup title="Rate">
+            {field('amount', 'Shipping Cost', <Input {...props('amount')} inputMode="decimal" />)}
+            {field('currency', 'Currency', <Input {...props('currency')} maxLength={3} />, 'Three letters, for example USD')}
+            {field('effectiveFrom', 'Effective From', <Input {...props('effectiveFrom')} type="date" />)}
+            {field('effectiveTo', 'Effective To', <Input {...props('effectiveTo')} type="date" />, 'Leave empty if it has no end')}
+            {/* A new rate can only be active: the server closes the version before it by itself. */}
+            {field('status', 'Status', (
+              <Select {...props('status')}>
+                <option value="ACTIVE">Active</option>
+              </Select>
+            ), 'Saving closes the rate before it automatically')}
+          </FieldGroup>
+          <Button onClick={() => void save()} disabled={saving}>Save New Rate</Button>
+          {message ? <Note tone={message.tone} role={message.tone === 'success' ? 'status' : undefined}>{message.text}</Note> : null}
+        </div>
+      </Card>
+
+      <Card title="Current rates" flushBody className="overflow-hidden">
+        <div className="mt-3.5">
+          {!rates ? (
+            <LoadingState inline text="Loading the shipping cost rates…" className="eq-panel-pad pt-0" />
+          ) : rates.length === 0 ? (
+            <div className="eq-panel-pad pt-0"><Note>No current shipping cost rates.</Note></div>
+          ) : (
+            <CardTable minWidth={960}>
+              <THead>
+                <Tr><Th>Customer</Th><Th>Delivery Point / Incoterm</Th><Th>Container</Th><Th numeric>Cost / Currency</Th><Th>Effective From</Th><Th>Status</Th><Th numeric>Version</Th><Th>Actions</Th></Tr>
+              </THead>
+              <TBody>
+                {rates.map((row) => (
+                  <Tr key={row.id}>
+                    <Td className="font-semibold">{row.customerName || row.customerCode}</Td>
+                    <Td>
+                      {row.deliveryPoint}
+                      <span className="eq-muted block">{row.incotermCode}</span>
+                    </Td>
+                    <Td>{row.containerType}</Td>
+                    <Td numeric>
+                      {money(row.amount)}
+                      <span className="eq-muted block">{row.currency}</span>
+                    </Td>
+                    <Td className="whitespace-nowrap">{row.effectiveFrom}</Td>
+                    <Td><Badge tone={inUseTone(row.status)}>{sentence(row.status)}</Badge></Td>
+                    <Td numeric>{row.version}</Td>
+                    <Td><Button variant="secondary" size="sm" leadingIcon={History} onClick={() => void openHistory(row)}>History</Button></Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </CardTable>
+          )}
+        </div>
+      </Card>
 
       {history ? (
-        <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold">History</h3>
-            <button type="button" className="text-xs font-bold" onClick={() => setHistory(null)}>
-              Close
-            </button>
-          </div>
-          <table className="min-w-full text-xs">
-            <thead>
-              <tr className="text-left">
-                {['Version', 'Cost', 'Currency', 'Effective From', 'Effective To', 'Status', 'Changed by'].map((label) => (
-                  <th key={label} className="px-2 py-1 font-bold">
-                    {label}
-                  </th>
+        <Modal open onClose={() => setHistory(null)} title="History" widthClassName="max-w-4xl" footer={<Button variant="secondary" onClick={() => setHistory(null)}>Close</Button>}>
+          <p className="eq-muted">{[history.of.customerName || history.of.customerCode, history.of.deliveryPoint, history.of.incotermCode, history.of.containerType].filter(Boolean).join(' · ')}</p>
+          <div className="overflow-hidden rounded-panel border border-line">
+            <CardTable minWidth={720}>
+              <THead>
+                <Tr><Th>Version</Th><Th numeric>Cost</Th><Th>Currency</Th><Th>Effective From</Th><Th>Effective To</Th><Th>Status</Th><Th>Changed by</Th></Tr>
+              </THead>
+              <TBody>
+                {history.versions.map((row) => (
+                  <Tr key={row.id}>
+                    <Td className="font-semibold">{row.version}</Td>
+                    <Td numeric>{money(row.amount)}</Td>
+                    <Td>{row.currency}</Td>
+                    <Td className="whitespace-nowrap">{row.effectiveFrom}</Td>
+                    <Td className="whitespace-nowrap">{row.effectiveTo || '—'}</Td>
+                    <Td><Badge tone={inUseTone(row.status)}>{sentence(row.status)}</Badge></Td>
+                    <Td>{row.updatedBy || row.createdBy || '—'}</Td>
+                  </Tr>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((row) => (
-                <tr key={row.id} className="border-t border-slate-100">
-                  <td className="px-2 py-1">{row.version}</td>
-                  <td className="px-2 py-1">{row.amount}</td>
-                  <td className="px-2 py-1">{row.currency}</td>
-                  <td className="px-2 py-1">{row.effectiveFrom}</td>
-                  <td className="px-2 py-1">{row.effectiveTo || '—'}</td>
-                  <td className="px-2 py-1">{row.status}</td>
-                  <td className="px-2 py-1">{row.updatedBy || row.createdBy || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </TBody>
+            </CardTable>
+          </div>
+        </Modal>
       ) : null}
     </div>
   );

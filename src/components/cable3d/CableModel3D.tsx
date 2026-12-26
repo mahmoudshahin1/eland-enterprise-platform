@@ -61,7 +61,7 @@ export function CableModel3D({ selections, model: given, height = 320, compact =
   if (!model) {
     return (
       <div
-        className="flex items-center justify-center bg-[radial-gradient(circle_at_center,#1e293b_0%,#0b1220_75%)] px-4 text-center text-[12px] text-slate-300"
+        className="flex items-center justify-center rounded-field bg-[radial-gradient(circle_at_center,#1e293b_0%,#0b1220_75%)] px-4 text-center text-[13px] text-slate-200"
         style={{ height }}
         data-testid="cable-3d-empty"
       >
@@ -75,11 +75,11 @@ export function CableModel3D({ selections, model: given, height = 320, compact =
   const wtEst = !(actual?.weightKgKm && actual.weightKgKm > 0);
 
   return (
-    <div className="relative bg-[radial-gradient(circle_at_40%_35%,#26354d_0%,#0b1220_78%)]" data-testid="cable-3d">
+    <div className="relative overflow-hidden rounded-field bg-[radial-gradient(circle_at_40%_35%,#26354d_0%,#0b1220_78%)]" data-testid="cable-3d">
       {gl ? (
         <Suspense
           fallback={
-            <div className="flex items-center justify-center text-[12px] text-slate-400" style={{ height }}>
+            <div className="flex items-center justify-center text-[13px] text-slate-200" style={{ height }}>
               Loading 3D model…
             </div>
           }
@@ -91,28 +91,28 @@ export function CableModel3D({ selections, model: given, height = 320, compact =
           <CrossSectionSvg model={model} size={Math.min(height - 16, 260)} />
         </div>
       )}
-      <div className="pointer-events-none absolute left-2 top-2 flex flex-wrap gap-1 text-[10.5px] font-semibold text-slate-200">
-        <span className="border border-white/15 bg-black/40 px-1.5 py-0.5" data-testid="cable-3d-od">
+      <div className="pointer-events-none absolute left-2 top-2 flex flex-wrap gap-1 text-[12px] font-semibold text-slate-200">
+        <span className="rounded-field border border-white/15 bg-brand-900/80 px-2 py-0.5" data-testid="cable-3d-od">
           Ø {od.toLocaleString('en-US', { maximumFractionDigits: 1 })} mm{odEst ? ' est.' : ''}
         </span>
         {!compact && (
-          <span className="border border-white/15 bg-black/40 px-1.5 py-0.5">
+          <span className="rounded-field border border-white/15 bg-brand-900/80 px-2 py-0.5">
             {Math.round(wt).toLocaleString('en-US')} kg/km{wtEst ? ' est.' : ''}
           </span>
         )}
-        {!compact && gl && <span className="border border-white/15 bg-black/40 px-1.5 py-0.5">Drag to turn · scroll to zoom</span>}
+        {!compact && gl && <span className="rounded-field border border-white/15 bg-brand-900/80 px-2 py-0.5">Drag to turn · scroll to zoom</span>}
       </div>
       {!compact && (
         <div className="absolute bottom-2 right-2 max-w-[60%]">
           <button
             type="button"
-            className="pointer-events-auto mb-1 ml-auto block border border-white/20 bg-black/50 px-2 py-0.5 text-[11px] font-semibold text-white"
+            className="pointer-events-auto mb-1 ml-auto block min-h-8 rounded-btn border border-white/15 bg-brand-900/80 px-3 text-[12px] font-semibold text-white hover:bg-brand-700"
             onClick={() => setShowLegend((v) => !v)}
           >
             {showLegend ? 'Hide layers' : 'Show layers'}
           </button>
           {showLegend && (
-            <ol className="border border-white/15 bg-black/55 px-2.5 py-1.5 text-[11px] leading-snug text-slate-100" data-testid="cable-3d-legend">
+            <ol className="rounded-field border border-white/15 bg-brand-900/80 px-3 py-2 text-[12px] leading-snug text-slate-100" data-testid="cable-3d-legend">
               {model.legend.map((l, i) => (
                 <li key={l.key}>
                   <span className="mr-1 inline-block w-4 text-right font-bold text-brand-200">{i + 1}</span>

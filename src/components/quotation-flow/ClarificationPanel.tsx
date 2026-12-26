@@ -72,8 +72,8 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
   const openDrafts = drafts.filter((t) => t.status === 'OPEN');
 
   const thread = (t: ClarificationThreadView) => (
-    <li key={t.id} className="border border-line bg-white px-3 py-2 text-[13px]" data-testid={t.kind === 'CUSTOMER' ? 'clarification-thread' : 'clarification-draft'}>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+    <li key={t.id} className="min-w-0 break-words rounded-field border border-line bg-white px-3.5 py-2.5 text-[14px]" data-testid={t.kind === 'CUSTOMER' ? 'clarification-thread' : 'clarification-draft'}>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
         <span className="font-semibold text-ink">{t.kind === 'CUSTOMER' ? t.topic : 'Draft for the customer'}</span>
         <span>
           {t.versionNo ? `V${t.versionNo} · ` : ''}
@@ -82,8 +82,8 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
       </div>
       <ul className="mt-1 space-y-1">
         {t.messages.map((m) => (
-          <li key={m.id} className="text-slate-800">
-            <span className="text-[11px] text-slate-500">{m.authorName}: </span>
+          <li key={m.id} className="text-ink">
+            <span className="text-[12px] text-muted">{m.authorName}: </span>
             {m.content}
           </li>
         ))}
@@ -108,7 +108,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             value={reply[t.id] ?? ''}
             onChange={(e) => setReply({ ...reply, [t.id]: e.target.value })}
             aria-label="Reply to the customer"
-            className="flex-1 border border-line px-2 py-1 text-[13px]"
+            className="eq-input min-w-0 flex-1"
           />
           <button
             type="button"
@@ -124,24 +124,24 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
   );
 
   return (
-    <div className="eq-card space-y-3 p-4" data-testid="clarification-panel">
+    <div className="eq-panel eq-panel-pad space-y-3" data-testid="clarification-panel">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-ink">{mode === 'sales' ? 'Clarification to customer' : 'Question for the customer'}</h3>
+        <h3 className="eq-h2">{mode === 'sales' ? 'Clarification to customer' : 'Question for the customer'}</h3>
         <button type="button" className="eq-btn2" onClick={() => void load()}>
           Refresh
         </button>
       </div>
-      <p className="text-[12px] text-slate-500">
+      <p className="text-[13px] text-muted">
         {mode === 'sales'
           ? 'A question to the customer on this quotation. The version, the prices and the stage stay the same.'
           : 'Write the question here. Sales reads it and decides whether to send it to the customer.'}
       </p>
-      {data === null && !error && <p className="text-[12px] text-slate-500">Loading…</p>}
-      {data && customerThreads.length === 0 && mode === 'sales' && <p className="text-[12px] text-slate-500">No questions sent to the customer yet.</p>}
+      {data === null && !error && <p className="text-[13px] text-muted">Loading…</p>}
+      {data && customerThreads.length === 0 && mode === 'sales' && <p className="text-[13px] text-muted">No questions sent to the customer yet.</p>}
       {mode === 'sales' && customerThreads.length > 0 && <ul className="space-y-2">{customerThreads.map(thread)}</ul>}
       {(mode === 'sales' ? openDrafts : drafts).length > 0 && (
         <div className="space-y-2">
-          <p className="text-[12px] font-semibold text-slate-600">{mode === 'sales' ? 'Drafted by the Technical Office' : 'Your drafts'}</p>
+          <p className="text-[13px] font-semibold text-ink">{mode === 'sales' ? 'Drafted by the Technical Office' : 'Your drafts'}</p>
           <ul className="space-y-2">{(mode === 'sales' ? openDrafts : drafts).map(thread)}</ul>
         </div>
       )}
@@ -152,7 +152,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             onChange={(e) => setTopic(e.target.value)}
             placeholder="Topic"
             aria-label="Clarification topic"
-            className="w-full border border-line px-2 py-1.5 text-[13px]"
+            className="eq-input w-full"
             data-testid="clarification-topic"
           />
           <textarea
@@ -162,7 +162,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Your question to the customer"
             aria-label="Question to the customer"
-            className="w-full border border-line px-2 py-1.5 text-[13px]"
+            className="eq-input w-full"
             data-testid="clarification-message"
           />
           <button type="button" className="eq-btn" disabled={busy || !topic.trim() || !message.trim()} onClick={() => void ask()} data-testid="clarification-send">
@@ -179,7 +179,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="What should Sales ask the customer?"
             aria-label="Question for the customer"
-            className="w-full border border-line px-2 py-1.5 text-[13px]"
+            className="eq-input w-full"
             data-testid="clarification-draft-text"
           />
           <button type="button" className="eq-btn" disabled={busy || !question.trim()} onClick={() => void draft()} data-testid="clarification-draft-send">
@@ -188,7 +188,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
         </div>
       )}
       {error && (
-        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">
+        <p className="rounded-field border border-red-200 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600" role="alert">
           {error}
         </p>
       )}

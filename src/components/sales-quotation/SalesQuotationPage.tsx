@@ -14,11 +14,12 @@ import { CommercialInquiryDetail } from '../inquiry-quotation/CommercialInquiryD
 import { FlowActionDialog } from '../quotation-flow/FlowActionDialog';
 import { SalesOwnerPanel } from '../quotation-flow/SalesOwnerPanel';
 import { UrgentPanel } from '../quotation-flow/UrgentPanel';
-import { SalesRoutingPanel } from '../quotation-flow/SalesRoutingPanel';
+import { SalesRoutingPanel, canEditRouting } from '../quotation-flow/SalesRoutingPanel';
 import { SalesQuotationHeader } from './SalesQuotationHeader';
 import { CustomerReplyDialog } from './CustomerReplyDialog';
 import { CloseAsLostDialog, CustomerReplyPanel } from './CustomerReplyPanel';
 import { SalesTechnicalCostingSection } from './SalesTechnicalCostingSection';
+import { salesNowSentence } from './salesStepWords';
 import { useSalesQuotationPage } from './useSalesQuotationPage';
 
 /**
@@ -38,6 +39,10 @@ export const APPLY_TERMS_FIRST = 'You changed the margin or discount. Press Appl
 
 /** Approve pricing pressed while the prices have alarms and no reason is written yet. */
 export const ALARM_REASON_FIRST = 'These prices have alarms. Write why you approve them in the Offer section (at least 10 characters), then press Approve pricing again.';
+
+const SECTION_TABS = SALES_SECTIONS.map((s) => ({ id: s.id, label: s.label }));
+const NOTICE = 'break-words rounded-field border px-3.5 py-2.5 text-[14px]';
+const ERROR = 'border-red-200 bg-error-50 text-error-600';
 
 interface SalesQuotationPageProps {
   inquiryId: string;
@@ -64,7 +69,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   const page = useSalesQuotationPage(inquiryId);
   const { flow, salesQuotation, offer, salesOrder, customerReply, steps } = page;
   const [action, setAction] = useState<FlowAction | null>(null);
-  const [replyDialog, setReplyDialog] = useState<'record' | 'lost' | null>(null);
+  const [replyDialog, setReplyDialog] = useState<'accept' | 'other' | 'lost' | null>(null);
   const [notice, setNotice] = useState<string | null>(openedNotice);
   /** What the user must do before the step they pressed (shown as a warning, not as a success). */
   const [stepWarning, setStepWarning] = useState<string | null>(null);
@@ -116,7 +121,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
     else if (step.kind === 'sales_order') await salesOrder.create();
     else if (step.kind === 'customer_reply' || step.kind === 'close_lost') {
       customerReply.clearError();
-      setReplyDialog(step.kind === 'customer_reply' ? 'record' : 'lost');
+      setReplyDialog(step.kind === 'customer_reply' ? 'accept' : 'lost');
     }
     else {
       // The offer's result (and any reason it was refused) shows in the Offer section.
@@ -134,13 +139,13 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   };
 
   return (
-    <div className="space-y-3" data-testid="sales-quotation-page">
-      <button type="button" className="eq-btn2" onClick={() => onBackToList(flow?.inquiryId ?? inquiryId)} data-testid="sales-back-to-quotations">
+    <div className="space-y-4" data-testid="sales-quotation-page">
+      <button type="button" className="eq-link inline-flex items-center gap-1.5 text-[13px]" onClick={() => onBackToList(flow?.inquiryId ?? inquiryId)} data-testid="sales-back-to-quotations">
         <ArrowLeft className="h-4 w-4" aria-hidden />
         Back to quotations
       </button>
       {!flow && page.flowState === 'error' && (
-        <div className="flex flex-wrap items-center gap-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="sales-quotation-load-error">
+        <div className={`flex flex-wrap items-center gap-3 ${NOTICE} ${ERROR}`} role="alert" data-testid="sales-quotation-load-error">
           <span className="flex-1">{page.flowError ?? 'This quotation could not be opened.'}</span>
           {page.flowNotFound ? (
             <button type="button" className="eq-btn2" onClick={() => onBackToList(inquiryId)} data-testid="sales-load-error-back">
@@ -153,7 +158,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
           )}
         </div>
       )}
-      {!flow && page.flowState !== 'error' && <p className="text-[13px] text-slate-500">Loading quotation…</p>}
+      {!flow && page.flowState !== 'error' && <p className="text-[14px] text-muted">Loading quotation…</p>}
       {flow && (
         <>
           <SalesQuotationHeader
@@ -161,6 +166,11 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             steps={steps}
             customerReference={page.record?.inquiry.customerReference ?? null}
             offerTotal={offerTotal}
+            sentence={salesNowSentence(flow, steps, { termsChanged: offer.priceTermsChanged, returned: offer.quotation?.commercialOfferStatus === 'RETURNED' })}
+            onOtherReply={() => {
+              customerReply.clearError();
+              setReplyDialog('other');
+            }}
             busy={offer.loading || salesOrder.busy || customerReply.busy}
             onStep={(s) => void runStep(s)}
             take={{
@@ -174,33 +184,33 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             }}
           />
           {notice && (
-            <p className="border border-green-200 bg-green-50 px-3 py-2 text-[13px] text-green-800" role="status">
+            <p className={`${NOTICE} border-success-100 bg-success-50 text-success-700`} role="status">
               {notice}
             </p>
           )}
           {stepWarning && !(stepWarning === APPLY_TERMS_FIRST && !offer.priceTermsChanged) && (
-            <p className="border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" role="alert" data-testid="sales-step-warning">
+            <p className={`${NOTICE} border-warning-100 bg-near-tint text-near`} role="alert" data-testid="sales-step-warning">
               {stepWarning}
             </p>
           )}
           {takeError && (
-            <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="sales-take-error">
+            <p className={`${NOTICE} ${ERROR}`} role="alert" data-testid="sales-take-error">
               {takeError}
             </p>
           )}
-          {page.flowError && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{page.flowError}</p>}
-          {salesOrder.error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{salesOrder.error}</p>}
+          {page.flowError && <p className={`${NOTICE} ${ERROR}`} role="alert">{page.flowError}</p>}
+          {salesOrder.error && <p className={`${NOTICE} ${ERROR}`} role="alert">{salesOrder.error}</p>}
           {salesOrder.existingNumber && (
-            <p className="text-[13px] text-slate-700" data-testid="sales-quotation-order">
-              Sales Order <span className="font-mono font-semibold">{salesOrder.existingNumber}</span>
+            <p className="text-[14px] text-ink" data-testid="sales-quotation-order">
+              Sales Order <span className="font-semibold">{salesOrder.existingNumber}</span>
             </p>
           )}
           {salesOrder.existingNumber && <SalesOrderRevisionsPanel token={page.token} salesOrder={salesOrder.existingNumber} onChanged={() => void page.refreshAll()} />}
           {/* A revised version has no order of its own: the family's order (made from an earlier version) and its waiting amendment are shown here. */}
           {!salesOrder.existingNumber && familyOrder && (
             <>
-              <p className="text-[13px] text-slate-700" data-testid="sales-quotation-family-order">
-                Sales Order <span className="font-mono font-semibold">{familyOrder}</span> (made from an earlier version of this quotation)
+              <p className="text-[14px] text-ink" data-testid="sales-quotation-family-order">
+                Sales Order <span className="font-semibold">{familyOrder}</span> (made from an earlier version of this quotation)
               </p>
               <SalesOrderRevisionsPanel token={page.token} salesOrder={familyOrder} onChanged={() => void page.refreshAll()} />
             </>
@@ -209,17 +219,14 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
           <CableMarks token={page.token} inquiryId={flow.inquiryId} />
           {/* Urgent (R13-5) matters in every section, so it sits above the tabs. */}
           <UrgentPanel token={page.token} inquiryId={flow.inquiryId} onChanged={() => void page.refreshAll()} />
-          <div className="eq-panel eq-panel-in">
-            <Tabs
-              className="px-4"
-              label="Quotation sections"
-              activeId={section}
-              onChange={(id) => changeSection(id as SalesSection)}
-              items={SALES_SECTIONS.map((s) => ({ id: s.id, label: s.label }))}
-            />
-          </div>
+          <Tabs
+            label="Quotation sections"
+            activeId={section}
+            onChange={(id) => changeSection(id as SalesSection)}
+            items={SECTION_TABS}
+          />
           {section === 'details' && (
-            <>
+            <div className={`grid items-start gap-4 ${canEditRouting(flow, page.isSales) ? 'lg:grid-cols-2' : ''}`}>
               <SalesOwnerPanel token={page.token} detail={flow} onChanged={() => void page.refreshAll()} />
               <SalesRoutingPanel
                 token={page.token}
@@ -230,7 +237,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
                   void page.refreshAll();
                 }}
               />
-            </>
+            </div>
           )}
           {section === 'offer' && <CustomerReplyPanel reply={customerReply.state} loadError={page.customerReplyLoadError} />}
           {section === 'technical' && (
@@ -255,7 +262,8 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             }}
           />
           <CustomerReplyDialog
-            open={replyDialog === 'record'}
+            open={replyDialog === 'accept' || replyDialog === 'other'}
+            startWith={replyDialog === 'other' ? 'REJECT' : 'ACCEPT'}
             busy={customerReply.busy}
             error={customerReply.error}
             onClose={() => setReplyDialog(null)}

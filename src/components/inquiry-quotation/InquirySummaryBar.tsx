@@ -94,23 +94,23 @@ export const InquirySummaryBar: React.FC<InquirySummaryBarProps> = ({
           }`}
         >
           <p
-            className={`text-[11px] font-semibold leading-tight ${
-              card.isHighlight ? 'text-line-strong font-bold' : 'text-slate-500'
+            className={`text-[12px] font-semibold leading-tight ${
+              card.isHighlight ? 'text-line-strong font-semibold' : 'text-muted'
             }`}
           >
             {card.label}
           </p>
           <p
-            className={`text-xl font-bold mt-1 whitespace-nowrap ${
-              card.isHighlight ? 'text-white font-black' : 'text-brand-800'
+            className={`text-xl font-semibold mt-1 whitespace-nowrap ${
+              card.isHighlight ? 'text-white font-semibold' : 'text-brand-800'
             }`}
           >
             {card.value}
           </p>
           {card.helper && (
             <p
-              className={`text-[10px] mt-1 break-words ${
-                card.isHighlight ? 'text-line-strong font-medium' : 'text-slate-400'
+              className={`text-[12px] mt-1 break-words ${
+                card.isHighlight ? 'text-line-strong font-medium' : 'text-muted'
               }`}
             >
               {card.helper}

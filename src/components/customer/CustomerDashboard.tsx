@@ -4,16 +4,19 @@ import { CustomerPortalTab, SalesOrderStatus, SystemNotification } from '../../t
 import { useAuth } from '../../context/AuthContext';
 import { fetchV2Inquiries, type V2InquiryDto } from '../../services/v2InquiryConfigurationApiService';
 import { listCustomerSalesOrders } from '../../services/customerPortalApiService';
+import { fetchCommercialQuotations, type CommercialQuotationListDto } from '../../services/commercialInquiryApiService';
 import { customerFirstName } from '../../app/customerPortalNav';
 import { customerInquiryDetailPath } from '../../app/shellRoutes';
 import { createCustomerInquiry } from '../../services/customerInquiryCreation';
 import { CustomerHomeHero } from './CustomerHomeHero';
+import { CustomerHomeOfferCard } from './CustomerHomeOfferCard';
 import { CustomerHomeKpis } from './CustomerHomeKpis';
 import { CustomerHomeInquiryTrend } from './CustomerHomeInquiryTrend';
 import { CustomerHomeRecentInquiries } from './CustomerHomeRecentInquiries';
 import { CustomerHomeQuickActions } from './CustomerHomeQuickActions';
 import { CustomerHomeAnnouncements } from './CustomerHomeAnnouncements';
 import { CustomerHomeProductCategories } from './CustomerHomeProductCategories';
+import { Card } from '../ui/Card';
 
 interface CustomerDashboardProps {
   onNavigateTab: (
@@ -34,6 +37,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
   const [quotedTotal, setQuotedTotal] = useState(0);
   const [openOrders, setOpenOrders] = useState(0);
   const [deliveredOrders, setDeliveredOrders] = useState(0);
+  const [submittedOffers, setSubmittedOffers] = useState<CommercialQuotationListDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,6 +68,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
       setInquiryTotal(0);
       setQuotedTotal(0);
       setInquiries([]);
+      setSubmittedOffers([]);
       setOpenOrders(0);
       setDeliveredOrders(0);
       setError('Sign in to view your inquiries.');
@@ -74,8 +79,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
       fetchV2Inquiries(jwtToken, { pageSize: 50 }),
       fetchV2Inquiries(jwtToken, { pageSize: 1, status: 'QUOTED' }),
       listCustomerSalesOrders(jwtToken).catch(() => []),
+      // The Quotations tab's list. The home still opens when it cannot be read.
+      fetchCommercialQuotations(jwtToken, { isCurrent: true, bucket: 'SUBMITTED' }).catch(() => ({ quotations: [] })),
     ])
-      .then(([inquiryRes, quotedRes, salesOrders]) => {
+      .then(([inquiryRes, quotedRes, salesOrders, offers]) => {
+        setSubmittedOffers(offers.quotations || []);
         setInquiries(inquiryRes.inquiries);
         setInquiryTotal(inquiryRes.total);
         setQuotedTotal(quotedRes.total);
@@ -90,13 +98,18 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
   }, [jwtToken]);
 
   return (
-    <div className="space-y-4 pb-6">
-      {/* Item 10.1 / 10.2: CustomerHomeHero is the shared PageHeader plus the ActionBar (New Inquiry). */}
+    <div className="space-y-[18px] pb-6">
       <CustomerHomeHero
         firstName={firstName}
         onNewInquiry={handleNewInquiry}
         creatingInquiry={creatingInquiry}
         error={createError}
+      />
+
+      <CustomerHomeOfferCard
+        quotations={submittedOffers}
+        onOpen={(inquiryId) => navigate(customerInquiryDetailPath(inquiryId), { state: { tab: 'quotation' } })}
+        onViewAll={() => onNavigateTab('price_estimation', { status: 'QUOTED' })}
       />
 
       <CustomerHomeKpis
@@ -105,14 +118,18 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
         onNavigateTab={onNavigateTab}
       />
 
-      <CustomerHomeQuickActions onNavigateTab={onNavigateTab} />
+      {!loading && !error && inquiryTotal === 0 ? (
+        <Card title="Next step">
+          <p className="text-sm text-ink">Create your first inquiry, or look through the product catalog.</p>
+        </Card>
+      ) : null}
 
-      {/* Row 1: Inquiry Trend (spans 3 cols) + Recent Inquiries (spans 2 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-stretch">
-        <div className="lg:col-span-3 min-w-0">
+      <div className="grid grid-cols-1 items-start gap-[18px] lg:grid-cols-5">
+        <div className="min-w-0 space-y-[18px] lg:col-span-3">
           <CustomerHomeInquiryTrend inquiries={inquiries} loading={loading} />
+          <CustomerHomeProductCategories />
         </div>
-        <div className="lg:col-span-2 min-w-0">
+        <div className="min-w-0 space-y-[18px] lg:col-span-2">
           <CustomerHomeRecentInquiries
             inquiries={inquiries}
             loading={loading}
@@ -120,21 +137,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
             onViewAll={() => onNavigateTab('price_estimation')}
             onCreate={() => onNavigateTab('price_estimation')}
           />
+          <CustomerHomeAnnouncements notifications={notifications} onViewAll={() => onNavigateTab('support')} />
         </div>
       </div>
 
-      {/* Row 2: Product Categories (spans 3 cols) + Announcements (spans 2 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-stretch">
-        <div className="lg:col-span-3 min-w-0">
-          <CustomerHomeProductCategories />
-        </div>
-        <div className="lg:col-span-2 min-w-0">
-          <CustomerHomeAnnouncements
-            notifications={notifications}
-            onViewAll={() => onNavigateTab('support')}
-          />
-        </div>
-      </div>
+      <CustomerHomeQuickActions onNavigateTab={onNavigateTab} />
     </div>
   );
 };

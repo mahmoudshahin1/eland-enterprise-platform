@@ -113,20 +113,20 @@ export const InquiryCuttingDrumSelectionModal: React.FC<InquiryCuttingDrumSelect
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-brand-900/70 p-4 animate-fade-in">
-      <div className="bg-white rounded-panel border border-slate-200 w-full max-w-[1440px] text-xs max-h-[92vh] overflow-y-auto">
+      <div className="bg-white rounded-panel border border-slate-200 w-full max-w-[1440px] text-[13px] max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-1.5 rounded-field bg-brand-500 text-white shrink-0">
               <Ruler className="h-4 w-4" />
             </div>
-            <h3 className="font-bold text-sm text-slate-900 font-display">
+            <h3 className="font-semibold text-sm text-slate-900 font-display">
               {CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-btn text-slate-400 hover:text-slate-700"
+            className="p-1 rounded-btn text-muted hover:text-slate-700"
             aria-label="Close cutting length and drum selection"
           >
             <X className="h-4 w-4" />
@@ -153,7 +153,7 @@ export const InquiryCuttingDrumSelectionModal: React.FC<InquiryCuttingDrumSelect
             type="button"
             onClick={onDone}
             data-testid="drum-selection-done"
-            className="h-8 px-4 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors"
+            className="eq-btn"
           >
             Done
           </button>

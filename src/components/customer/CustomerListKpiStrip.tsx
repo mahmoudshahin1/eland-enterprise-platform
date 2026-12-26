@@ -1,15 +1,8 @@
 import React from 'react';
 import type { KpiCardDefinition, KpiTone } from '../../domain/customerListKpi';
+import { CustomerStats, type CustomerStat } from './CustomerStats';
 
-/** Top-border accent per tone (redesign KPI card: white card, 4px coloured top edge). */
-const TONE_ACCENT: Record<KpiTone, string> = {
-  neutral: '#0050a2',
-  info: '#d97706',
-  success: '#1e8e3e',
-  copper: '#f05335',
-  error: '#b93a22',
-  muted: '#99b9da',
-};
+const STAT_TONE: Partial<Record<KpiTone, CustomerStat['tone']>> = { success: 'done', copper: 'done' };
 
 interface CustomerListKpiStripProps {
   cards: readonly KpiCardDefinition<string>[];
@@ -28,31 +21,19 @@ export const CustomerListKpiStrip: React.FC<CustomerListKpiStripProps> = ({
   selected,
   onSelect,
 }) => (
-  <div
-    className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-none xl:grid-flow-col xl:auto-cols-fr gap-2"
-    role="group"
-    aria-label="Status summary"
-  >
-    {cards.map((card) => {
+  <CustomerStats
+    label="Status summary"
+    stats={cards.map((card) => {
       const isTotal = card.bucket === 'TOTAL';
-      const value = isTotal ? total : buckets[card.bucket] ?? 0;
-      const active = isTotal ? selected === '' : selected === card.bucket;
-      return (
-        <button
-          key={card.bucket}
-          type="button"
-          title={card.caption ? `${card.label}: ${card.caption}` : card.label}
-          aria-pressed={active}
-          onClick={() => onSelect(isTotal ? '' : card.bucket)}
-          style={{ borderTopColor: TONE_ACCENT[card.tone] }}
-          className={`min-w-0 flex flex-col items-start gap-1 text-start border-t-4 px-4 py-3 transition-colors ${
-            active ? 'border-x-2 border-b-2 border-x-brand-500 border-b-brand-500 bg-brand-50' : 'border-x border-b border-x-line border-b-line bg-white hover:bg-brand-50'
-          }`}
-        >
-          <span className="block max-w-full truncate whitespace-nowrap text-[12px] text-muted">{card.label}</span>
-          <span className="block text-[28px] leading-tight tabular-nums text-ink">{value}</span>
-        </button>
-      );
+      return {
+        id: card.bucket,
+        label: card.label,
+        value: isTotal ? total : (buckets[card.bucket] ?? 0),
+        tone: STAT_TONE[card.tone] ?? 'info',
+        title: card.caption ? `${card.label}: ${card.caption}` : card.label,
+        pressed: isTotal ? selected === '' : selected === card.bucket,
+        onClick: () => onSelect(isTotal ? '' : card.bucket),
+      };
     })}
-  </div>
+  />
 );

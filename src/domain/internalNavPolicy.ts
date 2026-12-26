@@ -158,11 +158,6 @@ export function isMasterDataSectionShown(section: string, roles: readonly string
   return !readers || focused.length === 0 || focused.some((role) => readers.includes(role));
 }
 
-/** The V2 Platform is a parallel admin shell: only system administrators see it (feedback item 28). */
-export function isV2PlatformAllowed(roles: readonly string[]): boolean {
-  return isSystemAdministrator(roles);
-}
-
 /**
  * R13-1: the whole-company "Across the company" view (every department's numbers, not only the reader's own) is
  * for management only — the system administrator, the Auditor and the Report viewer. Every other internal role

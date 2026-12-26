@@ -36,7 +36,7 @@ export const GenerateQuotationHeaderButton: React.FC<GenerateQuotationRule & { o
     <button
       type="button"
       onClick={onGenerate}
-      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-btn text-xs font-bold border border-brand-300 text-brand-700 bg-brand-50/40 hover:bg-brand-50 transition-colors"
+      className="eq-btn2"
     >
       <FileCheck2 className="h-3.5 w-3.5" />
       <span>Generate Quotation</span>

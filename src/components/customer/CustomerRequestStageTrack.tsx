@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check } from 'lucide-react';
+import { Steps } from '../ui';
 import {
   customerRequestStageLine,
   customerRequestSteps,
@@ -7,6 +7,8 @@ import {
   type CustomerRequestStage,
 } from '../../domain/customerRequestStage';
 import { useCustomerRequestStage, type LoadCustomerRequestStage } from './useCustomerRequestStage';
+
+const STEP_STATE = { done: 'done', current: 'now', upcoming: 'todo' } as const;
 
 /**
  * "Where your request is": the five stages of an Eland (VIP) request, by department only (owner decision 18 Dec).
@@ -28,32 +30,14 @@ export function CustomerRequestStageTrack({
   if (!isCustomerRequestStage(stage)) return null;
   const steps = customerRequestSteps(stage);
   return (
-    <section aria-label="Where your request is" data-testid="customer-request-stage" className="border border-line bg-white px-4 py-3">
+    <section aria-label="Where your request is" data-testid="customer-request-stage" className="eq-panel eq-panel-pad flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xs font-bold text-brand-700">Where your request is</h2>
-        <p className="text-xs text-slate-600" data-testid="customer-request-stage-line">
+        <h2 className="eq-h2">Where your request is</h2>
+        <p className="text-[14px] text-muted" data-testid="customer-request-stage-line">
           {customerRequestStageLine(stage)}
         </p>
       </div>
-      <ol className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-2">
-        {steps.map((step, i) => (
-          <li key={step.stage} className="flex items-center gap-1" aria-current={step.state === 'current' ? 'step' : undefined} data-state={step.state}>
-            {i > 0 && <span aria-hidden className={`h-px w-4 sm:w-6 ${step.state === 'upcoming' ? 'bg-slate-200' : 'bg-brand-400'}`} />}
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold ${
-                step.state === 'current'
-                  ? 'bg-brand-700 text-white'
-                  : step.state === 'done'
-                    ? 'bg-brand-50 text-brand-700'
-                    : 'text-slate-400'
-              }`}
-            >
-              {step.state === 'done' && <Check className="h-3 w-3" aria-hidden />}
-              {step.label}
-            </span>
-          </li>
-        ))}
-      </ol>
+      <Steps label="Where your request is" items={steps.map((step) => ({ title: step.label, state: STEP_STATE[step.state] }))} />
     </section>
   );
 }

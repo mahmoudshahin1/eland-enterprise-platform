@@ -29,13 +29,9 @@ import {
   internalTabFromPath,
   isDesignPreviewPath,
   isProfilePath,
-  resolveAuthenticatedShellKind,
   resolveShellNavigation,
   PAGE_NOT_FOUND_STATE_KEY,
 } from './app/shellRoutes';
-import { V2Shell } from './components/v2/V2Shell';
-import { V2CustomerProductShell } from './components/v2/V2CustomerProductShell';
-import { V2InternalProductShell } from './components/v2/V2InternalProductShell';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
 import { BackButton } from './components/layout/BackButton';
@@ -451,17 +447,6 @@ function AuthenticatedApp() {
   if (decision.action === 'redirect') {
     // An address that is no page of the app: the landing page says so in one line instead of a silent redirect.
     return <Navigate to={decision.to} replace state={decision.notFound ? { [PAGE_NOT_FOUND_STATE_KEY]: location.pathname } : undefined} />;
-  }
-
-  const shellKind = resolveAuthenticatedShellKind(location.pathname);
-  if (shellKind === 'v2_customer') {
-    return <V2CustomerProductShell />;
-  }
-  if (shellKind === 'v2_internal') {
-    return <V2InternalProductShell />;
-  }
-  if (shellKind === 'v2_platform') {
-    return <V2Shell />;
   }
 
   return <AuthenticatedShell />;

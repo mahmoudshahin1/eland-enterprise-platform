@@ -336,8 +336,6 @@ describe('Phase 6: inquiry list columns and rows that open on click', () => {
     for (const rel of [
       'components/inquiry-quotation/CommercialInquiryList.tsx',
       'components/inquiry-quotation/InquiryVersionRows.tsx',
-      'components/v2/customer/V2CustomerQuotationsPage.tsx',
-      'components/v2/customer/V2CustomerInquiryListView.tsx',
     ]) {
       assert.match(src(rel), /if \(shouldOpenOnRowClick\(event\)\)/, rel);
     }

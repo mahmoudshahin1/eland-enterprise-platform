@@ -278,7 +278,7 @@ describe('Sales quotation page: the steps', { skip }, () => {
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
     await waitForStep(ui, 'Approve pricing');
     const path = ui.byTestId('sales-quotation-header').querySelector('[data-testid="techquote-stage-strip"]')!;
-    assert.deepEqual([...path.querySelectorAll('li')].map((li) => li.getAttribute('data-state')), ['done', 'done', 'done', 'current']);
+    assert.deepEqual([...path.querySelectorAll('li')].map((li) => li.getAttribute('data-state')), ['done', 'done', 'done', 'now']);
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="terms-discount-all"]')), 'the boxes');
     await typeInto(ui.byTestId('terms-discount-all') as never, '10');
     await ui.click(nextStep(ui)!);

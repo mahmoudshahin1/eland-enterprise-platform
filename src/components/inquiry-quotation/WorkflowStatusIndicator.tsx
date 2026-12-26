@@ -56,7 +56,7 @@ export function WorkflowStatusIndicator({ inquiryId, className = '', refreshToke
 
   return (
     <div
-      className={`rounded-panel border border-brand-200 bg-brand-50/80 px-3 py-2 text-xs text-brand-900 ${className}`}
+      className={`rounded-panel border border-brand-200 bg-brand-50/80 px-3 py-2 text-[13px] text-brand-900 ${className}`}
       title="STANDARD_WORKFLOW status"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -79,7 +79,7 @@ export function WorkflowStatusIndicator({ inquiryId, className = '', refreshToke
             return (
               <span
                 key={step.stepCode}
-                className={` border px-2 py-0.5 text-[10px] font-medium ${
+                className={` border px-2 py-0.5 text-[12px] font-medium ${
                   active
                     ? 'border-brand-500 bg-white text-brand-800'
                     : done

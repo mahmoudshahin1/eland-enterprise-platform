@@ -12,12 +12,12 @@ export const InquiryTabVersionStrip: React.FC<{
   readOnlyEarlier: boolean;
 }> = ({ inquiry, tab, readOnlyEarlier }) => (
   <div
-    className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/60 px-4 py-2 text-[11px] text-slate-600"
+    className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/60 px-4 py-2 text-[12px] text-slate-600"
     data-testid="inquiry-tab-version"
   >
     <span className="font-semibold">
       {DOCUMENT_TABS.includes(tab) ? 'Documents and offer for' : 'Showing'}{' '}
-      <span className="font-mono">{inquiry.inquiryNumber}</span>
+      <span className="tabular-nums">{inquiry.inquiryNumber}</span>
     </span>
     <VersionLabel version={inquiry} />
     {readOnlyEarlier && <span className="font-semibold text-amber-700">Read-only version</span>}

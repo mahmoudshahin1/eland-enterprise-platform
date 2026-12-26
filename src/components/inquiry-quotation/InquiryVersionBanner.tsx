@@ -25,16 +25,16 @@ export const InquiryVersionBanner: React.FC<{
       <div
         role="status"
         data-testid="inquiry-version-banner"
-        className="flex flex-wrap items-center gap-2 rounded-panel border border-accent-500 bg-orange-50 px-4 py-2.5 text-xs text-brand-900"
+        className="flex flex-wrap items-center gap-2 rounded-panel border border-accent-500 bg-orange-50 px-4 py-2.5 text-[13px] text-brand-900"
       >
         <Lock className="h-3.5 w-3.5 text-accent-700" aria-hidden="true" />
-        <span className="font-bold">
+        <span className="font-semibold">
           You're viewing V{view.versionNo}; V{newest.versionNo} is the newest.
         </span>
         <span>This version is read-only. To change it, copy it to a new version, which becomes the newest.</span>
         <button
           type="button"
-          className="font-bold text-brand-700 underline underline-offset-2 hover:text-brand-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+          className="font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
           onClick={() => onOpenVersion?.(newest.id)}
         >
           Open V{newest.versionNo}
@@ -42,7 +42,7 @@ export const InquiryVersionBanner: React.FC<{
         {staff.onCopy && (
           <button
             type="button"
-            className="ml-auto inline-flex items-center px-3 py-1.5 text-xs font-bold bg-brand-500 text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="eq-btn min-h-[34px] px-3 text-[13px] ml-auto"
             onClick={staff.onCopy}
             disabled={Boolean(staff.copyDisabledReason)}
             title={staff.copyDisabledReason || undefined}
@@ -60,9 +60,9 @@ export const InquiryVersionBanner: React.FC<{
     <div
       role="status"
       data-testid="inquiry-version-banner"
-      className="flex flex-wrap items-center gap-2 rounded-panel border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700"
+      className="flex flex-wrap items-center gap-2 rounded-panel border border-slate-200 bg-slate-50 px-4 py-2.5 text-[13px] text-slate-700"
     >
-      {view.isSuperseded ? <History className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" /> : <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />}
+      {view.isSuperseded ? <History className="h-3.5 w-3.5 text-muted" aria-hidden="true" /> : <Lock className="h-3.5 w-3.5 text-muted" aria-hidden="true" />}
       <VersionLabel version={inquiry} />
       {view.isSuperseded ? (
         <span>
@@ -74,7 +74,7 @@ export const InquiryVersionBanner: React.FC<{
               {' '}The current version is{' '}
               <button
                 type="button"
-                className="font-bold text-brand-700 underline underline-offset-2 hover:text-brand-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                className="font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
                 onClick={() => view.currentVersion && onOpenVersion?.(view.currentVersion.id)}
               >
                 V{view.currentVersion.versionNo}

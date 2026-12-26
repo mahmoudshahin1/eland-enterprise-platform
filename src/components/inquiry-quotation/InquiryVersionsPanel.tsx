@@ -42,8 +42,8 @@ export const InquiryVersionsPanel: React.FC<{
   }, [versions, compareVersionA, compareVersionB]);
 
   return (
-    <div className="p-4 sm:p-5 space-y-4 text-xs">
-      <h3 className="font-bold text-slate-800">Versions</h3>
+    <div className="p-4 sm:p-5 space-y-4 text-[13px]">
+      <h3 className="font-semibold text-slate-800">Versions</h3>
       <div className="space-y-2.5">
         {sortInquiryVersionsNewestFirst(versions).map((version) => (
           <div
@@ -55,17 +55,17 @@ export const InquiryVersionsPanel: React.FC<{
                 <VersionLabel version={version} />
                 <StatusBadge status={version.status} label={formatInquiryStatus(version.status, version.commercialMetadata)} />
                 {version.id === inquiry?.id && (
-                  <span className="px-2 py-0.5 rounded-chip bg-slate-100 text-slate-600 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-chip bg-slate-100 text-slate-600 text-[12px] font-semibold">
                     Shown
                   </span>
                 )}
               </div>
-              <p className="text-slate-500 font-mono text-[11px] mt-0.5">{version.inquiryNumber}</p>
+              <p className="text-muted tabular-nums text-[12px] mt-0.5">{version.inquiryNumber}</p>
               <p className="text-slate-600 mt-1">
-                Value: <span className="font-bold">{inquiryVersionValueLabel(version)}</span>
+                Value: <span className="font-semibold">{inquiryVersionValueLabel(version)}</span>
               </p>
             </div>
-            <div className="flex items-center gap-3 sm:text-right text-slate-400 text-[11px]">
+            <div className="flex items-center gap-3 sm:text-right text-muted text-[12px]">
               <div>
                 {!isCustomer && <p>{version.modifiedBy || version.createdBy}</p>}
                 <p>{version.updatedAt ? new Date(version.updatedAt).toLocaleString() : '—'}</p>
@@ -75,7 +75,7 @@ export const InquiryVersionsPanel: React.FC<{
                   <button
                     type="button"
                     onClick={() => setInquiryId(version.id)}
-                    className="px-2.5 py-1 border border-brand-200 text-brand-700 font-bold hover:bg-brand-50"
+                    className="eq-btn2 min-h-[34px] px-3 text-[13px]"
                   >
                     Open
                   </button>
@@ -83,7 +83,7 @@ export const InquiryVersionsPanel: React.FC<{
                   <button
                     type="button"
                     onClick={() => compareWithShownVersion(version.id)}
-                    className="px-2.5 py-1 border border-slate-200 text-slate-700 font-bold hover:bg-slate-50"
+                    className="eq-btn2 min-h-[34px] px-3 text-[13px]"
                   >
                     Compare
                   </button>
@@ -98,12 +98,12 @@ export const InquiryVersionsPanel: React.FC<{
       {/* Version Diff Tool */}
       {versions.length >= 2 && (
         <div className="p-4 rounded-panel border border-blue-200 bg-blue-50/50 space-y-3 mt-4">
-          <p className="font-bold text-blue-900">Compare versions (offer value)</p>
+          <p className="font-semibold text-blue-900">Compare versions (offer value)</p>
           <div className="flex flex-wrap gap-2">
             <select
               value={compareVersionA}
               onChange={(e) => setCompareVersionA(e.target.value)}
-              className="rounded-field border border-slate-300 px-2 py-1.5 bg-white text-xs"
+              className="rounded-field border border-slate-300 px-2 py-1.5 bg-white text-[13px]"
             >
               <option value="">Version A</option>
               {versions.map((v) => (
@@ -115,7 +115,7 @@ export const InquiryVersionsPanel: React.FC<{
             <select
               value={compareVersionB}
               onChange={(e) => setCompareVersionB(e.target.value)}
-              className="rounded-field border border-slate-300 px-2 py-1.5 bg-white text-xs"
+              className="rounded-field border border-slate-300 px-2 py-1.5 bg-white text-[13px]"
             >
               <option value="">Version B</option>
               {versions.map((v) => (
@@ -128,25 +128,25 @@ export const InquiryVersionsPanel: React.FC<{
           {versionCompare && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="p-3 rounded-panel bg-white border border-slate-200">
-                <p className="text-slate-500">V{versionCompare.a.versionNo}</p>
-                <p className="font-bold text-lg text-slate-900">
+                <p className="text-muted">V{versionCompare.a.versionNo}</p>
+                <p className="font-semibold text-lg text-slate-900">
                   {versionCompare.valueA != null
                     ? `${versionCompare.valueA.toLocaleString()} ${versionCompare.a.currency}`
                     : '—'}
                 </p>
               </div>
               <div className="p-3 rounded-panel bg-white border border-slate-200">
-                <p className="text-slate-500">V{versionCompare.b.versionNo}</p>
-                <p className="font-bold text-lg text-slate-900">
+                <p className="text-muted">V{versionCompare.b.versionNo}</p>
+                <p className="font-semibold text-lg text-slate-900">
                   {versionCompare.valueB != null
                     ? `${versionCompare.valueB.toLocaleString()} ${versionCompare.b.currency}`
                     : '—'}
                 </p>
               </div>
               <div className="p-3 rounded-panel bg-white border border-slate-200">
-                <p className="text-slate-500">Difference (B − A)</p>
+                <p className="text-muted">Difference (B − A)</p>
                 <p
-                  className={`font-bold text-lg ${
+                  className={`font-semibold text-lg ${
                     versionCompare.diff != null && versionCompare.diff > 0
                       ? 'text-red-600'
                       : versionCompare.diff != null && versionCompare.diff < 0

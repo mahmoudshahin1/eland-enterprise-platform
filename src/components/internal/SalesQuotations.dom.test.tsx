@@ -27,22 +27,23 @@ function route(call: FetchCall) {
   return undefined;
 }
 
-describe('Sales page tabs (item 29)', { skip }, () => {
+describe('Sales page views (item 29)', { skip }, () => {
   let restore: (() => void) | null = null;
   afterEach(() => {
     restore?.();
     restore = null;
   });
 
-  const tabs = (ui: Awaited<ReturnType<typeof mount>>) =>
-    ui.all('[aria-label="Sales workspace"] [role="tab"]').map((t) => ({ label: (t.textContent || '').replace(/\s*\(\d+\)$/, '').trim(), selected: t.getAttribute('aria-selected') === 'true' }));
+  /** The path over the title ("Home / My Quotations / Customer requests"): the last part is the page itself. */
+  const path = (ui: Awaited<ReturnType<typeof mount>>) =>
+    ui.all('[aria-label="Breadcrumb"] > span').map((t) => (t.textContent || '').replace(/^\//, '').replace(/\s*\(\d+\)$/, '').trim());
+  const here = (ui: Awaited<ReturnType<typeof mount>>) => path(ui).at(-1);
 
   it('shows Home, My Quotations and Customer requests, and one New Quotation button (R5: Home in place of Dashboard)', async () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=requests');
-    assert.deepEqual(tabs(ui).map((t) => t.label), ['Home', 'My Quotations', 'Customer requests']);
-    assert.deepEqual(tabs(ui).find((t) => t.selected)?.label, 'Customer requests');
+    assert.deepEqual(path(ui), ['Home', 'My Quotations', 'Customer requests']);
     // Requests ready for Sales and custom cables back from Costing are one view.
     assert.match(ui.text(), /Requests ready for Sales/);
     assert.match(ui.text(), /Custom cables back from Costing/);
@@ -58,8 +59,11 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     await ui.click(ui.button('My Quotations'));
     assert.equal(ui.where.search, '?tab=quotations');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotations-list"]')), 'the quotations list');
-    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'My Quotations');
+    assert.equal(here(ui), 'My Quotations');
     await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url) === '/api/quotation-flow/sales/quotations'), 'the list read');
+    assert.match(ui.byTestId('sales-open-requests').textContent || '', /^Customer requests \(\d+\)$/, 'the button keeps the count of the requests');
+    await ui.click(ui.byTestId('sales-open-requests'));
+    assert.equal(ui.where.search, '?tab=requests');
     await ui.unmount();
   });
 
@@ -69,7 +73,7 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     // R2: the old Technical Office path link opens the quotation itself (its page; here the path does not take the
     // record, so the register's editor), not the list.
     let ui = await mount(<SalesQuotations />, '/internal/quotations?tab=technical_path&inquiry=q1');
-    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'My Quotations');
+    assert.ok(!path(ui).includes('My Quotations') && !ui.host.querySelector('[data-testid="sales-open-requests"]'), 'an open quotation has its own header');
     assert.equal(ui.host.querySelector('[data-testid="sales-quotations-list"]'), null);
     await ui.waitFor(() => dom.calls.some((c) => pathOf(c.url) === '/api/quotation-flow/quotations/q1'), 'the quotation');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-editor"]')), 'the quotation opened');
@@ -80,7 +84,7 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     await ui.unmount();
 
     ui = await mount(<SalesQuotations />, '/internal/quotations?tab=custom_cables');
-    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'Customer requests');
+    assert.equal(here(ui), 'Customer requests');
     await ui.unmount();
   });
 
@@ -88,7 +92,6 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     const dom = installDom(salesRep, route);
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1');
-    assert.equal(tabs(ui).find((t) => t.selected)?.label, 'My Quotations');
     assert.ok(ui.host.querySelector('[data-testid="sales-quotation-editor"]'));
     await ui.click(ui.byTestId('sales-back-to-quotations'));
     assert.ok(ui.host.querySelector('[data-testid="sales-quotations-list"]'));
@@ -105,7 +108,7 @@ describe('Sales page tabs (item 29)', { skip }, () => {
     const ui2 = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
     await ui2.click(ui2.byTestId('sales-new-inquiry'));
     assert.equal(ui2.where.path, INTERNAL_NEW_INQUIRY_PATH);
-    assert.equal(ui2.host.querySelector('[aria-label="Sales workspace"]'), null, 'New Quotation is its own page');
+    assert.equal(ui2.host.querySelector('[data-testid="sales-new-inquiry"]'), null, 'New Quotation is its own page');
     await ui2.unmount();
   });
 });
@@ -134,7 +137,7 @@ describe('Sales Quotations list: default scope and Owner column (clean-install f
     const last = listCalls(dom.calls).pop()!;
     assert.equal(new URL(last.url, 'http://x').searchParams.get('scope'), null, 'every quotation, not only his own');
     assert.equal(ui.byTestId('sales-path-owner').textContent, 'Rana Rep');
-    assert.ok(ui.all('[data-testid="sales-path-table"] th').some((th) => th.textContent === 'Owner'));
+    assert.ok(ui.all('[data-testid="sales-path-table"] th').some((th) => th.textContent === 'Owner · Region'));
     await ui.unmount();
   });
 

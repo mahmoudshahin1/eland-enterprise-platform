@@ -16,13 +16,8 @@ describe('T20/T21 Cable Lines toolbar and bulk delete', () => {
         isEditable: true,
         isCustomer: true,
         canExport: true,
-        hasSingleSelection: false,
         onAddLine: () => {},
         onExportExcel: () => {},
-        onEditSelected: () => {},
-        onDuplicateSelected: () => {},
-        onMoveUp: () => {},
-        onMoveDown: () => {},
       })
     );
     assert.match(html, /Add Cable Line/);

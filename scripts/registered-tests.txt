@@ -33,6 +33,7 @@ src/components/cable-configurator/v2/components/QuotationSectionV2.offerOwner.do
 src/components/cable-configurator/v2/components/QuotationSectionV2.priceWarnings.dom.test.tsx
 src/components/cable-configurator/v2/components/QuotationSectionV2.pricingApproval.dom.test.tsx
 src/components/cable-configurator/v2/components/drumSelectionSectionV2.test.tsx
+src/components/cable-configurator/v2/components/offerChecklist.test.ts
 src/components/cable-versions/CableVersions.dom.test.tsx
 src/components/common/drumModalCompact.test.ts
 src/components/common/drumSelectionWorkflowPanel.test.tsx
@@ -50,6 +51,7 @@ src/components/custom-cable/CustomCableDrawerWithoutBom.dom.test.tsx
 src/components/customer/CustomerFinancialOfferPanel.dom.test.tsx
 src/components/customer/CustomerHomeHero.test.tsx
 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+src/components/customer/customerInquiryAccess.test.ts
 src/components/customer/customerInquiryChromeGuard.test.ts
 src/components/customer/customerInquiryDetailPresentation.test.ts
 src/components/customer/customerInquiryListPresentation.test.ts
@@ -59,10 +61,12 @@ src/components/customer/customerProductsPage.test.ts
 src/components/customer/customerScreenRules.test.tsx
 src/components/customer/elandPathIsolation.test.tsx
 src/components/customer/supportCenterPresentation.test.ts
+src/components/customer/customerPortalLook.test.tsx
 src/components/dashboard/dashboardModels.test.ts
 src/components/dashboard/dashboards.dom.test.tsx
 src/components/dashboard/look/dashboardsLook.dom.test.tsx
 src/components/fulfillment/SalesOrdersTable.test.tsx
+src/components/fulfillment/salesOrderForm.dom.test.tsx
 src/components/home/HomePage.dom.test.tsx
 src/components/inquiry-quotation/ContainerStudyFreightHidden.dom.test.tsx
 src/components/inquiry-quotation/GenerateQuotationHeaderButton.dom.test.tsx
@@ -94,6 +98,8 @@ src/components/inquiry-quotation/new-quotation/newQuotation.test.tsx
 src/components/inquiry-quotation/new-quotation/newQuotationCatalog.dom.test.tsx
 src/components/inquiry-quotation/salesPageEmbed.test.ts
 src/components/inquiry-quotation/vipContractProductionWorkflow.test.ts
+src/components/inquiry-quotation/commercialInquiryRegister.dom.test.tsx
+src/components/inquiry-quotation/salesLinesReadOnly.dom.test.tsx
 src/components/internal/BusinessRulesPanel.dom.test.tsx
 src/components/internal/BomVersionShown.dom.test.tsx
 src/components/internal/CostingHubHistory.dom.test.tsx
@@ -168,6 +174,7 @@ src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx
 src/components/sales-quotation/salesTimesAndReplyNote.test.tsx
 src/components/sales/CostingSection.dom.test.tsx
 src/components/sales/offerReadiness.test.ts
+src/components/sales/SalesRequests.dom.test.tsx
 src/components/tds/TdsDocument.test.tsx
 src/components/technical-office/QueueViewToggle.test.tsx
 src/components/technical-office/cable-import/TechnicalOfficeCableImport.dom.test.tsx
@@ -180,7 +187,6 @@ src/components/ui/designLayer.test.tsx
 src/components/ui/pilot/DesignPreviewPage.dom.test.tsx
 src/components/ui/useUnsavedChangesGuard.dom.test.tsx
 src/components/ui/v2FoundationPrimitives.test.tsx
-src/components/v2/customer/v2CustomerInquiry.test.tsx
 src/domain/accessPolicy.test.ts
 src/domain/advarisIntegration.test.ts
 src/domain/approvedCableDrum.test.ts
@@ -527,6 +533,7 @@ src/server/costing/materialPriceRequestService.db.test.ts
 src/server/costing/quotationFreightService.db.test.ts
 src/domain/costing/quotationFreight.test.ts
 src/components/quotation-flow/PriceRequestsAndFreight.dom.test.tsx
+src/components/quotation-flow/FlowRoute.test.ts
 src/server/costing/quotationTypedPriceCounts.db.test.ts
 src/server/costing/squareMetreMaterials.db.test.ts
 src/server/costingLineageDurability.test.ts

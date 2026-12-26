@@ -4,9 +4,12 @@ import { afterEach, describe, it } from 'node:test';
 import React from 'react';
 import { installDom, mount, skip } from '../dashboard/domTestHarness';
 import { CommercialFulfillmentWorkspace } from '../fulfillment/CommercialFulfillmentWorkspace';
+import type { CrmNav } from './module/CrmPage';
 import { CrmSettingsView } from './module/CrmSettingsView';
 
 const settings = { lossReasons: ['Price'], competitors: ['X'], automation: {}, stages: Object.fromEntries(['QUALIFYING', 'TECHNICAL_REVIEW', 'QUOTING', 'NEGOTIATION'].map((k) => [k, { probability: 10, idleDays: 7 }])) };
+
+const nav = { go: () => undefined, sections: [] } as unknown as CrmNav;
 
 describe('What only a Sales manager changes', { skip }, () => {
   let dom: ReturnType<typeof installDom> | null = null;
@@ -28,12 +31,12 @@ describe('What only a Sales manager changes', { skip }, () => {
   const tabs = () => ui!.all('button, [role="tab"]').map((el) => el.textContent?.trim());
 
   it('CRM settings and quotas', async () => {
-    const rep = await open('SALES_REPRESENTATIVE', <CrmSettingsView />, '/internal/crm');
+    const rep = await open('SALES_REPRESENTATIVE', <CrmSettingsView nav={nav} />, '/internal/crm');
     assert.match(rep, /Lost reasons/i);
     assert.doesNotMatch(rep, /Save settings|Save quotas/);
     await ui?.unmount();
     dom?.restore();
-    assert.match(await open('SALES_MANAGER', <CrmSettingsView />, '/internal/crm'), /Save settings.*Save quotas/s);
+    assert.match(await open('SALES_MANAGER', <CrmSettingsView nav={nav} />, '/internal/crm'), /Save settings.*Save quotas/s);
   });
 
   it('Direct MTS', async () => {

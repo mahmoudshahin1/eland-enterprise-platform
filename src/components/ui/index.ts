@@ -37,6 +37,7 @@ export type { FieldProps } from './Form';
 
 export { Modal, ModalHeader, Drawer } from './Modal';
 export type { OverlayProps } from './Modal';
+export { FormModal } from './FormModal';
 
 export { PageHeader } from './PageHeader';
 export type { PageHeaderProps, Breadcrumb } from './PageHeader';

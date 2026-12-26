@@ -67,7 +67,7 @@ export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, edit
 
   const input = (value: string, set: (v: string) => void, sign: '+' | '−') => (
     <label className="inline-flex items-center gap-0.5">
-      <span className="text-[11px] font-bold text-slate-500">{sign}</span>
+      <span className="text-[12px] font-semibold text-muted">{sign}</span>
       <input
         type="number"
         min="0"
@@ -80,7 +80,7 @@ export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, edit
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         }}
-        className={`w-12 rounded-field border px-1.5 py-1 text-xs font-semibold tabular-nums text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${
+        className={`w-12 rounded-field border px-1.5 py-1 text-[13px] font-semibold tabular-nums text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${
           value !== '' && parsePercent(value) == null ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'
         }`}
       />
@@ -99,10 +99,10 @@ export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, edit
       >
         {input(plus, setPlus, '+')}
         {input(minus, setMinus, '−')}
-        <span className="text-[11px] text-slate-400">%</span>
+        <span className="text-[12px] text-muted">%</span>
       </div>
       {error && (
-        <p role="alert" className="mt-1 max-w-[12rem] text-[10px] font-semibold text-red-700">
+        <p role="alert" className="mt-1 max-w-[12rem] text-[12px] font-semibold text-red-700">
           {error}
         </p>
       )}

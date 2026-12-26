@@ -1,37 +1,33 @@
-import React from 'react';
+import React, { useId } from 'react';
+import { Field, Input, Select } from '../../ui';
 
 /** R13-7A: the small building blocks the packing and safety screens share. */
 
-export const inputClass = 'w-full border border-line bg-white px-2 py-1 text-[12px] font-normal';
+export const TextInput: React.FC<{ label: string; value: string; onChange: (v: string) => void; required?: boolean; hint?: string; inputMode?: 'decimal' | 'numeric' }> = ({ label, value, onChange, required, hint, inputMode }) => {
+  const id = useId();
+  return (
+    <Field label={label} hint={hint} htmlFor={id} required={required}>
+      <Input id={id} aria-label={label} value={value} inputMode={inputMode} required={required} onChange={(e) => onChange(e.target.value)} />
+    </Field>
+  );
+};
 
-export const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
-  <label className="block text-[11px] font-semibold text-slate-600">
+export const SelectInput: React.FC<{ label: string; value: string; onChange: (v: string) => void; required?: boolean; hint?: string; children: React.ReactNode }> = ({ label, value, onChange, required, hint, children }) => {
+  const id = useId();
+  return (
+    <Field label={label} hint={hint} htmlFor={id} required={required}>
+      <Select id={id} aria-label={label} value={value} required={required} onChange={(e) => onChange(e.target.value)}>
+        {children}
+      </Select>
+    </Field>
+  );
+};
+
+export const CheckInput: React.FC<{ label: string; checked: boolean; onChange: (v: boolean) => void; testId?: string }> = ({ label, checked, onChange, testId }) => (
+  <label className="inline-flex min-h-[36px] items-center gap-2 text-[14px] text-ink">
+    <input type="checkbox" className="h-4 w-4" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={label} data-testid={testId} />
     {label}
-    <div className="mt-1">{children}</div>
-    {hint && <span className="mt-0.5 block text-[10px] font-normal text-slate-500">{hint}</span>}
   </label>
-);
-
-export const TextInput: React.FC<{ label: string; value: string; onChange: (v: string) => void; disabled?: boolean; hint?: string; inputMode?: 'decimal' | 'numeric' }> = ({ label, value, onChange, disabled, hint, inputMode }) => (
-  <Field label={label} hint={hint}>
-    <input className={inputClass} aria-label={label} value={value} disabled={disabled} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
-  </Field>
-);
-
-export const Badge: React.FC<{ tone: 'ok' | 'wait' | 'off'; children: React.ReactNode }> = ({ tone, children }) => (
-  <span
-    className={`inline-block border px-1.5 py-0.5 text-[10px] font-bold ${
-      tone === 'ok' ? 'border-green-700 text-green-700' : tone === 'wait' ? 'border-accent-500 text-accent-700' : 'border-slate-400 text-slate-500'
-    }`}
-  >
-    {children}
-  </span>
-);
-
-export const Notice: React.FC<{ tone?: 'error' | 'info'; children: React.ReactNode }> = ({ tone = 'info', children }) => (
-  <p className={`text-[12px] ${tone === 'error' ? 'font-semibold text-accent-700' : 'text-slate-600'}`} role={tone === 'error' ? 'alert' : undefined}>
-    {children}
-  </p>
 );
 
 /** "" -> null, otherwise the typed text (the server checks it is a number). */

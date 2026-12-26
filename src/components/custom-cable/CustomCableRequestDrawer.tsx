@@ -7,8 +7,9 @@ import type { CustomCableAction } from '../../domain/customCableWorkflow';
 import { ProcessBadge } from '../technical-office/ProcessBadge';
 import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
 import { BomTable, CableSpecs, CommentsList, CustomerCableConfig, EngineerAndTimeline, RequestFacts } from './CustomCableDrawerSections';
-import { BTN_SECONDARY } from './customCableButtonStyles';
+import { Button } from '../ui/Button';
 import { TaskSection, TaskWorkspace } from '../ui/TaskWorkspace';
+import { LoadingState } from '../ui/LoadingState';
 import { ActionBar, type ActionBarAction } from '../ui/ActionBar';
 import { canOfferTakeOrAssign } from '../../domain/customCableQueueRules';
 import { approveAndIssueQuotation, reviseThenIssueQuotation } from '../../services/v2QuotationApiService';
@@ -186,7 +187,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
               <select
                 key="assign"
                 aria-label="Assign to engineer"
-                className="min-h-[36px] border border-brand-500 bg-white px-2 text-[13px] font-semibold text-brand-500"
+                className="eq-input min-w-[180px]"
                 value=""
                 disabled={busy}
                 onChange={(e) => {
@@ -242,20 +243,20 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
         ];
 
   const exportButton = detail?.cable ? (
-    <button type="button" className={BTN_SECONDARY} onClick={() => exportCable(detail)}>
+    <Button variant="secondary" size="sm" onClick={() => exportCable(detail)}>
       Export cable to Excel
-    </button>
+    </Button>
   ) : null;
 
   const loadingOrError = (
     <>
       {error && !detail && (
-        <p role="alert" className="flex items-start gap-1.5 border border-accent-500 bg-accent-50 px-3 py-2 text-xs text-accent-700">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <p role="alert" className="flex items-start gap-1.5 rounded-field border border-error-500 bg-error-50 px-3 py-2 text-[13px] text-error-600">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {error}
         </p>
       )}
-      {!detail && !error && <p className="text-xs text-muted">Loading request details...</p>}
+      {!detail && !error && <LoadingState text="Loading request details…" />}
     </>
   );
 
@@ -287,7 +288,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
             <>
               <TaskSection title="Request">
                 <RequestFacts detail={detail} statusLabel={statusLabel(detail.request.state)} />
-                {detail.request.lastReason && <p className="text-[12px] text-accent-700">Note: {detail.request.lastReason}</p>}
+                {detail.request.lastReason && <p className="text-[13px] font-semibold text-returned">Note: {detail.request.lastReason}</p>}
               </TaskSection>
               <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
                 <TaskSection title="Customer cable configuration">

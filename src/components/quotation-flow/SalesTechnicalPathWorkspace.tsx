@@ -1,9 +1,10 @@
 import React from 'react';
 import { UrgentRequestsPanel } from './UrgentRequestsPanel';
 import { SALES_LIST_PAGE_SIZES } from '../../domain/salesQuotationListFilters';
+import { EmptyState } from '../ui/EmptyState';
 import { Pager } from './FlowBits';
 import { SalesPathTable } from './SalesPathTable';
-import { SalesPathFilterBar, salesFieldCls } from './SalesPathFilterBar';
+import { SalesPathFilterBar } from './SalesPathFilterBar';
 import { SalesPathMoreFilters } from './SalesPathMoreFilters';
 import { salesLinkFilterText } from './salesPathFilters';
 import { useSalesPathList } from './useSalesPathList';
@@ -53,63 +54,64 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   const linkFilterText = salesLinkFilterText({ whereNow: filters.whereNow, sentFrom: filters.sentFrom, approval: filters.approval, state: filters.state });
 
   return (
-    <div className="space-y-4" data-testid="sales-technical-path">
-      <section className="eq-card">
-        <SalesPathFilterBar list={list} />
-        <SalesPathMoreFilters list={list} />
-        {list.openError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{list.openError}</p>}
-
-        {linkFilterText && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-3 py-2 text-[13px] text-ink" data-testid="sales-link-filter">
-            <span>Showing: {linkFilterText}</span>
-            <button type="button" className="text-brand-500 hover:underline" onClick={() => updateFilter({ whereNow: undefined, sentFrom: undefined, approval: undefined, state: undefined })}>
-              Clear
-            </button>
-          </p>
-        )}
-        {list.notice && (
-          <p
-            className={`m-3 flex items-start gap-3 border px-3 py-2 text-[13px] ${list.notice.tone === 'ok' ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-700'}`}
-            role={list.notice.tone === 'ok' ? 'status' : 'alert'}
-            data-testid="sales-list-notice"
-          >
-            <span className="flex-1">{list.notice.text}</span>
-            <button type="button" className="text-brand-500 hover:underline" onClick={list.clearNotice}>Dismiss</button>
-          </p>
-        )}
-        {filters.approval && <UrgentRequestsPanel token={list.token} onOpenQuotation={onOpenQuotation} onChanged={list.reload} />}
-        {list.listError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{list.listError}</p>}
-        {!list.listError && page && rows.length === 0 && <p className="p-4 text-[13px] text-slate-600">No quotations match.</p>}
-        {rows.length > 0 && (
-          <SalesPathTable
-            rows={rows}
-            selectedId={initialInquiryId ?? null}
-            onSelect={onOpenQuotation}
-            take={{ token: list.token, onTaken: list.onTaken, onFailed: list.onTakeFailed }}
-          />
-        )}
-        {!page && list.listLoading && <p className="p-4 text-[13px] text-slate-500">Loading…</p>}
-        {page && (
-          <div className="flex flex-wrap items-center border-t border-line">
-            <div className="min-w-0 flex-1 [&>div]:border-t-0">
-              <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={list.setPage} />
-            </div>
-            <label className="flex items-center gap-2 px-3 py-2 text-[12px] text-slate-600">
-              Rows per page
-              <select
-                className={salesFieldCls}
-                value={String(page.pageSize)}
-                onChange={(e) => updateFilter({ pageSize: Number(e.target.value) })}
-                data-testid="sales-page-size"
-              >
-                {SALES_LIST_PAGE_SIZES.map((n) => (
-                  <option key={n} value={n}>{n}</option>
-                ))}
-              </select>
-            </label>
+    <div className="space-y-[14px]" data-testid="sales-technical-path">
+      {list.notice && (
+        <p
+          className={`flex items-start gap-3 rounded-field px-3.5 py-2.5 text-[14px] text-ink ${list.notice.tone === 'ok' ? 'bg-success-50' : 'bg-error-50'}`}
+          role={list.notice.tone === 'ok' ? 'status' : 'alert'}
+          data-testid="sales-list-notice"
+        >
+          <span className="min-w-0 flex-1 break-words">{list.notice.text}</span>
+          <button type="button" className="eq-link" onClick={list.clearNotice}>Dismiss</button>
+        </p>
+      )}
+      {linkFilterText && (
+        <p className="flex flex-wrap items-center gap-3 rounded-field bg-tint px-3.5 py-2.5 text-[14px] text-ink" data-testid="sales-link-filter">
+          <span className="min-w-0 flex-1 break-words">Showing: {linkFilterText}</span>
+          <button type="button" className="eq-link" onClick={() => updateFilter({ whereNow: undefined, sentFrom: undefined, approval: undefined, state: undefined })}>
+            Clear
+          </button>
+        </p>
+      )}
+      {filters.approval && <UrgentRequestsPanel token={list.token} onOpenQuotation={onOpenQuotation} onChanged={list.reload} />}
+      <SalesPathFilterBar list={list} />
+      {list.openError && <ListError text={list.openError} />}
+      <SalesPathMoreFilters list={list} />
+      {list.listError && <ListError text={list.listError} />}
+      {!list.listError && page && rows.length === 0 && <EmptyState title="No quotations match." />}
+      {rows.length > 0 && (
+        <SalesPathTable
+          rows={rows}
+          selectedId={initialInquiryId ?? null}
+          onSelect={onOpenQuotation}
+          take={{ token: list.token, onTaken: list.onTaken, onFailed: list.onTakeFailed }}
+        />
+      )}
+      {!page && list.listLoading && <p className="text-[14px] text-muted">Loading…</p>}
+      {page && (
+        <div className="flex flex-wrap items-center">
+          <div className="min-w-0 flex-1 [&>div]:border-t-0">
+            <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={list.setPage} />
           </div>
-        )}
-      </section>
+          <label className="flex items-center gap-2 px-3 py-2 text-[13px] text-muted">
+            Rows per page
+            <select
+              className="eq-input"
+              value={String(page.pageSize)}
+              onChange={(e) => updateFilter({ pageSize: Number(e.target.value) })}
+              data-testid="sales-page-size"
+            >
+              {SALES_LIST_PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
     </div>
   );
 };
+
+const ListError: React.FC<{ text: string }> = ({ text }) => (
+  <p className="rounded-field bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600" role="alert">{text}</p>
+);

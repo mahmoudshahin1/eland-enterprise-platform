@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Anchor, Container, Package, RefreshCw, Ship, Truck } from 'lucide-react';
+import { Anchor, Clock, Container, Package, RefreshCw, Ship, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { PageHeader } from '../ui/PageHeader';
+import { Badge, Button, Card, EmptyState, ErrorState, LoadingState, PageHeader, RowNumber, StatCard, Table, Tabs, TBody, Td, Th, THead, Tr, rowTone, type BadgeTone } from '../ui';
 
 type StudySummary = {
   id: string;
@@ -49,23 +49,28 @@ type Overview = {
   }>;
 };
 
-const STATUS_LABEL: Record<Overview['dispatch'][number]['dispatchStatus'], { label: string; cls: string }> = {
-  READY_TO_BOOK: { label: 'Ready to book', cls: 'bg-success-50 text-success-700 border-success-100' },
-  CONTAINER_PLAN_MISSING: { label: 'Container plan missing', cls: 'bg-accent-50 text-accent-700 border-accent-200' },
-  AWAITING_PRODUCTION_RELEASE: { label: 'Awaiting production release', cls: 'bg-brand-50 text-ink border-line-strong' },
+type DispatchStatus = Overview['dispatch'][number]['dispatchStatus'];
+const DISPATCH_STATUS: Record<DispatchStatus, { label: string; tone: BadgeTone }> = {
+  READY_TO_BOOK: { label: 'Ready to book', tone: 'success' },
+  CONTAINER_PLAN_MISSING: { label: 'Container plan missing', tone: 'warning' },
+  AWAITING_PRODUCTION_RELEASE: { label: 'Awaiting production release', tone: 'info' },
 };
+const dispatchRowTone = (status: DispatchStatus) => rowTone({ done: status === 'READY_TO_BOOK', waiting: status === 'CONTAINER_PLAN_MISSING', active: true });
+
+const STUDY_TONE: Record<string, BadgeTone> = { DRAFT: 'warning', VALIDATED: 'info', CONFIRMED: 'success' };
+const studyRowTone = (status: string) => rowTone({ waiting: status === 'DRAFT', active: status === 'VALIDATED', done: status === 'CONFIRMED' });
+const plainWord = (code: string) => code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ');
+const shortDate = (at: string) => new Date(at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
 type Tab = 'dispatch' | 'studies' | 'rates' | 'drums';
-
-const Kpi: React.FC<{ label: string; value: number | string; icon: React.ElementType; tone?: 'orange' }> = ({ label, value, icon: Icon, tone }) => (
-  <div className={`eq-card px-4 py-3 ${tone === 'orange' ? 'border-s-4 border-s-accent-500' : 'border-s-4 border-s-brand-500'}`}>
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[12px] text-muted">{label}</span>
-      <Icon className="h-4 w-4 text-brand-500" aria-hidden />
-    </div>
-    <p className="mt-1 text-[26px] font-semibold tabular-nums text-ink">{value}</p>
-  </div>
-);
+const TABS: Array<{ id: Tab; label: string; count: (d: Overview) => number }> = [
+  { id: 'dispatch', label: 'Dispatch queue', count: (d) => d.dispatch.length },
+  { id: 'studies', label: 'Container studies', count: (d) => d.containerStudies.length },
+  { id: 'rates', label: 'Freight rates (DAP / CIF)', count: (d) => d.freightRates.length },
+  { id: 'drums', label: 'Drum master', count: (d) => d.counts.drums },
+];
+/** A table that stands inside a card: the card already draws the frame. */
+const IN_CARD = 'mt-3 !border-0 !shadow-none';
 
 /**
  * /internal/logistics — Logistics & Dispatch (rc6). Replaces the duplicate of the Production page with live data:
@@ -103,228 +108,42 @@ export const LogisticsWorkspace: React.FC = () => {
   const openOrder = (salesOrderId: string) => navigate(`/internal/order-release?order=${encodeURIComponent(salesOrderId)}`);
 
   return (
-    <div className="space-y-5" data-testid="logistics-workspace">
+    <div className="space-y-4" data-testid="logistics-workspace">
       <PageHeader
+        breadcrumbs={[{ label: 'Home', onClick: () => navigate('/internal') }, { label: 'Logistics & Dispatch' }]}
         title="Logistics & dispatch"
-        description="Turn released orders and their 3D container plans into bookings. Freight rates (DAP / CIF) and the drum master are read live from PostgreSQL."
+        description="Turn released orders and their 3D container plans into bookings. Freight rates (DAP / CIF) and the drum master are always the current ones."
         actions={
-          <button type="button" className="eq-btn2" onClick={() => void load()} disabled={loading}>
+          <Button variant="secondary" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden /> Refresh
-          </button>
+          </Button>
         }
         className="mb-0"
       />
-      {error && <div role="alert" className="border border-accent-500 bg-accent-50 px-3 py-2 text-[14px] text-accent-700">{error}</div>}
+      {error ? <ErrorState title={error} /> : null}
 
-      {data && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <Kpi label="Ready to book" value={data.counts.readyToBook} icon={Ship} tone="orange" />
-          <Kpi label="Plan missing" value={data.counts.planMissing} icon={Container} tone="orange" />
-          <Kpi label="In production release" value={data.counts.awaitingRelease} icon={Truck} />
-          <Kpi label="Container studies" value={data.counts.containerStudies} icon={Container} />
-          <Kpi label="Drums in master" value={data.counts.drums} icon={Package} />
-          <Kpi label="Freight rates" value={data.counts.freightRates} icon={Anchor} />
+      {data ? (
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
+          <StatCard size="compact" icon={Ship} tone="done" label="Ready to book" value={data.counts.readyToBook} />
+          <StatCard size="compact" icon={TriangleAlert} tone="near" label="Plan missing" value={data.counts.planMissing} />
+          <StatCard size="compact" icon={Clock} label="In production release" value={data.counts.awaitingRelease} />
+          <StatCard size="compact" icon={Container} label="Container studies" value={data.counts.containerStudies} />
+          <StatCard size="compact" icon={Package} tone="copper" label="Drums in master" value={data.counts.drums} />
+          <StatCard size="compact" icon={Anchor} tone="honey" label="Freight rates" value={data.counts.freightRates} />
         </div>
-      )}
+      ) : null}
 
-      <div role="tablist" aria-label="Logistics sections" className="eq-tabs flex flex-wrap bg-white border border-line">
-        {(
-          [
-            ['dispatch', 'Dispatch queue'],
-            ['studies', 'Container studies'],
-            ['rates', 'Freight rates (DAP / CIF)'],
-            ['drums', 'Drum master'],
-          ] as Array<[Tab, string]>
-        ).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Logistics sections" items={TABS.map((t) => ({ id: t.id, label: data ? `${t.label} ${t.count(data)}` : t.label }))} activeId={tab} onChange={(id) => setTab(id as Tab)} />
 
-      {!data && !error && <p className="eq-muted">Loading…</p>}
+      {!data && !error ? <LoadingState text="Loading…" /> : null}
+      {data && tab === 'dispatch' ? <DispatchQueue rows={data.dispatch} onOrder={openOrder} onInquiry={openInquiry} /> : null}
+      {data && tab === 'studies' ? <ContainerStudies rows={data.containerStudies} onInquiry={openInquiry} /> : null}
+      {data && tab === 'rates' ? <FreightRates rows={data.freightRates} onManage={() => navigate('/internal/master-data?tab=shipping')} /> : null}
+      {data && tab === 'drums' ? <DrumMaster total={data.counts.drums} rows={data.drumTypes} onOpen={() => navigate('/internal/master-data?tab=drums')} /> : null}
 
-      {data && tab === 'dispatch' && (
-        <section className="eq-card p-0 overflow-x-auto" aria-label="Dispatch queue">
-          <table className="eq-table min-w-[980px]">
-            <thead>
-              <tr>
-                <th>Sales order</th>
-                <th>Customer</th>
-                <th>Incoterm · ship to</th>
-                <th>Requested</th>
-                <th>Container plan</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.dispatch.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="eq-muted">No order has reached production release yet. Released orders appear here with their container plan.</td>
-                </tr>
-              ) : (
-                data.dispatch.map((d) => (
-                  <tr key={d.salesOrderId}>
-                    <td className="font-semibold tabular-nums">{d.salesOrderNumber}</td>
-                    <td>{d.customerName}</td>
-                    <td>{[d.incoterms, d.shipTo].filter(Boolean).join(' · ') || '—'}</td>
-                    <td className="tabular-nums">{d.requestedDeliveryDate ? new Date(d.requestedDeliveryDate).toLocaleDateString() : '—'}</td>
-                    <td>
-                      {d.containerStudy ? (
-                        <>
-                          <div className="font-semibold">{d.containerStudy.containerTypes || `${d.containerStudy.containerCount} containers`}</div>
-                          <div className="eq-muted">
-                            {d.containerStudy.studyNumber} · {d.containerStudy.drums} drums
-                            {d.containerStudy.avgWeightUtilizationPct != null ? ` · ${d.containerStudy.avgWeightUtilizationPct}% weight` : ''}
-                          </div>
-                        </>
-                      ) : (
-                        <span className="eq-muted">No container study</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`border px-2 py-0.5 text-[11px] font-bold ${STATUS_LABEL[d.dispatchStatus].cls}`}>{STATUS_LABEL[d.dispatchStatus].label}</span>
-                    </td>
-                    <td className="whitespace-nowrap">
-                      <div className="flex gap-1.5">
-                        <button type="button" className="eq-btn2 !min-h-[34px] !py-1 !text-[12px]" onClick={() => openOrder(d.salesOrderId)}>
-                          Order release
-                        </button>
-                        {d.inquiryId && (
-                          <button type="button" className="eq-btn !min-h-[34px] !py-1 !text-[12px]" onClick={() => openInquiry(d.inquiryId!)}>
-                            {d.containerStudy ? 'View container plan' : 'Plan containers'}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      {data && tab === 'studies' && (
-        <section className="eq-card p-0 overflow-x-auto" aria-label="Container studies">
-          <table className="eq-table min-w-[980px]">
-            <thead>
-              <tr>
-                <th>Study</th>
-                <th>Inquiry · customer</th>
-                <th>Containers</th>
-                <th>Drums</th>
-                <th>Loaded</th>
-                <th>Weight use</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.containerStudies.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="eq-muted">No container study yet. Studies are created from an inquiry (step 3 · Container study).</td>
-                </tr>
-              ) : (
-                data.containerStudies.map((s) => (
-                  <tr key={s.id}>
-                    <td className="font-semibold tabular-nums">{s.studyNumber}</td>
-                    <td>
-                      {s.inquiryNumber || '—'}
-                      <div className="eq-muted">{s.customerName || ''}</div>
-                    </td>
-                    <td>{s.containerTypes || '—'}</td>
-                    <td className="tabular-nums">{s.drums}</td>
-                    <td className="tabular-nums">{s.loadedWeightKg ? `${Math.round(s.loadedWeightKg).toLocaleString()} kg` : '—'}</td>
-                    <td className="tabular-nums">{s.avgWeightUtilizationPct != null ? `${s.avgWeightUtilizationPct}%` : '—'}</td>
-                    <td>
-                      <span className="border border-line-strong bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-ink">{s.status}</span>
-                    </td>
-                    <td>
-                      <button type="button" className="eq-btn2 !min-h-[34px] !py-1 !text-[12px]" onClick={() => openInquiry(s.inquiryId)}>
-                        Open 3D study
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      {data && tab === 'rates' && (
-        <section className="eq-card p-0 overflow-x-auto" aria-label="Freight rates">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <h2 className="eq-h2">Customer shipping cost rates</h2>
-            <button type="button" className="eq-btn2" onClick={() => navigate('/internal/master-data?tab=shipping')}>
-              Manage rates in Master Data
-            </button>
-          </header>
-          <table className="eq-table min-w-[760px]">
-            <thead>
-              <tr>
-                <th>Customer</th>
-                <th>Delivery point</th>
-                <th>Incoterm</th>
-                <th>Container</th>
-                <th>Amount</th>
-                <th>Effective from</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.freightRates.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="eq-muted">No active freight rate.</td>
-                </tr>
-              ) : (
-                data.freightRates.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.customerName || '—'}</td>
-                    <td>{r.deliveryPoint}</td>
-                    <td>{r.incoterm || '—'}</td>
-                    <td>{r.containerType}</td>
-                    <td className="tabular-nums">{r.amount == null ? '—' : `${r.currency} ${r.amount.toLocaleString()}`}</td>
-                    <td className="tabular-nums">{new Date(r.effectiveFrom).toLocaleDateString()}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      {data && tab === 'drums' && (
-        <section className="eq-card p-0" aria-label="Drum master">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <h2 className="eq-h2">Drum master · {data.counts.drums} drums</h2>
-            <button type="button" className="eq-btn2" onClick={() => navigate('/internal/master-data?tab=drums')}>
-              Open drum master
-            </button>
-          </header>
-          <table className="eq-table">
-            <thead>
-              <tr>
-                <th>Drum type</th>
-                <th>Active drums</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.drumTypes.map((d) => (
-                <tr key={d.drumType}>
-                  <td>{d.drumType}</td>
-                  <td className="tabular-nums">{d.count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-
-      <section className="eq-card border-dashed px-4 py-3" aria-label="External integration">
+      <section className="rounded-panel border border-line bg-tint px-[18px] py-4" aria-label="External integration">
         <h2 className="eq-h2">Carrier booking & shipping documents</h2>
-        <p className="mt-1 text-[13px] text-muted">
+        <p className="mt-1 text-[14px] text-ink">
           External integration — not connected. Bookings, bills of lading and packing lists are issued in D365 F&amp;O / by the forwarder until the
           integration is live; this workspace does not show sample shipments.
         </p>
@@ -332,3 +151,112 @@ export const LogisticsWorkspace: React.FC = () => {
     </div>
   );
 };
+
+const DispatchQueue: React.FC<{ rows: Overview['dispatch']; onOrder: (salesOrderId: string) => void; onInquiry: (inquiryId: string) => void }> = ({ rows, onOrder, onInquiry }) => (
+  <section aria-label="Dispatch queue">
+    <Card title="Dispatch queue" flushBody>
+      {rows.length === 0 ? (
+        <EmptyState title="No order has reached production release yet." hint="Released orders appear here with their container plan." className="m-4" />
+      ) : (
+        <Table raised className={IN_CARD} minWidth={1040}>
+          <THead><Tr><Th>Sales order</Th><Th>Customer</Th><Th>Incoterm · ship to</Th><Th>Requested</Th><Th>Container plan</Th><Th>Status</Th><Th><span className="sr-only">Actions</span></Th></Tr></THead>
+          <TBody>
+            {rows.map((d) => (
+              <Tr key={d.salesOrderId} tone={dispatchRowTone(d.dispatchStatus)}>
+                <Td><RowNumber>{d.salesOrderNumber}</RowNumber></Td>
+                <Td>{d.customerName}</Td>
+                <Td>{[d.incoterms, d.shipTo].filter(Boolean).join(' · ') || '—'}</Td>
+                <Td className="whitespace-nowrap">{d.requestedDeliveryDate ? shortDate(d.requestedDeliveryDate) : '—'}</Td>
+                <Td>
+                  {d.containerStudy ? (
+                    <>
+                      <span className="block font-semibold">{d.containerStudy.containerTypes || `${d.containerStudy.containerCount} containers`}</span>
+                      <span className="block text-[12px] text-muted">
+                        {d.containerStudy.studyNumber} · {d.containerStudy.drums} drums
+                        {d.containerStudy.avgWeightUtilizationPct != null ? ` · ${d.containerStudy.avgWeightUtilizationPct}% weight` : ''}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-muted">No container study</span>
+                  )}
+                </Td>
+                <Td><Badge tone={DISPATCH_STATUS[d.dispatchStatus].tone}>{DISPATCH_STATUS[d.dispatchStatus].label}</Badge></Td>
+                <Td className="whitespace-nowrap">
+                  <span className="flex justify-end gap-1.5">
+                    <Button size="sm" variant="secondary" onClick={() => onOrder(d.salesOrderId)}>Order release</Button>
+                    {d.inquiryId ? <Button size="sm" variant="secondary" onClick={() => onInquiry(d.inquiryId!)}>{d.containerStudy ? 'View container plan' : 'Plan containers'}</Button> : null}
+                  </span>
+                </Td>
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      )}
+    </Card>
+  </section>
+);
+
+const ContainerStudies: React.FC<{ rows: StudySummary[]; onInquiry: (inquiryId: string) => void }> = ({ rows, onInquiry }) => (
+  <section aria-label="Container studies">
+    <Card title="Container studies" flushBody>
+      {rows.length === 0 ? (
+        <EmptyState title="No container study yet." hint="Studies are created from an inquiry (step 3 · Container study)." className="m-4" />
+      ) : (
+        <Table raised className={IN_CARD} minWidth={1000}>
+          <THead><Tr><Th>Study</Th><Th>Inquiry · customer</Th><Th>Containers</Th><Th numeric>Drums</Th><Th numeric>Loaded</Th><Th numeric>Weight use</Th><Th>Status</Th><Th><span className="sr-only">Open</span></Th></Tr></THead>
+          <TBody>
+            {rows.map((s) => (
+              <Tr key={s.id} tone={studyRowTone(s.status)}>
+                <Td><RowNumber>{s.studyNumber}</RowNumber></Td>
+                <Td>{s.inquiryNumber || '—'}<span className="block text-[12px] text-muted">{s.customerName || ''}</span></Td>
+                <Td>{s.containerTypes || '—'}</Td>
+                <Td numeric>{s.drums}</Td>
+                <Td numeric>{s.loadedWeightKg ? `${Math.round(s.loadedWeightKg).toLocaleString()} kg` : '—'}</Td>
+                <Td numeric>{s.avgWeightUtilizationPct != null ? `${s.avgWeightUtilizationPct}%` : '—'}</Td>
+                <Td><Badge tone={STUDY_TONE[s.status] ?? 'neutral'}>{plainWord(s.status)}</Badge></Td>
+                <Td className="text-end"><Button size="sm" variant="secondary" onClick={() => onInquiry(s.inquiryId)}>Open 3D study</Button></Td>
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      )}
+    </Card>
+  </section>
+);
+
+const FreightRates: React.FC<{ rows: Overview['freightRates']; onManage: () => void }> = ({ rows, onManage }) => (
+  <section aria-label="Freight rates">
+    <Card title="Customer shipping cost rates" action={<Button size="sm" variant="secondary" onClick={onManage}>Manage rates in Master Data</Button>} flushBody>
+      {rows.length === 0 ? (
+        <EmptyState title="No active freight rate." className="m-4" />
+      ) : (
+        <Table className={IN_CARD} minWidth={760}>
+          <THead><Tr><Th>Customer</Th><Th>Delivery point</Th><Th>Incoterm</Th><Th>Container</Th><Th numeric>Amount</Th><Th>Effective from</Th></Tr></THead>
+          <TBody>
+            {rows.map((r) => (
+              <Tr key={r.id}>
+                <Td className="font-medium">{r.customerName || '—'}</Td>
+                <Td>{r.deliveryPoint}</Td>
+                <Td>{r.incoterm || '—'}</Td>
+                <Td>{r.containerType}</Td>
+                <Td numeric>{r.amount == null ? '—' : `${r.currency} ${r.amount.toLocaleString()}`}</Td>
+                <Td className="whitespace-nowrap">{shortDate(r.effectiveFrom)}</Td>
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      )}
+    </Card>
+  </section>
+);
+
+const DrumMaster: React.FC<{ total: number; rows: Overview['drumTypes']; onOpen: () => void }> = ({ total, rows, onOpen }) => (
+  <section aria-label="Drum master">
+    <Card title={`Drum master · ${total} drums`} action={<Button size="sm" variant="secondary" onClick={onOpen}>Open drum master</Button>} flushBody>
+      <Table className={IN_CARD}>
+        <THead><Tr><Th>Drum type</Th><Th numeric>Active drums</Th></Tr></THead>
+        <TBody>{rows.map((d) => <Tr key={d.drumType}><Td className="font-medium">{d.drumType}</Td><Td numeric>{d.count}</Td></Tr>)}</TBody>
+      </Table>
+    </Card>
+  </section>
+);

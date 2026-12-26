@@ -9,6 +9,8 @@ import {
   YAxis,
 } from 'recharts';
 import type { V2InquiryDto } from '../../services/v2InquiryConfigurationApiService';
+import { Badge } from '../ui/Badge';
+import { Card } from '../ui/Card';
 import { LoadingState } from '../ui/LoadingState';
 
 function monthKey(date: Date): string {
@@ -54,38 +56,31 @@ export function CustomerHomeInquiryTrend({ inquiries, loading }: CustomerHomeInq
   }, [data]);
 
   return (
-    <section className="bg-white rounded-panel border border-slate-200/80 p-4 flex flex-col justify-between h-full min-w-0">
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <h2 className="eq-h2">Inquiry Trend</h2>
-        <span className="inline-flex items-center bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-          Last 8 Months
-        </span>
-      </div>
-
+    <Card title="Inquiry Trend" action={<Badge>Last 8 Months</Badge>}>
       {loading ? (
-        <LoadingState inline text="Loading trend…" className="flex-1 justify-center py-16" />
+        <LoadingState inline text="Loading trend…" className="justify-center py-16" />
       ) : (
-        <div className="flex-1 w-full min-w-0 min-h-[180px]">
+        <div className="h-[220px] w-full min-w-0">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={data} margin={{ top: 16, right: 12, left: -20, bottom: 0 }}>
               <defs>
                 <linearGradient id="customerInquiryTrendFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#0050a2" stopOpacity={0.32} />
-                  <stop offset="70%" stopColor="#3373b5" stopOpacity={0.08} />
-                  <stop offset="100%" stopColor="#3373b5" stopOpacity={0.0} />
+                  <stop offset="0%" stopColor="var(--color-brand-500)" stopOpacity={0.32} />
+                  <stop offset="70%" stopColor="var(--color-brand-500)" stopOpacity={0.08} />
+                  <stop offset="100%" stopColor="var(--color-brand-500)" stopOpacity={0.0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" vertical={false} />
               <XAxis
                 dataKey="month"
-                tick={{ fontSize: 11, fill: '#64748B', fontWeight: 500 }}
+                tick={{ fontSize: 12, fill: 'var(--color-muted)' }}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
                 domain={[0, maxCount]}
                 allowDecimals={false}
-                tick={{ fontSize: 11, fill: '#6c8db0' }}
+                tick={{ fontSize: 12, fill: 'var(--color-muted)' }}
                 axisLine={false}
                 tickLine={false}
               />
@@ -93,7 +88,7 @@ export function CustomerHomeInquiryTrend({ inquiries, loading }: CustomerHomeInq
                 contentStyle={{
                   fontSize: 12,
                   borderRadius: 12,
-                  border: '1px solid #ccdcec',
+                  border: '1px solid var(--color-line)',
                   boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
                   padding: '8px 12px',
                 }}
@@ -102,16 +97,16 @@ export function CustomerHomeInquiryTrend({ inquiries, loading }: CustomerHomeInq
               <Area
                 type="monotone"
                 dataKey="count"
-                stroke="#0050a2"
+                stroke="var(--color-brand-500)"
                 strokeWidth={2}
                 fill="url(#customerInquiryTrendFill)"
-                dot={{ r: 2.5, fill: '#0050a2', stroke: '#FFFFFF', strokeWidth: 1.5 }}
-                activeDot={{ r: 6, fill: '#0050a2', stroke: '#FFFFFF', strokeWidth: 2.5 }}
+                dot={{ r: 2.5, fill: 'var(--color-brand-500)', stroke: '#FFFFFF', strokeWidth: 1.5 }}
+                activeDot={{ r: 6, fill: 'var(--color-brand-500)', stroke: '#FFFFFF', strokeWidth: 2.5 }}
               />
             </AreaChart>
           </ResponsiveContainer>
         </div>
       )}
-    </section>
+    </Card>
   );
 }

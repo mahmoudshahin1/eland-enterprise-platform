@@ -73,24 +73,24 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
     }
   };
 
-  if (!state) return error ? <p className="text-[13px] text-red-700" role="alert">{error}</p> : null;
+  if (!state) return error ? <p className="text-[13px] text-error-600" role="alert">{error}</p> : null;
   const r = state.request;
   if (!r && !state.canRequest) return null;
   const text = r ? urgentDecisionText(r) : null;
 
   return (
-    <section className="eq-card space-y-2 p-3 text-[13px]" aria-label="Urgent" data-testid="urgent-panel">
+    <section className="eq-panel eq-panel-pad space-y-2 break-words text-[14px]" aria-label="Urgent" data-testid="urgent-panel">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-brand-900">Urgent</span>
+        <span className="font-semibold text-ink">Urgent</span>
         {r ? (
           <span
-            className={`rounded border px-2 py-0.5 text-[12px] font-semibold ${r.status === 'APPROVED' ? 'border-green-600 text-green-700' : r.status === 'REJECTED' ? 'border-red-400 text-red-700' : 'border-amber-500 text-amber-700'}`}
+            className={`rounded-chip px-[9px] py-0.5 text-[12px] font-semibold ${r.status === 'APPROVED' ? 'bg-success-50 text-success-500' : r.status === 'REJECTED' ? 'bg-error-50 text-error-600' : 'bg-near-tint text-near'}`}
             data-testid="urgent-status"
           >
             {URGENT_STATUS_LABEL[r.status]}
           </span>
         ) : (
-          <span className="text-slate-600" data-testid="urgent-status">Not requested</span>
+          <span className="text-muted" data-testid="urgent-status">Not requested</span>
         )}
         {state.canRequest && mode === 'idle' && (
           <button type="button" className="eq-btn2 ml-auto" onClick={() => setMode('request')} data-testid="urgent-request-open">
@@ -98,7 +98,7 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
           </button>
         )}
         {state.canDecide && mode === 'idle' && r && (
-          <span className="ml-auto flex gap-2">
+          <span className="ml-auto flex flex-wrap gap-2">
             <button type="button" className="eq-btn" disabled={busy} onClick={() => void run(() => quotationFlowApi.decideUrgent(token, inquiryId, r.id, { approve: true }))} data-testid="urgent-approve">
               Approve Urgent
             </button>
@@ -109,20 +109,20 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
         )}
       </div>
       {r && (
-        <p className="text-slate-700" data-testid="urgent-summary">
+        <p className="text-ink" data-testid="urgent-summary">
           Requested by {r.requestedByName ?? 'Sales'}: {r.reason}
         </p>
       )}
-      {text && <p className={r?.status === 'PENDING' ? 'text-amber-800' : 'text-slate-700'} data-testid="urgent-note">{text}</p>}
-      {!r && state.cannotRequestReason && <p className="text-slate-600" data-testid="urgent-cannot">{state.cannotRequestReason}</p>}
+      {text && <p className={r?.status === 'PENDING' ? 'text-near' : 'text-ink'} data-testid="urgent-note">{text}</p>}
+      {!r && state.cannotRequestReason && <p className="text-muted" data-testid="urgent-cannot">{state.cannotRequestReason}</p>}
       {(mode === 'request' || mode === 'reject') && (
         <div className="space-y-2" data-testid={mode === 'request' ? 'urgent-request-form' : 'urgent-reject-form'}>
-          <label className="block font-semibold" htmlFor="urgent-reason">
+          <label className="block text-[13px] font-semibold text-ink" htmlFor="urgent-reason">
             {mode === 'request' ? 'Why is it urgent?' : 'Why is it rejected?'}
           </label>
           <textarea
             id="urgent-reason"
-            className="w-full rounded border border-brand-200 p-2"
+            className="eq-input w-full"
             rows={3}
             maxLength={1000}
             value={reason}
@@ -149,7 +149,7 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
           </div>
         </div>
       )}
-      {error && <p className="text-red-700" role="alert" data-testid="urgent-error">{error}</p>}
+      {error && <p className="text-error-600" role="alert" data-testid="urgent-error">{error}</p>}
     </section>
   );
 };

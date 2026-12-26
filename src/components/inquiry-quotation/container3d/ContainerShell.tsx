@@ -40,7 +40,7 @@ function Chip({ position, tone, children }: { position: [number, number, number]
   } as const;
   return (
     <Html position={position} center zIndexRange={LABEL_Z} style={labelStyle}>
-      <span className={`rounded-chip px-2 py-0.5 text-[10px] font-bold ${tones[tone]}`}>{children}</span>
+      <span className={`rounded-chip px-2 py-0.5 text-[12px] font-semibold ${tones[tone]}`}>{children}</span>
     </Html>
   );
 }

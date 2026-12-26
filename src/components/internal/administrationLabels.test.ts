@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { CREATE_USER_FIELD_LABEL, roleOptionLabel } from './AdministrationHub';
+import { CREATE_USER_FIELD_LABEL, roleOptionLabel } from './admin/adminTypes';
 
 describe('Administration: Create user reads in plain words', () => {
   it('labels every field in words, not by its key', () => {
@@ -17,8 +17,9 @@ describe('Administration: Create user reads in plain words', () => {
     assert.equal(roleOptionLabel({ code: 'SALES_MANAGER', name: 'Sales Manager' }), 'Sales Manager');
     assert.equal(roleOptionLabel({ code: 'SALES_MANAGER', name: 'SALES_MANAGER' }), 'Sales Manager');
     assert.equal(roleOptionLabel({ code: 'PLANNING_USER', name: '' }), 'Planning User');
-    const hub = readFileSync('src/components/internal/AdministrationHub.tsx', 'utf8');
-    assert.equal(hub.includes('>{r.code}</option>'), false);
-    assert.match(hub, /<option key=\{r\.code\} value=\{r\.code\}>\{roleOptionLabel\(r\)\}<\/option>/);
+    // The Create user and Edit user dialogs hold the pickers since the page was split into one file per section.
+    const pickers = readFileSync('src/components/internal/admin/UserDialogs.tsx', 'utf8');
+    assert.equal(pickers.includes('>{r.code}</option>'), false);
+    assert.match(pickers, /<option key=\{r\.code\} value=\{r\.code\}>\{roleOptionLabel\(r\)\}<\/option>/);
   });
 });

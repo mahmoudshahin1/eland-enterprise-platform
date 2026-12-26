@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Tabs } from '../../ui/Tabs';
+import { Tabs } from '../../ui';
 import { ContainerSafetyPanel } from './ContainerSafetyPanel';
 import { DrumSafetyPanel } from './DrumSafetyPanel';
 import { PackingOptionsPanel } from './PackingOptionsPanel';
@@ -20,8 +20,8 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
 export const TechnicalOfficePackingData: React.FC = () => {
   const [section, setSection] = useState<Section>('packing');
   return (
-    <div className="space-y-3" data-testid="to-packing-data">
-      <Tabs label="Packing data sections" activeId={section} onChange={(id) => setSection(id as Section)} items={SECTIONS} className="eq-panel px-1" />
+    <div className="space-y-4" data-testid="to-packing-data">
+      <Tabs label="Packing data sections" activeId={section} onChange={(id) => setSection(id as Section)} items={SECTIONS} />
       {section === 'packing' && <PackingOptionsPanel />}
       {section === 'drum-safety' && <DrumSafetyPanel />}
       {section === 'container-safety' && <ContainerSafetyPanel />}

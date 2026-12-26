@@ -1,4 +1,5 @@
 import type { ConfiguratorVerdict } from '../../domain/cableConfigurator/cableConfiguratorEngine';
+import type { BadgeTone } from '../ui';
 import { CONFIGURATOR_FIELDS, type ConfiguratorSelections } from '../../domain/cableConfigurator/cableConfiguratorFields';
 
 /** Build via parameters (rc7): result card states of the canvas VipParams board. */
@@ -13,16 +14,14 @@ export function buildResultStatus(input: {
   pending: boolean;
   matchTotal: number;
   partialMatchTotal: number | null;
-}): { status: BuildResultStatus; label: string; text: string; bg: string; fg: string; color: string } {
+}): { status: BuildResultStatus; label: string; text: string; tone: BadgeTone } {
   const { verdict, pending, matchTotal, partialMatchTotal } = input;
   if (verdict === 'INVALID') {
     return {
       status: 'INVALID',
       label: 'Not a valid combination',
       text: 'These values cannot be combined. Change a parameter or clear one.',
-      bg: '#fcddd7',
-      fg: '#b93a22',
-      color: '#b93a22',
+      tone: 'error',
     };
   }
   if (verdict === 'EXISTING_MATCH' || (verdict !== 'INCOMPLETE' && !pending && matchTotal > 0)) {
@@ -30,22 +29,18 @@ export function buildResultStatus(input: {
       status: 'EXISTING',
       label: 'Existing cable',
       text: 'A released Energya cable matches these parameters. Select it to add it to your inquiry.',
-      bg: '#eef4fa',
-      fg: '#0050a2',
-      color: '#0050a2',
+      tone: 'info',
     };
   }
   if (verdict === 'VALID_NEW_DESIGN') {
     if (pending) {
-      return { status: 'CHECKING', label: 'Checking the catalog', text: 'Looking for a released cable with these parameters…', bg: '#eef4fa', fg: '#0050a2', color: '#99b9da' };
+      return { status: 'CHECKING', label: 'Checking the catalog', text: 'Looking for a released cable with these parameters…', tone: 'info' };
     }
     return {
       status: 'NEW',
       label: 'Valid new cable',
       text: 'No released cable matches. This is a valid combination: add it to a new-design request for the Technical Office.',
-      bg: '#fcddd7',
-      fg: '#b93a22',
-      color: '#f05335',
+      tone: 'success',
     };
   }
   const still = partialMatchTotal != null ? `${partialMatchTotal} released cables still match. ` : '';
@@ -53,8 +48,6 @@ export function buildResultStatus(input: {
     status: 'CONFIGURATION_REQUIRED',
     label: 'Configuration required',
     text: `${still}Set family, voltage, conductor material, size, cores and the other required (*) parameters to finish.`,
-    bg: '#eef4fa',
-    fg: '#0050a2',
-    color: '#99b9da',
+    tone: 'info',
   };
 }

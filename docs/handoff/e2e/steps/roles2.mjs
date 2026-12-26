@@ -392,7 +392,7 @@ export async function r2Admin(ctx, report) {
   await s.go('/internal/costing');
   await s.settle(1500);
   await clickTabs(s, report, 'AD13. Costing Configuration menu', ['Market Metals (LME) & FX'], { settle: 3000 });
-  for (const [label, p] of [['AD14. Logistics', '/internal/logistics'], ['AD15. Planning', '/internal/planning'], ['AD16. Procurement', '/internal/procurement'], ['AD17. Audit trail', '/internal/audit'], ['AD18. V2 Platform', '/v2'], ['AD19. Technical Office', '/internal/technical-office'], ['AD20. CRM', '/internal/crm'], ['AD21. Order release', '/internal/order-release']]) {
+  for (const [label, p] of [['AD14. Logistics', '/internal/logistics'], ['AD15. Planning', '/internal/planning'], ['AD16. Procurement', '/internal/procurement'], ['AD17. Audit trail', '/internal/audit'], ['AD19. Technical Office', '/internal/technical-office'], ['AD20. CRM', '/internal/crm'], ['AD21. Order release', '/internal/order-release']]) {
     await visit(s, report, label, p, { settle: 3000 });
   }
   // Retired pages redirect.

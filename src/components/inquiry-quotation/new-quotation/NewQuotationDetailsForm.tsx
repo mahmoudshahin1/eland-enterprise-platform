@@ -1,7 +1,9 @@
 import React from 'react';
 import { MARKET_REGIONS, REGION_LABEL, type MarketRegion } from '../../../services/quotationFlowApiService';
 import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
+import { Card } from '../../ui/Card';
 import { CustomerPicker } from './CustomerPicker';
+import { StepTitle } from './StepTitle';
 import type { CustomerSearchState } from './useNewQuotation';
 import { neededByWarning, todayIso, type DetailsAction, type DetailsTextField, type NewQuotationDetails } from './newQuotationModel';
 
@@ -21,9 +23,9 @@ const FormField: React.FC<{
     </span>
     {children}
     {warning ? (
-      <span className="text-[12px] text-accent-700">{warning}</span>
+      <span className="text-[12px] font-normal text-accent-700">{warning}</span>
     ) : hint ? (
-      <span className="text-[12px] text-slate-500">{hint}</span>
+      <span className="text-[12px] font-normal text-muted">{hint}</span>
     ) : null}
   </label>
 );
@@ -64,14 +66,19 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
   });
   const customer = details.customer;
   const isVip = customer?.defaultInquiryProcessCode === 'VIP_FAST_TRACK';
-  const terms = [customer?.paymentTerms, customer?.defaultCurrency].filter(Boolean).join(' · ');
+  const facts = customer
+    ? [
+        { label: 'Workflow', value: `Standard sales-led workflow${isVip ? ' (VIP fast track applies only to inquiries the customer creates)' : ''}` },
+        { label: 'Payment', value: customer.paymentTerms },
+        { label: 'Currency', value: customer.defaultCurrency },
+      ].filter((f) => f.value)
+    : [];
 
   return (
-    <section className="eq-card p-4 space-y-4" aria-labelledby="intake-details-title" data-testid="intake-details">
-      <h2 id="intake-details-title" className="eq-h2 text-brand-500">1 · Customer and request</h2>
+    <Card title={<StepTitle no={1}>Customer and request</StepTitle>} role="region" aria-label="Customer and request" data-testid="intake-details">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <div className="eq-label sm:col-span-2 xl:col-span-1">
-          <span className="font-semibold">
+        <div className="eq-label sm:col-span-2 xl:col-span-3">
+          <span>
             Customer<span className="text-accent-700" aria-hidden> *</span>
           </span>
           <CustomerPicker
@@ -84,11 +91,15 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
             onPick={(c) => dispatch({ type: 'pickCustomer', customer: c })}
             onClear={() => dispatch({ type: 'clearCustomer' })}
           />
-          {customer && (
-            <span className="text-[12px] text-slate-500" data-testid="intake-customer-terms">
-              Standard sales-led workflow{isVip ? ' (VIP fast track applies only to inquiries the customer creates)' : ''}
-              {terms ? ` · ${terms}` : ''}
-            </span>
+          {facts.length > 0 && (
+            <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2" data-testid="intake-customer-terms">
+              {facts.map((f) => (
+                <div key={f.label} className="min-w-0">
+                  <dt className="text-[12px] font-normal text-muted">{f.label}</dt>
+                  <dd className="m-0 break-words text-[13px] font-semibold text-ink">{f.value}</dd>
+                </div>
+              ))}
+            </dl>
           )}
         </div>
         <FormField label="Contact" hint={customer ? undefined : 'Filled from the customer’s primary contact.'}>
@@ -96,6 +107,23 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
         </FormField>
         <FormField label="Needed by" required warning={neededByWarning(details.neededBy)}>
           <input type="date" className="eq-input" min={todayIso()} aria-required {...text('neededBy')} />
+        </FormField>
+        <FormField label="Priority">
+          <select
+            aria-label="Priority"
+            className={`eq-input${details.priority === 'URGENT' ? ' border-accent-500 font-semibold text-accent-700' : ''}`}
+            value={details.priority}
+            onChange={(e) => dispatch({ type: 'setPriority', priority: e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL' })}
+          >
+            <option value="NORMAL">Normal</option>
+            <option value="URGENT">Urgent</option>
+          </select>
+        </FormField>
+        <FormField label="Project">
+          <input className="eq-input" {...text('project')} />
+        </FormField>
+        <FormField label="Customer inquiry ref">
+          <input className="eq-input" {...text('enquiryRef')} />
         </FormField>
         <FormField label="Region" hint={regionHint(details)}>
           <select
@@ -110,27 +138,10 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
             ))}
           </select>
         </FormField>
-        <FormField label="Priority">
-          <select
-            aria-label="Priority"
-            className={`eq-input${details.priority === 'URGENT' ? ' border-accent-500 font-semibold text-accent-700' : ''}`}
-            value={details.priority}
-            onChange={(e) => dispatch({ type: 'setPriority', priority: e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL' })}
-          >
-            <option value="NORMAL">Normal</option>
-            <option value="URGENT">Urgent</option>
-          </select>
-        </FormField>
-        <FormField label="Customer enquiry ref">
-          <input className="eq-input" {...text('enquiryRef')} />
-        </FormField>
-        <FormField label="Project">
-          <input className="eq-input" {...text('project')} />
-        </FormField>
         <FormField label="Notes for the team" className="sm:col-span-2 xl:col-span-3">
           <textarea rows={2} className="eq-input" {...text('notes')} />
         </FormField>
       </div>
-    </section>
+    </Card>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { departmentAnswers, salesPathResults, type SalesPathResult } from '../../domain/salesQuotationPage';
 import { flowErrorMessage, quotationFlowApi, type QuotationFile, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
+import { Card } from '../ui/Card';
 import { FlowTracker } from '../quotation-flow/FlowTracker';
 import { FlowHistory } from '../quotation-flow/FlowHistory';
 import { ReadOnlyBanner } from '../quotation-flow/ReadOnlyBanner';
@@ -15,25 +16,25 @@ const FILE_SOURCE_LABEL: Record<string, string> = { TECHNICAL_OFFICE: 'the Techn
 const when = (iso: string | null | undefined) => cairoDateTime(iso);
 
 const RESULT_TONE: Record<string, string> = {
-  released: 'text-green-800',
-  done: 'text-green-800',
-  returned: 'text-accent-700',
-  rejected: 'text-red-700',
+  released: 'text-success-600',
+  done: 'text-success-600',
+  returned: 'text-returned',
+  rejected: 'text-error-600',
 };
 
 /** One result line: the state in words, who took the step and when (shown with or without a comment). */
 const ResultRow: React.FC<{ title: string; result: SalesPathResult<string>; testId: string }> = ({ title, result, testId }) => (
-  <div className="py-2" data-testid={testId} data-state={result.state}>
-    <dt className="text-[12px] font-semibold text-muted">{title}</dt>
-    <dd className="text-[13px]">
-      <span className={`font-bold ${RESULT_TONE[result.state] ?? 'text-ink'}`}>{result.label}</span>
+  <div className="min-w-0 break-words" data-testid={testId} data-state={result.state}>
+    <dt className="text-[13px] text-muted">{title}</dt>
+    <dd className="mt-0.5 text-[14px]">
+      <span className={`font-semibold ${RESULT_TONE[result.state] ?? 'text-ink'}`}>{result.label}</span>
       {result.by && (
-        <span className="text-slate-600">
+        <span className="text-muted">
           {' · '}
           {result.byVerb} {result.by}
         </span>
       )}
-      {result.at && <span className="text-slate-600"> · {when(result.at)}</span>}
+      {result.at && <span className="text-muted"> · {when(result.at)}</span>}
     </dd>
   </div>
 );
@@ -67,73 +68,76 @@ export const SalesTechnicalCostingSection: React.FC<{
     <div className="space-y-4" data-testid="sales-technical-section">
       <ReadOnlyBanner text={flow.readOnlyBanner} />
       {flow.isCurrent && flow.toStatus === 'RETURNED_TO_SALES' && (
-        <div className="border-l-4 border-accent-500 bg-accent-50 px-3 py-2 text-[13px]" role="note">
-          <span className="font-bold text-accent-700">Returned by the Technical Office. </span>
+        <div className="break-words rounded-panel border border-returned/30 bg-returned-tint px-[18px] py-3.5 text-[14px] text-ink" role="note">
+          <span className="font-semibold text-returned">Returned by the Technical Office. </span>
           {flow.lastComment ?? 'No comment was given.'}
-          <span className="mt-1 block text-slate-600">Send it again, or copy it to a new version to change its lines.</span>
+          <span className="mt-1 block text-[13px] text-muted">Send it again, or copy it to a new version to change its lines.</span>
         </div>
       )}
-      <section className="eq-card p-4" aria-labelledby="sales-results-title" data-testid="sales-path-results">
-        <h3 id="sales-results-title" className="mb-1 font-bold text-ink">Results · V{flow.versionNo}</h3>
-        <dl className="grid gap-x-6 divide-y divide-line sm:grid-cols-2 sm:divide-y-0">
+      <Card title={`Results · V${flow.versionNo}`} data-testid="sales-path-results">
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
           <ResultRow title="Technical Office" result={results.technicalOffice} testId="sales-result-technical-office" />
           <ResultRow title="Costing" result={results.costing} testId="sales-result-costing" />
         </dl>
-      </section>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="space-y-4">
-          <section className="eq-card p-4" aria-labelledby="sales-answers-title">
-            <h3 id="sales-answers-title" className="mb-2 font-bold text-ink">Answers</h3>
+      </Card>
+      {/* What they answered and gave on the left, what Sales writes on the right; one under the other on a small screen. */}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="min-w-0 space-y-4">
+          <Card title="Answers">
             {answers.length === 0 ? (
-              <p className="text-[13px] text-slate-500">No answer from the Technical Office or Costing yet.</p>
+              <p className="text-[14px] text-muted">No answer from the Technical Office or Costing yet.</p>
             ) : (
-              <ul className="divide-y divide-line text-[13px]" data-testid="sales-answers">
+              <ul className="divide-y divide-line text-[14px]" data-testid="sales-answers">
                 {answers.map((a) => (
-                  <li key={a.id} className="py-2">
-                    <div className="flex flex-wrap items-center gap-x-2 text-[12px] text-slate-600">
-                      <span className="font-semibold text-muted">{DEPARTMENT_LABEL[a.department] ?? a.department}</span>
-                      <span className="font-semibold text-ink">{a.actionLabel}</span>
-                      <span>V{a.versionNo}</span>
-                      <span>{a.actorName ?? 'System'}</span>
-                      <span className="ml-auto whitespace-nowrap">{when(a.createdAt)}</span>
-                    </div>
-                    {a.answer && <p className="mt-0.5 font-semibold">{a.answer === 'AVAILABLE' ? 'Available' : 'Not available'}</p>}
-                    {a.comment && <p className="mt-0.5 whitespace-pre-wrap text-slate-800">{a.comment}</p>}
+                  <li key={a.id} className="min-w-0 break-words py-2.5 first:pt-0 last:pb-0">
+                    <p className="font-semibold text-ink">
+                      {DEPARTMENT_LABEL[a.department] ?? a.department} · {a.actionLabel} · V{a.versionNo}
+                    </p>
+                    {a.answer && <p className="mt-0.5 font-semibold text-ink">{a.answer === 'AVAILABLE' ? 'Available' : 'Not available'}</p>}
+                    <p className="mt-0.5 text-[13px] text-muted">
+                      {a.actorName ?? 'System'} · {when(a.createdAt)}
+                    </p>
+                    {a.comment && <p className="mt-1 whitespace-pre-wrap text-ink">{a.comment}</p>}
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </Card>
 
-          <section className="eq-card p-4" aria-labelledby="sales-files-title">
-            <h3 id="sales-files-title" className="mb-2 font-bold text-ink">Files</h3>
-            {filesError && <p className="text-[13px] text-red-700" role="alert">{filesError}</p>}
-            {downloadError && <p className="text-[13px] text-red-700" role="alert">{downloadError}</p>}
-            {files && files.length === 0 && <p className="text-[13px] text-slate-500">No files are saved on this quotation.</p>}
+          <Card title="Files">
+            {filesError && <p className="text-[14px] text-error-600" role="alert">{filesError}</p>}
+            {downloadError && <p className="text-[14px] text-error-600" role="alert">{downloadError}</p>}
+            {files && files.length === 0 && <p className="text-[14px] text-muted">No files are saved on this quotation.</p>}
             {files && files.length > 0 && (
-              <ul className="divide-y divide-line text-[13px]">
+              <ul className="divide-y divide-line text-[14px]">
                 {files.map((f) => (
-                  <li key={f.id} className="flex items-center gap-3 py-1.5" data-testid="sales-file-row">
-                    <span className="flex-1 break-all">{f.fileName}</span>
-                    {f.uploadedByDepartment && FILE_SOURCE_LABEL[f.uploadedByDepartment] && (
-                      <span className="text-[12px] text-slate-500" data-testid="sales-file-source">Added by {FILE_SOURCE_LABEL[f.uploadedByDepartment]}</span>
-                    )}
-                    {f.createdAt && <span className="text-[12px] text-slate-500">{when(f.createdAt)}</span>}
+                  <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 first:pt-0 last:pb-0" data-testid="sales-file-row">
+                    <div className="min-w-0 flex-1 basis-40">
+                      <p className="break-words font-semibold text-ink">{f.fileName}</p>
+                      <p className="text-[13px] text-muted">
+                        {f.uploadedByDepartment && FILE_SOURCE_LABEL[f.uploadedByDepartment] && (
+                          <span data-testid="sales-file-source">Added by {FILE_SOURCE_LABEL[f.uploadedByDepartment]}</span>
+                        )}
+                        {f.uploadedByDepartment && FILE_SOURCE_LABEL[f.uploadedByDepartment] && f.createdAt ? ' · ' : ''}
+                        {f.createdAt ? when(f.createdAt) : ''}
+                      </p>
+                    </div>
                     <button type="button" className="eq-btn2" onClick={() => void download(f)} data-testid="sales-file-download" aria-label={`Download ${f.fileName}`}>Download</button>
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </Card>
         </div>
-        <TechQuoteChat token={token} inquiryId={flow.inquiryId} placeholder="Ask the Technical Office or Costing…" />
-        <ClarificationPanel token={token} inquiryId={flow.inquiryId} mode="sales" />
+        <div className="min-w-0 space-y-4">
+          <TechQuoteChat token={token} inquiryId={flow.inquiryId} placeholder="Ask the Technical Office or Costing…" />
+          <ClarificationPanel token={token} inquiryId={flow.inquiryId} mode="sales" />
+        </div>
       </div>
       <FlowTracker flow={flow} onOpenVersion={onOpenVersion} />
-      <section className="eq-card space-y-2 p-4" aria-label="History" data-testid="sales-flow-history">
-        <h3 className="font-bold text-ink">History</h3>
+      <Card title="History" aria-label="History" data-testid="sales-flow-history">
         <FlowHistory events={flow.events} />
-      </section>
+      </Card>
     </div>
   );
 };

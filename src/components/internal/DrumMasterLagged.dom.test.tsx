@@ -45,7 +45,7 @@ describe('R13-7B Drum Master: the lagged fields', { skip }, () => {
   };
   const input = (page: Page, label: string) => {
     const l = page.all('label').find((x) => (x.textContent ?? '').trim().startsWith(label));
-    const el = l?.querySelector('input');
+    const el = (l as HTMLLabelElement | undefined)?.control;
     if (!el) throw new Error(`No field "${label}"`);
     return el as HTMLInputElement;
   };

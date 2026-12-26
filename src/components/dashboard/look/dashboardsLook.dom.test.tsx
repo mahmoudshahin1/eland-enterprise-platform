@@ -32,7 +32,7 @@ const SCREENS: Screen[] = [
 ];
 type Page = Awaited<ReturnType<typeof mount>>;
 const nameOf = (b: HTMLElement) => (b.getAttribute('aria-label') || b.textContent || '').replace(/\s+/g, ' ').trim();
-const titles = (page: Page) => page.all('h3, th').map((h) => (h.textContent || '').trim()).filter(Boolean);
+const titles = (page: Page) => page.all('h3, th, dt').map((h) => (h.textContent || '').trim()).filter(Boolean);
 
 describe('R13-15: the new look of the four dashboards, pressed in a real DOM', { skip }, () => {
   let env: ReturnType<typeof installDom> | null = null;
@@ -79,7 +79,10 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
       await close();
       const after = await start(s, true);
       const have = new Set(titles(after));
-      assert.deepEqual(wanted.filter((t) => !have.has(t)), [], 'no title or column is dropped');
+      // The team's table is a list now (title "Sales reps"): every rep's line still gives the name and the open count.
+      const listed = have.has('Sales reps') ? ['Sales rep', 'Open'] : [];
+      for (const li of after.all('[data-testid="sales-reps"] li')) assert.match(li.textContent || '', /^\S.*\d+ open/, 'a rep with the open count');
+      assert.deepEqual(wanted.filter((t) => !have.has(t) && !listed.includes(t)), [], 'no title or column is dropped');
       await close();
       const older = await pressAll(s, false);
       const newer = await pressAll(s, true);
@@ -87,20 +90,22 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
       const oldest = /Q26-0000\d · /;
       for (const [label, to] of older) {
         // The oldest quotation's button now carries its age as well.
-        const match = newer.has(label) ? label : oldest.test(label) ? [...newer.keys()].find((k) => oldest.test(k)) : undefined;
+        // A bar ("At Costing: 1. Show the list") is a part of the ring now, and its button is the name of the part.
+        const part = /^([^:,]+): \d+\. Show the list$/.exec(label)?.[1];
+        const match = newer.has(label) ? label : oldest.test(label) ? [...newer.keys()].find((k) => oldest.test(k)) : part && newer.has(part) ? part : undefined;
         assert.ok(match, `"${label}" is on the new page`);
         assert.equal(newer.get(match), to, `"${label}" leads where it did`);
       }
     });
 
-    it(`${s.name}: Finished, Pending and Late each show a word, an icon and the server's count, and open their list`, async () => {
+    it(`${s.name}: Finished, Pending and Late each show a word, a picture and the server's count, and open their list`, async () => {
       for (const state of ['finished', 'pending', 'late']) {
         const page = await start(s, true);
         const card = page.byTestId(`state-card-${state}`);
         const words = { finished: 'Finished', pending: 'Pending', late: 'Late' }[state]!;
         assert.ok(card.classList.contains(`dl-${state}`), 'its own colour');
         assert.match(card.textContent || '', new RegExp(`${words}\\s*\\d+`));
-        assert.equal(card.querySelectorAll('svg').length, 1, 'an icon');
+        assert.equal(card.querySelectorAll('img').length, 1, 'a picture');
         await page.click(card);
         const q = new URLSearchParams(page.where.search);
         assert.equal(q.get('state'), state);
@@ -111,8 +116,8 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
         await close();
       }
       const page = await start(s, true);
-      const icons = ['finished', 'pending', 'late'].map((x) => page.byTestId(`state-card-${x}`).querySelector('svg')!.innerHTML);
-      assert.equal(new Set(icons).size, 3, 'three different icons: they stay apart without colour');
+      const icons = ['finished', 'pending', 'late'].map((x) => page.byTestId(`state-card-${x}`).querySelector('img')!.getAttribute('src'));
+      assert.equal(new Set(icons).size, 3, 'three different pictures: they stay apart without colour');
     });
 
     it(`${s.name}: when the new counts cannot be read the cards show a dash and the page says so; the rest stays`, async () => {

@@ -9,6 +9,7 @@ import { Row, RowList, RowNumber } from './Row';
 import { Steps } from './Steps';
 import { PICTURES, Picture } from './Picture';
 import { Table, TBody, Td, Tr } from './Table';
+import { Modal } from './Modal';
 import { BarList, DayPage, DayTable, dayPage, Ring, StageTiles } from '../dashboard/DashboardCharts';
 import { moveClasses, moveSource } from '../../../scripts/design/applyShapeA.mjs';
 
@@ -106,5 +107,15 @@ describe('the look itself', () => {
     const css = readFileSync('src/index.css', 'utf8');
     assert.match(css, /--font-sans: ["']Figtree Variable["']/);
     assert.ok(existsSync('public/fonts/figtree-latin-wght-normal.woff2'));
+  });
+});
+
+describe('windows', () => {
+  it('a window has a name, can hold the focus, and is not there when closed', () => {
+    const out = html(<Modal open title="Return the offer" onClose={() => undefined}>x</Modal>);
+    const id = /role="dialog"[^>]*aria-labelledby="([^"]+)"/.exec(out)?.[1];
+    assert.ok(id && out.includes(`id="${id}"`), 'named by its title');
+    assert.match(out, /tabindex="-1" role="dialog"/);
+    assert.equal(html(<Modal open={false} title="x" onClose={() => undefined}>x</Modal>), '');
   });
 });

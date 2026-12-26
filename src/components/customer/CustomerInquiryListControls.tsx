@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
-import { Input, Select } from '../ui';
+import { Button, Input, Select } from '../ui';
 import {
   CUSTOMER_CABLE_TYPE_FILTERS,
   CUSTOMER_INQUIRY_SEARCH_PLACEHOLDER,
@@ -27,58 +27,54 @@ export function CustomerInquiryListFilters({ list }: { list: CustomerInquiryList
     setPage,
   } = list;
   return (
-    <div
-      className={`grid grid-cols-1 sm:grid-cols-2 gap-2 ${
-        tab === 'inquiries'
-          ? 'xl:grid-cols-[minmax(0,1.6fr)_9rem_9rem_minmax(0,1.1fr)]'
-          : 'xl:grid-cols-[minmax(0,1.6fr)_10rem_minmax(0,1.1fr)]'
-      }`}
-    >
-      <div className="relative">
-        <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <Input
-          value={searchInput}
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))]">
+      <FilterField label="Search" className="sm:col-span-2 lg:col-span-1">
+        <span className="relative block">
+          <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Input
+            value={searchInput}
+            onChange={(e) => {
+              setPage(1);
+              setSearchInput(e.target.value);
+            }}
+            placeholder={tab === 'quotations' ? CUSTOMER_QUOTATION_SEARCH_PLACEHOLDER : CUSTOMER_INQUIRY_SEARCH_PLACEHOLDER}
+            className="!ps-9"
+          />
+        </span>
+      </FilterField>
+      <FilterField label="Status">
+        <Select
+          value={statusFilter}
           onChange={(e) => {
             setPage(1);
-            setSearchInput(e.target.value);
+            setStatusFilter(e.target.value);
           }}
-          placeholder={tab === 'quotations' ? CUSTOMER_QUOTATION_SEARCH_PLACEHOLDER : CUSTOMER_INQUIRY_SEARCH_PLACEHOLDER}
-          className="ps-9 text-xs h-10"
-        />
-      </div>
-      <Select
-        value={statusFilter}
-        onChange={(e) => {
-          setPage(1);
-          setStatusFilter(e.target.value);
-        }}
-        className="text-xs h-10"
-        aria-label="Status"
-      >
-        {(tab === 'quotations' ? CUSTOMER_QUOTATION_STATUS_FILTER_OPTIONS : CUSTOMER_INQUIRY_STATUS_FILTER_OPTIONS).map((option) => (
-          <option key={option.value || 'all'} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </Select>
+        >
+          {(tab === 'quotations' ? CUSTOMER_QUOTATION_STATUS_FILTER_OPTIONS : CUSTOMER_INQUIRY_STATUS_FILTER_OPTIONS).map((option) => (
+            <option key={option.value || 'all'} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </FilterField>
       {tab === 'inquiries' && (
-      <Select
-        value={cableType}
-        onChange={(e) => {
-          setPage(1);
-          setCableType(e.target.value);
-        }}
-        className="text-xs h-10"
-        aria-label="Cable Type"
-      >
-        {CUSTOMER_CABLE_TYPE_FILTERS.map((option) => (
-          <option key={option.value || 'all-type'} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </Select>
+        <FilterField label="Cable Type">
+          <Select
+            value={cableType}
+            onChange={(e) => {
+              setPage(1);
+              setCableType(e.target.value);
+            }}
+          >
+            {CUSTOMER_CABLE_TYPE_FILTERS.map((option) => (
+              <option key={option.value || 'all-type'} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
       )}
-      <div className="flex items-center gap-2 min-w-0">
+      <FilterField label="From date">
         <Input
           type="date"
           value={dateFrom}
@@ -86,10 +82,9 @@ export function CustomerInquiryListFilters({ list }: { list: CustomerInquiryList
             setPage(1);
             setDateFrom(e.target.value);
           }}
-          className="text-xs h-10"
-          aria-label="From date"
         />
-        <span className="text-slate-400 text-xs shrink-0">→</span>
+      </FilterField>
+      <FilterField label="To date">
         <Input
           type="date"
           value={dateTo}
@@ -97,11 +92,19 @@ export function CustomerInquiryListFilters({ list }: { list: CustomerInquiryList
             setPage(1);
             setDateTo(e.target.value);
           }}
-          className="text-xs h-10"
-          aria-label="To date"
         />
-      </div>
+      </FilterField>
     </div>
+  );
+}
+
+/** A label around its field, so the same fields can stand on the page and in the Filters panel without ids. */
+function FilterField({ label, className = '', children }: { label: string; className?: string; children: React.ReactNode }) {
+  return (
+    <label className={`block min-w-0 space-y-1.5 text-[13px] font-semibold text-ink ${className}`}>
+      <span className="block">{label}</span>
+      {children}
+    </label>
   );
 }
 
@@ -109,15 +112,15 @@ export function CustomerInquiryListFilters({ list }: { list: CustomerInquiryList
 export function CustomerInquiryListFooter({ list }: { list: CustomerInquiryListState }) {
   const { tab, quotationRows, page, setPage, pageSize, setPageSize, total, pageCount } = list;
   return (
-    <div className="px-5 py-3.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
-      <p className="font-medium text-slate-600">
+    <div className="eq-panel flex flex-wrap items-center justify-between gap-3 px-[18px] py-3 text-[13px] text-muted">
+      <p>
         {tab === 'quotations'
           ? `Showing ${quotationRows.length} quotation${quotationRows.length === 1 ? '' : 's'}`
           : `Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, total)} of ${total} inquiries`}
       </p>
       {tab === 'inquiries' && (
-        <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 font-medium text-slate-600">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2">
             Rows per page
             <select
               value={pageSize}
@@ -125,7 +128,7 @@ export function CustomerInquiryListFooter({ list }: { list: CustomerInquiryListS
                 setPage(1);
                 setPageSize(Number(e.target.value));
               }}
-              className="border border-slate-200 rounded-field px-2.5 py-1 text-xs bg-white text-slate-800 focus:outline-none focus:border-brand-500"
+              className="eq-input !h-9 !py-1"
             >
               {[5, 10, 25].map((size) => (
                 <option key={size} value={size}>
@@ -135,25 +138,23 @@ export function CustomerInquiryListFooter({ list }: { list: CustomerInquiryListS
             </select>
           </label>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
+            <Button
+              variant="secondary"
+              size="sm"
+              leadingIcon={ChevronLeft}
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               aria-label="Previous page"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="min-w-[2.5rem] text-center font-bold text-brand-700">{page}</span>
-            <button
-              type="button"
-              className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
+            />
+            <span className="min-w-[2.5rem] text-center font-semibold tabular-nums text-ink">{page}</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              leadingIcon={ChevronRight}
               disabled={page >= pageCount}
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
               aria-label="Next page"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+            />
           </div>
         </div>
       )}

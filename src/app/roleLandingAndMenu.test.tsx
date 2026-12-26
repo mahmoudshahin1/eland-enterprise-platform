@@ -56,7 +56,7 @@ const EXPECTED: Record<string, { home: string; menu: string[] }> = {
   SYSTEM_ADMINISTRATOR: {
     home: '/internal',
     menu: ['overview', 'technical_office', ...SALES_MENU.slice(1, 4), 'costing_pricing', 'crm', 'customer_service', 'sales_orders',
-      'procurement_box', 'planning_box', 'order_release', 'shipments_logistics', 'master_data', 'audit_trail', 'user_management', 'v2'],
+      'procurement_box', 'planning_box', 'order_release', 'shipments_logistics', 'master_data', 'audit_trail', 'user_management'],
   },
   SALES_MANAGER: { home: '/internal', menu: SALES_MENU },
   SALES_REPRESENTATIVE: { home: '/internal', menu: SALES_MENU },
@@ -150,7 +150,6 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
       assert.match(html, />Profile</, 'Profile stays in the menu');
       // Every entry opens a page the user holds the permission for.
       for (const item of internalMenuItems([role], (k) => Boolean(user.permissions[k]))) {
-        if (item.key === 'v2') continue;
         const tab = internalTabFromPath(item.path.split('?')[0]);
         assert.ok(tab && user.permissions[INTERNAL_TAB_PERMISSION[tab]], `${role}: ${item.key} opens`);
       }
@@ -210,16 +209,13 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
     assert.match(html, />Profile</);
   });
 
-  it('the V2 Platform route sends Sales to their own home; the administrator keeps it (item 28)', () => {
-    for (const path of ['/v2', '/v2/security', '/v2/internal']) {
-      assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: accountFor('sales@energya.com', 'SALES_MANAGER'), pathname: path }), {
-        action: 'redirect',
-        to: '/internal',
-      });
+  it('the V2 Platform is no longer in any menu, and its old address opens the home page with the line that says so', () => {
+    for (const [email, role] of [['sales@energya.com', 'SALES_MANAGER'], ['admin@energya.com', 'SYSTEM_ADMINISTRATOR']] as const) {
+      assert.equal(internalMenuItems([role], () => true).some((item) => /V2/.test(item.label) || item.path.startsWith('/v2')), false, role);
+      for (const path of ['/v2', '/v2/security', '/v2/internal']) {
+        assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: accountFor(email, role), pathname: path }), { action: 'redirect', to: '/internal', notFound: true });
+      }
     }
-    assert.deepEqual(resolveShellNavigation({ isAuthenticated: true, user: accountFor('admin@energya.com', 'SYSTEM_ADMINISTRATOR'), pathname: '/v2' }), {
-      action: 'allow',
-    });
   });
 
   it('old links to retired pages go where their content lives now (item 29)', () => {

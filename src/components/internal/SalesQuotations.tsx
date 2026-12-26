@@ -17,14 +17,9 @@ interface SalesQuotationsProps {
 
 const SALES_PATH = internalPathForTab('sales_quotations');
 
-const tabClass = (active: boolean) =>
-  `border-b-[3px] px-[14px] py-3 text-[14px] tabular-nums ${
-    active ? 'border-accent-500 text-brand-500 font-bold' : 'border-transparent text-ink hover:text-brand-500'
-  }`;
-
 /**
- * The Sales page (feedback item 29): Dashboard (its own page), Quotations (one list with where each one is now)
- * and Customer requests, with one New Quotation button. New Quotation is its own route with its own header.
+ * The Sales page (feedback item 29): My Quotations (one list with where each one is now) and Customer requests, each with
+ * its way back on top and one New Quotation button. An open quotation and New Quotation have their own headers.
  */
 export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotification }) => {
   const location = useLocation();
@@ -109,44 +104,46 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
     );
   }
 
+  const listLabel = isSalesStaff(currentUser) ? MY_QUOTATIONS_LABEL : 'Sales quotations';
+  const onRequests = view === 'requests';
+  const requestsLabel = `Customer requests${requestCount !== null ? ` (${requestCount})` : ''}`;
+  const home = { label: 'Home', onClick: () => navigate(internalPathForTab('overview')) };
+
   return (
     <div className="space-y-4">
-      <PageHeader
-        className="mb-0"
-        title={isSalesStaff(currentUser) ? MY_QUOTATIONS_LABEL : 'Sales quotations'}
-        description="Your quotations with where each one is now, and the customer requests waiting for Sales."
-        actions={
-          <button type="button" className="eq-btn" onClick={openNewQuotation} data-testid="sales-new-inquiry">
-            <FilePlus2 className="h-4 w-4" aria-hidden />
-            New Quotation
-          </button>
-        }
-      />
-      <div role="tablist" aria-label="Sales workspace" className="flex border border-line bg-white">
-        <button type="button" role="tab" aria-selected={false} className={tabClass(false)} onClick={() => navigate(internalPathForTab('overview'))}>
-          Home
-        </button>
-        <button type="button" role="tab" aria-selected={view === 'quotations'} className={tabClass(view === 'quotations')} onClick={() => selectView('quotations')}>
-          {isSalesStaff(currentUser) ? MY_QUOTATIONS_LABEL : 'Quotations'}
-        </button>
-        <button type="button" role="tab" aria-selected={view === 'requests'} className={tabClass(view === 'requests')} onClick={() => selectView('requests')}>
-          Customer requests{requestCount !== null ? ` (${requestCount})` : ''}
-        </button>
-      </div>
+      {(onRequests || !editing) && (
+        <PageHeader
+          className="mb-0"
+          breadcrumbs={onRequests ? [home, { label: listLabel, onClick: () => selectView('quotations') }, { label: requestsLabel }] : [home, { label: listLabel }]}
+          title={onRequests ? 'Customer requests' : listLabel}
+          description={onRequests ? 'The customer requests that wait for Sales, and the custom cables back from Costing.' : 'Your quotations with where each one is now, and the customer requests waiting for Sales.'}
+          actions={
+            <>
+              <button type="button" className="eq-btn" onClick={openNewQuotation} data-testid="sales-new-inquiry">
+                <FilePlus2 className="h-4 w-4" aria-hidden />
+                New Quotation
+              </button>
+              {!onRequests && (
+                <button type="button" className="eq-btn2" onClick={() => selectView('requests')} data-testid="sales-open-requests">
+                  {requestsLabel}
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
 
       {view === 'quotations' && intakeNotice && (
         <div
           role={intakeNotice.tone === 'warn' ? 'alert' : 'status'}
-          className={`flex items-start gap-3 border px-3 py-2 text-[13px] ${
-            intakeNotice.tone === 'warn' ? 'border-accent-500 bg-accent-50' : 'border-brand-500 bg-brand-surface text-ink'
-          }`}
+          className={`flex items-start gap-3 rounded-field px-3.5 py-2.5 text-[14px] text-ink ${intakeNotice.tone === 'warn' ? 'bg-near-tint' : 'bg-success-50'}`}
         >
-          <span className="flex-1">{intakeNotice.text}</span>
-          <button type="button" className="text-brand-500 hover:underline" onClick={() => setIntakeNotice(null)}>Dismiss</button>
+          <span className="min-w-0 flex-1 break-words">{intakeNotice.text}</span>
+          <button type="button" className="eq-link" onClick={() => setIntakeNotice(null)}>Dismiss</button>
         </div>
       )}
-      {/* Customer requests stays mounted, so its counts show on the tab from the start. */}
-      <div hidden={view !== 'requests'}>
+      {/* Customer requests stays mounted, so its count shows on the button from the start. */}
+      <div hidden={!onRequests}>
         <SalesCustomerRequestsView
           focusRequestId={route.requestId}
           focusCustomCables={route.focusCustomCables}

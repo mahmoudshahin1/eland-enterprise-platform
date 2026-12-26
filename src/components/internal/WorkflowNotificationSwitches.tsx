@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ACTION_LABEL, flowErrorMessage, quotationFlowApi, type NotificationSetting } from '../../services/quotationFlowApiService';
 import { LATE_NOTIFICATION_EVENT, NOTIFICATION_CHANNEL_LABEL, NOTIFICATION_CHANNEL_ORDER, workflowNotificationEvents } from '../../domain/workflowNotificationEvents';
+import { Card, Table, TBody, Td, Th, THead } from '../ui';
+import { Failure } from './admin/AdminParts';
 
 /**
  * Administration > Workflows: one switch per workflow notification event and channel (Bell, Email, WhatsApp).
@@ -44,59 +46,67 @@ export const WorkflowNotificationSwitches: React.FC<{ token: string | null }> = 
   };
 
   return (
-    <section className="bg-white border border-slate-200 p-4 space-y-3" data-testid="notification-switches">
-      <div>
-        <h2 className="font-extrabold text-sm">Workflow notifications</h2>
-        <p className="text-[11px] text-slate-500">Choose which channels each step uses. Everything is on until you switch it off. The mail server setting still wins for Email.</p>
-      </div>
-      {error && <div role="alert" className="border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-xs font-semibold">{error}</div>}
-      <table className="w-full text-left text-[13px]">
-        <thead>
-          <tr className="text-[11px] text-slate-500">
-            <th className="py-1">Step</th>
+    <Card
+      title="Workflow notifications"
+      subtitle="Choose which channels each step uses. Everything is on until you switch it off. The mail server setting still wins for Email."
+      flushBody
+      data-testid="notification-switches"
+    >
+      {error && (
+        <div className="px-[18px] pt-3">
+          <Failure message={error} />
+        </div>
+      )}
+      <Table minWidth={520} className="mt-3 border-0 shadow-none">
+        <THead>
+          <tr>
+            <Th>Step</Th>
             {NOTIFICATION_CHANNEL_ORDER.map((c) => (
-              <th key={c}>{NOTIFICATION_CHANNEL_LABEL[c]}</th>
+              <Th key={c}>{NOTIFICATION_CHANNEL_LABEL[c]}</Th>
             ))}
           </tr>
-        </thead>
-        <tbody>
+        </THead>
+        <TBody>
           {workflowNotificationEvents().map(({ action, eventCode }) => (
-            <tr key={eventCode} className="border-t border-slate-100" data-testid={`notification-event-${eventCode}`}>
-              <td className="py-1.5">{ACTION_LABEL[action]}</td>
+            <tr key={eventCode} data-testid={`notification-event-${eventCode}`}>
+              <Td className="font-semibold">{ACTION_LABEL[action]}</Td>
               {NOTIFICATION_CHANNEL_ORDER.map((channel) => (
-                <td key={channel}>
+                <Td key={channel}>
                   <input
                     type="checkbox"
+                    className="h-4 w-4"
                     aria-label={`${ACTION_LABEL[action]}: ${NOTIFICATION_CHANNEL_LABEL[channel]}`}
                     checked={isOn(eventCode, channel)}
                     disabled={busy}
                     onChange={(e) => void toggle(eventCode, channel, e.target.checked)}
                   />
-                </td>
+                </Td>
               ))}
             </tr>
           ))}
-          <tr className="border-t border-slate-100" data-testid={`notification-event-${LATE_NOTIFICATION_EVENT.eventCode}`}>
-            <td className="py-1.5">{LATE_NOTIFICATION_EVENT.label}</td>
+          <tr data-testid={`notification-event-${LATE_NOTIFICATION_EVENT.eventCode}`}>
+            <Td className="font-semibold">{LATE_NOTIFICATION_EVENT.label}</Td>
             {NOTIFICATION_CHANNEL_ORDER.map((channel) => (
-              <td key={channel}>
+              <Td key={channel}>
                 {channel === 'WHATSAPP' ? (
                   // A late notice goes to the bell and by email only, so there is no WhatsApp switch to turn.
-                  <span className="text-slate-400" title="Late notices are not sent by WhatsApp" data-testid="late-whatsapp-none">—</span>
+                  <span className="text-muted" title="Late notices are not sent by WhatsApp" data-testid="late-whatsapp-none">—</span>
                 ) : (
                   <input
                     type="checkbox"
+                    className="h-4 w-4"
                     aria-label={`${LATE_NOTIFICATION_EVENT.label}: ${NOTIFICATION_CHANNEL_LABEL[channel]}`}
                     checked={isOn(LATE_NOTIFICATION_EVENT.eventCode, channel)}
                     disabled={busy}
                     onChange={(e) => void toggle(LATE_NOTIFICATION_EVENT.eventCode, channel, e.target.checked)}
                   />
                 )}
-              </td>
+              </Td>
             ))}
           </tr>
-        </tbody>
-      </table>
-    </section>
+        </TBody>
+      </Table>
+      <p className="eq-muted border-t border-line px-[18px] py-3">Late notices are not sent by WhatsApp</p>
+    </Card>
   );
 };

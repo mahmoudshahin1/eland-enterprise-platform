@@ -32,18 +32,18 @@ export const CableMarks: React.FC<{ token: string; inquiryId: string; reloadKey?
   if (!marks.length) return null;
   const states = (Object.keys(CABLE_MARK_TEXT) as Array<CableMark['state']>).filter((s) => marks.some((m) => m.state === s));
   return (
-    <section className="eq-panel space-y-2 px-4 py-3 text-[13px]" aria-label="Cables and the Cable Master" data-testid="cable-marks">
+    <section className="eq-panel eq-panel-pad space-y-2 text-[14px]" aria-label="Cables and the Cable Master" data-testid="cable-marks">
       {states.map((state) => (
         <div key={state} className="flex flex-wrap items-center gap-2" data-testid={`cable-marks-${state}`}>
           <Badge tone={CABLE_MARK_TEXT[state].tone}>{CABLE_MARK_TEXT[state].label}</Badge>
-          <span className="font-semibold text-ink">{marks.filter((m) => m.state === state).map((m) => m.materialNumber).join(', ')}</span>
-          <span className="text-slate-600">{CABLE_MARK_TEXT[state].about}</span>
+          <span className="min-w-0 break-words font-semibold text-ink">{marks.filter((m) => m.state === state).map((m) => m.materialNumber).join(', ')}</span>
+          <span className="text-muted">{CABLE_MARK_TEXT[state].about}</span>
           {state === 'DESIGN_CHANGED' && onPriceAgain && (
             <button type="button" className="eq-btn2" disabled={busy} onClick={() => void priceAgain()} data-testid="cable-marks-price-again">Price with the new design</button>
           )}
         </div>
       ))}
-      {error && <p className="text-red-700" role="alert">{error}</p>}
+      {error && <p className="text-error-600" role="alert">{error}</p>}
     </section>
   );
 };
