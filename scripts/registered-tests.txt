@@ -304,6 +304,7 @@ src/domain/financialOfferSnapshotB4DGuardrails.test.ts
 src/domain/globalIncotermMaster.test.ts
 src/domain/governedBomStage.test.ts
 src/domain/homePage.test.ts
+src/domain/importFileSecurity.test.ts
 src/domain/importedCableCalculationAuthority.test.ts
 src/domain/inquiryAutoDrumSchedule.test.ts
 src/domain/inquiryCancelRequest.test.ts
@@ -794,7 +795,6 @@ src/services/drumOptimizationApiService.test.ts
 src/services/drumSelectionService.test.ts
 src/services/engineeringMappingArmourSynonym.test.ts
 src/services/importCenterApiService.test.ts
-src/services/importFileSecurity.test.ts
 src/services/importPipelineService.currency.test.ts
 src/services/importPipelineService.test.ts
 src/services/importPipelineWorkbook.test.ts

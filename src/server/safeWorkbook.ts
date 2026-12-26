@@ -7,7 +7,7 @@
  */
 import { inflateRawSync } from 'node:zlib';
 import * as XLSX from 'xlsx';
-import { IMPORT_FILE_LIMITS, ImportFileSecurityError, scanZipWithLimits, validateImportFile, type ZipScanLimits } from '../services/importFileSecurity';
+import { IMPORT_FILE_LIMITS, ImportFileSecurityError, scanZipWithLimits, validateImportFile, type ZipScanLimits } from '../domain/importFileSecurity';
 
 /** Far above a sheet of thousands of cables, far below what the server cannot hold. */
 export const UPLOADED_WORKBOOK_LIMITS = { maxZipEntries: 5_000, maxUncompressedBytes: 150 * 1024 * 1024, maxExpansionRatio: 300 };

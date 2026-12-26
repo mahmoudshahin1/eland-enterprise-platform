@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { DomainError } from '../platform/errors/domainError';
-import { ImportFileSecurityError } from '../services/importFileSecurity';
+import { ImportFileSecurityError } from '../domain/importFileSecurity';
 
 export interface MappedHttpError {
   status: number;

@@ -13,7 +13,7 @@ import { createWriteStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
-import { ImportFileSecurityError, extensionOfFileName, hasZipSignature, scanZipWithLimits } from '../../services/importFileSecurity';
+import { ImportFileSecurityError, extensionOfFileName, hasZipSignature, scanZipWithLimits } from '../../domain/importFileSecurity';
 import type { RequestActor } from '../auth';
 
 export interface ImportCenterLimits {

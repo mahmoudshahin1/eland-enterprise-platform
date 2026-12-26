@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import * as XLSX from 'xlsx';
-import { ImportFileSecurityError } from '../services/importFileSecurity';
+import { ImportFileSecurityError } from '../domain/importFileSecurity';
 import { readCableDocuments, readIntakeFileLines } from './cableLibrary/cableDocumentReader';
 import { readCableFiles } from './cableLibrary/cableImportFiles';
 import { readCableImportWorkbook } from './cableLibrary/cableImportWorkbook';

@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
-import { ImportFileSecurityError } from '../../services/importFileSecurity';
+import { ImportFileSecurityError } from '../../domain/importFileSecurity';
 import { readUploadedWorkbook, type PlacesLeft } from '../safeWorkbook';
 import type { RequestActor } from '../auth';
 import { getPrisma } from '../db';
