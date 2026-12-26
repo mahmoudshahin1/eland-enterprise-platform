@@ -23,6 +23,7 @@ import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type Adm
 import { getUiPilotR13ForActor, setUiPilotR13ForActor } from './uiPilotService';
 import { listBackgroundJobs, requestJobCancellation, retryFailedJob } from './jobs/jobQueue';
 import { appendServerAudit } from './serverAudit';
+import { listSquareMetreMaterials, setKgPerSquareMetre } from './costing/squareMetreMaterials';
 
 export const platformAdminRouter = Router();
 
@@ -58,6 +59,26 @@ platformAdminRouter.put('/settings/:key', async (req, res) => {
       newValue: req.body?.value,
     });
     res.json({ setting });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.get('/square-metre-materials', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    res.json({ materials: await listSquareMetreMaterials() });
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.put('/square-metre-materials/:code', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    assertCanManagePlatformMetadata(actor);
+    res.json(await setKgPerSquareMetre(req.params.code, req.body?.kgPerM2 ?? null, actor));
   } catch (err) {
     return handleAuthError(err, res);
   }

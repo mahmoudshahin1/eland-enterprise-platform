@@ -8,7 +8,8 @@
 
 import { appendServerAudit } from './serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
-import { isQuotableCableApproval, lineNewCablePending, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
+import { linesUsingPendingCable } from './cableLibrary/quotationCableUse';
+import { isQuotableCableApproval, lineNewCablePending, pendingCableOnLine, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { FINISH_ACTIONS as FINISH_ACTION_NAMES, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
@@ -323,20 +324,21 @@ async function previousEngineer(version: LoadedVersion): Promise<string | null> 
 }
 
 /**
- * Lines Release must wait for: a new cable built on the line still waiting for the Technical Office manager, or a
- * line whose material number is a Cable Master cable that is not approved (waiting for approval, rejected, or any
+ * Lines Release must wait for: a new cable built on the line, only while Administration has quotations wait for the
+ * Cable Master (or when the line has not taken its number yet), or a line whose material number is a Cable Master cable that is not approved (waiting for approval, rejected, or any
  * state other than approved / imported), however it got onto the line. `db` is the transaction when Release
  * checks under its lock.
  */
 export async function linesWithNewCableAwaitingApproval(
   inquiryId: string,
-  db: Pick<Prisma.TransactionClient, 'commercialInquiryLine' | 'cableMaster'> = prismaOrThrow()
+  db: Pick<Prisma.TransactionClient, 'commercialInquiry' | 'commercialInquiryLine' | 'cableMaster'> = prismaOrThrow()
 ): Promise<Array<{ lineNumber: number; materialNumber: string; approvalStatus: string; onLine: boolean }>> {
   const lines = await db.commercialInquiryLine.findMany({
     where: { inquiryId },
     orderBy: { lineNumber: 'asc' },
-    select: { lineNumber: true, materialNumber: true, configurationPayload: true },
+    select: { id: true, lineNumber: true, materialNumber: true, configurationPayload: true },
   });
+  const usableHere = await linesUsingPendingCable(db, inquiryId, lines);
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)))];
   const notQuotable = new Map(
     (materials.length
@@ -348,8 +350,9 @@ export async function linesWithNewCableAwaitingApproval(
   );
   return lines.flatMap((l): Array<{ lineNumber: number; materialNumber: string; approvalStatus: string; onLine: boolean }> => {
     if (l.materialNumber) {
-      const status = notQuotable.get(l.materialNumber);
-      return status ? [{ lineNumber: l.lineNumber, materialNumber: l.materialNumber, approvalStatus: status, onLine: true }] : [];
+      const status = usableHere.has(l.id) ? undefined : notQuotable.get(l.materialNumber);
+      // A cable built here waits only when Administration says so, and then for the manager.
+      return status ? [{ lineNumber: l.lineNumber, materialNumber: l.materialNumber, approvalStatus: status, onLine: pendingCableOnLine(l) === null }] : [];
     }
     const pending = lineNewCablePending(l.configurationPayload);
     return pending

@@ -200,6 +200,8 @@ model RawMaterial {
   currency         String?
   notes            String?
   priceStatus      PriceStatus                @default(PRICE_NOT_CONFIGURED)
+  /// Weight of one square metre, for a material used by the m2 and priced by the kg (tapes). Null = not entered.
+  kgPerM2          Decimal?
   status           RecordStatus               @default(ACTIVE)
   sourceBatch      String?
   createdAt        DateTime                   @default(now())

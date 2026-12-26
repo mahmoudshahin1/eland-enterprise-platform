@@ -24,7 +24,7 @@ import { appendServerAuditTx } from '../serverAudit';
 import { createUserNotification } from '../userNotificationService';
 import { validateEnglishOnlyText } from '../../domain/englishOnlyValidation';
 import {
-  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, TO_ENGINEER_ROLE, TO_MANAGER_ROLE, repeatedBomLineProblems, importApprovalBlockers, cableImportDecisionGate, canSeeCableImports,
+  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, repeatedBomLineProblems, importApprovalBlockers, cableImportDecisionGate, canSeeCableImports,
   canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type CurrentBomLine, type ImportBomLine,
 } from '../../domain/cableLibrary/cableImport';
 import { buildImportRowReview, liveImportChange, type ImportRowReview } from '../../domain/cableLibrary/cableImportReview';
@@ -33,12 +33,15 @@ import { readCableImportWorkbook, type CableImportWorkbook } from './cableImport
 import { scheduleRematchAfterImport } from './cableProposalService';
 import { applyImportRowToExistingCable } from './cableImportApply';
 import { batchLiveState, bomSignature, comparedCablesOf, currentBomLinesOf, masterNumbersOf, rawMaterialsOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
+import { activeCableApprovers, tellCableApprovers } from './cableApprovers';
+import { cablesWaitingOnQuotations, type QuotationCableWaiting } from './quotationCablesWaiting';
 import { addNewMaterials, createImportedCables } from './cableImportNewCables';
 import { approveRowTds, rejectRowTds, tdsBlockers, waitingTdsByRow } from './cableImportTdsApproval';
 import { tdsViewsOf } from './cableImportTdsViews';
 import { approveCableDrumLists, approveDrumRows, drumApprovalRefusals, lockDrums } from './cableImportDrumApproval';
 import { readDrumSheets, stagedDrumRows } from './cableImportDrumStaging';
 import { drumFingerprint, drumLiveState, drumReviewsOf, drumViewsOf } from './cableImportDrumState';
+import { getAdminSetting } from '../platform/settingsRegistry';
 import { appendAudit } from '../../platform/audit/auditLogService';
 import { IMPORT_CABLE_DRUMS_SHEET, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_DRUMS_SHEET, IMPORT_DRUM_COLUMNS, groupByCable } from '../../domain/cableLibrary/importDrumSheets';
 import type { ImportCableDrumReview, ImportDrumReview } from '../../domain/cableLibrary/importDrumReview';
@@ -65,7 +68,10 @@ function db() {
 
 const rolesOf = (actor: RequestActor): string[] => [...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])];
 
-const decisionGateOf = (actor: RequestActor) => cableImportDecisionGate({ roleCodes: rolesOf(actor), isSectionHead: actor.technicalOfficeSectionHead });
+/** `ownUploadAllowed`: the business rule as Administration has it now. */
+const decisionGateOf = (actor: RequestActor, uploadedByUserId: string | null, ownUploadAllowed: boolean) =>
+  cableImportDecisionGate({ roleCodes: rolesOf(actor), isSectionHead: actor.technicalOfficeSectionHead, ownUploadBlocked: !ownUploadAllowed && uploadedByUserId === actor.id });
+const mayAddOwnUpload = () => getAdminSetting<boolean>('cables.approverMayAddOwnUpload');
 
 function assertSignedIn(actor: RequestActor) {
   if (!actor.id) throw issue('UNAUTHORIZED', 'Sign in is required.');
@@ -95,13 +101,6 @@ export function assertCanDownloadTemplate(actor: RequestActor) {
 }
 
 /** Every active Technical Office manager (the role, read from the role codes) except the given user. */
-async function activeManagers(exceptUserId?: string): Promise<Array<{ id: string }>> {
-  return db().userAccount.findMany({
-    where: { isActive: true, isLocked: false, status: 'ACTIVE', userType: 'internal', OR: [{ roles: { some: { role: { code: TO_MANAGER_ROLE } } } }, { isTechnicalOfficeSectionHead: true, roles: { some: { role: { code: TO_ENGINEER_ROLE } } } }], ...(exceptUserId ? { id: { not: exceptUserId } } : {}) },
-    select: { id: true },
-  });
-}
-
 export interface UploadedCableImport {
   batchId: string;
   fileName: string;
@@ -245,7 +244,7 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
   });
 
   // Every active Technical Office manager is told, but not the uploader.
-  const managers = await activeManagers(actor.id);
+  const managers = await activeCableApprovers(actor.id);
   const listCount = groupByCable(stagedDrums.lists).size;
   const counted = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
   const contents = [
@@ -253,17 +252,14 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
     ...counted(stagedDrums.drums.length, 'drum', 'drums'),
     ...counted(listCount, 'cable drum list', 'cable drum lists'),
   ].join(', ');
-  for (const m of managers) {
-    await createUserNotification({
-      userAccountId: m.id,
-      title: 'Cable import waiting for approval',
-      message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${contents}. Open the cable import queue to approve or reject it.`,
-      eventCode: 'CABLE_IMPORT_PENDING',
-      entityType: 'CableImportBatch',
-      entityId: batch.id,
-      link: '/internal/technical-office?tab=cable-import',
-    });
-  }
+  await tellCableApprovers(actor, {
+    title: 'Cable import waiting for approval',
+    message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${contents}. Open the cable import queue to approve or reject it.`,
+    eventCode: 'CABLE_IMPORT_PENDING',
+    entityType: 'CableImportBatch',
+    entityId: batch.id,
+    link: '/internal/technical-office?tab=cable-import',
+  }, managers);
   return {
     batchId: batch.id, fileName, rows: cables.rows.length, existingMaterials: cables.rows.filter((r) => existingByNumber.has(r.materialNumber.toUpperCase())).length, managersNotified: managers.length, readNotes,
     ...(stagedDrums.drums.length ? { drums: stagedDrums.drums.length } : {}),
@@ -274,7 +270,7 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
 /** The stored notes of a batch as sentences. A batch still waiting from before notes were kept says so. */
 const readNotesOf = (value: Prisma.JsonValue | null, pending: number): string[] => (Array.isArray(value) ? value.map(String) : pending ? [OLD_READING_NOTE] : []);
 
-export async function listCableImports(actor: RequestActor): Promise<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; /** This person may add cables to the Cable Master, their own upload included. */ canAddToMaster: boolean }> {
+export async function listCableImports(actor: RequestActor): Promise<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; /** This person may add cables to the Cable Master, their own upload included. */ canAddToMaster: boolean; /** Cables built on a quotation, which goes on meanwhile. */ quotationCables: QuotationCableWaiting[] }> {
   assertSignedIn(actor);
   if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
   const prisma = db();
@@ -302,8 +298,9 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
     const change = r.existingMaterial && cable ? liveImportChange(stagedValuesOf(r.params), bom, { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] }) : null;
     return { proposedChange: change, cannotApprove };
   };
+  const ownUploadAllowed = await mayAddOwnUpload();
   const views = batches.map((b): CableImportBatchView => {
-    const gate = decisionGateOf(actor);
+    const gate = decisionGateOf(actor, b.uploadedByUserId, ownUploadAllowed);
     const rows = b.rows.map((r): CableImportRowView => ({
       id: r.id, sheetRow: r.sheetRow, materialNumber: r.materialNumber, c2No: r.c2No, designation: r.designation, existingMaterial: r.existingMaterial,
       ...stateNow(r),
@@ -325,7 +322,7 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       canChangeTds: pending > 0 && (b.uploadedByUserId === actor.id || canUploadCableImport(rolesOf(actor))),
     };
   });
-  return { canAddToMaster: decisionGateOf(actor).allowed, batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
+  return { quotationCables: await cablesWaitingOnQuotations(prisma), canAddToMaster: ownUploadAllowed && decisionGateOf(actor, null, true).allowed, batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
 }
 
 /**
@@ -418,7 +415,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, uploadedByName: true, fileName: true } });
   if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
-  const gate = decisionGateOf(actor);
+  const gate = decisionGateOf(actor, batch.uploadedByUserId, await mayAddOwnUpload());
   if (!gate.allowed) throw issue('UNAUTHORIZED', gate.reason!);
   const decision = String(body.decision ?? '').toUpperCase();
   if (decision !== 'APPROVE' && decision !== 'REJECT') throw issue('VALIDATION_FAILED', 'Choose Approve or Reject.');

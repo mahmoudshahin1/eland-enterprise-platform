@@ -8,6 +8,7 @@ import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
+import { linesUsingPendingCable } from './cableLibrary/quotationCableUse';
 import { loadImportedCableCalculationEvidence } from './importedCableCalculationEvidence';
 import { calculateV2CostingRun } from './v2CostingRunRepository';
 import {
@@ -61,6 +62,7 @@ async function loadEvidence(inquiryId: string, actor: RequestActor): Promise<{
   const inquiry = await loadV2InquiryScoped(inquiryId, actor);
   const prisma = requirePrisma();
   const lines: StandardLineEvidence[] = [];
+  const pendingHere = await linesUsingPendingCable(prisma, inquiry.id, inquiry.lines);
   for (const line of inquiry.lines) {
     const snapshot = line.v2CurrentSnapshotId
       ? await prisma.v2ConfigurationSnapshot.findUnique({ where: { id: line.v2CurrentSnapshotId } })
@@ -78,7 +80,7 @@ async function loadEvidence(inquiryId: string, actor: RequestActor): Promise<{
       v2CurrentCuttingPlanId: line.v2CurrentCuttingPlanId,
       v2CurrentDrumPlanId: line.v2CurrentDrumPlanId,
       technicalOfficeRequestId: line.technicalOfficeRequestId,
-      importedCable: await loadImportedCableCalculationEvidence(line.materialNumber),
+      importedCable: { ...(await loadImportedCableCalculationEvidence(line.materialNumber)), ...(pendingHere.has(line.id) ? { usableOnThisQuotation: true } : {}) },
       configurationSnapshot: snapshot
         ? {
             id: snapshot.id,

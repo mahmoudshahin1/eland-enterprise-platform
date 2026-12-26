@@ -949,10 +949,12 @@ export async function submitV2Inquiry(inquiryId: string, actor: RequestActor) {
   const { importedCableSatisfiesCalculationEngineering } = await import(
     '../domain/importedCableCalculationAuthority'
   );
+  const { linesUsingPendingCable } = await import('./cableLibrary/quotationCableUse');
+  const pendingHere = await linesUsingPendingCable(requirePrisma(), inquiry.id, inquiry.lines);
   const importedOkByLineId = new Map<string, boolean>();
   for (const line of inquiry.lines) {
     const evidence = await loadImportedCableCalculationEvidence(line.materialNumber);
-    importedOkByLineId.set(line.id, importedCableSatisfiesCalculationEngineering(evidence));
+    importedOkByLineId.set(line.id, importedCableSatisfiesCalculationEngineering({ ...evidence, usableOnThisQuotation: pendingHere.has(line.id) }));
   }
 
   const missingSnapshot = inquiry.lines.filter((l) => !l.v2CurrentSnapshotId);

@@ -118,11 +118,12 @@ export function missingTdsNote(progress: TdsProgress, urgentApproved = false): s
   return urgentApproved ? `${note} Urgent is approved, so Costing must upload it before the offer can be issued.` : note;
 }
 
-/** Release waits while a new cable built on a line is not approved by the Technical Office manager. */
-export function newCablesAwaitingApproval(lines: ReadonlyArray<Pick<TechnicalLine, 'lineNumber' | 'newCable'>>): string | null {
+/** Why Release waits for new cables, or null: only while Administration has quotations wait for the Cable Master. */
+export function newCablesAwaitingApproval(lines: ReadonlyArray<Pick<TechnicalLine, 'lineNumber' | 'newCable'>>, quotationWaitsForMaster: boolean): string | null {
+  if (!quotationWaitsForMaster) return null;
   const waiting = lines.filter((l) => l.newCable?.status === 'PENDING_APPROVAL');
   if (waiting.length === 0) return null;
-  return `Waiting for the Technical Office manager to approve the new cable on line ${waiting.map((l) => l.lineNumber).join(', ')}. Release after the approval.`;
+  return `Waiting for a Technical Office manager or Section Head to add the new cable on line ${waiting.map((l) => l.lineNumber).join(', ')} to the Cable Master. Release after that.`;
 }
 
 /** The decisions the Technical Office page shows, in the order they appear. */

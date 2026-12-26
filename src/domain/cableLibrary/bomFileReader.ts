@@ -43,10 +43,13 @@ export interface ReadBomResult {
   notes: string[];
 }
 
-/** The added-up kg may differ this much from the written weight. */
-export const BOM_WEIGHT_TOLERANCE = 0.03;
-/** With m2 lines (whose weight is not in the file) the kg may fall this far under the written weight. */
-const M2_SHORTFALL = 0.3;
+export interface BomReadLimits {
+  /** The added-up kg may differ this much from the written weight (a fraction). */
+  weightTolerance: number;
+  /** With m2 lines, whose weight is not in the file, the kg may fall this far under the written weight. */
+  m2Shortfall: number;
+}
+export const DEFAULT_BOM_READ_LIMITS: BomReadLimits = { weightTolerance: 0.03, m2Shortfall: 0.3 };
 
 const UNITS: Readonly<Record<string, BomUnit>> = {
   kg: 'kg', kgs: 'kg', 'kg/km': 'kg', 'كجم': 'kg', 'كجم/كم': 'kg', 'كيلو': 'kg', pc: 'pcs', pcs: 'pcs', 'pcs/km': 'pcs', m2: 'm2', 'm²': 'm2', 'm2/km': 'm2', 'm²/km': 'm2',
@@ -149,7 +152,7 @@ const reasonNoUnit = 'A material has no unit.';
 const reasonNoWeight = 'The file gives no cable weight, so the quantities could not be checked.';
 const reasonTwoColumns = 'Two columns could both be the quantity.';
 
-function readSheet(g: BomGrid, known: ReadonlySet<string>): ReadBomResult {
+function readSheet(g: BomGrid, known: ReadonlySet<string>, limits: BomReadLimits): ReadBomResult {
   const codes = materialRows(g, known);
   if (codes.length === 0) return { cables: [], notes: ['No materials were found.'] };
   const codeRows = new Set(codes.map((x) => x.r));
@@ -246,17 +249,17 @@ function readSheet(g: BomGrid, known: ReadonlySet<string>): ReadBomResult {
     else {
       if (best.units.some((u) => !u)) reasons.push(reasonNoUnit);
       if (best.weight === null) reasons.push(reasonNoWeight);
-      else if (best.off > BOM_WEIGHT_TOLERANCE) {
+      else if (best.off > limits.weightTolerance) {
         const short = best.sum / best.weight - 1;
         const sums = `The kg materials add up to ${round(best.sum)}, the file says ${round(best.weight)}.`;
-        if (best.units.includes('m2') && short < 0 && short > -M2_SHORTFALL && (best.says === 1 || usable.length === 1)) note = `${sums} Some materials are in m2, which the weight does not show.`;
+        if (best.units.includes('m2') && short < 0 && short > -limits.m2Shortfall && (best.says === 1 || usable.length === 1)) note = `${sums} Some materials are in m2, which the weight does not show.`;
         else {
           reasons.push(sums);
           // Without the weight to confirm it, the column is sure only when its header names it, or there is no other.
           weightDiffers = best.says === 1 || usable.length === 1;
         }
       }
-      if (usable[1] && usable[1].off <= BOM_WEIGHT_TOLERANCE && best.says !== 1) reasons.push(reasonTwoColumns);
+      if (usable[1] && usable[1].off <= limits.weightTolerance && best.says !== 1) reasons.push(reasonTwoColumns);
     }
 
     const lines = new Map<string, ReadBomLine>();
@@ -290,8 +293,8 @@ function readSheet(g: BomGrid, known: ReadonlySet<string>): ReadBomResult {
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /** Every cable of these sheets. `knownCodes` in upper case. */
-export function readBomGrids(grids: readonly BomGrid[], knownCodes: ReadonlySet<string>): ReadBomResult {
-  const read = grids.filter((g) => g.some((row) => row.some((v) => text(v)))).map((g) => readSheet(g, knownCodes));
+export function readBomGrids(grids: readonly BomGrid[], knownCodes: ReadonlySet<string>, limits: BomReadLimits = DEFAULT_BOM_READ_LIMITS): ReadBomResult {
+  const read = grids.filter((g) => g.some((row) => row.some((v) => text(v)))).map((g) => readSheet(g, knownCodes, limits));
   const cables = read.flatMap((r) => r.cables);
   return { cables, notes: cables.length ? [] : [...new Set(read.flatMap((r) => r.notes))] };
 }

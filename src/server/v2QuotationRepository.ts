@@ -84,6 +84,7 @@ import {
 import { loadPricingResolutionContext, toStoredPricingRule } from './commercialPricingRepository';
 import { V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 import { evaluateMissingSnapshotForCalculation } from '../domain/importedCableCalculationAuthority';
+import { linesUsingPendingCable } from './cableLibrary/quotationCableUse';
 import { lineNewCablePending } from '../domain/cableLibrary/lineNewCable';
 import type { InquiryLineAttachmentSummary } from '../domain/inquiryLineAttachments';
 import type { VipCalculateSnapshot } from '../domain/vipOptionalComponents';
@@ -173,6 +174,7 @@ async function loadLineReadinessInputs(
   const inquiry = { ...loaded, lines: loaded.lines.filter((line) => !isLineAwaitingTechnicalOffice(line)) };
   const prisma = requirePrisma();
   const lines: V2LineReadinessInput[] = [];
+  const pendingHere = await linesUsingPendingCable(prisma, inquiry.id, inquiry.lines);
 
   for (const line of inquiry.lines) {
     const snapshot = line.v2CurrentSnapshotId
@@ -220,8 +222,8 @@ async function loadLineReadinessInputs(
       lineStatus: line.status,
       inquiryLineCostingCalculationId: line.costingCalculationId ?? null,
       materialNumber: line.materialNumber,
-      importedCable: await loadImportedCableCalculationEvidence(line.materialNumber),
-      pendingNewCableMaterialNumber: line.materialNumber ? null : lineNewCablePending(line.configurationPayload)?.materialNumber ?? null,
+      importedCable: { ...(await loadImportedCableCalculationEvidence(line.materialNumber)), ...(pendingHere.has(line.id) ? { usableOnThisQuotation: true } : {}) },
+      pendingNewCableMaterialNumber: pendingHere.has(line.id) ? null : lineNewCablePending(line.configurationPayload)?.materialNumber ?? null,
       configurationSnapshot: snapshot
         ? {
             id: snapshot.id,

@@ -17,7 +17,7 @@ import {
 } from '../../domain/costing/costPreviewPrices';
 import { COST_SHEET_BASE_CURRENCY } from '../../domain/costing/costSheetTypes';
 import { isBaseCurrency } from '../../domain/costing/costSheetMaterial';
-import { bomUnitNotKgError, isBomKgUnit } from '../../domain/costing/costSheetBomScrap';
+import { bomLineKgPerKm, bomUnitNotKgError } from '../../domain/costing/costSheetBomScrap';
 import { governedRateDates } from '../../domain/costing/costSheetStaleness';
 import {
   buildFxContextFromCommercialMetadata,
@@ -158,10 +158,12 @@ export async function loadCableBom(materialNumber: string, lineId: string, costi
   const kg = new Map<string, number>();
   const notKg = new Set<string>();
   for (const r of rows) {
-    const description = materials.get(r.rawMaterialCode.toUpperCase())?.description ?? null;
+    const material = materials.get(r.rawMaterialCode.toUpperCase());
+    const description = material?.description ?? null;
     if (isExcludedFromDirectRawMaterialCost(r.rawMaterialCode, description ?? undefined, r.uom)) continue;
-    if (!isBomKgUnit(r.uom)) notKg.add(bomUnitNotKgError(r.rawMaterialCode, description, r.uom).message);
-    else if (Number(r.consumption) > 0) kg.set(r.rawMaterialCode, (kg.get(r.rawMaterialCode) ?? 0) + Number(r.consumption));
+    const lineKg = bomLineKgPerKm({ uom: r.uom, consumption: Number(r.consumption) }, material?.kgPerM2 == null ? null : Number(material.kgPerM2));
+    if (lineKg === null) notKg.add(bomUnitNotKgError(r.rawMaterialCode, description, r.uom).message);
+    else if (lineKg > 0) kg.set(r.rawMaterialCode, (kg.get(r.rawMaterialCode) ?? 0) + lineKg);
   }
   return {
     notKg: Array.from(notKg),

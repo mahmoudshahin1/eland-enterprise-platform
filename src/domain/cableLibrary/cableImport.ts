@@ -406,10 +406,13 @@ export interface ImportDecisionGate {
 
 /**
  * May this person add cables to the Cable Master (approve or reject an import)? A Technical Office manager, or a Technical Office engineer
- * marked Section Head; their own upload included, so they never wait for somebody else. Admin has no import approval by role alone.
+ * marked Section Head; their own upload included, unless Administration turned that off (`ownUploadBlocked`). Admin has no import approval by
+ * role alone.
  */
-export function cableImportDecisionGate(input: { roleCodes: readonly string[]; isSectionHead?: boolean }): ImportDecisionGate {
-  if (hasRole(input.roleCodes, TO_MANAGER_ROLE) || (input.isSectionHead === true && hasRole(input.roleCodes, TO_ENGINEER_ROLE))) return { allowed: true, reason: null };
+export function cableImportDecisionGate(input: { roleCodes: readonly string[]; isSectionHead?: boolean; ownUploadBlocked?: boolean }): ImportDecisionGate {
+  if (hasRole(input.roleCodes, TO_MANAGER_ROLE) || (input.isSectionHead === true && hasRole(input.roleCodes, TO_ENGINEER_ROLE))) {
+    return input.ownUploadBlocked ? { allowed: false, reason: 'You uploaded this file, so another Technical Office manager or Section Head has to decide it.' } : { allowed: true, reason: null };
+  }
   return { allowed: false, reason: 'Only a Technical Office manager or Section Head approves or rejects an import.' };
 }
 

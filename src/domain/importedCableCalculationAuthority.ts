@@ -26,6 +26,8 @@ export type ImportedCableCalculationEvidence = {
   engineeringWorkflowStatus?: string | null;
   bomLineCount: number;
   unresolvedBomConflictCount: number;
+  /** Built on this very quotation and not in the master yet: the quotation goes on with it (linesUsingPendingCable). */
+  usableOnThisQuotation?: boolean;
 };
 
 function mappingIsApproved(status?: string | null): boolean {
@@ -35,6 +37,7 @@ function mappingIsApproved(status?: string | null): boolean {
 function masterIsValidatedForCalculation(evidence: ImportedCableCalculationEvidence): boolean {
   const material = String(evidence.materialNumber || '').trim();
   return (
+    evidence.usableOnThisQuotation === true ||
     evidence.cableMasterApprovalStatus === CABLE_MASTER_APPROVAL_VALIDATED ||
     evidence.cableMasterApprovalStatus === 'APPROVED_MAPPING' ||
     (evidence.cableMasterApprovalStatus === CABLE_MASTER_APPROVAL_IMPORTED &&
@@ -66,7 +69,7 @@ export function importedCableSatisfiesCalculationEngineering(
   if (!material) return false;
   if (evidence.unresolvedBomConflictCount > 0) return false;
   if (evidence.bomLineCount <= 0) return false;
-  return mappingIsApproved(evidence.engineeringWorkflowStatus) && masterIsValidatedForCalculation(evidence);
+  return (evidence.usableOnThisQuotation === true || mappingIsApproved(evidence.engineeringWorkflowStatus)) && masterIsValidatedForCalculation(evidence);
 }
 
 export type ImportedCableStructuralIssue = {
@@ -89,7 +92,7 @@ export function describeImportedCableCalculationIssues(
       message: `Cable Master approval status is ${evidence.cableMasterApprovalStatus || 'MISSING'} (APPROVED required)`,
     });
   }
-  if (!mappingIsApproved(evidence.engineeringWorkflowStatus)) {
+  if (!evidence.usableOnThisQuotation && !mappingIsApproved(evidence.engineeringWorkflowStatus)) {
     issues.push({
       code: 'ENGINEERING_MAPPING_NOT_APPROVED',
       message: `engineering mapping is ${evidence.engineeringWorkflowStatus || 'MISSING'} (APPROVED required)`,

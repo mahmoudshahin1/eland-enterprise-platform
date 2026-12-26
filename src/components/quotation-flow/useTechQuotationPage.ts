@@ -362,7 +362,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       filesError,
       canEdit,
       tds,
-      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines) ?? (technical.costedFromDrums === false ? null : linesNotReadyForCosting(technical.lines.map((l) => ({ ...l, drumRows: technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 }).rows.length })))),
+      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines, technical.quotationWaitsForMaster === true) ?? (technical.costedFromDrums === false ? null : linesNotReadyForCosting(technical.lines.map((l) => ({ ...l, drumRows: technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 }).rows.length })))),
       chatTitle,
       attachments,
       drumMaster,

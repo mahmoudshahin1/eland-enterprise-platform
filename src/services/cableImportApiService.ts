@@ -24,6 +24,18 @@ export interface UploadedCableImport {
   cableDrumLists?: number;
 }
 
+/** A cable built on a quotation and not in the Cable Master yet. */
+export interface QuotationCableWaiting {
+  materialNumber: string;
+  description: string;
+  inquiryId: string;
+  inquiryNumber: string;
+  customerName: string;
+  lineNumber: number;
+  builtBy: string | null;
+  builtAt: string | null;
+}
+
 /** A cable or a file that was left out, with the reasons. */
 export interface NotTakenCable {
   fileName: string;
@@ -63,7 +75,7 @@ export interface CableImportDecisionResult {
 const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURIComponent(batchId)}/tds${tdsId ? `/${encodeURIComponent(tdsId)}` : ''}`;
 
 export const cableImportApi = {
-  list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean }>(`${BASE}/imports`, { token }),
+  list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean; quotationCables?: QuotationCableWaiting[] }>(`${BASE}/imports`, { token }),
   /** The BOM files of C2, many at once, or the filled template. */
   uploadFiles: (token: string, files: Array<{ fileName: string; contentBase64: string }>, acceptWeightOf?: string[]) => httpClient.post<UploadedCableFiles>(`${BASE}/imports/files`, { files, ...(acceptWeightOf ? { acceptWeightOf } : {}) }, { token }),
   /** An import for TDS PDFs of cables already in the Cable Master; the PDFs are then added to it. */

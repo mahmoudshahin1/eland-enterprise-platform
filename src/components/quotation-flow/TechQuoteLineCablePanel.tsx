@@ -17,7 +17,7 @@ export interface TechQuoteLineCablePanelProps {
   canEdit: boolean;
   /** Rematch and the cable history are for the Technical Office only (other roles only read the specs). Off unless set. */
   canRematch?: boolean;
-  /** The viewer is a Technical Office manager: approves a new cable built on the line. */
+  /** The viewer is a Technical Office manager or Section Head: adds the new cable to the master, whoever holds the quotation. */
   canApproveNewCable?: boolean;
   onChanged: (next: TechnicalQuotation, message: string) => void;
 }
@@ -38,8 +38,8 @@ function prefillOf(line: TechnicalLine): CustomCableMatchPrefill | null {
 
 /**
  * A custom cable becomes a real cable: the engineer gives it a material number, its construction and BOM (it goes
- * into the Cable Master for this customer, waiting for approval); the Technical Office manager approves it, and
- * the line then uses it like any approved Cable Master cable.
+ * is saved for this quotation, which uses it at once); a Technical Office manager or Section Head adds it to the Cable
+ * Master at any time, also after the quotation left the Technical Office.
  */
 const NewCableSection: React.FC<{
   token: string;
@@ -57,11 +57,11 @@ const NewCableSection: React.FC<{
   if (nc?.status === 'APPROVED') {
     return (
       <p className="text-slate-600" data-testid="techquote-new-cable-status">
-        New cable {nc.materialNumber} approved{nc.approvedBy ? ` by ${nc.approvedBy}` : ''}. The line uses it from the Cable Master.
+        New cable {nc.materialNumber} added to the Cable Master{nc.approvedBy ? ` by ${nc.approvedBy}` : ''}.
       </p>
     );
   }
-  if (!line.isCustom || (!canBuild && !pending)) return null;
+  if (!pending && (!line.isCustom || !canBuild)) return null;
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setBusy(true);
     setError(null);
@@ -77,7 +77,7 @@ const NewCableSection: React.FC<{
     run(async () => {
       const next = await cableLibraryApi.buildNewCable(token, inquiryId, line.id, input);
       setOpen(false);
-      onChanged(next, `New cable ${input.materialNumber} saved for line ${line.lineNumber}. It waits for the Technical Office manager's approval.`);
+      onChanged(next, `New cable ${input.materialNumber} saved for line ${line.lineNumber}. The quotation goes on; adding it to the Cable Master waits for a manager or Section Head.`);
     }, 'The new cable was not saved.');
   const approve = () =>
     run(async () => {
@@ -87,8 +87,8 @@ const NewCableSection: React.FC<{
         builtAt: nc!.builtAt,
         cableUpdatedAt: nc!.cable?.updatedAt ?? null,
       });
-      onChanged(next, `New cable ${nc?.materialNumber ?? ''} approved. Line ${line.lineNumber} now uses it.`);
-    }, 'The new cable was not approved.');
+      onChanged(next, `Cable ${nc?.materialNumber ?? ''} added to the Cable Master.`);
+    }, 'The cable was not added to the master.');
   return (
     <div className="space-y-2 border border-[#ccdcec] bg-[#f8fbfe] p-2" data-testid="techquote-new-cable">
       <div className="flex flex-wrap items-center gap-2">
@@ -96,7 +96,7 @@ const NewCableSection: React.FC<{
         {pending ? (
           <span className="text-[#a35200]" data-testid="techquote-new-cable-status">
             {nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}.{' '}
-            {nc!.cable ? "Waiting for the Technical Office manager's approval." : 'Its Cable Master record is not available here: save the new cable again.'}
+            {nc!.cable ? 'Not in the Cable Master yet: a manager or Section Head adds it. The quotation goes on.' : 'Its Cable Master record is not available here: save the new cable again.'}
           </span>
         ) : (
           <span className="text-slate-600">Not in the Cable Master yet. Give it a material number, its construction and BOM.</span>
@@ -108,7 +108,7 @@ const NewCableSection: React.FC<{
         )}
         {pending && canApprove && nc!.cable && (
           <button type="button" className="eq-btn" disabled={busy} onClick={() => void approve()} data-testid="techquote-new-cable-approve">
-            {busy ? 'Approving…' : 'Approve new cable'}
+            {busy ? 'Adding…' : 'Add to master'}
           </button>
         )}
       </div>
@@ -118,7 +118,7 @@ const NewCableSection: React.FC<{
           requestNumber={`line ${line.lineNumber}`}
           initialMaterialNumber=""
           initialPrefill={prefillOf(line)}
-          prefillNote={pending && nc!.cable ? `Editing the saved new cable ${nc!.materialNumber} (${nc!.cable.bomLines.length} BOM item(s)). Save to replace it; it then waits for approval again.` : null}
+          prefillNote={pending && nc!.cable ? `Editing the saved new cable ${nc!.materialNumber} (${nc!.cable.bomLines.length} BOM item(s)). Save to replace it.` : null}
           jwtToken={token}
           busy={busy}
           onSave={(input) => void save(input)}
@@ -201,7 +201,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
         <div className="text-slate-600">Specs: {paramPairs(spec.params).map(([k, v]) => `${k} ${v}`).join(' · ')}</div>
       ) : null}
       <LineCableVersion token={token} inquiryId={inquiryId} line={line} canChange={canEdit && Boolean(canRematch)} onChanged={onChanged} />
-      <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canEdit && canApproveNewCable} onChanged={onChanged} />
+      <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canApproveNewCable} onChanged={onChanged} />
       {canRematch && (
         <div className="flex items-center gap-2">
           <button type="button" className="eq-btn2" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-line">

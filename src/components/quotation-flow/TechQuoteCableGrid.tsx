@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import type { TechnicalDrumInfo, TechnicalLine, TechnicalQuotation } from '../../services/quotationFlowApiService';
 import type { DrumMasterRecord } from '../../types';
+import { Badge } from '../ui/Badge';
 import {
   CUTTING_TONE_CLASS,
   cuttingProgress,
@@ -200,6 +201,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
                         <span className="text-[11px] font-normal text-slate-500">({line.materialNumber})</span>
                       )}
+                      {line.newCable?.status === 'PENDING_APPROVAL' && <Badge tone="warning">Not in master yet</Badge>}
                       {line.cableVersion && (
                         <span
                           className="inline-flex border border-[#ccdcec] px-1.5 py-0.5 text-[11px] font-normal text-slate-700"

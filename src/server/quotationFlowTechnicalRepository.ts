@@ -70,6 +70,8 @@ import {
 } from '../domain/technicalOfficeLine';
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
+import { quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
+import { mayAddCablesToMaster } from './cableLibrary/cableMasterRights';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { pendingCableFor } from './bomAccess';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
@@ -363,7 +365,9 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     /** Rematch and the cable history name other customers' quotations: the Technical Office only. */
     canUseCableLibrary: canUseCableLibrary(actor),
     /** A new cable an engineer built on a line is approved by a Technical Office manager. */
-    canApproveNewCables: flowActorRoles(actor).technicalOfficeManager,
+    canApproveNewCables: mayAddCablesToMaster(actor),
+    /** Administration's rule: Release waits until the new cables are in the Cable Master (off by default). */
+    quotationWaitsForMaster: await quotationWaitsForMaster(),
     lines: inquiry.lines.map((l) => {
       const stored = cableOf(l);
       const cableVersion = cableVersions.get(l.id) ?? null;

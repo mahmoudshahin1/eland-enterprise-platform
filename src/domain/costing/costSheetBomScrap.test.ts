@@ -9,7 +9,7 @@ import { costPreviewBomLines, costingDoneFix, scrapRuleNames } from './costPrevi
 import { csAutoRule } from './costSheetScrap';
 import {
   BOM_SCRAP_META_KEY,
-  bomUnitNotKgError,
+  bomLineKgPerKm, bomUnitNotKgError,
   checkBomScrapInput,
   readBomScrapChoices,
   resolveBomLineScrap,
@@ -128,10 +128,20 @@ test('the cost preview lists each BOM line with its rule, the automatic rule, th
   assert.deepEqual(scrapRuleNames([i]), ['CONDUCTOR', 'OTHER', 'SHEATH']);
 });
 
+test('an m2 line is its m2 times the weight of one m2; without the weight it is named, never counted as 0', () => {
+  assert.equal(bomLineKgPerKm({ uom: 'kg', consumption: 12.5 }, null), 12.5);
+  for (const uom of ['m2', 'M2', 'm²', 'sqm', 'm2/km', 'm2 per km']) assert.equal(bomLineKgPerKm({ uom, consumption: 35 }, 0.12), 4.2, uom);
+  for (const weight of [null, undefined, 0]) assert.equal(bomLineKgPerKm({ uom: 'm2', consumption: 35 }, weight), null);
+  assert.equal(bomLineKgPerKm({ uom: 'pcs', consumption: 2 }, 0.12), null, 'a piece is not an m2');
+  const err = bomUnitNotKgError('WS9', 'Tape', 'm2');
+  assert.match(err.message, /^BOM line WS9 \(Tape\) is in m2 and the weight of one m2 is not entered: it is left out of the cost\./);
+  assert.match(costingDoneFix(`costing is not ready: BOM_UNIT_NOT_KG: ${err.message}`), /weight of one m2/);
+});
+
 test('a BOM line not in kg is out of the cost, blocks the BOM gate, and says what to fix', () => {
-  const err = bomUnitNotKgError('TP7', 'Copper tape', 'm2');
+  const err = bomUnitNotKgError('TP7', 'Copper tape', 'pcs');
   assert.equal(err.code, 'BOM_UNIT_NOT_KG');
-  assert.equal(err.message, 'BOM line TP7 (Copper tape) is in m2, not kg: it is left out of the cost. Change it to kg per km in the BOM.');
+  assert.equal(err.message, 'BOM line TP7 (Copper tape) is in pcs, not kg: it is left out of the cost. Change it to kg per km in the BOM.');
   assert.match(bomUnitNotKgError('X1', null, '').message, /^BOM line X1 is in no unit, not kg/);
   const { gates, bomStatus } = buildCostSheetGates({
     legacyBlockingReasons: [],

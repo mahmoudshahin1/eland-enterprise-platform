@@ -15,7 +15,7 @@ import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 import { cableParamsFromAttributes, cleanCableParams, readCableParameters, type CableParams } from '../../domain/cableLibrary/cableParameters';
 import { readLineCableSpec } from '../../domain/cableLibrary/lineCableSpec';
-import { QUOTABLE_CABLE_APPROVAL_STATUSES } from '../../domain/cableLibrary/lineNewCable';
+import { QUOTABLE_CABLE_APPROVAL_STATUSES, pendingCableOnLine } from '../../domain/cableLibrary/lineNewCable';
 import { compareCableParams, type CableLibrarySourceKind, type LibraryCable } from '../../domain/cableLibrary/cableRematch';
 
 export interface CableLibraryContext {
@@ -191,7 +191,8 @@ async function quotationLibraryCables(lines: QuotationLineRow[]): Promise<Librar
     return {
       source: 'QUOTATION' as const,
       id: l.id,
-      materialNumber: l.materialNumber,
+      // A cable not in the master yet is offered by its specs only: its number is used on its own quotation alone.
+      materialNumber: pendingCableOnLine(l) ? null : l.materialNumber,
       description: l.cableDescription,
       params,
       customerName: l.inquiry.customerName,

@@ -3,9 +3,10 @@
  *
  *   build   — the engineer holding the quotation gives a custom line's cable its material number, construction
  *             and BOM. The cable goes into the Cable Master for this customer only, waiting for approval
- *             (approvalStatus PENDING_TO_APPROVAL), with its BOM; the line records it and keeps no material number.
- *   approve — the Technical Office manager approves it: the Cable Master record and its engineering mapping are
- *             approved and the line takes the material number. The line is then an approved catalog cable
+ *             (approvalStatus PENDING_TO_APPROVAL), with its BOM; the line records it and uses it at once.
+ *   approve — a Technical Office manager or Section Head adds it to the master, whenever they like, also after the
+ *             quotation left the Technical Office: the Cable Master record and its engineering mapping are
+ *             approved. The price of the quotation does not change. The line is then an approved catalog cable
  *             (Cable Master + BOM + approved mapping), which is what the V2 offer gate accepts without a V2
  *             configuration snapshot.
  *
@@ -17,13 +18,15 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
 import { issue } from '../../platform/errors/domainError';
-import { flowActorRoles } from '../../domain/quotationFlow';
 import { normalizeBomStage, validateCustomCableBom, type CustomCableBomLineInput } from '../../domain/customCableBom';
 import { CABLE_ATTRIBUTE_KEYS, type CableAttributes } from '../../domain/cableWorkbook';
 import { CABLE_VISIBILITY_CUSTOMER_ONLY } from '../../domain/cableVisibility';
-import { quotationCableBatch, readLineNewCable, writeLineNewCable, type LineNewCable } from '../../domain/cableLibrary/lineNewCable';
+import { pendingCableOnLine, quotationCableBatch, readLineNewCable, writeLineNewCable, type LineNewCable } from '../../domain/cableLibrary/lineNewCable';
+import { notificationPaths } from '../../domain/notificationTargets';
 import { appendServerAudit } from '../serverAudit';
 import { assertLineOfInquiry, assertWritable, getTechnicalOfficeQuotation, recordTechnicalActivity, requireEngineer } from '../quotationFlowTechnicalRepository';
+import { mayAddCablesToMaster } from './cableMasterRights';
+import { tellCableApprovers } from './cableApprovers';
 import { QUOTATION_OF_CABLE_SELECT, isQuotationBoundCable, removeOrphanQuotationCableQuietly } from './quotationNewCableBinding';
 
 /** Same rule as the VIP custom cable: 1–40 letters, digits, dots or dashes, starting with a letter or digit. */
@@ -49,20 +52,29 @@ const actorName = (actor: RequestActor) => actor.name || actor.email || null;
  * approval of this quotation run one after the other), then the quotation and the line read again as they are
  * now. Every check after this reads this fresh state, never what was read before the lock.
  */
-async function lockedLine(tx: Prisma.TransactionClient, inquiryId: string, lineId: string, actor: RequestActor) {
+async function lockedLine(tx: Prisma.TransactionClient, inquiryId: string, lineId: string, actor: RequestActor, opts: { toWrite: boolean } = { toWrite: true }) {
   await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiryId} FOR UPDATE`;
   const inquiry = await tx.commercialInquiry.findUnique({
     where: { id: inquiryId },
     select: { ...QUOTATION_OF_CABLE_SELECT, isCurrent: true, status: true, commercialMetadata: true },
   });
   if (!inquiry) throw issue('NOT_FOUND', 'The quotation was not found.');
-  assertWritable(inquiry, actor);
+  if (opts.toWrite) assertWritable(inquiry, actor);
   const line = await tx.commercialInquiryLine.findFirst({
     where: { id: lineId, inquiryId },
     select: { id: true, lineNumber: true, materialNumber: true, cableDescription: true, configurationPayload: true },
   });
   if (!line) throw issue('NOT_FOUND', 'That cable line is not on this quotation.');
   return { inquiry, line };
+}
+
+/** Another version, another line or an offer already uses this cable: its design and BOM are what they were made with. */
+async function isUsedBeyondLine(tx: Prisma.TransactionClient, materialNumber: string, lineId: string): Promise<boolean> {
+  const [lines, offers] = await Promise.all([
+    tx.commercialInquiryLine.count({ where: { materialNumber, id: { not: lineId } } }),
+    tx.commercialQuotationLine.count({ where: { materialNumber } }),
+  ]);
+  return lines + offers > 0;
 }
 
 interface BuildInput {
@@ -118,7 +130,7 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
   const outcome = await prisma.$transaction(async (tx) => {
     const { inquiry, line } = await lockedLine(tx, first.inquiryId, lineId, actor);
     const recorded = readLineNewCable(line.configurationPayload);
-    if (line.materialNumber || recorded?.status === 'APPROVED') {
+    if ((line.materialNumber && !pendingCableOnLine(line)) || recorded?.status === 'APPROVED') {
       throw issue('INVALID_STATE', `Line ${line.lineNumber} already has a Cable Master cable. Only a custom cable is built here.`);
     }
     if (!inquiry.customerMasterId) throw issue('VALIDATION_FAILED', 'The quotation has no customer from Customer Master; a new cable needs its owner.');
@@ -138,6 +150,10 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
       (await isQuotationBoundCable(tx, inquiry, line.id, existing));
     if (existing && !ownPending) {
       throw issue('VALIDATION_FAILED', `Material number ${existing.materialNumber} is already in the Cable Master. Choose it with Add cable, or give the new cable another number.`);
+    }
+
+    if (ownPending && (await isUsedBeyondLine(tx, materialNumber, line.id))) {
+      throw issue('INVALID_STATE', `Cable ${materialNumber} is already used by an offer or another version of this quotation, so it is not changed. Give the changed cable another number.`);
     }
 
     const sourceBatch = quotationCableBatch(inquiry.inquiryNumber, line.id);
@@ -199,7 +215,10 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
       approvedBy: null,
       approvedAt: null,
     });
-    await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: payload as Prisma.InputJsonValue } });
+    await tx.commercialInquiryLine.update({
+      where: { id: line.id },
+      data: { materialNumber, cableDescription: cableData.description, cableAuthorityStatus: 'EXISTING_CABLE', status: 'CABLE_VALIDATED', configurationPayload: payload as Prisma.InputJsonValue },
+    });
     return {
       inquiry,
       line,
@@ -220,7 +239,7 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
     outcome.inquiry.id,
     actor,
     'NEW_CABLE_BUILT',
-    `Line ${outcome.line.lineNumber}: new cable ${materialNumber} saved with ${input.bom.length} BOM line(s); it waits for the Technical Office manager's approval.`
+    `Line ${outcome.line.lineNumber}: new cable ${materialNumber} saved with ${input.bom.length} BOM line(s). The quotation uses it; adding it to the Cable Master waits for a Technical Office manager or Section Head.`
   );
   await appendServerAudit({
     actorId: actor.id,
@@ -237,6 +256,13 @@ export async function buildQuotationLineCable(inquiryId: string, lineId: string,
     },
     message: `Technical Office built cable ${materialNumber} for ${outcome.inquiry.inquiryNumber} line ${outcome.line.lineNumber}`,
   });
+  if (!outcome.ownPending) {
+    await tellCableApprovers(actor, {
+      title: `Cable ${materialNumber} waits for the Cable Master`,
+      message: `${actorName(actor) || 'An engineer'} built cable ${materialNumber} on ${outcome.inquiry.inquiryNumber}. The quotation goes on; open it to add the cable to the master.`,
+      eventCode: 'CABLE_IMPORT_PENDING', entityType: 'CommercialInquiry', entityId: outcome.inquiry.id, link: notificationPaths.toQuotation(outcome.inquiry.id),
+    }).catch((err) => console.error('[quotation-new-cable] managers not told', err));
+  }
   return getTechnicalOfficeQuotation(outcome.inquiry.id, actor);
 }
 
@@ -255,29 +281,28 @@ function assertReviewedCable(body: Record<string, unknown>, recorded: LineNewCab
 }
 
 /**
- * The Technical Office manager approves the new cable of a line: Cable Master approved, its engineering mapping
- * approved (the cable's engineering record), and the line takes the material number. The body names what the
+ * A Technical Office manager or Section Head adds the new cable of a line to the master: Cable Master approved, its engineering mapping
+ * approved (the cable's engineering record), and every line that uses it says so. It may be done at any step of the quotation. The body names what the
  * manager reviewed (materialNumber, builtAt, cableUpdatedAt); a cable saved again since is refused.
  */
 export async function approveQuotationLineCable(inquiryId: string, lineId: string, body: Record<string, unknown>, actor: RequestActor) {
   requireEngineer(actor);
-  if (!flowActorRoles(actor).technicalOfficeManager) {
-    throw issue('FORBIDDEN', 'Only a Technical Office manager approves a new cable.');
+  if (!mayAddCablesToMaster(actor)) {
+    throw issue('FORBIDDEN', 'Only a Technical Office manager or Section Head adds a new cable to the Cable Master.');
   }
   const prisma = db();
   const first = await assertLineOfInquiry(inquiryId, lineId);
-  assertWritable(first.inquiry, actor);
   const name = actorName(actor);
   const now = new Date();
 
   const outcome = await prisma.$transaction(async (tx) => {
-    const { inquiry, line } = await lockedLine(tx, first.inquiryId, lineId, actor);
+    const { inquiry, line } = await lockedLine(tx, first.inquiryId, lineId, actor, { toWrite: false });
     const recorded = readLineNewCable(line.configurationPayload);
-    if (recorded?.status === 'APPROVED' || (recorded && line.materialNumber === recorded.materialNumber)) {
+    if (recorded?.status === 'APPROVED') {
       // A second approval that waited on the lock behind the first one.
       throw issue('CONFLICT', `The new cable ${recorded.materialNumber} on line ${line.lineNumber} is already approved. Reload.`);
     }
-    if (!recorded || line.materialNumber) {
+    if (!recorded || (line.materialNumber && line.materialNumber !== recorded.materialNumber)) {
       throw issue('INVALID_STATE', `Line ${line.lineNumber} has no new cable waiting for approval.`);
     }
     const materialNumber = recorded.materialNumber;
@@ -327,21 +352,25 @@ export async function approveQuotationLineCable(inquiryId: string, lineId: strin
         },
       });
     }
-    const payload = writeLineNewCable(line.configurationPayload, { ...recorded, status: 'APPROVED', approvedBy: name, approvedAt: now.toISOString() });
+    const approvedRecord: LineNewCable = { ...recorded, status: 'APPROVED', approvedBy: name, approvedAt: now.toISOString() };
     await tx.commercialInquiryLine.update({
       where: { id: line.id },
       data: {
-        materialNumber,
-        cableDescription: cable.description,
-        cableAuthorityStatus: 'EXISTING_CABLE',
-        status: 'CABLE_VALIDATED',
-        configurationPayload: payload as Prisma.InputJsonValue,
+        configurationPayload: writeLineNewCable(line.configurationPayload, approvedRecord) as Prisma.InputJsonValue,
+        // A line saved before lines took the number at once takes it now; any other keeps its state, its price and its cable version.
+        ...(line.materialNumber ? {} : { materialNumber, cableDescription: cable.description, cableAuthorityStatus: 'EXISTING_CABLE' as const, status: 'CABLE_VALIDATED' as const }),
       },
     });
+    // The other versions of the quotation that use it.
+    const others = await tx.commercialInquiryLine.findMany({ where: { materialNumber, id: { not: line.id } }, select: { id: true, materialNumber: true, configurationPayload: true } });
+    for (const other of others) {
+      const waiting = pendingCableOnLine(other);
+      if (waiting) await tx.commercialInquiryLine.update({ where: { id: other.id }, data: { configurationPayload: writeLineNewCable(other.configurationPayload, { ...approvedRecord, builtBy: waiting.builtBy, builtAt: waiting.builtAt }) as Prisma.InputJsonValue } });
+    }
     return { inquiry, line, materialNumber };
   });
 
-  await recordTechnicalActivity(outcome.inquiry.id, actor, 'NEW_CABLE_APPROVED', `Line ${outcome.line.lineNumber}: new cable ${outcome.materialNumber} approved; the line now uses it.`);
+  await recordTechnicalActivity(outcome.inquiry.id, actor, 'NEW_CABLE_APPROVED', `Line ${outcome.line.lineNumber}: new cable ${outcome.materialNumber} added to the Cable Master.`);
   await appendServerAudit({
     actorId: actor.id,
     actorName: name,
@@ -349,7 +378,7 @@ export async function approveQuotationLineCable(inquiryId: string, lineId: strin
     entityId: outcome.materialNumber,
     action: 'APPROVE_QUOTATION_CABLE',
     newValue: { inquiryNumber: outcome.inquiry.inquiryNumber, lineNumber: outcome.line.lineNumber, approvalStatus: 'APPROVED', mapping: 'APPROVED' },
-    message: `Technical Office manager approved cable ${outcome.materialNumber} for ${outcome.inquiry.inquiryNumber} line ${outcome.line.lineNumber}`,
+    message: `Added to the Cable Master: cable ${outcome.materialNumber} for ${outcome.inquiry.inquiryNumber} line ${outcome.line.lineNumber}`,
   });
   return getTechnicalOfficeQuotation(outcome.inquiry.id, actor);
 }

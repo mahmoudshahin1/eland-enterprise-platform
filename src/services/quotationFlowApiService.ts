@@ -583,6 +583,8 @@ export interface TechnicalQuotation {
   canUseCableLibrary?: boolean;
   /** A Technical Office manager approves a new cable an engineer built on a line. */
   canApproveNewCables?: boolean;
+  /** Release waits until the new cables are in the Cable Master (Administration's rule, off by default). */
+  quotationWaitsForMaster?: boolean;
   lines: TechnicalLine[];
   /** The quotation is costed from its cables' saved drums (V2 configuration): Release waits for them. */
   costedFromDrums?: boolean;

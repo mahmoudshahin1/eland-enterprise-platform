@@ -120,7 +120,7 @@ import { defaultNewInquiryIncoterm } from '../domain/globalIncotermMaster';
 import { stampSalesReceived } from './salesReceivedStamp';
 import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
 import { issuedOfferNumber, realQuotationNumber } from '../domain/quotationDraftNumber';
-import { readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { pendingCableOnLine, readLineNewCable, withServerLineNewCable, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { allowedDrumCodesForLine } from './packing/linePackingResolve';
@@ -2217,13 +2217,15 @@ export async function duplicateInquiryLine(inquiryId: string, lineId: string, ac
     throw err;
   }
   const nextLineNumber = inquiry.lines.length > 0 ? Math.max(...inquiry.lines.map((l) => l.lineNumber)) + 1 : 1;
+  // A cable not in the master yet stays with the line it was built on: the copy is a custom cable.
+  const leaveCable = pendingCableOnLine(line) !== null;
   const copy = await prisma.commercialInquiryLine.create({
     data: {
       inquiryId: inquiry.id,
       lineNumber: nextLineNumber,
-      materialNumber: line.materialNumber,
+      materialNumber: leaveCable ? null : line.materialNumber,
       // R13-10A: a copied line keeps the cable version of the line it was copied from.
-      cableVersionId: line.cableVersionId,
+      cableVersionId: leaveCable ? null : line.cableVersionId,
       customerCode: line.customerCode,
       itemCode: line.itemCode,
       cableDescription: line.cableDescription,
@@ -2236,7 +2238,7 @@ export async function duplicateInquiryLine(inquiryId: string, lineId: string, ac
       drumSchedule: line.drumSchedule === null ? Prisma.JsonNull : line.drumSchedule,
       // The copy is a line of its own: the new cable built on the original line stays the original's.
       configurationPayload: line.configurationPayload === null ? Prisma.JsonNull : (withoutLineNewCable(line.configurationPayload) as Prisma.InputJsonValue),
-      cableAuthorityStatus: line.cableAuthorityStatus,
+      cableAuthorityStatus: leaveCable ? 'CONFIGURATION_REQUIRED' : line.cableAuthorityStatus,
       technicalOfficeRequestId: line.technicalOfficeRequestId,
       costingReadinessStatus: line.costingReadinessStatus,
       costingRunId: line.costingRunId,

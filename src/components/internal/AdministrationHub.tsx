@@ -24,6 +24,7 @@ import { DashboardStatCard } from '../common/DashboardStatCard';
 import { WorkflowAdministrationPanel } from './WorkflowAdministrationPanel';
 import { UserIdentityText } from '../common/UserIdentityText';
 import { roleDisplayName } from '../../domain/userProfileView';
+import { BusinessRulesPanel, type BusinessRuleRow } from './BusinessRulesPanel';
 
 type AdminTab = 'overview' | 'users' | 'roles' | 'security' | 'customers' | 'customer_users' | 'organization' | 'settings' | 'workflows';
 
@@ -85,7 +86,7 @@ type SafeRole = {
 };
 
 type PermissionRow = { module: string; resource: string; action: string; description: string };
-type AdminSettingRow = { key: string; valueJson: unknown; persisted: boolean };
+type AdminSettingRow = BusinessRuleRow & { persisted: boolean };
 
 function authHeaders(token: string | null) {
   return {
@@ -388,11 +389,12 @@ export const AdministrationHub: React.FC = () => {
 
       {tab === 'settings' && (
         <div className="space-y-3">
+          <BusinessRulesPanel api={api} rules={settings.filter((s) => s.rule)} onRulesChanged={loadSettings} />
           <div className="bg-white rounded-none border border-slate-200 p-4">
-            <h2 className="text-sm font-extrabold">Platform settings</h2>
+            <h2 className="text-sm font-extrabold">Technical settings</h2>
             <p className="text-xs text-slate-500 mt-1">Validated settings are stored in PostgreSQL and every change is audited.</p>
           </div>
-          {settings.map((setting) => {
+          {settings.filter((s) => !s.rule).map((setting) => {
             const isBoolean = typeof setting.valueJson === 'boolean';
             const value = setting.valueJson as boolean | number;
             return (

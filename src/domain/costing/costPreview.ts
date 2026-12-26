@@ -288,6 +288,7 @@ const FIXES: ReadonlyArray<[RegExp, string]> = [
   [/has no price in the Drum Master|have no price in the Drum Master/, 'Add the drum price in the Drum Master.'],
   [/material cost of 0/, "Check this cable's BOM and its raw material prices."],
   [/^costing cannot start/, "Check the quotation's currency, date and incoterms."],
+  [/weight of one m2 is not entered/, 'Ask an administrator to enter the weight of one m2 of this material (Administration, Platform settings).'],
   [/, not kg: it is left out of the cost/, 'Change the unit of this BOM line to kg (kg per km) in the BOM of the cable.'],
   [/^costing is not ready/, 'Fix what the costing names above in the costing master data.'],
 ];

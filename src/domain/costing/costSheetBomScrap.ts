@@ -38,13 +38,30 @@ export function isBomKgUnit(uom: string | null | undefined): boolean {
   return canonicalizePriceUom(raw) === 'KG';
 }
 
+/** True when a BOM line's unit is square metres (per km of cable): "m2", "m²", "sqm", "m2/km". */
+export function isBomSquareMetreUnit(uom: string | null | undefined): boolean {
+  return /^(m2|m²|sqm)(\s*(\/|per)\s*km)?$/i.test(String(uom ?? '').trim());
+}
+
+/**
+ * The kg per km of a BOM line: as it is for a kg line; for an m2 line, its m2 times the weight of one m2 of the material (owner decision,
+ * 26 Dec 2026: tapes are priced by the kg). Null when it cannot be told: another unit, or no weight entered.
+ */
+export function bomLineKgPerKm(line: { uom: string | null | undefined; consumption: number }, kgPerM2: number | null | undefined): number | null {
+  if (isBomKgUnit(line.uom)) return line.consumption;
+  if (isBomSquareMetreUnit(line.uom) && kgPerM2 != null && kgPerM2 > 0) return Number((line.consumption * kgPerM2).toFixed(6));
+  return null;
+}
+
 /** Error for a BOM line whose unit is not kg: the line is left out of the cost and Costing done is refused. */
 export function bomUnitNotKgError(code: string, description: string | null | undefined, uom: string | null | undefined): CostSheetGateError {
   const name = description ? `${code} (${description})` : code;
   const unit = uom && String(uom).trim() ? String(uom).trim() : 'no unit';
   return {
     code: 'BOM_UNIT_NOT_KG',
-    message: `BOM line ${name} is in ${unit}, not kg: it is left out of the cost. Change it to kg per km in the BOM.`,
+    message: isBomSquareMetreUnit(uom)
+      ? `BOM line ${name} is in m2 and the weight of one m2 is not entered: it is left out of the cost. An administrator enters it in Administration, Platform settings.`
+      : `BOM line ${name} is in ${unit}, not kg: it is left out of the cost. Change it to kg per km in the BOM.`,
     materialCode: code,
   };
 }

@@ -44,6 +44,7 @@ import {
 } from '../domain/v2DrumPlanService';
 import type { AuthoritativeDrumPlan } from '../domain/drumOptimizationService';
 import { effectiveLineTolerance, technicalLineEngineering } from '../domain/technicalOfficeLine';
+import { linesUsingPendingCable } from './cableLibrary/quotationCableUse';
 import { isQuotableCableApproval, lineNewCablePending } from '../domain/cableLibrary/lineNewCable';
 import { isLineAwaitingTechnicalOffice } from '../domain/customCableWorkflow';
 import { metalHeaderPatchFromPublished } from '../domain/cableMetalPriceResolution';
@@ -305,7 +306,9 @@ function mergeDrumPlans(parts: Array<{ group: CuttingLengthGroup; plan: Authorit
 async function prepareLine(
   inquiryNumber: string,
   line: CostingLine,
-  actor: RequestActor
+  actor: RequestActor,
+  /** The lines whose cable is not in the master yet and is used here all the same. */
+  pendingHere: ReadonlySet<string>
 ): Promise<{ refusal: string } | { prepared: PreparedCostingDoneLine }> {
   const prisma = prismaOrThrow();
   // Taken first, before anything below reads the line's V2 records: a change made while this line is being
@@ -322,7 +325,7 @@ async function prepareLine(
   }
   const cable = await prisma.cableMaster.findUnique({ where: { materialNumber } });
   if (!cable) return { refusal: `cable ${materialNumber} is not in the Cable Master` };
-  if (!isQuotableCableApproval(cable.approvalStatus)) {
+  if (!isQuotableCableApproval(cable.approvalStatus) && !pendingHere.has(line.id)) {
     return { refusal: `cable ${materialNumber} is not approved (${cable.approvalStatus})` };
   }
   const evidence = await loadImportedCableCalculationEvidence(materialNumber);
@@ -787,8 +790,9 @@ async function checkCostingDone(
     inquiryMetadata: null,
     metal: null,
   };
+  const pendingHere = await linesUsingPendingCable(prisma, version.id, lines);
   for (const line of lines) {
-    const outcome = await prepareLine(version.inquiryNumber, line, actor);
+    const outcome = await prepareLine(version.inquiryNumber, line, actor, pendingHere);
     const drumRows = technicalDrumRows(line.drumSchedule, effectiveLineTolerance(line)).rows;
     checks.lines.push({
       lineId: line.id,

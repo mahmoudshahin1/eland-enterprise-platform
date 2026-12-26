@@ -11,7 +11,7 @@ import type { FxConversionContext } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
 import { csAutoRule } from '../../domain/costing/costSheetScrap';
-import { bomUnitNotKgError, isBomKgUnit, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
+import { bomLineKgPerKm, bomUnitNotKgError, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
 import { drumScrapZeroWarnings, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import type {
   CostSheetBomLine,
@@ -160,7 +160,7 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   }
   const tiers = tierRows.filter((t) => effectiveOn(t, costingDate)).map((t) => ({ min: Number(t.minMeters), adj: Number(t.adjFraction) }));
 
-  // BOM: kg per km only, duplicates summed. A line in another unit is left out of the cost and blocks the costing
+  // BOM: kg per km (an m2 line by the weight of its m2), duplicates summed. A line in another unit is left out of the cost and blocks the costing
   // (OneFlow: such a line is "not in the cost" and the quotation cannot be marked ready).
   const kgByCode = new Map<string, number>();
   const notKg = new Map<string, CostSheetGateError>();
@@ -169,13 +169,14 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     const consumption = Number(b.consumption);
     // An end cap (or any excluded item) is left out by its code / unit even without a raw material record.
     if (isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm?.description, b.uom)) continue;
-    if (!isBomKgUnit(b.uom)) {
+    const kg = bomLineKgPerKm({ uom: b.uom, consumption }, rm?.kgPerM2 == null ? null : Number(rm.kgPerM2));
+    if (kg === null) {
       const key = `${b.rawMaterialCode.toUpperCase()}|${String(b.uom || '').toLowerCase()}`;
       if (!notKg.has(key)) notKg.set(key, bomUnitNotKgError(b.rawMaterialCode, rm?.description ?? null, b.uom));
       continue;
     }
-    if (!(consumption > 0)) continue;
-    kgByCode.set(b.rawMaterialCode, (kgByCode.get(b.rawMaterialCode) || 0) + consumption);
+    if (!(kg > 0)) continue;
+    kgByCode.set(b.rawMaterialCode, (kgByCode.get(b.rawMaterialCode) || 0) + kg);
   }
   loadErrors.push(...notKg.values());
   const materials: CostSheetMaterial[] = [];

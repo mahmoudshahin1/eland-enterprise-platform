@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { HttpError } from '../../../api/httpClient';
-import { cableImportApi, type CableImportBatchView, type CableImportRowView, type NotTakenCable } from '../../../services/cableImportApiService';
+import { cableImportApi, type CableImportBatchView, type CableImportRowView, type NotTakenCable, type QuotationCableWaiting } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { fileToBase64 } from '../../../services/rfqIntakeApiService';
 import { CableImportBatch } from './CableImportBatch';
 import { CableImportChangeList } from './CableImportChangeList';
 import type { TdsActions } from './CableImportRowTds';
+import { CablesFromQuotations } from './CablesFromQuotations';
 import { CableImportUpload, type CableImportFiles } from './CableImportUpload';
 import { decidedSentence, stagedSentence } from './cableImportLabels';
 import { useTdsUploads } from './useTdsUploads';
@@ -22,7 +23,7 @@ const addsWithoutLooking = (r: CableImportRowView) => r.status === 'PENDING_APPR
 export const TechnicalOfficeCableImport: React.FC = () => {
   const { jwtToken } = useAuth();
   const token = jwtToken ?? '';
-  const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean } | null>(null);
+  const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean; quotationCables?: QuotationCableWaiting[] } | null>(null);
   const [notTaken, setNotTaken] = useState<NotTakenCable[]>([]);
   /** The files of the last upload, to take from them the cables a person accepts. */
   const lastFiles = useRef<{ workbooks: File[]; pdfs: File[] }>({ workbooks: [], pdfs: [] });
@@ -141,6 +142,8 @@ export const TechnicalOfficeCableImport: React.FC = () => {
         onTemplate={() => void run(() => cableImportApi.downloadTemplate(token), 'The template could not be downloaded.')}
         onSend={send}
       />
+
+      {(queue?.quotationCables ?? []).length > 0 && <CablesFromQuotations cables={queue!.quotationCables!} canAdd={queue!.canAddToMaster === true} />}
 
       <div className="space-y-3">
         <h3 className="font-bold text-[#002f60]">Approval queue</h3>

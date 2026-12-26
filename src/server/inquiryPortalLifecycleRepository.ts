@@ -13,7 +13,7 @@ import { assertCanAccessInquiryOwnership } from './rbac';
 import { allocateNextNumber, allocateNextNumberTx } from './numberSequenceService';
 import { SALES_QUOTATION_RENUMBER_META_KEYS, inquiryNumberSequenceFor, isSalesQuotationRecord, versionStoredNumber } from '../domain/salesQuotationNumber';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
-import { withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
+import { pendingCableOnLine, withoutLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import {
   commercialMetadataForCopy,
   displayInquiryNumber,
@@ -78,11 +78,14 @@ function lineCreates(
   lines: Awaited<ReturnType<typeof loadInquiry>>['lines'],
   options?: { clearCosting?: boolean; dropNewCable?: boolean }
 ) {
-  return lines.map((line) => ({
+  return lines.map((line) => {
+    // Another quotation does not take a cable that is not in the master yet: the line is a custom cable again.
+    const leaveCable = Boolean(options?.dropNewCable && pendingCableOnLine(line));
+    return {
     lineNumber: line.lineNumber,
-    materialNumber: line.materialNumber,
+    materialNumber: leaveCable ? null : line.materialNumber,
     // R13-10A: a revised version keeps the cable version its line was priced with.
-    cableVersionId: line.cableVersionId,
+    cableVersionId: leaveCable ? null : line.cableVersionId,
     customerCode: line.customerCode,
     itemCode: line.itemCode,
     cableDescription: line.cableDescription,
@@ -106,7 +109,7 @@ function lineCreates(
         : options?.dropNewCable
           ? (withoutLineNewCable(line.configurationPayload) as Prisma.InputJsonValue)
           : line.configurationPayload,
-    cableAuthorityStatus: line.cableAuthorityStatus,
+    cableAuthorityStatus: leaveCable ? ('CONFIGURATION_REQUIRED' as const) : line.cableAuthorityStatus,
     technicalOfficeRequestId: line.technicalOfficeRequestId,
     costingReadinessStatus: options?.clearCosting ? 'NOT_READY' : line.costingReadinessStatus,
     costingRunId: options?.clearCosting ? null : line.costingRunId,
@@ -118,7 +121,8 @@ function lineCreates(
     v2CurrentSnapshotId: line.v2CurrentSnapshotId,
     v2CurrentCuttingPlanId: line.v2CurrentCuttingPlanId,
     v2CurrentDrumPlanId: line.v2CurrentDrumPlanId,
-  }));
+    };
+  });
 }
 
 function inquiryInclude() {

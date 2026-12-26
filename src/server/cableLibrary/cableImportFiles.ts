@@ -16,6 +16,7 @@ import { readCableParameters } from '../../domain/cableLibrary/cableParameters';
 import { matchTdsFile } from '../../domain/cableLibrary/tdsFileMatch';
 import type { ImportCell } from '../../domain/cableLibrary/importCells';
 import { stageCableImport, uploadCableImport, type UploadedCableImport } from './cableImportService';
+import { getAdminSetting } from '../platform/settingsRegistry';
 import { masterNumbersInName } from './cableImportTdsService';
 import type { CableImportWorkbook } from './cableImportWorkbook';
 
@@ -102,6 +103,10 @@ export async function uploadCableFiles(body: { files?: unknown; acceptWeightOf?:
   const materials = await prisma.rawMaterial.findMany({ select: { code: true } });
   const storedCode = new Map(materials.map((m) => [m.code.toUpperCase(), m.code]));
   const known = new Set(storedCode.keys());
+  const limits = {
+    weightTolerance: (await getAdminSetting<number>('cables.bomWeightTolerancePercent')) / 100,
+    m2Shortfall: (await getAdminSetting<number>('cables.m2WeightShortfallPercent')) / 100,
+  };
   const notTaken: NotTakenCable[] = [];
   const read: Array<{ fileName: string; cable: ReadBomCable }> = [];
   const hash = createHash('sha256');
@@ -126,7 +131,7 @@ export async function uploadCableFiles(body: { files?: unknown; acceptWeightOf?:
       continue;
     }
     const grids = workbook.SheetNames.map((n) => XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[n], { header: 1, defval: null, raw: true }));
-    const result = readBomGrids(grids, known);
+    const result = readBomGrids(grids, known, limits);
     if (result.cables.length === 0) leaveOut(result.notes.join(' ') || 'The file is empty.');
     for (const cable of result.cables) if (!accepted || accepted.has(cable.materialNumber)) read.push({ fileName, cable });
   }

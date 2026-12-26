@@ -183,6 +183,13 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.deepEqual(calls().find((c) => c.url.endsWith('/b9/decision'))!.body, { decision: 'APPROVE', rowIds: ['r1'] });
   });
 
+  it('cables built on quotations are listed with a link to the quotation, where they are added', async () => {
+    await open(manager, { canAddToMaster: true, batches: [], quotationCables: [{ materialNumber: '10009999', description: 'Cu/XLPE 4x16', inquiryId: 'inq-7', inquiryNumber: 'QUO26-00007', customerName: 'Client', lineNumber: 2, builtBy: 'Omar Engineer', builtAt: null }] } as never);
+    const section = ui!.byTestId('cables-from-quotations');
+    assert.match(section.textContent ?? '', /not in the master yet \(1\).*10009999.*QUO26-00007, line 2/);
+    assert.match(section.querySelector('a')!.getAttribute('href') ?? '', /inq-7/);
+  });
+
   it('an engineer sees the queue and the states but has no Approve and no Reject', async () => {
     await open(engineer, { batches: [batch({ canDecide: false })] });
     assert.equal(ui!.all('[data-testid="cable-import-approve"]').length + ui!.all('[data-testid="cable-import-reject"]').length, 0);

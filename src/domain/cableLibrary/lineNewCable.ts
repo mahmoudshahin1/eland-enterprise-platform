@@ -2,9 +2,9 @@
  * A new cable the Technical Office builds for a custom quotation line (pure).
  *
  * The engineer gives the custom cable its material number, construction and BOM: the cable goes into the
- * Cable Master (customer-only) waiting for the Technical Office manager. The line keeps the record of it in its
- * `configurationPayload` under `toNewCable`, and gets the material number only when the manager approves it,
- * so an unapproved cable is never quoted or costed.
+ * Cable Master (customer-only) waiting for the Technical Office manager. The line takes its number at once and keeps the record of it in
+ * its `configurationPayload` under `toNewCable`. The quotation goes on with it (owner decision, 26 Dec 2026); it is used nowhere else
+ * until a manager or Section Head adds it to the master.
  */
 
 export const LINE_NEW_CABLE_KEY = 'toNewCable';
@@ -45,10 +45,16 @@ export function writeLineNewCable(configurationPayload: unknown, value: LineNewC
   return { ...(asRecord(configurationPayload) ?? {}), [LINE_NEW_CABLE_KEY]: { ...value } };
 }
 
-/** A built cable still waiting for the manager (the line has no material number yet). */
+/** A built cable still waiting for the manager. */
 export function lineNewCablePending(configurationPayload: unknown): LineNewCable | null {
   const cable = readLineNewCable(configurationPayload);
   return cable && cable.status === 'PENDING_APPROVAL' ? cable : null;
+}
+
+/** The waiting cable a line already uses: its record and its material number name the same cable. */
+export function pendingCableOnLine(line: { materialNumber: string | null; configurationPayload: unknown }): LineNewCable | null {
+  const cable = lineNewCablePending(line.configurationPayload);
+  return cable && cable.materialNumber === line.materialNumber ? cable : null;
 }
 
 /** What Sales and the engineer read while the manager has not approved the cable yet. */

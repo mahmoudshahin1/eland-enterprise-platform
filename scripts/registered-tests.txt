@@ -92,6 +92,7 @@ src/components/inquiry-quotation/new-quotation/newQuotationCatalog.dom.test.tsx
 src/components/inquiry-quotation/resolveCableTdsSpecs.test.ts
 src/components/inquiry-quotation/salesPageEmbed.test.ts
 src/components/inquiry-quotation/vipContractProductionWorkflow.test.ts
+src/components/internal/BusinessRulesPanel.dom.test.tsx
 src/components/internal/BomVersionShown.dom.test.tsx
 src/components/internal/CostingHubHistory.dom.test.tsx
 src/components/internal/DrumMasterLagged.dom.test.tsx
@@ -511,6 +512,7 @@ src/server/costing/metalDetection.test.ts
 src/server/costing/quotationCostingRates.db.test.ts
 src/server/costing/quotationMissingPriceService.db.test.ts
 src/server/costing/quotationTypedPriceCounts.db.test.ts
+src/server/costing/squareMetreMaterials.db.test.ts
 src/server/costingLineageDurability.test.ts
 src/server/costingMetalCostComponents.test.ts
 src/server/costingPreview.db.test.ts

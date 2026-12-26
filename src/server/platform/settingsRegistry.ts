@@ -1,6 +1,17 @@
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 
+/** What a business rule is called on the Administration page, and the values it takes. A setting without it is a technical switch. */
+export interface BusinessRuleText {
+  label: string;
+  help: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+}
+
+const percent = (min: number, max: number) => (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+
 export const ADMIN_SETTING_DEFINITIONS = {
   'security.autoUnlockMinutes': { defaultValue: 0, validate: (v: unknown) => Number.isInteger(v) && (v as number) >= 0 },
   'notifications.emailEnabled': { defaultValue: false, validate: (v: unknown) => typeof v === 'boolean' },
@@ -16,7 +27,28 @@ export const ADMIN_SETTING_DEFINITIONS = {
   // R13-2 (D9): the UI_PILOT_R13 pilot look's admin-wide kill switch. On by default; turned off here, it is off
   // for every internal user with no exception, whatever their own per-user switch says.
   'ui.pilotR13Enabled': { defaultValue: true, validate: (v: unknown) => typeof v === 'boolean' },
-} as const;
+  // Business rules the owner may still change (26 Dec 2026): read by the server each time they are used.
+  'cables.quotationWaitsForMaster': {
+    defaultValue: false,
+    validate: (v: unknown) => typeof v === 'boolean',
+    rule: { label: 'A quotation waits until its new cables are in the Cable Master', help: 'Off: Release, Costing and the offer go on, and adding the cable to the master waits by itself.' },
+  },
+  'cables.approverMayAddOwnUpload': {
+    defaultValue: true,
+    validate: (v: unknown) => typeof v === 'boolean',
+    rule: { label: 'Managers and Section Heads add their own uploads to the Cable Master', help: 'Off: another manager or Section Head has to add them.' },
+  },
+  'cables.bomWeightTolerancePercent': {
+    defaultValue: 3,
+    validate: percent(0, 20),
+    rule: { label: 'BOM file: allowed difference between the materials and the cable weight', help: 'A bigger difference is shown to the engineer to check.', unit: '%', min: 0, max: 20 },
+  },
+  'cables.m2WeightShortfallPercent': {
+    defaultValue: 30,
+    validate: percent(0, 60),
+    rule: { label: 'BOM file: allowed shortfall when some materials are in m2', help: 'The weight of m2 materials is not in the file, so the kg add up to less than the cable weight.', unit: '%', min: 0, max: 60 },
+  },
+} as const satisfies Record<string, { defaultValue: boolean | number; validate: (v: unknown) => boolean; rule?: BusinessRuleText }>;
 
 export type AdminSettingKey = keyof typeof ADMIN_SETTING_DEFINITIONS;
 
@@ -60,5 +92,6 @@ export async function listAdminSettings() {
     key,
     valueJson: persisted.get(key) ?? definition.defaultValue,
     persisted: persisted.has(key),
+    rule: ('rule' in definition ? definition.rule : null) as BusinessRuleText | null,
   }));
 }
