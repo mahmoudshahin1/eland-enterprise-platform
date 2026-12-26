@@ -74,7 +74,7 @@ export default function LoginPage() {
     const compatibleFrom =
       from &&
       ((user.userType === 'customer' && from.startsWith('/customer')) ||
-        (user.userType === 'internal' && (from.startsWith('/internal') || from.startsWith('/v2'))))
+        (user.userType === 'internal' && from.startsWith('/internal')))
         ? from
         : null;
     navigate(compatibleFrom ?? dest.path, { replace: true });

@@ -4,7 +4,6 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { InquiryAutomaticProcessingPanel } from './InquiryAutomaticProcessingPanel';
 import type { VipCalculateResultDto } from '../../services/v2InquiryConfigurationApiService';
-import { htmlContainsCustomerCostingLeak } from '../v2/customer/v2CustomerInquiryPresentation';
 
 const completed: VipCalculateResultDto = {
   status: 'COMPLETED',
@@ -74,7 +73,6 @@ describe('InquiryAutomaticProcessingPanel', () => {
       })
     );
     assert.equal(html, '');
-    assert.equal(htmlContainsCustomerCostingLeak(html), false);
   });
 
   it('shows the failed engineering stage and reason', () => {

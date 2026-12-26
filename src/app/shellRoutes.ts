@@ -1,27 +1,10 @@
 import { CustomerPortalTab, InternalPortalTab, ModulePermissions, UserAccount } from '../types';
 import { UNIFIED_LOGIN_PATH, isLoginPath, platformModeForUser } from '../auth/loginRoutes';
 import { CUSTOMER_PORTAL_VISIBLE_TABS } from './customerPortalNav';
-import { isSystemAdministrator, isV2PlatformAllowed, roleHome } from '../domain/internalNavPolicy';
+import { isSystemAdministrator, roleHome } from '../domain/internalNavPolicy';
 
 export const CUSTOMER_HOME_PATH = '/customer';
 export const INTERNAL_HOME_PATH = '/internal';
-export const V2_HOME_PATH = '/v2';
-export const V2_CUSTOMER_HOME_PATH = '/v2/customer';
-export const V2_CUSTOMER_INQUIRIES_PATH = `${V2_CUSTOMER_HOME_PATH}/inquiries`;
-export const V2_INTERNAL_HOME_PATH = '/v2/internal';
-
-export function v2CustomerInquiryDetailPath(inquiryId: string): string {
-  return `${V2_CUSTOMER_INQUIRIES_PATH}/${encodeURIComponent(inquiryId)}`;
-}
-
-export function v2CustomerInquiryIdFromPath(pathname: string): string | null {
-  const path = normalizeAppPath(pathname);
-  const prefix = `${V2_CUSTOMER_INQUIRIES_PATH}/`;
-  if (!path.startsWith(prefix) || path === V2_CUSTOMER_INQUIRIES_PATH) return null;
-  const id = path.slice(prefix.length);
-  return id ? decodeURIComponent(id) : null;
-}
-
 /**
  * Staff "New Quotation": Sales starts a quotation for a customer chosen from Customer Master (RFQ intake,
  * the Standard path). It is the New Quotation tab of the Sales quotations page, reachable at its own path.
@@ -237,38 +220,6 @@ export function isInternalAppPath(pathname: string): boolean {
   return path === '/internal' || path.startsWith('/internal/');
 }
 
-export function isV2AppPath(pathname: string): boolean {
-  const path = normalizeAppPath(pathname);
-  return path === '/v2' || path.startsWith('/v2/');
-}
-
-/** B2B customer product shell — not `/v2/modules/customer`. */
-export function isV2CustomerProductPath(pathname: string): boolean {
-  const path = normalizeAppPath(pathname);
-  return path === V2_CUSTOMER_HOME_PATH || path.startsWith(`${V2_CUSTOMER_HOME_PATH}/`);
-}
-
-/** Internal product shell — not the Task 02/03 platform navigator. */
-export function isV2InternalProductPath(pathname: string): boolean {
-  const path = normalizeAppPath(pathname);
-  return path === V2_INTERNAL_HOME_PATH || path.startsWith(`${V2_INTERNAL_HOME_PATH}/`);
-}
-
-/** Existing `/v2` platform navigator (home, security, master-data, modules). */
-export function isV2PlatformPath(pathname: string): boolean {
-  return isV2AppPath(pathname) && !isV2CustomerProductPath(pathname) && !isV2InternalProductPath(pathname);
-}
-
-export type AuthenticatedShellKind = 'v2_customer' | 'v2_internal' | 'v2_platform' | 'v1';
-
-/** Split used by AuthenticatedApp: product shells above V2Shell. */
-export function resolveAuthenticatedShellKind(pathname: string): AuthenticatedShellKind {
-  if (isV2CustomerProductPath(pathname)) return 'v2_customer';
-  if (isV2InternalProductPath(pathname)) return 'v2_internal';
-  if (isV2AppPath(pathname)) return 'v2_platform';
-  return 'v1';
-}
-
 /** Where an internal user lands (roleHome): their box or stage, or the home page /internal (Sales, the TO manager, others). */
 export function internalHomePathForRoles(roles: readonly string[]): string {
   const home = roleHome(roles);
@@ -389,7 +340,7 @@ export function resolveShellNavigation(args: {
   }
 
   if (args.user.userType === 'customer') {
-    if (isInternalAppPath(path) || isV2AppPath(path)) {
+    if (isInternalAppPath(path)) {
       return { action: 'redirect', to: CUSTOMER_HOME_PATH };
     }
     if (path === CUSTOMER_PROFILE_PATH || isCustomerInquiryDetailPath(path)) {
@@ -411,17 +362,7 @@ export function resolveShellNavigation(args: {
   if (isCustomerAppPath(path)) {
     return { action: 'redirect', to: INTERNAL_HOME_PATH };
   }
-  // The V2 Platform is the administrator's (feedback item 28): every other internal user goes to their own home.
   const internalRoles = [...(args.user.roles || []), args.user.role || ''];
-  if (isV2AppPath(path) && !isV2PlatformAllowed(internalRoles)) {
-    return { action: 'redirect', to: dest.path };
-  }
-  if (isV2CustomerProductPath(path)) {
-    return { action: 'redirect', to: V2_INTERNAL_HOME_PATH };
-  }
-  if (isV2AppPath(path)) {
-    return { action: 'allow' };
-  }
   if (path === INTERNAL_PROFILE_PATH) {
     return { action: 'allow' };
   }

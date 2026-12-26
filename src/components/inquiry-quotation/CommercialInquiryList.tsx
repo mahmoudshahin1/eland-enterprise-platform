@@ -37,8 +37,8 @@ import {
   saveListColumnPreference,
   visibleFieldsForUser,
 } from '../../services/inquiryFieldManifest';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { INTERNAL_HOME_PATH, V2_INTERNAL_HOME_PATH } from '../../app/shellRoutes';
+import { useNavigate } from 'react-router-dom';
+import { INTERNAL_HOME_PATH } from '../../app/shellRoutes';
 import { StatCard } from '../ui/StatCard';
 import { StatusBadge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -84,7 +84,6 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
   const navigate = useNavigate();
-  const homePath = useLocation().pathname.startsWith('/v2/') ? V2_INTERNAL_HOME_PATH : INTERNAL_HOME_PATH;
   const isCustomer = currentUser?.userType === 'customer';
   const wording = commercialListWording(isCustomer);
   const columnLabel = (col: { id: string; label: string }) => (col.id === 'inquiryNumber' && wording.numberColumn) || col.label;
@@ -327,7 +326,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
     <div className="space-y-[18px]">
       <PageHeader
         className="mb-0"
-        breadcrumbs={isCustomer || !shown ? undefined : [{ label: 'Home', onClick: () => navigate(homePath) }, { label: wording.title }]}
+        breadcrumbs={isCustomer || !shown ? undefined : [{ label: 'Home', onClick: () => navigate(INTERNAL_HOME_PATH) }, { label: wording.title }]}
         title={wording.title}
         description={wording.subtitle}
         actions={
