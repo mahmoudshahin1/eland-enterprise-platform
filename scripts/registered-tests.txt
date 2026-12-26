@@ -830,3 +830,9 @@ src/server/scrapRulesOverlap.db.test.ts
 src/components/inquiry-quotation/container3d/SceneLabel.dom.test.tsx
 src/server/productionLengthLimit.db.test.ts
 src/server/costsAndSheetsClosed.routes.db.test.ts
+src/domain/customCableTakeAndSalesReturn.test.ts
+src/server/customCableSalesReturnRoute.test.ts
+src/components/custom-cable/CustomCableRequestDrawer.salesReturn.dom.test.tsx
+src/server/customCableTakeAndSalesReturn.db.test.ts
+src/server/customCableSalesReturnAccess.test.ts
+src/server/customCableSalesReturnOwner.db.test.ts

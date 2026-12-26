@@ -54,6 +54,12 @@ import type { WorkflowNotificationContext } from '../domain/workflowNotification
 import { customerOwnerKeys, customerOwnsRequest } from '../domain/customerCableRequestView';
 import { INQUIRY_VERSION_REF_SELECT, inquiryVersionRef, type InquiryVersionRef } from './inquiryVersionRef';
 import { recordRemovedTds, removeTdsOfPreviousCable } from './lineTdsOnCableChange';
+import {
+  assertMaySalesReturnCustomCable,
+  assertMaySalesReturnCustomCableInTx,
+  isCustomCableSalesReturn,
+  type SalesReturnGrant,
+} from './customCableSalesReturnAccess';
 
 type CodedError = Error & { code: string; details?: unknown };
 
@@ -799,6 +805,12 @@ export async function transitionCustomCableRequest(
     );
   }
 
+  // B2 review: the drawer's Sales returns follow the Sales workbench's owner rule (holder, Sales manager / administrator,
+  // or on an unheld inquiry a rep whose team owns the customer); refused with 403 before anything is written.
+  const salesReturnGrant: SalesReturnGrant | null = isCustomCableSalesReturn(action)
+    ? await assertMaySalesReturnCustomCable(row.inquiryId, actor)
+    : null;
+
   const next = result.next;
   const status = tcrStatusForCustomCableState(next.state);
   const reason = (input.reason || '').trim() || null;
@@ -808,6 +820,8 @@ export async function transitionCustomCableRequest(
   await prisma.$transaction(async (tx) => {
     await acquireDepartmentHierarchyLock(tx, ['Technical Office'], 'SHARED');
     await lockUsersOrderedTx(tx, [actor.id, next.holderUserId, current.holderUserId]);
+    // The inquiry before the request row, the order the Sales workbench's own return locks them in.
+    if (salesReturnGrant) await assertMaySalesReturnCustomCableInTx(tx, salesReturnGrant);
     await lockRequestsOrderedTx(tx, [row.id]);
     // Guarded write first: when someone else changed the request since it was read, nothing below runs.
     await updateRequestIfUnchanged(tx, row, action, {

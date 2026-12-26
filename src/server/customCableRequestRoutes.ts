@@ -36,7 +36,17 @@ export const customCableRouter = Router();
 /** The cable library (read files, Rematch, history, VIP build page); registered before the `/:id` routes. */
 customCableRouter.use('/library', cableLibraryRouter);
 
-const ACTIONS: readonly CustomCableAction[] = [
+/**
+ * Workflow actions served by `POST /:id/:action`. The route only forwards them: every role, state, holder and reason
+ * rule lives in the state machine (src/domain/customCableWorkflow.ts) and the repository (fail closed).
+ * `customer_approve` and `customer_cancel` have their own routes above. `take` stays routed so a caller gets the
+ * workflow's plain refusal (self-claiming is disabled; a Tech Lead or supervisor assigns), not "Unknown action".
+ * B2: the Sales drawer's Return to Costing / Return to Technical Office post `sales_return_to_costing` and
+ * `sales_return_to_to`; before, this list left them out and the route answered 404 "Unknown action". B2 review: the
+ * repository limits both to the inquiry's Sales holder, a Sales manager / administrator, or (inquiry unheld) a rep whose
+ * Sales team owns the customer (src/server/customCableSalesReturnAccess.ts); others get 403.
+ */
+export const STAFF_TRANSITION_ROUTE_ACTIONS: readonly CustomCableAction[] = [
   'take',
   'assign',
   'release',
@@ -51,7 +61,13 @@ const ACTIONS: readonly CustomCableAction[] = [
   'notify_customer',
   'customer_approve',
   'cancel',
+  'sales_return_to_costing',
+  'sales_return_to_to',
 ];
+
+export function isStaffTransitionRouteAction(value: string): value is CustomCableAction {
+  return (STAFF_TRANSITION_ROUTE_ACTIONS as readonly string[]).includes(value);
+}
 
 async function requireActor(authorization: string | undefined, res: Response, opts: { internalOnly: boolean }): Promise<RequestActor | null> {
   const actor = await resolveRequestActor(authorization);
@@ -410,8 +426,8 @@ customCableRouter.post('/:id/resolve-escalation', async (req, res) => {
 customCableRouter.post('/:id/:action', async (req, res) => {
   const actor = await requireActor(req.headers.authorization, res, { internalOnly: true });
   if (!actor) return;
-  const action = req.params.action as CustomCableAction;
-  if (!ACTIONS.includes(action)) return res.status(404).json({ error: `Unknown action ${req.params.action}.`, code: 'NOT_FOUND' });
+  const action = req.params.action;
+  if (!isStaffTransitionRouteAction(action)) return res.status(404).json({ error: `Unknown action ${req.params.action}.`, code: 'NOT_FOUND' });
   try {
     const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
     const assigneeUserId = typeof req.body?.assigneeUserId === 'string' ? req.body.assigneeUserId : undefined;
