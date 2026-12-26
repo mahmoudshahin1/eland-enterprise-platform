@@ -3,7 +3,7 @@ import type { CostPreview, CostPreviewBomLine, TypedMaterialPrice } from '../../
 import { canEnterPrice, type CostPreviewPriceEntry as PriceEntry, type CostPreviewPriceRequest } from '../../domain/costing/costPreviewPrices';
 import { typedAmount } from '../../domain/costing/quotationPrice';
 import { Badge } from '../ui/Badge';
-import { RAW_MATERIAL_PRICES_HREF, dayText, materialsToPrice } from './CostPreviewModel';
+import { METAL_PRICES_HREF, RAW_MATERIAL_PRICES_HREF, dayText, materialsToPrice } from './CostPreviewModel';
 
 /** Entering a missing price from the quotation (R13-14.5). Each save works the cost out again by itself. */
 export interface CostPreviewPricing {
@@ -159,6 +159,13 @@ export const BomPriceActions: React.FC<{ b: CostPreviewBomLine; pricing: CostPre
   const { entry, saving } = pricing;
   const state = b.price?.state;
   if (!state || state === 'LME') return null;
+  if (b.price?.metal) {
+    return (
+      <a className="block text-[11px] font-semibold text-[#0050a2] underline" href={METAL_PRICES_HREF} aria-label={`Enter the LME price of ${b.materialCode}`}>
+        Metal prices
+      </a>
+    );
+  }
   if (!canEnterPrice(state)) {
     return (
       <a className="block text-[11px] font-semibold text-[#0050a2] underline" href={RAW_MATERIAL_PRICES_HREF} aria-label={`Change the price of ${b.materialCode} in Raw Material Prices`}>

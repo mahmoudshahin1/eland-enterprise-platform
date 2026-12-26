@@ -19,7 +19,7 @@ const freight = (over: Partial<CostPreviewFreight> = {}): CostPreviewFreight => 
 });
 const preview = (requests: CostPreviewPriceRequest[], f: CostPreviewFreight): CostPreview => ({
   inquiryId: 'inq-5', inquiryNumber: 'QUO26-00005', versionNo: 1, computedAt: '2026-12-23T07:30:00.000Z', currency: 'USD', total: 5000, complete: true, costingDoneWouldPass: true, quotationBlocker: null, metals: [], exchangeRates: [], scrapRules: [], freight: f,
-  lines: [{ lineId: 'l1', lineNumber: 1, materialNumber: 'C1', description: null, metres: 1000, drums: 1, costPerMetre: 5, costPerKm: 5000, lineTotal: 5000, parts: { metal: 0, otherMaterials: 5000, scrap: 0, drums: 0, overheads: 0, shipping: 0 }, blocker: null, warnings: [], bom: [missing('PVC'), missing('XLPE'), missing('TAPE')], drumRows: [], drumScrapAvailable: false }],
+  lines: [{ lineId: 'l1', lineNumber: 1, materialNumber: 'C1', description: null, metres: 1000, drums: 1, costPerMetre: 5, costPerKm: 5000, lineTotal: 5000, parts: { metal: 0, otherMaterials: 5000, scrap: 0, drums: 0, overheads: 0, shipping: 0 }, blocker: null, warnings: [], bom: [missing('PVC'), missing('XLPE'), missing('TAPE'), { ...missing('CU'), price: { ...missing('CU').price, metal: true } }], drumRows: [], drumScrapAvailable: false }],
   priceEntry: { appliesFrom: '2026-12-14', canType: true, canApprove: false, canPriceDrums: false, currencies: ['USD', 'EUR'], drums: [], requests },
 });
 const asked = (materialCode: string, over: Partial<CostPreviewPriceRequest> = {}): CostPreviewPriceRequest => ({ materialCode, status: 'OPEN', askedBy: 'Cara Costing', askedAt: '2026-12-26T08:00:00Z', note: null, answeredBy: null, answeredAt: null, reason: null, ...over });
@@ -48,7 +48,9 @@ describe('Costing asks Procurement and enters the freight', { skip }, () => {
     const declined = asked('XLPE', { status: 'DECLINED', reason: 'No supplier', answeredBy: 'Laila' });
     const { page, sent } = await costing([preview([declined], freight()), preview([declined, asked('PVC')], freight())]);
     assert.match(q('missing-price-XLPE')!.textContent!, /No price from Procurement.*No supplier/);
-    assert.equal(q('missing-prices-ask')!.textContent, 'Ask Procurement (3)');
+    assert.equal(q('missing-prices-ask')!.textContent, 'Ask Procurement (3)', 'copper is priced from the LME, so it is not asked for');
+    assert.deepEqual([q('missing-price-CU'), q('price-enter-CU')], [null, null]);
+    assert.ok(q('cost-preview-price-state-CU')!.querySelector('a[href*=metal]'));
     await page.click(label('Ask Procurement for XLPE'));
     await page.click(label('Ask Procurement for TAPE'));
     await typeInto('Note to Procurement', 'Today please');

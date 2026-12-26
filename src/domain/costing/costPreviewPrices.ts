@@ -35,6 +35,8 @@ export interface CostPreviewBomPrice {
   note: string | null;
   /** R13-14.5: the price typed in this quotation that waits for approval. */
   waiting?: { priceId: string; typedBy: string | null; typedAt: string } | null;
+  /** A market metal: its price is the LME's, entered in the metal prices, never here and never asked from Procurement. */
+  metal?: boolean;
 }
 
 const dayOf = (d: Date | null | undefined): string | null => (d ? d.toISOString().slice(0, 10) : null);
@@ -177,6 +179,6 @@ export function rateStripWithEngine(
 
 /** A market metal's price is the one of the strip. */
 export function bomPriceFromMetal(rate: CostPreviewMetalRate | undefined): CostPreviewBomPrice {
-  if (!rate || rate.usdPerTonne == null) return missing(rate?.note ?? 'No published price.');
+  if (!rate || rate.usdPerTonne == null) return { ...missing(rate?.note ?? 'No published price.'), metal: true };
   return { state: 'LME', price: rate.usdPerTonne, currency: 'USD', per: 'tonne', source: rate.source, date: rate.quoteDate, note: null };
 }

@@ -72,6 +72,7 @@ export const priceIsMissing = (p: CostPreviewBomPrice | undefined): boolean => B
 export function materialsToPrice(preview: CostPreview): Array<{ materialCode: string; description: string | null }> {
   const out = new Map<string, { materialCode: string; description: string | null }>();
   for (const b of preview.lines.flatMap((l) => l.bom ?? [])) {
+    if (b.price?.metal) continue;
     if ((b.price?.state === 'MISSING' || b.price?.state === 'EXPIRED') && !out.has(b.materialCode)) out.set(b.materialCode, { materialCode: b.materialCode, description: b.description });
   }
   return Array.from(out.values());

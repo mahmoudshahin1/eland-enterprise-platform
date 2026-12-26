@@ -203,7 +203,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
                       drafts[r.id] ? (
                         <div className="mt-2"><CableImportBomEdit material={r.materialNumber} draft={drafts[r.id]} disabled={busy} onChange={(d) => setDraft(r.id, d)} onCancel={() => setDraft(r.id, null)} /></div>
                       ) : (
-                        <button type="button" className="eq-btn3 mt-2" disabled={busy} data-testid={`bom-edit-open-${r.materialNumber}`} onClick={() => setDraft(r.id, draftOf(review.rows.get(r.id)!))}>Correct the BOM</button>
+                        <button type="button" className="eq-btn2 mt-2" disabled={busy} data-testid={`bom-edit-open-${r.materialNumber}`} onClick={() => setDraft(r.id, draftOf(review.rows.get(r.id)!))}>Correct the BOM</button>
                       )
                     )}
                   </td>

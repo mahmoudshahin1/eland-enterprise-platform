@@ -48,6 +48,8 @@ export interface V2QuotationDto {
   fulfillmentType?: 'DIRECT_ORDER' | 'SALES_AGREEMENT' | null;
   /** Grand total once priced. Sent as a decimal string by the server; read it with Number(). */
   sellingPrice?: number | string | null;
+  /** Staff reads: the quotation's inquiry version (its metadata holds the freight Costing entered). */
+  inquiry?: { commercialMetadata?: unknown } | null;
   quotationApprovedAt?: string | null;
   quotationReturnReason?: string | null;
   customerDecision?: string | null;

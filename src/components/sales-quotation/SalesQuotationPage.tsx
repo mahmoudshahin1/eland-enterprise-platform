@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { CableMarks } from '../quotation-flow/CableMarks';
 import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
 import { salesOrderRevisionApi } from '../../services/salesOrderRevisionApiService';
 import { ArrowLeft } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { SALES_SECTIONS, defaultSalesSection, salesOfferPriced, salesSectionFromSearch, type SalesSection, type SalesStep } from '../../domain/salesQuotationPage';
-import { moneyLabel } from '../cable-configurator/v2/components/quotationSectionSteps';
+import { moneyLabel, offerTotalWithFreight } from '../cable-configurator/v2/components/quotationSectionSteps';
 import type { FlowAction } from '../../services/quotationFlowApiService';
 import type { SystemNotification } from '../../types';
 import { Tabs } from '../ui/Tabs';
@@ -105,7 +106,7 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
   // A VIP (Eland) inquiry or a record without the path keeps the register editor.
   if (flow && !salesQuotation) return <>{fallback}</>;
   const offerTotal =
-    page.offerEnabled && offer.quotation && salesOfferPriced(offer.step) ? moneyLabel(offer.quotation.sellingPrice, offer.quotation.currency) : null;
+    page.offerEnabled && offer.quotation && salesOfferPriced(offer.step) ? moneyLabel(offerTotalWithFreight(offer.quotation), offer.quotation.currency) : null;
 
   const runStep = async (step: SalesStep) => {
     setNotice(null);
@@ -204,6 +205,8 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
               <SalesOrderRevisionsPanel token={page.token} salesOrder={familyOrder} onChanged={() => void page.refreshAll()} />
             </>
           )}
+          {/* Cables not in the Cable Master yet, or changed after pricing. */}
+          <CableMarks token={page.token} inquiryId={flow.inquiryId} />
           {/* Urgent (R13-5) matters in every section, so it sits above the tabs. */}
           <UrgentPanel token={page.token} inquiryId={flow.inquiryId} onChanged={() => void page.refreshAll()} />
           <div className="eq-panel eq-panel-in">

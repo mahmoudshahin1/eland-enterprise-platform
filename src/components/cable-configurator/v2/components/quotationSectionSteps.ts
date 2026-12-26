@@ -3,6 +3,7 @@
  * readiness stage that step is checked against, and words for the pricing status and the readiness reasons.
  */
 
+import { quotationFreightTotal } from '../../../../domain/costing/quotationFreight';
 import { WAITING_FOR_SALES_MANAGER_TEXT } from '../../../../domain/salesPricingApproval';
 import { salesOfferOwnerBlockedReason, type SalesOfferOwnerView } from '../../../../domain/salesOfferOwnerRule';
 
@@ -209,6 +210,18 @@ export function freightAtCostLabel(freightAtCost: unknown, currency: string | nu
   if (freightAtCost === null || freightAtCost === undefined || freightAtCost === '' || !(Number(freightAtCost) > 0)) return null;
   const amount = moneyLabel(freightAtCost, currency);
   return amount ? `Incl. freight at cost: ${amount}` : null;
+}
+
+type OfferMoney = { sellingPrice?: unknown; currency?: string | null; inquiry?: { commercialMetadata?: unknown } | null };
+
+/** The freight Costing entered for the whole quotation; null when the offer carries none. */
+export const offerFreight = (quotation: OfferMoney): number | null => quotationFreightTotal(quotation.inquiry?.commercialMetadata, quotation.currency) || null;
+
+/** What the customer pays: the cables and the freight, as on the offer's PDF. Null before it is priced. */
+export function offerTotalWithFreight(quotation: OfferMoney): number | null {
+  if (quotation.sellingPrice === null || quotation.sellingPrice === undefined || quotation.sellingPrice === '') return null;
+  const cables = Number(quotation.sellingPrice);
+  return Number.isFinite(cables) ? Math.round((cables + (offerFreight(quotation) ?? 0)) * 100) / 100 : null;
 }
 
 export function moneyLabel(value: unknown, currency: string | null | undefined): string | null {

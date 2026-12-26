@@ -85,23 +85,23 @@ export const PriceRequestsPanel: React.FC<{ token: string }> = ({ token }) => {
         <>
           <div className="overflow-x-auto">
             <table className="eq-table text-[12px]">
-              <thead><tr><th>Material</th><th>Asked for</th><th>Price</th><th>Supplier (optional)</th><th><span className="sr-only">No price</span></th></tr></thead>
+              <thead><tr><th>Material</th><th>Asked for</th><th>Price and supplier</th><th><span className="sr-only">No price</span></th></tr></thead>
               <tbody>
                 {requests.map((r) => {
                   const d = draftOf(r.id);
                   return (
                     <tr key={r.id} data-testid={`price-request-${r.materialCode}`}>
                       <td><div className="font-semibold text-[#002f60]">{r.materialCode}</div><div className="text-slate-500">{r.description || '—'}</div></td>
-                      <td><div>{r.quotation}</div><div className="text-slate-500">{r.askedBy}, {dayText(r.askedAt)}</div>{r.note && <div className="text-[#002f60]">{r.note}</div>}</td>
+                      <td className="min-w-[170px]"><div>{r.quotation}</div><div className="text-slate-500">{r.askedBy}, {dayText(r.askedAt)}</div>{r.note && <div className="text-[#002f60]">{r.note}</div>}</td>
                       <td>
                         <div className="flex items-center gap-1">
                           <input className={`${input} w-24 text-right`} inputMode="decimal" aria-label={`Price of ${r.materialCode} for ${r.quotation}`} value={d.price} disabled={saving} onChange={(e) => change(r.id, { price: e.target.value })} />
                           <select className={input} aria-label={`Currency of ${r.materialCode} for ${r.quotation}`} value={d.currency} disabled={saving} onChange={(e) => change(r.id, { currency: e.target.value })}>{list!.currencies.map((c) => <option key={c}>{c}</option>)}</select>
                           <select className={input} aria-label={`Unit of ${r.materialCode} for ${r.quotation}`} value={d.per} disabled={saving} onChange={(e) => change(r.id, { per: e.target.value === 'kg' ? 'kg' : 'tonne' })}><option value="tonne">per tonne</option><option value="kg">per kg</option></select>
                         </div>
+                        <input className={`${input} mt-1 w-full`} placeholder="Supplier (optional)" aria-label={`Supplier of ${r.materialCode} for ${r.quotation}`} maxLength={200} value={d.supplier} disabled={saving} onChange={(e) => change(r.id, { supplier: e.target.value })} />
                         <div className="text-slate-500">Applies from {dayText(r.appliesFrom)}</div>
                       </td>
-                      <td><input className={`${input} w-36`} aria-label={`Supplier of ${r.materialCode} for ${r.quotation}`} maxLength={200} value={d.supplier} disabled={saving} onChange={(e) => change(r.id, { supplier: e.target.value })} /></td>
                       <td>
                         {declining?.id === r.id ? (
                           <div className="flex flex-wrap items-center gap-1">

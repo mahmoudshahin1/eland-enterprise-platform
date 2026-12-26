@@ -22,6 +22,45 @@
 - New test files go in `scripts/registered-tests.txt`. Run one: `npx tsx --test --test-concurrency=1 <file>`. Types: `npx tsc --noEmit -p .`, compared with the count before the task.
 - Every task ends with a commit of its own.
 
+## Start here: what the next agent does
+
+The server, the rules and the working screens are **built and tested** on `wip/c2-bulk-cables`. You build **on this branch**. You do not
+rebuild it, and you do not only merge it.
+
+1. **Bring your own work in first.** On 26 December this branch held everything pushed to GitHub (`standard-flow-01`, `cleanup-01`, the r13
+   branches) and merged with `main` without a conflict. Work you have not pushed is not in it: push it, merge it into this branch, run the
+   tests, then start.
+2. **The final look (Task 0).** The screens below work in the app's present look. Improve the look, show the owner before and after, and get a yes.
+   Keep each screen's data, its API calls and its `data-testid`s: the tests press them.
+3. **Task 10**: the whole path in one go with one account per department, then the owner's real BOM files.
+4. **Later, not now**: the business rules move from Administration to each department, changed by its manager only (D12).
+
+| Screen | Component to restyle | What it already does |
+|---|---|---|
+| Technical Office, Add cable, "C2 cables" | `quotation-flow/cable-upload/*` | reads the files, shows differences, adds the ready cables |
+| Technical Office, Cable import, queue | `technical-office/cable-import/CableImportBatch.tsx`, `CableImportBomEdit.tsx`, `CableImportDecide.tsx` | Add to master, Return to engineer, Correct the BOM |
+| Costing, missing prices | `quotation-flow/CostPreviewPriceEntry.tsx` | type a price, or Ask Procurement with a note; Asked, or No price with the reason |
+| Costing, freight and total | `quotation-flow/CostPreviewFreightLine.tsx` | a rate per container, one amount, or No freight |
+| Procurement, price requests | `quotation-flow/PriceRequestsPanel.tsx` | several prices in one save; No price with a reason |
+| Every department: marks | `quotation-flow/CableMarks.tsx` | not in master, returned, design changed after pricing; Costing: Price with the new design |
+| Drum rows | `quotation-flow/TechQuoteDrumRows.tsx` | packing type, flange x barrel x width |
+| Administration, business rules | `BusinessRulesPanel.tsx` | rules and tape weights |
+
+Never import a `quotation-flow` screen into a page customers also use (`CommercialInquiryDetail.tsx`): `elandPathIsolation.test.tsx` stops it.
+
+### Decided while building (the owner may change them)
+
+- **Freight reaches the offer and the Sales Order.** Before this work nothing on the ordinary path ever worked it out: the container plan was
+  saved, and the offer went out with no freight. Costing now enters it; it is one amount in the quotation's metadata (`quotationFreight.ts`),
+  read by the offer, its PDF, Sales, the order and the exports. If wrong: one function, `quotationFreightTotal`, turns it off everywhere.
+- Freight does not stop Costing done. Not entered is said, and is never shown as 0. A new version keeps it, and Costing is told to check it.
+- The rate comes from Shipping Rates only when the destination, the incoterm and the currency fit; it is offered, and charged only once saved.
+- Procurement's price applies from the quotation's own date, like a price Costing types, so there is no "valid from" field.
+- A price from Procurement still needs a Costing manager's approval; it counts in that quotation at once.
+- Packing Type comes from the Drum Master (type, description or code). The engineer does not choose it per row: a drum without it reads
+  "Not entered" and is completed in the Drum Master. "Fumigated", "ISPM" or "heat treated" in its words makes it Wooden Fumigated.
+- A BOM corrected at Add to master: the uploaded BOM is added first, as it was priced, and the correction is the next version.
+
 ## Already built on `wip/c2-bulk-cables`
 
 - The reader (`bomFileReader.ts`), `POST /imports/files`, `POST /imports/tds-only`, new materials added on approval, and the many-file screen.
@@ -31,9 +70,12 @@
   Add cable, "C2 cables" (`quotationCableUpload.ts`, `cable-upload/`). The lines, the import row that waits for the master and, for another
   BOM, a `PROPOSED` cable version are written together or not at all. `linesUsingPendingCable` lets the quotation and its later versions go
   on. `quotationCableMaster.ts` publishes a cable, or makes a proposed version the cable's next one and moves its lines to it.
-  The per-line "new cable" (`quotationNewCableService.ts`) follows the same rule. `MaterialPriceRequest` of Task 2 is **not** built.
-- Different from the plan below: the item suggestion reads the Sales list already stored (`suggestSalesItems`); a manager cannot yet correct
-  the BOM inside Add to master (`edits`, Task 5): they return it with a reason.
+  The per-line "new cable" (`quotationNewCableService.ts`) follows the same rule.
+- Different from the plan below: the item suggestion reads the Sales list already stored (`suggestSalesItems`).
+- **Task 6, built**: freight (`quotationFreightService.ts`), Ask for price (`materialPriceRequestService.ts`, table `MaterialPriceRequest`).
+- **Task 5 `edits`, Tasks 8 and 9, built**: `bomEdit.ts`, `cableImportBomEdits.ts`, `quotationCableMarks.ts`, `packingType.ts`.
+- **Task 11, done**: `npx tsc --noEmit` gives 0 errors, and CI allows none.
+- Pressed in the browser on 26 December, one account each: engineer, Costing, Procurement, Costing manager, Sales, Technical Office manager.
 - **Task 6 Step 1, built:** `tapeWeight.ts` (entered weight, else approximate by thickness), `RawMaterial.kgPerM2` (migration `20270101100000_material_kg_per_m2`), `bomLineKgPerKm`, `squareMetreMaterials.ts`.
 - **Business rules, built:** `settingsRegistry.ts` (an entry with `rule` shows on the page), `BusinessRulesPanel.tsx`. A new uncertain rule is
   added there, never as a constant in the code.
@@ -115,7 +157,7 @@ export function readBomGrids(grids: readonly BomGrid[], knownCodes: ReadonlySet<
 - [ ] **Step 5:** `loadMaterialCodeHints.ts` reads code, description and unit of C2 raw materials from the local C2 export (`data/c2-source`, kept out of git) into `MaterialCodeHint`. Running it twice changes nothing. No prices. If the Import Center already stores these on the branch, read them from there and drop the table.
 - [ ] **Step 6:** Commit.
 
-### Task 2: Tables (built, without the price requests)
+### Task 2: Tables (built)
 
 **Files:** Modify `prisma/schema.prisma`. Create `prisma/migrations/20270102100000_quotation_cable_upload/migration.sql` and `src/server/cableLibrary/quotationCableUpload.schema.db.test.ts`.
 
@@ -195,7 +237,7 @@ What `add` writes, in one transaction per upload, under the quotation's row lock
 - [ ] **Step 4:** Suggested item: the Sales item list naming the number first, else the best existing match (`CableItemProposal`). Never bound without the engineer's Add.
 - [ ] **Step 5:** Sales reading the quotation gets the state and never the lines or the difference (test the API answers). Limits: 300 cables and the existing file size limit, each refused with a clear message. Tests pass, commit.
 
-### Task 5: Add to master (server) (built, without `edits`)
+### Task 5: Add to master (server) (built)
 
 **Files:** Modify `cableImport.ts` (`cableImportDecisionGate`, `importApprovalBlockers`), `cableImportService.ts` (`listCableImports`, `reviewCableImport`, `decideCableImport`), `cableImportApply.ts`, `cableImportTdsApproval.ts` (`tdsBlockers`), `cableVersionService.ts`, `auth.ts`. Test `quotationCableAddToMaster.db.test.ts`.
 
@@ -211,7 +253,7 @@ What `add` writes, in one transaction per upload, under the quotation's row lock
   - a second manager gets the existing "changed since you looked" conflict.
 - [ ] **Step 3:** Implement. Return to engineer is `REJECT` with its new name on screen. Then the notices of spec.md. Existing import tests that expect "another manager must decide" are changed and named in the commit. Tests pass, commit.
 
-### Task 6: Costing: m2 materials, freight, Ask for price (server)
+### Task 6: Costing: m2 materials, freight, Ask for price (server, built)
 
 **Files:** Create `src/server/costing/materialPriceRequestService.ts` and `.db.test.ts`. Modify `costSheetInputRepository.ts:166`, `quotationCostingRates.ts`, `src/domain/costing/quotationPrice.ts`, `quotationMissingPriceService.ts`, `costingPreviewService.ts`, `src/domain/costing/costPreview.ts`, `quotationFlowRoutes.ts`, `quotationFlowNotifications.ts`.
 
@@ -242,14 +284,14 @@ Seen in the browser, there before this work: on a narrow window the Actions colu
 - [ ] **Step 1:** Failing click tests: paste three numbers, get three rows; drop two BOM files and one TDS, get two rows and the TDS on the right one; a `CHECK` row cannot be added until corrected, the others can; BOM differs shows both BOMs and needs a choice; a missing length is named; after Add, the grid shows the mark and Release is open.
 - [ ] **Step 2:** Build the look approved in Task 0, pass the tests, run the existing `TechQuoteAddCable` tests. A file that is an ordinary cable list without a BOM keeps today's reading. Commit.
 
-### Task 8: Manager, Costing and Procurement screens 3, 4 and 5
+### Task 8: Manager, Costing and Procurement screens 3, 4 and 5 (built in the present look)
 
 **Files:** Modify `cable-import/*`, `TechnicalOfficeCableImport.tsx`, `CostPreviewPanel.tsx`, `CostPreviewPriceEntry.tsx`, `CostPreviewTable.tsx`, `DepartmentQuotationBox.tsx` and their services.
 
 - [ ] **Step 1:** Failing click tests: Add to master for one, several and all, also on one's own upload; Return asks for a reason; an edited BOM is sent as `edits`; Ask for price shows Asked, then Answered; Procurement saves two prices at once; freight shows one line, or its note; a Section Head sees the queue and the buttons.
 - [ ] **Step 2:** Build the approved look, pass the tests, commit per screen.
 
-### Task 9: Marks for Sales and Planning, and the drum schedule
+### Task 9: Marks for Sales and Planning, and the drum schedule (built)
 
 **Files:** Modify the Sales quotation and Sales Order line views, `drumSchedulePdfRenderer.ts`, `TechQuoteDrumSummary.tsx`.
 
@@ -263,7 +305,7 @@ Seen in the browser, there before this work: on a narrow window the Actions colu
 - [ ] **Step 3:** Read the owner's real BOM files. Every file read wrong becomes a test in Task 1.
 - [ ] **Step 4:** Run the registered tests in parallel parts, each database part on its own database, and compare failures with the branch's list from before the work. Report what passed, failed and was not run.
 
-### Task 11: The 41 type errors that were there before
+### Task 11: The 41 type errors that were there before (done)
 
 `npx tsc --noEmit -p .` gives 41 errors on `5bf8ce72` and on this branch. The app builds and runs with them. They were read one by one on
 26 December: none stops a screen or changes a price. They are worth clearing because they hide a new, real one.
@@ -291,7 +333,7 @@ The owner will replace all present cables and BOMs. Nothing was deleted. On the 
 
 ## Ready for the trial period when
 
-- Task 6 is done and Task 10 Step 1 passes with real clicks (the engineer's upload and the manager's Add to master were pressed on 26 December);
+- Task 10 Step 1 passes with real clicks (the engineer's upload and the manager's Add to master were pressed on 26 December);
 - every material on the first quotations has a price, and every tape its real weight per m2 (approximate ones are for testing only);
 - the owner approved the screens (Task 0) and the full registered suite was compared with the list from before.
 
@@ -302,4 +344,4 @@ The owner will replace all present cables and BOMs. Nothing was deleted. On the 
 
 ## Order
 
-What is left: `edits` of Task 5, Task 6 from Step 2 (freight, Ask for price), Tasks 8 and 9, Task 10, Task 11. The rest of Task 6 needs only 2. Tasks 7 to 9 need Task 0's approval and the server task they show. Task 10 is last.
+Your own unpushed work, then Task 0 (the look), then Task 10. Everything else above is built.

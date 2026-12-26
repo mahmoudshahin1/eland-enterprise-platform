@@ -22,7 +22,7 @@ export const CableImportBomEdit: React.FC<{ material: string; draft: BomDraft; d
     <div className="space-y-2 border border-[#0050a2] bg-[#f8fbfe] p-3 text-[12px]" data-testid={`bom-edit-${material}`}>
       <p><span className="font-semibold text-[#002f60]">Corrected BOM of {material}.</span> It is saved when you add the cable. A quotation already priced keeps its price, and Costing and Sales are told.</p>
       <table className="eq-table bg-white">
-        <thead><tr><th>Material</th><th>Description (needed for a new material)</th><th className="eq-num">Quantity per km</th><th>Unit</th><th><span className="sr-only">Remove</span></th></tr></thead>
+        <thead><tr><th>Material</th><th>Description</th><th className="eq-num">Quantity per km</th><th>Unit</th><th><span className="sr-only">Remove</span></th></tr></thead>
         <tbody>
           {draft.lines.map((l, i) => (
             <tr key={i}>
@@ -39,7 +39,7 @@ export const CableImportBomEdit: React.FC<{ material: string; draft: BomDraft; d
         <button type="button" className="text-[#0050a2] underline" disabled={disabled} onClick={() => onChange({ ...draft, lines: [...draft.lines, { code: '', description: '', quantity: '', uom: 'kg' }] })}>Add a material</button>
         <span className="text-slate-600">The kg materials add up to {kg} kg/km.</span>
         <label className="flex items-center gap-1.5">New cable weight (kg/km) <input className={`${FIELD} w-24 text-right`} inputMode="decimal" placeholder="As it is" value={draft.weight} disabled={disabled} aria-label={`New weight of ${material}`} onChange={(e) => onChange({ ...draft, weight: e.target.value })} /></label>
-        <button type="button" className="eq-btn3 ml-auto" disabled={disabled} onClick={onCancel} data-testid={`bom-edit-cancel-${material}`}>Keep the uploaded BOM</button>
+        <button type="button" className="eq-btn2 ml-auto" disabled={disabled} onClick={onCancel} data-testid={`bom-edit-cancel-${material}`}>Keep the uploaded BOM</button>
       </div>
     </div>
   );

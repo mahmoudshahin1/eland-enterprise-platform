@@ -13,6 +13,8 @@ import {
   groupReasons,
   limitReasonGroups,
   moneyLabel,
+  offerFreight,
+  offerTotalWithFreight,
   offerOwnerStepBlocked,
   quotationStatusLabel,
   readinessBadgeLabel,
@@ -84,7 +86,8 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
   const blocking = limitReasonGroups(blockingGroups, showAllReasons ? Number.MAX_SAFE_INTEGER : REASONS_SHOWN);
   const warnings = limitReasonGroups(warningGroups, showAllReasons ? Number.MAX_SAFE_INTEGER : REASONS_SHOWN);
   const hiddenReasons = blocking.hidden + warnings.hidden;
-  const grandTotal = quotation ? moneyLabel(quotation.sellingPrice, quotation.currency) : null;
+  const grandTotal = quotation ? moneyLabel(offerTotalWithFreight(quotation), quotation.currency) : null;
+  const freight = quotation ? moneyLabel(offerFreight(quotation), quotation.currency) : null;
   const showTotals = Boolean(quotation && grandTotal && (step === 'APPROVE' || step === 'ISSUE' || step === 'DONE'));
   const technical = quotation ? technicalOfferLabel(quotation.technicalOfferStatus) : null;
 
@@ -181,6 +184,12 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
                           </td>
                         </tr>
                       ))}
+                    {freight && (
+                      <tr className="border-t border-slate-200" data-testid="v2-quotation-freight">
+                        <td className="py-1 pr-2 text-slate-700" colSpan={2}>Freight</td>
+                        <td className="py-1 text-right tabular-nums text-slate-900">{freight}</td>
+                      </tr>
+                    )}
                     <tr className="border-t border-slate-300 font-semibold">
                       <td className="py-1 pr-2 text-slate-900" colSpan={2}>
                         Grand total

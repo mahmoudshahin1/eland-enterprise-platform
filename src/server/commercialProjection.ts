@@ -1,4 +1,5 @@
 import { withoutLaggingState } from '../domain/lagging/laggingStorage';
+import { QUOTATION_FREIGHT_META_KEY, readQuotationFreight } from '../domain/costing/quotationFreight';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
@@ -222,6 +223,9 @@ function customerCommercialMetadata(metadata: unknown): unknown {
       replyReason: request.replyReason,
     };
   }
+  // The freight the offer charges, as one amount: never the rates or who entered them.
+  const freight = readQuotationFreight(source);
+  if (freight) visible[QUOTATION_FREIGHT_META_KEY] = { mode: 'AMOUNT', currency: freight.currency, containers: [], total: freight.total };
   return visible;
 }
 

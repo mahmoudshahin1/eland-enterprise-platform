@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { offerFreight, offerTotalWithFreight } from '../../components/cable-configurator/v2/components/quotationSectionSteps';
 import { describe, it } from 'node:test';
 import { checkFreightInput, costPreviewFreight, countContainers, quotationFreightTotal, QUOTATION_FREIGHT_META_KEY } from './quotationFreight';
 import { offerDocumentShipmentTotal } from '../commercialOfferDocument';
@@ -56,6 +57,8 @@ describe('the freight of a quotation', () => {
     const totals = salesQuotationTotals(estimated, meta(), 'USD');
     assert.deepEqual([totals.freightTotal, totals.grandTotal], [3900.5, 4900.5]);
     assert.equal(salesQuotationTotals(estimated, {}, 'USD').grandTotal, 1000);
+    const priced = { sellingPrice: '1000.10', currency: 'USD', inquiry: { commercialMetadata: meta() } };
+    assert.deepEqual([offerFreight(priced), offerTotalWithFreight(priced), offerTotalWithFreight({ ...priced, sellingPrice: null }), offerTotalWithFreight({ sellingPrice: 5 })], [3900.5, 4900.6, null, 5]);
     assert.equal(quotationFreightTotal({ [QUOTATION_FREIGHT_META_KEY]: { mode: 'AMOUNT', total: 'x' } }), null);
   });
 });

@@ -125,7 +125,7 @@ Existing: `TechQuoteCableGrid`.
 - The BOM can be opened from the row. Cutting, drums, container and Release work as for any cable.
 - Release is open, and says how many cables are not in the master yet (information, not a stop).
 
-### 3. Manager and Section Head: Add to master (built, without correcting the BOM there)
+### 3. Manager and Section Head: Add to master (built)
 Existing: Cable import, Approval queue (`TechnicalOfficeCableImport`). The same action also from the quotation, for all its cables at once.
 
 - Each waiting cable: number, description, quotation and customer, who uploaded it and when, new cable or changed BOM, TDS, new materials.
@@ -134,7 +134,7 @@ Existing: Cable import, Approval queue (`TechnicalOfficeCableImport`). The same 
 - **Add to master** (one, several, all) and **Return to engineer** with a reason.
 - After adding: cable, BOM, TDS and new materials are each in their place in the master, and the quotation's mark disappears.
 
-### 4. Costing: Cost preview
+### 4. Costing: Cost preview (built)
 Existing: `CostPreviewPanel`.
 
 - As today: every cable's BOM with quantity, scrap, price and price state; drums; metal prices; exchange rates; totals.
@@ -143,18 +143,18 @@ Existing: `CostPreviewPanel`.
 - Freight: containers, rate, total, as one line of the quotation, included in the quotation total. When it is not known it says so, never 0.
 - Alert when a cable's BOM changed after pricing, with what changed, and **Price again**.
 
-### 5. Procurement: price requests
+### 5. Procurement: price requests (built)
 Existing: Procurement box.
 
 - A list of open requests: material code, description, unit, quotation, asked by, when, note.
-- Fields per material: price, currency, per tonne or per kg, supplier (optional), valid from. One Save for several.
+- Fields per material: price, currency, per tonne or per kg, supplier (optional). It applies from the quotation's date. One Save for several.
 - **Cannot supply a price**, with a reason. Procurement sees no cost, margin or selling price.
 
-### 6. Sales and Planning
+### 6. Sales and Planning (built)
 - Sales: the mark **Not in master yet** and the alert **The cable's design changed after pricing**. No material, no quantity.
 - Sales Order and Planning: the mark **Not in master yet** on the line. It does not stop the order.
 
-### 7. Drum schedule (screen and PDF)
+### 7. Drum schedule (screen and PDF, built)
 - Added: Packing Type (Steel, Wooden, Wooden Fumigated), and flange x barrel x width of each drum.
 
 ### Notices (bell and e-mail, as existing steps)
