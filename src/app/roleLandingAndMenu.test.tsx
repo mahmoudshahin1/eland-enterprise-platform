@@ -65,7 +65,7 @@ const EXPECTED: Record<string, { home: string; menu: string[] }> = {
   COSTING_USER: { home: '/internal/costing?tab=quotation_box', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
   COSTING_MANAGER: { home: '/internal/costing?tab=quotation_box', menu: ['overview', 'costing_pricing', 'master_data', 'audit_trail'] },
   PROCUREMENT_USER: { home: '/internal/procurement', menu: ['overview', 'procurement_box'] },
-  PROCUREMENT_MANAGER: { home: '/internal/procurement', menu: ['overview', 'procurement_box', 'order_release', 'master_data'] },
+  PROCUREMENT_MANAGER: { home: '/internal/procurement', menu: ['overview', 'procurement_box', 'master_data'] },
   PLANNING_USER: { home: '/internal/planning', menu: ['overview', 'planning_box', 'order_release', 'shipments_logistics'] },
   FINANCE_USER: { home: '/internal/order-release?stage=FINANCIAL_RELEASE', menu: ['overview', 'order_release'] },
   FINANCE_MANAGER: { home: '/internal/order-release?stage=FINANCIAL_RELEASE', menu: ['overview', 'sales_orders', 'order_release'] },

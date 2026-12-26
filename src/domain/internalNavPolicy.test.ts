@@ -44,7 +44,7 @@ describe('internalNavPolicy: one menu per role', () => {
     assert.deepEqual(visible(['COSTING_USER']), ['overview', 'costing_pricing', 'master_data', 'audit_trail']);
     assert.deepEqual(visible(['COSTING_MANAGER']), visible(['COSTING_USER']));
     assert.deepEqual(visible(['PROCUREMENT_USER']), ['overview', 'procurement_box']);
-    assert.deepEqual(visible(['PROCUREMENT_MANAGER']), ['overview', 'master_data', 'order_release', 'procurement_box']);
+    assert.deepEqual(visible(['PROCUREMENT_MANAGER']), ['overview', 'master_data', 'procurement_box']);
     assert.deepEqual(visible(['PLANNING_USER']), ['overview', 'shipments_logistics', 'order_release', 'planning_box']);
     assert.deepEqual(visible(['FINANCE_USER']), ['overview', 'order_release']);
     assert.deepEqual(visible(['FINANCE_MANAGER']), ['overview', 'sales_orders', 'order_release']);
@@ -142,7 +142,7 @@ describe('internalNavPolicy: per-role landing and one home page that puts the ro
   it('Order Release opens on the stage the role works (Production and Finance merged, item 29)', () => {
     assert.equal(orderReleaseStageForRoles(['FINANCE_USER']), 'FINANCIAL_RELEASE');
     assert.equal(orderReleaseStageForRoles(['PLANNING_USER']), 'TECHNICAL_RELEASE');
-    assert.equal(orderReleaseStageForRoles(['PROCUREMENT_MANAGER']), 'TECHNICAL_RELEASE');
+    assert.equal(orderReleaseStageForRoles(['PROCUREMENT_MANAGER']), null);
     assert.equal(orderReleaseStageForRoles(['SALES_MANAGER']), null);
     assert.equal(orderReleaseStageForRoles(['FINANCE_USER', 'SYSTEM_ADMINISTRATOR']), null);
   });

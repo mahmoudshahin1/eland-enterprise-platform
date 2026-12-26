@@ -59,8 +59,8 @@ const ROLE_TABS: Readonly<Record<string, readonly InternalNavTab[]>> = {
   SALES_REPRESENTATIVE: SALES,
   SALES_MANAGER: SALES,
   PROCUREMENT_USER: ['overview', 'procurement_box'],
-  // The Procurement manager also holds raw-material rights (Master Data) and production visibility (Order Release).
-  PROCUREMENT_MANAGER: ['overview', 'procurement_box', 'order_release', 'master_data'],
+  // The Procurement manager also holds raw-material rights (Master Data). Order Release is not Procurement's (owner decision, 26 Dec 2026).
+  PROCUREMENT_MANAGER: ['overview', 'procurement_box', 'master_data'],
   PLANNING_USER: ['overview', 'planning_box', 'order_release', 'shipments_logistics'],
   FINANCE_USER: ['overview', 'order_release'],
   FINANCE_MANAGER: ['overview', 'order_release', 'sales_orders'],
@@ -144,6 +144,20 @@ export function isInternalTabAllowed(tab: InternalNavTab, roles: readonly string
   return allowed === null || allowed.includes(tab);
 }
 
+/** The Master Data sections that not everybody who opens Master Data may read, with the roles that may (the server refuses the others). */
+const MASTER_DATA_SECTION_ROLES: Readonly<Record<string, readonly string[]>> = {
+  customers: [],
+  import: ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_MANAGER'],
+  metals: ['COSTING_USER', 'COSTING_MANAGER'],
+  shipping: ['TECHNICAL_OFFICE_MANAGER'],
+};
+
+export function isMasterDataSectionShown(section: string, roles: readonly string[]): boolean {
+  const readers = MASTER_DATA_SECTION_ROLES[section];
+  const focused = focusedRoles(roles);
+  return !readers || focused.length === 0 || focused.some((role) => readers.includes(role));
+}
+
 /** The V2 Platform is a parallel admin shell: only system administrators see it (feedback item 28). */
 export function isV2PlatformAllowed(roles: readonly string[]): boolean {
   return isSystemAdministrator(roles);
@@ -192,13 +206,13 @@ export function roleWork(roles: readonly string[]): { work: RoleWork; page: Role
 
 /**
  * Order Release holds the Production and Finance views (feedback item 29): with no stage asked for, it opens
- * on the stage the role works. Finance releases financially; Planning and the Procurement manager follow the
+ * on the stage the role works. Finance releases financially; Planning follows the
  * production release; everyone else starts at PO review.
  */
 export function orderReleaseStageForRoles(roles: readonly string[]): 'FINANCIAL_RELEASE' | 'TECHNICAL_RELEASE' | null {
   const codes = normalizeRoleCodes(roles);
   if (codes.includes('SYSTEM_ADMINISTRATOR')) return null;
   if (codes.includes('FINANCE_USER') || codes.includes('FINANCE_MANAGER')) return 'FINANCIAL_RELEASE';
-  if (codes.includes('PLANNING_USER') || codes.includes('PROCUREMENT_MANAGER')) return 'TECHNICAL_RELEASE';
+  if (codes.includes('PLANNING_USER')) return 'TECHNICAL_RELEASE';
   return null;
 }

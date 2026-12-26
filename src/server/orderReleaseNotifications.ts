@@ -1,7 +1,7 @@
 /**
  * rc7: Order release hand-offs notify the NEXT owner only (bell + e-mail), never a fixed team list:
  *   PO validated            → Finance (FINANCE_USER, FINANCE_MANAGER)
- *   Finance released        → Production planning (PLANNING_USER, PROCUREMENT_MANAGER: the roles with Order Release)
+ *   Finance released        → Production planning (PLANNING_USER)
  *   Released to production  → Sales managers + the internal order creator + the customer's portal users
  *   Returned                → the owner of the previous step (Sales for PO review)
  * Delivery failures are logged and never undo the release step.
@@ -14,9 +14,8 @@ import { resolveNotificationEmailRecipients } from './email/notificationRecipien
 import { notificationPaths } from '../domain/notificationTargets';
 
 const FINANCE_ROLES = ['FINANCE_USER', 'FINANCE_MANAGER'];
-// Every recipient role must have Order Release in its menu (the link opens /internal/order-release); the
-// Procurement user works only in the Procurement box, so the production release goes to Planning.
-const PLANNING_ROLES = ['PLANNING_USER', 'PROCUREMENT_MANAGER'];
+// Every recipient role must have Order Release in its menu (the link opens /internal/order-release).
+const PLANNING_ROLES = ['PLANNING_USER'];
 const SALES_ROLES = ['SALES_MANAGER'];
 
 export type ReleaseHandoff = 'PO_VALIDATED' | 'FINANCE_RELEASED' | 'RELEASED_TO_PRODUCTION' | 'RETURNED';

@@ -250,11 +250,15 @@ describe('Sales does not receive a bill of materials', { skip: !process.env.DATA
     const paths = { group: `/api/v2/shipment-groups/${ids.group}`, quotation: `/api/v2/inquiries/${ids.full}/quotation`, record: `/api/inquiries/${ids.full}`, activity: `/api/inquiries/${ids.full}/activity`, technical: `/api/quotation-flow/quotations/${ids.full}/technical`, runs: `/api/costing?materialNumber=${ids.material}`, run: `/api/costing/${ids.run}`, offer: `/api/quotations/${ids.offer}/costing`, current: `${line}/current`, lineage: `${line}/${ids.calculation}/lineage` };
     for (const [name, path] of Object.entries(paths)) {
       assert.equal((await json(path, 'SYSTEM_ADMINISTRATOR')).named, true, `${name} really names a material to a reader of the BOM`);
-      for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) assert.equal((await json(path, role)).named, false, `${role} ${name}`);
+      // The register of all costings is Costing's (owner decision, 26 December 2026); Sales reads the cost of its own quotation below.
+      const register = path.startsWith('/api/costing');
+      for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) {
+        if (register) assert.equal((await get(path, role)).status, 403, `${role} ${name}`);
+        else assert.equal((await json(path, role)).named, false, `${role} ${name}`);
+      }
     }
     const technical = (await json(paths.technical, 'SALES_MANAGER')).body;
     assert.match(JSON.stringify(technical), new RegExp(`New cable ${stamp}`), 'the new cable itself is shown');
-    assert.equal((await json(paths.run, 'SALES_MANAGER')).body.costingRun.materialCost, 41);
     assert.equal((await json(paths.current, 'SALES_MANAGER')).body.run.materialCost, 41);
     assert.equal((await json(paths.offer, 'SALES_MANAGER')).body.costing.lines[0].calculation.outputSnapshot.totals.totalCost, 1234.5);
   });

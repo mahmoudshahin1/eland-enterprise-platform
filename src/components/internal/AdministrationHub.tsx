@@ -552,7 +552,7 @@ export const AdministrationHub: React.FC = () => {
                       <button className="underline" onClick={() => setConfirm({ title: u.isLocked ? 'Unlock user' : 'Lock user', body: `${u.email} will be ${u.isLocked ? 'unlocked' : 'locked'}.`, onConfirm: () => runAction(async () => { await api(`/api/admin/users/${u.id}/${u.isLocked ? 'unlock' : 'lock'}`, { method: 'POST' }); }) })}>
                         {u.isLocked ? 'Unlock' : 'Lock'}
                       </button>
-                      <button className="underline" onClick={() => setConfirm({ title: 'Issue password reset', body: 'A one-time ticket will be created. The password hash is never shown.', onConfirm: () => runAction(async () => { const r = await api(`/api/admin/users/${u.id}/reset-password`, { method: 'POST' }); alert(r.resetToken ? `One-time reset token (dev only): ${r.resetToken}` : 'Reset ticket issued. Token is not returned in this environment.'); }) })}>
+                      <button className="underline" onClick={() => setConfirm({ title: 'Issue password reset', body: 'This user gets a one-time code by e-mail to choose a new password.', onConfirm: () => runAction(async () => { const r = await api(`/api/admin/users/${u.id}/reset-password`, { method: 'POST' }); alert(r.emailed ? 'The code was sent to this user by e-mail. It works for 60 minutes.' : r.resetToken ? `One-time code for this user: ${r.resetToken}` : 'This server does not send e-mail yet, so the code could not reach the user. Set up the mail service (SMTP) and try again.'); }) })}>
                         Reset password
                       </button>
                     </td>

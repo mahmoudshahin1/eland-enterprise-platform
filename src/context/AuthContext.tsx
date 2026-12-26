@@ -36,7 +36,7 @@ interface AuthContextType {
     rememberMe?: boolean
   ) => Promise<{ success: boolean; message?: string; user?: UserAccount }>;
   registerWithJwt: (userData: { fullName: string; email: string; password: string; companyName?: string; department?: string; role?: string; userType?: 'customer' | 'internal' }) => Promise<{ success: boolean; message?: string }>;
-  forgotPasswordJwt: (email: string) => Promise<{ success: boolean; resetToken?: string; message?: string }>;
+  forgotPasswordJwt: (email: string) => Promise<{ success: boolean; mailReady?: boolean; message?: string }>;
   resetPasswordJwt: (token: string, newPassword: string) => Promise<{ success: boolean; message?: string }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ success: boolean; message?: string }>;
   loginAsUser: (user: UserAccount) => void;
@@ -165,7 +165,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [clearLocalSession, jwtToken, refreshToken, navigate]);
 
   useEffect(() => {
-    fetchRoles();
     const existingAccess = readAccessToken();
     const existingRefresh = readRefreshToken();
     if (!existingAccess && !existingRefresh) {
@@ -174,6 +173,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     void restoreSession(existingAccess, existingRefresh);
   }, []);
+
+  // The list of roles is for signed-in people: read again when somebody signs in.
+  useEffect(() => {
+    if (jwtToken) void fetchRoles();
+  }, [jwtToken]);
 
   // Session idle timeout — 30 minutes without activity
   useEffect(() => {
@@ -231,7 +235,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const fetchRoles = async () => {
     try {
-      const res = await fetch('/api/auth/roles');
+      const res = await fetch('/api/auth/roles', { headers: { Authorization: `Bearer ${jwtToken || readAccessToken() || ''}` } });
       if (res.ok) {
         const data = await res.json();
         setRolesList(data.roles || []);
@@ -340,7 +344,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        return { success: true, resetToken: data.resetToken, message: data.message };
+        return { success: true, mailReady: data.mailReady !== false, message: data.message };
       }
       return { success: false, message: data.error || 'Failed to request password reset' };
     } catch (err: any) {

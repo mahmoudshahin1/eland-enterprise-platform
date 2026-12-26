@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'path';
 import dotenv from 'dotenv';
 import { checkDatabase } from './src/server/db';
-import { applyCors, applySecurityHeaders } from './src/server/httpSecurity';
+import { applyCors, applySecurityHeaders, createRequestRateLimit, trustedProxyHops } from './src/server/httpSecurity';
 import { masterDataRouter, platformDbRouter } from './src/server/masterDataRoutes';
 import { importCenterRouter } from './src/server/importCenter/routes';
 import { marketMetalImportRouter } from './src/server/marketMetalImportRoutes';
@@ -64,6 +64,10 @@ import { packingRouter } from './src/server/packing/packingRoutes';
 import { liveRouter } from './src/server/live/liveRoutes';
 import { postAiAssistant } from './src/server/aiAssistantHandler';
 import { createCompanyInactiveGate } from './src/server/companyInactiveGuard';
+import { createAccessGate } from './src/server/accessGate';
+import { actorFromAuthorizationHeader } from './src/server/auth';
+import { answerUnhandledError, createBodyReader } from './src/server/requestBody';
+import { hideInternalErrorText } from './src/server/errorDetailGuard';
 
 dotenv.config();
 
@@ -71,12 +75,10 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3847;
 
 app.disable('x-powered-by');
+app.set('trust proxy', trustedProxyHops());
 app.use(applySecurityHeaders);
 app.use(applyCors);
-// Workbook uploads are base64-encoded JSON, so the request envelope is larger than the
-// 50 MB binary import cap. File/document persistence still enforces its own 10 MB limit.
-app.use(express.json({ limit: '70mb' }));
-
+// How large a request may be depends on who sends it and where (src/server/requestBody.ts).
 // Normalize URL path if serverless proxy or rewrite stripped the /api prefix (Vercel serverless only)
 if (process.env.VERCEL) {
   app.use((req, _res, next) => {
@@ -87,9 +89,15 @@ if (process.env.VERCEL) {
   });
 }
 
+app.use(hideInternalErrorText);
+app.use(createRequestRateLimit((authorization) => actorFromAuthorizationHeader(authorization).id));
+app.use(createBodyReader());
+
 // A6: a customer of an INACTIVE company gets 403 COMPANY_INACTIVE on every /api request except sign-in, refresh,
 // logout, password reset and health (src/server/companyInactiveGuard.ts).
 app.use('/api', createCompanyInactiveGate());
+// One table says which department calls which part of the server, and nobody without a session (src/domain/accessPolicy.ts).
+app.use('/api', createAccessGate());
 app.use('/api/auth', identityAuthRouter);
 app.use('/api/admin', adminIdentityRouter);
 app.use('/api/admin', adminCustomerRouter);
@@ -205,6 +213,9 @@ app.get('/api/advaris/mes-status', (_req, res) => {
   });
 });
 
+// A failure nobody waited for is written in the log: one bad request must not stop the server for everybody.
+process.on('unhandledRejection', (reason) => console.error('[server] unhandled rejection', reason));
+
 // Setup Vite Development or Static Production Middleware
 async function startServer() {
   // Unmatched /api/* requests must never fall through to Vite or the SPA index.html.
@@ -247,6 +258,8 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  app.use(answerUnhandledError);
 
   // Bind IPv6 unspecified so ::1 and 127.0.0.1 both work (Cursor Preview often uses IPv6 localhost).
   const HOST = process.env.HOST || '0.0.0.0';

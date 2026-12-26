@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { getPrisma } from './db';
 import { deriveLegacyPermissions } from '../domain/rbacCompatibility';
 import { permissionCode } from '../domain/permissionCatalog';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { DEV_JWT_SECRET_MARKER } from './seedPasswordPolicy';
 import { ACTIVE_COMPANY_LINK } from './customerCompanyStatus';
@@ -233,7 +234,23 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
   }
 }
 
+interface ActorOfRequest {
+  authorization: string | undefined;
+  actor: RequestActor;
+  until: number;
+}
+const actorOfRequest = new AsyncLocalStorage<ActorOfRequest>();
+/** Long enough for the checks at the start of one request; work that goes on longer reads the account again. */
+const REUSE_ACTOR_MS = 2000;
+
+/** Runs the rest of a request with the actor the access gate has just read, so its route does not read the same account and roles again. */
+export function runWithRequestActor(authorization: string | undefined, actor: RequestActor, rest: () => void): void {
+  actorOfRequest.run({ authorization, actor, until: Date.now() + REUSE_ACTOR_MS }, rest);
+}
+
 export async function resolveRequestActor(authorization?: string): Promise<RequestActor> {
+  const known = actorOfRequest.getStore();
+  if (known && authorization && known.authorization === authorization && Date.now() < known.until) return { ...known.actor };
   const actor = actorFromAuthorizationHeader(authorization);
   return hydrateActorFromDatabase(actor);
 }
