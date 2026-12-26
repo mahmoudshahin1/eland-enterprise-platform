@@ -114,6 +114,19 @@ describe('Sales Technical Office path', () => {
     assert.match(html, /aria-selected="true"/);
   });
 
+  it('a row takes the colour of where it stands: red only for the server\'s late answer, teal only for returned', () => {
+    const tone = (patch: Partial<SalesFlowListRow>) =>
+      /<tr class="eq-row[^"]*" data-tone="([a-z]+)"/.exec(renderToStaticMarkup(React.createElement(SalesPathTable, { rows: [row(patch)], selectedId: null, onSelect: () => undefined })))?.[1];
+    // The counter alone is past its days (LATE): without the server's `late` the row is not red.
+    assert.equal(tone({}), 'info');
+    assert.equal(tone({ late: true }), 'late');
+    assert.equal(tone({ stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }), 'returned');
+    assert.equal(tone({ late: true, stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }), 'late');
+    assert.equal(tone({ priority: 'URGENT' }), 'hot');
+    assert.equal(tone({ stage: 'SALES', toStatus: 'RELEASED' }), 'ok');
+    assert.equal(tone({ stage: 'SALES', toStatus: 'NOT_SENT' }), 'none');
+  });
+
   it('shows the department it is in now, and a version never sent says so', () => {
     const html = renderToStaticMarkup(
       React.createElement(SalesPathTable, {
@@ -249,12 +262,12 @@ describe('Sales Technical Office path', () => {
 
   it('New Quotation screen: named New Quotation, with Save draft, Send to Costing and Send to Technical Office', () => {
     const intake = readFileSync('src/components/inquiry-quotation/RfqIntakeWorkspace.tsx', 'utf8');
-    assert.match(intake, />NEW QUOTATION</);
+    assert.match(intake, /title="New quotation"/);
     assert.doesNotMatch(intake, /NEW REQUEST|Create request with/);
     assert.match(intake, /data-testid="intake-save-draft"[\s\S]{0,120}Save draft/);
     assert.match(intake, /className="eq-btn"[\s\S]{0,200}submit\('technical_office'\)[\s\S]{0,400}Send to Technical Office/);
     assert.match(intake, /disabled=\{!ready \|\| !canSend \|\| !marketRegion/, 'Send to Technical Office needs the region');
-    assert.match(intake, /QUESTION FOR COSTING \*/);
+    assert.match(intake, /Question for Costing \*/);
     const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');
     assert.doesNotMatch(page, /RFQ Intake|>\s*New Inquiry\s*</);
     assert.match(page, /if \(mode !== 'draft'\)[\s\S]{0,700}\?tab=technical_path&inquiry=/, 'a sent quotation opens in the Quotations list, where it shows where it is now');

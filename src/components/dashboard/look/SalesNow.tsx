@@ -1,0 +1,131 @@
+/** The Sales home's cards in the approved look: what needs someone, where the quotations are now, and the open ones per region. */
+import React from 'react';
+import type { SalesDashboard as SalesDashboardData, SalesWhereNow } from '../../../services/technicalOfficeDashboardApiService';
+import { Badge, type BadgeTone } from '../../ui/Badge';
+import { Card } from '../../ui/Card';
+import { Picture, type PictureName } from '../../ui/Picture';
+import type { AttentionTone } from '../DashboardShell';
+import { ChartFrame, DEPARTMENT_COLORS, OTHER_COLOR, Ring, StackedBar } from '../DashboardCharts';
+import { useSalesLinks } from '../SalesFigures';
+
+const PICTURE: Record<SalesWhereNow, PictureName> = {
+  DRAFT: 'edit',
+  TECHNICAL_OFFICE: 'cable',
+  PROCUREMENT: 'parcel',
+  COSTING: 'calc',
+  RETURNED: 'back',
+  PRICED: 'send',
+  REJECTED: 'x',
+};
+
+/** The groups that count as open, each in its department's colour. */
+const OPEN_PARTS: Array<{ key: SalesWhereNow; label: string; color: string }> = [
+  { key: 'TECHNICAL_OFFICE', label: 'Technical Office', color: DEPARTMENT_COLORS.technicalOffice },
+  { key: 'PROCUREMENT', label: 'Procurement', color: DEPARTMENT_COLORS.procurement },
+  { key: 'COSTING', label: 'Costing', color: DEPARTMENT_COLORS.costing },
+  { key: 'RETURNED', label: 'Returned to Sales', color: DEPARTMENT_COLORS.sales },
+  { key: 'DRAFT', label: 'Draft, not sent', color: OTHER_COLOR },
+];
+
+const TONE_WORD: Record<AttentionTone, string> = { critical: 'Critical', warning: 'Warning', info: 'For information' };
+const badgeTone = (key: SalesWhereNow, tone: AttentionTone): BadgeTone => (key === 'RETURNED' ? 'returned' : tone === 'info' ? 'info' : 'near');
+
+/** What needs someone now; each line opens the list it counts. */
+export const SalesAttention: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
+  const { go } = useSalesLinks(d);
+  return (
+    <Card title="Needs attention" data-testid="needs-attention">
+      {d.attention.length === 0 ? (
+        <p className="text-[14px] text-muted">Nothing needs attention right now.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {d.attention.map((a) => (
+            <li key={a.key}>
+              <button type="button" className="group flex w-full items-center gap-3 py-2.5 text-start" onClick={() => go(a.key)} data-testid={`attention-${a.key}`}>
+                <span className="sr-only">{TONE_WORD[a.tone]}: </span>
+                <span className="order-last ml-auto shrink-0">
+                  <Badge tone={badgeTone(a.key, a.tone)}>{a.count}</Badge>
+                </span>
+                <Picture name={PICTURE[a.key] ?? 'bell'} size={34} />
+                <span className="min-w-0 break-words">
+                  <span className="block text-[14px] font-semibold text-brand-500 group-hover:underline">{a.label}</span>
+                  <span className="block text-[13px] text-muted">
+                    <span className="sr-only">· </span>
+                    {a.detail}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+};
+
+/** Where the quotations are now: the open ones in a ring by who holds them, the priced and rejected ones under it. */
+export const SalesWhereNowCard: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
+  const { go } = useSalesLinks(d);
+  const open = OPEN_PARTS.flatMap((p) => {
+    const w = d.byWhereNow.find((x) => x.key === p.key);
+    return w ? [{ key: w.key, label: w.label, value: w.count, color: p.color, onPick: () => go(w.key) }] : [];
+  });
+  const rest = d.byWhereNow.filter((w) => !OPEN_PARTS.some((p) => p.key === w.key));
+  return (
+    <ChartFrame title="Where the quotations are now" rows={d.byWhereNow.map((w) => ({ label: w.label, value: w.count }))} testId="sales-where-now">
+      <Ring parts={open} total={d.totals.open} caption="open quotations" />
+      {rest.length > 0 && (
+        <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-3">
+          {rest.map((w) => (
+            <li key={w.key} className="flex items-center gap-2.5 text-[14px]">
+              <Picture name={PICTURE[w.key]} size={30} />
+              <button type="button" className="eq-link text-start" onClick={() => go(w.key)} aria-label={`${w.label}: ${w.count}. Show the list`}>
+                {w.label}
+              </button>
+              <b className="font-semibold tabular-nums text-ink">{w.count}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+    </ChartFrame>
+  );
+};
+
+/** The open quotations of each region, and who holds them. */
+export const SalesRegionsCard: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
+  const { go } = useSalesLinks(d);
+  const regions = d.byRegion.filter((r) => r.region !== 'NONE' || r.open > 0);
+  return (
+    <ChartFrame
+      title="Open per region"
+      rows={regions.map((r) => ({ label: r.label, value: OPEN_PARTS.map((p) => `${p.label} ${r.counts[p.key]}`).join(' · ') }))}
+      valueHead="Open"
+      testId="sales-by-region"
+    >
+      <ul className="divide-y divide-line">
+        {regions.map((r) => (
+          <li key={r.region} className="py-3.5 first:pt-0 last:pb-0" data-testid={`pilot-sales-region-${r.region}`}>
+            <p className="mb-2 flex items-baseline justify-between gap-3 text-[14px]">
+              <button type="button" className="eq-link min-w-0 break-words text-start text-[15px]" onClick={() => go('OPEN', r.region)}>
+                {r.label}
+              </button>{' '}
+              <span className="shrink-0 text-muted">
+                <b className="text-[18px] tabular-nums text-ink">{r.open}</b> open
+              </span>
+            </p>
+            <StackedBar
+              parts={OPEN_PARTS.map((p) => ({
+                key: p.key,
+                label: p.label,
+                value: r.counts[p.key],
+                color: p.color,
+                hint: `${r.label}, ${p.label}: ${r.counts[p.key]}`,
+                onPick: () => go(p.key, r.region),
+              }))}
+            />
+          </li>
+        ))}
+      </ul>
+    </ChartFrame>
+  );
+};

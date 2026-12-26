@@ -94,7 +94,8 @@ describe('New Quotation: the region defaults from the customer', () => {
     assert.match(html, /TC-EUR-001 · DE · Export Europe/);
     assert.match(html, /<option value="EXPORT_EUROPE" selected="">Export Europe<\/option>/);
     assert.match(html, /From the customer(&#x27;|')s default region\. You can change it\./);
-    assert.match(html, /60 days from invoice · EUR/);
+    assert.match(html, /Payment<\/dt><dd[^>]*>60 days from invoice/);
+    assert.match(html, /Currency<\/dt><dd[^>]*>EUR/);
   });
 
   it('before a customer is chosen: the search box, required markers, and the region is optional until sending', () => {
@@ -113,28 +114,31 @@ describe('New Quotation: the region defaults from the customer', () => {
 });
 
 describe('New Quotation: the request and readiness', () => {
-  it('Sales is asked for the request only: a file or pasted text, and never for a cable, a quantity or a length', () => {
-    const html = renderToStaticMarkup(<NewQuotationRequestSection files={[]} onFiles={() => undefined} pasted="" onPasted={() => undefined} />);
+  it('Sales gives the request as files or text; the page offers no cable, no quantity and no agent', () => {
+    const html = renderToStaticMarkup(<NewQuotationRequestSection files={[new File(['abc'], 'BOQ.xlsx')]} onFiles={() => undefined} pasted="" onPasted={() => undefined} />);
     assert.match(html, /type="file"/);
     assert.match(html, /Or paste the request/);
-    assert.doesNotMatch(html, /Read with agent|Add from catalog|Add the cable lines|quantity|length|\d km/i);
-    assert.doesNotMatch(html, /<table|<details|type="number"/);
+    assert.match(html, /BOQ\.xlsx<\/span><span[^>]*>3 B/);
+    assert.doesNotMatch(html, /Add from catalog|Read with agent|Accept all exact|Quantity|Use this|<table|<details/);
   });
 
-  it('readiness lists what is missing, then nothing once the customer, the date and the request are there', () => {
+  it('readiness lists what is missing, then nothing once every rule is met; a file or the pasted text is enough', () => {
     let details = run([{ type: 'pickCustomer', customer: customer() }]);
     let checks = readinessChecks(details, 0);
     assert.deepEqual(checks.map((c) => c.ok), [true, false, false]);
-    assert.match(stillNeededText(checks) ?? '', /Needed-by date set; The customer's request attached/);
+    assert.match(stillNeededText(checks) ?? '', /Needed-by date set; The customer's request attached \(a file or pasted text\)/);
     const html = renderToStaticMarkup(<ReadinessPanel checks={checks} />);
     assert.match(html, /1 of 3/);
     assert.match(html, /Missing: <\/span>Needed-by date set/);
 
     details = detailsReducer(details, { type: 'setText', field: 'neededBy', value: '2027-01-20' });
-    checks = readinessChecks(details, 1);
-    assert.equal(isReadyToSave(checks), true);
-    assert.equal(stillNeededText(checks), undefined);
-    assert.equal(checks.some((c) => /quantity|line/.test(c.text)), false);
+    assert.equal(isReadyToSave(readinessChecks(details, 0)), false, 'no file and no text');
+    for (const files of [filesToKeep([new File(['x'], 'BOQ.xlsx')], ''), filesToKeep([], '4x240 Cu XLPE - 2 km')]) {
+      checks = readinessChecks(details, files.length);
+      assert.equal(isReadyToSave(checks), true);
+      assert.equal(stillNeededText(checks), undefined);
+    }
+    assert.equal(checks.some((c) => /quantity|cable|line/i.test(c.text)), false, 'nothing asks for a cable or a quantity');
   });
 
   it('the pasted request is kept as a text file beside the attached files', async () => {
@@ -170,7 +174,7 @@ describe('New Quotation: creating the quotation after picking the customer', () 
       { type: 'setText', field: 'project', value: 'Hamburg substation' },
       { type: 'setPriority', priority: 'URGENT' },
     ]);
-    return { details, files: [new File(['a'], 'BOQ.xlsx')], question: '' };
+    return { details, files: [new File(['a'], 'BOQ.xlsx'), new File(['b'], 'Spec.pdf')], question: '' };
   };
 
   it('Send to Technical Office creates it for the customer with the customer region and sends it', async () => {
@@ -207,22 +211,20 @@ describe('New Quotation: creating the quotation after picking the customer', () 
     assert.deepEqual(log.actions, [{ action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'URGENT' }]);
   });
 
-  const filesOnly = () => ({ ...readyInput(), files: [new File(['a'], 'BOQ.xlsx'), new File(['b'], 'Spec.pdf')] });
-
-  it('customer data and files only: the files are kept, and it is sent', async () => {
+  it('the files are kept on the quotation before it is sent, and no cable line is saved', async () => {
     const log = { create: [] as unknown[], routing: [] as unknown[], actions: [] as FlowActionInput[] };
     const uploaded: string[] = [];
     const deps = { ...fakeDeps(log), upload: async (_id: string, f: File) => void uploaded.push(f.name) };
-    const result = await createNewQuotation(deps, 'technical_office', filesOnly());
+    const result = await createNewQuotation(deps, 'technical_office', readyInput());
     assert.equal(result.sent, true);
     assert.deepEqual(uploaded, ['BOQ.xlsx', 'Spec.pdf']);
     assert.equal(log.actions.length, 1);
   });
 
-  it('files only and one file did not save: it stays a draft and says so', async () => {
+  it('one file did not save: it stays a draft and says so', async () => {
     const log = { create: [] as unknown[], routing: [] as unknown[], actions: [] as FlowActionInput[] };
     const deps = { ...fakeDeps(log), upload: async (_id: string, f: File) => { if (f.name === 'Spec.pdf') throw new Error('Too large'); } };
-    const result = await createNewQuotation(deps, 'technical_office', filesOnly());
+    const result = await createNewQuotation(deps, 'technical_office', readyInput());
     assert.equal(result.sent, false);
     assert.equal(log.actions.length, 0);
     assert.match(result.notice ?? '', /Spec\.pdf \(Too large\).*saved as a draft and not sent/);

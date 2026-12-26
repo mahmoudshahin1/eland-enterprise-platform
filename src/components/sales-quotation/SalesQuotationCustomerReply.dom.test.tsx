@@ -195,6 +195,22 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     await ui.unmount();
   });
 
+  it('Refused or a question opens the same window on Rejected; every choice stays open', async () => {
+    const dom = installDom(salesRep, server());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-step-customer_reply_other"]')), 'the second reply button');
+    await ui.click(ui.button('Refused or a question'));
+    assert.equal((ui.byTestId('customer-reply-reject') as HTMLInputElement).checked, true);
+    assert.equal(ui.host.querySelector('[data-testid="customer-reply-reference"]'), null);
+    await ui.click(ui.byTestId('customer-reply-clarification'));
+    await type(ui.byTestId('customer-reply-reason'), 'Can it be delivered earlier?');
+    await ui.click(ui.byTestId('customer-reply-save'));
+    await ui.waitFor(() => posts(dom.calls, '/quotation/customer-reply').length === 1, 'the reply');
+    assert.deepEqual(posts(dom.calls, '/quotation/customer-reply')[0].body, { decision: 'CLARIFICATION', reason: 'Can it be delivered earlier?' });
+    await ui.unmount();
+  });
+
   it('Rejected with a reason, then Close as lost with the customer’s reason', async () => {
     const dom = installDom(salesRep, server());
     restore = dom.restore;

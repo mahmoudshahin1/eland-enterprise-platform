@@ -1,6 +1,7 @@
 /**
- * New Quotation, pressed in a real DOM (jsdom) with a mocked server (owner decision, 26 Dec): Sales gives the customer's data and the
- * request; no cable, quantity or length is asked for or sent. Also the cable catalog as a customer sees it, and the note of old catalog lines.
+ * New Quotation pressed in a real DOM (jsdom) with a mocked server: Sales gives the customer, the date and the request
+ * as a file or pasted text, and never a cable or a quantity (owner decision, 26 December 2026; this file tested "Add
+ * from catalog" on the page before). Also the shared cable catalog window itself, which the VIP inquiry uses.
  */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +9,7 @@ import React, { act } from 'react';
 import { installDom, mount, skip, type FetchCall, type TestUser } from '../../dashboard/domTestHarness';
 import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
 import { RfqIntakeWorkspace } from '../RfqIntakeWorkspace';
+import { PASTED_REQUEST_FILE } from './newQuotationModel';
 import { CableSearchSelectModal } from '../../common/CableSearchSelectModal';
 import { CATALOG_LINE_SOURCE, intakeLineSourceNote } from '../../../domain/rfqIntakeAgent';
 
@@ -59,21 +61,9 @@ function server(call: FetchCall) {
     return { body: { total: cables.length, page: 1, pageSize: 25, sortBy: 'material', sortDir: 'asc', category: null, cables, searchKind: 'CABLE_MASTER_CATALOG' } };
   }
   if (p === '/api/inquiries' && call.method === 'POST') return { status: 201, body: { inquiry: { id: 'new1', inquiryNumber: 'QUO26-00009', versionNo: 1, lines: [], quotations: [] } } };
-  if (p === '/api/inquiries/new1/attachments' && call.method === 'POST') return { status: 201, body: { attachment: { id: 'a1' } } };
-  if (p.startsWith('/api/quotation-flow/')) return { body: { flow: {} } };
+  if (p === '/api/inquiries/new1/attachments' && call.method === 'POST') return { status: 201, body: { attachment: { id: 'a1' }, attachments: [] } };
+  if (/^\/api\/quotation-flow\/.*new1/.test(p)) return { body: {} };
   return undefined;
-}
-
-/** The browser's file reader, for the files the screen makes itself (jsdom's does not read Node's File). */
-class TestFileReader {
-  result = '';
-  onload: (() => void) | null = null;
-  readAsDataURL(file: File) {
-    void file.arrayBuffer().then((b) => {
-      this.result = `data:text/plain;base64,${Buffer.from(b).toString('base64')}`;
-      this.onload?.();
-    });
-  }
 }
 
 async function typeInto(el: HTMLInputElement, value: string) {
@@ -83,7 +73,7 @@ async function typeInto(el: HTMLInputElement, value: string) {
   });
 }
 
-describe('A line picked from the catalog keeps its note', () => {
+describe('Lines saved before Sales stopped adding cables', () => {
   it('the stored note of a catalog line reads "From the cable catalog"; a file line keeps its file name', () => {
     assert.equal(intakeLineSourceNote(CATALOG_LINE_SOURCE), 'From the cable catalog');
     assert.equal(intakeLineSourceNote('boq.xlsx'), 'From boq.xlsx');
@@ -116,56 +106,108 @@ describe('Cable catalog modal for a customer (jsdom)', { skip }, () => {
   });
 });
 
-describe('New Quotation: customer data and the request only (jsdom)', { skip }, () => {
+describe('Cable catalog modal for staff (jsdom)', { skip }, () => {
+  it('filters by type on the server and adds the ticked cables', async () => {
+    const dom = installDom(sales, server);
+    try {
+      const picked: string[] = [];
+      const ui = await mount(
+        <CableSearchSelectModal isOpen onClose={() => undefined} targetNoun="quotation" onSelectItem={() => undefined} onSelectMany={(items) => void picked.push(...items.map((i) => i.cableCode ?? ''))} />,
+        '/internal/quotations'
+      );
+      await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="cable-select-CBL-002"]')), 'the cables');
+      const typeSelect = ui.all('label').find((l) => /^Type \(armour\)/.test(l.textContent || ''))?.querySelector('select') as HTMLSelectElement;
+      assert.deepEqual(Array.from(typeSelect.options).map((o) => o.value), ['', 'SWA', 'Unarmoured']);
+      await ui.change(typeSelect, 'SWA');
+      await ui.waitFor(() => !ui.host.querySelector('[data-testid="cable-select-CBL-002"]'), 'the filtered list');
+      assert.ok(dom.calls.some((c) => pathOf(c.url) === '/api/v2/cables/products' && /armour=SWA/.test(c.url)));
+      await ui.change(typeSelect, '');
+      await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="cable-select-CBL-002"]')), 'the full list');
+      await ui.click(ui.byTestId('cable-select-CBL-001'));
+      await ui.click(ui.byTestId('cable-select-CBL-002'));
+      assert.equal(ui.byTestId('cable-select-add').textContent, 'Add 2 to this quotation');
+      await ui.click(ui.byTestId('cable-select-add'));
+      await ui.waitFor(() => picked.length === 2, 'the cables added');
+      assert.deepEqual(picked, ['CBL-001', 'CBL-002']);
+      await ui.unmount();
+    } finally {
+      dom.restore();
+    }
+  });
+});
+
+describe('New Quotation: the request is files or text, never cables (jsdom)', { skip }, () => {
   let restore: (() => void) | null = null;
   afterEach(() => {
     restore?.();
     restore = null;
   });
 
-  it('asks for no cable, quantity or length; pasted text is saved as a file and the quotation is sent without a line', async () => {
+  const open = async () => {
     const dom = installDom(sales, server);
-    const g = globalThis as unknown as Record<string, unknown>;
-    g.FileReader = TestFileReader;
+    // The upload reads each file with the page's own FileReader and File.
+    const g = globalThis as Record<string, any>;
+    const saved = { FileReader: g.FileReader, File: g.File };
+    Object.assign(g, { FileReader: g.window.FileReader, File: g.window.File });
     restore = () => {
-      delete g.FileReader;
+      Object.assign(g, saved);
       dom.restore();
     };
-    const created: Array<{ id: string; sent: boolean; notice?: string }> = [];
-    const ui = await mount(<RfqIntakeWorkspace onCancel={() => undefined} onCreated={(inq, r) => created.push({ id: inq.id, sent: r.sent, ...(r.notice ? { notice: r.notice } : {}) })} />, '/internal/new-quotation');
-    assert.doesNotMatch(ui.text(), /Add the cable lines|Add from catalog|Read with agent|Quantity|lines? chosen/);
-    assert.equal(ui.host.querySelector('[data-testid="intake-add-from-catalog"], [data-testid="intake-optional-lines"], input[type="number"], table'), null);
-
+    const created: Array<{ id: string; notice?: string }> = [];
+    const ui = await mount(<RfqIntakeWorkspace onCancel={() => undefined} onCreated={(inq, r) => created.push({ id: inq.id, notice: r.notice })} />, '/internal/new-inquiry');
+    const save = ui.byTestId('intake-save-draft') as HTMLButtonElement;
     const search = ui.host.querySelector<HTMLInputElement>('input[aria-label="Search customer"]')!;
     await act(async () => search.focus());
     await typeInto(search, 'Delta');
     await ui.waitFor(() => ui.all('[role="option"]').length === 1, 'the customer');
-    await act(async () => {
-      ui.all('[role="option"]')[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      ui.all('[role="option"]')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await ui.waitFor(() => /Delta Power Contracting/.test(ui.byTestId('intake-details').textContent || '') && !ui.host.querySelector('[role="option"]'), 'the customer picked');
+    await ui.click(ui.all('[role="option"]')[0]);
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="intake-customer-chosen"]')), 'the customer picked');
     await typeInto(ui.host.querySelector<HTMLInputElement>('input[type="date"]')!, '2027-03-01');
-    const saveDraft = ui.byTestId('intake-save-draft') as HTMLButtonElement;
-    assert.equal(saveDraft.disabled, true);
-    assert.match(saveDraft.title, /The customer's request attached/, 'the screen says what is missing');
+    assert.equal(save.disabled, true, 'the request is still missing');
+    return { dom, ui, created, save };
+  };
+  const uploads = (calls: FetchCall[]) => calls.filter((c) => /\/api\/inquiries\/new1\/attachments$/.test(c.url)).map((c) => (c.body as { fileName: string }).fileName);
+  const intakeWrites = (calls: FetchCall[]) => calls.filter((c) => c.method !== 'GET' && /\/api\/rfq-intake\//.test(c.url));
 
-    const pasted = ui.byTestId('intake-lines').querySelector('textarea')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(pasted), 'value')!.set!.call(pasted, 'We need cables for the pump station');
-      pasted.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await ui.waitFor(() => !saveDraft.disabled, 'ready with the pasted text alone');
-    const region = ui.all('select').find((el) => Array.from((el as HTMLSelectElement).options).some((o) => o.value === 'LOCAL')) as HTMLSelectElement;
-    await ui.change(region, 'LOCAL');
-    await ui.click(ui.byTestId('intake-send-technical-office'));
+  it('a file alone is enough: Save draft creates it, keeps the file and sends no lines', async () => {
+    const { dom, ui, created, save } = await open();
+    assert.equal(ui.host.querySelector('[data-testid="intake-add-from-catalog"], [data-testid="intake-optional-lines"], [data-testid="intake-accept-exact"]'), null);
+    assert.doesNotMatch(ui.text(), /Read with agent|Ask the customer|How the agent matches|confirmed quantity/);
+    const picker = ui.host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['x'], 'BOQ.xlsx')] });
+    await act(async () => void picker.dispatchEvent(new Event('change', { bubbles: true })));
+    await ui.waitFor(() => !save.disabled, 'Save draft ready');
+    assert.match(ui.byTestId('intake-ready').textContent || '', /3 of 3/);
+    await ui.click(save);
     await ui.waitFor(() => created.length === 1, 'the quotation created');
-    assert.deepEqual(created, [{ id: 'new1', sent: true }]);
-    const posts = dom.calls.filter((c) => c.method === 'POST').map((c) => [pathOf(c.url), c.body as Record<string, unknown>] as const);
-    assert.equal(posts.some(([url]) => /rfq-intake|\/lines/.test(url)), false, 'no line is written');
-    const upload = posts.find(([url]) => /\/api\/inquiries\/new1\/attachments$/.test(url));
-    assert.equal(upload?.[1].fileName, 'Pasted request.txt');
-    assert.equal(Buffer.from(String(upload?.[1].contentBase64), 'base64').toString(), 'We need cables for the pump station');
+    assert.deepEqual(created, [{ id: 'new1', notice: undefined }]);
+    assert.deepEqual(uploads(dom.calls), ['BOQ.xlsx']);
+    assert.deepEqual(intakeWrites(dom.calls), [], 'no lines are sent and no file is read for Sales');
+    const body = dom.calls.find((c) => pathOf(c.url) === '/api/inquiries' && c.method === 'POST')!.body as Record<string, unknown>;
+    assert.equal('lines' in body, false);
+    await ui.unmount();
+  });
+
+  it('pasted text alone is enough, and Send to Costing asks for its question in a window', async () => {
+    const { dom, ui, created, save } = await open();
+    const typeArea = async (el: HTMLTextAreaElement, value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await typeArea(ui.byTestId('intake-lines').querySelector('textarea')!, '4x240 Cu XLPE - 2 km');
+    await ui.waitFor(() => !save.disabled, 'Save draft ready');
+    await ui.click(ui.byTestId('intake-send-costing'));
+    const dialog = ui.host.querySelector<HTMLElement>('[role="dialog"]')!;
+    assert.ok(dialog.querySelector('[data-testid="intake-costing-question"]'));
+    const send = ui.button('Create and send to Costing', dialog) as HTMLButtonElement;
+    assert.equal(send.disabled, true, 'blocked until the question is written');
+    await typeArea(dialog.querySelector('textarea')!, 'Can we hold the copper price?');
+    assert.equal(send.disabled, false);
+    await ui.click(send);
+    await ui.waitFor(() => created.length === 1, 'the quotation created');
+    assert.deepEqual(uploads(dom.calls), [PASTED_REQUEST_FILE]);
+    assert.deepEqual(intakeWrites(dom.calls), []);
     await ui.unmount();
   });
 });

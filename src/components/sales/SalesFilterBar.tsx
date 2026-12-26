@@ -33,27 +33,27 @@ export const SalesFilterBar: React.FC<Props> = ({
   onRefresh,
   loading,
 }) => (
-  <div className="space-y-2 border-b border-slate-200 pb-3">
+  <div className="space-y-3">
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
       <div className="flex min-w-0 flex-1 items-center gap-2 lg:max-w-lg">
-        <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+        <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden />
         <input
           type="search"
           value={search}
           onChange={(e) => onSearch(e.target.value)}
           placeholder="Search by INQ #, TCR #, customer, cable code or description..."
           aria-label="Search Sales requests"
-          className="h-9 w-full rounded-field border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+          className="eq-input w-full"
         />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+        <label className="flex items-center gap-2 text-[13px] font-semibold text-ink">
           Sales Rep
           <select
             value={repFilter}
             onChange={(e) => onRepFilter(e.target.value)}
             aria-label="Sales Rep"
-            className="h-9 rounded-field border border-slate-300 bg-white px-2 text-xs"
+            className="eq-input"
           >
             <option value="">All Sales reps</option>
             <option value="__unassigned">Unassigned</option>
@@ -69,9 +69,9 @@ export const SalesFilterBar: React.FC<Props> = ({
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="inline-flex h-9 items-center gap-1 rounded-btn border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="eq-btn2"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
           Refresh
         </button>
       </div>
@@ -83,8 +83,8 @@ export const SalesFilterBar: React.FC<Props> = ({
           type="button"
           onClick={() => onPill(id)}
           aria-pressed={pill === id}
-          className={`h-9 rounded-btn border px-3 text-xs font-bold tabular-nums transition-colors ${
-            pill === id ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          className={`min-h-[34px] rounded-btn border px-3.5 text-[13px] font-semibold tabular-nums transition-colors ${
+            pill === id ? 'border-brand-500 bg-brand-500 text-white' : 'border-line-strong bg-white text-ink hover:bg-tint'
           }`}
         >
           {label}

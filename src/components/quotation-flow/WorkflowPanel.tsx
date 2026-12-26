@@ -21,42 +21,42 @@ export const WorkflowPanel: React.FC<{
   const view = buildWorkflowView(flow, now);
   return (
     <div className="space-y-4" data-testid="workflow-panel">
-      <div className="eq-card grid gap-4 p-4 md:grid-cols-3">
+      <div className="eq-panel eq-panel-pad grid gap-4 md:grid-cols-3">
         <div>
-          <div className="text-[11px] font-semibold text-slate-500">Came from</div>
+          <div className="text-[13px] text-muted">Came from</div>
           <div className="font-semibold text-ink" data-testid="workflow-origin">
             {view.origin.label}
             {view.origin.byName ? ` · ${view.origin.byName}` : ''}
           </div>
-          <div className="text-[12px] text-slate-500">{when(view.origin.at)}</div>
+          <div className="text-[13px] text-muted">{when(view.origin.at)}</div>
         </div>
         <div>
-          <div className="text-[11px] font-semibold text-slate-500">{view.now.closed ? 'Finished at' : 'Who has it now'}</div>
+          <div className="text-[13px] text-muted">{view.now.closed ? 'Finished at' : 'Who has it now'}</div>
           <div className="font-semibold text-ink" data-testid="workflow-now">
             {view.now.department}
             {view.now.holderName ? ` · ${view.now.holderName}` : ''}
           </div>
-          <div className="text-[12px] text-slate-600">{view.now.whereNow}</div>
+          <div className="text-[13px] text-ink">{view.now.whereNow}</div>
           {view.now.workingFor && (
-            <div className="text-[12px] tabular-nums text-slate-500" data-testid="workflow-now-for">
+            <div className="text-[13px] tabular-nums text-muted" data-testid="workflow-now-for">
               There {view.now.workingFor} (working time) since {when(view.now.since)}
             </div>
           )}
         </div>
         <div>
-          <div className="text-[11px] font-semibold text-slate-500">Total</div>
+          <div className="text-[13px] text-muted">Total</div>
           <div className="font-semibold tabular-nums text-ink">
             {formatWorkingDays(view.totalWorkingDays)}
           </div>
-          <div className="text-[12px] text-slate-500">{view.steps.length} steps · Sunday to Thursday</div>
+          <div className="text-[13px] text-muted">{view.steps.length} steps · Sunday to Thursday</div>
         </div>
         {view.route.length > 0 && (
           <ol className="flex flex-wrap items-center gap-1 md:col-span-3" aria-label="Route" data-testid="workflow-route">
             {view.route.map((stop, i) => (
               <li key={`${stop.department}-${i}`} className="flex items-center gap-1">
-                {i > 0 && <span aria-hidden className="text-slate-400">→</span>}
+                {i > 0 && <span aria-hidden className="text-muted">→</span>}
                 <span
-                  className={`border px-2 py-0.5 text-[12px] ${stop.current ? 'border-accent-500 font-semibold text-ink' : 'border-line text-slate-700'}`}
+                  className={`rounded-chip px-[9px] py-0.5 text-[13px] ${stop.current ? 'bg-accent-50 font-semibold text-accent-700' : 'bg-brand-50 text-ink'}`}
                   aria-current={stop.current ? 'step' : undefined}
                 >
                   {stop.department}

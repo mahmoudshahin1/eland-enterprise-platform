@@ -21,6 +21,7 @@ import { CustomCableBomForm } from './CustomCableBomForm';
 import { CustomCableFilterBar } from './CustomCableFilterBar';
 import { CustomCableRequestDrawer } from './CustomCableRequestDrawer';
 import { CostingRequestDrawer } from './CostingRequestDrawer';
+import { SalesCableRow, salesCableTone } from './SalesCableRow';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from './customCableButtonStyles';
 import {
   countByStatusPill,
@@ -252,10 +253,12 @@ export const CustomCableQueue: React.FC<{
     return null;
   }
 
+  // The Sales list stands in a card of the Customer requests page, which carries its title and its count.
+  const salesList = stage === 'sales' && view !== 'cards';
   return (
-    <section aria-label={STAGE_TITLE[stage]} className="space-y-3 rounded-panel border border-slate-200 bg-white p-4 shadow-sm">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="font-display text-sm font-bold text-slate-900">{STAGE_TITLE[stage]}</h2>
+    <section aria-label={STAGE_TITLE[stage]} className={stage === 'sales' ? 'space-y-3' : 'space-y-3 rounded-panel border border-slate-200 bg-white p-4 shadow-sm'}>
+      <header className={`flex items-center gap-2 ${stage === 'sales' ? 'justify-end' : 'justify-between'}`}>
+        {stage !== 'sales' && <h2 className="font-display text-sm font-bold text-slate-900">{STAGE_TITLE[stage]}</h2>}
         <div className="flex items-center gap-2">
           {stage === 'technical_office' && orgMe && orgMe.isSupervisor && orgMe.coworkers.length > 0 && (
             <CoworkerFilter coworkers={orgMe.coworkers} value={coworkerUserId} onChange={setCoworkerUserId} />
@@ -303,7 +306,7 @@ export const CustomCableQueue: React.FC<{
         <p className="text-xs text-slate-500">No requests match the current filter.</p>
       )}
 
-      <ul className={view === 'cards' ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'space-y-3'}>
+      <ul className={view === 'cards' ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3' : salesList ? 'eq-rows' : 'space-y-3'}>
         {visibleRequests.map((request) => {
           const busy = busyId === request.id;
           const isHolder = request.holderUserId && request.holderUserId === currentUser?.id;
@@ -319,12 +322,19 @@ export const CustomCableQueue: React.FC<{
                 const target = e.target as HTMLElement;
                 if (target.closest('[data-drawer-trigger]') && !target.closest('button,select,input,textarea,a,label')) setDrawerId(request.id);
               }}
-              className={`space-y-2 rounded-panel border p-3 text-xs transition-colors ${
-                highlighted ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/40' : 'border-slate-200 bg-slate-50/50'
-              }`}
+              data-tone={salesList ? salesCableTone(request.state) : undefined}
+              className={
+                salesList
+                  ? `eq-row space-y-2 ${highlighted ? 'ring-2 ring-brand-500/40' : ''}`
+                  : `space-y-2 rounded-panel border p-3 text-xs transition-colors ${
+                      highlighted ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/40' : 'border-slate-200 bg-slate-50/50'
+                    }`
+              }
             >
               <div data-drawer-trigger className="cursor-pointer">
-              {view === 'cards' ? (
+              {salesList ? (
+                <SalesCableRow request={request} statusLabel={STATE_LABEL[request.state] || request.state} onOpen={() => setDrawerId(request.id)} />
+              ) : view === 'cards' ? (
                 <TicketCard
                   requestNumber={request.requestNumber}
                   customerName={request.customerName || 'Customer'}
@@ -362,7 +372,7 @@ export const CustomCableQueue: React.FC<{
               )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              {!salesList && <div className="flex flex-wrap items-center gap-1.5">
                 {stage === 'technical_office' && canAssign && canOfferTakeOrAssign(request.state, request.holderUserId, { canDistribute }) && (
                   <select
                     aria-label={`Assign ${request.requestNumber} to`}
@@ -540,7 +550,7 @@ export const CustomCableQueue: React.FC<{
                     Release to Customer
                   </button>
                 )}
-              </div>
+              </div>}
 
               {commentsFor === request.id && <RequestCommentsPanel requestId={request.id} token={jwtToken} />}
 

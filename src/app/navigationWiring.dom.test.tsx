@@ -345,8 +345,8 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
 
   it('the New Quotation route shows only the New Quotation page header', async () => {
     const { ui } = await start(salesRep, '/internal/new-inquiry');
-    await ui.waitFor(() => /NEW QUOTATION/.test(ui.text()), 'the New Quotation page');
-    assert.equal(ui.host.querySelector('[aria-label="Sales workspace"]'), null, 'no Sales workbench tabs');
+    await ui.waitFor(() => /New quotation/.test(ui.text()), 'the New Quotation page');
+    assert.equal(ui.host.querySelector('[data-testid="sales-open-requests"]'), null, 'no list header above it');
     assert.equal(ui.host.querySelector('[data-testid="sales-new-inquiry"]'), null, 'no workbench header');
     assert.doesNotMatch(ui.text(), /Sales quotationsRequests ready for Sales/);
   });

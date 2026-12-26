@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { CANCEL_REASON_MIN_LENGTH, cancelReasonProblem } from '../../domain/inquiryCancelRequest';
 import { salesCancelRequestDecisionApi, type SalesDetailDto } from '../../services/salesWorkbenchApiService';
-import { BTN_DANGER, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
+import { Button } from '../ui/Button';
 
 /**
  * The customer asked to cancel after the sales order was created. Sales confirms (the inquiry and its sales order
@@ -39,13 +39,11 @@ export const SalesCancelRequestBanner: React.FC<{
     <div
       role="status"
       data-testid="sales-cancel-request"
-      className={`flex items-start gap-2 border px-4 py-3 text-[13px] ${
-        pending ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-slate-300 bg-slate-50 text-slate-800'
-      }`}
+      className={`flex items-start gap-3 rounded-panel px-[18px] py-4 text-[14px] text-ink ${pending ? 'bg-near-tint' : 'bg-tint'}`}
     >
-      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <p className="font-bold">
+      <AlertCircle className={`mt-0.5 h-5 w-5 shrink-0 ${pending ? 'text-near' : 'text-brand-500'}`} aria-hidden />
+      <div className="min-w-0 flex-1 break-words">
+        <p className="text-[15px] font-bold">
           {pending
             ? 'The customer asks to cancel this inquiry'
             : request.status === 'CONFIRMED'
@@ -66,23 +64,23 @@ export const SalesCancelRequestBanner: React.FC<{
             <span className="font-semibold">Reply to the customer:</span> {request.replyReason}
           </p>
         ) : null}
-        {!pending && request.decidedBy ? <p className="mt-0.5 text-[12px] text-slate-600">Answered by {request.decidedBy}.</p> : null}
+        {!pending && request.decidedBy ? <p className="mt-0.5 text-[13px] text-muted">Answered by {request.decidedBy}.</p> : null}
         {pending && !canDecide ? (
-          <p className="mt-1 text-[12px]">Only the assigned Sales user or a Sales manager can answer this request.</p>
+          <p className="mt-1 text-[13px]">Only the assigned Sales user or a Sales manager can answer this request.</p>
         ) : null}
         {canDecide && reply === null ? (
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className={BTN_DANGER} disabled={busy} onClick={() => void decide('confirm')} data-testid="sales-cancel-confirm">
+            <Button variant="accent" disabled={busy} onClick={() => void decide('confirm')} data-testid="sales-cancel-confirm">
               Confirm cancellation
-            </button>
-            <button type="button" className={BTN_SECONDARY} disabled={busy} onClick={() => setReply('')} data-testid="sales-cancel-decline">
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setReply('')} data-testid="sales-cancel-decline">
               Decline
-            </button>
+            </Button>
           </div>
         ) : null}
         {canDecide && reply !== null ? (
           <div className="mt-2">
-            <label htmlFor="sales-cancel-decline-reason" className="block text-[12px] font-semibold">
+            <label htmlFor="sales-cancel-decline-reason" className="block text-[13px] font-semibold">
               Reply to the customer (required)
             </label>
             <textarea
@@ -92,26 +90,24 @@ export const SalesCancelRequestBanner: React.FC<{
               onChange={(e) => setReply(e.target.value)}
               rows={3}
               maxLength={1000}
-              className="mt-1 w-full border border-slate-300 bg-white px-2 py-1.5 text-[13px] text-slate-900"
+              className="eq-input mt-1 w-full"
             />
-            <p className="text-[11px] text-slate-600">At least {CANCEL_REASON_MIN_LENGTH} characters. The customer reads this reply.</p>
+            <p className="mt-1 text-[13px] text-muted">At least {CANCEL_REASON_MIN_LENGTH} characters. The customer reads this reply.</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={BTN_DANGER}
+              <Button
                 disabled={busy || cancelReasonProblem(reply) !== null}
                 onClick={() => void decide('decline')}
                 data-testid="sales-cancel-decline-send"
               >
                 Decline request
-              </button>
-              <button type="button" className={BTN_SECONDARY} disabled={busy} onClick={() => setReply(null)}>
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={() => setReply(null)}>
                 Back
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
-        {error ? <p role="alert" className="mt-2 text-[12px] font-semibold text-accent-700">{error}</p> : null}
+        {error ? <p role="alert" className="mt-2 text-[13px] font-semibold text-error-600">{error}</p> : null}
       </div>
     </div>
   );

@@ -105,8 +105,8 @@ export interface ReadinessCheck {
 }
 
 /**
- * What Sales must fill in: the customer, the date, and the request itself (at least one file, or the pasted text). Sales enters no
- * cable and no quantity: the Technical Office reads the request and adds the cables (owner decision, 26 Dec).
+ * What Sales must give: the customer, the date, and the request itself as at least one file or pasted text.
+ * Sales names no cable and no quantity; the Technical Office reads the request and adds the cables.
  */
 export function readinessChecks(details: Pick<NewQuotationDetails, 'customer' | 'neededBy'>, requestFileCount: number): ReadinessCheck[] {
   return [
@@ -116,7 +116,6 @@ export function readinessChecks(details: Pick<NewQuotationDetails, 'customer' | 
   ];
 }
 
-/** Every check is met. */
 export function isReadyToSave(checks: ReadinessCheck[]): boolean {
   return checks.every((c) => c.ok);
 }
@@ -178,7 +177,7 @@ interface IntakeExtrasInput {
   files: File[];
 }
 
-/** The same, with how many files did not save (a request sent as files only waits for all of them). */
+/** The same, with how many files did not save (the request is sent only once every file is on it). */
 async function saveExtras(deps: IntakeExtrasDeps, inquiryId: string, input: IntakeExtrasInput): Promise<{ notice?: string; failedFiles: number }> {
   const problems: string[] = [];
   if (input.marketRegion || input.priority === 'URGENT') {
@@ -235,8 +234,8 @@ export interface CreateQuotationInput {
 }
 
 /**
- * Creates the Sales quotation (the server marks it CREATED_BY_SALES, with no cable line), saves the region, priority and files,
- * then sends it on when Sales asked for that.
+ * Creates the Sales quotation (the server marks it CREATED_BY_SALES) and saves the region, priority and
+ * files, then sends it on when Sales asked for that. It adds no cable lines: those are the Technical Office's.
  */
 export async function createNewQuotation(
   deps: CreateQuotationDeps,

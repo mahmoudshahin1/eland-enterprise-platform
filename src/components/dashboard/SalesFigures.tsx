@@ -7,7 +7,9 @@ import { useNavigate } from 'react-router-dom';
 import { formatElapsed } from '../../domain/elapsedFormat';
 import { quotationFlowLinks } from '../../services/quotationFlowApiService';
 import type { SalesDashboard as SalesDashboardData, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
+import { SALES_WHERE_NOW_LABEL } from '../../domain/salesDashboard';
 import { DashboardStatCard } from '../common/DashboardStatCard';
+import { Row, RowList, RowNumber } from '../ui/Row';
 import { BarList, ChartFrame, ColumnTrend, SERIES_COLORS, StackedBar } from './DashboardCharts';
 import { salesListLink } from './dashboardLinks';
 
@@ -40,14 +42,15 @@ export const SalesCards: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
   const { team, navigate, go } = useSalesLinks(d);
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="sales-cards">
-      <DashboardStatCard size="compact" label="Open quotations" value={d.totals.open} subtitle="Not yet priced" onViewAll={() => go('OPEN')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" label="At the Technical Office" value={d.totals.atTechnicalOffice} onViewAll={() => go('TECHNICAL_OFFICE')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" label="At Costing" value={d.totals.atCosting} onViewAll={() => go('COSTING')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" label="Waiting on Sales" value={d.totals.waitingOnSales} subtitle="Returned for changes" onViewAll={() => go('RETURNED')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" label="Priced, ready to send" value={d.totals.priced} onViewAll={() => go('PRICED')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" label="Drafts not sent" value={d.totals.drafts} onViewAll={() => go('DRAFT')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" picture="folder" label="Open quotations" value={d.totals.open} subtitle="Not yet priced" onViewAll={() => go('OPEN')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" picture="cable" label="At the Technical Office" value={d.totals.atTechnicalOffice} onViewAll={() => go('TECHNICAL_OFFICE')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" picture="calc" label="At Costing" value={d.totals.atCosting} onViewAll={() => go('COSTING')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" picture="back" label="Waiting on Sales" value={d.totals.waitingOnSales} subtitle="Returned for changes" onViewAll={() => go('RETURNED')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" picture="send" label="Priced, offer to approve" value={d.totals.priced} onViewAll={() => go('PRICED')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" picture="edit" label="Drafts not sent" value={d.totals.drafts} onViewAll={() => go('DRAFT')} viewAllLabel="Show" />
       <DashboardStatCard
         size="compact"
+        picture="box"
         label="Sent this month"
         value={d.totals.sentMonth}
         subtitle="To the Technical Office"
@@ -56,6 +59,7 @@ export const SalesCards: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
       />
       <DashboardStatCard
         size="compact"
+        picture="wait"
         label="Turnaround"
         value={d.totals.avgTurnaroundDays == null ? '—' : `${d.totals.avgTurnaroundDays} days`}
         subtitle={`Average from sent to priced, working days, last 30 days (${d.totals.turnaroundMeasured} quotations)`}
@@ -132,20 +136,24 @@ export const SalesTrendCharts: React.FC<{ d: SalesDashboardData }> = ({ d }) => 
 export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }> = ({ d, elapsed = false }) => {
   const navigate = useNavigate();
   return (
-    <section className="eq-panel p-4" aria-label="Oldest open" data-testid="sales-oldest">
-      <h3 className="mb-2 text-[14px] font-semibold text-ink">Oldest open quotations</h3>
-      <ul className="divide-y divide-line text-[13px]">
+    <section className="eq-panel eq-panel-pad min-w-0" aria-label="Oldest open" data-testid="sales-oldest">
+      <h3 className="eq-h2 mb-3">Oldest open quotations</h3>
+      {d.oldest.length === 0 && <p className="text-[14px] text-muted">No quotation that was sent is still open.</p>}
+      <RowList label="Oldest open quotations">
         {d.oldest.map((o) => (
-          <li key={o.inquiryId} className="flex flex-wrap items-center gap-2 py-1.5">
-            <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => navigate(quotationFlowLinks.sales(o.inquiryId))}>
-              {o.number}
-            </button>
-            <span className="text-slate-700">{o.customerName}</span>
-            <span className="text-slate-500">{o.whereNow}</span>
-            <span className="ml-auto tabular-nums text-slate-800">{elapsed && o.ageMs != null ? `${formatElapsed(o.ageMs)} · ${o.days} working days` : `${o.days} working days`} since sent</span>
-          </li>
+          <Row key={o.inquiryId} tone={o.whereNow === SALES_WHERE_NOW_LABEL.RETURNED ? 'returned' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
+            <span className="min-w-0 flex-1 basis-[200px]">
+              <RowNumber onClick={() => navigate(quotationFlowLinks.sales(o.inquiryId))}>{o.number}</RowNumber>
+              <span className="block break-words text-[13px] text-muted">
+                {o.customerName} · {o.whereNow}
+              </span>
+            </span>
+            <span className="text-[13px] tabular-nums text-muted">
+              {elapsed && o.ageMs != null ? `${formatElapsed(o.ageMs)} · ${o.days} working days` : `${o.days} working days`} since sent
+            </span>
+          </Row>
         ))}
-      </ul>
+      </RowList>
     </section>
   );
 };

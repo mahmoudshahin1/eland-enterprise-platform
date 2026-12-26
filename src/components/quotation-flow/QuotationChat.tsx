@@ -105,16 +105,16 @@ export const TechQuoteChat: React.FC<{
   const owner = chat?.ownerDepartment ? DEPARTMENT_LABEL[chat.ownerDepartment] : null;
 
   return (
-    <div className="eq-card space-y-3 p-4" data-testid="techquote-chat">
+    <div className="eq-panel eq-panel-pad space-y-3" data-testid="techquote-chat">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-ink">{title}</h3>
+        <h3 className="eq-h2">{title}</h3>
         <button type="button" className="eq-btn2" onClick={() => void load()}>
           Refresh
         </button>
       </div>
-      <p className="text-[12px] text-slate-500">Internal: Sales, Technical Office, Procurement, Costing and Planning. The customer does not see it.</p>
-      {messages === null && !error && <p className="text-[12px] text-slate-500">Loading…</p>}
-      {messages && messages.length === 0 && <p className="text-[12px] text-slate-500">No messages yet.</p>}
+      <p className="text-[13px] text-muted">Internal: Sales, Technical Office, Procurement, Costing and Planning. The customer does not see it.</p>
+      {messages === null && !error && <p className="text-[13px] text-muted">Loading…</p>}
+      {messages && messages.length === 0 && <p className="text-[13px] text-muted">No messages yet.</p>}
       {messages && messages.length > 0 && (
         <ul className="max-h-[420px] space-y-2 overflow-y-auto">
           {messages.map((m) => (
@@ -148,17 +148,17 @@ export const TechQuoteChat: React.FC<{
           }}
           placeholder={placeholder}
           aria-label="New chat message"
-          className="w-full border border-line px-2 py-1.5 text-[13px] focus:border-brand-500 focus:outline-none"
+          className="eq-input w-full"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1 text-[12px] text-slate-600">
+          <label className="flex items-center gap-2 text-[13px] font-semibold text-ink">
             To
             <select
               value={to}
               onChange={(e) => setTo(e.target.value as CommentDepartment | '')}
               aria-label="Send the comment to"
               data-testid="chat-to-department"
-              className="border border-line bg-white px-1.5 py-1 text-[12px]"
+              className="eq-input"
             >
               <option value="">Everyone</option>
               {COMMENT_DEPARTMENTS.map((d) => (
@@ -178,8 +178,8 @@ export const TechQuoteChat: React.FC<{
           )}
         </div>
         {chat?.canRequestReturn && requesting && (
-          <div className="space-y-2 border border-line bg-brand-surface p-2" data-testid="chat-request-return-form">
-            <p className="text-[12px] text-slate-600">
+          <div className="space-y-2 rounded-field border border-line bg-brand-surface p-3" data-testid="chat-request-return-form">
+            <p className="text-[13px] text-muted">
               Ask {owner} to return the quotation. Nothing changes until {owner} accepts: it runs its own return step.
             </p>
             <textarea
@@ -189,7 +189,7 @@ export const TechQuoteChat: React.FC<{
               onChange={(e) => setReason(e.target.value)}
               placeholder="Why should it come back? (required)"
               aria-label="Reason for the return request"
-              className="w-full border border-line px-2 py-1.5 text-[13px] focus:border-brand-500 focus:outline-none"
+              className="eq-input w-full"
             />
             <div className="flex gap-2">
               <button type="button" className="eq-btn" disabled={busy || !reason.trim()} onClick={() => void sendRequest()} data-testid="chat-request-return-send">
@@ -203,7 +203,7 @@ export const TechQuoteChat: React.FC<{
         )}
       </div>
       {error && (
-        <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">
+        <p className="rounded-field border border-red-200 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600" role="alert">
           {error}
         </p>
       )}
@@ -225,8 +225,8 @@ const ChatLine: React.FC<{
 }> = ({ message: m, canResolve, busy, declining, declineReason, onDeclineReason, onAccept, onAskDecline, onCancelDecline, onDecline }) => {
   const rr = m.returnRequest;
   return (
-    <li className={`border px-3 py-2 text-[13px] ${m.mine ? 'ml-8 border-brand-500 bg-brand-surface' : 'mr-8 border-line bg-white'}`} data-testid={rr ? 'chat-return-request' : undefined}>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+    <li className={`min-w-0 break-words rounded-field border px-3.5 py-2.5 text-[14px] ${m.mine ? 'ml-8 border-brand-200 bg-tint' : 'mr-8 border-line bg-white'}`} data-testid={rr ? 'chat-return-request' : undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
         <span>
           <span className="font-semibold text-ink">{m.authorName}</span> · {staffRoleLabel(m.authorRole)}
           {m.versionNo ? ` · V${m.versionNo}` : ''}
@@ -235,17 +235,17 @@ const ChatLine: React.FC<{
         <span>{when(m.createdAt)}</span>
       </div>
       {rr && (
-        <p className="mt-1 text-[12px] font-semibold text-ink" data-testid="chat-return-status">
+        <p className="mt-1 text-[13px] font-semibold text-ink" data-testid="chat-return-status">
           Return request to {DEPARTMENT_LABEL[rr.toDepartment]} · {STATUS_TEXT[rr.status]}
         </p>
       )}
       {m.contentHidden ? (
-        <p className="mt-1 text-[12px] italic text-slate-500">Costing's message is not shown to Planning.</p>
+        <p className="mt-1 text-[13px] italic text-muted">Costing's message is not shown to Planning.</p>
       ) : (
-        <p className="mt-1 whitespace-pre-wrap text-slate-800">{m.content}</p>
+        <p className="mt-1 whitespace-pre-wrap text-ink">{m.content}</p>
       )}
       {rr && rr.status !== 'OPEN' && (
-        <p className="mt-1 text-[12px] text-slate-600">
+        <p className="mt-1 text-[13px] text-muted">
           {rr.status === 'ACCEPTED' ? 'Accepted' : 'Declined'} by {rr.resolvedByName || 'the owner'}
           {rr.resolutionReason ? `: ${rr.resolutionReason}` : ''}
         </p>
@@ -270,7 +270,7 @@ const ChatLine: React.FC<{
                 onChange={(e) => onDeclineReason(e.target.value)}
                 placeholder="Why is it declined? (required)"
                 aria-label="Reason for declining"
-                className="w-full border border-line px-2 py-1.5 text-[13px]"
+                className="eq-input w-full"
               />
               <div className="flex gap-2">
                 <button type="button" className="eq-btn" disabled={busy || !declineReason.trim()} onClick={() => onDecline(rr.id)} data-testid="chat-return-decline-send">
