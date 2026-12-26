@@ -357,8 +357,12 @@ export async function returnQuotationLineCable(inquiryId: string, lineId: string
     const recorded = readLineNewCable(line.configurationPayload);
     if (recorded?.status !== 'PENDING_APPROVAL') throw issue('CONFLICT', `Line ${line.lineNumber} has no new cable waiting for approval. Reload.`);
     await waitingCableToDecide(tx, inquiry, line, recorded, body, rights);
-    const payload = writeLineNewCable(line.configurationPayload, { ...recorded, returned: { by: actorName(actor), at: new Date().toISOString(), reason } });
-    await tx.commercialInquiryLine.update({ where: { id: line.id }, data: { configurationPayload: payload as Prisma.InputJsonValue } });
+    const returned = { by: actorName(actor), at: new Date().toISOString(), reason };
+    // Every line that waits with this cable says so (the queue names the line it was built on; a later version of the quotation has a copy).
+    for (const l of await tx.commercialInquiryLine.findMany({ where: { OR: [{ id: line.id }, { materialNumber: recorded.materialNumber }] }, select: { id: true, materialNumber: true, configurationPayload: true } })) {
+      const record = l.id === line.id ? recorded : pendingCableOnLine(l);
+      if (record) await tx.commercialInquiryLine.update({ where: { id: l.id }, data: { configurationPayload: writeLineNewCable(l.configurationPayload, { ...record, returned }) as Prisma.InputJsonValue } });
+    }
     return { inquiry, line, recorded };
   });
   const { materialNumber } = outcome.recorded;

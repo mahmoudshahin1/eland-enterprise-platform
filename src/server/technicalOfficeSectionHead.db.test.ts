@@ -8,6 +8,7 @@ import { ensureIdentitySeed } from './identityService';
 import { deleteTestInquiries, testPerson } from './costingDoneTestFixture';
 import { getQuotationFlow, getTechnicalOfficeEngineerDashboard, listTechnicalOfficeEngineers, listTechnicalOfficeQuotations, runQuotationFlowAction } from './quotationFlowService';
 import { getTechnicalOfficeQuotation } from './quotationFlowTechnicalRepository';
+import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
 import { getTechnicalOfficeAssignSummary, listTechnicalOfficeAssignQueue } from './technicalOfficeAssignService';
 import { getTechnicalOfficeManagerInsights } from './technicalOfficeInsightsService';
@@ -221,6 +222,17 @@ describe('Section Head of the own team, and the one queue of cables', { skip: !h
     await line.save();
     assert.equal((await entry(6, people.localHead))!.canDecide, true, 'saved again: it waits again');
     assert.equal((await bells(people.manager, 'CABLE_IMPORT_PENDING')).length, told + 1);
+  });
+
+  it('a later version of the quotation has the same cable: returning it is said there too, and it cannot be added from there', async () => {
+    const line = await built(8, people.localEng);
+    await runQuotationFlowAction(line.id, { action: 'return_to_sales', comment: 'The length is missing' }, people.localEng);
+    const next = await copyInquiryToNewVersion(line.id, people.sales, { mode: 'STAFF' });
+    const copy = await getPrisma()!.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId: next.id } });
+    const body = await seen(8, people.manager);
+    await returnQuotationLineCable(line.id, line.lineId, { ...body, reason: 'The sheath is wrong.' }, people.manager);
+    assert.deepEqual((await getTechnicalOfficeQuotation(next.id, people.localEng)).lines[0].masterState, { state: 'RETURNED', reason: 'The sheath is wrong.' });
+    await assert.rejects(approveQuotationLineCable(next.id, copy.id, body, people.manager), /was returned to the engineer/);
   });
 
   it('the mark and the team are read when they are used: a Section Head taken out of the team decides nothing more', async () => {
