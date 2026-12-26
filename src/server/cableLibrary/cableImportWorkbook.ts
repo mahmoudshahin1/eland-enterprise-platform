@@ -4,6 +4,7 @@
  * text), and an Excel error or a formula with no saved result is marked, never read as empty.
  */
 import * as XLSX from 'xlsx';
+import { ImportFileSecurityError } from '../../services/importFileSecurity';
 import { readUploadedWorkbook } from '../safeWorkbook';
 import { issue } from '../../platform/errors/domainError';
 import { IMPORT_BOM_MAX_LINES, IMPORT_BOM_SHEET, IMPORT_CABLES_SHEET, IMPORT_MAX_ROWS, IMPORT_MAX_SHEET_ROWS } from '../../domain/cableLibrary/cableImport';
@@ -93,8 +94,8 @@ export function readCableImportWorkbook(bytes: Buffer): CableImportWorkbook {
   let wb: XLSX.WorkBook;
   try {
     wb = readUploadedWorkbook(bytes, IMPORT_READ_OPTIONS);
-  } catch {
-    throw issue('VALIDATION_FAILED', 'The file could not be read as an Excel workbook.');
+  } catch (err) {
+    throw issue('VALIDATION_FAILED', err instanceof ImportFileSecurityError ? err.message : 'The file could not be read as an Excel workbook.');
   }
   const cables = sheetTable(wb, IMPORT_CABLES_SHEET);
   if (!cables) throw issue('VALIDATION_FAILED', `The workbook has no "${IMPORT_CABLES_SHEET}" sheet. Start from the template.`);

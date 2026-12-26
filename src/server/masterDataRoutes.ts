@@ -67,10 +67,9 @@ import {
   memoryImportStores,
   previewKind,
   resolveWorkbookImportRows,
-  workbookFromArrayBuffer,
 } from '../services/importPipelineService';
 import { CableBomRawMaterial, MasterImportKind } from '../types';
-import { ImportFileSecurityError, validateImportFile } from '../services/importFileSecurity';
+import { openImportFile } from './safeWorkbook';
 import { computeMasterDataQuality } from '../services/masterDataQualityService';
 import {
   BOM_CONFLICT_CLASSIFICATIONS,
@@ -1686,8 +1685,7 @@ masterDataRouter.post('/imports/analyze', async (req, res) => {
       : '';
     if (!encoded) return res.status(400).json({ error: 'workbookBase64 is required.', code: 'VALIDATION_ERROR' });
     const workbookBytes = Buffer.from(encoded, 'base64');
-    validateImportFile(workbookBytes, typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx');
-    const workbook = workbookFromArrayBuffer(workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength));
+    const workbook = openImportFile(workbookBytes, typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx');
     const analysis = analyzeWorkbook(workbook, {
       sourceFile: typeof body.sourceFile === 'string' ? body.sourceFile : 'upload.xlsx',
       requestedKind: body.kind,
@@ -1817,15 +1815,7 @@ async function runImport(req: {
   if ((!Array.isArray(rows) || !kind) && typeof req.body.workbookBase64 === 'string') {
     const encoded = req.body.workbookBase64.replace(/^data:.*?;base64,/, '').trim();
     const workbookBytes = Buffer.from(encoded, 'base64');
-    try {
-      validateImportFile(workbookBytes, req.body.sourceFile || 'upload.xlsx');
-    } catch (error) {
-      if (error instanceof ImportFileSecurityError) throw Object.assign(error, { http: 400 });
-      throw error;
-    }
-    const workbook = workbookFromArrayBuffer(
-      workbookBytes.buffer.slice(workbookBytes.byteOffset, workbookBytes.byteOffset + workbookBytes.byteLength)
-    );
+    const workbook = openImportFile(workbookBytes, req.body.sourceFile || 'upload.xlsx');
     const resolved = resolveWorkbookImportRows(workbook, kind || 'cables');
     kind = kind || resolved.kind;
     rows = req.body.sheetName

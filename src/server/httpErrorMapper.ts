@@ -1,5 +1,6 @@
 import type { Response } from 'express';
 import { DomainError } from '../platform/errors/domainError';
+import { ImportFileSecurityError } from '../services/importFileSecurity';
 
 export interface MappedHttpError {
   status: number;
@@ -62,6 +63,9 @@ export function mapErrorToHttp(
       ? e.message
       : fallbackMessage;
   const details = extractDetails(err);
+
+  // A file that is refused before it is opened: its own words say what to do with it.
+  if (err instanceof ImportFileSecurityError) return { status: 422, body: { error: message, code: rawCode } };
 
   // If the actor is already authenticated, UNAUTHORIZED from legacy helpers means missing permission (403 FORBIDDEN).
   const effectiveCode =

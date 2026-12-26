@@ -7,6 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
+import { ImportFileSecurityError } from '../../services/importFileSecurity';
 import { readUploadedWorkbook } from '../safeWorkbook';
 import type { RequestActor } from '../auth';
 import { getPrisma } from '../db';
@@ -125,8 +126,8 @@ export async function readCableFiles(files: unknown, storedCode: ReadonlyMap<str
     let workbook: XLSX.WorkBook;
     try {
       workbook = readUploadedWorkbook(bytes, { type: 'buffer' });
-    } catch {
-      leaveOut('It could not be read as an Excel workbook.');
+    } catch (err) {
+      leaveOut(err instanceof ImportFileSecurityError ? err.message : 'It could not be read as an Excel workbook.');
       continue;
     }
     if (workbook.SheetNames.some((n) => n.trim().toLowerCase() === IMPORT_CABLES_SHEET.toLowerCase())) {
