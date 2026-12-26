@@ -39,6 +39,7 @@ import { shouldEmitSalesHandoff, withSalesHandoffMarker } from '../domain/salesH
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
 import { isCustomerRequestOnPath } from '../domain/customerRequest';
+import { salesLineChangeRefusal } from '../domain/salesLineAccess';
 import { offerAlreadyAnswered } from '../domain/customerDecisionOnBehalf';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY, latestSalesOwnerChange } from '../domain/quotationSalesOwner';
@@ -419,7 +420,8 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
       modifiedBy: actor.name || actor.email || 'user',
       // A copy is another quotation: the new cable the Technical Office built on the original line stays bound
       // to that line, so the copied line does not inherit its record.
-      lines: { create: lineCreates(current.lines, { clearCosting: true, dropNewCable: true }) },
+      // An ordinary quotation Sales copies as a new one starts without cables: the Technical Office adds them from its request (salesLineAccess.ts).
+      lines: { create: salesLineChangeRefusal(actor, current) ? [] : lineCreates(current.lines, { clearCosting: true, dropNewCable: true }) },
       },
       include: inquiryInclude(),
     });

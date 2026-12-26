@@ -482,7 +482,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
       where: { id: q.lineId },
       data: { configurationPayload: { ...(original.configurationPayload as Record<string, unknown>), cableSpec: { cores: 3 } } },
     });
-    const copy = await copyInquiryAsNew(q.id, people.sales);
+    const copy = await copyInquiryAsNew(q.id, people.eng);
     try {
       const copied = await prisma.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId: copy.id } });
       const payload = copied.configurationPayload as Record<string, unknown> | null;

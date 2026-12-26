@@ -351,7 +351,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         {
           id: 'open_quotation',
           label: onPath ? 'Open the quotation' : 'Open full inquiry (Quotations & Inquiries)',
-          ...placed('open_quotation'),
+          ...(onPath ? placed('open_quotation') : ({ kind: 'secondary', inMenu: true } as const)),
           hidden: !onOpenQuotation,
           onClick: () => onOpenQuotation!(inquiryId),
         },

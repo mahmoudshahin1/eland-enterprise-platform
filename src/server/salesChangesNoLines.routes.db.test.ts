@@ -129,6 +129,16 @@ describe('Sales changes no cable line of an ordinary quotation', { skip: !hasDb 
     await getPrisma()!.commercialInquiry.delete({ where: { id: created.body.inquiry!.id } });
   });
 
+  it('Copy as new by Sales starts without cables on an ordinary quotation, and with them on a VIP inquiry', async () => {
+    for (const [process, count] of [['STANDARD_WORKFLOW', 0], ['VIP_FAST_TRACK', 2]] as const) {
+      const q = await quotation(process);
+      const copy = await call(actorFor('SALES_REPRESENTATIVE'), 'POST', `/api/inquiries/${q.id}/copy`);
+      assert.equal(copy.status, 201, JSON.stringify(copy.body));
+      assert.equal((await linesOf(copy.body.inquiry!.id)).length, count, process);
+      await getPrisma()!.commercialInquiry.delete({ where: { id: copy.body.inquiry!.id } });
+    }
+  });
+
   it('the VIP inquiry keeps its rules: Sales may still change its cables', async () => {
     const vip = await quotation('VIP_FAST_TRACK');
     const res = await call(actorFor('SALES_REPRESENTATIVE'), 'PATCH', `/api/inquiries/${vip.id}/lines/${vip.lines[0].id}`, { requestedLengthMeters: 1200 });
