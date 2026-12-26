@@ -794,3 +794,4 @@ src/utils/isolatedPrint.test.ts
 src/utils/plainCounts.test.ts
 src/server/currencyTwoCodes.db.test.ts
 src/server/offerLinesInOrder.db.test.ts
+src/components/inquiry-quotation/StaffApprovePricing.dom.test.tsx

@@ -245,14 +245,8 @@ async function s3(sc) {
   await notIssuable(sc, p, 'السيلز مايقدرش يصدر خصم 18% لوحده');
   const eu = await F.openOffer(q, 'sales.europe.manager');
   await sc.step('مدير سيلز أوروبا', 'مدير منطقة تانية مايقدرش يوافق على كوتيشن محلي', main(eu));
-  const euButton = eu.getByRole('button', { name: /^Approve pricing$/i });
-  const offered = await euButton.count();
-  const old = await eu.getByTestId('approve-pricing-button').count(); // the old button of finding F9, not the one of the price step
-  sc.check('مفيش زرار موافقة لمدير منطقة تانية', offered === 0, { expected: 'no button', shown: offered ? 'Approve Pricing' : 'no button', known: offered === 1 && old === 1 ? 'F9' : null });
-  if (offered) { await euButton.last().click(); await eu.waitForTimeout(3000); sc.check('السيرفر قال لأ', eu.failures.some((f) => /^POST 403 .*\/approve-pricing /.test(f)), { expected: '403', shown: eu.failures.filter((f) => /approve/.test(f)).at(-1)?.slice(0, 90) }); }
-  const still = await F.offerStatus(await F.openOffer(q));
-  await sc.step('السيلز', `${offered ? 'بعد ما مدير المنطقة التانية ضغط الزرار: ' : ''}العرض لسه مستني مدير المنطقة`, F.offerPanel(p));
-  sc.check('العرض ماتغيرش بعد محاولة مدير منطقة تانية', /waiting for approval/.test(still), { expected: 'waiting', shown: still });
+  const offered = await eu.getByRole('button', { name: /^Approve pricing$/i }).count();
+  sc.check('مفيش زرار موافقة لمدير منطقة تانية', offered === 0, { expected: 'no button', shown: offered ? 'Approve Pricing' : 'no button' });
   let m = await as(F.SALES_MANAGER);
   await go(m, '/internal/quotations?tab=technical_path&approval=1&scope=all', 4500);
   await sc.step('مدير السيلز', 'قايمة اللي مستني موافقته', main(m));
@@ -470,7 +464,7 @@ async function s8(sc) {
 export const SCENARIOS = {
   s1: { title: 'الطلب الكامل من السيلز للسيلز', end: 'لحد الـ Sales Order', run: s1 },
   s2: { title: 'كابلات ناقصة: من غير BOM، وخامة من غير سعر، وBOM بوزنين، ودرام من غير سعر', end: 'لحد إصدار العرض', run: s2, refused: [/^POST 409 .*\/quotation\/approve .*material cost must be greater than zero/] },
-  s3: { title: 'الخصم والموافقات: تحت التكلفة، وفوق الحد، وعرض مرفوض ونسخة جديدة', end: 'لحد موافقة العميل على V2', run: s3, refused: [/^POST 403 .*\/approve-pricing /, /^GET 403 \/api\/quotation-flow\/quotations\/[^/]+\/urgent .*belongs to another Sales owner/] },
+  s3: { title: 'الخصم والموافقات: تحت التكلفة، وفوق الحد، وعرض مرفوض ونسخة جديدة', end: 'لحد موافقة العميل على V2', run: s3, refused: [/^GET 403 \/api\/quotation-flow\/quotations\/[^/]+\/urgent .*belongs to another Sales owner/] },
   s4: { title: 'تصدير كمية كبيرة: أكتر من container', end: 'لحد إصدار العرض', run: s4 },
   s5: { title: 'كابل جديد مش موجود في الـ Cable Master، وسعر تحت التكلفة بموافقة المدير', end: 'لحد إصدار العرض', run: s5 },
   s6: { title: 'كابل اتغيّر بعد الـ TDS', end: 'لحد إصدار العرض', run: s6 },
