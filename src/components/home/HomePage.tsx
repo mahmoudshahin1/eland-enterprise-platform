@@ -30,6 +30,8 @@ export const HomePage: React.FC = () => {
   // R13-1: the whole-company fold/page is for management only; every other role sees only its own work above.
   const canSeeOverview = canViewCompanyOverview(roles);
   const work = workPanel(plan, workPath, hasPermission);
+  // The Sales home is the Sales dashboard: one title for the page, the greeting beside what it shows.
+  const sales = plan.work === 'sales' && Boolean(work);
 
   // The TO manager's follow-up pages (an engineer, a team, the whole office) open in place of his home.
   if (plan.work === 'technical_office_manager' && work && searchParams.get('follow')) return work;
@@ -39,8 +41,8 @@ export const HomePage: React.FC = () => {
     <div className="space-y-4" data-testid="home-page" data-work={plan.work ?? 'overview'}>
       <PageHeader
         className="mb-0"
-        title={homeGreeting(currentUser?.fullName)}
-        description={plan.intro}
+        title={sales ? 'Sales dashboard' : homeGreeting(currentUser?.fullName)}
+        description={sales ? `${homeGreeting(currentUser?.fullName)}. ${plan.intro}` : plan.intro}
         actions={
           work && (plan.newQuotation || workPath) ? (
             <>

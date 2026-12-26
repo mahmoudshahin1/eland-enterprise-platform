@@ -56,13 +56,13 @@ export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, opti
 
   if (customer) {
     return (
-      <div className="flex items-start gap-2 border border-brand-500 bg-brand-surface px-3 py-2 text-sm" data-testid="intake-customer-chosen">
+      <div className="flex items-center gap-3 rounded-field border border-line-strong bg-brand-surface px-3.5 py-2.5 text-sm font-normal" data-testid="intake-customer-chosen">
         <div className="min-w-0 flex-1">
           <OptionText c={customer} />
         </div>
         <button
           type="button"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-brand-500 hover:underline"
+          className="eq-btn2 shrink-0"
           onClick={() => {
             focusSearchNext.current = true;
             onClear();
@@ -130,7 +130,7 @@ export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, opti
         }}
       />
       {open && (
-        <div className="absolute left-0 right-0 top-full z-20 max-h-72 overflow-auto border border-line-strong bg-white shadow-[var(--shadow-raised)]">
+        <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-field border border-line-strong bg-white font-normal shadow-[var(--shadow-raised)]">
           {searchState === 'loading' && options.length === 0 && <p className="m-0 px-3 py-2 text-sm text-muted">Searching…</p>}
           {searchState === 'error' && (
             <p className="m-0 flex items-center gap-2 px-3 py-2 text-sm" role="alert">
@@ -141,7 +141,7 @@ export const CustomerPicker: React.FC<Props> = ({ customer, query, onQuery, opti
             </p>
           )}
           {searchState === 'ready' && options.length === 0 && (
-            <p className="m-0 px-3 py-2 text-sm text-slate-600" role="status">
+            <p className="m-0 px-3 py-2 text-sm text-muted" role="status">
               {query.trim() ? `No active customer matches "${query.trim()}".` : 'No active customers yet. Add one in Customer Master.'}
             </p>
           )}

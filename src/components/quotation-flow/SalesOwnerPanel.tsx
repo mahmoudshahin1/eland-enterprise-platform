@@ -51,9 +51,9 @@ export const SalesOwnerPanel: React.FC<SalesOwnerPanelProps> = ({ token, detail,
   };
 
   return (
-    <div className="eq-card flex flex-wrap items-center gap-2 p-3 text-[13px]" data-testid="sales-owner-panel">
-      <span className="font-semibold text-brand-900">Owner</span>
-      <span className="mr-auto text-slate-700" data-testid="sales-owner-name">
+    <div className="eq-panel eq-panel-pad flex flex-wrap items-center gap-x-3 gap-y-2.5 text-[14px]" data-testid="sales-owner-panel">
+      <h3 className="eq-h2 w-full">Owner</h3>
+      <span className="mr-auto min-w-0 break-words font-semibold text-ink" data-testid="sales-owner-name">
         {owner ? owner.name ?? 'Unknown user' : 'Nobody owns this quotation yet'}
         {owner?.changedByManager ? ' (set by a Sales manager)' : ''}
       </span>
@@ -67,7 +67,7 @@ export const SalesOwnerPanel: React.FC<SalesOwnerPanelProps> = ({ token, detail,
           <label className="sr-only" htmlFor="sales-owner-choice">New owner</label>
           <select
             id="sales-owner-choice"
-            className="h-8 rounded border border-brand-200 bg-white px-2 text-[13px]"
+            className="eq-input max-w-full"
             value={choice}
             onChange={(e) => setChoice(e.target.value)}
             disabled={!users}
@@ -85,7 +85,7 @@ export const SalesOwnerPanel: React.FC<SalesOwnerPanelProps> = ({ token, detail,
           </button>
         </>
       )}
-      {error && <p className="w-full text-red-700" role="alert">{error}</p>}
+      {error && <p className="w-full text-error-600" role="alert">{error}</p>}
     </div>
   );
 };

@@ -112,6 +112,7 @@ export const InquiryQuotationWorkspace: React.FC<InquiryQuotationWorkspaceProps>
     <div hidden={screen !== 'home'}>
       <CommercialInquiryList
         refreshKey={refreshKey}
+        shown={screen === 'home'}
         initialStatus={initialStatus}
         onInitialStatusConsumed={onInitialStatusConsumed}
         onOpen={(id) => {

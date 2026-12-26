@@ -1,6 +1,6 @@
 import React from 'react';
 import type { SalesRequestDto } from '../../services/salesWorkbenchApiService';
-import { BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
+import { Button } from '../ui/Button';
 
 interface Props {
   request: SalesRequestDto;
@@ -15,11 +15,11 @@ interface Props {
 export const SalesRowActions: React.FC<Props> = ({ request, salesUsers, busy, onAssign, onTake, onRelease }) => {
   const { actions } = request;
   return (
-    <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
       {actions.canAssign && (
         <select
           aria-label={`Assign ${request.inquiryNumber} to`}
-          className="h-9 rounded-field border border-slate-300 bg-white px-2 text-[11px]"
+          className="eq-input max-w-[170px]"
           value=""
           disabled={busy}
           onChange={(e) => e.target.value && onAssign(e.target.value)}
@@ -33,14 +33,14 @@ export const SalesRowActions: React.FC<Props> = ({ request, salesUsers, busy, on
         </select>
       )}
       {actions.canTake && (
-        <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={onTake}>
+        <Button variant="secondary" disabled={busy} onClick={onTake}>
           Take
-        </button>
+        </Button>
       )}
       {actions.canRelease && (
-        <button type="button" className={BTN_SECONDARY} disabled={busy} onClick={onRelease}>
+        <Button variant="secondary" disabled={busy} onClick={onRelease}>
           Release
-        </button>
+        </Button>
       )}
     </div>
   );

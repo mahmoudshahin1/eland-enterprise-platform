@@ -3,38 +3,48 @@ import { MARKET_REGIONS, type FlowStage, type MarketRegion } from '../../service
 import { SALES_STAGE_FILTERS } from './salesPathFilters';
 import type { SalesPathList } from './useSalesPathList';
 
-export const salesFieldCls = 'border border-line bg-white px-2 py-1.5 text-[13px]';
-
 /** The list's first filter row: Mine / All, stage, region, search and Open by number. */
 export const SalesPathFilterBar: React.FC<{ list: SalesPathList }> = ({ list }) => {
   const { filters, updateFilter } = list;
   return (
-    <div className="flex flex-wrap items-end gap-3 border-b border-line p-3">
-      <div role="radiogroup" aria-label="Whose quotations" className="flex border border-line">
+    <div className="eq-panel eq-panel-pad flex flex-wrap items-end gap-3">
+      <div className="eq-label">
+        <span aria-hidden>Whose quotations</span>
+        <div role="radiogroup" aria-label="Whose quotations" className="flex rounded-btn border border-line-strong p-[3px]">
         {(['mine', 'all'] as const).map((s) => (
           <button
             key={s}
             type="button"
             role="radio"
             aria-checked={filters.scope === s}
-            className={`px-3 py-1.5 text-[13px] ${filters.scope === s ? 'bg-brand-500 font-semibold text-white' : 'bg-white text-ink hover:bg-brand-surface'}`}
+            className={`min-h-[34px] rounded-btn px-4 text-[14px] ${filters.scope === s ? 'bg-brand-500 font-semibold text-white' : 'text-ink hover:bg-tint'}`}
             onClick={() => updateFilter({ scope: s })}
           >
             {s === 'mine' ? 'Mine' : 'All'}
           </button>
         ))}
+        </div>
       </div>
-      <label className="text-[12px] text-slate-600">
-        <span className="mb-1 block">Stage</span>
-        <select className={salesFieldCls} value={filters.status} onChange={(e) => updateFilter({ status: e.target.value as FlowStage | '', whereNow: undefined })}>
+      <label className="eq-label min-w-[200px] flex-1">
+        <span>Search</span>
+        <input
+          className="eq-input w-full"
+          placeholder="Number, customer or project"
+          value={list.searchText}
+          onChange={(e) => list.setSearchText(e.target.value)}
+        />
+      </label>
+      <label className="eq-label">
+        <span>Stage</span>
+        <select className="eq-input" value={filters.status} onChange={(e) => updateFilter({ status: e.target.value as FlowStage | '', whereNow: undefined })}>
           {SALES_STAGE_FILTERS.map((o) => (
             <option key={o.value || 'any'} value={o.value}>{o.label}</option>
           ))}
         </select>
       </label>
-      <label className="text-[12px] text-slate-600">
-        <span className="mb-1 block">Region</span>
-        <select className={salesFieldCls} value={filters.region} onChange={(e) => updateFilter({ region: e.target.value as MarketRegion | 'NONE' | '' })}>
+      <label className="eq-label">
+        <span>Region</span>
+        <select className="eq-input" value={filters.region} onChange={(e) => updateFilter({ region: e.target.value as MarketRegion | 'NONE' | '' })}>
           <option value="">All regions</option>
           {MARKET_REGIONS.map((r) => (
             <option key={r.value} value={r.value}>{r.label}</option>
@@ -42,26 +52,17 @@ export const SalesPathFilterBar: React.FC<{ list: SalesPathList }> = ({ list }) 
           <option value="NONE">No region</option>
         </select>
       </label>
-      <label className="min-w-[200px] flex-1 text-[12px] text-slate-600">
-        <span className="mb-1 block">Search</span>
-        <input
-          className={`${salesFieldCls} w-full`}
-          placeholder="Number, customer or project"
-          value={list.searchText}
-          onChange={(e) => list.setSearchText(e.target.value)}
-        />
-      </label>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void list.openByNumber();
         }}
-        className="flex items-end gap-2 border-l border-line pl-3"
+        className="flex items-end gap-2"
       >
-        <label className="text-[12px] text-slate-600">
-          <span className="mb-1 block">Open by number</span>
+        <label className="eq-label">
+          <span>Open by number</span>
           <input
-            className={`${salesFieldCls} w-44`}
+            className="eq-input w-44"
             placeholder="Quotation number"
             value={list.openNumber}
             onChange={(e) => list.setOpenNumber(e.target.value)}

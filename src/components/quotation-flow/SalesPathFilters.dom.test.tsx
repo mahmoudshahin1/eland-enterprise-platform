@@ -75,7 +75,7 @@ describe('Sales list: more filters (B1)', { skip }, () => {
     restore = dom.restore;
     const ui = await mount(<SalesQuotations />, '/internal/quotations?tab=quotations');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-path-created"]')), 'the list row');
-    assert.ok(ui.all('[data-testid="sales-path-table"] th').some((th) => th.textContent === 'Created'));
+    assert.ok(ui.all('[data-testid="sales-path-table"] th').some((th) => th.textContent === 'Quotation · Created'));
     assert.match(ui.byTestId('sales-path-created').textContent ?? '', /2026/);
     await typeInto(ui, ui.byTestId('sales-filter-created-from') as HTMLInputElement, '2026-12-01');
     await typeInto(ui, ui.byTestId('sales-filter-created-to') as HTMLInputElement, '2026-12-31');

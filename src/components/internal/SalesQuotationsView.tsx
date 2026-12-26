@@ -78,7 +78,7 @@ const WhereNowBar: React.FC<{
   const sendActions = whereNowBarSendActions(flow);
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-2 border border-line bg-white px-3 py-1.5 text-[13px]" data-testid="sales-technical-path-bar">
+      <div className="eq-panel flex flex-wrap items-center gap-2 px-[18px] py-3 text-[14px]" data-testid="sales-technical-path-bar">
         <span className="font-semibold text-ink">
           Where now · {flow.inquiryNumber} V{flow.versionNo}:
         </span>
@@ -97,12 +97,12 @@ const WhereNowBar: React.FC<{
         </button>
       </div>
       {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
-        <p className="border border-line bg-brand-surface px-3 py-1.5 text-[13px] text-ink" role="note">
+        <p className="rounded-field bg-tint px-3.5 py-2.5 text-[14px] text-ink" role="note">
           {flow.sendToTechnicalOfficeBlockedReason}
         </p>
       )}
       {notice && (
-        <p className="border border-green-200 bg-green-50 px-3 py-1.5 text-[13px] text-green-800" role="status">
+        <p className="rounded-field bg-success-50 px-3.5 py-2.5 text-[14px] text-ink" role="status">
           {notice}
         </p>
       )}
@@ -174,9 +174,9 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
     return (
       <div className="space-y-2" data-testid="sales-quotations-list">
         <SalesTechnicalPathWorkspace initialInquiryId={listInquiryId ?? undefined} initialFilters={salesFiltersFromSearch(search)} onOpenQuotation={onEdit} />
-        <p className="text-[12px] text-slate-500">
+        <p className="text-[13px] text-muted">
           Looking for an older record that is not in this list?{' '}
-          <button type="button" className="text-brand-500 hover:underline" onClick={() => onEdit(null)} data-testid="sales-open-register">
+          <button type="button" className="eq-link" onClick={() => onEdit(null)} data-testid="sales-open-register">
             Search all records
           </button>
         </p>

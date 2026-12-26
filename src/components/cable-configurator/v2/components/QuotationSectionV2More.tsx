@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import { Download } from 'lucide-react';
+import { internalOfferReference } from '../../../../domain/quotationDraftNumber';
+import { Badge } from '../../../ui/Badge';
+import { Button } from '../../../ui/Button';
+import { Field, Input } from '../../../ui/Form';
+import { Modal } from '../../../ui/Modal';
 import { priceAgainOffered } from './quotationSectionSteps';
 import { salesOfferOwnerBlockedReason } from '../../../../domain/salesOfferOwnerRule';
 import type { V2QuotationOffer } from './useV2QuotationOffer';
@@ -9,7 +14,7 @@ import type { V2QuotationOffer } from './useV2QuotationOffer';
  * reason, Revise (B3: a new offer draft, so the Create draft step), and the draft PDF. `onDone` closes the row after a
  * step went through.
  */
-export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; buttonClass: string; onDone: () => void }> = ({ offer, buttonClass, onDone }) => {
+export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; onDone: () => void }> = ({ offer, onDone }) => {
   const { quotation, pricingApproval, loading, step } = offer;
   // B3: Price again and Revise are the Sales owner's or a Sales manager's on a Sales quotation (the server's answer).
   const ownerBlocked = salesOfferOwnerBlockedReason(offer.offerOwner);
@@ -25,76 +30,59 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; buttonClass: 
 
   return (
     <>
-      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2" data-testid="v2-quotation-more-actions">
+      <div className="flex flex-wrap items-center gap-2 rounded-field bg-brand-50 p-2.5" data-testid="v2-quotation-more-actions">
         {priceAgainOffered(step, pricingApproval, quotation) && (
-          <button
-            type="button"
-            data-testid="v2-quotation-reprice"
-            disabled={loading || Boolean(ownerBlocked)}
-            title={ownerBlocked ?? undefined}
-            onClick={() => void act(offer.priceAgain)}
-            className={buttonClass}
-          >
+          <Button variant="secondary" size="sm" data-testid="v2-quotation-reprice" disabled={loading || Boolean(ownerBlocked)} title={ownerBlocked ?? undefined} onClick={() => void act(offer.priceAgain)}>
             Price again
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          data-testid="v2-quotation-return"
-          disabled={loading}
-          aria-expanded={returnOpen}
-          onClick={() => setReturnOpen((v) => !v)}
-          className="rounded-btn border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-        >
+        <Button variant="secondary" size="sm" data-testid="v2-quotation-return" disabled={loading} aria-haspopup="dialog" onClick={() => setReturnOpen(true)}>
           Return
-        </button>
-        <button
-          type="button"
-          data-testid="v2-quotation-revise"
-          disabled={loading || Boolean(ownerBlocked)}
-          title={ownerBlocked ?? undefined}
-          onClick={() => void act(offer.revise)}
-          className={buttonClass}
-        >
+        </Button>
+        <Button variant="secondary" size="sm" data-testid="v2-quotation-revise" disabled={loading || Boolean(ownerBlocked)} title={ownerBlocked ?? undefined} onClick={() => void act(offer.revise)}>
           Revise
-        </button>
-        <button type="button" disabled={loading} onClick={() => void offer.download(true)} className={buttonClass}>
-          <Download className="h-3.5 w-3.5" />
+        </Button>
+        <Button variant="secondary" size="sm" disabled={loading} onClick={() => void offer.download(true)} leadingIcon={Download}>
           Export Commercial Offer PDF
-        </button>
+        </Button>
       </div>
 
-      {returnOpen && (
-        <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="v2-quotation-return-box">
-          <label className="inline-flex items-center gap-1">
-            <span className="sr-only">Return reason</span>
-            <input
-              type="text"
-              value={returnReason}
-              onChange={(e) => setReturnReason(e.target.value)}
-              placeholder="Why is it returned? (required)"
-              className="w-64 rounded-field border border-slate-300 px-2 py-1.5 text-xs"
-            />
-          </label>
-          <button
-            type="button"
-            disabled={loading || !returnReason.trim()}
-            onClick={() =>
-              void act(async () => {
-                const done = await offer.returnQuotation(returnReason);
-                if (done) setReturnReason('');
-                return done;
-              })
-            }
-            className="rounded-btn bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
-          >
-            Return quotation
-          </button>
-          <button type="button" onClick={() => setReturnOpen(false)} className="px-2 py-1.5 text-xs text-slate-600 hover:underline">
-            Cancel
-          </button>
+      <Modal
+        open={returnOpen}
+        onClose={() => setReturnOpen(false)}
+        title="Return quotation"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setReturnOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={loading || !returnReason.trim()}
+              onClick={() =>
+                void act(async () => {
+                  const done = await offer.returnQuotation(returnReason);
+                  if (done) setReturnReason('');
+                  return done;
+                })
+              }
+            >
+              Return quotation
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3" data-testid="v2-quotation-return-box">
+          {quotation && <Badge>{internalOfferReference(quotation)}</Badge>}
+          <Field label="Return reason" required htmlFor="v2-quotation-return-reason">
+            <Input id="v2-quotation-return-reason" type="text" value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="Why is it returned? (required)" />
+          </Field>
+          {offer.error && (
+            <p className="break-words text-[14px] text-error-600" role="alert">
+              {offer.error}
+            </p>
+          )}
         </div>
-      )}
+      </Modal>
     </>
   );
 };

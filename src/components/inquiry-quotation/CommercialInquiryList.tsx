@@ -13,7 +13,6 @@ import {
   Clock,
   Download,
   FileText,
-  Filter,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -38,9 +37,17 @@ import {
   saveListColumnPreference,
   visibleFieldsForUser,
 } from '../../services/inquiryFieldManifest';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { INTERNAL_HOME_PATH, V2_INTERNAL_HOME_PATH } from '../../app/shellRoutes';
 import { StatCard } from '../ui/StatCard';
 import { StatusBadge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { PageHeader } from '../ui/PageHeader';
+import { RowNumber } from '../ui/Row';
+import { rowTone, type RowTone } from '../ui/rowTone';
+import { Table, TBody, Td, Th, THead, Tr } from '../ui/Table';
 import { commercialListWording } from './commercialListWording';
+import { registerColumns } from './registerColumns';
 
 interface CommercialInquiryListProps {
   onOpen: (id: string) => void;
@@ -48,6 +55,8 @@ interface CommercialInquiryListProps {
   refreshKey?: number;
   initialStatus?: string;
   onInitialStatusConsumed?: () => void;
+  /** False while it waits, mounted, behind an open record: the page then has that record's own way back, not this one's. */
+  shown?: boolean;
 }
 
 /** Item 9.5: figure columns are right-aligned in tabular digits. */
@@ -57,14 +66,25 @@ function isFigureColumn(col: { id: string; dataType?: string }): boolean {
   return col.dataType === 'number' || col.id === 'lineCount' || col.id === 'estimatedValue';
 }
 
+/** Columns that hold names and long text: they take the room and wrap; every other cell stays on one line. */
+const WRAPPING = new Set(['customerName', 'projectName', 'quotationOwner', 'salesAgent', 'modifiedBy', 'updatedAt', 'offer', 'customerReference']);
+
+/** The register's rows say only where the record stands: its list answers nothing about late or returned. */
+function registerRowTone(status: string): RowTone {
+  return rowTone({ active: status === 'SUBMITTED' || status === 'UNDER_REVIEW', done: status === 'QUOTED' });
+}
+
 export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
   onOpen,
   onNew,
   refreshKey = 0,
   initialStatus,
   onInitialStatusConsumed,
+  shown = true,
 }) => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
+  const navigate = useNavigate();
+  const homePath = useLocation().pathname.startsWith('/v2/') ? V2_INTERNAL_HOME_PATH : INTERNAL_HOME_PATH;
   const isCustomer = currentUser?.userType === 'customer';
   const wording = commercialListWording(isCustomer);
   const columnLabel = (col: { id: string; label: string }) => (col.id === 'inquiryNumber' && wording.numberColumn) || col.label;
@@ -77,7 +97,6 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showColumns, setShowColumns] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const toggleExpanded = (id: string) =>
@@ -142,6 +161,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
     () => visibleFieldsForUser(platformListFields, columnPref, isCustomer),
     [platformListFields, columnPref, isCustomer]
   );
+
+  const tableColumns = useMemo(() => registerColumns(visibleColumns), [visibleColumns]);
 
   // Fetch KPI counts across all user inquiries
   const loadKpis = useCallback(async () => {
@@ -303,33 +324,33 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      {/* 1. Header with Title, Subtitle, and Primary CTA */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-brand-800 tracking-tight font-display">
-            {wording.title}
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {wording.subtitle}
-          </p>
-        </div>
-
-        {canCreate && (
-          <button
-            onClick={onNew}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-btn bg-brand-500 hover:bg-brand-400 text-white font-bold text-xs shadow-sm transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{wording.newLabel}</span>
-          </button>
-        )}
-      </div>
+    <div className="space-y-[18px]">
+      <PageHeader
+        className="mb-0"
+        breadcrumbs={isCustomer || !shown ? undefined : [{ label: 'Home', onClick: () => navigate(homePath) }, { label: wording.title }]}
+        title={wording.title}
+        description={wording.subtitle}
+        actions={
+          <>
+            {canCreate && (
+              <Button leadingIcon={Plus} onClick={onNew}>
+                {wording.newLabel}
+              </Button>
+            )}
+            {canExport && (
+              <Button variant="secondary" leadingIcon={Download} onClick={exportCsv}>
+                Export
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* 2. KPI Stat Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <StatCard
           icon={FileText}
+          turn={0}
           label={wording.openKpi}
           value={kpiCounts.open}
           onViewAll={() => handleKpiFilter('DRAFT')}
@@ -338,6 +359,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
         />
         <StatCard
           icon={Send}
+          turn={3}
           label="Submitted"
           value={kpiCounts.submitted}
           onViewAll={() => handleKpiFilter('SUBMITTED')}
@@ -346,6 +368,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
         />
         <StatCard
           icon={Clock}
+          tone="honey"
           label="Under Review"
           value={kpiCounts.underReview}
           onViewAll={() => handleKpiFilter('UNDER_REVIEW')}
@@ -354,6 +377,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
         />
         <StatCard
           icon={CheckCircle2}
+          tone="done"
           label="Closed"
           value={kpiCounts.closed}
           onViewAll={() => handleKpiFilter('CLOSED')}
@@ -364,30 +388,32 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
 
       {/* 3. Search & Filter Bar */}
       <div className="eq-panel eq-panel-pad space-y-3">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              value={filters.q || ''}
-              onChange={(e) => {
-                setPage(1);
-                setFilters((prev) => ({ ...prev, q: e.target.value }));
-              }}
-              placeholder={wording.searchPlaceholder}
-              className="w-full pl-9 pr-3 py-2 rounded-field border border-slate-200 text-xs placeholder-slate-400 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-colors"
-            />
-          </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="eq-label min-w-[220px] flex-[3_1_260px]">
+            <span>Search</span>
+            <span className="relative block">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+              <input
+                value={filters.q || ''}
+                onChange={(e) => {
+                  setPage(1);
+                  setFilters((prev) => ({ ...prev, q: e.target.value }));
+                }}
+                placeholder={wording.searchPlaceholder}
+                className="eq-input w-full pl-9"
+              />
+            </span>
+          </label>
 
-          {/* Status Dropdown */}
-          <div className="w-full lg:w-44">
+          <label className="eq-label min-w-[150px] flex-1">
+            <span>Status</span>
             <select
               value={filters.status || ''}
               onChange={(e) => {
                 setPage(1);
                 setFilters((prev) => ({ ...prev, status: e.target.value }));
               }}
-              className="w-full py-2 px-3 rounded-field border border-slate-200 text-xs text-slate-700 font-medium focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+              className="eq-input"
             >
               <option value="">All Statuses</option>
               <option value="DRAFT">Open</option>
@@ -396,65 +422,34 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
               <option value="QUOTED">Quotation Generated</option>
               <option value="CANCELLED">Canceled</option>
             </select>
-          </div>
+          </label>
 
-          {/* Date Range Inputs */}
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={filters.dateFrom || ''}
-              onChange={(e) => {
-                setPage(1);
-                setFilters((prev) => ({ ...prev, dateFrom: e.target.value }));
-              }}
-              className="py-2 px-2.5 rounded-field border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-brand-500"
-              title="From date"
-            />
-            <span className="text-slate-400 text-xs">to</span>
-            <input
-              type="date"
-              value={filters.dateTo || ''}
-              onChange={(e) => {
-                setPage(1);
-                setFilters((prev) => ({ ...prev, dateTo: e.target.value }));
-              }}
-              className="py-2 px-2.5 rounded-field border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-brand-500"
-              title="To date"
-            />
-          </div>
+          {([['dateFrom', 'From date'], ['dateTo', 'To date']] as const).map(([key, label]) => (
+            <label key={key} className="eq-label min-w-[140px]">
+              <span>{label}</span>
+              <input
+                type="date"
+                value={filters[key] || ''}
+                onChange={(e) => {
+                  const { value } = e.target;
+                  setPage(1);
+                  setFilters((prev) => ({ ...prev, [key]: value }));
+                }}
+                className="eq-input"
+              />
+            </label>
+          ))}
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2 ml-auto">
-            {canExport && (
-              <button
-                type="button"
-                onClick={exportCsv}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-btn border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                <Download className="h-3.5 w-3.5 text-slate-500" />
-                <span>Export</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowColumns((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-btn border text-xs font-semibold transition-colors ${
-                showColumns
-                  ? 'border-brand-500 text-brand-500 bg-brand-50'
-                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Filters</span>
-            </button>
-          </div>
+          <Button variant="secondary" leadingIcon={SlidersHorizontal} aria-expanded={showColumns} onClick={() => setShowColumns((v) => !v)}>
+            Columns
+          </Button>
         </div>
 
         {/* Column Customization Drawer */}
         {showColumns && (
-          <div className="bg-slate-50 rounded-field p-3.5 border border-slate-200 text-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="font-bold text-slate-800">Column visibility (personal view)</p>
+          <div className="space-y-3 rounded-field border border-line bg-brand-surface p-3.5 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-ink">Column visibility (personal view)</p>
               <button
                 type="button"
                 onClick={() => {
@@ -464,7 +459,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                   setColumnPref(next);
                   saveListColumnPreference(next, prefUserId);
                 }}
-                className="px-2.5 py-1 rounded-btn bg-white border border-slate-200 font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+                className="eq-btn2"
               >
                 Reset to Default
               </button>
@@ -475,7 +470,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 if (isCustomer && (c.systemProtected || c.customerVisible === false)) return false;
                 return true;
               }).map((col) => (
-                <label key={col.id} className="flex items-center gap-1.5 cursor-pointer text-slate-700">
+                <label key={col.id} className="flex items-center gap-1.5 cursor-pointer text-ink">
                   <input
                     type="checkbox"
                     checked={columnPref.visibleFieldIds.includes(col.id)}
@@ -490,7 +485,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                         return next;
                       });
                     }}
-                    className="rounded-field border-slate-300 text-brand-500 focus:ring-brand-500"
+                    className="h-4 w-4 accent-brand-500"
                   />
                   <span>{columnLabel(col)}</span>
                 </label>
@@ -501,32 +496,30 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-field border border-red-200 bg-red-50 text-red-800 text-xs flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+        <div role="alert" className="flex items-center gap-2 rounded-field bg-error-50 px-4 py-3 text-sm text-error-600">
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
           <span>{error}</span>
         </div>
       )}
 
       {/* 4. Inquiry Register Data Table */}
       <div className="eq-panel overflow-hidden">
-        {/* Desktop Table View */}
-        <div className="overflow-x-auto">
-          {/* Item 9.5: the shared calm table (.eq-table); this register adds no table styling of its own. */}
-          <table className="eq-table">
-            <thead>
-              <tr>
-                {visibleColumns.map((col) => (
-                  <th key={col.id} scope="col" className={isFigureColumn(col) ? 'eq-num' : undefined}>
-                    {columnLabel(col)}
-                  </th>
-                ))}
-                <th scope="col" className="eq-num">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+        {/* The table keeps its own width and scrolls inside this box; names wrap in their own column. */}
+        <Table raised minWidth={1080} className="rounded-none border-0 pt-2 shadow-none">
+          <THead>
+            <Tr>
+              {tableColumns.map(({ col }) => (
+                <Th key={col.id} numeric={isFigureColumn(col)}>
+                  {columnLabel(col)}
+                </Th>
+              ))}
+              <Th numeric>Actions</Th>
+            </Tr>
+          </THead>
+          <TBody>
               {loading ? (
                 <tr>
-                  <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400">
+                  <td colSpan={tableColumns.length + 1} className="py-12 text-center text-muted">
                     <div className="inline-flex items-center gap-2">
                       <RefreshCw className="h-4 w-4 animate-spin text-brand-500" />
                       <span>Loading inquiries…</span>
@@ -535,9 +528,9 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-500">
-                    <p className="font-semibold text-slate-700">{wording.empty}</p>
-                    <p className="text-slate-400 text-xs mt-1">
+                  <td colSpan={tableColumns.length + 1} className="py-12 text-center text-muted">
+                    <p className="font-semibold text-ink">{wording.empty}</p>
+                    <p className="mt-1 text-[13px]">
                       {filters.q || filters.status
                         ? 'Try clearing your search or status filters.'
                         : wording.emptyHint}
@@ -547,8 +540,9 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
               ) : (
                 rows.map((row) => (
                   <React.Fragment key={row.id}>
-                  <tr
+                  <Tr
                     tabIndex={0}
+                    tone={registerRowTone(row.status)}
                     // Phase 6: the row opens the inquiry; its own controls (the version expander) keep their action.
                     onClick={(event) => {
                       if (shouldOpenOnRowClick(event)) onOpen(row.id);
@@ -556,12 +550,14 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                     onKeyDown={(event) => {
                       if (event.target === event.currentTarget && event.key === 'Enter') onOpen(row.id);
                     }}
-                    className={`cursor-pointer hover:bg-brand-50 ${
-                      selectedId === row.id ? 'bg-brand-50' : ''
-                    }`}
+                    className="cursor-pointer"
                   >
-                    {visibleColumns.map((col) => (
-                      <td key={col.id} className={`whitespace-nowrap ${isFigureColumn(col) ? 'eq-num' : ''}`}>
+                    {tableColumns.map(({ col, under }) => (
+                      <Td
+                        key={col.id}
+                        numeric={isFigureColumn(col)}
+                        className={WRAPPING.has(col.id) ? 'min-w-[130px] max-w-[260px] wrap-anywhere' : 'whitespace-nowrap'}
+                      >
                         {col.id === 'status' ? (
                           <StatusBadge
                             status={row.status}
@@ -579,44 +575,45 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                           ) : (
                             <span className="inline-block h-6 w-6" aria-hidden="true" />
                           )}
-                          <button
-                            type="button"
+                          <RowNumber
                             onClick={(event) => {
                               event.stopPropagation();
                               onOpen(row.id);
                             }}
-                            className="font-mono font-bold text-brand-500 hover:text-muted hover:underline"
                             title={`Open ${row.inquiryNumber}`}
                           >
                             {row.inquiryNumber}
-                          </button>
+                          </RowNumber>
                           </span>
                         ) : col.id === 'customerReference' ? (
-                          <span className="font-mono font-medium text-slate-700">
-                            {cellValue(row, col.id)}
-                          </span>
+                          <span>{cellValue(row, col.id)}</span>
                         ) : (
-                          <span className="text-slate-700 font-medium">{cellValue(row, col.id)}</span>
+                          <span className={col.id === 'estimatedValue' || col.id === 'customerName' ? 'font-semibold' : undefined}>{cellValue(row, col.id)}</span>
                         )}
-                      </td>
+                        <UnderLine
+                          indent={col.id === 'inquiryNumber'}
+                          facts={under.map((u) => ({ name: columnLabel(u.col), value: cellValue(row, u.col.id), named: u.named }))}
+                        />
+                      </Td>
                     ))}
-                    <td className="eq-num whitespace-nowrap">
+                    <Td numeric>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpen(row.id);
                         }}
-                        className="p-1.5 rounded-btn text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                        className="inline-grid h-8 w-8 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500"
                         title="View Details"
+                        aria-label={`View details of ${row.inquiryNumber}`}
                       >
-                        <MoreHorizontal className="h-4 w-4" />
+                        <MoreHorizontal className="h-4 w-4" aria-hidden />
                       </button>
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                   {expandedIds.has(row.id) && (
                     <tr>
-                      <td colSpan={visibleColumns.length + 1} className="bg-slate-50/70 p-0 ps-10">
+                      <td colSpan={tableColumns.length + 1} className="bg-brand-surface !p-0 !ps-10">
                         <InquiryVersionRows token={jwtToken} inquiryId={row.id} onOpen={onOpen} />
                       </td>
                     </tr>
@@ -624,12 +621,11 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                   </React.Fragment>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
+          </TBody>
+        </Table>
 
         {/* 5. Pagination Footer */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 text-xs text-slate-600 bg-slate-50/40">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-line px-4 py-3 text-[13px] text-muted">
           <div>
             Showing {total > 0 ? (page - 1) * pageSize + 1 : 0} to{' '}
             {Math.min(page * pageSize, total)} of {total} inquiries
@@ -640,32 +636,35 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
               <button
                 type="button"
                 disabled={page <= 1}
+                aria-label="Previous page"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-2.5 py-1.5 rounded-btn border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium transition-colors"
+                className="eq-btn2 !min-h-[34px] !px-3"
               >
                 ‹
               </button>
-              <span className="px-2 font-semibold text-slate-800">
+              <span className="px-2 font-semibold text-ink">
                 {page} / {pageCount}
               </span>
               <button
                 type="button"
                 disabled={page >= pageCount}
+                aria-label="Next page"
                 onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                className="px-2.5 py-1.5 rounded-btn border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium transition-colors"
+                className="eq-btn2 !min-h-[34px] !px-3"
               >
                 ›
               </button>
             </div>
 
-            <div className="flex items-center gap-1 text-slate-500">
+            <div className="flex items-center gap-1">
               <select
                 value={pageSize}
                 onChange={(e) => {
                   setPage(1);
                   setPageSize(Number(e.target.value));
                 }}
-                className="py-1 px-2 rounded-field border border-slate-200 bg-white text-xs font-medium focus:outline-none"
+                aria-label="Rows per page"
+                className="eq-input !h-[34px] !py-1"
               >
                 <option value="10">10 / page</option>
                 <option value="25">25 / page</option>
@@ -676,5 +675,21 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
         </div>
       </div>
     </div>
+  );
+};
+
+/** The quieter line under a cell's main value: the companion columns this user shows, left out where the record has none. */
+const UnderLine: React.FC<{ facts: Array<{ name: string; value: string; named: boolean }>; indent: boolean }> = ({ facts, indent }) => {
+  const known = facts.filter((f) => f.value && f.value !== '—');
+  if (known.length === 0) return null;
+  return (
+    <span className={`block text-[12px] font-normal text-muted ${indent ? 'ps-7' : ''}`}>
+      {known.map((f, i) => (
+        <span key={f.name} title={f.name}>
+          {i > 0 ? ' · ' : ''}
+          {f.named ? `${f.name} ${f.value}` : f.value}
+        </span>
+      ))}
+    </span>
   );
 };

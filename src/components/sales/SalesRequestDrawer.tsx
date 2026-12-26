@@ -19,17 +19,9 @@ import type { SalesAction } from '../../domain/salesWorkbench';
 import { ProcessBadge } from '../technical-office/ProcessBadge';
 import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
 import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
-import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
 import { SalesCancelRequestBanner } from './SalesCancelRequestBanner';
+import { ReasonStep, ReturnToCustomerStep, SalesMoreActions, reasonAction, type MoreActionItem, type ReasonAction } from './SalesDrawerActions';
 import { CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
-
-type ReasonAction = Extract<SalesAction, 'mark_lost' | 'return_to_costing' | 'return_to_technical_office'>;
-
-const REASON_LABEL: Record<ReasonAction, string> = {
-  mark_lost: 'Confirm lost',
-  return_to_costing: 'Confirm return to Costing',
-  return_to_technical_office: 'Confirm return to Technical Office',
-};
 
 interface Props {
   requestId: string;
@@ -59,28 +51,6 @@ async function findSalesOrderForInquiry(token: string, inquiryId: string): Promi
       }
     : null;
 }
-
-/** A secondary action with a one-line explanation of when to use it (rc8: replaces the unlabeled "More" buttons). */
-const MoreAction: React.FC<{
-  label: string;
-  hint: string;
-  onClick: () => void;
-  disabled?: boolean;
-  disabledHint?: string;
-  tone?: 'danger';
-}> = ({ label, hint, onClick, disabled, disabledHint, tone }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    className={`flex flex-col items-start gap-0.5 border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-      tone === 'danger' ? 'border-accent-200 bg-white hover:bg-accent-50' : 'border-line-strong bg-white hover:bg-brand-50'
-    }`}
-  >
-    <span className={`text-[13px] font-bold ${tone === 'danger' ? 'text-accent-700' : 'text-brand-500'}`}>{label}</span>
-    <span className="text-[12px] leading-snug text-slate-700">{disabled && disabledHint ? disabledHint : hint}</span>
-  </button>
-);
 
 /** Right-hand detail drawer of one Sales request. The request id may be an inquiry id or the id of one of its TCRs. */
 export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose, onAct, onChanged, onOpenQuotation, salesUsers = [] }) => {
@@ -122,11 +92,18 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
     void load();
   }, [load]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Escape and Close leave an open reason step first (the window's frame listens for Escape), then the request.
+  const close = () => {
+    if (reason === null && returnReason === null) return onClose();
+    setReason(null);
+    setReturnReason(null);
+  };
+
+  /** Opens a reason step with no message left over from an earlier action. */
+  const askReason = (action: ReasonAction) => {
+    setError(null);
+    setReason({ action, text: '' });
+  };
 
   const run = async (action: SalesAction, text?: string) => {
     if (!detail) return;
@@ -230,7 +207,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
             <select
               key="assign"
               aria-label="Assign to Sales user"
-              className="min-h-[36px] border border-brand-500 bg-white px-2 text-[13px] font-semibold text-brand-500"
+              className="eq-input"
               value=""
               disabled={busy}
               onChange={(e) => {
@@ -330,251 +307,191 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         },
       ];
 
+  const moreActions: MoreActionItem[] = !a
+    ? []
+    : [
+        {
+          key: 'generate',
+          label: 'Generate draft quotation',
+          hint: working ? 'Builds the offer document for review. The customer does not see it until you issue it.' : 'Take the request first.',
+          hidden: Boolean(quotation),
+          disabled: busy || !working,
+          onClick: () => void quotationStep('generate'),
+        },
+        {
+          key: 'return_to_customer',
+          label: 'Return to customer',
+          hint: 'Sends the offer back with your message — e.g. to ask for a change of quantity or terms.',
+          hidden: !working,
+          disabled: busy,
+          onClick: () => {
+            setError(null);
+            setReturnReason('');
+          },
+        },
+        {
+          key: 'confirm_only',
+          label: 'Confirm Sales Order only',
+          hint: 'Books the order now and sends the order document later (e.g. when the PO details are still open).',
+          hidden: !accepted || soConfirmed,
+          disabled: busy,
+          onClick: () => void confirmOnly(),
+        },
+        {
+          key: 'mark_won',
+          label: 'Mark won',
+          hint: 'The customer confirmed outside the portal (PO by e-mail or letter).',
+          hidden: !a.canMarkWon,
+          disabled: busy,
+          onClick: () => void run('mark_won'),
+        },
+        reasonAction('return_to_costing', () => askReason('return_to_costing'), !a.canReturnToCosting, busy),
+        reasonAction('return_to_technical_office', () => askReason('return_to_technical_office'), !a.canReturnToTechnicalOffice, busy),
+        reasonAction('mark_lost', () => askReason('mark_lost'), !a.canMarkLost, busy),
+      ];
+
   return (
-    <TaskWorkspace
-      testId="sales-drawer"
-      ariaLabel="Sales request details"
-      kicker="Sales task"
-      title={detail?.inquiry.inquiryNumber ?? 'Request'}
-      subtitle={`${detail?.inquiry.customerName || ''}${quotation ? ` · ${internalOfferReference(quotation)} · ${offerStatusLabel(quotation)}` : ''}`}
-      badges={detail ? <ProcessBadge processCode={detail.vip ? 'VIP_FAST_TRACK' : 'STANDARD_WORKFLOW'} /> : null}
-      onClose={onClose}
-      actionBar={
-        <ActionBar
-          title="What to do now · Sales"
-          status={detail ? `${detail.state.replace(/_/g, ' ').toLowerCase()}${detail.assigneeName ? ` · ${detail.assigneeName}` : ' · unassigned'}` : null}
-          actions={actions}
-          busy={busy}
-          error={detail ? error : null}
-          notice={notice}
-          testId="sales-action-bar"
-        />
-      }
-      sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'End-to-end timeline', 'Messages'] : undefined}
-      main={
-        <>
-          {detail && detail.customerCancel?.request && detail.customerCancel.request.status !== 'CONFIRMED' && (
-            <SalesCancelRequestBanner
-              detail={detail}
-              token={token}
-              onDecided={(next) => {
-                setDetail(next);
-                onChanged();
-              }}
-            />
-          )}
-          {detail && cancelledByCustomer && (
-            <div
-              role="status"
-              data-testid="sales-request-cancelled-by-customer"
-              className="flex items-start gap-2 border border-accent-500 bg-accent-50 px-4 py-3 text-[13px] text-accent-700"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <p className="font-bold">Cancelled by the customer</p>
-                <p className="mt-0.5">
-                  {detail.customerCancel?.inquiryCancelled
-                    ? 'The customer cancelled this inquiry, so this request is closed.'
-                    : 'The customer changed this inquiry and made a new version, so this request is closed. You will get the new version when the customer approves and sends it.'}
-                </p>
-                {detail.inquiry.outcomeReason ? (
-                  <p className="mt-1">
-                    <span className="font-semibold">Customer's reason:</span> {detail.inquiry.outcomeReason}
+    <>
+      <TaskWorkspace
+        testId="sales-drawer"
+        ariaLabel="Sales request details"
+        kicker="Sales task"
+        title={detail?.inquiry.inquiryNumber ?? 'Request'}
+        subtitle={`${detail?.inquiry.customerName || ''}${quotation ? ` · ${internalOfferReference(quotation)} · ${offerStatusLabel(quotation)}` : ''}`}
+        badges={detail ? <ProcessBadge processCode={detail.vip ? 'VIP_FAST_TRACK' : 'STANDARD_WORKFLOW'} /> : null}
+        onClose={close}
+        actionBar={
+          <ActionBar
+            title="What to do now · Sales"
+            status={detail ? `${detail.state.replace(/_/g, ' ').toLowerCase()}${detail.assigneeName ? ` · ${detail.assigneeName}` : ' · unassigned'}` : null}
+            actions={actions}
+            busy={busy}
+            error={detail ? error : null}
+            notice={notice}
+            testId="sales-action-bar"
+          />
+        }
+        sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'End-to-end timeline', 'Messages'] : undefined}
+        main={
+          <>
+            {detail && detail.customerCancel?.request && detail.customerCancel.request.status !== 'CONFIRMED' && (
+              <SalesCancelRequestBanner
+                detail={detail}
+                token={token}
+                onDecided={(next) => {
+                  setDetail(next);
+                  onChanged();
+                }}
+              />
+            )}
+            {detail && cancelledByCustomer && (
+              <div
+                role="status"
+                data-testid="sales-request-cancelled-by-customer"
+                className="flex items-start gap-3 rounded-panel bg-error-50 px-[18px] py-4 text-[14px] text-ink"
+              >
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-error-600" aria-hidden />
+                <div className="min-w-0 break-words">
+                  <p className="text-[15px] font-bold">Cancelled by the customer</p>
+                  <p className="mt-0.5">
+                    {detail.customerCancel?.inquiryCancelled
+                      ? 'The customer cancelled this inquiry, so this request is closed.'
+                      : 'The customer changed this inquiry and made a new version, so this request is closed. You will get the new version when the customer approves and sends it.'}
                   </p>
-                ) : null}
+                  {detail.inquiry.outcomeReason ? (
+                    <p className="mt-1">
+                      <span className="font-semibold">Customer's reason:</span> {detail.inquiry.outcomeReason}
+                    </p>
+                  ) : null}
+                </div>
               </div>
-            </div>
-          )}
-          {detail && quotation && (
-            <div className="flex flex-wrap items-center gap-2 border border-line bg-white px-4 py-2.5 text-[13px]">
-              <span className="font-semibold text-brand-700">Offer documents</span>
-              <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={offerFileStem(quotation, detail.inquiry.inquiryNumber)} />
-            </div>
-          )}
-          {error && !detail && (
-            <p role="alert" className="flex items-start gap-1.5 border border-accent-500 bg-accent-50 px-3 py-2 text-xs">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              {error}
-            </p>
-          )}
-          {!detail && !error && <p className="text-xs text-muted">Loading request details...</p>}
-          {detail && (
+            )}
+            {error && !detail && (
+              <p role="alert" className="flex items-start gap-2 rounded-field bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {error}
+              </p>
+            )}
+            {!detail && !error && <p className="text-[14px] text-muted">Loading request details...</p>}
+            {detail && (
+              <>
+                <TaskSection title="Offer readiness">
+                  <OfferReadiness
+                    items={offerReadiness(detail, {
+                      issued,
+                      accepted,
+                      soStatus: salesOrder?.status ?? null,
+                      soApproved: Boolean(salesOrder?.documentApprovedAt),
+                    })}
+                  />
+                </TaskSection>
+                <TaskSection title="Inquiry">
+                  <InquiryFacts detail={detail} />
+                </TaskSection>
+                <TaskSection title="Cable lines">
+                  <LinesTable lines={detail.lines} />
+                </TaskSection>
+                <TaskSection title="Costing">
+                  <CostingSection lines={detail.lines} />
+                </TaskSection>
+                {moreActions.some((i) => !i.hidden) && <SalesMoreActions items={moreActions} />}
+              </>
+            )}
+          </>
+        }
+        side={
+          detail ? (
             <>
-              <TaskSection title="Offer readiness">
-                <OfferReadiness
-                  items={offerReadiness(detail, {
-                    issued,
-                    accepted,
-                    soStatus: salesOrder?.status ?? null,
-                    soApproved: Boolean(salesOrder?.documentApprovedAt),
-                  })}
-                />
+              {quotation && (
+                <div className="eq-panel flex flex-wrap items-center gap-3 px-[18px] py-3 text-[14px]">
+                  <span className="font-semibold text-ink">Offer documents</span>
+                  <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={offerFileStem(quotation, detail.inquiry.inquiryNumber)} />
+                </div>
+              )}
+              <TaskSection title="End-to-end timeline">
+                <TimelineView detail={detail} />
               </TaskSection>
-              <TaskSection title="Inquiry">
-                <InquiryFacts detail={detail} />
-              </TaskSection>
-              <TaskSection title="Cable lines">
-                <LinesTable lines={detail.lines} />
-              </TaskSection>
-              <TaskSection title="Costing">
-                <CostingSection lines={detail.lines} />
+              <TaskSection title="Messages">
+                {threadId ? (
+                  <div className="space-y-2">
+                    {detail.tcrs.length > 1 && (
+                      <label className="eq-label">
+                        Custom cable request
+                        <select value={threadId} onChange={(e) => setThreadId(e.target.value)} className="eq-input">
+                          {detail.tcrs.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.requestNumber}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <RequestMessageTabs requestId={threadId} token={token}>
+                      <RequestCommentsPanel requestId={threadId} token={token} />
+                    </RequestMessageTabs>
+                  </div>
+                ) : (
+                  <p className="text-[14px] text-muted">Message threads exist for custom cable requests only. This inquiry has none.</p>
+                )}
               </TaskSection>
             </>
-          )}
-        </>
-      }
-      side={
-        detail ? (
-          <>
-            <TaskSection title="End-to-end timeline">
-              <TimelineView detail={detail} />
-            </TaskSection>
-            <TaskSection title="Messages">
-              {threadId ? (
-                <div className="space-y-2">
-                  {detail.tcrs.length > 1 && (
-                    <label className="flex items-center gap-1.5 text-[12px] font-semibold text-brand-700">
-                      Custom cable request
-                      <select value={threadId} onChange={(e) => setThreadId(e.target.value)} className="eq-input">
-                        {detail.tcrs.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.requestNumber}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <RequestMessageTabs requestId={threadId} token={token}>
-                    <RequestCommentsPanel requestId={threadId} token={token} />
-                  </RequestMessageTabs>
-                </div>
-              ) : (
-                <p className="text-xs text-muted">Message threads exist for custom cable requests only. This inquiry has none.</p>
-              )}
-            </TaskSection>
-          </>
-        ) : undefined
-      }
-      footer={
-        detail && a ? (
-          <div className="space-y-2">
-            {reason && (
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Reason (required)
-                  <textarea
-                    value={reason.text}
-                    onChange={(e) => setReason({ ...reason, text: e.target.value })}
-                    rows={2}
-                    className="mt-1 w-full rounded-field border border-slate-300 p-1.5 text-xs"
-                  />
-                </label>
-                <div className="flex gap-1.5">
-                  <button type="button" className={BTN_DANGER} disabled={busy || !reason.text.trim()} onClick={() => void run(reason.action, reason.text)}>
-                    {REASON_LABEL[reason.action]}
-                  </button>
-                  <button type="button" className={BTN_SECONDARY} onClick={() => setReason(null)}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-            {returnReason !== null && (
-              <div className="space-y-1.5 rounded-panel border border-amber-200 bg-amber-50 p-3">
-                <p className="text-[11px] font-bold text-amber-800">Return quotation to customer</p>
-                <label className="block text-[11px] font-semibold text-slate-700">
-                  Message / reason for customer (required)
-                  <textarea
-                    value={returnReason}
-                    onChange={(e) => setReturnReason(e.target.value)}
-                    rows={3}
-                    placeholder="Explain what the customer should review or update…"
-                    className="mt-1 w-full rounded-field border border-slate-300 p-1.5 text-xs"
-                  />
-                </label>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    className={BTN_PRIMARY}
-                    disabled={busy || !returnReason.trim()}
-                    onClick={() => void handleReturnToCustomer(returnReason)}
-                  >
-                    Confirm — Return to Customer
-                  </button>
-                  <button type="button" className={BTN_SECONDARY} onClick={() => setReturnReason(null)}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-            <div data-testid="sales-more-actions">
-              <p className="mb-1.5 text-[12px] font-bold text-brand-700">Other actions</p>
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {!quotation && (
-                  <MoreAction
-                    label="Generate draft quotation"
-                    hint="Builds the offer document for review. The customer does not see it until you issue it."
-                    disabled={busy || !working}
-                    disabledHint="Take the request first."
-                    onClick={() => void quotationStep('generate')}
-                  />
-                )}
-                {working && returnReason === null && (
-                  <MoreAction
-                    label="Return to customer"
-                    hint="Sends the offer back with your message — e.g. to ask for a change of quantity or terms."
-                    disabled={busy}
-                    onClick={() => setReturnReason('')}
-                  />
-                )}
-                {accepted && !soConfirmed && (
-                  <MoreAction
-                    label="Confirm Sales Order only"
-                    hint="Books the order now and sends the order document later (e.g. when the PO details are still open)."
-                    disabled={busy}
-                    onClick={() => void confirmOnly()}
-                  />
-                )}
-                {a.canMarkWon && (
-                  <MoreAction
-                    label="Mark won"
-                    hint="The customer confirmed outside the portal (PO by e-mail or letter)."
-                    disabled={busy}
-                    onClick={() => void run('mark_won')}
-                  />
-                )}
-                {a.canReturnToCosting && (
-                  <MoreAction
-                    label="Send back to Costing"
-                    hint="The cost looks wrong or is missing something. A reason is required."
-                    tone="danger"
-                    disabled={busy}
-                    onClick={() => setReason({ action: 'return_to_costing', text: '' })}
-                  />
-                )}
-                {a.canReturnToTechnicalOffice && (
-                  <MoreAction
-                    label="Send back to Technical Office"
-                    hint="The cable design needs a change. A reason is required."
-                    tone="danger"
-                    disabled={busy}
-                    onClick={() => setReason({ action: 'return_to_technical_office', text: '' })}
-                  />
-                )}
-                {a.canMarkLost && (
-                  <MoreAction
-                    label="Mark lost"
-                    hint="Closes the inquiry (price, delivery, competitor…). A reason is required."
-                    tone="danger"
-                    disabled={busy}
-                    onClick={() => setReason({ action: 'mark_lost', text: '' })}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        ) : undefined
-      }
-    />
+          ) : undefined
+        }
+      />
+      {reason && (
+        <ReasonStep
+          action={reason.action}
+          text={reason.text}
+          onText={(text) => setReason({ ...reason, text })}
+          busy={busy}
+          error={error}
+          onCancel={close}
+          onConfirm={() => void run(reason.action, reason.text)}
+        />
+      )}
+      {returnReason !== null && (
+        <ReturnToCustomerStep text={returnReason} onText={setReturnReason} busy={busy} error={error} onCancel={close} onConfirm={() => void handleReturnToCustomer(returnReason)} />
+      )}
+    </>
   );
 };

@@ -31,8 +31,8 @@ function useWorkflowDetail(inquiryId: string) {
 
 const WorkflowBody: React.FC<{ inquiryId: string }> = ({ inquiryId }) => {
   const { detail, error, openVersion } = useWorkflowDetail(inquiryId);
-  if (error) return <p className="text-[13px] text-red-700" role="alert">{error}</p>;
-  if (!detail) return <p className="text-[13px] text-slate-500">Loading the workflow…</p>;
+  if (error) return <p className="text-[14px] text-error-600" role="alert">{error}</p>;
+  if (!detail) return <p className="text-[14px] text-muted">Loading the workflow…</p>;
   return <WorkflowPanel flow={detail} onOpenVersion={openVersion} />;
 };
 
@@ -51,7 +51,7 @@ export const WorkflowButton: React.FC<{ inquiryId: string; label?: string; compa
     <>
       <button
         type="button"
-        className={className ?? (compact ? 'eq-btn2 px-2 py-1 text-[12px]' : 'eq-btn2')}
+        className={className ?? (compact ? 'eq-btn2 min-h-[34px] px-3 text-[13px]' : 'eq-btn2')}
         onClick={(e) => {
           e.stopPropagation();
           setOpen(true);

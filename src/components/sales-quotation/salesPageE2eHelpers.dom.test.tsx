@@ -254,7 +254,7 @@ describe('e2e Sales page helpers on the Sales quotation page', { skip }, () => {
     await sp.openList(s);
     assert.equal(listReads().pop()!.get('scope'), null, 'All: every quotation');
     assert.ok(sp.pathTable(s));
-    assert.deepEqual(sp.pathHeads(s), ['Quotation', 'Customer', 'Project', 'Created', 'Owner', 'Region', 'Priority', 'Where now', 'Department now', 'Technical Office', 'Total', 'Last action']);
+    assert.deepEqual(sp.pathHeads(s), ['Quotation · Created', 'Customer · Project', 'Owner · Region', 'Priority', 'Where now', 'Department now', 'Technical Office', 'Total', 'Last action']);
     assert.equal(sp.pathRows(s).length, 2);
 
     // pathRow finds the row by its number; pathCell reads a cell by its heading.

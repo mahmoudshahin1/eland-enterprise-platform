@@ -16,17 +16,17 @@ export function historyLine(e: FlowEvent): string {
  * change, the comment, and the reason of a Reject. Customers never get this screen: the server refuses them.
  */
 export const FlowHistory: React.FC<{ events: FlowEvent[] }> = ({ events }) => {
-  if (events.length === 0) return <p className="text-[13px] text-slate-500">Nothing has happened to this quotation yet.</p>;
+  if (events.length === 0) return <p className="text-[14px] text-muted">Nothing has happened to this quotation yet.</p>;
   return (
     <ol className="space-y-2" data-testid="flow-history">
       {events.map((e) => (
-        <li key={e.id} className="border-l-2 border-line pl-3 text-[13px]" data-testid="flow-history-item">
+        <li key={e.id} className="break-words border-l-2 border-line pl-3 text-[14px]" data-testid="flow-history-item">
           <div className="font-semibold text-ink">{historyLine(e)}</div>
-          <div className="text-slate-600">
+          <div className="text-[13px] text-muted">
             {e.actorName ?? 'System'} · {new Date(e.createdAt).toLocaleString('en-GB')} · V{e.versionNo}
           </div>
           {e.rejectReason && <div>Reason: <b>{e.rejectReason}</b></div>}
-          {e.comment && <div className="whitespace-pre-line text-slate-700">{e.comment}</div>}
+          {e.comment && <div className="whitespace-pre-line text-ink">{e.comment}</div>}
         </li>
       ))}
     </ol>
