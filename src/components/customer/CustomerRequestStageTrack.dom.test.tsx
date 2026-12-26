@@ -65,6 +65,15 @@ describe('Where your request is (customer header)', { skip }, () => {
     await ui.unmount();
   });
 
+  it('a VIP inquiry shows no tracker (its status stands on the custom cable request)', async () => {
+    const dom = installDom(customer, () => undefined);
+    restore = dom.restore;
+    const vip = inquiry({ customerStage: 'COSTING', commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', submittedToSales: true } });
+    const ui = await mount(<CustomerInquiryDetailHero inquiry={vip} />, '/');
+    assert.equal(ui.host.querySelector('[data-testid="customer-request-stage"]'), null);
+    await ui.unmount();
+  });
+
   it('shows nothing for a draft or when the server sent no stage (staff)', async () => {
     const dom = installDom(customer, () => undefined);
     restore = dom.restore;

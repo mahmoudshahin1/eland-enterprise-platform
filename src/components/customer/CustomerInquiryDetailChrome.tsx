@@ -10,6 +10,7 @@ import {
 } from './customerInquiryDetailPresentation';
 import { InquiryLifecycleStepper } from './InquiryLifecycleStepper';
 import { CustomerRequestStageTrack } from './CustomerRequestStageTrack';
+import { canCalculateInquiry } from '../../domain/inquiryProcessCommands';
 import type { LoadCustomerRequestStage } from './useCustomerRequestStage';
 import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
 
@@ -110,7 +111,10 @@ export function CustomerInquiryDetailHero({
       />
       {actions}
       <CustomerInquiryJourneySummary inquiry={inquiry} />
-      <CustomerRequestStageTrack inquiryId={inquiry.id} stage={inquiry.customerStage} refreshKey={inquiry} loadStage={loadCustomerStage} />
+      {/* A VIP inquiry has no request tracker: a request's status stands on the custom cable request itself. */}
+      {!canCalculateInquiry(inquiry) && (
+        <CustomerRequestStageTrack inquiryId={inquiry.id} stage={inquiry.customerStage} refreshKey={inquiry} loadStage={loadCustomerStage} />
+      )}
     </section>
   );
 }

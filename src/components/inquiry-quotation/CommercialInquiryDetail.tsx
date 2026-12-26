@@ -2772,7 +2772,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <OrderJourneyBar
             title={isCustomer ? 'Your inquiry' : 'Customer journey (same steps the customer sees)'}
             description="Six steps from cables to contract. Click a step to open it."
-            steps={VIP_JOURNEY_STEPS.map((s) => ({ title: s.title, subtitle: s.subtitle }))}
+            compact={isCustomer && isVipInquiry}
+            steps={VIP_JOURNEY_STEPS.map((s) => ({ title: s.title, short: s.short, subtitle: s.subtitle }))}
             current={current}
             onStepClick={(index) => {
               const step = VIP_JOURNEY_STEPS[index];

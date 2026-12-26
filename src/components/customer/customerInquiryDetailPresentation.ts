@@ -285,12 +285,12 @@ export function resolveInquiryLifecycleSteps(
 /** The VIP journey shown above the customer inquiry workspace (design: 6 steps, Cables → Contract). */
 /** Item 9.2: each step names its stage tint (src/domain/inquiryStage.ts); the optional container study has none. */
 export const VIP_JOURNEY_STEPS = [
-  { title: 'Cables', subtitle: 'Choose or build', tab: 'lines', stage: 'cables' },
-  { title: 'Cutting & drums', subtitle: 'Lengths per drum', tab: 'cutting_drums', stage: 'drums' },
-  { title: 'Container', subtitle: 'Optional loading study', tab: 'container_study', stage: null },
-  { title: 'Calculate', subtitle: 'Prices from today’s metals', tab: 'costing', stage: 'calculate' },
-  { title: 'Offer', subtitle: 'Review and approve', tab: 'quotation', stage: 'offer' },
-  { title: 'Submit & contract', subtitle: 'Live order', tab: 'contract', stage: 'submit' },
+  { title: 'Cables', short: 'Cables', subtitle: 'Choose or build', tab: 'lines', stage: 'cables' },
+  { title: 'Cutting & drums', short: 'Drums', subtitle: 'Lengths per drum', tab: 'cutting_drums', stage: 'drums' },
+  { title: 'Container', short: 'Container', subtitle: 'Optional loading study', tab: 'container_study', stage: null },
+  { title: 'Calculate', short: 'Calculate', subtitle: 'Prices from today’s metals', tab: 'costing', stage: 'calculate' },
+  { title: 'Offer', short: 'Offer', subtitle: 'Review and approve', tab: 'quotation', stage: 'offer' },
+  { title: 'Submit & contract', short: 'Contract', subtitle: 'Live order', tab: 'contract', stage: 'submit' },
 ] as const;
 
 /**
