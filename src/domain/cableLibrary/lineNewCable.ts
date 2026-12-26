@@ -15,9 +15,13 @@ export interface LineNewCable {
   materialNumber: string;
   status: LineNewCableStatus;
   builtBy: string | null;
+  /** The account of who built it: a Section Head decides the cables of the own team only. Left out on records saved before it was kept. */
+  builtByUserId?: string | null;
   builtAt: string | null;
   approvedBy: string | null;
   approvedAt: string | null;
+  /** Returned to the engineer: it leaves the queue until it is saved again. */
+  returned?: { by: string | null; at: string | null; reason: string } | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -30,13 +34,16 @@ export function readLineNewCable(configurationPayload: unknown): LineNewCable | 
   const entry = asRecord(asRecord(configurationPayload)?.[LINE_NEW_CABLE_KEY]);
   const materialNumber = str(entry?.materialNumber);
   if (!entry || !materialNumber) return null;
+  const returned = asRecord(entry.returned);
   return {
     materialNumber,
     status: entry.status === 'APPROVED' ? 'APPROVED' : 'PENDING_APPROVAL',
     builtBy: str(entry.builtBy),
+    ...(str(entry.builtByUserId) ? { builtByUserId: str(entry.builtByUserId) } : {}),
     builtAt: str(entry.builtAt),
     approvedBy: str(entry.approvedBy),
     approvedAt: str(entry.approvedAt),
+    ...(returned && str(returned.reason) ? { returned: { by: str(returned.by), at: str(returned.at), reason: str(returned.reason)! } } : {}),
   };
 }
 

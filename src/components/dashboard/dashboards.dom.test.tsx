@@ -242,14 +242,16 @@ const overview = {
 };
 
 const assigned: string[] = [];
+/** Set for a Section Head: the own team's figures the server adds. */
+let sectionHead: { teamOpen: number; cablesWaiting: number; note: string | null } | null = null;
 const vipAssigned: string[] = [];
 let vipOverride: Record<string, unknown> = {};
 function route(call: FetchCall) {
   const u = new URL(call.url, 'http://localhost');
   const p = u.pathname;
-  if (p === '/api/quotation-flow/technical-office/dashboard') return { body: engineerStats };
+  if (p === '/api/quotation-flow/technical-office/dashboard') return { body: { ...engineerStats, ...(sectionHead ? { sectionHead } : {}) } };
   if (p === '/api/quotation-flow/technical-office/filter-options') return { body: options };
-  if (p === '/api/quotation-flow/technical-office/quotations') return { body: { page: 1, pageSize: 25, total: 1, rows: [flowRow()] } };
+  if (p === '/api/quotation-flow/technical-office/quotations') return { body: { page: 1, pageSize: 25, total: 1, rows: [flowRow(sectionHead ? { canAssign: true } : {})] } };
   if (p === '/api/quotation-flow/technical-office/assign/summary') return { body: assignSummary };
   if (p === '/api/quotation-flow/technical-office/assign') {
     // A deep page: the server serves its last page and says so (maxPage); the screen shows that page.
@@ -263,7 +265,7 @@ function route(call: FetchCall) {
     if (id === 'tcr-2') return { status: 409, body: { error: 'A request in state CABLE_CREATED cannot be assigned.' } };
     return { body: { request: { id } } };
   }
-  if (p === '/api/quotation-flow/technical-office/follow-up') return { body: followUp(u.searchParams.get('scope') || 'office', u.searchParams.get('id')) };
+  if (p === '/api/quotation-flow/technical-office/follow-up') return { body: { ...followUp(u.searchParams.get('scope') || 'office', u.searchParams.get('id') ?? (sectionHead ? 'LOCAL' : null)), ...(sectionHead ? { ownRegions: ['LOCAL'] } : {}) } };
   if (p === '/api/quotation-flow/technical-office/manager-dashboard') return { body: managerDashboard };
   if (p === '/api/quotation-flow/technical-office/manager-insights') return { body: insights };
   if (p === '/api/quotation-flow/sales/dashboard') return { body: salesDashboardOverride ?? salesDashboard };
@@ -299,6 +301,7 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
   });
   afterEach(() => {
     salesDashboardOverride = null;
+    sectionHead = null;
   });
 
   it('engineer box: the cards are the filter, Done today is a card, and the at-a-glance line opens my follow-up (items 15, 17)', async () => {
@@ -486,6 +489,36 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.deepEqual([q.get('lateOnly'), q.get('engineerId')], ['true', 'e1']);
     await ui.click(ui.byTestId('attention-myVip'));
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables');
+  });
+
+  it('Section Head: a card for the own team with its list and Assign, the cables that wait for a decision, and the follow-up of the own team only', async () => {
+    sectionHead = { teamOpen: 6, cablesWaiting: 2, note: null };
+    const { ui, calls } = await start(engineer, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
+    await ui.waitFor(() => ui.text().includes('My team'), 'the team card');
+    await ui.click(ui.card('My team'));
+    assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/quotations')!.get('scope'), 'team');
+    await ui.waitFor(() => ui.all('button').some((b) => b.textContent?.trim() === 'Assign'), 'Assign on a row of the team');
+    assert.match(ui.byTestId('attention-cables').textContent || '', /2/);
+    await ui.click(ui.byTestId('to-team-follow-up'));
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="team-follow-up"]')) && /Local/.test(ui.text()), 'the follow-up page');
+    assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/follow-up')!.get('scope'), 'team');
+    const nav = ui.host.querySelector('[aria-label="Follow-up of"]')!.textContent || '';
+    assert.deepEqual([/Local/.test(nav), /Whole office|Europe|Africa/.test(nav), /VIP requests/.test(ui.text())], [true, false, false]);
+  });
+
+  it('Section Head without a team: the card and the line say that an administrator has to set it; an engineer sees neither', async () => {
+    sectionHead = { teamOpen: 0, cablesWaiting: 0, note: 'You are a Section Head without a Technical Office team. An administrator has to set your team in Administration, Organization.' };
+    let page = await start(engineer, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
+    await page.ui.waitFor(() => page.ui.text().includes('No team set'), 'the team card');
+    assert.match(page.ui.byTestId('to-section-head-note').textContent || '', /administrator has to set your team/);
+    assert.equal(page.ui.all('[data-testid="to-team-follow-up"]').length, 0);
+    await page.ui.unmount();
+    env!.restore();
+    sectionHead = null;
+    page = await start(engineer, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
+    await page.ui.waitFor(() => page.ui.text().includes('Done this week'), 'the engineer counts');
+    assert.doesNotMatch(page.ui.text(), /My team|Team follow-up/);
+    assert.ok(!page.ui.all('button').some((b) => b.textContent?.trim() === 'Assign'));
   });
 
   it('team follow-up: the strip and the Now cards open Incoming filtered to what they count (review fx-4 #4, #5; R3)', async () => {

@@ -153,7 +153,7 @@ export async function attachInquiryCommercialPricing<T extends { id: string; lin
   const [quotation, offer] = await Promise.all([
     prisma.commercialQuotation.findFirst({
       where: { inquiryId: inquiry.id, isCurrent: true },
-      include: { lines: { include: { pricingSnapshot: true } } },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
     }),
     prisma.financialOfferSnapshot.findFirst({
       where: { inquiryId: inquiry.id, isCurrent: true },
@@ -191,7 +191,7 @@ export async function attachInquiryCommercialPricingMany<T extends { id: string;
   const [quotations, offers] = await Promise.all([
     prisma.commercialQuotation.findMany({
       where: { inquiryId: { in: ids }, isCurrent: true },
-      include: { lines: { include: { pricingSnapshot: true } } },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
     }),
     prisma.financialOfferSnapshot.findMany({
       where: { inquiryId: { in: ids }, isCurrent: true },

@@ -2,8 +2,8 @@
  * B2 (database): Sales records the customer's reply on the customer's behalf. The decision goes through the one
  * decision service (actor kind SALES_ON_BEHALF), so an Accept prepares the draft Sales Order and makes the inquiry
  * ready for "Create Sales Order" exactly like a portal Accept; Reject and Clarification are recorded with who and
- * when; Close as lost writes the existing Sales outcome. A customer with an active portal user (VIP or Standard)
- * records their decision on the portal; the seeded customer here has no portal user.
+ * when; Close as lost writes the existing Sales outcome. Owner decision (26 Dec): an ordinary customer with a portal
+ * account does not stop Sales, and the first answer counts; a VIP customer on the portal still answers there.
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -12,6 +12,7 @@ import { checkDatabase, disconnectPrisma, getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { closeSalesQuotationAsLost, getCustomerReplyState, recordCustomerReplyOnBehalf } from './customerReplyOnBehalfService';
 import { recordCustomerQuotationDecision } from './v2QuotationRepository';
+import { acceptPortalInquiry } from './inquiryPortalLifecycleRepository';
 import { portalLifecycleFromInquiry } from '../domain/inquiryPortalLifecycle';
 import { salesOrderReadiness } from '../domain/salesOrderCreation';
 import { CUSTOMER_REPLY_ON_BEHALF_KEY, CUSTOMER_REPLY_REFUSED, readCustomerReplyRecord } from '../domain/customerDecisionOnBehalf';
@@ -55,7 +56,7 @@ describe('B2 customer reply recorded by Sales', () => {
       data: { username: `vipuser-${stamp}`.toLowerCase(), email: `vipuser-${stamp}@test.local`.toLowerCase(), fullName: 'VIP Buyer', passwordHash: 'x', userType: 'customer' },
     });
     await prisma.customerUser.create({ data: { customerId: vipCustomerId, userAccountId: portalUser.id, status: 'ACTIVE' } });
-    // A Standard customer on the portal: the reply is refused too, whatever the process.
+    // A Standard customer on the portal: Sales records the reply all the same.
     await prisma.customer.create({ data: { id: portalStdCustomerId, code: `S-${stamp}`, name: `Standard portal ${stamp}`, defaultInquiryProcessCode: 'STANDARD_WORKFLOW' } });
     const stdUser = await prisma.userAccount.create({
       data: { username: `stduser-${stamp}`.toLowerCase(), email: `stduser-${stamp}@test.local`.toLowerCase(), fullName: 'Standard Buyer', passwordHash: 'x', userType: 'customer' },
@@ -103,7 +104,7 @@ describe('B2 customer reply recorded by Sales', () => {
 
   async function seedIssued(
     suffix: string,
-    options: { customer?: string; salesQuotation?: boolean; issued?: boolean; inquiryCustomerId?: string; inquiryCustomerMasterId?: string | null } = {}
+    options: { customer?: string; salesQuotation?: boolean; ownRequest?: boolean; issued?: boolean; inquiryCustomerId?: string; inquiryCustomerMasterId?: string | null } = {}
   ) {
     const prisma = getPrisma()!;
     const cid = options.customer ?? customerId;
@@ -122,7 +123,7 @@ describe('B2 customer reply recorded by Sales', () => {
         commercialMetadata: {
           portalLifecycle: 'NOT_SUBMITTED',
           workflowChannel: 'V2_CONFIGURATION',
-          ...(options.salesQuotation === false ? { inquiryProcessCode: 'VIP_FAST_TRACK' } : { inquiryProcessSource: 'CREATED_BY_SALES', inquiryProcessCode: 'STANDARD_WORKFLOW' }),
+          ...(options.ownRequest ? { inquiryProcessCode: 'STANDARD_WORKFLOW', submittedToSales: true } : options.salesQuotation === false ? { inquiryProcessCode: 'VIP_FAST_TRACK' } : { inquiryProcessSource: 'CREATED_BY_SALES', inquiryProcessCode: 'STANDARD_WORKFLOW' }),
         },
       },
     });
@@ -233,18 +234,15 @@ describe('B2 customer reply recorded by Sales', () => {
     await assert.rejects(closeSalesQuotationAsLost(inquiry.id, { reason: 'x' }, owner), /customer rejected/);
   });
 
-  it('refused: another Sales rep, a missing PO, an offer not issued, a customer actor, a VIP portal customer and a VIP inquiry', async () => {
+  it('refused: another Sales rep, a missing date, an offer not issued, a customer actor, a VIP portal customer and a VIP inquiry', async () => {
     const { inquiry } = await seedIssued('NO');
     await assert.rejects(recordCustomerReplyOnBehalf(inquiry.id, { decision: 'REJECT', reason: 'x' }, otherRep), (err: Error & { code?: string }) => err.code === 'UNAUTHORIZED' && err.message === CUSTOMER_REPLY_REFUSED.NOT_OWNER);
-    await assert.rejects(recordCustomerReplyOnBehalf(inquiry.id, { decision: 'ACCEPT', customerDecisionDate: '2026-12-18' }, owner), /PO or reference number/);
+    await assert.rejects(recordCustomerReplyOnBehalf(inquiry.id, { decision: 'ACCEPT', customerReference: 'PO-1' }, owner), /date of the PO/);
     await assert.rejects(recordCustomerReplyOnBehalf(inquiry.id, { decision: 'REJECT', reason: 'x' }, portalCustomer), /record their decision themselves/);
     const notIssued = await seedIssued('NI', { issued: false });
     await assert.rejects(recordCustomerReplyOnBehalf(notIssued.inquiry.id, { decision: 'REJECT', reason: 'x' }, owner), /Issue the offer/);
     const vipPortal = await seedIssued('VP', { customer: vipCustomerId });
     await assert.rejects(recordCustomerReplyOnBehalf(vipPortal.inquiry.id, { decision: 'REJECT', reason: 'x' }, manager), (err: Error) => err.message === CUSTOMER_REPLY_REFUSED.ON_PORTAL);
-    const stdPortal = await seedIssued('SP', { customer: portalStdCustomerId });
-    assert.equal((await getCustomerReplyState(stdPortal.inquiry.id, owner)).canRecord, false, 'no step for a customer on the portal');
-    await assert.rejects(recordCustomerReplyOnBehalf(stdPortal.inquiry.id, { decision: 'REJECT', reason: 'x' }, owner), (err: Error) => err.message === 'This customer is on the portal and records their decision there.');
     const vipInquiry = await seedIssued('VI', { salesQuotation: false });
     await assert.rejects(recordCustomerReplyOnBehalf(vipInquiry.inquiry.id, { decision: 'REJECT', reason: 'x' }, manager), (err: Error) => err.message === CUSTOMER_REPLY_REFUSED.NOT_SALES_QUOTATION);
     // A file type outside the allow-list is refused before anything is stored.
@@ -252,8 +250,75 @@ describe('B2 customer reply recorded by Sales', () => {
       recordCustomerReplyOnBehalf(inquiry.id, { decision: 'REJECT', reason: 'x', attachment: { fileName: 'run.exe', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1').toString('base64') } }, owner),
       /Attach a PDF/
     );
-    const nothing = await getPrisma()!.commercialQuotation.count({ where: { inquiryId: { in: [inquiry.id, notIssued.inquiry.id, vipPortal.inquiry.id, stdPortal.inquiry.id, vipInquiry.inquiry.id] }, customerDecision: { not: null } } });
+    const nothing = await getPrisma()!.commercialQuotation.count({ where: { inquiryId: { in: [inquiry.id, notIssued.inquiry.id, vipPortal.inquiry.id, vipInquiry.inquiry.id] }, customerDecision: { not: null } } });
     assert.equal(nothing, 0);
+  });
+
+  const stdPortalUser: RequestActor = { ...portalCustomer, id: `std-user-${stamp}`, customerId: portalStdCustomerId, customerScopeKeys: [portalStdCustomerId], customerMasterIds: [portalStdCustomerId] };
+  const accept = { decision: 'ACCEPT', customerDecisionDate: '2026-12-18' };
+
+  it('an ordinary customer with a portal account: Sales approves without waiting and without a PO; the customer who answers later is told', async () => {
+    const prisma = getPrisma()!;
+    const { inquiry, quotation } = await seedIssued('SP', { customer: portalStdCustomerId });
+    assert.equal((await getCustomerReplyState(inquiry.id, owner)).canRecord, true);
+    const state = await recordCustomerReplyOnBehalf(inquiry.id, accept, owner);
+    assert.equal(state.decision?.decision, 'ACCEPT');
+    assert.equal(state.record?.customerReference, null);
+    assert.deepEqual(await readiness(inquiry.id), { ready: true });
+    const draft = await prisma.epcSalesOrder.findFirstOrThrow({ where: { inquiryId: inquiry.id, status: 'DRAFT' } });
+    assert.equal(draft.customerReference, 'RFQ-EMAIL-7', "without a PO the draft order keeps the inquiry's own reference");
+    await assert.rejects(recordCustomerQuotationDecision(inquiry.id, stdPortalUser, { decision: 'REJECT', reason: 'Too late' }), (err: Error & { code?: string }) => err.code === 'CONFLICT' && /already answered \(Accepted\)/.test(err.message));
+    await assert.rejects(acceptPortalInquiry(inquiry.id, stdPortalUser, 'DIRECT_ORDER'), /already approved/);
+    const q = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: quotation.id } });
+    assert.equal(q.customerDecision, 'ACCEPT');
+    assert.equal(q.customerDecisionBy, 'Sara Sales (on behalf of the customer)');
+    assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: inquiry.id } }), 1);
+  });
+
+  it('the customer answers on the portal first: that counts, and Sales is told', async () => {
+    const byDecision = await seedIssued('SPF', { customer: portalStdCustomerId });
+    await recordCustomerQuotationDecision(byDecision.inquiry.id, stdPortalUser, { decision: 'REJECT', reason: 'Price' });
+    await assert.rejects(recordCustomerReplyOnBehalf(byDecision.inquiry.id, accept, owner), /already recorded \(Rejected\)/);
+    await assert.rejects(acceptPortalInquiry(byDecision.inquiry.id, stdPortalUser, 'DIRECT_ORDER'), /already answered \(Rejected\)/, 'nor can a rejected offer be approved with the other portal button');
+    assert.equal(await getPrisma()!.epcSalesOrder.count({ where: { inquiryId: byDecision.inquiry.id } }), 0);
+
+    const byApprove = await seedIssued('SPA', { customer: portalStdCustomerId });
+    await acceptPortalInquiry(byApprove.inquiry.id, stdPortalUser, 'DIRECT_ORDER');
+    const state = await getCustomerReplyState(byApprove.inquiry.id, owner);
+    assert.equal(state.canRecord, false);
+    assert.equal(state.decision?.decision, 'ACCEPT');
+    assert.equal(state.decision?.by, 'Portal Buyer');
+    await assert.rejects(recordCustomerReplyOnBehalf(byApprove.inquiry.id, { decision: 'REJECT', reason: 'x' }, owner), /already recorded \(Accepted\)/);
+  });
+
+  it('both answer at the same moment: one answer counts, the other is told, and nothing is left behind', async () => {
+    const prisma = getPrisma()!;
+    for (const [suffix, customerAnswer] of [
+      ['TWO1', (id: string) => recordCustomerQuotationDecision(id, stdPortalUser, { decision: 'REJECT', reason: 'No budget' })],
+      ['TWO2', (id: string) => acceptPortalInquiry(id, stdPortalUser, 'DIRECT_ORDER')],
+    ] as const) {
+      const { inquiry, quotation } = await seedIssued(suffix, { customer: portalStdCustomerId });
+      const salesAnswer = suffix === 'TWO1' ? accept : { decision: 'REJECT', reason: 'They said no by phone' };
+      const results = await Promise.allSettled([recordCustomerReplyOnBehalf(inquiry.id, salesAnswer, owner), customerAnswer(inquiry.id)]);
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, suffix);
+      const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      assert.match((lost.reason as Error).message, /already (answered|recorded|approved)/, suffix);
+      const q = await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: quotation.id } });
+      assert.equal(q.status, q.customerDecision === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED', suffix);
+      assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: inquiry.id } }), q.customerDecision === 'ACCEPT' ? 1 : 0, suffix);
+    }
+  });
+
+  it("an ordinary customer's own request is answered by Sales the same way", async () => {
+    const { inquiry } = await seedIssued('OWN', { customer: portalStdCustomerId, ownRequest: true });
+    assert.equal((await recordCustomerReplyOnBehalf(inquiry.id, accept, owner)).decision?.decision, 'ACCEPT');
+  });
+
+  it('a portal approval that fails gives the answer back: Sales can still record one', async () => {
+    const { inquiry, quotation } = await seedIssued('BACK', { customer: portalStdCustomerId });
+    await getPrisma()!.commercialQuotation.update({ where: { id: quotation.id }, data: { commercialPricingStatus: 'NOT_READY' } });
+    await assert.rejects(acceptPortalInquiry(inquiry.id, stdPortalUser, 'DIRECT_ORDER'), /Pricing must be approved/);
+    assert.equal((await getCustomerReplyState(inquiry.id, owner)).canRecord, true);
   });
 
   it('not on the portal: an inactive portal link, an inactive or locked account, or only an internal account linked', async () => {

@@ -9,7 +9,8 @@ import { cableLibraryApi, filesToUpload, type CableUploadReview } from '../../..
 import { flowErrorMessage, type TechnicalQuotation } from '../../../services/quotationFlowApiService';
 import { Badge } from '../../ui/Badge';
 import { CableReviewBom } from './CableReviewBom';
-import { STATE_LABEL, draftOf, inputOf, stillNeeded, withItem, type CableDraft } from './cableUploadModel';
+import { CableOnLineChoice } from './CableOnLineChoice';
+import { STATE_LABEL, draftOf, inputOf, lineOf, stillNeeded, withItem, type CableDraft } from './cableUploadModel';
 
 const isWorkbook = (f: File) => /\.(xlsx|xlsm|xls)$/i.test(f.name);
 const isPdf = (f: File) => /\.pdf$/i.test(f.name);
@@ -60,7 +61,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
     const sheets = files.filter(isPdf);
     if (books.length === 0) {
       setNotice(null);
-      setError(sheets.length ? 'Choose the BOM Excel files too. The TDS of a cable already on the quotation is uploaded on its line.' : 'Choose Excel and PDF files.');
+      setError(sheets.length ? 'Choose the BOM Excel files too. A TDS alone is uploaded on its line.' : 'Choose Excel and PDF files.');
       return;
     }
     void run('Reading the files…', async () => {
@@ -78,6 +79,8 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
   const change = (next: CableDraft) => setDrafts((all) => all.map((d) => (d.cable.materialNumber === next.cable.materialNumber ? next : d)));
   const chosen = drafts.filter((d) => d.include);
   const ready = chosen.filter((d) => stillNeeded(d).length === 0);
+  const updates = ready.filter((d) => lineOf(d)).length;
+  const fromSales = items.every((i) => i.fromSales !== false);
   const takenItems = useMemo(() => new Set(drafts.map((d) => d.itemId).filter(Boolean)), [drafts]);
   const takenPdfs = useMemo(() => new Set(drafts.map((d) => d.tdsFileName).filter(Boolean)), [drafts]);
 
@@ -85,7 +88,8 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
     const r = await cableLibraryApi.addCables(token, inquiryId, ready.map(inputOf));
     let technical = r.technical;
     const failed: string[] = [];
-    for (const a of r.added) {
+    const saved = [...r.added, ...(r.updated ?? [])];
+    for (const a of saved) {
       const file = pdfs.find((f) => f.name === ready.find((d) => d.cable.materialNumber === a.materialNumber)?.tdsFileName);
       if (!file) continue;
       try {
@@ -95,13 +99,14 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
         failed.push(`${file.name}: ${flowErrorMessage(e, 'it was not sent.')}`);
       }
     }
-    const waits = r.added.filter((a) => a.waits).length;
-    const added = new Set(r.added.map((a) => a.materialNumber));
-    setDrafts((all) => all.filter((d) => !added.has(d.cable.materialNumber)));
+    const waits = saved.filter((a) => a.waits).length;
+    const redo = (r.updated ?? []).filter((u) => u.drumsToRedo).map((u) => u.lineNumber);
+    const done = new Set(saved.map((a) => a.materialNumber));
+    setDrafts((all) => all.filter((d) => !done.has(d.cable.materialNumber)));
     setItems((all) => all.filter((i) => !ready.some((d) => d.itemId === i.id)));
     setUnused([]);
-    setNotice(`${plural(r.added.length, 'cable')} added.${waits ? ` ${waits} not in the Cable Master yet: the quotation goes on, and a manager or Section Head adds ${waits === 1 ? 'it' : 'them'} later.` : ''}`);
-    if (failed.length) setError(`The cables were added, but not every TDS. Upload it on the cable's line. ${failed.join(' ')}`);
+    setNotice(`${[r.added.length || !r.updated?.length ? `${plural(r.added.length, 'cable')} added.` : '', r.updated?.length ? `${plural(r.updated.length, 'line')} updated.` : ''].filter(Boolean).join(' ')}${redo.length ? ` Save the Cutting & Drums of line ${redo.join(' and line ')} again.` : ''}${waits ? ` ${waits} not in the Cable Master yet: the quotation goes on, and a manager or Section Head adds ${waits === 1 ? 'it' : 'them'} later.` : ''}`);
+    if (failed.length) setError(`The cables were saved, but not every TDS. Upload it on the cable's line. ${failed.join(' ')}`);
     onAdded(technical);
   }, 'The cables were not added.');
 
@@ -135,7 +140,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
         <>
           <div className="overflow-x-auto border border-line">
             <table className="eq-table text-[12px]" data-testid="quotation-cable-review">
-              <thead><tr><th className="w-8"><span className="sr-only">Add</span></th><th>Cable</th><th>{items.length > 0 ? 'Sales item and TDS' : 'TDS'}</th><th>Length and tolerance</th></tr></thead>
+              <thead><tr><th className="w-8"><span className="sr-only">Add</span></th><th>Cable</th><th>{items.length > 0 ? `${fromSales ? 'Sales' : 'List'} item and TDS` : 'TDS'}</th><th>Length and tolerance</th></tr></thead>
               <tbody>
                 {drafts.map((d) => {
                   const no = d.cable.materialNumber;
@@ -160,7 +165,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
                         <td className="w-[220px]">
                           <div className="space-y-1">
                             {items.length > 0 && (
-                              <select className="eq-input h-8 w-[200px] py-0 text-[12px]" value={d.itemId} aria-label={`Sales item of ${no}`} onChange={(e) => change(withItem(d, e.target.value, items))}>
+                              <select className="eq-input h-8 w-[200px] py-0 text-[12px]" value={d.itemId} aria-label={`${fromSales ? 'Sales' : 'List'} item of ${no}`} onChange={(e) => change(withItem(d, e.target.value, items))}>
                                 <option value="">No item</option>
                                 {items.filter((i) => i.id === d.itemId || !takenItems.has(i.id)).map((i) => <option key={i.id} value={i.id}>{i.itemNo}. {i.text}</option>)}
                               </select>
@@ -180,6 +185,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
                           </div>
                         </td>
                       </tr>
+                      {(d.cable.onLines ?? []).length > 0 && <tr><td /><td colSpan={3}><CableOnLineChoice d={d} onChange={change} /></td></tr>}
                       {shown && <tr><td colSpan={4} className="p-0"><CableReviewBom d={d} onChange={change} /></td></tr>}
                     </React.Fragment>
                   );
@@ -188,7 +194,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
             </table>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="eq-btn" disabled={busy !== null || ready.length === 0} onClick={add} data-testid="quotation-cable-add">Add {plural(ready.length, 'ready cable')}</button>
+            <button type="button" className="eq-btn" disabled={busy !== null || ready.length === 0} onClick={add} data-testid="quotation-cable-add">{updates === 0 ? `Add ${plural(ready.length, 'ready cable')}` : [ready.length > updates ? `Add ${plural(ready.length - updates, 'ready cable')}` : '', `${ready.length > updates ? 'update' : 'Update'} ${plural(updates, 'line')}`].filter(Boolean).join(' and ')}</button>
             {chosen.length > ready.length && <span className="text-slate-600">{plural(chosen.length - ready.length, 'cable')} still {chosen.length - ready.length === 1 ? 'needs' : 'need'} something. {chosen.length - ready.length === 1 ? 'It stays' : 'They stay'} in the list.</span>}
           </div>
         </>

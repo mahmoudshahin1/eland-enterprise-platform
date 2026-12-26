@@ -33,11 +33,11 @@ describe('TechQuoteItemProposals in the browser', { skip }, () => {
     ui = dom = null;
   });
 
-  const open = async (proposals: ItemProposal[], over: { canEdit?: boolean; lists?: Array<{ id: string; fileName: string; items: number }> } = {}) => {
+  const open = async (proposals: ItemProposal[], over: { canEdit?: boolean; lists?: Array<{ id: string; fileName: string; items: number; addedBy?: string }>; onLines?: Record<string, unknown[]> } = {}) => {
     let state = proposals;
     const bound: unknown[] = [];
     dom = installDom(engineer, (call: FetchCall) => {
-      if (call.method === 'GET' && call.url.endsWith('/proposals')) return { body: { proposals: state, itemLists: over.lists ?? [{ id: 'a1', fileName: 'list.xlsx', items: state.length }] } };
+      if (call.method === 'GET' && call.url.endsWith('/proposals')) return { body: { proposals: state, itemLists: over.lists ?? [{ id: 'a1', fileName: 'list.xlsx', items: state.length }], onLines: over.onLines } };
       if (call.method === 'POST' && call.url.endsWith('/proposals/accept-exact')) {
         state = state.map((p) => (p.candidates[0]?.exactMaterialNumber && !p.candidates[0].materialNumberConflict ? { ...p, status: 'BOUND' } : p));
         return { body: { accepted: 1, skipped: [{ itemNo: 3, reason: 'The material number is named but the description states something else for the core.' }], proposals: state, itemLists: [{ id: 'a1', fileName: 'list.xlsx', items: state.length }], technical: { inquiryId: 'q1', lines: [] } } };
@@ -125,6 +125,40 @@ describe('TechQuoteItemProposals in the browser', { skip }, () => {
     await open([item(1, { materialNumber: '10009500', candidates: [candidate('10009500', { exactMaterialNumber: true })] })], { canEdit: false });
     assert.equal(ui!.all('[data-testid="proposed-cable"]').length, 1);
     assert.equal(ui!.all('button').length, 0, 'no button at all');
+  });
+
+  it('says who put the list on the quotation', async () => {
+    const list = (addedBy?: string) => ({ id: 'a1', fileName: 'list.xlsx', items: 1, ...(addedBy ? { addedBy } : {}) });
+    for (const [lists, words] of [[[list('SALES')], /From the list Sales attached\./], [[list('TECHNICAL_OFFICE')], /From the list the Technical Office added\./], [[list('CUSTOMER'), { ...list('COSTING'), id: 'a2' }], /From the lists Sales attached and Costing added\./]] as const) {
+      await open([item(1)], { lists: [...lists] });
+      assert.match(ui!.byTestId('techquote-item-proposals').textContent ?? '', words);
+      await ui!.unmount();
+      dom!.restore();
+      ui = dom = null;
+    }
+  });
+
+  const line = (lineNumber: number, over: Record<string, unknown> = {}) => ({ lineId: `L${lineNumber}`, lineNumber, description: 'x', lengthMeters: 800, tolerancePercent: null, tdsFileName: null, hasDrums: true, stamp: `s${lineNumber}`, ...over });
+
+  it('a proposed cable that is on a line already: the line is said, its new length is shown, and Use this updates it', async () => {
+    const exact = candidate('10009500', { exactMaterialNumber: true, matchPercent: 100, parameterScore: 100 });
+    const { bound, calls } = await open([item(1, { materialNumber: '10009500', candidates: [exact] })], { onLines: { '10009500': [line(2)] } });
+    assert.equal(ui!.all('[data-testid="proposals-accept-exact"]').length, 0, 'the one button never takes a cable that is on a line');
+    const choice = ui!.byTestId('item-on-line').textContent ?? '';
+    assert.match(choice, /Already on line 2/);
+    assert.match(choice, /Length of line 2: 800 m now, 2000 m after Use this/);
+    assert.match(choice, /Cutting & Drums are taken off/);
+    await ui!.click(ui!.button(/Use 10009500 for item 1/));
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/proposals/p1/use'))!.body, { source: 'CABLE_MASTER', id: '10009500', updateLine: { lineId: 'L2', stamp: 's2' } });
+    assert.match(String((bound[0] as unknown[])[1]), /Line 2 took the length of item 1/);
+  });
+
+  it('on two lines: Use this waits until a line or a new line is chosen', async () => {
+    const { calls } = await open([item(1, { candidates: [candidate('10009500')] })], { onLines: { '10009500': [line(2), line(3)] } });
+    assert.equal((ui!.button(/Use 10009500 for item 1/) as HTMLButtonElement).disabled, true);
+    await ui!.click(ui!.host.querySelector('[aria-label="Add as a new line for 10009500"]')!);
+    await ui!.click(ui!.button(/Use 10009500 for item 1/));
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/proposals/p1/use'))!.body, { source: 'CABLE_MASTER', id: '10009500', addAsNew: true });
   });
 
   it('nothing is shown when Sales attached no item list', async () => {

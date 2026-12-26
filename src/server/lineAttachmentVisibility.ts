@@ -1,10 +1,11 @@
 /**
  * Who may see a line's Costing-only Technical Sheet (attachment visibility hardening): the one place every read
- * path and route checks, so a new read path cannot forget it. Business rule only; no database access here.
+ * path and route checks, so a new read path cannot forget it. The Technical Sheet of the Cable Master follows it too.
  */
 import { LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET } from '../domain/inquiryLineAttachments';
 import { flowActorRoles } from '../domain/quotationFlow';
 import type { RequestActor } from './auth';
+import { getPrisma } from './db';
 
 /** Technical Office, TO manager, Costing and Admin may see the Costing-only Technical Sheet; nobody else may. */
 export function actorMaySeeCostingTechnicalSheet(actor: RequestActor): boolean {
@@ -28,6 +29,8 @@ export function withVisibleLineAttachments<T extends { lines?: Array<Record<stri
   record: T
 ): T {
   if (!record || !Array.isArray(record.lines) || actorMaySeeCostingTechnicalSheet(actor)) return record;
+  const hidden = (a: unknown) => (a as { kind?: string } | null)?.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET;
+  if (!record.lines.some((line) => Array.isArray(line?.attachments) && line.attachments.some(hidden))) return record;
   return {
     ...record,
     lines: record.lines.map((line) =>
@@ -36,4 +39,12 @@ export function withVisibleLineAttachments<T extends { lines?: Array<Record<stri
         : line
     ),
   } as T;
+}
+
+/** A stored file opened by its own address: a Technical Sheet, of a line or of the Cable Master, only for those who may see it. */
+export async function mayOpenStoredFile(actor: RequestActor, storedFileId: string): Promise<boolean> {
+  const prisma = getPrisma();
+  if (!prisma || actorMaySeeCostingTechnicalSheet(actor)) return true;
+  const sheet = { storedFileId, kind: LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET };
+  return (await prisma.cableMasterAttachment.count({ where: sheet })) + (await prisma.commercialInquiryLineAttachment.count({ where: sheet })) === 0;
 }

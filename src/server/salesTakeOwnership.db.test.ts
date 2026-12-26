@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { Prisma, type QuotationMarketRegion } from '@prisma/client';
@@ -153,8 +154,10 @@ describe('Sales list filters and Take ownership (B1)', { skip: !hasDb && 'DATABA
     assert.equal(bells.some((b) => b.userAccountId === people.europeManager.id), false, 'another region\'s manager does not');
     assert.equal(bells.some((b) => b.userAccountId === people.localRep.id), false, 'never for your own step');
 
+    await prisma.commercialInquiryAttachment.create({ data: { inquiryId: row.id, ...REQUEST_FILE } });
     // Sending it now works for the new owner (they are its owner by the owner rules).
     assert.equal((await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.localRep)).stage, 'TECHNICAL_OFFICE');
+    await prisma.commercialInquiryAttachment.deleteMany({ where: { inquiryId: row.id } });
   });
 
   it('a quotation that already has an owner is refused (409), also to a second taker', async () => {

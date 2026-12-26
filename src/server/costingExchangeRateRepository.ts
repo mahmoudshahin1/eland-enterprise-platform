@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { resolveExchangeRateCode } from './costingDocumentSequence';
-import { buyRateCurrencyError, normalizeCostingCurrency, parseBuyRateInput, storedBuyRate } from '../domain/currencyConversion';
+import { FX_SUBMIT_FROM, buyRateCurrencyError, normalizeCostingCurrency, parseBuyRateInput, storedBuyRate } from '../domain/currencyConversion';
 
 function validationError(message: string): Error {
   const err = new Error(message);
@@ -262,7 +262,7 @@ async function transitionExchangeRate(
 }
 
 export const submitCostingExchangeRate = (id: string, actor: { id?: string; name?: string; email?: string }) =>
-  transitionExchangeRate(id, ['DRAFT', 'VALIDATION'], 'SUBMITTED', actor);
+  transitionExchangeRate(id, FX_SUBMIT_FROM, 'SUBMITTED', actor);
 export const validateCostingExchangeRate = (id: string, actor: { id?: string; name?: string; email?: string }) =>
   transitionExchangeRate(id, ['DRAFT'], 'VALIDATED', actor);
 export const approveCostingExchangeRate = (id: string, actor: { id?: string; name?: string; email?: string }) =>

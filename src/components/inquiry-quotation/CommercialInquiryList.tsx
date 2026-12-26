@@ -505,7 +505,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       {/* 4. Inquiry Register Data Table */}
       <div className="eq-panel overflow-hidden">
         {/* The table keeps its own width and scrolls inside this box; names wrap in their own column. */}
-        <Table raised minWidth={1080} className="rounded-none border-0 pt-2 shadow-none">
+        <Table raised minWidth={1080} className="rounded-panel border-0 pt-2 shadow-none">
           <THead>
             <Tr>
               {tableColumns.map(({ col }) => (

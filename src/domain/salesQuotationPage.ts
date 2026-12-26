@@ -83,9 +83,14 @@ export function isSalesStaff(user: { roles?: readonly string[] | null; role?: st
 export const MY_QUOTATIONS_LABEL = 'My Quotations';
 export const MY_ORDERS_LABEL = 'My Orders';
 
-/** A quotation Sales made, on the Technical Office path (the flow detail says so): the only record the page is for. */
-export function isSalesPathQuotation(flow: { onTechnicalOfficePath: boolean; recordNoun?: 'Quotation' | 'Inquiry' } | null | undefined): boolean {
-  return Boolean(flow && flow.onTechnicalOfficePath && flow.recordNoun === 'Quotation');
+/**
+ * What the page is for (the flow detail says so): a quotation Sales made, on the Technical Office path, or an ordinary customer's own
+ * request on it. Sales sends, prices and issues both the same way. A VIP inquiry keeps its own screens.
+ */
+export function isSalesPathQuotation(
+  flow: { onTechnicalOfficePath: boolean; recordNoun?: 'Quotation' | 'Inquiry'; customerRequest?: boolean } | null | undefined
+): boolean {
+  return Boolean(flow && flow.onTechnicalOfficePath && (flow.recordNoun === 'Quotation' || flow.customerRequest === true));
 }
 
 export type SalesFlowSend = 'send_to_technical_office' | 'send_to_costing' | 'return_to_costing';
@@ -97,7 +102,7 @@ export type SalesStep =
   | { kind: 'copy'; label: string; disabledReason: string | null }
   /** B3: disabled, with the server's reason, for a user who is not the Sales owner or a Sales manager. */
   | { kind: 'sales_order'; label: string; disabledReason?: string | null }
-  /** B2: record the customer's reply to the issued offer on their behalf (a customer not on the portal). */
+  /** B2: record the customer's reply to the issued offer on their behalf, or approve without waiting for them. */
   | { kind: 'customer_reply'; label: string }
   /** B2: the customer rejected the offer: close the quotation in Sales as lost. */
   | { kind: 'close_lost'; label: string };

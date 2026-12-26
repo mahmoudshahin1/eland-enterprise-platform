@@ -19,6 +19,7 @@ import {
   commercialOfferDocumentActions,
   extractConductorWeightsKgPerKm,
   grandTotalLabel,
+  offerDrumsText,
   presentNumeric,
   presentText,
 } from './commercialOfferDocument';
@@ -348,5 +349,27 @@ describe('Version A submit routing', () => {
       }),
       false
     );
+  });
+});
+
+describe('the drums of an offer line', () => {
+  const rows = [{ noOfDrums: 8, cuttingLengthM: 1465 }, { noOfDrums: 1, cuttingLengthM: 280 }];
+  const none = { count: 0, metres: 0 };
+
+  it('each length has its own count, and one drum is one Drum', () => {
+    assert.equal(offerDrumsText(rows, none), '8 Drums x 1465 m + 1 Drum x 280 m');
+    // The same length on two drum types is one figure for the customer.
+    assert.equal(offerDrumsText([{ noOfDrums: 2, cuttingLengthM: '500' }, { noOfDrums: 1, cuttingLengthM: 300 }, { noOfDrums: 1, cuttingLengthM: 500 }], none), '3 Drums x 500 m + 1 Drum x 300 m');
+    assert.equal(offerDrumsText([{ noOfDrums: 1, cuttingLengthM: 1000 }], none), '1 Drum x 1000 m');
+  });
+
+  it("without a schedule it reads the line's own drums; with neither it says nothing", () => {
+    assert.equal(offerDrumsText(null, { count: 2, metres: 750 }), '2 Drums x 750 m');
+    assert.equal(offerDrumsText([], none), null);
+  });
+
+  it('VIP reads as before while its drums are one length, and the right figures when they differ', () => {
+    assert.equal(offerDrumsText([{ noOfDrums: 1, cuttingLengthM: 500 }], none, true), '1 Drums x 500 m');
+    assert.equal(offerDrumsText(rows, none, true), '8 Drums x 1465 m + 1 Drum x 280 m');
   });
 });

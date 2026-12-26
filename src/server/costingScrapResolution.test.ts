@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CostingScrapScopeType } from '@prisma/client';
 import { resolveScrapRate } from './costingOrchestrationService';
+import { scrapRuleOverlapAlarms } from '../domain/costing/costSheetScrap';
 
 const costingDate = new Date('2026-08-22');
 
@@ -13,6 +14,7 @@ function rule(partial: {
   scrapRate?: number | null;
   priority?: number;
   workflowStatus?: string;
+  ruleName?: string;
 }) {
   const rate = partial.scrapRate === undefined ? 0.02 : partial.scrapRate;
   return {
@@ -21,6 +23,7 @@ function rule(partial: {
     scopeType: partial.scopeType,
     scopeValue: partial.scopeValue ?? null,
     materialClass: partial.materialClass ?? null,
+    ruleName: partial.ruleName ?? null,
     scrapRate: rate == null ? null : { toString: () => String(rate) },
     workflowStatus: partial.workflowStatus ?? 'ACTIVE',
     priority: partial.priority ?? 100,
@@ -123,5 +126,17 @@ describe('Costing scrap rule resolution', () => {
     assert.equal(result.rate, null);
     assert.equal(result.errorCode, 'BUSINESS_RULE_REQUIRED');
     assert.match(String(result.blocking), /BUSINESS_RULE_REQUIRED/);
+  });
+
+  it('the cost sheet rules are each for their own materials: no overlap between them, nor with an older global rule', () => {
+    const named = ['CONDUCTOR', 'XLPE', 'SHEATH'].map((ruleName) => rule({ code: `CS-${ruleName}`, scopeType: 'GLOBAL', scrapRate: null, ruleName }));
+    assert.deepEqual(resolveScrapRate(bomLine, 'MV', 'CABLE-1', named, costingDate, 'Copper'), { rate: null, source: 'NONE' });
+    assert.deepEqual(resolveScrapRate(bomLine, 'MV', 'CABLE-1', [...named, rule({ code: 'SC-G', scopeType: 'GLOBAL', scrapRate: 0.05 })], costingDate, 'Copper'), { rate: 0.05, source: 'SCRAP_RULE' });
+  });
+
+  it('two active cost sheet rules of one name still alarm, on a cable that takes that name only', () => {
+    const rules = [{ code: 'CS-XLPE', ruleName: 'XLPE' }, { code: 'CS-XLPE-2', ruleName: 'XLPE' }, { code: 'CS-SHEATH', ruleName: 'SHEATH' }];
+    assert.deepEqual(scrapRuleOverlapAlarms(rules, ['CONDUCTOR', 'XLPE', 'XLPE', 'SHEATH']), ['ALARM: Overlapping ACTIVE scrap rules (CS-XLPE, CS-XLPE-2) for the same materials (XLPE). Keep one of them active.']);
+    assert.deepEqual(scrapRuleOverlapAlarms(rules, ['CONDUCTOR', 'SHEATH']), []);
   });
 });

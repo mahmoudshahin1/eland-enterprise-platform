@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { approveQuotationPricing } from '../../services/commercialPricingApiService';
 
 /**
- * COSTING_MANAGER-only control on the staff inquiry screen.
+ * The older Approve Pricing, kept for VIP and for a customer's own inquiry. A Sales quotation is approved in its offer
+ * (QuotationSectionV2), where the server's rule decides who sees the button; it never shows this one.
  * Does not call GET /api/v2/inquiries/:id/quotation (that route 401s for costing).
  * Status/id come from the commercial inquiry payload the costing role can already load.
  */
@@ -15,6 +16,7 @@ export function StaffApprovePricingControl(props: {
   const { jwtToken, quotationId, commercialPricingStatus, onApproved } = props;
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   const status = (commercialPricingStatus || '').toUpperCase();
   // FIX-2b: when the inquiry payload omits status but we have a quotation id (common for
@@ -31,12 +33,13 @@ export function StaffApprovePricingControl(props: {
   const onClick = async () => {
     if (!jwtToken || !quotationId || busy || alreadyApproved) return;
     setBusy(true);
+    setRefusal(null);
     try {
       await approveQuotationPricing(jwtToken, quotationId);
       setDone(true);
       await onApproved?.();
-    } catch {
-      /* Server message is enough in network log; no error banner on the demo path. */
+    } catch (err) {
+      setRefusal(err instanceof Error && err.message ? err.message : 'The pricing could not be approved. Try again.');
     } finally {
       setBusy(false);
     }
@@ -62,6 +65,11 @@ export function StaffApprovePricingControl(props: {
           {busy ? 'Approving…' : 'Approve Pricing'}
         </button>
       )}
+      {refusal ? (
+        <p role="alert" data-testid="approve-pricing-refusal" className="text-xs font-semibold text-red-700">
+          {refusal}
+        </p>
+      ) : null}
     </div>
   );
 }

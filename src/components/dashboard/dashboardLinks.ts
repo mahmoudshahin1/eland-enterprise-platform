@@ -89,9 +89,12 @@ export function parseYmd(value: string | null): string | null {
 }
 
 /** The engineer box on a card; `status` and `engineer` preset its filter (the follow-up page's own links). */
-export function engineerBoxLink(card: EngineerCard, opts: { status?: string | null; engineer?: string | null } = {}): string {
-  return withParams(TO, { tab: 'quotations', card, status: opts.status ?? null, engineer: opts.engineer ?? null });
+export function engineerBoxLink(card: EngineerCard, opts: { status?: string | null; engineer?: string | null; due?: 'late' | 'near' | null } = {}): string {
+  return withParams(TO, { tab: 'quotations', card, status: opts.status ?? null, engineer: opts.engineer ?? null, due: opts.due ?? null });
 }
+
+/** The one approval queue of new cables and changed designs. */
+export const CABLE_QUEUE_LINK = `${TO}?tab=cable-import`;
 
 /** The Incoming page's `holder` parameter: 'any', or 'team:<REGION>'. */
 export function parseHolder(value: string | null): string | null {
@@ -145,6 +148,7 @@ export function liveCardLink(card: LiveCardKey, canOpenSales: boolean): string |
  * list of returned quotations when the reader may open the Sales list (an administrator), else no link.
  */
 export function attentionLink(target: AttentionTarget, canOpenSales = false): string | null {
+  if (target.screen === 'cables') return CABLE_QUEUE_LINK;
   if (target.screen === 'live') return liveCardLink(target.card, canOpenSales);
   return incomingLink(target.view, { source: target.source ?? null, sentBefore: target.sentBefore ?? null });
 }
@@ -194,7 +198,12 @@ export type FollowNowCard = 'open' | 'inProgress' | 'onHold' | 'atProcurement' |
  * by holder: the engineer, the team's engineers, or anyone for the office. The box of a team is the
  * box of quotations in the team's region. The engineer reading their own page goes to their box.
  */
-export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: string | null, ownPage: boolean, me?: string | null): string {
+export function followNowLink(card: FollowNowCard, scope: FollowUpScope, id: string | null, ownPage: boolean, me?: string | null, ownTeam = false): string {
+  // A Section Head's list of the own team, in the engineer box (the Incoming page is the manager's).
+  if (ownTeam && !ownPage) {
+    const status: Partial<Record<FollowNowCard, string>> = { inProgress: 'IN_PROGRESS', onHold: 'ON_HOLD', atProcurement: 'AT_PROCUREMENT', inBox: 'IN_BOX' };
+    return engineerBoxLink('team', { status: status[card] ?? null, engineer: scope === 'engineer' ? id : null, due: card === 'late' ? 'late' : card === 'nearLimit' ? 'near' : null });
+  }
   if (card === 'vipOpen' && ownPage) return VIP_CABLES_PATH;
   if (ownPage) {
     switch (card) {
@@ -450,6 +459,6 @@ export function departmentBoxLink(department: 'costing' | 'procurement' | 'plann
 
 /** An engineer box attention item, opened from outside the box (the home page): the box card, or VIP Custom Cables. */
 export function engineerAttentionLink(target: EngineerAttentionTarget, me: string | null | undefined): string {
-  if ('page' in target) return VIP_CABLES_PATH;
+  if ('page' in target) return target.page === 'cables' ? CABLE_QUEUE_LINK : VIP_CABLES_PATH;
   return engineerBoxLink(target.card, { engineer: target.mine ? me ?? null : null });
 }

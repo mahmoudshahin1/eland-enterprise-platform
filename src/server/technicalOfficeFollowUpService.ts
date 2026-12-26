@@ -7,6 +7,8 @@
  * from this month's finishing steps (createdAt index) and the steps of those quotations only (group
  * index), read in chunks, with at most FINISH_LIMIT finishing steps.
  */
+import { sectionHeadTeamOf } from './technicalOfficeSectionHead';
+import { SECTION_HEAD_NEEDS_TEAM } from '../domain/technicalOfficeSectionHead';
 import type { RequestActor } from './auth';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { REGION_LABEL, TECHNICAL_OFFICE_DUE_WORKING_DAYS, TO_STATUS_LABEL, isMarketRegion, type FlowToStatus, type QuotationMarketRegion } from '../domain/quotationFlow';
@@ -117,17 +119,33 @@ export interface FollowUpRequest {
   id?: unknown;
 }
 
-/** Who may read which page: the manager any engineer, team or the office; an engineer only their own. */
-function followUpTarget(request: FollowUpRequest, actor: RequestActor): { scope: FollowUpScope; id: string } {
+/** The page of a Section Head's own team: its people only, on ordinary quotations (the VIP requests stay with the manager). */
+interface OwnTeam {
+  key: string;
+  memberUserIds: ReadonlySet<string>;
+  regions: readonly QuotationMarketRegion[];
+}
+
+/** Who may read which page: the manager any engineer, team or the office; a Section Head the own team and its engineers; an engineer only their own. */
+async function followUpTarget(request: FollowUpRequest, actor: RequestActor): Promise<{ scope: FollowUpScope; id: string; team: OwnTeam | null }> {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees team follow-up.', 'FORBIDDEN');
   const scope: FollowUpScope = isFollowUpScope(request.scope) ? request.scope : 'office';
   const id = typeof request.id === 'string' ? request.id : '';
   if (!who.roles.technicalOfficeManager && !(scope === 'engineer' && id === who.id)) {
-    throw new QuotationFlowError('An engineer sees only their own follow-up page.', 'FORBIDDEN');
+    const team = await sectionHeadTeamOf(actor);
+    if (team === undefined) throw new QuotationFlowError('An engineer sees only their own follow-up page.', 'FORBIDDEN');
+    if (team === null) throw new QuotationFlowError(SECTION_HEAD_NEEDS_TEAM, 'FORBIDDEN');
+    const own: OwnTeam = { key: team.teamIds.join(','), memberUserIds: new Set(team.memberUserIds), regions: team.regions };
+    if (scope === 'engineer' && team.memberUserIds.includes(id)) return { scope, id, team: own };
+    // Without a region named, the Section Head's own.
+    const region = id || team.regions[0] || '';
+    if (scope === 'team' && !team.regions.length) throw new QuotationFlowError('Your team has no market region. An administrator has to set it.', 'FORBIDDEN');
+    if (scope === 'team' && (team.regions as readonly string[]).includes(region)) return { scope, id: region, team: own };
+    throw new QuotationFlowError('A Section Head follows the own team only.', 'FORBIDDEN');
   }
   if (scope === 'team' && !isMarketRegion(id)) throw new QuotationFlowError('Choose Local, Export Europe or Export Africa.', 'VALIDATION_FAILED');
-  return { scope, id };
+  return { scope, id, team: null };
 }
 
 /** A page is built from a month of steps; it is kept this long per scope and id (like the bottleneck view). */
@@ -171,15 +189,15 @@ function rememberFollowUp(key: string, at: number, value: Promise<Awaited<Return
  * scope and id. A caller passing its own `now` (a test, a report for another time) always gets a fresh build.
  */
 export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor: RequestActor, now?: Date) {
-  const target = followUpTarget(request, actor);
+  const { team, ...target } = await followUpTarget(request, actor);
   const scope = target.scope;
   const id = scope === 'office' ? '' : target.id;
-  if (now) return buildFollowUp(scope, id, actor, now);
+  if (now) return buildFollowUp(scope, id, actor, now, team);
   const at = Date.now();
-  const key = followUpCacheKey(scope, id);
+  const key = team ? `${followUpCacheKey(scope, id)}:of:${team.key}` : followUpCacheKey(scope, id);
   const hit = followUpCache.get(key);
   if (hit && at - hit.at < FOLLOW_UP_CACHE_MS) return hit.value;
-  const value = buildFollowUp(scope, id, actor, new Date(at));
+  const value = buildFollowUp(scope, id, actor, new Date(at), team);
   rememberFollowUp(key, at, value);
   // A failed build is not kept.
   value.catch(() => {
@@ -188,11 +206,12 @@ export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor
   return value;
 }
 
-async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestActor, now: Date) {
+async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestActor, now: Date, team: OwnTeam | null = null) {
 
   const engineers = await listTechnicalOfficeEngineers(actor);
   const people =
-    scope === 'office' ? engineers : scope === 'team' ? engineers.filter((e) => e.marketRegion === id) : engineers.filter((e) => e.id === id);
+    scope === 'office' ? engineers : scope === 'team' ? engineers.filter((e) => (team ? team.memberUserIds.has(e.id) : e.marketRegion === id)) : engineers.filter((e) => e.id === id);
+  const ofVip = team ? [] : people.map((p) => p.id);
   if (scope === 'engineer' && people.length === 0) throw new QuotationFlowError('That engineer is not in the Technical Office.', 'NOT_FOUND');
   const peopleIds = new Set(people.map((p) => p.id));
   const region: QuotationMarketRegion | null = scope === 'team' ? (id as QuotationMarketRegion) : null;
@@ -233,12 +252,12 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     }),
     prisma.technicalOfficeRequest.groupBy({
       by: ['assignedToUserId'],
-      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: { in: [...peopleIds] } },
+      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: { in: ofVip } },
       _count: { _all: true },
     }),
     // The VIP rows these people hold, one per inquiry, as the Assign screen lists them (held by anyone for the office).
     prisma.technicalOfficeRequest.findMany({
-      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: scope === 'office' ? { not: null } : { in: [...peopleIds] } },
+      where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: scope === 'office' ? { not: null } : { in: ofVip } },
       select: { id: true, inquiryId: true },
     }),
   ]);
@@ -363,6 +382,8 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
   return {
     scope,
     id: scope === 'office' ? null : id,
+    /** For a Section Head: the regions of the own team, the only team pages they open. */
+    ...(team ? { ownRegions: [...team.regions] } : {}),
     label,
     generatedAt: now.toISOString(),
     today,

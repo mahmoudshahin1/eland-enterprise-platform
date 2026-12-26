@@ -8,6 +8,7 @@ import {
 import { dateCovers, formatDateOnlyUtc, parseDateOnly } from './shippingCostCanonical';
 import { ALARM_DISCOUNT_ABOVE_LIMIT, ALARM_FALLBACK_0PCT_MARGIN, ALARM_MARGIN_BELOW_MINIMUM, ALARM_PRICE_BELOW_COST, ALARM_ZERO_MATERIAL_COST, ALARM_ZERO_SELLING_PRICE } from './pricingAlarms';
 import { DEFAULT_MAX_DISCOUNT_PERCENT } from './salesPriceTerms';
+import { sameCurrency } from './currencyConversion';
 
 export const PRICING_MONEY_DECIMAL_PLACES = 2;
 
@@ -46,6 +47,8 @@ export interface PricingResolutionRequest {
   requestedDiscountPercentage?: number;
   /** The margin on the price Sales entered (percent): used instead of the pricing rule's own percentage. */
   enteredMarginPercentage?: number | null;
+  /** VIP: a rule counts only in the very code of the quotation, as before. Ordinary: LE and EGP are one currency. */
+  exactCurrency?: boolean;
 }
 
 export interface StoredPricingRule {
@@ -355,6 +358,7 @@ export function resolvePricingRule(
     cableFamily?: string;
     currency: string;
     pricingDate?: Date;
+    exactCurrency?: boolean;
   },
   approvedRules: StoredPricingRule[]
 ): ResolvedPricingRuleResult {
@@ -454,7 +458,9 @@ export function resolvePricingRule(
     const matched = candidateRules.filter(matcher.filter);
     if (!matched.length) continue;
 
-    const currencyMatched = matched.filter((r) => r.currency.toUpperCase() === reqCurrency);
+    // A rule in the quotation's own code wins; else, on an ordinary quotation, one in the same currency's other code (LE, EGP).
+    const exact = matched.filter((r) => r.currency.toUpperCase() === reqCurrency);
+    const currencyMatched = exact.length || req.exactCurrency ? exact : matched.filter((r) => sameCurrency(r.currency, reqCurrency));
     if (!currencyMatched.length) {
       sawCurrencyMismatch = true;
       continue;
@@ -573,6 +579,7 @@ export function calculateCommercialSellingPrice(
       cableFamily: req.cableFamily,
       currency: req.currency,
       pricingDate: req.pricingDate,
+      exactCurrency: req.exactCurrency,
     },
     context.approvedPricingRules
   );
@@ -694,7 +701,8 @@ export function calculateCommercialSellingPrice(
     pricingStatus: approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
     materialCost: Number(cost),
     materialCostExact: cost.toFixed(),
-    currency: selectedRule.currency,
+    // The price is in the quotation's own code, also when the rule is stored under the other one.
+    currency: selectedRule.currency.toUpperCase() === req.currency.toUpperCase() ? selectedRule.currency : req.currency,
     quantity,
     lengthMeters,
     lengthKm,

@@ -1,0 +1,10 @@
+// What the flow check found in the application, in the owner's words. A check that differs for one of these reasons is
+// shown as "known" and does not fail the run. When the application is fixed, take the entry out: the check is strict
+// again, because lib.mjs accepts a known difference only while its finding is listed here. `in: 'data'`: seen while the
+// data is entered, not in a scenario. `sometimes`: does not happen in every run.
+export const FINDINGS = {
+  F3: { level: 'medium', title: 'هالك القطع محسوب مرة واحدة مهما كان عدد الدرامات', what: 'الشاشة بتقول "أمتار بتضيع في كل قطعة"، والحساب بيعدّها مرة واحدة للسطر كله. الفرق صغير في التجربة، وبيكبر مع عدد الدرامات.', fix: 'محتاج قرار: يتضرب في عدد القطع، ولا ده اللي بتحسبوه فعلًا؟' },
+  F8: { level: 'medium', title: 'السيلز شايف إجمالي تكلفة الكابل', what: 'خانة Value في Files & cables عند السيلز فيها تكلفة الكابل كاملة. تفاصيل التكلفة مستخبية زي ما اتفقنا، بس الإجمالي ظاهر.', fix: 'محتاج قرار: الإجمالي يستخبى، ولا الخانة تبقى سعر البيع؟' },
+};
+/** What a person asks for and this run does not press. */
+export const NOT_COVERED = ['طلبات الـ VIP', 'الطلب المستعجل (Urgent)', 'الـ Lagging والبالتات (Packing)', 'رد العميل من بوابة العملاء', 'الإشعارات جوه السيستم (الجرس)', 'ملف PDF أو صورة من العميل بدل الإكسيل', 'سؤال للكوستنج من غير ترجيع', 'أقل مارجن وحد خصم خاص بالقاعدة', 'هالك من طول الدرام', 'ترتيب الـ containers بالإيد', 'التصدير لأفريقيا', 'الكابلات والأسعار الحقيقية'];

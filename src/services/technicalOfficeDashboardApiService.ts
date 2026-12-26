@@ -136,7 +136,7 @@ export interface AssignSummary {
 // --- Manager insights ------------------------------------------------------------------------
 
 export type LiveCard = 'late' | 'atProcurement' | 'returnedToSales' | 'inBox';
-export type AttentionTarget = { screen: 'live'; card: LiveCard } | { screen: 'assign'; view: AssignView; source?: AssignSource; sentBefore?: string };
+export type AttentionTarget = { screen: 'live'; card: LiveCard } | { screen: 'assign'; view: AssignView; source?: AssignSource; sentBefore?: string } | { screen: 'cables' };
 export type AttentionTone = 'critical' | 'warning' | 'info';
 
 export interface AttentionItem {
@@ -206,6 +206,8 @@ export interface FollowUpLoadRow {
 export interface FollowUpPage {
   scope: FollowUpScope;
   id: string | null;
+  /** For a Section Head: the regions of the own team, the only team pages they open. */
+  ownRegions?: MarketRegion[];
   label: string;
   generatedAt: string;
   today: string;

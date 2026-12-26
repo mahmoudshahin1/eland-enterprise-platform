@@ -15,6 +15,8 @@ export const RawGrid: React.FC<{
   onDeactivate: (code: string) => void;
 }> = ({ rms, q, setQ, jwtToken, onDeactivate }) => {
   const rows = rms.filter((r) => `${r.rawMaterialCode} ${r.description}`.toLowerCase().includes(q.toLowerCase()));
+  // The server leaves the prices out for everyone but Costing.
+  const priced = !rms.some((r) => r.priceHidden);
   return (
     <GridCard
       title={`Raw Materials (${rows.length.toLocaleString('en-US')})`}
@@ -32,7 +34,7 @@ export const RawGrid: React.FC<{
           <Th>Description</Th>
           <Th>Unit</Th>
           <Th>Currency</Th>
-          <Th numeric>Price</Th>
+          {priced && <Th numeric>Price</Th>}
           <Th>Status</Th>
           <Th>Actions</Th>
         </Tr>
@@ -44,7 +46,9 @@ export const RawGrid: React.FC<{
             <Td>{r.description}</Td>
             <Td>{r.uom}</Td>
             <Td>{r.currency || '—'}</Td>
-            <Td numeric>{r.priceHidden ? <span className="text-muted">For Costing</span> : r.priceStatus === 'PRICE_NOT_CONFIGURED' ? <Badge tone="warning" className="whitespace-nowrap">No price set</Badge> : figure(r.price)}</Td>
+            {priced && (
+              <Td numeric>{r.priceStatus === 'PRICE_NOT_CONFIGURED' ? <Badge tone="warning" className="whitespace-nowrap">No price set</Badge> : figure(r.price)}</Td>
+            )}
             <Td><Badge tone={inUseTone(r.status)}>{sentence(r.status)}</Badge></Td>
             <Td>{r.status === 'ACTIVE' && <RemoveButton onClick={() => onDeactivate(r.rawMaterialCode)}>Deactivate</RemoveButton>}</Td>
           </Tr>

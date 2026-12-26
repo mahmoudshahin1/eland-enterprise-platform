@@ -1,6 +1,8 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
 import { internalOfferReference } from '../../domain/quotationDraftNumber';
-import React from 'react';
+import React, { useState } from 'react';
+import { Paperclip } from 'lucide-react';
+import { downloadInquiryAttachment } from '../../services/commercialInquiryApiService';
 import type { SalesDetailDto, SalesLineDto } from '../../services/salesWorkbenchApiService';
 import { CostSheetBreakdownView } from '../costing/costsheet/CostSheetBreakdownView';
 import { asCostSheetPreview } from '../costing/costsheet/costSheetPreviewTypes';
@@ -33,6 +35,31 @@ export const InquiryFacts: React.FC<{ detail: SalesDetailDto }> = ({ detail }) =
           : []),
       ]}
     />
+  );
+};
+
+/** The files the customer sent with an ordinary request; Sales opens them here and sends the request on from the quotation. */
+export const RequestFiles: React.FC<{ inquiryId: string; files: NonNullable<SalesDetailDto['requestFiles']>; token: string | null }> = ({ inquiryId, files, token }) => {
+  const [error, setError] = useState<string | null>(null);
+  if (files.length === 0) return <p className="text-[14px] text-muted">The customer sent cable lines and no file.</p>;
+  const open = (file: { id: string; fileName: string }) => {
+    setError(null);
+    downloadInquiryAttachment(token ?? '', inquiryId, file).catch(() => setError(`${file.fileName} could not be opened. Try again.`));
+  };
+  return (
+    <div className="space-y-1.5" data-testid="sales-request-files">
+      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+        {files.map((f) => (
+          <li key={f.id}>
+            <button type="button" className="eq-btn2" onClick={() => open(f)}>
+              <Paperclip className="h-3.5 w-3.5" aria-hidden />
+              {f.fileName}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert" className="m-0 text-xs text-accent-700">{error}</p>}
+    </div>
   );
 };
 

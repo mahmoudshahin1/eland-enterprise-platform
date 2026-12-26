@@ -19,7 +19,7 @@ import {
   salesQuotationTotals,
   type InquiryCommercialTotals,
 } from '../domain/inquiryGrandTotal';
-import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import { isOrdinaryQuotation } from '../domain/customerRequest';
 import type { OfferFreightCoverage } from '../domain/offerFreightCoverage';
 import {
   appendAoaSheet,
@@ -34,7 +34,7 @@ import {
  * inside the cable prices (commercialFreightCoverage) is not estimated again.
  */
 export function inquiryExportCommercialTotals(input: {
-  projected: { commercialProductsTotal?: unknown; commercialMetadata?: unknown };
+  projected: { id?: string; commercialProductsTotal?: unknown; commercialMetadata?: unknown };
   lines: unknown[];
   includeInternal: boolean;
   destination: string | null;
@@ -65,8 +65,8 @@ export function inquiryExportCommercialTotals(input: {
     // Freight already inside the cable prices is not estimated again, as on the screens.
     freightCoverage: input.freightCoverage,
   });
-  // A Sales quotation charges only what its offer says: the freight Costing entered and no estimate, as on its page.
-  return { totals: isSalesQuotationRecord(meta) ? salesQuotationTotals(estimated, meta, (input.projected as { currency?: string | null }).currency) : estimated, containerType };
+  // An ordinary quotation charges only what its offer says: the freight Costing entered and no estimate, as on its page.
+  return { totals: isOrdinaryQuotation(input.projected) ? salesQuotationTotals(estimated, meta, (input.projected as { currency?: string | null }).currency) : estimated, containerType };
 }
 
 /**

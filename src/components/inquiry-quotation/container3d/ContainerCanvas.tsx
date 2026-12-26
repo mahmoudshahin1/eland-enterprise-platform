@@ -4,6 +4,7 @@ import { Maximize2, Minimize2, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-reac
 import type { CertifiedContainerResult, PlacedDrumPosition, StuffingMethod } from '../../../domain/energyaCertifiedContainerStudyEngine';
 import { CONTAINER_VIEW_PRESETS, type ContainerViewPreset } from './CameraPresets';
 import { ContainerScene, type ContainerZoomRequest } from './ContainerScene';
+import { SceneLabelLayer, useSceneLabelLayer } from './SceneLabel';
 
 const hudButton =
   'inline-flex items-center gap-1 rounded-field border border-white/15 bg-brand-900/70 px-2.5 py-1.5 text-[12px] font-semibold text-slate-100 hover:bg-brand-900';
@@ -26,6 +27,7 @@ export default function ContainerCanvas({
   onPresetChange: (preset: ContainerViewPreset) => void;
 }) {
   const shell = useRef<HTMLDivElement>(null);
+  const labels = useSceneLabelLayer();
   const [fullscreen, setFullscreen] = useState(false);
   const [zoom, setZoom] = useState<ContainerZoomRequest>({ id: 0, direction: 0 });
   const [selectedDrum, setSelectedDrum] = useState<PlacedDrumPosition | null>(null);
@@ -61,6 +63,7 @@ export default function ContainerCanvas({
         camera={{ position: [6, 4, -4], fov: 40, near: 0.1, far: 200 }}
         gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
       >
+        <SceneLabelLayer layer={labels.layer}>
         <ContainerScene
           container={container}
           heightM={heightM}
@@ -72,7 +75,9 @@ export default function ContainerCanvas({
           onSelectDrum={setSelectedDrum}
           zoom={zoom}
         />
+        </SceneLabelLayer>
       </Canvas>
+      {labels.element}
       <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-slate-300">
         <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">Grid: 1 m sections</span>
         <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">

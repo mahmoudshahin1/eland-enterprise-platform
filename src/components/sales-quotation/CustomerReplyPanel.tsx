@@ -11,7 +11,7 @@ const decisionLabel = (d: string) => CUSTOMER_DECISION_LABEL[d as CustomerDecisi
 /**
  * B2, on the Offer section: the customer's reply to the issued offer (from the portal, or recorded by Sales on the
  * customer's behalf with who recorded it and when), and the Sales outcome once closed as lost. While nobody replied it
- * shows nothing, or one line when the customer decides on the portal or no customer record is linked (so Sales has no
+ * shows nothing, or one line when a VIP customer decides on the portal or no customer record is linked (so Sales has no
  * reply step). The steps themselves are the header's buttons.
  */
 export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null; loadError?: string | null }> = ({ reply, loadError }) => {
@@ -23,7 +23,7 @@ export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null;
     );
   }
   if (!reply?.decision) {
-    // Why Sales has no reply step on this quotation: the customer decides on the portal, or no customer record is linked.
+    // Why Sales has no reply step on this quotation: a VIP customer decides on the portal, or no customer record is linked.
     const note = customerReplyNoteForSales(reply);
     return note ? (
       <p className="rounded-field border border-line bg-white px-3.5 py-2.5 text-[14px] text-ink" data-testid="customer-reply-note">
@@ -38,9 +38,9 @@ export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null;
       <h2 className="eq-h2">
         Customer reply: <span data-testid="customer-reply-decision">{decisionLabel(reply.decision.decision)}</span>
       </h2>
-      {record?.customerReference && (
+      {(record?.customerReference || record?.customerDecisionDate) && (
         <p>
-          PO / reference <span className="font-semibold">{record.customerReference}</span>
+          {record.customerReference ? <>PO / reference <span className="font-semibold">{record.customerReference}</span></> : 'No PO / reference'}
           {record.customerDecisionDate && <> · dated {record.customerDecisionDate}</>}
         </p>
       )}

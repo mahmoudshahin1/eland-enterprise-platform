@@ -127,6 +127,8 @@ interface DrumSelectionWorkflowPanelProps {
   compact?: boolean;
   /** Pre-fills Total Required Length (m), e.g. with the current inquiry line length. */
   initialTotalRequiredM?: number | null;
+  /** The longest piece production makes of the cable: the automatic choice gives no longer one. Left out: what the drums hold. */
+  maxPieceM?: number | null;
   /**
    * Saves a changed Total Required Length (called on blur and before Confirm). It must only store the total:
    * the rows being edited here stay untouched.
@@ -179,6 +181,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   savedRows = null,
   compact = false,
   initialTotalRequiredM = null,
+  maxPieceM = null,
   onTotalRequiredCommit,
   controlRef,
   tolerance = null,
@@ -735,6 +738,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                 totalOrderLengthM: targetTotalM,
                 cableTolerancePercent: autoTol,
                 drumTolerancePercent: 0,
+                ...(maxPieceM != null && maxPieceM > 0 ? { maxPieceM } : {}),
               },
               { token: jwtTokenRef.current, signal }
             )
@@ -865,7 +869,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
     } finally {
       if (!signal?.aborted) setBusy(false);
     }
-  }, [rows, cableToleranceReady, autoTol, cableInput, targetTotalM]);
+  }, [rows, cableToleranceReady, autoTol, cableInput, targetTotalM, maxPieceM]);
 
   const runAutomaticRef = useRef(runAutomatic);
   runAutomaticRef.current = runAutomatic;

@@ -330,7 +330,7 @@ export async function listReleaseQueue(actor: RequestActor, stage?: string) {
   assertCap(actor, 'view', 'view order release');
   const confirmed = await db().epcSalesOrder.findMany({
     where: { status: 'CONFIRMED' },
-    include: { lines: true, release: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, release: true },
     orderBy: { createdAt: 'desc' },
     take: 300,
   });

@@ -9,6 +9,7 @@ import {
 import { evaluateCableCostingReadiness } from './governanceRepository';
 import type { CableCostingReadiness } from '../services/bomGovernanceService';
 import { computeProductionReadiness } from './productionReadiness';
+import { sameCurrency } from '../domain/currencyConversion';
 import { loadDecision5SignOff } from './decision5SignOff';
 
 function requirePrisma() {
@@ -544,7 +545,7 @@ export async function previewGovernedCostingBulk(
       const rate = Number(cell(row, 'Rate to Base', 'Rate'));
       const rowNumber = i + 2;
       const hit = existing.find(
-        (r) => r.fromCurrency.toUpperCase() === from && r.toCurrency.toUpperCase() === to
+        (r) => sameCurrency(r.fromCurrency, from) && sameCurrency(r.toCurrency, to)
       );
       if (!from || !Number.isFinite(rate) || rate <= 0) {
         errors.push({ rowNumber, code: 'VALIDATION_ERROR', message: 'Currency and positive Rate to Base are required.' });

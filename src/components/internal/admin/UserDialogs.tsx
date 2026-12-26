@@ -174,7 +174,7 @@ export const EditUserDialog: React.FC<
             Head of Sales (sees every region's Sales dashboard)
           </CheckField>
           <CheckField checked={isSectionHead} onChange={(e) => setIsSectionHead(e.target.checked)} data-testid="section-head-checkbox">
-            Technical Office Section Head (a label only; import approval comes from the Technical Office Manager role)
+            Technical Office Section Head (assigns quotations and decides new cables, for the own team only; set the team in Organization)
           </CheckField>
         </div>
       </Group>

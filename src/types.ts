@@ -138,6 +138,8 @@ export interface MasterCableCatalogItem {
   priceConfigured?: boolean;
   elandItemNumber?: string;
   sourceBatch?: string;
+  /** The cable's last change when it was read: sent back with an edit, so an edit does not undo a change made meanwhile. */
+  updatedAt?: string;
   status?: 'ACTIVE' | 'INACTIVE' | 'SUPERSEDED';
   family?: string | null;
   insulation?: string | null;
@@ -504,7 +506,7 @@ export interface RawMaterialMasterRecord {
   price: number | null;
   currency?: string;
   priceStatus: 'CONFIGURED' | 'PRICE_NOT_CONFIGURED';
-  /** Set by the server for a reader who works with the material but not with its price. */
+  /** The reader is not Costing: the price was left out. */
   priceHidden?: true;
   /** DATA_REQUIRED when a numeric price has no source effective dates. */
   priceTemporalStatus?: 'EFFECTIVE' | 'DATA_REQUIRED' | 'PRICE_NOT_CONFIGURED';

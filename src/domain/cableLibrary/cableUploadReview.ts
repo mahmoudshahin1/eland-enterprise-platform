@@ -1,6 +1,6 @@
 /**
- * The cables read from C2 files on a quotation, as the engineer reviews them (pure): what differs from the Cable Master, and which item of the
- * Sales list each is for. Nothing here is a choice: the engineer sees it and presses Add.
+ * The cables read from C2 files on a quotation, as the engineer reviews them (pure): what differs from the Cable Master and from the line that
+ * has the cable already, and which item of the attached list each is for. Nothing here is a choice: the engineer sees it and confirms.
  */
 import { readCableParameters, type CableParams } from './cableParameters';
 import { sameBomQuantity } from './cableImport';
@@ -42,6 +42,35 @@ export function bomDifference(master: readonly BomLineLike[], file: readonly Bom
 }
 
 export const isSameBom = (d: BomDifference): boolean => d.added.length + d.removed.length + d.changed.length === 0;
+
+/** A cable's BOM and figures. An empty BOM or a missing figure states nothing, so it differs from nothing. */
+export interface CableDesign {
+  bom: readonly BomLineLike[];
+  weightKgKm: number | null;
+  diameterMm: number | null;
+}
+
+export interface DesignDifference extends BomDifference {
+  weight: { from: number; to: number } | null;
+  diameter: { from: number; to: number } | null;
+}
+
+const figure = (from: number | null, to: number | null) => (to && from && from > 0 && Math.abs(from - to) > 1e-6 ? { from, to } : null);
+
+/** What the second design says differently from the first; null when nothing. */
+export function designDifference(from: CableDesign, to: CableDesign): DesignDifference | null {
+  const bom = to.bom.length ? bomDifference(from.bom, to.bom) : { added: [], removed: [], changed: [] };
+  const weight = figure(from.weightKgKm, to.weightKgKm);
+  const diameter = figure(from.diameterMm, to.diameterMm);
+  return isSameBom(bom) && !weight && !diameter ? null : { ...bom, weight, diameter };
+}
+
+/** The line a cable that is on the quotation already updates unless the engineer chooses otherwise: the only one with its number. */
+export const lineToUpdate = <T extends { lineId: string }>(lines: readonly T[]): T | null => (lines.length === 1 ? lines[0] : null);
+
+/** Said when a cable is sent without a choice although it is on the quotation: it is never doubled in silence. */
+export const alreadyOnLineMessage = (materialNumber: string, lineNumbers: readonly number[]): string =>
+  `Cable ${materialNumber} is already on line ${lineNumbers.join(' and line ')}. Choose the line to update, or add it as a new line.`;
 
 export interface SalesItem {
   id: string;

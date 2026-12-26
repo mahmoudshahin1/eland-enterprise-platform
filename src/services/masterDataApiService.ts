@@ -447,6 +447,7 @@ function cableApiPayload(item: MasterCableCatalogItem): Record<string, unknown> 
     approxWeightKgKm: item.approxWeightKgKm,
     elandItemNumber: item.elandItemNumber,
     status: item.status || 'ACTIVE',
+    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
   };
 }
 

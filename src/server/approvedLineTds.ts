@@ -160,7 +160,7 @@ async function putApprovedTds(
 
 /** At Release, inside its transaction: every covered line without an engineer's upload gets the TDS approved now. */
 export async function attachApprovedTdsAtRelease(tx: Prisma.TransactionClient, inquiryId: string): Promise<void> {
-  const lines = await tx.commercialInquiryLine.findMany({ where: { inquiryId }, select: LINE_SELECT });
+  const lines = await tx.commercialInquiryLine.findMany({ where: { inquiryId }, select: LINE_SELECT, orderBy: { lineNumber: 'asc' } });
   await putApprovedTds(tx, lines, await approvedTdsOfLines(tx, lines), { otherSheets: true, superseded: true });
 }
 
@@ -178,7 +178,7 @@ export async function attachApprovedLineTds(inquiryId: string, actor: RequestAct
   const prisma = getPrisma();
   if (!prisma || !(await takesApprovedTds(prisma, inquiryId))) return [];
   const where = { inquiryId, materialNumber: { not: null }, ...(opts.onlyCustomLines ? { technicalOfficeRequestId: { not: null } } : {}) };
-  const lines = await prisma.commercialInquiryLine.findMany({ where, select: LINE_SELECT });
+  const lines = await prisma.commercialInquiryLine.findMany({ where, select: LINE_SELECT, orderBy: { lineNumber: 'asc' } });
   const covered = [...(await approvedTdsOfLines(prisma, lines)).values()].some((c) => c.tds);
   if (!covered) return [];
   return prisma.$transaction(
@@ -200,7 +200,7 @@ export async function attachApprovedLineTds(inquiryId: string, actor: RequestAct
       if (!version || inquiryWriteLockedReason(version)) return [];
       const issued = version.quotations.length > 0;
       const released = version.quotationFlow?.toStatus === 'RELEASED';
-      const fresh = await tx.commercialInquiryLine.findMany({ where, select: LINE_SELECT });
+      const fresh = await tx.commercialInquiryLine.findMany({ where, select: LINE_SELECT, orderBy: { lineNumber: 'asc' } });
       const written = await putApprovedTds(tx, fresh, await approvedTdsOfLines(tx, fresh), { otherSheets: !issued, superseded: !issued && !released });
       return written.map((l) => l.materialNumber as string);
     },

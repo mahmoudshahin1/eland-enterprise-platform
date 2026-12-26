@@ -156,6 +156,20 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     await page.unmount();
   });
 
+  it('says the longest piece production makes, marks a longer one, and asks the server for drums within it', async () => {
+    lines = [line({ productionLimitM: 300 })];
+    calls.length = 0;
+    const page = await mount(<TechQuoteCuttingRow {...props({ line: lines[0] })} />);
+    assert.match(page.byTestId('techquote-cutting-production-limit').textContent ?? '', /longest piece made: 300 m/);
+    assert.match(page.byTestId('techquote-cutting-too-long').textContent ?? '', /^400 m: longer than production makes of this cable in one piece \(300 m\)/);
+    await page.type(cutInputs(page.host)[0], '300');
+    assert.equal(page.all('[data-testid="techquote-cutting-too-long"]').length, 0);
+    await page.click(page.byTestId('techquote-suggest'));
+    const asked = calls.filter((c) => /\/drums\/optimize$/.test(c.url)).map((c) => c.body as { maxPieceM?: number });
+    assert.ok(asked.length > 0 && asked.every((b) => b.maxPieceM === 300), JSON.stringify(asked));
+    await page.unmount();
+  });
+
   it('negative: Save checks the drums against the required length first; nothing is sent until the engineer fixes it', async () => {
     lines = [line()];
     const page = await mount(<TechQuoteCuttingRow {...props()} />);

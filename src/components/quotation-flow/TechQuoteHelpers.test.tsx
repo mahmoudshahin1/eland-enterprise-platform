@@ -242,6 +242,9 @@ describe('TechQuote components', () => {
       linesNotReadyForCosting([{ lineNumber: 1, materialNumber: null, drumRows: 0 }, { lineNumber: 2, materialNumber: 'A', drumRows: 0 }]),
       'Before you release: choose the cable of line 1; save the Cutting & Drums of line 2.'
     );
+    const long = { lineNumber: 3, materialNumber: 'A', drumRows: 2, cuttingLengthsM: [3030, 2500, 3030] };
+    assert.equal(linesNotReadyForCosting([{ ...long, productionLimitM: 2500 }]), 'Before you release: split the 3,030 m piece of line 3 (this cable is made up to 2,500 m in one piece).');
+    assert.equal(linesNotReadyForCosting([{ ...long, productionLimitM: null }]), null, 'not known: Costing checks it');
     assert.match(missingTdsNote({ done: 0, total: 1, complete: false }, true) ?? '', /Urgent is approved, so Costing must upload it/);
   });
 

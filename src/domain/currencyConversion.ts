@@ -20,6 +20,10 @@ export function isConsumableGovernedFxStatus(workflowStatus?: string | null): bo
   return s === 'APPROVED' || s === 'ACTIVE';
 }
 
+/** Sent for approval only from these: a typed rate starts as a draft. The server and the screen ask the same. */
+export const FX_SUBMIT_FROM = ['DRAFT', 'VALIDATION'];
+export const canSubmitExchangeRate = (workflowStatus?: string | null): boolean => FX_SUBMIT_FROM.includes(String(workflowStatus || '').toUpperCase());
+
 export type FxRateSource =
   | 'SAME_CURRENCY'
   | 'INQUIRY_RAW_MATERIAL_RATE'
@@ -101,7 +105,6 @@ export interface FxSnapshotEntry {
   governedCode?: string;
 }
 
-/** Normalize LE ↔ EGP and trim. */
 /**
  * A CBE buy rate is stored only on a rate to LE (the CBE quotes foreign currencies in pounds). Null when allowed,
  * else the reason. `buyRate` null / undefined (none) is always allowed.
@@ -111,12 +114,34 @@ export function buyRateCurrencyError(toCurrency: string | null | undefined, buyR
   return normalizeCostingCurrency(toCurrency) === 'LE' ? null : 'A buy rate can only be stored on a rate to LE (Egyptian pound).';
 }
 
+/** Normalize LE ↔ EGP and trim. */
 export function normalizeCostingCurrency(currency?: string | null): string {
   const c = (currency || '').trim().toUpperCase();
   if (!c) return '';
   if (c === 'EGP') return 'LE';
   if (c === 'EURO') return 'EUR';
   return c;
+}
+
+/** One currency under two codes (LE and EGP) is the same currency. Two empty codes are not a match. */
+export function sameCurrency(a?: string | null, b?: string | null): boolean {
+  const code = normalizeCostingCurrency(a);
+  return code !== '' && code === normalizeCostingCurrency(b);
+}
+
+/** Every code a currency may be stored under, for a database filter: LE finds the rows saved as EGP too. */
+export function currencyCodesOf(currency?: string | null): string[] {
+  const raw = (currency || '').trim().toUpperCase();
+  const code = normalizeCostingCurrency(raw);
+  return Array.from(new Set([raw, code, ...(code === COMPANY_BASE_CURRENCY ? ['EGP'] : [])].filter(Boolean)));
+}
+
+/** True when every amount is in one currency. `exact`: LE and EGP are read as two currencies (VIP keeps this). */
+export function oneCurrencyOf(currencyCodes: readonly string[], options: { exact?: boolean } = {}): { ok: true; currencyCode: string } | { ok: false } {
+  const codes = currencyCodes.map((code) => String(code ?? '').trim()).filter(Boolean);
+  const [first] = codes;
+  if (!first || !codes.every((code) => code === first || (!options.exact && sameCurrency(code, first)))) return { ok: false };
+  return { ok: true, currencyCode: first };
 }
 
 function calendarDay(d: Date): string {

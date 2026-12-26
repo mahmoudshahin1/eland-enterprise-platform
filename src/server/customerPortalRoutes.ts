@@ -461,6 +461,7 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
                   take: 1,
                 },
               },
+              orderBy: { lineNumber: 'asc' },
             },
           },
         },

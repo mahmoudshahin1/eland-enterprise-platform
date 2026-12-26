@@ -17,6 +17,7 @@ import {
 import { appendAudit } from '../platform/audit/auditLogService';
 import { getPrisma } from './db';
 import { priceBasisFromPriceUom } from '../domain/priceUom';
+import { currencyCodesOf } from '../domain/currencyConversion';
 import { normalizeGovernedProcessStage } from '../domain/customCableBom';
 import {
   CABLE_MASTER_APPROVAL_VALIDATED,
@@ -1764,7 +1765,7 @@ export async function listGovernedRawMaterialPrices(filter?: {
   const where: Prisma.RawMaterialPriceWhereInput = {};
   if (filter?.rawMaterialCode) where.rawMaterialCode = filter.rawMaterialCode.toUpperCase();
   if (filter?.workflowStatus) where.workflowStatus = filter.workflowStatus as any;
-  if (filter?.currency) where.currency = filter.currency.toUpperCase();
+  if (filter?.currency) where.currency = { in: currencyCodesOf(filter.currency) };
   if (filter?.isCurrent !== undefined) where.isCurrent = filter.isCurrent;
 
   const rows = await prisma.rawMaterialPrice.findMany({

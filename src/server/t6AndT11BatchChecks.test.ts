@@ -143,6 +143,8 @@ describe('Phase 1 T6 and T11 checks', () => {
         currency: 'USD',
         isCurrent: true,
         versionNo: 1,
+        // The customer runs VIP: there Sales still adds cables (on an ordinary quotation it does not: owner decision, 26 Dec).
+        commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' },
       },
     });
     createdInquiryIds.push(inquiry.id);
@@ -189,7 +191,7 @@ describe('Phase 1 T6 and T11 checks', () => {
         currency: 'USD',
         isCurrent: true,
         versionNo: 1,
-        commercialMetadata: { workflowChannel: 'V2_CONFIGURATION' },
+        commercialMetadata: { workflowChannel: 'V2_CONFIGURATION', inquiryProcessCode: 'VIP_FAST_TRACK' },
         lines: {
           create: [{ lineNumber: 1, cableDescription: 'Custom V2 cable', requestedQuantity: 1 }],
         },

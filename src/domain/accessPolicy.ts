@@ -148,22 +148,10 @@ const isWrite = (method: string) => !['GET', 'HEAD', 'OPTIONS'].includes(method.
 /** The administrator, and a person who has only roles made in Administration. Such a role beside a department's own does not open the rest to that department. */
 const isOutsideTheTable = (roles: readonly string[]) => roles.includes('SYSTEM_ADMINISTRATOR') || (roles.length > 0 && !roles.some((r) => KNOWN_STAFF_ROLES.has(r)));
 
-/** Costs and margins: Costing works them out, Sales reads those of its own quotations (salesRecordScope.ts). The other departments work without them. */
-export function maySeeCosts(roleCodes: readonly string[]): boolean {
-  const roles = normalizeRoleCodes(roleCodes);
-  return !roles.some((r) => KNOWN_STAFF_ROLES.has(r)) || isOutsideTheTable(roles) || roles.some((r) => ([...COSTING, ...SALES] as string[]).includes(r));
-}
-
 /** What a Sales manager does and a representative does not: the CRM's settings and targets, and a direct order, which sets its own price. */
 export function isSalesManagement(roleCodes: readonly string[]): boolean {
   const roles = normalizeRoleCodes(roleCodes);
   return isOutsideTheTable(roles) || roles.includes(SALES_MANAGER[0]);
-}
-
-/** Costing works with the price of a material and Procurement answers it; the Technical Office works with the material without its price. */
-export function maySeeMaterialPrices(roleCodes: readonly string[]): boolean {
-  const roles = normalizeRoleCodes(roleCodes);
-  return isOutsideTheTable(roles) || roles.some((r) => ([...COSTING, ...PROCUREMENT] as string[]).includes(r));
 }
 
 export function isOpenPath(path: string): boolean {

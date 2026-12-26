@@ -7,6 +7,7 @@ import { costingEngineOf, freightForPrice, priceWithFreightOnTop, salesPriceCost
 import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
 import { pricedCostingCalculationId } from '../domain/costing/costSheetFreightPolicy';
 import {
+  offerDrumsText,
   offerLineToleranceLabel,
   offerToleranceClauseText,
   offerTolerancesDiffer,
@@ -29,6 +30,7 @@ import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import {
   CUSTOMER_REPLY_ON_BEHALF_KEY,
   customerReplySummary,
+  offerAlreadyAnswered,
   onBehalfDecidedBy,
   type CustomerDecisionActorKind,
   type CustomerReplyRecord,
@@ -382,7 +384,7 @@ export async function getV2CurrentQuotation(inquiryId: string, actor: RequestAct
   const prisma = requirePrisma();
   const quotation = await prisma.commercialQuotation.findFirst({
     where: { inquiryId: inquiry.id, isCurrent: true, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL },
-    include: { lines: { include: { pricingSnapshot: true } }, inquiry: true },
+    include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } }, inquiry: true },
     orderBy: { versionNo: 'desc' },
   });
   return quotation;
@@ -689,7 +691,7 @@ export async function createV2QuotationDraft(
       createdBy: actor.name || actor.email || 'user',
       lines: { create: lineCreates as Prisma.CommercialQuotationLineCreateWithoutQuotationInput[] },
     },
-    include: { lines: true, inquiry: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
     });
   }, { timeout: 20_000 });
   const isUniqueClash = (err: unknown) => (err as { code?: string })?.code === 'P2002';
@@ -861,6 +863,7 @@ export async function persistV2QuotationPricing(
         // A Sales quotation takes the saved margin and discount only, so the screen always shows what the price used.
         requestedDiscountPercentage: salesPrice ? lineTerms.discountPercent ?? undefined : options?.requestedDiscountPercentage,
         enteredMarginPercentage: lineTerms.marginPercent,
+        exactCurrency: !salesPrice,
       },
       { approvedPricingRules: storedRules }
     );
@@ -997,7 +1000,7 @@ export async function persistV2QuotationPricing(
             }
           : {}),
       },
-      include: { lines: { include: { pricingSnapshot: true } } },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
     });
     return { updated, pricedBySnapshot };
   };
@@ -1166,7 +1169,7 @@ export async function approveV2Quotation(
         // merged set of codes (see alarmApprovalMatches).
         pricingAlarmApprovedCodes: asJson(lockedAlarmSnapshot),
       },
-      include: { lines: { include: { pricingSnapshot: true } } },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
     });
   }, { timeout: 20_000 });
 
@@ -1358,7 +1361,7 @@ async function buildIssuedOfferForQuotation(
     const matNum = line.materialNumber || inqLine?.materialNumber;
     const subParts = [
       matNum ? `Code: ${matNum}` : null,
-      drumQty > 0 && cutM > 0 ? `${drumQty} Drums x ${cutM} m` : null,
+      offerDrumsText(parsedSchedule?.rows, { count: drumQty, metres: cutM }, canCalculateInquiry(inquiry)),
     ].filter(Boolean);
     if (subParts.length > 0 && !itemDescription.includes('Code:')) {
       itemDescription = `${itemDescription}\n${subParts.join(' · ')}`;
@@ -1514,6 +1517,7 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
           drumSchedule: true,
           drumType: true,
         },
+        orderBy: { lineNumber: 'asc' },
       },
     },
   });
@@ -1698,7 +1702,7 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
           ? {}
           : { shipTo: commercialOfferSnapshot.destination }),
       },
-      include: { lines: { include: { pricingSnapshot: true } } },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
     });
 
     let inquiryStatus = inquiry.status;
@@ -1951,7 +1955,7 @@ export async function reviseV2Quotation(
           ),
         },
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
 
     await tx.commercialQuotation.update({
@@ -1982,7 +1986,7 @@ export async function getV2QuotationById(quotationId: string, actor: RequestActo
       OR: [{ id: quotationId }, { quotationNumber: quotationId, isCurrent: true, supersededByQuotationId: null }],
       workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL,
     },
-    include: { lines: { include: { pricingSnapshot: true } }, inquiry: true },
+    include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } }, inquiry: true },
     orderBy: { versionNo: 'desc' },
   });
   if (!quotation) throwCode('Quotation not found.', 'NOT_FOUND');
@@ -2060,7 +2064,7 @@ async function syncVipDraftLinesFromInquiry(
   const prisma = requirePrisma();
   const quotation = await prisma.commercialQuotation.findUnique({
     where: { id: quotationId },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
   if (!quotation) return;
   const liveIds = new Set(inquiry.lines.map((line) => line.id));
@@ -2112,7 +2116,7 @@ async function appendInquiryLinesMissingFromDraft(
   const prisma = requirePrisma();
   const quotation = await prisma.commercialQuotation.findUnique({
     where: { id: quotationId },
-    include: { lines: { select: { inquiryLineId: true } } },
+    include: { lines: { select: { inquiryLineId: true }, orderBy: { lineNumber: 'asc' } } },
   });
   if (!quotation) return;
   const linked = new Set(quotation.lines.map((line) => line.inquiryLineId).filter(Boolean));
@@ -2214,7 +2218,7 @@ export async function returnV2Quotation(
       commercialPricingStatus: quotation.commercialPricingStatus === 'PRICING_APPROVED' ? 'PRICED' : quotation.commercialPricingStatus,
       commercialOfferStatus: 'RETURNED',
     },
-    include: { lines: { include: { pricingSnapshot: true } } },
+    include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
   });
 
   await appendServerAudit({
@@ -2345,7 +2349,7 @@ export async function recordCustomerQuotationDecision(
     throwCode('Only issued quotations can be accepted, rejected, or clarified.', 'UNAUTHORIZED');
   }
   if (quotation.customerDecision === 'ACCEPT' || quotation.customerDecision === 'REJECT') {
-    throwCode(`Quotation already ${quotation.customerDecision}.`, 'CONFLICT');
+    throwCode(offerAlreadyAnswered(quotation.customerDecision), 'CONFLICT');
   }
 
   const prisma = requirePrisma();
@@ -2362,6 +2366,10 @@ export async function recordCustomerQuotationDecision(
     // Owner decision 4: checked again inside the update, so a version superseded meanwhile cannot decide.
     inquiry: { isCurrent: true },
   };
+
+  /** The answer that won, for the one that came a moment later (the customer on the portal, or Sales). */
+  const decisionNow = async (db: Pick<Prisma.TransactionClient, 'commercialQuotation'>) =>
+    (await db.commercialQuotation.findUnique({ where: { id: quotation.id }, select: { customerDecision: true } }))?.customerDecision;
 
   let updated: Omit<NonNullable<Awaited<ReturnType<typeof getV2CurrentQuotation>>>, 'inquiry'>;
 
@@ -2397,7 +2405,7 @@ export async function recordCustomerQuotationDecision(
         });
         if (gated.count === 0) {
           await throwIfVersionSuperseded(tx, inquiry.id);
-          throwCode('Quotation already ACCEPT.', 'CONFLICT');
+          throwCode(offerAlreadyAnswered(await decisionNow(tx)), 'CONFLICT');
         }
 
         const quoteRow = await tx.commercialQuotation.findUniqueOrThrow({
@@ -2451,7 +2459,7 @@ export async function recordCustomerQuotationDecision(
     } catch (err) {
       const coded = err as Error & { code?: string };
       if (coded.code === 'P2002') {
-        throwCode('Quotation already ACCEPT.', 'CONFLICT');
+        throwCode(offerAlreadyAnswered(await decisionNow(prisma)), 'CONFLICT');
       }
       throw err;
     }
@@ -2477,7 +2485,7 @@ export async function recordCustomerQuotationDecision(
       });
       if (gated.count === 0) {
         await throwIfVersionSuperseded(db, inquiry.id);
-        throwCode(`Quotation already ${quotation.customerDecision || 'decided'}.`, 'CONFLICT');
+        throwCode(offerAlreadyAnswered(await decisionNow(db)), 'CONFLICT');
       }
       if (onBehalf) await writeCustomerReplyRecord(db, inquiry.id, onBehalf);
     };
@@ -2486,7 +2494,7 @@ export async function recordCustomerQuotationDecision(
     else await decideOpen(prisma as unknown as Prisma.TransactionClient);
     updated = await prisma.commercialQuotation.findUniqueOrThrow({
       where: { id: quotation.id },
-      include: { lines: { include: { pricingSnapshot: true } }, inquiry: true },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } }, inquiry: true },
     });
   }
 

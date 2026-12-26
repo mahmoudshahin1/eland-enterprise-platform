@@ -19,9 +19,10 @@ export function flowRolesOf(user: FlowUser | null | undefined): FlowActorRoles {
 }
 
 /** The steps this user may take on a list row right now. */
-export function rowFlowActions(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holderUserId'>, user: FlowUser | null | undefined): FlowAction[] {
+export function rowFlowActions(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holderUserId' | 'canAssign'>, user: FlowUser | null | undefined): FlowAction[] {
   if (!user?.id) return [];
-  return availableFlowActions({ stage: row.stage, toStatus: row.toStatus, holderUserId: row.holderUserId }, user.id, flowRolesOf(user));
+  // A Section Head assigns the rows the server marked as the own team's.
+  return availableFlowActions({ stage: row.stage, toStatus: row.toStatus, holderUserId: row.holderUserId }, user.id, flowRolesOf(user), row.canAssign ? { sectionHeadRefusal: null } : {});
 }
 
 /** True when the server said someone else changed or took the quotation first (HTTP 409). */
@@ -153,12 +154,12 @@ export function filterIsSet(f: FlowFilterValue): boolean {
 // ---------------------------------------------------------------------------------------------
 // The engineer box: the cards are the filter (no tabs). Items 15, 17, 31.
 
-export type EngineerCard = 'inBox' | 'myWork' | 'onHold' | 'nearLimit' | 'late' | 'doneToday';
+export type EngineerCard = 'inBox' | 'myWork' | 'onHold' | 'nearLimit' | 'late' | 'doneToday' | 'team';
 
 export interface EngineerCardView {
   card: EngineerCard;
   /** The Technical Office list scope the card opens. */
-  scope: 'box' | 'mine' | 'all' | 'done_today';
+  scope: 'box' | 'mine' | 'all' | 'done_today' | 'team';
   label: string;
   /** Fixed by the card: the More filters panel does not offer them. */
   status: string;
@@ -172,7 +173,8 @@ export interface EngineerCardView {
 export const ENGINEER_CARDS: EngineerCard[] = ['inBox', 'myWork', 'onHold', 'nearLimit', 'late', 'doneToday'];
 
 export function isEngineerCard(value: unknown): value is EngineerCard {
-  return typeof value === 'string' && (ENGINEER_CARDS as string[]).includes(value);
+  // "team" is a Section Head's own card; the server refuses its list to anyone else.
+  return typeof value === 'string' && (value === 'team' || (ENGINEER_CARDS as string[]).includes(value));
 }
 
 /** What a click on one of the engineer's cards lists. */
@@ -189,6 +191,8 @@ export function engineerCardView(card: EngineerCard): EngineerCardView {
       return { card, scope: 'mine', label: 'Mine close to the limit', ...base, nearOnly: true, statuses: [], emptyText: 'None of yours is close to the limit.' };
     case 'late':
       return { card, scope: 'all', label: 'Late', ...base, lateOnly: true, statuses: ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'], emptyText: 'Nothing is late.' };
+    case 'team':
+      return { card, scope: 'team', label: "My team's quotations", ...base, statuses: ['IN_BOX', 'IN_PROGRESS', 'ON_HOLD', 'AT_PROCUREMENT'], emptyText: 'Your team has no open quotation.' };
     case 'doneToday':
       return { card, scope: 'done_today', label: 'Done today (mine)', ...base, statuses: ['RELEASED', 'RETURNED_TO_SALES', 'REJECTED'], emptyText: 'You finished nothing yet today.' };
   }
@@ -198,7 +202,9 @@ export function engineerCardView(card: EngineerCard): EngineerCardView {
 export function engineerListQuery(view: EngineerCardView, f: FlowFilterValue): FlowListQuery {
   const q = filterQuery(f);
   const status = view.status || (q.status && view.statuses.includes(q.status) ? q.status : '');
-  return { ...q, scope: view.scope, status, lateOnly: view.lateOnly, nearOnly: view.nearOnly };
+  // The team's list may be opened on what is late or close to the limit.
+  const due = view.card === 'team' ? { lateOnly: q.lateOnly, nearOnly: q.nearOnly } : { lateOnly: view.lateOnly, nearOnly: view.nearOnly };
+  return { ...q, scope: view.scope, status, ...due };
 }
 
 /** Statuses the Status filter offers on an open list and a finished list. */
@@ -210,7 +216,7 @@ export const LIST_STATUSES = {
 /** Steps a list row offers besides Open and Take: Assign (manager), Delegate and Return to box (holder). */
 export const ROW_DIALOG_ACTIONS: FlowAction[] = ['assign', 'delegate', 'return_to_box'];
 
-export function rowDialogActions(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holderUserId'>, user: FlowUser | null | undefined): FlowAction[] {
+export function rowDialogActions(row: Pick<FlowListRow, 'stage' | 'toStatus' | 'holderUserId' | 'canAssign'>, user: FlowUser | null | undefined): FlowAction[] {
   const allowed = rowFlowActions(row, user);
   // The manager may also delegate or return what someone else holds; the row keeps that to Assign.
   const holder = Boolean(user?.id && row.holderUserId === user.id);

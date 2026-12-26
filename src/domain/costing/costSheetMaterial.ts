@@ -2,6 +2,7 @@
  * CostSheet material costing: rate(), curTier(), tierAdj(), matKg().
  * Ported 1:1 from OneFlow CostSheet.html (read-only reference); same operation order so the floats match.
  */
+import { sameCurrency } from '../currencyConversion';
 import {
   COST_SHEET_BASE_CURRENCY,
   type CostSheetFxBasis,
@@ -25,8 +26,7 @@ export interface CostSheetMaterialContext extends CostSheetRateContext {
 }
 
 export function isBaseCurrency(code: string | null | undefined): boolean {
-  const c = String(code ?? '').trim().toUpperCase();
-  return c === COST_SHEET_BASE_CURRENCY || c === 'EGP';
+  return sameCurrency(code, COST_SHEET_BASE_CURRENCY);
 }
 
 /** Base currency per unit of `code` (NaN when no rate is configured). */

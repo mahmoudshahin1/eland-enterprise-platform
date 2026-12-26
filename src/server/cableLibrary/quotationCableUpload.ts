@@ -4,7 +4,9 @@
  *   reviewCableFiles     reads the BOM files and says of each cable: new, in the master, in the master with another BOM, or to be checked;
  *                        with its TDS by file name and the item of the Sales list it seems to be for. Nothing is written.
  *   reviewCableNumbers   the same answer for cables of the master named by their numbers.
- *   addReviewedCables    writes what the engineer reviewed, all or nothing: the lines, and an import that waits for the master beside them.
+ *                        A cable that is on a line already says so, with what differs (quotationLineUpdate).
+ *   addReviewedCables    writes what the engineer reviewed, all or nothing: the lines, new or updated as the engineer chose, and an import that
+ *                        waits for the master beside them.
  *   addCableTds          the TDS of an added cable: on its line, and with its import.
  *
  * The server compares again when it writes; what the browser says about the state of a cable is not used.
@@ -13,7 +15,7 @@ import { Prisma } from '@prisma/client';
 import type { RequestActor } from '../auth';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
-import { bomDifference, isSameBom, suggestSalesItems, type BomDifference } from '../../domain/cableLibrary/cableUploadReview';
+import { bomDifference, designDifference, isSameBom, lineToUpdate, suggestSalesItems, type CableDesign, type DesignDifference } from '../../domain/cableLibrary/cableUploadReview';
 import type { BomUnit, ReadBomLine } from '../../domain/cableLibrary/bomFileReader';
 import type { CableParams } from '../../domain/cableLibrary/cableParameters';
 import { CABLE_UPLOAD_MAX_CABLES, tooManyCablesMessage } from '../../domain/cableLibrary/cableDocumentSplit';
@@ -23,13 +25,15 @@ import { isQuotableCableApproval } from '../../domain/cableLibrary/lineNewCable'
 import { lengthMetersOf } from '../../domain/rfqIntakeAgent';
 import { validateEnglishOnlyText } from '../../domain/englishOnlyValidation';
 import { getAdminSetting } from '../platform/settingsRegistry';
-import { getTechnicalOfficeQuotation, loadWritableInquiry, recordTechnicalActivity, requireEngineer, uploadTechnicalOffer } from '../quotationFlowTechnicalRepository';
+import { assertWritable, getTechnicalOfficeQuotation, loadWritableInquiry, recordTechnicalActivity, requireEngineer, uploadTechnicalOffer } from '../quotationFlowTechnicalRepository';
 import { TWICE_REASON, missingFigures, readCableFiles, sourceOfCables, storedMaterialCodes, type CableToStage } from './cableImportFiles';
 import { currentBomLinesOf, stagedBomOf } from './cableImportLive';
-import { addNewMaterials, createImportedCables } from './cableImportNewCables';
+import { addNewMaterials, createImportedCables, replaceWaitingCable } from './cableImportNewCables';
 import { stageCableImport } from './cableImportService';
 import { addImportTds, matchImportTds } from './cableImportTdsService';
 import { writeProposedVersion } from './quotationCableMaster';
+import { chosenLine, lineOfCableView, linesOfCables, lockUploadsOf, readLineChoice, updateLineInTx, updatedLineWords, withdrawReplaced, type LineChoice, type LineOfCable, type LineOfCableView, type UpdatedLine } from './quotationLineUpdate';
+import { replaceBuiltCable, tellBuiltCableWaits } from './quotationNewCableService';
 
 export type ReviewState = 'NEW' | 'IN_MASTER' | 'IN_MASTER_DIFFERS' | 'CHECK';
 
@@ -47,12 +51,18 @@ export interface ReviewCable {
   reasons: string[];
   note: string | null;
   /** For a cable that is there: what the file changes. */
-  difference: (BomDifference & { weight: { from: number; to: number } | null; diameter: { from: number; to: number } | null }) | null;
+  difference: DesignDifference | null;
   /** The cable is there but waits for the master itself (another quotation brought it). */
   waiting: boolean;
   tdsFileName: string | null;
   itemId: string | null;
   lengthMeters: number | null;
+  /** The lines of the quotation that have this cable already, each with the design it is made with and what the master's cable changes on it. */
+  onLines: Array<LineOfCableView & { design: CableDesign; fromMaster: DesignDifference | null }>;
+  /** The line it updates unless the engineer chooses otherwise; null when several have it. */
+  updateLineId: string | null;
+  /** The cable waits for the master and only this line uses it: its design is the line's to change, and it cannot be on another line. */
+  ownOfLine: 'UPLOADED' | 'BUILT' | null;
 }
 
 export interface ReviewItem {
@@ -60,6 +70,8 @@ export interface ReviewItem {
   itemNo: number;
   text: string;
   lengthMeters: number | null;
+  /** The list came from Sales (or the customer), not from the Technical Office. */
+  fromSales: boolean;
 }
 
 export interface CableUploadReview {
@@ -83,17 +95,21 @@ interface MasterCable {
   diameter: number;
   waiting: boolean;
   bom: Array<{ code: string; quantity: number; uom: string }>;
+  /** The version in force. */
+  versionId: string | null;
 }
 
-/** The cables of these numbers this quotation may use: the shared ones, its customer's own, and those waiting that came with an upload. */
-async function masterCables(client: Db, numbers: readonly string[], customerMasterId: string | null): Promise<{ usable: Map<string, MasterCable>; refused: Map<string, string> }> {
+/** The cables of these numbers this quotation may use: the shared ones, its customer's own, those waiting that came with an upload, and the one built on its own line. */
+async function masterCables(client: Db, numbers: readonly string[], customerMasterId: string | null, onLines: readonly LineOfCable[]): Promise<{ usable: Map<string, MasterCable>; refused: Map<string, string> }> {
   const usable = new Map<string, MasterCable>();
   const refused = new Map<string, string>();
   if (numbers.length === 0) return { usable, refused };
   const visibility = cableVisibilityWhere(customerMasterId ? [customerMasterId] : []) as Prisma.CableMasterWhereInput;
   const uploaded: Prisma.CableMasterWhereInput = { approvalStatus: 'PENDING_TO_APPROVAL', sourceBatch: { startsWith: 'CABLE_IMPORT:' } };
-  const rows = await client.cableMaster.findMany({ where: { AND: [{ materialNumber: { in: [...numbers] } }, { OR: [visibility, uploaded] }] }, select: { materialNumber: true, description: true, weight: true, diameter: true, status: true, approvalStatus: true, sourceBatch: true } });
-  const waiting = (r: (typeof rows)[number]) => r.approvalStatus === 'PENDING_TO_APPROVAL' && Boolean(r.sourceBatch?.startsWith('CABLE_IMPORT:'));
+  const built = new Set(onLines.filter((l) => l.own === 'BUILT').map((l) => l.materialNumber));
+  const rows = await client.cableMaster.findMany({ where: { AND: [{ materialNumber: { in: [...numbers] } }, { OR: [visibility, uploaded, { materialNumber: { in: [...built] } }] }] }, select: { materialNumber: true, description: true, weight: true, diameter: true, status: true, approvalStatus: true, sourceBatch: true } });
+  const waiting = (r: (typeof rows)[number]) => r.approvalStatus === 'PENDING_TO_APPROVAL' && (Boolean(r.sourceBatch?.startsWith('CABLE_IMPORT:')) || built.has(r.materialNumber));
+  const versions = new Map((await client.cableVersion.findMany({ where: { cableMaterialNumber: { in: rows.map((r) => r.materialNumber) }, validTo: null }, select: { id: true, cableMaterialNumber: true } })).map((v) => [v.cableMaterialNumber, v.id]));
   const boms = await currentBomLinesOf(client as never, rows.map((r) => r.materialNumber));
   for (const r of rows) {
     if (r.status !== 'ACTIVE' || !(isQuotableCableApproval(r.approvalStatus) || waiting(r))) {
@@ -103,6 +119,7 @@ async function masterCables(client: Db, numbers: readonly string[], customerMast
     usable.set(r.materialNumber, {
       materialNumber: r.materialNumber, description: r.description, weight: Number(r.weight), diameter: Number(r.diameter), waiting: waiting(r),
       bom: (boms.get(r.materialNumber.toUpperCase()) ?? []).map((l) => ({ code: l.rawMaterialCode, quantity: l.consumption, uom: l.uom })),
+      versionId: versions.get(r.materialNumber) ?? null,
     });
   }
   // A number of another customer's cable: it cannot be used, and it cannot be made again.
@@ -111,24 +128,21 @@ async function masterCables(client: Db, numbers: readonly string[], customerMast
   return { usable, refused };
 }
 
-const figure = (from: number, to: number | null) => (to && from > 0 && Math.abs(from - to) > 1e-6 ? { from, to } : null);
+const designOfFile = (c: Pick<CableToStage, 'lines' | 'weightKgKm' | 'diameterMm'>): CableDesign => ({ bom: c.lines.map((l) => ({ code: l.code, quantity: l.quantity, uom: l.uom })), weightKgKm: c.weightKgKm, diameterMm: c.diameterMm });
+const designOfMaster = (m: MasterCable): CableDesign => ({ bom: m.bom, weightKgKm: m.weight, diameterMm: m.diameter });
 
 /** What a cable's file says differently from the master; null when nothing. A file without a BOM line states no BOM. */
-function differenceOf(master: MasterCable, cable: Pick<CableToStage, 'lines' | 'weightKgKm' | 'diameterMm'>): ReviewCable['difference'] {
-  const bom = cable.lines.length ? bomDifference(master.bom, cable.lines.map((l) => ({ code: l.code, quantity: l.quantity, uom: l.uom }))) : { added: [], removed: [], changed: [] };
-  const weight = figure(master.weight, cable.weightKgKm);
-  const diameter = figure(master.diameter, cable.diameterMm);
-  return isSameBom(bom) && !weight && !diameter ? null : { ...bom, weight, diameter };
-}
+const differenceOf = (master: MasterCable, cable: Pick<CableToStage, 'lines' | 'weightKgKm' | 'diameterMm'>): DesignDifference | null => designDifference(designOfMaster(master), designOfFile(cable));
 
 async function openItems(inquiryId: string): Promise<Array<ReviewItem & { materialNumber: string | null; params: CableParams }>> {
   const rows = await db().cableItemProposal.findMany({ where: { inquiryId, status: 'OPEN' }, orderBy: [{ attachmentId: 'asc' }, { itemNo: 'asc' }] });
-  return rows.map((r) => ({ id: r.id, itemNo: r.itemNo, text: r.itemText, materialNumber: r.materialNumber, params: (r.params ?? {}) as CableParams, lengthMeters: r.quantity ? lengthMetersOf(r.quantity, r.uom) ?? null : null }));
+  const lists = new Map((await db().commercialInquiryAttachment.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.attachmentId))] } }, select: { id: true, uploadedByDepartment: true } })).map((a) => [a.id, a.uploadedByDepartment]));
+  return rows.map((r) => ({ id: r.id, itemNo: r.itemNo, text: r.itemText, fromSales: listFromSales(lists.get(r.attachmentId)), materialNumber: r.materialNumber, params: (r.params ?? {}) as CableParams, lengthMeters: r.quantity ? lengthMetersOf(r.quantity, r.uom) ?? null : null }));
 }
 
-type Draft = Omit<ReviewCable, 'itemId' | 'lengthMeters' | 'tdsFileName'>;
+type Draft = Omit<ReviewCable, 'itemId' | 'lengthMeters' | 'tdsFileName' | 'onLines' | 'updateLineId' | 'ownOfLine'>;
 
-async function finishReview(inquiryId: string, drafts: readonly Draft[], unusedFiles: CableUploadReview['unusedFiles'], tdsNames: readonly string[] = []): Promise<CableUploadReview> {
+async function finishReview(inquiryId: string, drafts: readonly Draft[], lines: readonly LineOfCable[], masters: ReadonlyMap<string, MasterCable>, unusedFiles: CableUploadReview['unusedFiles'], tdsNames: readonly string[] = []): Promise<CableUploadReview> {
   const items = await openItems(inquiryId);
   const suggested = suggestSalesItems(drafts, items);
   const tds = new Map<string, string>();
@@ -142,9 +156,15 @@ async function finishReview(inquiryId: string, drafts: readonly Draft[], unusedF
   return {
     cables: drafts.map((c) => {
       const item = items.find((i) => i.id === suggested.get(c.materialNumber));
-      return { ...c, tdsFileName: tds.get(c.materialNumber) ?? null, itemId: item?.id ?? null, lengthMeters: item?.lengthMeters ?? null };
+      const having = lines.filter((l) => l.materialNumber === c.materialNumber);
+      const master = masters.get(c.materialNumber);
+      return {
+        ...c, tdsFileName: tds.get(c.materialNumber) ?? null, itemId: item?.id ?? null, lengthMeters: item?.lengthMeters ?? null,
+        onLines: having.map((l) => ({ ...lineOfCableView(l), design: l.design, fromMaster: master ? designDifference(l.design, designOfMaster(master)) : null })),
+        updateLineId: lineToUpdate(having)?.lineId ?? null, ownOfLine: having.find((l) => l.own)?.own ?? null,
+      };
     }),
-    items: items.map(({ id, itemNo, text, lengthMeters }) => ({ id, itemNo, text, lengthMeters })),
+    items: items.map(({ id, itemNo, text, lengthMeters, fromSales }) => ({ id, itemNo, text, lengthMeters, fromSales })),
     unusedFiles: unused,
   };
 }
@@ -156,7 +176,8 @@ export async function reviewCableFiles(inquiryId: string, body: { files?: unknow
   const read = await readCableFiles(body.files, storedCode);
   if (read.template) throw issue('VALIDATION_FAILED', 'This is the import template. Upload it on the Cable import page.');
   if (read.cables.length > CABLE_UPLOAD_MAX_CABLES) throw issue('VALIDATION_FAILED', tooManyCablesMessage(read.cables.length));
-  const { usable, refused } = await masterCables(db(), read.cables.map((c) => c.cable.materialNumber), inquiry.customerMasterId);
+  const lines = await linesOfCables(db(), inquiry.id, read.cables.map((c) => c.cable.materialNumber));
+  const { usable, refused } = await masterCables(db(), read.cables.map((c) => c.cable.materialNumber), inquiry.customerMasterId, lines);
   const drafts = read.cables.map(({ cable, fileNames, twice }): Draft => {
     const master = usable.get(cable.materialNumber);
     const reasons = [...(refused.has(cable.materialNumber) ? [refused.get(cable.materialNumber)!] : []), ...(twice ? [TWICE_REASON] : []), ...cable.reasons, ...missingFigures(cable, Boolean(master))];
@@ -170,7 +191,7 @@ export async function reviewCableFiles(inquiryId: string, body: { files?: unknow
     };
   });
   const names = (Array.isArray(body.tdsNames) ? body.tdsNames : []).map((n) => String(n ?? '').slice(0, 300)).filter(Boolean);
-  return finishReview(inquiry.id, drafts, read.notRead.map((n) => ({ fileName: n.fileName, reason: n.reasons.join(' ') })), names);
+  return finishReview(inquiry.id, drafts, lines, usable, read.notRead.map((n) => ({ fileName: n.fileName, reason: n.reasons.join(' ') })), names);
 }
 
 /** Numbers pasted from a sheet: one per line, or separated by commas, semicolons, tabs or spaces. */
@@ -184,7 +205,8 @@ export async function reviewCableNumbers(inquiryId: string, body: { numbers?: un
   const numbers = numbersIn(Array.isArray(body.numbers) ? body.numbers.join('\n') : body.numbers);
   if (numbers.length === 0) throw issue('VALIDATION_FAILED', 'Enter the material numbers.');
   if (numbers.length > CABLE_UPLOAD_MAX_CABLES) throw issue('VALIDATION_FAILED', tooManyCablesMessage(numbers.length));
-  const { usable, refused } = await masterCables(db(), numbers, inquiry.customerMasterId);
+  const onLines = await linesOfCables(db(), inquiry.id, numbers);
+  const { usable, refused } = await masterCables(db(), numbers, inquiry.customerMasterId, onLines);
   const drafts = numbers.flatMap((n): Draft[] => {
     const c = usable.get(n);
     if (!c) return [];
@@ -194,12 +216,14 @@ export async function reviewCableNumbers(inquiryId: string, body: { numbers?: un
       state: 'IN_MASTER', reasons: [], note: null, difference: null, waiting: c.waiting,
     }];
   });
-  return finishReview(inquiry.id, drafts, numbers.filter((n) => !usable.has(n)).map((n) => ({ fileName: n, reason: refused.get(n) ?? 'It is not in the Cable Master. Upload its BOM file.' })));
+  return finishReview(inquiry.id, drafts, onLines, usable, numbers.filter((n) => !usable.has(n)).map((n) => ({ fileName: n, reason: refused.get(n) ?? 'It is not in the Cable Master. Upload its BOM file.' })));
 }
 
 /* ------------------------------ adding ------------------------------ */
 
 interface ReviewedCable extends CableToStage {
+  /** The line it updates, or a line of its own, for a cable that is on the quotation. */
+  choice: LineChoice;
   useBom: 'MASTER' | 'FILE';
   itemId: string | null;
   lengthMeters: number;
@@ -213,6 +237,9 @@ export interface AddedCable {
   /** It waits for the Cable Master with this upload. */
   waits: boolean;
 }
+
+/** A list Sales or the customer attached; one the Technical Office or Costing put on the quotation is not from Sales. */
+export const listFromSales = (department: string | null | undefined): boolean => !department || department === 'SALES';
 
 const UNITS: readonly string[] = ['kg', 'm2', 'pcs'];
 const CODE = /^[A-Za-z0-9][A-Za-z0-9.*_-]{0,39}$/;
@@ -248,7 +275,7 @@ function readReviewed(value: unknown): ReviewedCable {
   if (english.ok === false) throw no(english.message);
   return {
     materialNumber, lengthMeters, tolerancePercent: tolerance, lines: [...merged.values()], description: english.value.trim().slice(0, 500) || null, weightKgKm: above(v.weightKgKm), diameterMm: above(v.diameterMm),
-    useBom: v.useBom === 'FILE' ? 'FILE' : 'MASTER', itemId: typeof v.itemId === 'string' && v.itemId ? v.itemId : null,
+    choice: readLineChoice(v), useBom: v.useBom === 'FILE' ? 'FILE' : 'MASTER', itemId: typeof v.itemId === 'string' && v.itemId ? v.itemId : null,
   };
 }
 
@@ -259,6 +286,47 @@ async function weightNote(cable: ReviewedCable, actor: RequestActor): Promise<st
   return `The kg materials add up to ${sum}, the cable weight is ${cable.weightKgKm}. Taken by ${actor.name || 'the engineer'} as it is.`;
 }
 
+/** What becomes of one reviewed cable: its line when it updates one, and what is written of its design. */
+interface PlannedCable {
+  cable: ReviewedCable;
+  line: LineOfCable | null;
+  /**
+   * NONE       the line takes the master's cable as it is, or keeps its own
+   * NEW        a cable nobody has: it is made, waiting for the master
+   * PROPOSED   the file's design beside the master's, for this quotation
+   * ROW        the cable waits with another quotation: a row of its own lets this one use it
+   * REPLACE    the line's own waiting cable takes the file's design (uploaded here before)
+   * REBUILD    the same for a cable built on the line
+   */
+  write: 'NONE' | 'NEW' | 'PROPOSED' | 'ROW' | 'REPLACE' | 'REBUILD';
+  /** For the line it updates: what the new design changes on it; null when it keeps its design. */
+  change: DesignDifference | null;
+}
+
+function planCable(cable: ReviewedCable, line: LineOfCable | null, master: MasterCable | undefined, ownLines: readonly LineOfCable[]): PlannedCable {
+  const no = (why: string) => issue('VALIDATION_FAILED', `Cable ${cable.materialNumber}: ${why}`);
+  if (!master) {
+    if (!cable.description) throw no('enter its description.');
+    if (!cable.diameterMm || !cable.weightKgKm) throw no('enter its diameter and its weight.');
+    if (cable.lines.length === 0) throw issue('VALIDATION_FAILED', `Cable ${cable.materialNumber} is not in the Cable Master, so it needs its BOM.`);
+    return { cable, line, write: 'NEW', change: null };
+  }
+  const built = ownLines.find((l) => l.own === 'BUILT');
+  if (built && !line) throw no(`it was built on line ${built.lineNumber} and is not in the Cable Master yet, so it cannot be on another line. Update line ${built.lineNumber}.`);
+  const differsFromMaster = cable.useBom === 'FILE' && Boolean(differenceOf(master, cable));
+  if (!line) return { cable, line, write: differsFromMaster ? 'PROPOSED' : master.waiting ? 'ROW' : 'NONE', change: null };
+  const file = designDifference(line.design, designOfFile(cable));
+  // It waits with the design it has, so the same file changes nothing. A returned one goes back to the queue.
+  const waits = line.importRow?.status === 'PENDING_APPROVAL';
+  if (line.own) {
+    if (cable.useBom !== 'FILE' || (!file && (line.own === 'BUILT' || waits))) return { cable, line, write: 'NONE', change: null };
+    return { cable, line, write: line.own === 'BUILT' ? 'REBUILD' : 'REPLACE', change: file };
+  }
+  if (differsFromMaster) return !file && waits ? { cable, line, write: 'NONE', change: null } : { cable, line, write: 'PROPOSED', change: file };
+  const change = designDifference(line.design, designOfMaster(master));
+  return { cable, line, write: master.waiting && !line.importRow ? 'ROW' : 'NONE', change };
+}
+
 export async function addReviewedCables(inquiryId: string, body: { cables?: unknown }, actor: RequestActor) {
   requireEngineer(actor);
   const inquiry = await loadWritableInquiry(inquiryId, actor);
@@ -266,58 +334,100 @@ export async function addReviewedCables(inquiryId: string, body: { cables?: unkn
   if (sent.length === 0) throw issue('VALIDATION_FAILED', 'Choose at least one cable to add.');
   if (sent.length > CABLE_UPLOAD_MAX_CABLES) throw issue('VALIDATION_FAILED', tooManyCablesMessage(sent.length));
   const cables = sent.map(readReviewed);
-  if (new Set(cables.map((c) => c.materialNumber)).size !== cables.length) throw issue('VALIDATION_FAILED', 'The same cable is in the list twice. Add it once, then add the other line.');
+  const numbers = cables.map((c) => c.materialNumber);
+  if (new Set(numbers).size !== cables.length) throw issue('VALIDATION_FAILED', 'The same cable is in the list twice. Add it once, then add the other line.');
 
   const prisma = db();
   const storedCode = await storedMaterialCodes();
-  const { usable, refused } = await masterCables(prisma, cables.map((c) => c.materialNumber), inquiry.customerMasterId);
-  const toStage: ReviewedCable[] = [];
-  for (const c of cables) {
-    if (refused.has(c.materialNumber)) throw issue('VALIDATION_FAILED', `Cable ${c.materialNumber}: ${refused.get(c.materialNumber)}`);
-    const master = usable.get(c.materialNumber);
-    if (!master) {
-      if (!c.description) throw issue('VALIDATION_FAILED', `Cable ${c.materialNumber}: enter its description.`);
-      if (!c.diameterMm || !c.weightKgKm) throw issue('VALIDATION_FAILED', `Cable ${c.materialNumber}: enter its diameter and its weight.`);
-      if (c.lines.length === 0) throw issue('VALIDATION_FAILED', `Cable ${c.materialNumber} is not in the Cable Master, so it needs its BOM.`);
-      toStage.push(c);
-    } else if (c.useBom === 'FILE' && differenceOf(master, c)) toStage.push({ ...c, description: master.description });
-    // A cable another quotation brought: this one needs a row of its own to use it before it is in the master.
-    else if (master.waiting) toStage.push({ ...c, description: master.description, lines: [], weightKgKm: null, diameterMm: null });
-  }
+  /** The lines and the master as they are, and what each cable becomes. Read again inside the transaction, where it must come out the same. */
+  const readPlan = async (client: Db) => {
+    const lines = await linesOfCables(client, inquiry.id, numbers);
+    const { usable, refused } = await masterCables(client, numbers, inquiry.customerMasterId, lines);
+    for (const n of numbers) if (refused.has(n)) throw issue('VALIDATION_FAILED', `Cable ${n}: ${refused.get(n)}`);
+    const plan = cables.map((c) => planCable(c, chosenLine(c.materialNumber, c.choice, lines), usable.get(c.materialNumber), lines.filter((l) => l.materialNumber === c.materialNumber)));
+    return { usable, plan };
+  };
+  const { usable, plan } = await readPlan(prisma);
   const { inquiryNumber } = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { inquiryNumber: true } });
+  const updatedLines = plan.flatMap((p) => (p.line ? [p.line] : []));
 
-  let added: AddedCable[] = [];
-  /** The lines, with the import row and the version each uses; the items of the Sales list are taken with them. */
-  const writeLines = async (tx: Prisma.TransactionClient, rowIds: ReadonlyMap<string, string>, versions: ReadonlyMap<string, string>) => {
+  /** Under the quotation's lock: nothing is written when a line or a cable is not what was compared. */
+  const lockAndCompare = async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${inquiry.id} FOR UPDATE`;
-    let lineNumber = (await tx.commercialInquiryLine.aggregate({ where: { inquiryId: inquiry.id }, _max: { lineNumber: true } }))._max.lineNumber ?? 0;
-    const masters = new Map((await tx.cableMaster.findMany({ where: { materialNumber: { in: cables.map((c) => c.materialNumber) } }, select: { materialNumber: true, description: true, itemCode: true } })).map((m) => [m.materialNumber, m]));
-    added = [];
-    for (const c of cables) {
-      lineNumber += 1;
-      const master = masters.get(c.materialNumber);
-      if (!master) throw issue('CONFLICT', `Cable ${c.materialNumber} changed while you added it. Read the files again.`);
-      const line = await tx.commercialInquiryLine.create({
-        data: {
-          inquiryId: inquiry.id, lineNumber, materialNumber: c.materialNumber, cableDescription: master.description, requestedQuantity: 1, quantityUom: 'KM', requestedLengthMeters: c.lengthMeters, cableTolerancePercent: c.tolerancePercent,
-          cableAuthorityStatus: 'EXISTING_CABLE', status: 'CABLE_VALIDATED', costingReadinessStatus: 'NOT_READY',
-          ...(rowIds.has(c.materialNumber) ? { cableImportRowId: rowIds.get(c.materialNumber)! } : {}),
-          ...(versions.has(c.materialNumber) ? { cableVersionId: versions.get(c.materialNumber)! } : {}),
-        },
-        select: { id: true },
-      });
-      if (c.itemId) {
-        const taken = await tx.cableItemProposal.updateMany({ where: { id: c.itemId, inquiryId: inquiry.id, status: 'OPEN' }, data: { status: 'BOUND', boundByUserId: actor.id ?? null, boundAt: new Date(), boundLineId: line.id } });
-        if (taken.count !== 1) throw issue('CONFLICT', `The item chosen for cable ${c.materialNumber} already has its cable. Read the files again.`);
-      }
-      added.push({ materialNumber: c.materialNumber, lineId: line.id, lineNumber, waits: rowIds.has(c.materialNumber) });
-    }
+    assertWritable(await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { id: true, isCurrent: true, status: true, commercialMetadata: true } }), actor);
+    await lockUploadsOf(tx, updatedLines);
+    const again = await readPlan(tx);
+    if (JSON.stringify([...again.usable]) !== JSON.stringify([...usable])) throw issue('CONFLICT', 'A cable changed in the Cable Master while you added it. Read the files again.');
   };
 
-  if (toStage.length === 0) await prisma.$transaction((tx) => writeLines(tx, new Map(), new Map()), { maxWait: 15_000, timeout: 60_000 });
-  else {
-    const noted = await Promise.all(toStage.map(async (c) => ({ ...c, note: c.lines.length ? await weightNote(c, actor) : null })));
-    const source = sourceOfCables(noted, storedCode, new Set(usable.keys()));
+  let added: AddedCable[] = [];
+  let updated: Array<UpdatedLine & { waits: boolean }> = [];
+  /** The lines, with the import row and the version each uses; the items of the attached list are taken with them. */
+  const writeLines = async (tx: Prisma.TransactionClient, rowIds: ReadonlyMap<string, string>, versions: ReadonlyMap<string, string>) => {
+    let lineNumber = (await tx.commercialInquiryLine.aggregate({ where: { inquiryId: inquiry.id }, _max: { lineNumber: true } }))._max.lineNumber ?? 0;
+    const masters = new Map((await tx.cableMaster.findMany({ where: { materialNumber: { in: numbers } }, select: { materialNumber: true, description: true, itemCode: true } })).map((m) => [m.materialNumber, m]));
+    const current = new Map((await tx.cableVersion.findMany({ where: { cableMaterialNumber: { in: numbers }, validTo: null }, select: { id: true, cableMaterialNumber: true } })).map((v) => [v.cableMaterialNumber, v.id]));
+    added = [];
+    updated = [];
+    for (const p of plan) {
+      const c = p.cable;
+      const master = masters.get(c.materialNumber);
+      if (!master) throw issue('CONFLICT', `Cable ${c.materialNumber} changed while you added it. Read the files again.`);
+      let lineId: string;
+      if (p.line) {
+        const rowId = rowIds.get(c.materialNumber) ?? null;
+        const design = p.change || rowId ? { cableVersionId: versions.get(c.materialNumber) ?? current.get(c.materialNumber)!, cableImportRowId: rowId ?? (usable.get(c.materialNumber)!.waiting ? p.line.importRow?.id ?? null : null), sizeChanged: Boolean(p.change?.weight || p.change?.diameter) } : undefined;
+        const u = await updateLineInTx(tx, p.line, { lengthMeters: c.lengthMeters, tolerancePercent: c.tolerancePercent, description: master.description, ...(design && p.change ? { design } : {}) });
+        // The same design with another upload (it was returned, or it waits with another quotation): only what it waits with changes.
+        if (design && !p.change) await tx.commercialInquiryLine.update({ where: { id: p.line.lineId }, data: { cableImportRowId: design.cableImportRowId, ...(versions.has(c.materialNumber) ? { cableVersionId: design.cableVersionId } : {}) } });
+        updated.push({ ...u, waits: rowId !== null });
+        lineId = p.line.lineId;
+      } else {
+        lineNumber += 1;
+        lineId = (await tx.commercialInquiryLine.create({
+          data: {
+            inquiryId: inquiry.id, lineNumber, materialNumber: c.materialNumber, cableDescription: master.description, requestedQuantity: 1, quantityUom: 'KM', requestedLengthMeters: c.lengthMeters, cableTolerancePercent: c.tolerancePercent,
+            cableAuthorityStatus: 'EXISTING_CABLE', status: 'CABLE_VALIDATED', costingReadinessStatus: 'NOT_READY',
+            ...(rowIds.has(c.materialNumber) ? { cableImportRowId: rowIds.get(c.materialNumber)! } : {}),
+            ...(versions.has(c.materialNumber) ? { cableVersionId: versions.get(c.materialNumber)! } : {}),
+          },
+          select: { id: true },
+        })).id;
+        added.push({ materialNumber: c.materialNumber, lineId, lineNumber, waits: rowIds.has(c.materialNumber) });
+      }
+      if (c.itemId) {
+        const taken = await tx.cableItemProposal.updateMany({ where: { id: c.itemId, inquiryId: inquiry.id, status: 'OPEN' }, data: { status: 'BOUND', boundByUserId: actor.id ?? null, boundAt: new Date(), boundLineId: lineId } });
+        if (taken.count !== 1) throw issue('CONFLICT', `The item chosen for cable ${c.materialNumber} already has its cable. Read the files again.`);
+      }
+    }
+    await withdrawReplaced(tx, updatedLines, inquiryNumber, actor);
+  };
+
+  // A built cable changes in place on its line and keeps its own entry in the queue; the others wait with an upload.
+  let waitAgain: string[] = [];
+  const rebuild = async (tx: Prisma.TransactionClient) => {
+    waitAgain = [];
+    for (const p of plan) if (p.write === 'REBUILD' && (await replaceBuiltCable(tx, { lineId: p.line!.lineId, materialNumber: p.cable.materialNumber, description: p.cable.description, weightKgKm: p.cable.weightKgKm, diameterMm: p.cable.diameterMm, lines: p.cable.lines }, actor)).startsWaiting) waitAgain.push(p.cable.materialNumber);
+  };
+  const toStage = plan.filter((p) => p.write !== 'NONE' && p.write !== 'REBUILD');
+  if (toStage.length === 0) {
+    await prisma.$transaction(async (tx) => {
+      await lockAndCompare(tx);
+      await rebuild(tx);
+      await writeLines(tx, new Map(), new Map());
+    }, { maxWait: 15_000, timeout: 60_000 });
+  } else {
+    const noted = await Promise.all(toStage.map(async ({ cable: c, write, line }): Promise<CableToStage> => {
+      const master = usable.get(c.materialNumber);
+      if (write === 'ROW') return { ...c, description: master!.description, lines: [], weightKgKm: null, diameterMm: null, note: null };
+      const note = c.lines.length ? await weightNote(c, actor) : null;
+      if (write !== 'REPLACE') return { ...c, description: master?.description ?? c.description, note };
+      // The whole cable waits again, so what the file does not state stays as the line has it.
+      const design = line!.design;
+      return { ...c, description: c.description ?? master!.description, weightKgKm: c.weightKgKm ?? design.weightKgKm, diameterMm: c.diameterMm ?? design.diameterMm, lines: c.lines.length ? c.lines : design.bom.map((l) => ({ code: l.code, quantity: l.quantity, uom: l.uom.toLowerCase() as BomUnit, description: null, isNew: false })), note };
+    }));
+    const replaced = new Set(toStage.filter((p) => p.write === 'REPLACE').map((p) => p.cable.materialNumber));
+    const source = sourceOfCables(noted, storedCode, new Set([...usable.keys()].filter((n) => !replaced.has(n))));
     await stageCableImport(
       {
         fileName: `${toStage.length} cable${toStage.length === 1 ? '' : 's'} of ${inquiryNumber}`,
@@ -327,21 +437,27 @@ export async function addReviewedCables(inquiryId: string, body: { cables?: unkn
           inquiryId: inquiry.id,
           label: inquiryNumber,
           write: async (tx, batchId, rowIds) => {
+            await lockAndCompare(tx);
             const rows = await tx.cableImportRow.findMany({ where: { batchId } });
             await addNewMaterials(tx, rows, actor, batchId, { waiting: true });
             const fresh = rows.filter((r) => !r.existingMaterial);
             // The cable was new when it was read; somebody made it since.
-            const since = fresh.length + toStage.filter((c) => usable.has(c.materialNumber)).length !== rows.length;
+            const since = fresh.length + toStage.filter((p) => usable.has(p.cable.materialNumber)).length !== rows.length;
             if (since) throw issue('CONFLICT', 'A cable changed in the Cable Master while you added it. Read the files again.');
             await createImportedCables(tx, fresh, actor, inquiryNumber, { waiting: true });
             const versions = new Map<string, string>();
-            for (const c of toStage) {
-              const master = usable.get(c.materialNumber);
-              if (!master || c.lines.length + (c.weightKgKm ?? 0) + (c.diameterMm ?? 0) === 0) continue;
+            for (const { cable: c, write } of toStage) {
               const row = rows.find((r) => r.materialNumber === c.materialNumber)!;
-              const bomDiffers = !isSameBom(bomDifference(master.bom, c.lines.map((l) => ({ code: l.code, quantity: l.quantity, uom: l.uom }))));
+              if (write === 'REPLACE') {
+                // Still a new cable for the master, now with this upload.
+                await tx.cableImportRow.update({ where: { id: row.id }, data: { existingMaterial: false, proposedChange: Prisma.JsonNull } });
+                await replaceWaitingCable(tx, row, actor, inquiryNumber);
+              }
+              if (write !== 'PROPOSED') continue;
+              const bomDiffers = !isSameBom(bomDifference(usable.get(c.materialNumber)!.bom, c.lines.map((l) => ({ code: l.code, quantity: l.quantity, uom: l.uom }))));
               versions.set(c.materialNumber, await writeProposedVersion(tx, { materialNumber: c.materialNumber, weightKgKm: c.weightKgKm, diameterMm: c.diameterMm, bom: bomDiffers && c.lines.length ? stagedBomOf(row.bom) : null, batchId }, actor));
             }
+            await rebuild(tx);
             await writeLines(tx, rowIds, versions);
           },
         },
@@ -349,9 +465,11 @@ export async function addReviewedCables(inquiryId: string, body: { cables?: unkn
       actor
     );
   }
-  const waits = added.filter((a) => a.waits).length;
-  await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `${added.length} cable${added.length === 1 ? '' : 's'} added: ${added.map((a) => a.materialNumber).join(', ')}.${waits ? ` ${waits} not in the Cable Master yet; the quotation goes on.` : ''}`.slice(0, 900));
-  return { added, technical: await getTechnicalOfficeQuotation(inquiry.id, actor) };
+  for (const n of waitAgain) await tellBuiltCableWaits(actor, n, { id: inquiry.id, inquiryNumber });
+  const waits = [...added, ...updated].filter((a) => a.waits).length;
+  if (added.length) await recordTechnicalActivity(inquiry.id, actor, 'CABLE_ADDED', `${added.length} cable${added.length === 1 ? '' : 's'} added: ${added.map((a) => a.materialNumber).join(', ')}.${waits ? ` ${waits} not in the Cable Master yet; the quotation goes on.` : ''}`.slice(0, 900));
+  for (const u of updated) await recordTechnicalActivity(inquiry.id, actor, 'LINE_CHANGED', updatedLineWords(u, `the returned cable ${u.materialNumber}`));
+  return { added, updated, technical: await getTechnicalOfficeQuotation(inquiry.id, actor) };
 }
 
 /** The TDS of a cable just added: on its line for the quotation, and with its import for the Cable Master when it waits. */

@@ -15,6 +15,8 @@ export function CustomerInquiryPrimaryActions({
   canCalculate,
   canApprove,
   canSendToSales = false,
+  sendToSalesLabel = 'Approve & Send to Sales',
+  sendToSalesBlockedReason = null,
   canCancel,
   canCopy,
   canCreateRevision,
@@ -53,6 +55,10 @@ export function CustomerInquiryPrimaryActions({
   canCalculate: boolean;
   canApprove: boolean;
   canSendToSales?: boolean;
+  /** An ordinary customer sends the request as it is, without Calculate and Approve. */
+  sendToSalesLabel?: string;
+  /** What is still missing before it can be sent, shown on the button. */
+  sendToSalesBlockedReason?: string | null;
   canCancel: boolean;
   canCopy: boolean;
   canCreateRevision?: boolean;
@@ -86,9 +92,11 @@ export function CustomerInquiryPrimaryActions({
     {
       id: 'inquiry-send-to-sales',
       tour: 'inquiry-send-to-sales',
-      label: 'Approve & Send to Sales',
+      label: sendToSalesLabel,
       kind: primary === 'send_to_sales' ? 'primary' : 'secondary',
       hidden: !(canSendToSales && !costingLoading),
+      disabled: Boolean(sendToSalesBlockedReason),
+      hint: sendToSalesBlockedReason ?? undefined,
       onClick: onSendToSales,
     },
     {

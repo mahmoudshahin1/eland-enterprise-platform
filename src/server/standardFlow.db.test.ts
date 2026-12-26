@@ -62,10 +62,10 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
   }
   const send = (id: string) => runQuotationFlowAction(id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
 
-  it('Sales sends with files only; with neither a file nor a cable the server refuses', async () => {
+  it('Sales sends with the customer file; without a file the server refuses', async () => {
     const sent = await send(await emptyQuotation('FILES', [{ fileName: 'BOQ.txt' }]));
     assert.equal(sent.stage, 'TECHNICAL_OFFICE');
-    await assert.rejects(send(await emptyQuotation('NOTHING', [])), /Attach the customer's request, or add a cable/);
+    await assert.rejects(send(await emptyQuotation('NOTHING', [])), /Attach the customer's request \(a file or the pasted text\)/);
   });
 
   it('the Technical Office cannot release a quotation that still has no cable', async () => {
@@ -75,14 +75,15 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
     await assert.rejects(runQuotationFlowAction(id, { action: 'release' }, people.engineer), /Add at least one cable before you release/);
   });
 
-  it('a new version of a files-only quotation keeps the customer files (not the internal ones) and can be sent', async () => {
+  it('a new version of a files-only quotation keeps its files, an internal one still internal and not shown to the customer, and can be sent', async () => {
     const id = await emptyQuotation('COPY', [{ fileName: 'BOQ.txt' }, { fileName: 'our-notes.txt', visibility: 'INTERNAL' }]);
     await send(id);
     await runQuotationFlowAction(id, { action: 'take' }, people.engineer);
     await runQuotationFlowAction(id, { action: 'return_to_sales', comment: 'The voltage is missing' }, people.engineer);
     const next = await copyInquiryToNewVersion(id, people.sales, { mode: 'STAFF' });
     const files = await getPrisma()!.commercialInquiryAttachment.findMany({ where: { inquiryId: next.id } });
-    assert.deepEqual(files.map((f) => [f.fileName, Buffer.from(f.content!).toString()]), [['BOQ.txt', '4x']]);
+    assert.deepEqual(files.map((f) => [f.fileName, Buffer.from(f.content!).toString()]), [['BOQ.txt', '4x'], ['our-notes.txt', '4x']]);
+    assert.deepEqual(files.map((f) => f.visibility), ['SALES_AND_CUSTOMER', 'INTERNAL']);
     assert.equal((await send(next.id)).stage, 'TECHNICAL_OFFICE');
   });
 

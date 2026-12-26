@@ -61,6 +61,7 @@ describe('the cable import screen in the browser', { skip }, () => {
       }
       const refusal = call.url.includes('/decision') ? (answers.decisionError as (() => string | null) | undefined)?.() : null;
       if (refusal) return { status: 409, body: { error: refusal, code: 'CONFLICT' } };
+      if (call.method === 'POST' && /\/new-cable\/(approve|return)$/.test(call.url)) return { body: { lines: [] } };
       if (call.method === 'POST' && call.url.includes('/decision')) return { body: { batchId: 'b1', status: 'APPROVED', approved: 2, rejected: 0, createdCables: ['NEW-1'], notApplied: [], versioned: [{ materialNumber: 'NEW-2', versionNo: 2, changedFields: ['sheath'] }], ...(answers.decision as object) } };
       return undefined;
     });
@@ -188,6 +189,43 @@ describe('the cable import screen in the browser', { skip }, () => {
     const section = ui!.byTestId('cables-from-quotations');
     assert.match(section.textContent ?? '', /not in the master yet \(1\).*10009999.*QUO26-00007, line 2/);
     assert.match(section.querySelector('a')!.getAttribute('href') ?? '', /inq-7/);
+  });
+
+  const built = (over: Record<string, unknown> = {}) => ({
+    materialNumber: '10009999', description: 'Cu/XLPE 4x16', inquiryId: 'inq-7', inquiryNumber: 'QUO26-00007', customerName: 'Client', lineId: 'line-2', lineNumber: 2, builtBy: 'Omar Engineer', builtAt: '2026-12-23T08:00:00Z', cableUpdatedAt: '2026-12-23T09:00:00Z',
+    diameterMm: 28, weightKgKm: 2100, attributes: { conductor: 'Copper' }, bomLines: [{ rawMaterialCode: 'RM-CU', description: 'Copper wire', consumption: 1.4, uom: 'kg', stage: 'CONDUCTOR' }], canDecide: true, cannotDecide: null, ...over,
+  });
+
+  it('a cable built on a quotation is decided in the queue: its design is shown, and the decision names what was seen', async () => {
+    await open(manager, { batches: [batch()], quotationCables: [built()] } as never);
+    assert.match(ui!.byTestId('cable-queue-count').textContent ?? '', /3 cables wait for your decision/);
+    const card = ui!.byTestId('built-cable');
+    assert.match(card.textContent ?? '', /10009999.*Built on quotation QUO26-00007, line 2 of Client/);
+    assert.match(card.querySelector('[data-testid="built-cable-design"]')!.textContent ?? '', /28 mm.*2100 kg\/km.*Copper.*RM-CU.*1\.4/);
+    await ui!.click(card.querySelector('[data-testid="cable-import-approve"]')!);
+    const seen = { materialNumber: '10009999', builtAt: '2026-12-23T08:00:00Z', cableUpdatedAt: '2026-12-23T09:00:00Z' };
+    assert.deepEqual(dom!.calls.find((c) => c.url.endsWith('/quotations/inq-7/lines/line-2/new-cable/approve'))!.body, seen);
+    assert.match(ui!.text(), /Cable 10009999 added to the Cable Master/);
+    await ui!.click(ui!.byTestId('built-cable').querySelector('[data-testid="cable-import-reject"]')!);
+    const confirm = ui!.byTestId('built-cable').querySelector<HTMLButtonElement>('[data-testid="cable-import-reject-confirm"]')!;
+    assert.equal(confirm.disabled, true, 'a reason is needed');
+    const reason = ui!.byTestId('built-cable').querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(reason), 'value')!.set!.call(reason, 'The sheath is wrong.');
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await ui!.click(confirm);
+    assert.deepEqual(dom!.calls.find((c) => c.url.endsWith('/new-cable/return'))!.body, { ...seen, reason: 'The sheath is wrong.' });
+    assert.match(ui!.text(), /returned to its engineer\. The quotation goes on/);
+  });
+
+  it('a Section Head reads why a cable or an import of another team is not theirs, and has no button for it', async () => {
+    const why = 'An engineer of another team brought it, so the Section Head of that team or a Technical Office manager decides it.';
+    await open(engineer, { batches: [batch({ canDecide: false, cannotDecide: why } as never)], quotationCables: [built({ canDecide: false, cannotDecide: why })] } as never);
+    assert.equal(ui!.all('[data-testid="cable-import-approve"]').length + ui!.all('[data-testid="cable-import-reject"]').length, 0);
+    assert.equal(ui!.byTestId('built-cable-cannot-decide').textContent, why);
+    assert.equal(ui!.byTestId('cable-import-cannot-decide').textContent, why);
+    assert.match(ui!.byTestId('cable-queue-count').textContent ?? '', /^3 cables wait$/);
   });
 
   it('an engineer sees the queue and the states but has no Approve and no Reject', async () => {

@@ -27,6 +27,10 @@ Decisions taken while building:
 - Release: a cable must be chosen and its Cutting & Drums saved on every line (`linesReadyForCosting.ts`, page and server), because
   Costing done costs from them. The TDS is optional. On a quotation whose Urgent request was approved, Issue still asks for the
   uploaded TDS (owner decision D7); left for the owner.
+- Release also refuses a piece longer than production makes, by line, with the limit Costing done checks (`productionLengthLimitM`); the
+  automatic drum choice stays within it. VIP's drum choice is as before.
+- Who reads what (26 December, `bomAccess.ts`, `lineAttachmentVisibility.ts`): the Technical Sheet is for the Technical Office, Costing and the
+  administrator; costs and material prices for Costing and the administrator. Procurement reads the prices it gave, Sales the cost totals.
 - Costing: a cable with no BOM is saved with the alarm `BOM_MISSING`, cost 0, and cannot be approved or issued. A cable whose BOM
   import found two weights for one material (73 of the 432 official cables) also stopped Costing done; it is costed on its current BOM,
   as every other costing screen does, with the alarm `BOM_CONFLICT`, which a Sales manager approves with a reason. The Costing done
@@ -63,6 +67,16 @@ Decisions taken while building:
   that needs a reason. Else the Price step confirms the price itself (`salesPriceNeedsManager`, mark `salesPricedBy.withinLimits`) and
   Sales issues it; no bell, no mail, no queue. A price made before this rule has no mark, so it waits for a manager until it is priced
   again. A returned offer needs a new Price. The legacy price route, the zero-price block, the region rule and VIP are unchanged.
+- A returned cable (26 December, decision 4): a C2 file, a master number or an item of an attached list whose cable is on a line says so,
+  with what differs, and updates that line or adds a new one as the engineer chooses (`quotationLineUpdate.ts`). The server compares the
+  line again under the quotation's lock. Another length, weight or diameter takes the saved Cutting & Drums off; the container plan then
+  reads as out of date. The upload the line used before leaves the approval queue.
+- One approval queue (decision 5): Technical Office > Cable import lists uploads and the cables built on lines, with the quotation and the
+  customer; the button on the line is the same decision. A Section Head (`technicalOfficeSectionHead.ts`) assigns, follows and decides for
+  the own team only; without a team it is refused until an administrator sets one.
+
+The whole flow again with pictures, on invented data and in one command: `docs/handoff/e2e/flowCheck/README.md`. What it found in the
+application, and nothing is changed for yet, is in `docs/handoff/e2e/flowCheck/findings.mjs`.
 
 Migrations on old data (24 December, local test database, invented customers): a database at `20261217000000` filled by the older app
 version (`technical-office`, 7c01f16c) with 205 inquiries (ordinary and VIP; drafts, at each department, priced, issued, accepted,

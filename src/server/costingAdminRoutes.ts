@@ -49,6 +49,7 @@ import {
   validateFormulaExpression,
 } from './costingFormulaRepository';
 import { executeCostingForInquiryLine } from './costingOrchestrationService';
+import { assertMayReadCosts, materialPricesFor } from './bomAccess';
 import { createRawMaterialPriceDraft, listGovernedRawMaterialPrices, processBulkPriceApprove, processPriceWorkflowAction } from './governanceRepository';
 import {
   ELAND_REGRESSION_CABLES,
@@ -204,6 +205,7 @@ async function runCostingPipelineImport(
 }
 
 function handleFormulaError(err: unknown, res: { status: (n: number) => { json: (b: unknown) => unknown } }) {
+  if (err instanceof DomainError && err.code === 'UNAUTHORIZED') return handleAuthError(err, res);
   const e = err as Error & { code?: string; errors?: unknown };
   if (e.code === 'P2002') return res.status(409).json({ error: e.message, code: 'DUPLICATE_CODE' });
   if (e.code === 'NOT_FOUND') return res.status(404).json({ error: e.message, code: e.code });
@@ -1680,6 +1682,7 @@ costingAdminRouter.get('/raw-material-prices/workbook-candidates', async (req, r
   const actor = await actorFromRequest(req);
   try {
     assertCanProposeRawMaterialPrice(actor);
+    assertMayReadCosts(actor);
   } catch (err) {
     return handleAuthError(err, res);
   }
@@ -1704,7 +1707,7 @@ costingAdminRouter.get('/raw-material-prices', async (req, res) => {
       workflowStatus: typeof req.query.workflowStatus === 'string' ? req.query.workflowStatus : undefined,
       excludeSynthetic: req.query.excludeSynthetic !== 'false',
     });
-    res.json({ prices });
+    res.json({ prices: materialPricesFor(actor, prices) });
   } catch (err: unknown) {
     handleFormulaError(err, res);
   }

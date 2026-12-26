@@ -51,6 +51,7 @@ src/components/custom-cable/CustomCableDrawerWithoutBom.dom.test.tsx
 src/components/customer/CustomerFinancialOfferPanel.dom.test.tsx
 src/components/customer/CustomerHomeHero.test.tsx
 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
+src/components/customer/CustomerSendsRequest.dom.test.tsx
 src/components/customer/customerInquiryAccess.test.ts
 src/components/customer/customerInquiryChromeGuard.test.ts
 src/components/customer/customerInquiryDetailPresentation.test.ts
@@ -173,6 +174,7 @@ src/components/sales-quotation/SalesQuotationPage.dom.test.tsx
 src/components/sales-quotation/salesPageE2eHelpers.dom.test.tsx
 src/components/sales-quotation/salesTimesAndReplyNote.test.tsx
 src/components/sales/CostingSection.dom.test.tsx
+src/components/sales/SalesRequestDrawer.dom.test.tsx
 src/components/sales/offerReadiness.test.ts
 src/components/sales/SalesRequests.dom.test.tsx
 src/components/tds/TdsDocument.test.tsx
@@ -280,6 +282,7 @@ src/domain/customerDecisionOnBehalf.test.ts
 src/domain/customerDeliveryCombination.test.ts
 src/domain/customerListKpi.test.ts
 src/domain/customerMasterProfile.test.ts
+src/domain/customerRequest.test.ts
 src/domain/customerRequestStage.test.ts
 src/domain/customerServiceCase.test.ts
 src/domain/customerShippingCost.test.ts
@@ -404,6 +407,7 @@ src/domain/technicalOfficeHiddenModules.test.ts
 src/domain/technicalOfficeKpi.test.ts
 src/domain/technicalOfficeLanding.test.ts
 src/domain/technicalOfficeManagerOverview.test.ts
+src/domain/technicalOfficeSectionHead.test.ts
 src/domain/technicalOfficeTabs.test.ts
 src/domain/totalLengthDrumPlan.test.ts
 src/domain/uiPilot.test.ts
@@ -504,8 +508,10 @@ src/server/cableLibrary/cableLibrary.db.test.ts
 src/server/cableLibrary/cableMatching.db.test.ts
 src/server/cableLibrary/quotationNewCable.db.test.ts
 src/server/cableLibrary/quotationCableUpload.db.test.ts
+src/server/cableLibrary/returnedCableOnLine.db.test.ts
 src/domain/cableLibrary/bomEdit.test.ts
 src/domain/packingType.test.ts
+src/domain/salesLineAccess.test.ts
 src/components/technical-office/cable-import/CableBomEditAndMarks.dom.test.tsx
 src/server/cableVersions/cableVersions.db.test.ts
 src/server/cableVersions/cableVersionsSecondReview.db.test.ts
@@ -559,6 +565,7 @@ src/server/customerPolicies.test.ts
 src/server/customerPortalPermissions.test.ts
 src/server/customerPortalScope.test.ts
 src/server/customerReplyOnBehalf.db.test.ts
+src/server/customerRequestByFile.routes.db.test.ts
 src/server/customerRequestStage.db.test.ts
 src/server/customerRequestStage.routes.db.test.ts
 src/server/customerScopeGuard.test.ts
@@ -714,6 +721,7 @@ src/server/reportRuntime.persistence.test.ts
 src/server/requestCommentRepository.test.ts
 src/server/safeWorkbook.test.ts
 src/server/salesApprovalQueue.db.test.ts
+src/server/salesChangesNoLines.routes.db.test.ts
 src/server/salesCreatedStandardPath.db.test.ts
 src/server/salesDashboardHeadOfSalesScope.db.test.ts
 src/server/salesListRegionScope.db.test.ts
@@ -763,6 +771,7 @@ src/server/technicalOfficeManagerOverview.db.test.ts
 src/server/technicalOfficeManagerPilot.db.test.ts
 src/server/technicalOfficeNearLimit.db.test.ts
 src/server/technicalOfficeRequestScope.test.ts
+src/server/technicalOfficeSectionHead.db.test.ts
 src/server/technicalOfficeVisibilityWhere.test.ts
 src/server/technicalSheetKindIsolation.db.test.ts
 src/server/testAccountsCatalog.test.ts
@@ -813,3 +822,11 @@ src/testSupport/masterImportFixture.test.ts
 src/utils/formatNotificationTime.test.ts
 src/utils/isolatedPrint.test.ts
 src/utils/plainCounts.test.ts
+src/server/currencyTwoCodes.db.test.ts
+src/server/offerLinesInOrder.db.test.ts
+src/components/inquiry-quotation/StaffApprovePricing.dom.test.tsx
+src/components/costing/v3/panels/ExchangeRatesPanel.dom.test.tsx
+src/server/scrapRulesOverlap.db.test.ts
+src/components/inquiry-quotation/container3d/SceneLabel.dom.test.tsx
+src/server/productionLengthLimit.db.test.ts
+src/server/costsAndSheetsClosed.routes.db.test.ts

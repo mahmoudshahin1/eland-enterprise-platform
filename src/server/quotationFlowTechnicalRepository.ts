@@ -39,6 +39,8 @@ import { approvedTdsOtherVersionNote, type LineTdsChoice } from '../domain/appro
 import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere, listDrums } from './masterDataRepository';
 import { approvedDrumsOfLines } from './approvedCableDrums';
+import { productionLimitsOfLines } from './productionLimits';
+import { productionLengthLimitM } from '../domain/v2CuttingLengthService';
 import { APPROVED_DRUM_SOURCE_WORDS, approvedDrumMisfit, approvedDrumRows, type ApprovedDrumSuggestion } from '../domain/approvedCableDrum';
 import { formatCableColourCoding, withCableConstructionFill } from '../domain/cableConstructionFill';
 import { parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
@@ -71,7 +73,8 @@ import {
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
 import { lineMasterStates, quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
-import { mayAddCablesToMaster } from './cableLibrary/cableMasterRights';
+import { cableMasterRightsOf, type CableMasterRights } from './cableLibrary/cableMasterRights';
+import { buildersOf } from './cableLibrary/quotationCablesWaiting';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { pendingCableFor } from './bomAccess';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
@@ -281,12 +284,16 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       cable: packingCableForLine(l, cableOf(l) ?? null),
     }))
   );
+  const productionLimits = productionLimitsOfLines(inquiry.lines, byMaterial);
   // R13-14.6: the approved default drum of each cable, a suggestion only, with what it holds of the line's cable.
   const approvedDrums = await approvedDrumsOfLines(prisma, inquiry, inquiry.lines.map((l) => {
     const master = cableOf(l);
-    return { id: l.id, materialNumber: l.materialNumber, engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
+    return { id: l.id, materialNumber: l.materialNumber, productionLimitM: productionLimits.get(l.id), engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
   }));
   const masterStates = await lineMasterStates(prisma, inquiry.id);
+  const rights = await cableMasterRightsOf(actor);
+  const builtRecords = inquiry.lines.flatMap((l) => readLineNewCable(l.configurationPayload) ?? []);
+  const builders = rights.any.allowed && builtRecords.length ? await buildersOf(prisma, builtRecords) : new Map<string, string | null>();
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
   const drumCodes = [
     ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean)),
@@ -367,7 +374,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     /** Rematch and the cable history name other customers' quotations: the Technical Office only. */
     canUseCableLibrary: canUseCableLibrary(actor),
     /** A new cable an engineer built on a line is approved by a Technical Office manager. */
-    canApproveNewCables: mayAddCablesToMaster(actor),
+    canApproveNewCables: rights.any.allowed,
     /** Administration's rule: Release waits until the new cables are in the Cable Master (off by default). */
     quotationWaitsForMaster: await quotationWaitsForMaster(),
     lines: inquiry.lines.map((l) => {
@@ -413,13 +420,15 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         notes: l.notes,
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
-        newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables, actor),
+        newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables, actor, rights, builders),
         /** A cable or a BOM uploaded on this quotation that waits for the Cable Master, or was returned; null when nothing waits. */
         masterState: masterStates.get(l.id) ?? null,
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
         approvedTds: approvedTdsView(approvedTds.get(l.id)),
         /** R13-14.6: the cable's approved default drum and length per drum, offered when nothing is entered; or null. */
         approvedDrum: approvedDrums.get(l.id) ?? null,
+        /** The longest piece production makes of this cable, as Costing done checks it; null when its size is not known. */
+        productionLimitM: productionLimits.get(l.id) ?? null,
         /** Why the approved TDS of the cable does not cover this line (another version), or null. */
         approvedTdsNote: approvedTdsOtherVersionNote(approvedTds.get(l.id)!),
         technicalSheet: canSeeTechSheet && techSheetFile ? withoutKind(techSheetFile) : null,
@@ -494,10 +503,13 @@ async function loadPendingNewCables(
   );
 }
 
-function lineNewCableView(lineId: string, record: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>, actor: RequestActor) {
-  if (!record) return null;
+function lineNewCableView(lineId: string, stored: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>, actor: RequestActor, rights: CableMasterRights, builders: Map<string, string | null>) {
+  if (!stored) return null;
+  const { builtByUserId: _id, ...record } = stored;
   const cable = record.status === 'PENDING_APPROVAL' ? pending.get(lineId) : undefined;
-  return { ...record, cable: cable ? pendingCableFor(actor, cable) : null };
+  // The button on the line is the queue's own decision: only for who decides this cable, and not while it is returned.
+  const gate = rights.any.allowed && cable && !record.returned ? rights.of(builders.get(record.materialNumber) ?? null) : null;
+  return { ...record, cable: cable ? pendingCableFor(actor, cable) : null, canApprove: gate?.allowed ?? false };
 }
 
 export async function assertLineOfInquiry(inquiryId: string, lineId: string) {
@@ -883,9 +895,9 @@ const NO_APPROVED: ApprovedChoice = { use: null, misfit: null };
 async function approvedChoice(line: DrumLine & { inquiryId: string }, lengthM: number, tolerancePercent: number): Promise<ApprovedChoice> {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: line.inquiryId }, select: { id: true, commercialMetadata: true } });
-  const cable = line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } }) : null;
+  const cable = line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true, voltage: true } }) : null;
   const engineering = technicalLineEngineering({ masterDiameterMm: cable?.diameter, masterWeightKgPerKm: cable?.weight, configurationPayload: line.configurationPayload, description: line.cableDescription ?? null });
-  const approved = (await approvedDrumsOfLines(prisma, inquiry, [{ id: line.id, materialNumber: line.materialNumber, engineering }])).get(line.id);
+  const approved = (await approvedDrumsOfLines(prisma, inquiry, [{ id: line.id, materialNumber: line.materialNumber, engineering, productionLimitM: productionLengthLimitM({ ...engineering, voltage: cable?.voltage }) }])).get(line.id);
   if (!approved) return NO_APPROVED;
   const misfit = approvedDrumMisfit(approved, lengthM, tolerancePercent);
   return { use: misfit ? null : approved, misfit };
@@ -922,9 +934,9 @@ type DrumLine = {
  * Diameter and weight the drum engine may use for a line: the Cable Master's, else the diameter and weight
  * the line itself carries (a custom cable). An estimate from the description is not enough to save drums.
  */
-async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: number; weightKgPerKm: number } | null> {
+async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: number; weightKgPerKm: number; voltage: string | null } | null> {
   const cable = line.materialNumber
-    ? await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } })
+    ? await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true, voltage: true } })
     : null;
   const engineering = technicalLineEngineering({
     masterDiameterMm: cable?.diameter,
@@ -932,7 +944,7 @@ async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: numbe
     configurationPayload: line.configurationPayload,
     description: line.cableDescription ?? null,
   });
-  return engineeringIsKnown(engineering) ? { diameterMm: engineering.diameterMm, weightKgPerKm: engineering.weightKgPerKm } : null;
+  return engineeringIsKnown(engineering) ? { diameterMm: engineering.diameterMm, weightKgPerKm: engineering.weightKgPerKm, voltage: cable?.voltage ?? null } : null;
 }
 
 const NO_ENGINEERING_MESSAGE = 'This cable has no diameter or weight (Cable Master or the line), so drums cannot be proposed.';
@@ -970,6 +982,7 @@ async function proposeDrums(line: DrumLine & { inquiryId?: string }, totalLength
     toleranceOverride: toleranceInput ?? effectiveLineTolerance(line).plusPercent,
     storedTolerancePercent: parseInquiryDrumSchedule(line.drumSchedule)?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent,
+    maxPieceM: productionLengthLimitM(engineering),
   });
   if (built.ok === false) throw new QuotationFlowError(misfit ? `${misfit} ${built.reason}` : built.reason, 'VALIDATION_FAILED');
   return {

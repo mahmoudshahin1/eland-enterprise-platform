@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -70,6 +71,7 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
     numbers.push(data.inquiryNumber);
     return getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: data.inquiryNumber,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -148,6 +150,7 @@ describe('Sales quotation numbers (item 6)', { skip: !hasDb && 'DATABASE_URL not
     const prisma = getPrisma()!;
     const created = await createInquiry({ customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, projectName: `Versions ${stamp}` }, people.sales);
     await prisma.commercialInquiryLine.create({ data: { inquiryId: created.id, lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 } });
+    await prisma.commercialInquiryAttachment.create({ data: { inquiryId: created.id, ...REQUEST_FILE } });
     // Off the path: a quoted quotation copied by Sales keeps its number (no new serial is used).
     await prisma.commercialInquiry.update({ where: { id: created.id }, data: { status: 'QUOTED' } });
     const v2 = await createInquiryRevision(created.id, people.sales);

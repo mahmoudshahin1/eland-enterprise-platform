@@ -6,15 +6,17 @@
  *  - The roles of BOM_ALSO_FOR_NOW.
  *  - Nobody else: Sales keeps the cost totals, a customer keeps the status of the calculation.
  */
-import { maySeeCosts, maySeeMaterialPrices } from '../domain/accessPolicy';
 import { QUOTATION_FREIGHT_META_KEY, freightAmountOnly } from '../domain/costing/quotationFreight';
-import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
+import { LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { BOM_SCRAP_META_KEY } from '../domain/costing/costSheetBomScrap';
 import { BOM_ROW_LABEL } from '../domain/nearestCable';
+import { isFocusedWorkspaceUser } from '../domain/internalNavPolicy';
 import { flowActorRoles } from '../domain/quotationFlow';
+import { issue } from '../platform/errors/domainError';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
+import { actorMaySeeCostingTechnicalSheet } from './lineAttachmentVisibility';
 
 /** Business owner, 23 Dec 2026: "for now". Change this list to change who else reads a BOM. */
 export const BOM_ALSO_FOR_NOW: readonly string[] = ['SYSTEM_ADMINISTRATOR', 'PROCUREMENT_MANAGER', 'PROCUREMENT_USER'];
@@ -39,6 +41,46 @@ export function canReadBom(actor: RequestActor): boolean {
  */
 export function bomClosedToSales(actor: RequestActor): boolean {
   return flowActorRoles(actor).sales && !canReadBom(actor);
+}
+
+export const COSTS_REFUSED_MESSAGE = 'Costs and material prices are for Costing.';
+
+/**
+ * Who reads material prices, drum prices and the cost of a cable in detail (decision of 26 Dec 2026): Costing and the administrator. A role an
+ * administrator made, which no department's list names, follows its Costing permission.
+ */
+export function canReadMaterialPrices(actor: RequestActor): boolean {
+  if (actor.userType === 'customer') return false;
+  if (flowActorRoles(actor).costing) return true;
+  return !isFocusedWorkspaceUser([...(actor.roles || []), actor.role || '']) && actor.permissions?.costingPricing === true;
+}
+
+/**
+ * An internal reader who receives no cost at all: the Technical Office, Procurement, Planning, Finance and the others. Sales is not one: it keeps
+ * the cost totals it reads today (an open question for the owner). To close them too, leave `sales` out here. Customers have their own rules.
+ */
+export function costsClosedTo(actor: RequestActor): boolean {
+  return actor.userType !== 'customer' && !canReadMaterialPrices(actor) && !flowActorRoles(actor).sales;
+}
+
+export function assertMayReadCosts(actor: RequestActor): void {
+  if (costsClosedTo(actor)) throw issue('UNAUTHORIZED', COSTS_REFUSED_MESSAGE);
+}
+
+/** How the source of a price starts when Procurement gave it as the answer to a request. */
+export const GIVEN_BY_PROCUREMENT = 'Given by Procurement for';
+
+/** Material prices for this reader: all for Costing, for Procurement the ones it gave, refused for everyone else. */
+export function materialPricesFor<T extends { createdBy: string | null; source: string | null }>(actor: RequestActor, prices: T[]): T[] {
+  if (canReadMaterialPrices(actor)) return prices;
+  if (actor.userType === 'customer' || !flowActorRoles(actor).procurement) throw issue('UNAUTHORIZED', COSTS_REFUSED_MESSAGE);
+  const own = [actor.name, actor.email].filter(Boolean);
+  return prices.filter((p) => (p.createdBy !== null && own.includes(p.createdBy)) || p.source?.startsWith(GIVEN_BY_PROCUREMENT));
+}
+
+/** The raw material list for this reader: the materials for everyone who reads it, their prices for Costing. */
+export function rawMaterialsFor<T extends { price?: unknown }>(actor: RequestActor, materials: T[]): Array<T & { priceHidden?: true }> {
+  return canReadMaterialPrices(actor) ? materials : materials.map((m) => ({ ...m, price: null, priceHidden: true as const }));
 }
 
 /** The detail of a custom cable request for this reader: Sales keeps the cable and its values, without the materials. The cable's own record is not touched. */
@@ -188,31 +230,32 @@ function withoutScrapChoices(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== BOM_SCRAP_META_KEY).map(([key, item]) => [key, key === QUOTATION_FREIGHT_META_KEY ? freightAmountOnly(item) : withoutScrapChoices(item)]));
 }
 
-/** A commercial record for this reader. Costing's scrap choice is stored in the quotation's own metadata, by material code: Sales does not receive it, at any depth. Of the freight Sales reads the amount, not the rates. */
-export function commercialRecordFor<T>(actor: RequestActor, record: T): T {
-  const kept = actor.userType !== 'internal' || readsCosts(actor) ? record : (withoutCosts(record) as T);
-  return bomClosedToSales(actor) ? (withoutScrapChoices(kept) as T) : kept;
-}
+/** A field that holds a cost, or a margin on it (the price less the margin is the cost), and the stored engine results behind one. Ids and states of a costing stay. */
+const COST_FIELD = /(^c|C)ost(Total|PerKm|PerMeter|PerM|Amount|Exact)?$|[mM]argin|[mM]arkup|^(percentageValue|costBreakdown|costingLines|outputSnapshot|inputSnapshot|referenceSnapshot)$/;
 
-/** Costs and margins are for Costing, and for Sales on its own quotations. */
-export function readsCosts(actor: RequestActor): boolean {
-  return actor.userType === 'internal' && maySeeCosts([...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])]);
-}
-
-const COST_KEY = /cost|margin|mark_?-?up/i;
-/** What the customer pays for the way to them has "cost" in some names too, and belongs to the price. */
-const PRICE_OF_SHIPPING_KEY = /freight|shipping|shipment|delivery/i;
+/** Any other amount named a cost or a margin goes too. What the customer pays for the way to them has "cost" in some names, and belongs to the price. */
+const COST_AMOUNT = /cost|margin|mark_?-?up/i;
+const PRICE_OF_SHIPPING = /freight|shipping|shipment|delivery/i;
+/** Beside a selling price these give the margin away under other names. */
+const MARGIN_BY_ANOTHER_NAME: ReadonlySet<string> = new Set(['baseSellingPrice', 'resolutionReason', 'approvalReason', 'freightAtCost', 'pricingRuleType']);
 const isAmount = (value: unknown) =>
   typeof value === 'number' || (typeof value === 'string' && /^-?[\d.,]+%?$/.test(value.trim())) || (typeof value === 'object' && value !== null && typeof (value as { toFixed?: unknown }).toFixed === 'function');
+const givesACostAway = (key: string, value: unknown) =>
+  COST_FIELD.test(key) || MARGIN_BY_ANOTHER_NAME.has(key) || (COST_AMOUNT.test(key) && !PRICE_OF_SHIPPING.test(key) && isAmount(value));
 
-/** Beside a selling price these give the margin away under other names. */
-const MARGIN_BY_ANOTHER_NAME: ReadonlySet<string> = new Set(['percentageValue', 'baseSellingPrice', 'resolutionReason', 'approvalReason', 'freightAtCost', 'pricingRuleType']);
-
-/** Every amount that is a cost or a margin goes, at any depth. Names, states and ids stay: the pages show how far Costing is. */
 function withoutCosts(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutCosts);
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, MARGIN_BY_ANOTHER_NAME.has(key) ? null : COST_KEY.test(key) && !PRICE_OF_SHIPPING_KEY.test(key) && isAmount(item) ? null : withoutCosts(item)]));
+  return Object.fromEntries(Object.entries(value).filter(([key, item]) => !givesACostAway(key, item)).map(([key, item]) => [key, key === QUOTATION_FREIGHT_META_KEY ? freightAmountOnly(item) : withoutCosts(item)]));
+}
+
+/**
+ * A commercial record for this reader. A department that reads no cost receives the record without any. Costing's scrap choice is stored in the
+ * quotation's own metadata, by material code: Sales does not receive it, at any depth. Of the freight Sales reads the amount, not the rates.
+ */
+export function commercialRecordFor<T>(actor: RequestActor, record: T): T {
+  if (costsClosedTo(actor)) return withoutCosts(record) as T;
+  return bomClosedToSales(actor) ? (withoutScrapChoices(record) as T) : record;
 }
 
 /** The header's own metal prices are for whoever fills the header to complete: those messages stay word for word (the page looks for them). */
@@ -251,20 +294,9 @@ export function activityEventFor<T>(actor: RequestActor, event: T): T {
   return { ...row, newValue } as T;
 }
 
-export const MATERIAL_PRICE_MESSAGE = 'Material prices are for Costing.';
-
-export function readsMaterialPrices(actor: RequestActor): boolean {
-  return actor.userType === 'internal' && maySeeMaterialPrices([...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])]);
-}
-
-/** A raw material for whoever works with it: the Technical Office reads everything but its price. */
-export function rawMaterialFor<T extends { price?: number | null; currency?: string }>(actor: RequestActor, material: T): T & { priceHidden?: true } {
-  return readsMaterialPrices(actor) ? material : { ...material, price: null, currency: undefined, priceHidden: true };
-}
-
 /** One row of the import history: Sales reads that the import was made and its counts, not its notes, which may name a cable's materials. */
 export function importBatchFor<T extends { rows: unknown[]; errorsJson: unknown; warningsJson: unknown; dataType?: string }>(actor: RequestActor, batch: T): T {
-  return bomClosedToSales(actor) || (batch.dataType === 'raw_materials' && !readsMaterialPrices(actor)) ? { ...batch, rows: [], errorsJson: [], warningsJson: [] } : batch;
+  return bomClosedToSales(actor) || (batch.dataType === 'raw_materials' && !canReadMaterialPrices(actor)) ? { ...batch, rows: [], errorsJson: [], warningsJson: [] } : batch;
 }
 
 const CUSTOMER_COSTING_FIELDS = ['status', 'costingStatus', 'errorCode', 'materialNumber', 'costingDate', 'currency', 'quantity', 'lengthMeters', 'persisted', 'incotermChargeStatus'] as const;
@@ -278,7 +310,8 @@ export function costingForCustomer(result: unknown): Json {
   return out;
 }
 
-/** A file of a Cable Master cable: a customer opens its TDS and no other kind; internal users as before. */
+/** A file of a Cable Master cable: a customer opens its TDS and no other kind; the Technical Sheet is for the Technical Office and Costing, as on a quotation line. */
 export function mayOpenCableFile(actor: RequestActor, kind: string): boolean {
-  return actor.userType !== 'customer' || kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER;
+  if (actor.userType === 'customer') return kind === LINE_ATTACHMENT_KIND_TECHNICAL_OFFER;
+  return kind !== LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET || actorMaySeeCostingTechnicalSheet(actor);
 }

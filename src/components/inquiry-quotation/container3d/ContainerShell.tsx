@@ -1,7 +1,8 @@
 import React from 'react';
-import { Html, Line } from '@react-three/drei';
+import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { mmToMeters } from './coordinates';
+import { SceneLabel } from './SceneLabel';
 import { buildCorrugatedPanel, createFloorTexture, useDisposable } from './shellGeometry';
 
 /** Paint palette (industrial container blue, dark frame, black castings). */
@@ -39,9 +40,9 @@ function Chip({ position, tone, children }: { position: [number, number, number]
     slate: 'bg-brand-900/85 text-sky-100 border border-sky-400/30',
   } as const;
   return (
-    <Html position={position} center zIndexRange={LABEL_Z} style={labelStyle}>
+    <SceneLabel position={position} zIndexRange={LABEL_Z} style={labelStyle}>
       <span className={`rounded-chip px-2 py-0.5 text-[12px] font-semibold ${tones[tone]}`}>{children}</span>
-    </Html>
+    </SceneLabel>
   );
 }
 

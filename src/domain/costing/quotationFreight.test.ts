@@ -12,6 +12,10 @@ const meta = (over: Record<string, unknown> = {}) => ({
 const view = (metadata: unknown, over = {}) => costPreviewFreight({ metadata, inquiryId: 'q1', currency: 'USD', containers: plan, planStale: false, knownRates: {}, insideCables: false, ...over });
 
 describe('the freight of a quotation', () => {
+  it('entered in LE, it is still the freight when the quotation is written EGP; in USD it is not', () => {
+    assert.deepEqual([quotationFreightTotal(meta({ currency: 'LE' }), 'EGP'), quotationFreightTotal(meta({ currency: 'LE' }), 'USD')], [3900.5, null]);
+  });
+
   it('is containers x rate, one amount, or none', () => {
     assert.deepEqual(countContainers([{ typeCode: '40HQ' }, { typeCode: '20STD' }, { typeCode: '40HQ' }]), plan);
     const byRate = checkFreightInput({ mode: 'CONTAINERS', rates: { '40HQ': '1500.25', '20STD': '900' } }, plan);

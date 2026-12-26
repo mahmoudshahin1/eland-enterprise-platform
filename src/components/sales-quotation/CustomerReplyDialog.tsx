@@ -13,7 +13,7 @@ import type { CustomerReplyForm } from './useCustomerReply';
 const CHOICES: CustomerDecision[] = ['ACCEPT', 'REJECT', 'CLARIFICATION'];
 
 const HINT: Record<CustomerDecision, string> = {
-  ACCEPT: "Enter the customer's PO or reference number and its date. The draft Sales Order is prepared, and you can then create the Sales Order.",
+  ACCEPT: "You can approve the offer without waiting for the customer. Add the customer's PO or reference number if you have it. The draft Sales Order is prepared, and you can then create the Sales Order.",
   REJECT: 'Enter the reason the customer gave. You can then close the quotation as lost.',
   CLARIFICATION: 'Enter what the customer asks. The offer stays open for their final reply.',
 };
@@ -21,8 +21,8 @@ const HINT: Record<CustomerDecision, string> = {
 const emptyForm = (decision: CustomerDecision): CustomerReplyForm => ({ decision, customerReference: '', customerDecisionDate: cairoToday(), reason: '', file: null });
 
 /**
- * B2: Sales records the customer's reply to the issued offer on the customer's behalf (the customer answered by
- * e-mail, letter or purchase order). The fields mirror the server's rules (parseCustomerReplyInput).
+ * B2: Sales records the answer to the issued offer on the customer's behalf (the customer answered by e-mail, letter or
+ * purchase order, or Sales approves without waiting for them). The fields mirror the server's rules (parseCustomerReplyInput).
  */
 export const CustomerReplyDialog: React.FC<{
   open: boolean;
@@ -100,7 +100,7 @@ export const CustomerReplyDialog: React.FC<{
       {isAccept && (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="eq-label">
-            PO / reference number
+            PO / reference number (optional)
             <input className="eq-input w-full" value={form.customerReference} maxLength={100} onChange={(e) => set({ customerReference: e.target.value })} data-testid="customer-reply-reference" />
           </label>
           <label className="eq-label">

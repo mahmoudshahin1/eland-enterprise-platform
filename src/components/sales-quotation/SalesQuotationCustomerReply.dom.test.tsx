@@ -158,10 +158,6 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     await waitForStep(ui, 'Record customer reply');
     await ui.click(nextStep(ui)!);
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-save"]')), 'the reply dialog');
-    // Accepted is the first choice; without the PO the dialog says what is missing and nothing is sent.
-    await ui.click(ui.byTestId('customer-reply-save'));
-    await ui.waitFor(() => /Enter the customer's PO or reference number\./.test(ui.text()), 'the missing PO');
-    assert.equal(posts(dom.calls, '/quotation/customer-reply').length, 0);
     await type(ui.byTestId('customer-reply-reference'), 'PO-4500123');
     assert.equal((ui.byTestId('customer-reply-date') as HTMLInputElement).value, cairoToday());
     await type(ui.byTestId('customer-reply-date'), '2026-12-18');
@@ -173,6 +169,29 @@ describe('Sales quotation page: the customer reply recorded by Sales (B2)', { sk
     assert.equal(ui.byTestId('customer-reply-decision').textContent, 'Accepted');
     assert.match(ui.byTestId('customer-reply-panel').textContent || '', /PO \/ reference PO-4500123 · dated 2026-12-18/);
     assert.match(ui.byTestId('customer-reply-by').textContent || '', /^Recorded by Sara Sales on behalf of the customer/);
+    await ui.unmount();
+  });
+
+  it('Accepted without waiting for the customer: no PO is asked for (owner decision, 26 Dec), and the panel says so', async () => {
+    const dom = installDom(salesRep, server());
+    restore = dom.restore;
+    const ui = await mount(<SalesQuotations />, '/internal/quotations?inquiry=q1&section=offer');
+    await waitForStep(ui, 'Record customer reply');
+    await ui.click(nextStep(ui)!);
+    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-reply-save"]')), 'the reply dialog');
+    assert.match(ui.text(), /You can approve the offer without waiting for the customer\./);
+    assert.match(ui.text(), /PO \/ reference number \(optional\)/);
+    // Without its date nothing is sent.
+    await type(ui.byTestId('customer-reply-date'), '');
+    await ui.click(ui.byTestId('customer-reply-save'));
+    await ui.waitFor(() => /Enter the date of the PO or the acceptance\./.test(ui.text()), 'the missing date');
+    assert.equal(posts(dom.calls, '/quotation/customer-reply').length, 0);
+    await type(ui.byTestId('customer-reply-date'), '2026-12-18');
+    await ui.click(ui.byTestId('customer-reply-save'));
+    await ui.waitFor(() => posts(dom.calls, '/quotation/customer-reply').length === 1, 'the reply');
+    assert.deepEqual(posts(dom.calls, '/quotation/customer-reply')[0].body, { decision: 'ACCEPT', customerDecisionDate: '2026-12-18' });
+    await waitForStep(ui, 'Create Sales Order');
+    assert.match(ui.byTestId('customer-reply-panel').textContent || '', /No PO \/ reference · dated 2026-12-18/);
     await ui.unmount();
   });
 

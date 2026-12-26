@@ -75,6 +75,10 @@ export interface SalesDetailDto {
   tcrs: Array<{ id: string; requestNumber: string; state: string | null }>;
   timeline: SalesTimeline;
   actions: SalesActionFlags;
+  /** An ordinary customer's request on the Technical Office path: its next steps are on the quotation page. */
+  onPath?: boolean;
+  /** The files the customer sent with the request. */
+  requestFiles?: Array<{ id: string; fileName: string; byteSize: number }>;
   /** The customer's cancellation: a request waiting for Sales after the sales order, its answer, or a direct cancel. */
   customerCancel?: {
     inquiryCancelled: boolean;

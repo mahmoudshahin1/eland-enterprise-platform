@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { preferPostgresMasterData } from '../platform/masterDataSoT';
-import { resolveMasterListPreferringPostgres } from './masterDataApiService';
+import { resolveMasterListPreferringPostgres, updateCableViaApi } from './masterDataApiService';
 import { resolveDrumListForSelect } from './drumMasterApiService';
 import { computeMasterDataQuality } from './masterDataQualityService';
 import {
@@ -82,5 +82,20 @@ describe('Task 04A master data API preference helpers', () => {
     const b = preferPostgresMasterData({ ok: false }, [9]);
     assert.equal(a.authoritative, true);
     assert.equal(b.authoritative, false);
+  });
+
+  it("an edit of a cable sends the cable's last change as it was read, so the server can refuse to undo a later one", async () => {
+    const real = globalThis.fetch;
+    const sent: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+      sent.push(JSON.parse(init?.body ?? '{}'));
+      return new Response(JSON.stringify({ error: 'Cable A changed after you opened it.', code: 'CONFLICT' }), { status: 409 });
+    }) as typeof fetch;
+    try {
+      const r = await updateCableViaApi('A', { description: 'x', updatedAt: '2026-12-26T08:00:00.000Z' });
+      assert.deepEqual([sent[0].updatedAt, r.ok, r.ok === false && r.error], ['2026-12-26T08:00:00.000Z', false, 'Cable A changed after you opened it.']);
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

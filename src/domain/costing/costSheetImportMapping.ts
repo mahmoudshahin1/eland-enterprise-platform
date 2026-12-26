@@ -7,6 +7,8 @@
  *  - addon / clearance are per tonne in the material currency; factor is a multiplier.
  */
 
+import { normalizeCostingCurrency } from '../currencyConversion';
+
 export interface OneflowMaterial {
   code: string;
   desc?: string;
@@ -78,11 +80,7 @@ export function normalizeMaterialCode(code: string): string {
 
 /** Eland currency code for a OneFlow currency (EGP is stored as LE). */
 export function toElandCurrency(ccy: string | null | undefined): string | null {
-  const c = String(ccy ?? '').trim().toUpperCase();
-  if (!c) return null;
-  if (c === 'EGP') return ELAND_BASE_CURRENCY;
-  if (c === 'EURO') return 'EUR';
-  return c;
+  return normalizeCostingCurrency(ccy == null ? '' : String(ccy)) || null;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+import type { RequestActor } from './auth';
 import assert from 'node:assert/strict';
 import { describe, it, before, after } from 'node:test';
 import dotenv from 'dotenv';
@@ -153,7 +154,8 @@ describe('Quotation revision lookup', () => {
     await addInquiryLine(
       inquiry.id,
       { materialNumber: `REV-LOOKUP-${label}`, cableDescription: label, requestedQuantity: 1, requestedLengthMeters: 100 },
-      actor
+      // Sales adds no cable (owner decision, 26 Dec): the Technical Office does.
+      { ...actor, roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { technicalOffice: true } } as RequestActor
     );
     const quotation = await createQuotationFromInquiry({ inquiryId: inquiry.id }, actor);
     const line = quotation.lines[0];

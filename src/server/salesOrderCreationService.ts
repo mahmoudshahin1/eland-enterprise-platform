@@ -1,4 +1,4 @@
-import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import { isOrdinaryQuotation } from '../domain/customerRequest';
 import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { DomainError } from '../platform/errors/domainError';
 import { salesOrderReadiness } from '../domain/salesOrderCreation';
@@ -148,8 +148,8 @@ export async function createSalesOrderForInquiry(
   } catch (err) {
     warnings.push(`planning notification failed: ${err instanceof Error ? err.message : String(err)}`);
   }
-  // A quotation Sales made: the Technical Office that prepared it is told too. A VIP inquiry keeps its notices as they were.
-  if (isSalesQuotationRecord(target.metadata)) {
+  // An ordinary quotation: the Technical Office that prepared it is told too. A VIP inquiry keeps its notices as they were.
+  if (isOrdinaryQuotation({ id: target.inquiryId, commercialMetadata: target.metadata })) {
     try {
       await deps.notify('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', {
         inquiryId: target.inquiryId,

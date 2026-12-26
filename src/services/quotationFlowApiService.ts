@@ -169,6 +169,8 @@ export interface FlowCounters {
 }
 
 export interface FlowListRow {
+  /** For a Section Head: the row is the own team's, so they may assign it (the server's answer). */
+  canAssign?: boolean;
   inquiryId: string;
   inquiryNumber: string;
   versionNo: number;
@@ -308,6 +310,8 @@ export interface QuotationFlowDetail {
   inquiryId: string;
   /** Item 6: "Quotation" for a Sales quotation, "Inquiry" for a customer's (Eland / VIP) inquiry. */
   recordNoun?: 'Quotation' | 'Inquiry';
+  /** An ordinary customer's own request on the path: Sales works on it as on a quotation it made. */
+  customerRequest?: boolean;
   inquiryNumber: string;
   versionNo: number;
   isCurrent: boolean;
@@ -492,6 +496,8 @@ export interface TechnicalLine {
   approvedTds?: ApprovedTdsSummary | null;
   /** R13-14.6: the cable's approved default drum and length per drum: a suggestion for Cutting & Drums, or null. */
   approvedDrum?: ApprovedDrumSuggestion | null;
+  /** The longest piece production makes of this cable (Costing done refuses a longer one); null when its size is not known. */
+  productionLimitM?: number | null;
   /** Why the approved TDS of the cable does not cover this line (it is for another version), or null. */
   approvedTdsNote?: string | null;
   /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */
@@ -515,6 +521,10 @@ export interface TechnicalLineNewCable {
   builtAt: string | null;
   approvedBy: string | null;
   approvedAt: string | null;
+  /** Whether the reader decides this cable (a Section Head decides those of the own team). */
+  canApprove?: boolean;
+  /** Returned to the engineer, with the reason: it is corrected here and saved again. */
+  returned?: { by: string | null; at: string | null; reason: string } | null;
   /** What the engineer saved, while the cable waits for approval. */
   cable: {
     description: string;
@@ -727,6 +737,8 @@ export interface CustomCableInput {
 }
 
 export interface TechnicalOfficeEngineer {
+  /** For a Section Head only: this person is in the own team, so the Section Head may assign to them. */
+  inMyTeam?: boolean;
   id: string;
   name: string;
   isManager: boolean;
@@ -756,6 +768,8 @@ export interface EngineerDashboard {
   mineNearLimit: number;
   myOldest: { inquiryId: string; number: string; days: number } | null;
   myVipRequests: number;
+  /** Only for a Section Head: the own team's open quotations and the cables waiting for their decision; `note` says what is missing (no team). */
+  sectionHead?: { teamOpen: number; cablesWaiting: number; note: string | null };
 }
 
 export interface ManagerEngineerColumn {

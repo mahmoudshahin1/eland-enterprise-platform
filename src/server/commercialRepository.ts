@@ -63,7 +63,9 @@ import {
   portalLifecycleFromInquiry,
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { assertInquiryVersionWritable, assertVersionPriceable, quotationFlowLockedReason } from './inquiryVersionGuard';
+import { onPathMetadata, ordinaryRequestGoesOnPath, readRequestFiles } from './customerRequestHandOver';
+import { isCustomerRequestOnPath } from '../domain/customerRequest';
+import { assertInquiryVersionWritable, assertMayChangeLines, assertVersionPriceable, quotationFlowLockedReason, technicalOfficeWorksOnRequest } from './inquiryVersionGuard';
 import {
   DEFAULT_INQUIRY_FILE_VISIBILITY,
   inquiryFileDepartmentOf,
@@ -126,6 +128,8 @@ import { pendingCableOnLine, readLineNewCable, withServerLineNewCable, withoutLi
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { allowedDrumCodesForLine } from './packing/linePackingResolve';
+import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
+import { productionLengthLimitM } from '../domain/v2CuttingLengthService';
 
 /** A JSON column value: a missing or null payload is stored as JSON null. */
 function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
@@ -390,7 +394,7 @@ export async function createInquiry(
       createdBy: actor.name || actor.email || 'user',
       modifiedBy: actor.name || actor.email || 'user',
       },
-      include: { lines: true, quotations: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: true },
     });
   });
 
@@ -807,7 +811,7 @@ export async function submitInquiry(
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -868,13 +872,13 @@ export async function submitInquiry(
 
   const refreshed = await prisma.commercialInquiry.findFirst({
     where: { id: inquiry.id },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   const updated = await prisma.commercialInquiry.update({
     where: { id: inquiry.id },
     data: { status: 'SUBMITTED', modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
-    include: { lines: true, quotations: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: true },
   });
 
   await stampSalesReceived(inquiry.id);
@@ -956,7 +960,7 @@ export async function sendInquiryToSales(
   const prisma = requirePrisma();
   const found = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
   if (!found) {
     const err = new Error(`Inquiry ${inquiryId} not found.`) as Error & { code: string };
@@ -970,12 +974,15 @@ export async function sendInquiryToSales(
   if (existingMeta.submittedToSales === true) {
     return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: true };
   }
-  if (found.lines.length === 0) {
+  const isVip = getInquiryProcessCode(found) === 'VIP_FAST_TRACK';
+  // An ordinary customer's own request: a file alone is enough, and the Technical Office adds the cables from it.
+  const ordinaryRequest = !isVip && !isSalesQuotationRecord(found.commercialMetadata);
+  if (found.lines.length === 0 && !ordinaryRequest) {
     const err = new Error('Add at least one cable line before sending the inquiry to Sales.') as Error & { code: string };
     err.code = 'EMPTY_INQUIRY';
     throw err;
   }
-  if (getInquiryProcessCode(found) === 'VIP_FAST_TRACK') {
+  if (isVip) {
     // The customer approves what Calculate priced: the current version, calculated, with nothing changed since.
     const { settleStaleInquiryCalculation } = await import('./inquiryPortalLifecycleRepository');
     const settled = await settleStaleInquiryCalculation(found);
@@ -990,15 +997,18 @@ export async function sendInquiryToSales(
     }
   }
 
-  if (canSubmitInquiry(found) && (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW')) {
+  let onPath = false;
+  if (ordinaryRequest) {
+    onPath = await ordinaryRequestGoesOnPath(found, () => submitInquiry(found.id, actor));
+  } else if (canSubmitInquiry(found) && (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW')) {
     // Only Standard Workflow inquiries submit here (calculation done, technical offer, header).
     // VIP Fast Track inquiries stay DRAFT until quotation Issue (D-A) and proceed directly to Sales hand-off.
     await submitInquiry(found.id, actor);
   }
 
   const sentAt = new Date().toISOString();
-  const isVip = getInquiryProcessCode(found) === 'VIP_FAST_TRACK';
   const { reserveVipQuotationNumberTx } = await import('./v2QuotationRepository');
+  const withPath = (metadata: Record<string, unknown>) => (onPath ? onPathMetadata(metadata, found.id) : metadata);
   // One transaction: the hand-off and, for VIP, the quotation number reserved on the draft offer
   // (the number shows on the offer once Sales issues it). Re-sending keeps the reserved number.
   const reservedQuotation = await prisma.$transaction(async (tx) => {
@@ -1013,13 +1023,13 @@ export async function sendInquiryToSales(
     await tx.commercialInquiry.update({
       where: { id: found.id },
       data: {
-        commercialMetadata: {
+        commercialMetadata: withPath({
           ...(((current?.commercialMetadata || existingMeta) as Record<string, unknown>) || {}),
           requestedFulfillmentType: fulfillmentType,
           submittedToSales: true,
           submittedToSalesAt: sentAt,
           productionStatus: 'AWAITING_SALES_SIGN_OFF',
-        } as Prisma.InputJsonValue,
+        }) as Prisma.InputJsonValue,
         modifiedBy: actor.name || actor.email || found.modifiedBy,
       },
     });
@@ -1043,6 +1053,7 @@ export async function sendInquiryToSales(
   }
 
   await stampSalesReceived(found.id);
+  if (onPath) await readRequestFiles(found.id, actor);
 
   await appendServerAudit({
     actorId: actor.id,
@@ -1107,7 +1118,8 @@ async function resolveMutableInquiryForEdit(
   options: { isLineWrite: boolean; headerPatch?: UpdateInquiryInput; reason: string }
 ) {
   const inquiry = await loadMutableInquiry(inquiryId, actor);
-  if (!isInquirySentOrSubmitted(inquiry)) {
+  if (options.isLineWrite) assertMayChangeLines(inquiry, actor);
+  if (!isInquirySentOrSubmitted(inquiry) || technicalOfficeWorksOnRequest(inquiry, actor)) {
     if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
       const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
       (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -1713,7 +1725,7 @@ export async function updateInquiryLine(
         !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
         nextSchedule?.lifecycleStatus !== 'CONFIRMED';
       if (scheduleChanged) assertInquiryVersionWritable(inquiry, actor);
-      if (scheduleChanged && !portalInquiryEditable(inquiry)) {
+      if (scheduleChanged && !portalInquiryEditable(inquiry) && !technicalOfficeWorksOnRequest(inquiry, actor)) {
         const err = new Error(
           'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
         );
@@ -1858,6 +1870,7 @@ export async function confirmInquiryDrumSchedule(
 ) {
   const prisma = requirePrisma();
   const inquiry = await loadMutableInquiry(inquiryId, actor);
+  assertMayChangeLines(inquiry, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
   if (!line) {
     const err = new Error(`Inquiry line ${lineId} not found.`);
@@ -1916,7 +1929,7 @@ export async function confirmInquiryDrumSchedule(
     return { line, schedule: stored, inquiry };
   }
   assertInquiryVersionWritable(inquiry, actor);
-  if (!portalInquiryEditable(inquiry)) {
+  if (!portalInquiryEditable(inquiry) && !technicalOfficeWorksOnRequest(inquiry, actor)) {
     const err = new Error('Confirmed drum plan cannot be edited in place. Create a new version to supersede it.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
@@ -2011,6 +2024,8 @@ export function buildAutoDrumProposal(input: {
   toleranceOverride: unknown;
   storedTolerancePercent: number | null | undefined;
   lineTolerancePercent: unknown;
+  /** The longest piece production makes of this cable; left out for VIP. */
+  maxPieceM?: number | null;
 }) {
   const raw = input.toleranceOverride;
   const override = raw != null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
@@ -2023,6 +2038,7 @@ export function buildAutoDrumProposal(input: {
     totalOrderLengthM: input.totalLengthM,
     cableTolerancePercent,
     assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+    maxPieceM: input.maxPieceM,
   });
   return { cableTolerancePercent, built: autoDrumScheduleFromPlan(plan, input.totalLengthM) };
 }
@@ -2046,6 +2062,7 @@ export async function autoOptimizeInquiryLineDrumSchedule(
 ) {
   const prisma = requirePrisma();
   const inquiry = await loadMutableInquiry(inquiryId, actor);
+  assertMayChangeLines(inquiry, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
   const fail = (code: 'NOT_FOUND' | 'VALIDATION_FAILED' | 'INVALID_STATE', message: string): never => {
     const err = new Error(message) as Error & { code: string };
@@ -2067,7 +2084,7 @@ export async function autoOptimizeInquiryLineDrumSchedule(
 
   const cableMaster = await prisma.cableMaster.findUnique({
     where: { materialNumber: line.materialNumber },
-    select: { diameter: true, weight: true },
+    select: { diameter: true, weight: true, voltage: true },
   });
   const diameter = Number(cableMaster?.diameter);
   const weight = Number(cableMaster?.weight);
@@ -2087,6 +2104,8 @@ export async function autoOptimizeInquiryLineDrumSchedule(
     toleranceOverride: input.cableTolerancePercent,
     storedTolerancePercent: stored?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent,
+    // Costing refuses a longer piece of an ordinary quotation. VIP chooses its drums as before.
+    maxPieceM: canCalculateInquiry(inquiry) ? null : productionLengthLimitM({ voltage: cableMaster?.voltage, diameterMm: diameter, weightKgPerKm: weight }),
   });
   if (built.ok === false) return fail('VALIDATION_FAILED', built.reason);
 
@@ -2327,7 +2346,7 @@ export async function createQuotationFromInquiry(
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: input.inquiryId }, { inquiryNumber: input.inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -2442,12 +2461,12 @@ export async function createQuotationFromInquiry(
           }
           return tx.commercialQuotation.create({
             data: offerData(salesOffer.quotationNumber, salesOffer.versionNo),
-            include: { lines: true, inquiry: true },
+            include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
           });
         })) ??
     (await prisma.commercialQuotation.create({
       data: offerData((await allocateNextNumber('QUO_COMMERCIAL', actor)).value, 1),
-      include: { lines: true, inquiry: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
     }));
   const quotationNumber = quotation.quotationNumber;
   const offerVersionNo = quotation.versionNo;
@@ -2500,7 +2519,7 @@ export async function createQuotationRevision(
   const prisma = requirePrisma();
   const current = await prisma.commercialQuotation.findFirst({
     where: { quotationNumber, isCurrent: true },
-    include: { lines: true, inquiry: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
     // Item 6: the versions of a Sales quotation share one offer number; the newest version's offer comes first.
     orderBy: [{ inquiry: { isCurrent: 'desc' } }, { versionNo: 'desc' }],
   });
@@ -2613,7 +2632,7 @@ export async function createQuotationRevision(
           })),
         },
       },
-      include: { lines: true, inquiry: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
     });
 
     return newQuotation;
@@ -2787,7 +2806,7 @@ export async function getQuotationById(id: string, options?: { versionNo?: numbe
     where: { id: resolvedId },
     include: {
       lines: { orderBy: { lineNumber: 'asc' }, include: { pricingSnapshot: true } },
-      inquiry: { include: { lines: true } },
+      inquiry: { include: { lines: { orderBy: { lineNumber: 'asc' } } } },
     },
   });
 }
@@ -2805,7 +2824,7 @@ export async function calculateInquiryLineCost(
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -3014,7 +3033,7 @@ export async function getInquiryLineCosting(inquiryId: string, lineId: string, a
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -3060,6 +3079,7 @@ export async function getQuotationCosting(quotationId: string, actor: RequestAct
             include: {
               costingCalculation: { include: { snapshots: true } },
             },
+            orderBy: { lineNumber: 'asc' },
           },
         },
       })
@@ -3243,7 +3263,7 @@ export async function addInquiryAttachment(
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  assertInquiryVersionWritable(inquiry, actor);
+  assertInquiryVersionWritable(inquiry, actor, { addingFile: true });
   const fileName = (input.fileName || '').trim();
   if (!fileName) {
     const err = new Error('fileName is required.');
@@ -3305,9 +3325,9 @@ export async function addInquiryAttachment(
     action: 'CREATE',
     message: `Attached ${fileName} to ${inquiry.inquiryNumber}`,
   });
-  // R13-9: an item list Sales attached (Excel, CSV, text PDF) gets its cable proposals in the background; nothing is bound and the upload
-  // never waits for it. (Loaded when needed: the proposals read the cable library, which reads this module.)
-  if (department === 'SALES') {
+  // R13-9: an item list Sales attached (Excel, CSV, text PDF), or one an ordinary customer adds to a request Sales already has, gets its
+  // cable proposals in the background; nothing is bound and the upload never waits for it. (Loaded when needed: the proposals read the cable library, which reads this module.)
+  if (department === 'SALES' || (actor.userType === 'customer' && isCustomerRequestOnPath(inquiry))) {
     void import('./cableLibrary/cableProposalService').then((m) => m.scheduleItemListProposals(inquiry.id, row.id, row.fileName, row.uploadedByDepartment, actor));
   }
   return {

@@ -406,10 +406,13 @@ export interface ImportDecisionGate {
 /**
  * May this person add cables to the Cable Master (approve or reject an import)? A Technical Office manager, or a Technical Office engineer
  * marked Section Head; their own upload included, unless Administration turned that off (`ownUploadBlocked`). Admin has no import approval by
- * role alone.
+ * role alone. A Section Head decides for the own team only: `teamRefusal` is what sectionHeadCableRefusal said of who brought the cable
+ * (the server always gives it; left out, the answer is the right in principle).
  */
-export function cableImportDecisionGate(input: { roleCodes: readonly string[]; isSectionHead?: boolean; ownUploadBlocked?: boolean }): ImportDecisionGate {
-  if (hasRole(input.roleCodes, TO_MANAGER_ROLE) || (input.isSectionHead === true && hasRole(input.roleCodes, TO_ENGINEER_ROLE))) {
+export function cableImportDecisionGate(input: { roleCodes: readonly string[]; isSectionHead?: boolean; ownUploadBlocked?: boolean; teamRefusal?: string | null }): ImportDecisionGate {
+  const manager = hasRole(input.roleCodes, TO_MANAGER_ROLE);
+  if (manager || (input.isSectionHead === true && hasRole(input.roleCodes, TO_ENGINEER_ROLE))) {
+    if (!manager && input.teamRefusal) return { allowed: false, reason: input.teamRefusal };
     return input.ownUploadBlocked ? { allowed: false, reason: 'You uploaded this file, so another Technical Office manager or Section Head has to decide it.' } : { allowed: true, reason: null };
   }
   return { allowed: false, reason: 'Only a Technical Office manager or Section Head approves or rejects an import.' };
@@ -463,6 +466,8 @@ export interface CableImportBatchView {
   decisionReason: string | null;
   /** Whether the viewer may approve or reject: Technical Office managers and Section Heads, their own upload included. */
   canDecide: boolean;
+  /** Why somebody who decides cables does not decide this one (another team's, or no team is set). */
+  cannotDecide?: string | null;
   /** The quotation it was uploaded on, which goes on meanwhile; null when uploaded on the Cable import page. */
   quotation?: { inquiryId: string; inquiryNumber: string; customerName: string } | null;
   pendingRows: number;

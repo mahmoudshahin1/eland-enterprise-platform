@@ -236,7 +236,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
       ) : (
         pendingItems.length > 0 && (
           <p className="text-[12px] text-slate-600" data-testid="cable-import-cannot-decide">
-            Waiting for a Technical Office manager or Section Head.
+            {b.cannotDecide ?? 'Waiting for a Technical Office manager or Section Head.'}
           </p>
         )
       )}

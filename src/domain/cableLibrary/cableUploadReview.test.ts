@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bomDifference, isSameBom, suggestSalesItems, type SalesItem } from './cableUploadReview';
+import { bomDifference, designDifference, isSameBom, lineToUpdate, suggestSalesItems, type SalesItem } from './cableUploadReview';
 import { readCableParameters } from './cableParameters';
 
 const L = (code: string, quantity: number, uom = 'kg') => ({ code, quantity, uom });
@@ -12,6 +12,18 @@ describe('a cable read from a file beside the master', () => {
   it('one changed quantity, an added and a dropped material are each said', () => {
     assert.deepEqual(bomDifference([L('CR01', 60), L('PT01', 1)], [L('CR01', 60.5), L('WS03', 35, 'm2')]), { added: [L('WS03', 35, 'm2')], removed: [L('PT01', 1)], changed: [{ code: 'CR01', uom: 'kg', from: 60, to: 60.5 }] });
     assert.equal(bomDifference([L('WS03', 35, 'm2')], [L('WS03', 35)]).changed.length, 0, 'another unit is another line, not a change');
+  });
+});
+
+describe('a cable that is on a line already', () => {
+  const design = { bom: [L('CR01', 60)], weightKgKm: 84, diameterMm: 24.5 };
+  it('what the later file does not state is no difference', () => {
+    assert.equal(designDifference(design, { bom: [], weightKgKm: null, diameterMm: null }), null);
+    assert.deepEqual(designDifference(design, { bom: [], weightKgKm: 90, diameterMm: 24.5 }), { added: [], removed: [], changed: [], weight: { from: 84, to: 90 }, diameter: null });
+    assert.deepEqual(designDifference(design, { bom: [L('CR01', 61)], weightKgKm: 84, diameterMm: 25 })!.diameter, { from: 24.5, to: 25 });
+  });
+  it('the line is chosen for the engineer only when it is the only one', () => {
+    assert.deepEqual([lineToUpdate([]), lineToUpdate([{ lineId: 'a' }]), lineToUpdate([{ lineId: 'a' }, { lineId: 'b' }])], [null, { lineId: 'a' }, null]);
   });
 });
 

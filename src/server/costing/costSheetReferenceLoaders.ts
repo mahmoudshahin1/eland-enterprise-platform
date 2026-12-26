@@ -9,6 +9,7 @@ import { buildDefaultDrumPlan, type DefaultDrumCandidate } from '../../domain/co
 import { drumCutLength, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import { canonicalizePriceUom } from '../../domain/priceUom';
 import { isBaseCurrency } from '../../domain/costing/costSheetMaterial';
+import { salesPricingApprovalApplies } from '../../domain/salesPricingApproval';
 import {
   COST_SHEET_BASE_CURRENCY,
   type CostSheetDrumRow,
@@ -253,7 +254,7 @@ export async function loadMargin(args: {
     const inquiry = args.inquiryId
       ? await prisma.commercialInquiry.findUnique({
           where: { id: args.inquiryId },
-          select: { customerId: true, customerMasterId: true },
+          select: { id: true, customerId: true, customerMasterId: true, commercialMetadata: true },
         })
       : null;
     const rows = await prisma.commercialPricingRule.findMany({ where: { isCurrent: true, workflowStatus: 'APPROVED' } });
@@ -286,6 +287,7 @@ export async function loadMargin(args: {
         cableFamily: args.cableFamily || undefined,
         currency: args.quoteCurrency,
         pricingDate: args.costingDate,
+        exactCurrency: Boolean(inquiry && !salesPricingApprovalApplies(inquiry)),
       },
       rules
     );

@@ -80,7 +80,7 @@ export function useCustomerReply(options: {
       run(async () => {
         const body: CustomerReplyBody = { decision: form.decision, reason: form.reason.trim() || undefined };
         if (form.decision === 'ACCEPT') {
-          body.customerReference = form.customerReference.trim();
+          if (form.customerReference.trim()) body.customerReference = form.customerReference.trim();
           body.customerDecisionDate = form.customerDecisionDate;
         }
         if (form.file) body.attachment = { fileName: form.file.name, mimeType: form.file.type, contentBase64: await fileToBase64(form.file) };

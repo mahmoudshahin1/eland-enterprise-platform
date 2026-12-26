@@ -1018,7 +1018,7 @@ inquiriesRouter.post('/:id/send-to-sales', async (req, res) => {
     if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    if (['EMPTY_INQUIRY', 'CALCULATION_REQUIRED', 'TECHNICAL_OFFER_REQUIRED', 'VALIDATION_FAILED'].includes(err.code)) {
+    if (['EMPTY_INQUIRY', 'CALCULATION_REQUIRED', 'TECHNICAL_OFFER_REQUIRED', 'INVALID_CONFIGURATION', 'VALIDATION_FAILED'].includes(err.code)) {
       return res.status(422).json({ error: err.message, code: err.code, lineNumbers: err.lineNumbers });
     }
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
