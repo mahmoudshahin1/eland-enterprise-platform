@@ -1,18 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import * as XLSX from 'xlsx';
-import {
-  FileSpreadsheet,
-  CheckCircle2,
-  ArrowRight,
-  RefreshCw,
-  Download,
-  FileText,
-  AlertCircle,
-  Database,
-  Layers3,
-  Package,
-  Box,
-} from 'lucide-react';
+import { Box, Database, Download, FileText, Layers3, Package } from 'lucide-react';
 import { downloadExcelTemplate, downloadCsvTemplate } from '../../services/cableCatalogService';
 import { downloadBomExcelTemplate, downloadBomCsvTemplate } from '../../services/cableBomService';
 import { downloadDrumExcelTemplate, downloadDrumCsvTemplate } from '../../services/drumMasterService';
@@ -26,9 +14,12 @@ import {
 } from '../../services/importPipelineService';
 import { ImportBatchRecord, MasterImportKind } from '../../types';
 import { useAuth } from '../../context/AuthContext';
+import { Badge, Button, Card, KeyFacts, Tabs, TBody, Td, Th, THead, Tr } from '../ui';
+import { FilePick } from './masterData/FilePick';
+import { CardTable, Note } from './masterData/MasterParts';
+import { batchTone, figure, kindLabel, plainMessage, sentence } from './masterData/masterDataWords';
 
 export const MasterDataImport: React.FC = () => {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const { currentUser, jwtToken } = useAuth();
   const [importType, setImportType] = useState<MasterImportKind>('cables');
   const [fileName, setFileName] = useState<string>('');
@@ -86,7 +77,7 @@ export const MasterDataImport: React.FC = () => {
 
   const handlePreview = () => {
     if (parsedData.length === 0) {
-      setErrorMessage('Upload a spreadsheet first. Sample seeding with invented defaults is disabled.');
+      setErrorMessage('Upload a spreadsheet first.');
       return;
     }
     setImporting(true);
@@ -105,7 +96,7 @@ export const MasterDataImport: React.FC = () => {
 
   const postPostgresCommit = async (kind: MasterImportKind, rows: Record<string, unknown>[], source: string) => {
     if (!jwtToken) {
-      throw new Error('Sign in is required to commit master data to PostgreSQL. Browser-only import is no longer authoritative.');
+      throw new Error('Sign in is required to import master data into the database.');
     }
     const res = await fetch('/api/master/imports/commit', {
       method: 'POST',
@@ -116,31 +107,31 @@ export const MasterDataImport: React.FC = () => {
       body: JSON.stringify({ kind, rows, sourceFile: source }),
     });
     if (res.status === 401) {
-      throw new Error('Sign in is required to write PostgreSQL. Import was not committed.');
+      throw new Error('Sign in is required to write to the database. Nothing was imported.');
     }
     if (res.status === 503) {
-      throw new Error('PostgreSQL is unavailable. Import was not committed (localStorage is not authoritative).');
+      throw new Error('The database is not available. Nothing was imported.');
     }
     if (res.status === 422) {
       const body = await res.json();
-      throw new Error(body.message || 'PostgreSQL rejected the import. No partial write.');
+      throw new Error(body.message || 'The database refused the import. Nothing was written.');
     }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || `PostgreSQL commit failed (${res.status}).`);
+      throw new Error(body.error || `The import failed (${res.status}).`);
     }
     return true;
   };
 
   const handleConfirm = async () => {
     if (parsedData.length === 0) {
-      setErrorMessage('Upload a spreadsheet first. Sample seeding with invented defaults is disabled.');
+      setErrorMessage('Upload a spreadsheet first.');
       return;
     }
     const preview = previewKind(importType, parsedData, fileName || 'upload.xlsx', importedBy);
     setLastBatch(preview.batch);
     if (preview.batch.errorCount > 0) {
-      setErrorMessage('Import has ERROR rows. The transaction was not committed.');
+      setErrorMessage('The file has rows with errors. Nothing was imported.');
       return;
     }
     setImporting(true);
@@ -154,9 +145,9 @@ export const MasterDataImport: React.FC = () => {
         mirrorBatchToLocalStorage: true,
       });
       setLastBatch(result.batch);
-      setPgNote('Committed to PostgreSQL (authoritative). Browser store updated as a non-authoritative mirror.');
+      setPgNote('Imported into the database.');
     } catch (err: any) {
-      setErrorMessage(err.message || 'Import commit failed.');
+      setErrorMessage(err.message || 'The import failed.');
     } finally {
       setImporting(false);
     }
@@ -192,8 +183,8 @@ export const MasterDataImport: React.FC = () => {
       const status = typeof err.message === 'string' && err.message.includes('404') ? 'DATA_REQUIRED' : null;
       setErrorMessage(
         status
-          ? 'Official ENERGYA workbooks are not in this environment (DATA_REQUIRED). Production Cable List onboarding is stopped. Do not fabricate cables. Use Import Center with a real extract when it is available.'
-          : err.message || 'Official extract load failed.'
+          ? 'The official ENERGYA workbooks are not on this server, so there is nothing to preview. Use the Import Wizard with a real file when you have it.'
+          : err.message || 'The official files could not be loaded.'
       );
     } finally {
       setImporting(false);
@@ -232,243 +223,148 @@ export const MasterDataImport: React.FC = () => {
       }
       setOfficialBatches(committed);
       setLastBatch(committed[committed.length - 1] || null);
-      setPgNote('Official extracts committed to PostgreSQL (authoritative). Browser mirror updated after success.');
+      setPgNote('The valid official files were imported into the database.');
     } catch (err: any) {
-      setErrorMessage(err.message || 'Official confirm failed.');
+      setErrorMessage(err.message || 'The official files could not be imported.');
     } finally {
       setImporting(false);
     }
   };
 
-  const kinds: { id: MasterImportKind; label: string; icon: React.ElementType }[] = [
+  const kinds: { id: MasterImportKind; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'cables', label: 'Cable Master', icon: Package },
     { id: 'boms', label: 'Cable BOM', icon: Layers3 },
     { id: 'raw_materials', label: 'Raw Materials', icon: Database },
     { id: 'drums', label: 'Drum Master', icon: Box },
   ];
 
+  const template = TEMPLATES[importType];
+
   return (
-    <div className="space-y-6">
-      <div className="bg-white border border-line px-[22px] py-[18px] flex flex-col md:flex-row md:items-center justify-between gap-3 sm:items-end">
-        <div>
-          <span className="block text-[12px] text-muted">
-            IMPORT CENTER — EXTENDED (NOT A SECOND FRAMEWORK)
-          </span>
-          <h1 className="eq-h1 mt-1">Validate, preview, commit, audit</h1>
-          <p className="text-[15px] text-ink mt-1.5 max-w-4xl">
-            Invalid rows are not committed. Duplicate BOM weights are skipped, not auto-fixed. Missing prices stay
-            PRICE_NOT_CONFIGURED. PCS is not converted to kg.
-          </p>
-        </div>
+    <div className="space-y-4">
+      <Card
+        title="Validate, preview, import"
+        subtitle="Rows with errors are not imported. Duplicate BOM weights are skipped, not corrected. A missing price stays missing. Pieces are not converted to kg."
+      >
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={loadOfficial}
-            disabled={importing}
-            className="eq-btn"
-          >
-            Preview official ENERGYA workbooks
-          </button>
-          <button
-            onClick={confirmOfficial}
-            disabled={importing || !officialRows}
-            className="eq-btn"
-          >
-            Confirm valid official kinds
-          </button>
-          {importType === 'boms' && (
-            <>
-              <button onClick={downloadBomExcelTemplate} className="eq-btn2">
-                <Download className="h-4 w-4" /> BOM template
-              </button>
-              <button onClick={downloadBomCsvTemplate} className="eq-btn2">
-                <FileText className="h-4 w-4" /> CSV
-              </button>
-            </>
-          )}
-          {importType === 'cables' && (
-            <>
-              <button onClick={downloadExcelTemplate} className="eq-btn">
-                <Download className="h-4 w-4" /> Cable template
-              </button>
-              <button onClick={downloadCsvTemplate} className="eq-btn2">
-                <FileText className="h-4 w-4" /> CSV
-              </button>
-            </>
-          )}
-          {importType === 'drums' && (
-            <>
-              <button onClick={downloadDrumExcelTemplate} className="eq-btn2">
-                <Download className="h-4 w-4" /> Drum template
-              </button>
-              <button onClick={downloadDrumCsvTemplate} className="eq-btn2">
-                <FileText className="h-4 w-4" /> CSV
-              </button>
-            </>
-          )}
+          <Button variant="secondary" onClick={() => void loadOfficial()} disabled={importing}>Preview official ENERGYA workbooks</Button>
+          <Button variant="secondary" onClick={() => void confirmOfficial()} disabled={importing || !officialRows}>Confirm valid official kinds</Button>
         </div>
-      </div>
+        {officialBatches.length > 0 && (
+          <ul className="mt-4 divide-y divide-line border-y border-line" aria-label="Official workbooks">
+            {officialBatches.map((b) => (
+              <li key={b.batchNumber} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[14px] text-ink">
+                <b className="min-w-32 font-semibold">{kindLabel(b.dataType)}</b> <Badge tone={batchTone(b.status)}>{sentence(b.status)}</Badge> <span className="eq-muted">errors {b.errorCount} · warnings {b.warningCount}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
-      <div className="flex flex-wrap items-center gap-2 bg-slate-100 p-1.5 rounded-field w-fit">
-        {kinds.map((k) => (
-          <button
-            key={k.id}
-            onClick={() => {
-              setImportType(k.id);
-              resetPreview();
-            }}
-            className={`px-3 py-2 rounded-btn text-xs font-bold flex items-center gap-1.5 ${
-              importType === k.id ? 'bg-white text-blue-700 shadow' : 'text-slate-600'
-            }`}
-          >
-            <k.icon className="h-4 w-4" />
-            {k.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="What to import"
+        items={kinds}
+        activeId={importType}
+        onChange={(id) => {
+          setImportType(id as MasterImportKind);
+          resetPreview();
+        }}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 bg-white rounded-panel p-6 border border-slate-200 space-y-4">
-          <h3 className="text-sm font-bold">1. Upload {importType} spreadsheet</h3>
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const file = e.dataTransfer.files?.[0];
-              if (file) processFile(file);
-            }}
-            onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed rounded-panel p-8 text-center cursor-pointer bg-slate-50 space-y-3 border-slate-300 hover:border-red-500"
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <Card title={`1. Upload the ${kindLabel(importType).toLowerCase().replace('bom', 'BOM')} file`}>
+          <div className="space-y-3">
+            <FilePick
+              label={`${kindLabel(importType)} file`}
               accept=".xlsx, .xls, .csv"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) processFile(file);
-              }}
-              className="hidden"
-            />
-            <div className="w-12 h-12 rounded-field bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <FileSpreadsheet className="h-6 w-6" />
-            </div>
-            <p className="text-xs font-bold">{fileName ? `File: ${fileName}` : 'Click or drop Excel / CSV'}</p>
-            <p className="text-[11px] text-slate-400">{parsedData.length} preview rows</p>
-          </div>
-
-          {errorMessage && (
-            <div className="p-3 bg-red-100 border border-red-300 rounded-panel text-xs text-red-700 flex gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {pgNote && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-panel text-xs text-amber-800">{pgNote}</div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              onClick={handlePreview}
-              disabled={importing}
-              className="w-full py-3 rounded-btn bg-brand-900 hover:bg-brand-900 text-white font-bold text-xs flex items-center justify-center gap-2"
+              text={fileName ? `File: ${fileName}` : 'Click or drop Excel / CSV'}
+              hint={`${parsedData.length.toLocaleString('en-US')} preview rows`}
+              onFile={processFile}
             >
-              {importing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-              Preview & validate ({parsedData.length})
-            </button>
-            <button
-              onClick={handleConfirm}
-              disabled={importing || !lastBatch || lastBatch.errorCount > 0 || parsedData.length === 0}
-              className="w-full py-3 rounded-btn bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2"
-            >
-              Confirm import
-            </button>
-          </div>
-        </div>
-
-        <div className="lg:col-span-6 bg-white rounded-panel p-6 border border-slate-200 space-y-3">
-          <h3 className="text-sm font-bold">2. Preview / import audit</h3>
-          {officialBatches.length > 0 && (
-            <div className="space-y-1 text-xs border border-slate-200 rounded-field p-2">
-              {officialBatches.map((b) => (
-                <p key={b.batchNumber}>
-                  {b.dataType}: <span className="font-bold">{b.status}</span> · errors {b.errorCount} · warnings {b.warningCount}
-                </p>
-              ))}
+              {template && (
+                <>
+                  <Button variant="tertiary" leadingIcon={Download} onClick={() => template.excel()}>{template.name}</Button>
+                  <Button variant="tertiary" leadingIcon={FileText} onClick={() => template.csv()}>CSV</Button>
+                </>
+              )}
+            </FilePick>
+            {errorMessage && <Note tone="error">{errorMessage}</Note>}
+            {pgNote && <Note tone="success" role="status">{pgNote}</Note>}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={handlePreview} disabled={importing}>{importing ? 'Working…' : `Preview & validate (${parsedData.length})`}</Button>
+              <Button onClick={() => void handleConfirm()} disabled={importing || !lastBatch || lastBatch.errorCount > 0 || parsedData.length === 0}>Confirm import</Button>
             </div>
-          )}
+          </div>
+        </Card>
+
+        <Card title="2. Preview / import audit">
           {!lastBatch ? (
-            <p className="text-xs text-slate-500">
-              Preview first. Confirm requires PostgreSQL success (authoritative). Browser store is mirrored only after
-              PG commit. ERROR rejects the
-              kind. Conflicting BOM weights are skipped (BUSINESS_DECISION_REQUIRED), not averaged.
-            </p>
+            <p className="eq-muted">Preview first. A file with errors is not imported. BOM weights that contradict each other are skipped and wait for a decision; they are never averaged.</p>
           ) : (
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center gap-2 font-bold">
-                {lastBatch.status === 'COMMITTED' ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                ) : (
-                  <AlertCircle className="h-4 w-4 text-amber-600" />
-                )}
-                {lastBatch.batchNumber} · {lastBatch.status}
-              </div>
-              <p>
-                Valid {lastBatch.successCount} · Errors {lastBatch.errorCount} · Warnings {lastBatch.warningCount} ·
-                Duplicates {lastBatch.duplicateCount || 0} · Skipped/Rejected {lastBatch.skippedCount || 0} · Rows{' '}
-                {lastBatch.rowCount}
-                {lastBatch.information?.length ? ` · information ${lastBatch.information.length}` : ''}
+            <div className="space-y-3">
+              <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-ink">
+                {lastBatch.batchNumber} <Badge tone={batchTone(lastBatch.status)}>{sentence(lastBatch.status)}</Badge>
               </p>
-              <p className="text-slate-500">{lastBatch.sourceFile}</p>
-              {lastBatch.errors.length > 0 && (
-                <div className="max-h-48 overflow-auto border border-slate-200 rounded-panel">
-                  <table className="w-full">
-                    <tbody>
-                      {lastBatch.errors.slice(0, 40).map((e, i) => (
-                        <tr key={`e-${i}`} className="border-t border-slate-100">
-                          <td className="p-1.5 font-mono">r{e.rowNumber}</td>
-                          <td className="p-1.5 text-red-700">ERROR {e.code}</td>
-                          <td className="p-1.5">{e.message}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {lastBatch.skipped && lastBatch.skipped.length > 0 && (
-                <div className="max-h-32 overflow-auto border border-slate-200 rounded-panel">
-                  <table className="w-full">
-                    <tbody>
-                      {lastBatch.skipped.slice(0, 20).map((e, i) => (
-                        <tr key={`s-${i}`} className="border-t border-slate-100">
-                          <td className="p-1.5 font-mono">r{e.rowNumber}</td>
-                          <td className="p-1.5">SKIP {e.code}</td>
-                          <td className="p-1.5">{e.message}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {lastBatch.warnings.length > 0 && (
-                <div className="max-h-32 overflow-auto border border-amber-100 rounded-panel">
-                  <table className="w-full">
-                    <tbody>
-                      {lastBatch.warnings.slice(0, 20).map((e, i) => (
-                        <tr key={`w-${i}`} className="border-t border-amber-50">
-                          <td className="p-1.5 font-mono">r{e.rowNumber}</td>
-                          <td className="p-1.5 text-amber-800">WARN {e.code}</td>
-                          <td className="p-1.5">{e.message}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              <KeyFacts
+                label="Result"
+                className="[&_dl]:grid-cols-2 [&_dl]:lg:grid-cols-3"
+                facts={[
+                  { label: 'Rows', value: figure(lastBatch.rowCount) },
+                  { label: 'Valid', value: figure(lastBatch.successCount) },
+                  { label: 'Errors', value: figure(lastBatch.errorCount) },
+                  { label: 'Warnings', value: figure(lastBatch.warningCount) },
+                  { label: 'Duplicates', value: figure(lastBatch.duplicateCount || 0) },
+                  { label: 'Skipped / rejected', value: figure(lastBatch.skippedCount || 0) },
+                  ...(lastBatch.information?.length ? [{ label: 'Information', value: figure(lastBatch.information.length) }] : []),
+                ]}
+              />
+              <p className="eq-muted break-words">{lastBatch.sourceFile}</p>
             </div>
           )}
-        </div>
+        </Card>
       </div>
+
+      {lastBatch && <BatchMessages batch={lastBatch} />}
     </div>
+  );
+};
+
+const TEMPLATES: Partial<Record<MasterImportKind, { name: string; excel: () => unknown; csv: () => unknown }>> = {
+  cables: { name: 'Cable template', excel: downloadExcelTemplate, csv: downloadCsvTemplate },
+  boms: { name: 'BOM template', excel: downloadBomExcelTemplate, csv: downloadBomCsvTemplate },
+  drums: { name: 'Drum template', excel: downloadDrumExcelTemplate, csv: downloadDrumCsvTemplate },
+};
+
+/** What the check says about single rows: the first 40 errors, 20 skipped and 20 warnings. */
+const BatchMessages: React.FC<{ batch: ImportBatchRecord }> = ({ batch }) => {
+  const groups = [
+    { name: 'Error', tone: 'error' as const, all: batch.errors, max: 40 },
+    { name: 'Skipped', tone: 'neutral' as const, all: batch.skipped ?? [], max: 20 },
+    { name: 'Warning', tone: 'warning' as const, all: batch.warnings, max: 20 },
+  ].filter((g) => g.all.length > 0);
+  if (groups.length === 0) return null;
+  const cut = groups.filter((g) => g.all.length > g.max);
+  return (
+    <Card title="Rows to look at" subtitle={cut.length ? cut.map((g) => `${g.name}: the first ${g.max} of ${g.all.length}`).join(' · ') : undefined} flushBody className="overflow-hidden">
+      <div className="mt-3.5">
+        <CardTable scroll minWidth={720}>
+          <THead>
+            <Tr><Th numeric>Row</Th><Th>Result</Th><Th>Reason</Th><Th>Message</Th></Tr>
+          </THead>
+          <TBody>
+            {groups.flatMap((g) =>
+              g.all.slice(0, g.max).map((e, i) => (
+                <Tr key={`${g.name}-${i}`}>
+                  <Td numeric>{e.rowNumber}</Td>
+                  <Td><Badge tone={g.tone}>{g.name}</Badge></Td>
+                  <Td>{sentence(e.code)}</Td>
+                  <Td>{plainMessage(e.message)}</Td>
+                </Tr>
+              ))
+            )}
+          </TBody>
+        </CardTable>
+      </div>
+    </Card>
   );
 };

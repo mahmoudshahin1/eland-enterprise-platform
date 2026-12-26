@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Badge } from '../../ui';
+import { Badge, Button, StatCard, type BadgeTone } from '../../ui';
+import { Note } from '../masterData/MasterParts';
+import { sentence } from '../masterData/masterDataWords';
 import { ImportCenterApiError, getJob, type BatchDetailDto, type Capabilities, type JobDto } from '../../../services/importCenterApiService';
 
 /** What every wizard step receives. `detail` is the single polled batch record. */
@@ -14,72 +16,44 @@ export interface StepProps {
   watchJob: (jobId: string) => void;
   activeJob: JobDto | null;
   goTo: (step: import('./importCenterLogic').StepId) => void;
+  /** Back to the list of batches, and to the Master Data page (the path above the title). */
+  onBack?: () => void;
+  onMasterData?: () => void;
 }
 
 export function errorMessage(e: unknown): string {
-  if (e instanceof ImportCenterApiError) return e.code ? `${e.message} (${e.code})` : e.message;
+  if (e instanceof ImportCenterApiError) return e.message || sentence(e.code ?? 'REQUEST_FAILED');
   return e instanceof Error ? e.message : String(e);
 }
 
-export const ErrorBanner: React.FC<{ message: string | null }> = ({ message }) =>
-  message ? (
-    <p role="alert" className="border border-error-100 bg-error-50 px-3 py-2 text-[13px] text-error-600">
-      {message}
-    </p>
-  ) : null;
+export const ErrorBanner: React.FC<{ message: string | null }> = ({ message }) => (message ? <Note tone="error">{message}</Note> : null);
 
-export const Section: React.FC<{ title: string; hint?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode }> = ({
-  title,
-  hint,
-  actions,
-  children,
-}) => (
-  <section className="eq-card p-0" aria-label={title}>
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-      <div>
-        <h2 className="eq-h2">{title}</h2>
-        {hint ? <p className="text-[13px] text-muted">{hint}</p> : null}
-      </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-    </header>
-    <div className="space-y-3 p-4">{children}</div>
-  </section>
-);
+const STAT_TONE = { neutral: 'info', error: 'late', warning: 'near', success: 'done' } as const;
 
-export const Stat: React.FC<{ label: string; value: React.ReactNode; tone?: 'neutral' | 'error' | 'warning' | 'success' }> = ({ label, value, tone = 'neutral' }) => (
-  <div className="border border-line bg-white px-3 py-2">
-    <div className="text-[12px] text-muted">{label}</div>
-    <div
-      className={`text-[22px] font-bold ${tone === 'error' ? 'text-error-600' : tone === 'warning' ? 'text-warning-700' : tone === 'success' ? 'text-success-500' : 'text-slate-900'}`}
-    >
-      {value}
-    </div>
-  </div>
+/** One figure of a run. Red only when rows are wrong, amber when some wait. */
+export const Stat: React.FC<{ label: string; value: number; tone?: keyof typeof STAT_TONE }> = ({ label, value, tone = 'neutral' }) => (
+  <StatCard size="compact" label={label} value={value.toLocaleString('en-US')} tone={value === 0 && (tone === 'error' || tone === 'warning') ? 'info' : STAT_TONE[tone]} />
 );
 
 export const ProgressBar: React.FC<{ percent: number; label?: string }> = ({ percent, label }) => (
   <div>
-    <div className="h-2 w-full bg-slate-100" role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-2 bg-brand-500 transition-all" style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
+    <div className="h-2 w-full overflow-hidden rounded-chip bg-tint" role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100} aria-label={label || 'Progress'}>
+      <div className="h-2 rounded-chip bg-brand-500 transition-all" style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
     </div>
-    {label ? <p className="mt-1 text-[12px] text-slate-600">{label}</p> : null}
+    {label ? <p className="eq-muted mt-1">{label}</p> : null}
   </div>
 );
 
 export const Pager: React.FC<{ page: number; pageSize: number; total: number; onPage: (p: number) => void }> = ({ page, pageSize, total, onPage }) => {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
-    <div className="flex items-center justify-between text-[13px] text-slate-600">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted">
       <span>
         {total.toLocaleString('en-US')} item(s) - page {page} of {pages}
       </span>
       <span className="flex gap-2">
-        <button type="button" className="border border-slate-200 px-2 py-1 disabled:opacity-40" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-          Previous
-        </button>
-        <button type="button" className="border border-slate-200 px-2 py-1 disabled:opacity-40" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-          Next
-        </button>
+        <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
+        <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
       </span>
     </div>
   );
@@ -89,7 +63,7 @@ export function jobProgress(job: JobDto | null): { percent: number; label: strin
   if (!job) return { percent: 0, label: '' };
   const p = job.progressJson ?? {};
   const percent = typeof p.percent === 'number' ? p.percent : job.status === 'SUCCEEDED' ? 100 : 0;
-  const parts = [p.stage ?? job.status];
+  const parts = [sentence(p.stage ?? job.status)];
   if (typeof p.processed === 'number' && typeof p.total === 'number' && p.total > 0) parts.push(`${p.processed.toLocaleString('en-US')} / ${p.total.toLocaleString('en-US')}`);
   if (job.lastError && job.status !== 'SUCCEEDED') parts.push(`last error: ${job.lastError}`);
   return { percent, label: parts.join(' - ') };
@@ -98,10 +72,10 @@ export function jobProgress(job: JobDto | null): { percent: number; label: strin
 export const JobStatus: React.FC<{ job: JobDto | null }> = ({ job }) => {
   if (!job) return null;
   const { percent, label } = jobProgress(job);
-  const tone = job.status === 'FAILED' ? 'error' : job.status === 'SUCCEEDED' ? 'success' : 'info';
+  const tone: BadgeTone = job.status === 'FAILED' ? 'error' : job.status === 'SUCCEEDED' ? 'success' : 'info';
   return (
-    <div className="space-y-1" data-testid="job-status">
-      <Badge tone={tone}>{job.type.replace('IMPORT_', '').replace(/_/g, ' ')}: {job.status}</Badge>
+    <div className="space-y-1.5" data-testid="job-status">
+      <Badge tone={tone}>{sentence(job.type.replace('IMPORT_', ''))}: {sentence(job.status).toLowerCase()}</Badge>
       <ProgressBar percent={percent} label={label} />
     </div>
   );
