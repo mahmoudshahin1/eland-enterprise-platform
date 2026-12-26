@@ -76,7 +76,7 @@ async function s1(sc) {
   await F.openCablesTab(e);
   const broke = e.failures.filter((f) => /^page error: .*removeChild/.test(f));
   e.failures = e.failures.filter((f) => !broke.includes(f));
-  sc.check('مفيش غلطة في المتصفح بعد قفل الـ 3D', !broke.length, { expected: 'none', shown: broke[0] ?? 'none', known: 'F7' });
+  sc.check('مفيش غلطة في المتصفح بعد قفل الـ 3D', !broke.length, { expected: 'none', shown: broke[0] ?? 'none' });
   await F.release(e);
   await sc.step('مهندس المكتب الفني', 'بعته للكوستنج، والـ TDS مش إجباري', main(e));
 
