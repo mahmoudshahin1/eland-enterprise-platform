@@ -119,21 +119,4 @@ export function deriveLegacyPermissions(codes: string[]): ModulePermissions {
   };
 }
 
-export function legacyFlagSatisfies(
-  actor: { permissions?: LegacyModulePermissions | Record<string, boolean>; permissionCodes?: string[] },
-  flag: keyof LegacyModulePermissions,
-  required: { module: string; resource: string; action: string }
-): boolean {
-  if (actor.permissionCodes?.includes(permissionCode(required))) return true;
-  if (actor.permissionCodes?.length) {
-    // Live granular set: do not treat missing legacy flag as allow.
-    return actor.permissionCodes.includes(permissionCode(required));
-  }
-  const perms = actor.permissions as LegacyModulePermissions | undefined;
-  if (!perms) return true; // Increment tests: internal actor without permissions object
-  if (perms[flag] === false) return false;
-  if (perms[flag] === true) return true;
-  return true;
-}
-
 export { LEGACY_TO_GRANULAR };

@@ -46,16 +46,6 @@ export async function listCostingCurrencies(filter?: { status?: 'ACTIVE' | 'INAC
   });
 }
 
-export async function listActiveCurrencyCodes(): Promise<string[]> {
-  const prisma = requirePrisma();
-  const rows = await prisma.costingCurrency.findMany({
-    where: { status: 'ACTIVE' },
-    select: { code: true },
-    orderBy: { code: 'asc' },
-  });
-  return Array.from(new Set(rows.map((r) => normalizeCostingCurrency(r.code)).filter(Boolean)));
-}
-
 export async function createCostingCurrency(
   input: {
     code: string;

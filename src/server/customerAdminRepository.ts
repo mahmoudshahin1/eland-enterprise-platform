@@ -1,6 +1,5 @@
 import { CustomerAssignmentStatus, CustomerStatus, CustomerType, CustomerUserRole, InquiryProcessCode, Prisma, PrismaClient, QuotationMarketRegion } from '@prisma/client';
 import { issue } from '../platform/errors/domainError';
-import { hasPermission } from '../domain/rbacEngine';
 import { RequestActor } from './auth';
 import { requirePrisma, writeAudit, toSafeUser } from './identityService';
 import { resolveCustomerCommercialProfile } from '../domain/customerMasterProfile';
@@ -909,8 +908,4 @@ export async function listCustomerAudit(customerId: string) {
     take: 100,
   });
   return { events };
-}
-
-export function canMutateCustomers(actor: RequestActor, action: 'VIEW' | 'CREATE' | 'UPDATE' | 'ACTIVATE') {
-  return hasPermission(actor, 'ADMIN', 'CUSTOMER', action);
 }

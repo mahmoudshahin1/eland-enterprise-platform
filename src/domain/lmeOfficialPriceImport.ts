@@ -67,11 +67,6 @@ const MONTHS: Record<string, string> = {
   jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
 };
 
-export function cableMetalsOnly(code: string): boolean {
-  const usage = LME_INSTRUMENTS.find((row) => row.code === code)?.costingUsage;
-  return usage === 'CABLE_COPPER' || usage === 'CABLE_ALUMINIUM';
-}
-
 function parseLmeDate(token: string): string | null {
   const match = token.trim().match(/(\d{1,2})\s+([A-Za-z]{3})\s+(\d{2})/);
   if (!match) return null;

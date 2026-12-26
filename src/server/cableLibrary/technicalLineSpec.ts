@@ -47,14 +47,6 @@ export function technicalLineSpecView(
   return view;
 }
 
-/** Diameter and weight of a custom cable for the drum suggestion, when both are on its line. */
-export function lineDiameterAndWeight(configurationPayload: unknown): { diameterMm: number; weightKgKm: number } | null {
-  const spec = readLineCableSpec(configurationPayload);
-  const d = spec?.params.outerDiameterMm;
-  const w = spec?.params.approxWeightKgKm;
-  return d && w ? { diameterMm: d, weightKgKm: w } : null;
-}
-
 function tolerance(value: unknown): number | null | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = Number(value);

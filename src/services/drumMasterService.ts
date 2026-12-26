@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 
 import { DrumMasterRecord } from '../types';
 
-/** Non-authoritative mirror (Task 04A). Prefer loadAuthoritativeDrums / drum API. */
+/** Non-authoritative mirror (Task 04A). Prefer the drum API. */
 export const DRUM_MASTER_STORAGE_KEY = 'energya_drum_master_v1';
 const STORAGE_KEY = DRUM_MASTER_STORAGE_KEY;
 export const DRUM_MASTER_LOCAL_IS_AUTHORITATIVE = false;
@@ -58,7 +58,6 @@ export function resolveDrumEngineeringFields(
 }
 
 
-
 export const DRUM_TEMPLATE_HEADERS = [
 
   'Drum Code',
@@ -85,7 +84,6 @@ export const DRUM_TEMPLATE_HEADERS = [
   'Description',
 
 ] as const;
-
 
 
 export const DRUM_TEMPLATE_SAMPLE_ROWS: Record<string, string | number>[] = [
@@ -165,7 +163,6 @@ export const DRUM_TEMPLATE_SAMPLE_ROWS: Record<string, string | number>[] = [
 ];
 
 
-
 export function buildDrumDescription(
 
   flange: number,
@@ -183,7 +180,6 @@ export function buildDrumDescription(
   return `${prefix} F${flange} x B${barrel} x ${innerWidth} x ${outerWidth}`;
 
 }
-
 
 
 export function resolveDrumDescription(drum: DrumMasterRecord): string {
@@ -211,7 +207,6 @@ export function drumCapacityFillPercent(cableWeightKg: number, drumCapacityKg: n
 }
 
 
-
 export function downloadDrumExcelTemplate(): void {
 
   const ws = XLSX.utils.json_to_sheet(DRUM_TEMPLATE_SAMPLE_ROWS, {
@@ -219,7 +214,6 @@ export function downloadDrumExcelTemplate(): void {
     header: [...DRUM_TEMPLATE_HEADERS],
 
   });
-
 
 
   ws['!cols'] = [
@@ -247,7 +241,6 @@ export function downloadDrumExcelTemplate(): void {
   ];
 
 
-
   const wb = XLSX.utils.book_new();
 
   XLSX.utils.book_append_sheet(wb, ws, 'Drum Master Template');
@@ -255,7 +248,6 @@ export function downloadDrumExcelTemplate(): void {
   XLSX.writeFile(wb, 'Energya_Drum_Master_Upload_Template.xlsx');
 
 }
-
 
 
 export function downloadDrumCsvTemplate(): void {
@@ -285,7 +277,6 @@ export function downloadDrumCsvTemplate(): void {
 }
 
 
-
 export function getStoredDrumMaster(): DrumMasterRecord[] {
 
   if (typeof window === 'undefined') return [];
@@ -309,7 +300,6 @@ export function getStoredDrumMaster(): DrumMasterRecord[] {
 }
 
 
-
 /**
  * Mirror Drum Master to localStorage only after a successful PostgreSQL commit/read.
  * Authoritative drum mutations must use drum API routes (Task 04B-11).
@@ -329,7 +319,6 @@ export function saveDrumMaster(
 }
 
 
-
 export function getActiveDrumMaster(records?: DrumMasterRecord[]): DrumMasterRecord[] {
 
   const list = records ?? getStoredDrumMaster();
@@ -337,121 +326,6 @@ export function getActiveDrumMaster(records?: DrumMasterRecord[]): DrumMasterRec
   return list.filter((d) => d.status === 'ACTIVE');
 
 }
-
-
-
-function findExactDrumMaster(
-
-  value: string,
-
-  records: DrumMasterRecord[]
-
-): DrumMasterRecord | null {
-
-  const upper = value.toUpperCase();
-
-  const byCode = records.find((d) => d.drumCode.toUpperCase() === upper);
-
-  if (byCode) return byCode;
-
-  return records.find((d) => (d.drumType || '').trim().toUpperCase() === upper) || null;
-
-}
-
-
-
-/** Resolve an inquiry line drum value (code or type name) to Drum Master. Never invents dimensions. */
-
-export function findDrumMasterForInquiryLine(
-
-  drumValue: string | null | undefined,
-
-  records: DrumMasterRecord[]
-
-): DrumMasterRecord | null {
-
-  const value = (drumValue || '').trim();
-
-  if (!value || !records.length) return null;
-
-  const exact = findExactDrumMaster(value, records);
-
-  if (exact) return exact;
-
-  const upper = value.toUpperCase();
-
-  const contains = records.find(
-
-    (d) =>
-
-      d.drumCode.toUpperCase().includes(upper) ||
-
-      (d.drumType || '').toUpperCase().includes(upper) ||
-
-      resolveDrumDescription(d).toUpperCase().includes(upper) ||
-
-      upper.includes(d.drumCode.toUpperCase())
-
-  );
-
-  return contains || null;
-
-}
-
-
-
-/** Resolve every drum code/type on a line (supports "EWD630-0 + EWD700-3"). */
-
-export function findAllDrumMastersForInquiryLine(
-
-  drumValue: string | null | undefined,
-
-  records: DrumMasterRecord[]
-
-): DrumMasterRecord[] {
-
-  const value = (drumValue || '').trim();
-
-  if (!value || !records.length) return [];
-
-  const parts = value
-
-    .split(/\s*\+\s*|\s*,\s*/)
-
-    .map((part) => part.trim())
-
-    .filter(Boolean);
-
-  const found: DrumMasterRecord[] = [];
-
-  const seen = new Set<string>();
-
-  for (const part of parts) {
-
-    const drum = findExactDrumMaster(part, records) || findDrumMasterForInquiryLine(part, records);
-
-    if (drum && !seen.has(drum.drumCode)) {
-
-      seen.add(drum.drumCode);
-
-      found.push(drum);
-
-    }
-
-  }
-
-  if (!found.length) {
-
-    const one = findDrumMasterForInquiryLine(value, records);
-
-    if (one) found.push(one);
-
-  }
-
-  return found;
-
-}
-
 
 
 export function findDrumByCode(
@@ -471,13 +345,10 @@ export function findDrumByCode(
 }
 
 
-
-/** @deprecated Use deactivateDrumViaApi / setDrumStatusViaApi — LS-only writes are blocked (04B-11). */
+/** @deprecated Use PUT /api/master/drums/:code — LS-only writes are blocked (04B-11). */
 export function deactivateDrum(drumCode: string): DrumMasterRecord[] {
   void drumCode;
   throw new Error(
     'Drum status must be changed via PostgreSQL API (PUT /api/master/drums/:code). energya_drum_master_v1 is NON_AUTHORITATIVE_MIRROR only.'
   );
 }
-
-

@@ -1,4 +1,4 @@
-import type { CommercialInquiryDto, CommercialInquiryLineDto } from '../../services/commercialInquiryApiService';
+import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
 import { displayInquiryNumber, isInquirySentOrSubmitted, portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle';
 import { resolveBannerDocumentIdentity, type BannerIdentity } from '../../domain/bannerDocumentIdentity';
 import { inquiryKpiBucketOf } from '../../domain/customerListKpi';
@@ -212,120 +212,11 @@ export function customerBannerIdentity(
   });
 }
 
-function payloadText(payload: Record<string, unknown> | null | undefined, key: string): string {
-  if (!payload) return '';
-  const value = payload[key];
-  if (value == null || value === '') return '';
-  return String(value).trim();
-}
-
-export function customerCableTypeLabel(line: CommercialInquiryLineDto): string {
-  const payload = line.configurationPayload as Record<string, unknown> | undefined;
-  const fromPayload =
-    payloadText(payload, 'cableType') ||
-    payloadText(payload, 'family') ||
-    payloadText(payload, 'application') ||
-    payloadText(payload, 'type');
-  if (fromPayload) return fromPayload;
-  const desc = line.cableDescription || '';
-  if (/instrument/i.test(desc)) return 'Instrumentation';
-  if (/control/i.test(desc)) return 'Control Cable';
-  if (/power/i.test(desc)) return 'Power Cable';
-  if (/\bLV\b/i.test(desc)) return 'LV Cable';
-  if (/\bMV\b/i.test(desc)) return 'MV Cable';
-  return '—';
-}
-
-export function customerCoresSizeLabel(line: CommercialInquiryLineDto): string {
-  const payload = line.configurationPayload as Record<string, unknown> | undefined;
-  const cores = payloadText(payload, 'cores') || payloadText(payload, 'numberOfCores');
-  const size =
-    payloadText(payload, 'conductorSize') ||
-    payloadText(payload, 'size') ||
-    payloadText(payload, 'crossSection');
-  if (cores && size) {
-    const coresLabel = /c/i.test(cores) ? cores : `${cores}C`;
-    return /mm/i.test(size) ? `${coresLabel} x ${size}` : `${coresLabel} x ${size} mm²`;
-  }
-  const desc = line.cableDescription || '';
-  const match =
-    desc.match(/(\d+\s*[Cc])\s*[x×]\s*(\d+(?:\.\d+)?)\s*(mm[²2])?/i) ||
-    desc.match(/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm/i);
-  if (match) {
-    const coresPart = /c/i.test(match[1]) ? match[1].replace(/\s+/g, '') : `${match[1]}C`;
-    const unit = match[3] ? (match[3].toLowerCase().includes('mm') ? ' mm²' : '') : ' mm²';
-    return `${coresPart} x ${match[2]}${unit}`;
-  }
-  return '—';
-}
-
-export function customerLineQuantityMeters(line: CommercialInquiryLineDto): number {
-  const length = Number(line.requestedLengthMeters);
-  if (Number.isFinite(length) && length > 0) return length;
-  const cutting = Number(line.cuttingLengthMeters);
-  const drums = Number(line.requestedQuantity);
-  if (Number.isFinite(cutting) && cutting > 0 && Number.isFinite(drums) && drums > 0) {
-    return cutting * drums;
-  }
-  return Number.isFinite(length) ? length : 0;
-}
-
-export function customerLineUnitLabel(line: CommercialInquiryLineDto): string {
-  const uom = String(line.quantityUom || '').trim();
-  if (!uom) return 'm';
-  if (uom.toUpperCase() === 'M' || uom.toUpperCase() === 'METER' || uom.toUpperCase() === 'METRE') return 'm';
-  return uom;
-}
-
-export const CUSTOMER_PRICE_BASIS_OPTIONS = ['LME'] as const;
-
 export interface InquiryCompletenessResult {
   percentage: number;
   filledCount: number;
   totalCount: number;
   label: string;
-}
-
-export function calculateInquiryCompleteness(
-  inquiry: Pick<CommercialInquiryDto, 'lines' | 'projectName' | 'commercialMetadata'> | null | undefined,
-  headerForm?: {
-    customerName?: string;
-    projectName?: string;
-    requiredQuotationDate?: string;
-    destinationCountry?: string;
-    destinationPort?: string;
-    copperPriceRate?: number | string | null;
-    aluminiumPriceRate?: number | string | null;
-  } | null
-): InquiryCompletenessResult {
-  const totalCount = 6;
-  let filledCount = 0;
-
-  // 1. Customer information
-  if (headerForm?.customerName?.trim() || inquiry?.commercialMetadata) filledCount++;
-
-  // 2. Project Name
-  if (headerForm?.projectName?.trim() || inquiry?.projectName?.trim()) filledCount++;
-
-  // 3. Required Quotation Date
-  if (headerForm?.requiredQuotationDate?.trim()) filledCount++;
-
-  // 4. Delivery Destination (Country or Port)
-  if (headerForm?.destinationCountry?.trim() || headerForm?.destinationPort?.trim()) filledCount++;
-
-  // 5. Pricing / Currency configuration
-  if (headerForm?.copperPriceRate != null || headerForm?.aluminiumPriceRate != null) filledCount++;
-
-  // 6. Cable Lines
-  if (Array.isArray(inquiry?.lines) && inquiry.lines.length > 0) filledCount++;
-
-  const percentage = Math.round((filledCount / totalCount) * 100);
-  return {
-    percentage,
-    filledCount,
-    totalCount,
-    label: `${filledCount} of ${totalCount} required`,
-  };
 }
 
 /**

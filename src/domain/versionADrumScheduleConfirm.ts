@@ -6,8 +6,6 @@
 import { evaluateDrumPlanConfirmReadiness, type DrumPlanConfirmIssue } from './drumPlanConfirmReadiness';
 import {
   expandPhysicalDrumsFromInquirySchedule,
-  inquiryDrumScheduleIsConfirmed,
-  parseInquiryDrumSchedule,
   type InquiryDrumSchedule,
   type InquiryDrumScheduleRow,
 } from './inquiryDrumSchedule';
@@ -83,14 +81,6 @@ export function buildConfirmedVersionADrumSchedule(input: {
   };
 }
 
-export function parseScheduleOrNull(value: unknown): InquiryDrumSchedule | null {
-  return parseInquiryDrumSchedule(value);
-}
-
 export function versionAConfirmedScheduleId(lineId: string, versionNo?: number): string {
   return `commercial-schedule:${lineId}:v${versionNo || 1}`;
-}
-
-export function inquiryDrumScheduleIsConfirmedStatus(value: unknown): boolean {
-  return inquiryDrumScheduleIsConfirmed(parseInquiryDrumSchedule(value));
 }

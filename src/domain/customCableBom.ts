@@ -1,7 +1,6 @@
 /** BOM rules for Technical Office custom cables (pure). */
 
 export const CUSTOM_CABLE_BOM_STAGES = ['CONDUCTOR', 'INSULATION', 'ASSEMBLY', 'BEDDING', 'ARMOUR', 'SHEATH', 'SCREEN', 'OTHER'] as const;
-export type CustomCableBomStage = (typeof CUSTOM_CABLE_BOM_STAGES)[number];
 
 /** The official factory BOM uses kg, PCS and m2. */
 export const CUSTOM_CABLE_BOM_UOMS = ['kg', 'm', 'm2', 'pcs'] as const;

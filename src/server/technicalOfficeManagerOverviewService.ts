@@ -31,10 +31,6 @@ const FINISH_LIMIT = 6000;
 const CACHE_MS = 30_000;
 const cache = new Map<OverviewPeriod, { at: number; value: Promise<ManagerOverview> }>();
 
-export function resetTechnicalOfficeManagerOverviewCache() {
-  cache.clear();
-}
-
 export type ManagerOverview = Awaited<ReturnType<typeof buildOverview>>;
 
 /**

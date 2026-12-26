@@ -70,38 +70,4 @@ export async function previewV2CuttingLengthPlan(
   return httpClient.post(cuttingPath(inquiryId, lineId, '/preview'), input, { token });
 }
 
-export async function fetchV2CuttingPlans(
-  token: string,
-  inquiryId: string,
-  lineId: string
-): Promise<V2CuttingLengthPlanDto[]> {
-  const data = await httpClient.get<{ plans: V2CuttingLengthPlanDto[] }>(cuttingPath(inquiryId, lineId), { token });
-  return data.plans;
-}
-
-export async function fetchV2CurrentCuttingPlan(
-  token: string,
-  inquiryId: string,
-  lineId: string
-): Promise<V2CuttingLengthPlanDto | null> {
-  const data = await httpClient.get<{ plan: V2CuttingLengthPlanDto | null }>(
-    cuttingPath(inquiryId, lineId, '/current'),
-    { token }
-  );
-  return data.plan;
-}
-
-export async function fetchV2CuttingPlanHandoff(
-  token: string,
-  inquiryId: string,
-  lineId: string,
-  planId: string
-): Promise<DrumSelectionHandoffDto> {
-  const data = await httpClient.get<{ handoff: DrumSelectionHandoffDto }>(
-    cuttingPath(inquiryId, lineId, `/${encodeURIComponent(planId)}/handoff`),
-    { token }
-  );
-  return data.handoff;
-}
-
 export type { DrumSelectionHandoffDto };

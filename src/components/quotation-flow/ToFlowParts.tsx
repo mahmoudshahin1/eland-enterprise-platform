@@ -419,10 +419,3 @@ export const ToDonut: React.FC<{
     </figure>
   );
 };
-
-export const ToLegendDot: React.FC<{ color: string; label: React.ReactNode }> = ({ color, label }) => (
-  <span className="inline-flex items-center gap-1 text-[12px] text-slate-700">
-    <span className="inline-block h-2.5 w-2.5" style={{ background: color }} aria-hidden />
-    {label}
-  </span>
-);

@@ -20,8 +20,6 @@ export const TDS_PALETTE = {
   white: '#ffffff',
 } as const;
 
-export type TdsPaletteKey = keyof typeof TDS_PALETTE;
-
 export const TDS_SHEATH_SWATCH: Record<string, string> = {
   Black: '#15181b',
   Red: '#a52a2a',

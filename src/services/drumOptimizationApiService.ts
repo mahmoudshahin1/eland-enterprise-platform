@@ -4,10 +4,6 @@
  */
 
 import type { AuthoritativeDrumPlan } from '../domain/drumOptimizationService';
-import type {
-  DrumMasterEngineeringGapReport,
-  EvaluatedDrumCandidate,
-} from '../domain/drumOptimizationService';
 
 export interface DrumOptimizeCableInput {
   cableDiameterMm: number;
@@ -112,24 +108,6 @@ async function postJson<T>(
   }
 }
 
-export function validateDrumPlanApi(
-  input: {
-    cable: DrumOptimizeCableInput;
-    cableTolerancePercent: number;
-    rows: Array<{
-      drumCode: string;
-      numberOfDrums: number;
-      cuttingLengthM: number;
-      drumTolerancePercent: number;
-    }>;
-    includeEngineering?: boolean;
-  },
-  jwtToken?: string | null,
-  signal?: AbortSignal | null
-): Promise<{ plan: AuthoritativeDrumPlan }> {
-  return postJson('/api/master/drums/validate', input, jwtToken, signal);
-}
-
 export function optimizeDrumPlanApi(
   input: {
     cable: DrumOptimizeCableInput;
@@ -150,27 +128,4 @@ export function optimizeDrumPlanApi(
   signal?: AbortSignal | null
 ): Promise<{ plan: AuthoritativeDrumPlan }> {
   return postJson('/api/master/drums/optimize', input, jwtToken, signal);
-}
-
-export function listDrumCandidatesApi(
-  input: {
-    cable: DrumOptimizeCableInput;
-    cuttingLengthM: number;
-    cableTolerancePercent: number;
-  },
-  jwtToken?: string | null,
-  signal?: AbortSignal | null
-): Promise<{
-  suitable: EvaluatedDrumCandidate[];
-  incomplete: EvaluatedDrumCandidate[];
-  unsuitable: EvaluatedDrumCandidate[];
-  summary?: {
-    suitableCount: number;
-    incompleteCount: number;
-    unsuitableCount: number;
-    drumCount: number;
-  };
-  engineeringGap?: DrumMasterEngineeringGapReport;
-}> {
-  return postJson('/api/master/drums/candidates', input, jwtToken, signal);
 }

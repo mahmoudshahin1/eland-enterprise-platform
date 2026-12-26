@@ -20,25 +20,6 @@ export const CABLE_SEARCH_SORT_FIELDS = [
 
 export type CableSearchSortField = (typeof CABLE_SEARCH_SORT_FIELDS)[number];
 
-export const CABLE_SEARCH_TEXT_FIELDS = [
-  'materialNumber',
-  'itemCode',
-  'customerCode',
-  'family',
-  'voltage',
-  'standard',
-  'conductor',
-  'conductorSize',
-  'cores',
-  'insulation',
-  'screen',
-  'armour',
-  'sheath',
-  'description',
-] as const;
-
-export type CableSearchTextField = (typeof CABLE_SEARCH_TEXT_FIELDS)[number];
-
 /** Runtime Cable Master columns that are not present — do not invent them. */
 export const CABLE_SEARCH_UNAVAILABLE_ON_PG = [
   'voltageClass',
@@ -266,8 +247,4 @@ export function toCableSearchHit(row: {
 export function cableSearchHitHasCostingLeak(hit: object): boolean {
   const keys = Object.keys(hit);
   return CABLE_SEARCH_FORBIDDEN_RESULT_KEYS.some((k) => keys.includes(k));
-}
-
-export function publicCableSearchHit(hit: V2CableSearchHit): V2CableSearchHit {
-  return toCableSearchHit(hit);
 }

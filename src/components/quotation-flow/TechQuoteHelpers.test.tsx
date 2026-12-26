@@ -5,7 +5,6 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { FlowCounters, QuotationFlowDetail, TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
 import {
-  cuttingProgress,
   flowStageSteps,
   lineDrumCount,
   lineTolerance,
@@ -26,7 +25,6 @@ import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteDecisions } from './TechQuoteDecisions';
 import { TechQuoteContainerStudy } from './TechQuoteContainerStudy';
 import { TechQuoteDrumRows } from './TechQuoteCableGrid';
-import { TechQuoteCuttingProgress } from './TechQuoteCuttingProgress';
 import { TechQuoteAddCable } from './TechQuoteAddCable';
 import { TechQuoteStageStrip, activityRows } from './TechQuotePanels';
 import { attachmentCount } from './TechnicalOfficeQuotationPage';
@@ -310,22 +308,6 @@ describe('TechQuote page helpers', () => {
     assert.deepEqual(states('CLOSED', 'REJECTED'), ['done', 'stopped', 'todo', 'todo']);
     const html = renderToStaticMarkup(<TechQuoteStageStrip stage="TECHNICAL_OFFICE" toStatus="IN_PROGRESS" />);
     assert.match(html, /aria-current="step"[^>]*>.*Technical Office/s);
-  });
-
-  it('shows cut X of Y and what is left or over', () => {
-    assert.deepEqual(
-      [cuttingProgress(600, 1000).tone, cuttingProgress(600, 1000).label, cuttingProgress(600, 1000).percent],
-      ['left', '400 m left', 60]
-    );
-    assert.equal(cuttingProgress(1000, 1000).label, 'Complete');
-    assert.equal(cuttingProgress(1100, 1000).label, '100 m over');
-    assert.equal(cuttingProgress(0, 1000).tone, 'unset');
-    assert.equal(cuttingProgress(500, null).requiredM, null);
-    const html = renderToStaticMarkup(<TechQuoteCuttingProgress cutM={600} requiredM={1000} />);
-    assert.ok(html.includes('400 m left'));
-    assert.ok(html.includes('techquote-cutting-progress'));
-    const over = renderToStaticMarkup(<TechQuoteCuttingProgress cutM={1100} requiredM={1000} />);
-    assert.ok(over.includes('100 m over'));
   });
 
   it('lists every physical drum with its weight (empty drum + cable)', () => {

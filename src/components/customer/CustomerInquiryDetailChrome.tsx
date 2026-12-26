@@ -15,7 +15,6 @@ import type { CommercialInquiryDto } from '../../services/commercialInquiryApiSe
 
 // Item 10.6: the screen's other pieces live in their own files; these re-exports keep the old imports working.
 export { CustomerInquiryPrimaryActions } from './CustomerInquiryPrimaryActions';
-export { CustomerInquirySummaryRail, CustomerInquiryAssistanceRail } from './CustomerInquiryRails';
 export { CustomerInquiryFooterKpis } from './CustomerInquiryFooterKpis';
 
 /** The total shown beside the journey once the inquiry has a price. */

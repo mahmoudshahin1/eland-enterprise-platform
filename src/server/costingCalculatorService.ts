@@ -145,15 +145,6 @@ async function loadRawMaterialPriceHints(currency: string): Promise<
   return hints;
 }
 
-export async function findActiveConfigurationVersionId(): Promise<string | undefined> {
-  const prisma = requirePrisma();
-  const version = await prisma.costingConfigurationVersion.findFirst({
-    where: { workflowStatus: 'ACTIVE', isCurrent: true, status: 'ACTIVE' },
-    orderBy: { activatedAt: 'desc' },
-  });
-  return version?.id;
-}
-
 /** Ensure STANDARD configuration with ex-work formula exists for calculator demos */
 export async function ensureDefaultCostingConfiguration(
   actor: { id?: string; name?: string; email?: string } = { id: 'system', name: 'System' }

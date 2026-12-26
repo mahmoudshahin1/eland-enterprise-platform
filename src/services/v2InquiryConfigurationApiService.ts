@@ -1,4 +1,3 @@
-import type { SelectionStateV2 } from '../components/cable-configurator/v2/types';
 import { httpClient } from '../api/httpClient';
 import { executeInquirySubmitWithRecovery } from './commercialInquiryApiService';
 
@@ -128,45 +127,6 @@ export async function fetchV2Inquiry(token: string, id: string): Promise<V2Inqui
   return data.inquiry;
 }
 
-export async function addV2InquiryLine(
-  token: string,
-  inquiryId: string,
-  input: {
-    cableDescription?: string;
-    requestedQuantity?: number;
-    quantityUom?: string;
-    requestedLengthMeters?: number;
-    notes?: string;
-  }
-): Promise<{ inquiry: V2InquiryDto; line: V2InquiryLineDto }> {
-  return httpClient.post(
-    `${v2InquiryPath()}/${encodeURIComponent(inquiryId)}/lines`,
-    input,
-    { token }
-  );
-}
-
-export async function persistV2ConfigurationSnapshot(
-  token: string,
-  inquiryId: string,
-  lineId: string,
-  input: {
-    selections: SelectionStateV2;
-    catalogSource: 'POSTGRESQL' | 'LOCALSTORAGE_FALLBACK';
-    catalogAuthoritative: boolean;
-    requestedQuantity?: number;
-    quantityUom?: string;
-    requestedLengthMeters?: number;
-    cableDescription?: string;
-  }
-): Promise<{ inquiry: V2InquiryDto; line: V2InquiryLineDto; snapshot: V2ConfigurationSnapshotDto }> {
-  return httpClient.post(
-    `${v2InquiryPath()}/${encodeURIComponent(inquiryId)}/lines/${encodeURIComponent(lineId)}/snapshots`,
-    input,
-    { token }
-  );
-}
-
 export async function submitV2Inquiry(token: string, inquiryId: string): Promise<V2InquiryDto> {
   const data = await httpClient.post<{ inquiry: V2InquiryDto }>(
     `${v2InquiryPath()}/${encodeURIComponent(inquiryId)}/submit`,
@@ -263,17 +223,4 @@ export async function calculateVipInquiry(
   const data = (await res.json().catch(() => ({}))) as { result?: VipCalculateResultDto; error?: string };
   if (data.result) return data.result;
   throw new Error(data.error || `Automatic processing failed (${res.status})`);
-}
-
-export async function transitionV2EngineeringStatus(
-  token: string,
-  inquiryId: string,
-  status: string
-): Promise<V2InquiryDto> {
-  const data = await httpClient.post<{ inquiry: V2InquiryDto }>(
-    `${v2InquiryPath()}/${encodeURIComponent(inquiryId)}/engineering-status`,
-    { status },
-    { token }
-  );
-  return data.inquiry;
 }

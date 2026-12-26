@@ -26,7 +26,6 @@ export const IMPORT_CABLE_COLUMNS = [
 export type ImportCableColumn = (typeof IMPORT_CABLE_COLUMNS)[number];
 
 export const IMPORT_BOM_COLUMNS = ['Material No.', 'Raw Material Code', 'Consumption', 'UoM', 'Process Stage'] as const;
-export type ImportBomColumn = (typeof IMPORT_BOM_COLUMNS)[number];
 
 export const IMPORT_MAX_ROWS = 2000;
 export const IMPORT_BOM_MAX_LINES = 20000;

@@ -16,15 +16,6 @@ import { readMailConfig } from './email/mailConfig';
 import { createSmtpMailer } from './email/smtpTransport';
 import { enqueueJob } from './jobs/jobQueue';
 
-export type EmailEventCode =
-  | 'INQUIRY_SUBMITTED'
-  | 'STANDARD_TO_REQUIRED'
-  | 'STANDARD_QUOTATION_RETURNED'
-  | 'STANDARD_QUOTATION_ISSUED'
-  | 'QUOTATION_ISSUED'
-  | 'STANDARD_CUSTOMER_DECISION'
-  | 'STANDARD_CLARIFICATION_REQUESTED';
-
 export interface EnqueueEmailInput {
   toAddress: string;
   subject: string;
@@ -113,11 +104,6 @@ function scheduleEmailDrain(outboxId: string, enqueueDrainJob: EmailOutboxDeps['
       console.error('[email] durable drain job enqueue failed — mail stays queued for retry', { outboxId }, err);
     }
   });
-}
-
-/** Resolves when every drain scheduled so far has finished (tests and graceful shutdown); never rejects. */
-export function flushEmailDrainForTests(): Promise<void> {
-  return drainChain;
 }
 
 export async function enqueueEmail(input: EnqueueEmailInput, overrides: Partial<EmailOutboxDeps> = {}) {

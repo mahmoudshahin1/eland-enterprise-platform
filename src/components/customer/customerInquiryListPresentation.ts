@@ -296,32 +296,6 @@ export function buildCustomerInquiryListRow(inquiry: CommercialInquiryDto): Cust
   };
 }
 
-export function customerFacingQuotationStatusLabel(quotation: {
-  status?: string | null;
-  commercialOfferStatus?: string | null;
-  issuedAt?: string | null;
-}): string {
-  if (quotation.issuedAt || String(quotation.commercialOfferStatus || '').toUpperCase() === 'ISSUED') {
-    return 'Quotation Sent';
-  }
-  switch ((quotation.status || '').toUpperCase()) {
-    case 'SUBMITTED':
-      return 'Quotation Sent';
-    case 'ACCEPTED':
-      return 'Quotation Accepted';
-    case 'REJECTED':
-      return 'Rejected';
-    case 'CANCELLED':
-      return 'Cancelled';
-    case 'SUPERSEDED':
-      return 'Superseded';
-    case 'OPEN':
-    case 'DRAFT':
-    default:
-      return quotation.commercialOfferStatus === 'ISSUED' ? 'Quotation Sent' : 'In Preparation';
-  }
-}
-
 export type CustomerQuotationListRow = {
   id: string;
   inquiryId: string;

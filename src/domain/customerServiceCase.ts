@@ -118,14 +118,6 @@ export function departmentLabel(code: string | null | undefined): string {
   }
 }
 
-export type CustomerVisibleComment = {
-  id: string;
-  visibility: string;
-  body: string;
-  createdByName?: string | null;
-  createdAt: string;
-};
-
 export function filterCommentsForActor<T extends { visibility: string }>(
   comments: T[],
   actorUserType: string | undefined

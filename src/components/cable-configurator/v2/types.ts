@@ -222,39 +222,6 @@ export interface TechnicalValidationResultV2 {
   estimatedWeightKgKm: number | null;
 }
 
-export interface AvailableOptionsV2 {
-  customerCodes: string[];
-  families: string[];
-  voltageClasses: string[];
-  voltages: string[];
-  standards: string[];
-  conductorMaterials: string[];
-  conductorClasses: string[];
-  conductorSizes: string[];
-  conductorWaterTights: TriState[];
-  cores: string[];
-  coreColors: string[];
-  insulations: string[];
-  insulationColors: string[];
-  outerSemiConductors: string[];
-  screenTypes: string[];
-  screenMaterials: string[];
-  screenCSAs: string[];
-  screenWaterTights: TriState[];
-  armours: string[];
-  armourMaterials: string[];
-  armourCSAs: string[];
-  armourWaterTights: TriState[];
-  sheathings: string[];
-  sheathingColors: string[];
-  specialAdditives: string[];
-  semiConducts: TriState[];
-  graphites: TriState[];
-  cprs: TriState[];
-  cprClasses: string[];
-  edrs: TriState[];
-}
-
 export type TechnicalRequestStatus =
   | 'Draft'
   | 'Submitted'
@@ -328,26 +295,3 @@ export interface ExcelPreImportSummary {
   newCableRows: number;
   rowResults: ExcelRowValidationResult[];
 }
-
-// -------------------------------------------------------------
-// VOLTAGE MASTER RECORD (TECHNICAL OFFICE CONTROLLED)
-// -------------------------------------------------------------
-export type VoltageMasterStatus = 'Active' | 'Draft' | 'Deprecated' | 'Restricted';
-
-export interface VoltageMasterRecord {
-  id: string; // e.g. "VOLT-MV-002"
-  voltageLevel: 'LV' | 'MV' | 'HV' | 'EHV' | string; // Voltage Level (LV, MV, HV, EHV)
-  u0: string; // e.g. "6 kV" or "0.6 kV"
-  u: string; // e.g. "10 kV" or "1 kV"
-  u0_u: string; // e.g. "6/10 kV"
-  um: string; // Equipment max voltage e.g. "12 kV"
-  applicableConstruction: string; // e.g. "XLPE + semi-conductive layers + screen"
-  applicableCableFamilies: (CableFamilyCode | string)[]; // ['UGC', 'SINGLE', 'ABC']
-  applicableStandards: string[]; // ['IEC 60502-2', 'BS 6622', 'SEC 01-TMSS-01']
-  status: VoltageMasterStatus; // Active | Draft | Deprecated | Restricted
-  effectiveDate: string; // YYYY-MM-DD
-  revision?: string; // e.g. "Rev 1.2"
-  managedBy?: string; // e.g. "Technical Office / HV Engineering"
-  notes?: string;
-}
-

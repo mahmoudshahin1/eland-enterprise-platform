@@ -342,11 +342,6 @@ function decisionForStatus(
   return `UNSUITABLE — capacity status ${capacityStatus}.`;
 }
 
-/** Admin/dev diagnostic: why a drum is unavailable for this cutting request. */
-export function explainDrumUnavailability(candidate: EvaluatedDrumCandidate): DrumUnavailabilityDiagnostic {
-  return candidate.diagnostic;
-}
-
 function buildPlanLine(args: {
   drum: DrumMasterForOptimization;
   capacity: DrumCapacityResult;
@@ -980,43 +975,6 @@ export function optimizeDrumPlan(
     ];
   }
   return plan;
-}
-
-function mergeAdjacentPlanLines(lines: AuthoritativeDrumPlanLine[]): AuthoritativeDrumPlanLine[] {
-  const merged: AuthoritativeDrumPlanLine[] = [];
-  for (const line of lines) {
-    const prev = merged[merged.length - 1];
-    if (
-      prev &&
-      prev.drumCode === line.drumCode &&
-      prev.cuttingLengthM === line.cuttingLengthM &&
-      prev.validationStatus === line.validationStatus
-    ) {
-      prev.numberOfDrums += line.numberOfDrums;
-    } else {
-      merged.push({ ...line });
-    }
-  }
-  return merged;
-}
-
-export function mergeAutomaticDrumPlans(plans: AuthoritativeDrumPlan[]): AuthoritativeDrumPlan {
-  if (plans.length === 1) return plans[0];
-  const lines = mergeAdjacentPlanLines(plans.flatMap((plan) => plan.lines.map((line) => ({ ...line }))));
-  const isValid = plans.length > 0 && plans.every((plan) => plan.isValid);
-  const totalLengthM = lines.reduce((acc, line) => acc + line.numberOfDrums * line.cuttingLengthM, 0);
-  const failed = plans.find((plan) => !plan.isValid);
-  return {
-    method: 'AUTOMATIC',
-    selectionMethod: 'AUTOMATIC',
-    cableTolerancePercent: plans[0]?.cableTolerancePercent ?? 0,
-    totalLengthM,
-    lines,
-    isValid,
-    blockingReasons: isValid ? [] : plans.flatMap((plan) => plan.blockingReasons),
-    rankingNotes: plans.flatMap((plan) => plan.rankingNotes),
-    outcome: isValid ? 'RECOMMENDED' : failed?.outcome || 'NO_SUITABLE',
-  };
 }
 
 /**

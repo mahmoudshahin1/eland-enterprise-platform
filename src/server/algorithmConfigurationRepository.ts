@@ -69,15 +69,3 @@ export async function activateAlgorithmConfiguration(idOrVersion: string, actor:
   });
   return updated;
 }
-
-export async function assertConfigurationNotReferenced(configurationId: string) {
-  const prisma = requirePrisma();
-  const n = await prisma.containerStudyInputSnapshot.count({ where: { configurationId } });
-  if (n > 0) {
-    throw issue(
-      'CONFLICT',
-      'Cannot delete an algorithm configuration referenced by a study snapshot.',
-      { configurationId }
-    );
-  }
-}
