@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { TRANSACTION_TYPE_OPTIONS } from '../../domain/salesQuotationListFilters';
 import { CustomerPicker } from '../inquiry-quotation/new-quotation/CustomerPicker';
@@ -15,6 +15,12 @@ const NAMES: readonly FilterName[] = ['Created from', 'Created to', 'Customer', 
 export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }) => {
   const { filters, updateFilter } = list;
   const anySet = Boolean(filters.dateFrom || filters.dateTo || filters.customer || filters.owner || filters.transactionType || filters.hasAttachments);
+  const needed = anySet || Boolean(list.rangeProblem);
+  // Opened by a filter that is set; from then on only the reader closes it, so clearing a filter leaves the fields in place.
+  const [open, setOpen] = useState(needed);
+  useEffect(() => {
+    if (needed) setOpen(true);
+  }, [needed]);
   const isSet: Record<FilterName, boolean> = {
     'Created from': Boolean(filters.dateFrom),
     'Created to': Boolean(filters.dateTo),
@@ -25,7 +31,7 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
   };
   const set = NAMES.filter((n) => isSet[n]);
   return (
-    <details className="eq-panel" open={anySet || Boolean(list.rangeProblem)} data-testid="sales-more-filters">
+    <details className="eq-panel" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="sales-more-filters">
       <summary className="cursor-pointer px-[18px] py-3 text-[14px]">
         <b className="font-semibold text-brand-500">{set.length ? set.join(', ') : 'More filters'}</b>
         <span className="ml-2 text-[13px] text-muted">{NAMES.filter((n) => (n !== 'Sales owner' || list.isManager) && !set.includes(n)).join(', ')}</span>

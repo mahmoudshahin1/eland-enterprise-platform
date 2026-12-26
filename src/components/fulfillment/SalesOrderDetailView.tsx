@@ -85,7 +85,8 @@ export function SalesOrderDetailView({
   }, [token, id, liveVersion]);
 
   if (loading) return <LoadingState text="Loading sales order…" />;
-  if (error) {
+  // A reload that fails later keeps the order on the screen: the Sales Order Form on it may hold entries not saved yet.
+  if (error && !order) {
     return (
       <div className="space-y-3">
         <Button variant="secondary" onClick={onBack}>
@@ -113,6 +114,7 @@ export function SalesOrderDetailView({
 
   return (
     <div className="space-y-[18px]">
+      {error && <FulfillmentExceptionAlert title={error.title} message={error.message} />}
       <PageHeader
         className="mb-0"
         breadcrumbs={[...crumbs, { label: order.salesOrderNumber }]}

@@ -59,7 +59,15 @@ export function offerChecklist(offer: OfferChecklistInput): ChecklistItem[] {
   }
 
   const returned = quotation?.commercialOfferStatus === 'RETURNED';
-  items.push({ key: 'price', title: returned ? 'Returned' : 'Priced', note: returned ? quotation?.quotationReturnReason : priceTermsChanged ? 'With the earlier numbers' : null, state: 'done' });
+  if (returned && !priceTermsChanged) {
+    return [
+      ...items,
+      { key: 'price', title: 'Returned: change it if needed, then price again', note: quotation?.quotationReturnReason, state: 'now', blocked: true },
+      { key: 'approve', title: 'Approve pricing', note: 'After the new price', state: 'later' },
+      { key: 'issue', title: 'Issue the offer', note: 'After the approval', state: 'later' },
+    ];
+  }
+  items.push({ key: 'price', title: 'Priced', note: priceTermsChanged ? 'With the earlier numbers' : null, state: 'done' });
   if (priceTermsChanged) {
     return [...items, { key: 'terms', title: 'Apply the new numbers', note: 'Press Apply and price', state: 'now' }, { key: 'issue', title: 'Issue the offer', note: 'After Apply and price', state: 'later' }];
   }

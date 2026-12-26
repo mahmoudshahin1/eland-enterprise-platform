@@ -20,6 +20,8 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; onDone: () =>
   const ownerBlocked = salesOfferOwnerBlockedReason(offer.offerOwner);
   const [returnReason, setReturnReason] = useState('');
   const [returnOpen, setReturnOpen] = useState(false);
+  // The offer's error may come from an earlier step: this window shows it only after its own Return failed.
+  const [returnFailed, setReturnFailed] = useState(false);
 
   const act = async (fn: () => Promise<boolean>) => {
     if (await fn()) {
@@ -36,7 +38,10 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; onDone: () =>
             Price again
           </Button>
         )}
-        <Button variant="secondary" size="sm" data-testid="v2-quotation-return" disabled={loading} aria-haspopup="dialog" onClick={() => setReturnOpen(true)}>
+        <Button variant="secondary" size="sm" data-testid="v2-quotation-return" disabled={loading} aria-haspopup="dialog" onClick={() => {
+            setReturnFailed(false);
+            setReturnOpen(true);
+          }}>
           Return
         </Button>
         <Button variant="secondary" size="sm" data-testid="v2-quotation-revise" disabled={loading || Boolean(ownerBlocked)} title={ownerBlocked ?? undefined} onClick={() => void act(offer.revise)}>
@@ -62,6 +67,7 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; onDone: () =>
                 void act(async () => {
                   const done = await offer.returnQuotation(returnReason);
                   if (done) setReturnReason('');
+                  setReturnFailed(!done);
                   return done;
                 })
               }
@@ -76,7 +82,7 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; onDone: () =>
           <Field label="Return reason" required htmlFor="v2-quotation-return-reason">
             <Input id="v2-quotation-return-reason" type="text" value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="Why is it returned? (required)" />
           </Field>
-          {offer.error && (
+          {returnFailed && offer.error && (
             <p className="break-words text-[14px] text-error-600" role="alert">
               {offer.error}
             </p>

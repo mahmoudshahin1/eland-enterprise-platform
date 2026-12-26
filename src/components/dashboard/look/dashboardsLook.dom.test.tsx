@@ -79,10 +79,10 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
       await close();
       const after = await start(s, true);
       const have = new Set(titles(after));
-      // The team's table is a list now: the "Sales rep" column is its title, and "Open" stands beside each name.
-      if (have.has('Sales reps')) have.add('Sales rep');
-      if (/\d+ open/.test(after.all('[data-testid="sales-reps"] li').map((li) => li.textContent).join(' '))) have.add('Open');
-      assert.deepEqual(wanted.filter((t) => !have.has(t)), [], 'no title or column is dropped');
+      // The team's table is a list now (title "Sales reps"): every rep's line still gives the name and the open count.
+      const listed = have.has('Sales reps') ? ['Sales rep', 'Open'] : [];
+      for (const li of after.all('[data-testid="sales-reps"] li')) assert.match(li.textContent || '', /^\S.*\d+ open/, 'a rep with the open count');
+      assert.deepEqual(wanted.filter((t) => !have.has(t) && !listed.includes(t)), [], 'no title or column is dropped');
       await close();
       const older = await pressAll(s, false);
       const newer = await pressAll(s, true);

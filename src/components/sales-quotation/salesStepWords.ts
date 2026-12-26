@@ -8,7 +8,8 @@ import type { SalesFlowState, SalesSteps } from '../../domain/salesQuotationPage
 export function salesNowSentence(flow: SalesFlowState, steps: SalesSteps, state: { termsChanged?: boolean; returned?: boolean } = {}): string | null {
   if (!flow.isCurrent) return null;
   const next = steps.primary;
-  if (flow.stage === 'TECHNICAL_OFFICE' || flow.stage === 'PROCUREMENT') return 'With the Technical Office now. It goes to Costing next, then back to you.';
+  if (flow.stage === 'PROCUREMENT') return 'At Procurement now. It goes back to the Technical Office, then to Costing, then to you.';
+  if (flow.stage === 'TECHNICAL_OFFICE') return 'With the Technical Office now. It goes to Costing next, then back to you.';
   if (flow.stage === 'COSTING') return 'At Costing now. It comes back to you when Costing is done.';
   if (flow.stage === 'COSTING_QUESTION') return 'Your question is with Costing. The answer comes back to you.';
   if (flow.stage !== 'SALES' || !next) return null;
