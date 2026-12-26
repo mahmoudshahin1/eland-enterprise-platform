@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
+import { isSalesStaff } from '../domain/salesQuotationPage';
 import { assertCanManageShipmentCost, assertCanViewShipmentCost } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
 import {
@@ -56,7 +57,10 @@ async function requireActor(
 }
 
 shippingCostRouter.get('/destination-ports', async (req, res) => {
-  const actor = await requireActor(req, res, assertCanViewShipmentCost);
+  // Sales pick the destination on their quotation page: the list is port names only, no cost.
+  const actor = await requireActor(req, res, (who) => {
+    if (who.userType === 'customer' || !isSalesStaff(who)) assertCanViewShipmentCost(who);
+  });
   if (!actor) return;
   try {
     const active =
