@@ -230,6 +230,13 @@ describe('a returned cable on a line of the quotation', { skip: !hasDb && 'DATAB
     assert.deepEqual([mine.length, mine[0].weightKgKm, mine[0].bomLines.length, await waiting(13)], [1, 94, 3, 0], 'still one entry, with the new design');
   });
 
+  it('a line with no material number is named in the review, so the engineer knows the upload adds beside it', async () => {
+    const id = await quotation();
+    await getPrisma()!.commercialInquiryLine.create({ data: { inquiryId: id, lineNumber: 1, materialNumber: null, cableDescription: 'Special 4x16 mm2', requestedLengthMeters: 1000 } });
+    const review = await reviewCableNumbers(id, { numbers: no(1) }, people.engineer);
+    assert.deepEqual(review.linesWithoutCable, [{ lineNumber: 1, description: 'Special 4x16 mm2' }]);
+  });
+
   it('an item of an attached list whose cable is on a line: the line takes its length or a new line is added; Accept all never doubles it', async () => {
     const prisma = getPrisma()!;
     const id = await quotation();

@@ -85,6 +85,8 @@ export interface CableUploadReview {
   cables: ReviewCable[];
   items: ReviewItem[];
   unusedFiles: Array<{ fileName: string; reason: string }>;
+  /** Lines of the quotation with no material number (custom or typed by the customer): no upload can update them. */
+  linesWithoutCable?: Array<{ lineNumber: number; description: string }>;
 }
 
 export interface ReviewedCableInput extends LineChoiceInput {

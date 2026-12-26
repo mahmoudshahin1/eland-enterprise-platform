@@ -153,7 +153,9 @@ async function finishReview(inquiryId: string, drafts: readonly Draft[], lines: 
     if (match.rowId && !tds.has(match.rowId)) tds.set(match.rowId, fileName);
     else unused.push({ fileName, reason: match.rowId ? `Cable ${match.rowId} already has ${tds.get(match.rowId)}.` : match.why! });
   }
+  const unnumbered = await db().commercialInquiryLine.findMany({ where: { inquiryId, OR: [{ materialNumber: null }, { materialNumber: '' }] }, orderBy: { lineNumber: 'asc' }, select: { lineNumber: true, cableDescription: true } });
   return {
+    linesWithoutCable: unnumbered.map((l) => ({ lineNumber: l.lineNumber, description: l.cableDescription })),
     cables: drafts.map((c) => {
       const item = items.find((i) => i.id === suggested.get(c.materialNumber));
       const having = lines.filter((l) => l.materialNumber === c.materialNumber);

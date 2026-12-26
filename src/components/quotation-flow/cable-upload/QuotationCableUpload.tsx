@@ -21,6 +21,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
   const [drafts, setDrafts] = useState<CableDraft[]>([]);
   const [items, setItems] = useState<CableUploadReview['items']>([]);
   const [unused, setUnused] = useState<CableUploadReview['unusedFiles']>([]);
+  const [bare, setBare] = useState<NonNullable<CableUploadReview['linesWithoutCable']>>([]);
   const [pdfs, setPdfs] = useState<File[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
@@ -51,6 +52,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
     });
     setItems(r.items);
     setUnused(r.unusedFiles);
+    setBare(r.linesWithoutCable ?? []);
     // What needs a decision is open at once.
     setOpen((was) => new Set([...was, ...r.cables.filter((c) => c.state === 'CHECK' || c.state === 'IN_MASTER_DIFFERS').map((c) => c.materialNumber)]));
   };
@@ -130,6 +132,13 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
       {busy && <p className="text-slate-600" role="status">{busy}</p>}
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert" data-testid="quotation-cable-error">{error}</p>}
       {notice && <p className="border border-line bg-brand-surface px-3 py-2 text-brand-500" role="status" data-testid="quotation-cable-notice">{notice}</p>}
+      {bare.length > 0 && drafts.some((d) => !(d.cable.onLines ?? []).length) && (
+        <div className="rounded-field bg-near-tint px-3 py-2 text-near" role="status" data-testid="quotation-cable-unnumbered">
+          <p className="font-semibold">{bare.length === 1 ? 'One line has' : `${bare.length} lines have`} no material number, so no file can update {bare.length === 1 ? 'it' : 'them'}</p>
+          <ul className="m-0 list-disc pl-5">{bare.map((l) => <li key={l.lineNumber}>Line {l.lineNumber}: {l.description}</li>)}</ul>
+          <p>A cable added here becomes a new line. If it is for one of these lines, remove that line after saving, or the release stops on it.</p>
+        </div>
+      )}
       {unused.length > 0 && (
         <div className="border border-line px-3 py-2" data-testid="quotation-cable-unused">
           <p className="font-semibold text-ink">Not used ({unused.length})</p>
