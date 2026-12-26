@@ -3,6 +3,7 @@
  * FinancialOfferSnapshot. This module does not reprice or re-cost.
  */
 
+import { quotationFreightTotal } from './costing/quotationFreight';
 import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
   NOT_SET,
@@ -161,13 +162,18 @@ function num(value: unknown): number | null {
 /**
  * The freight an offer document shows when no screen figure is given: the financial offer's shipment total whenever
  * an offer exists, even 0 (freight costed into the cable prices is not added again), else the inquiry header's freight
- * or shipping cost, else 0.
+ * or shipping cost, else 0. The freight Costing entered for the whole quotation (quotationFreight) stands where the
+ * offer has no shipment amount of its own, unless the freight is inside the cable prices.
  */
 export function offerDocumentShipmentTotal(
   offerShipmentTotal: unknown,
-  meta: { freightCost?: unknown; shippingCost?: unknown } | null | undefined
+  meta: { freightCost?: unknown; shippingCost?: unknown; quotationFreight?: unknown } | null | undefined,
+  currency?: string | null,
+  freightIncludedInPrices = false
 ): number {
   const offer = num(offerShipmentTotal);
+  const entered = freightIncludedInPrices ? null : quotationFreightTotal(meta, currency);
+  if (entered != null && !offer) return entered;
   if (offer != null) return offer;
   return num(meta?.freightCost) ?? num(meta?.shippingCost) ?? 0;
 }
@@ -872,7 +878,7 @@ export function resolveCommercialOfferDisplayDocument(
   const shipmentNum =
     freightTotal != null && Number.isFinite(Number(freightTotal))
       ? Number(freightTotal)
-      : offerDocumentShipmentTotal(inquiry.commercialOfferShipmentTotal, meta);
+      : offerDocumentShipmentTotal(inquiry.commercialOfferShipmentTotal, meta, currency, Boolean(freightIncludedInPrices));
   const grandTotal = Math.round((pricedTotal + (shipmentNum ?? 0)) * 100) / 100;
 
   const customerCountry =

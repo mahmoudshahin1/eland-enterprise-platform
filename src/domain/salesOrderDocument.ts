@@ -42,6 +42,8 @@ export interface SalesOrderDocumentInput {
   /** Sales-entered form fields (domain/salesOrderFormDetails). */
   formDetails?: unknown;
   documentApprovedAt?: Date | string | null;
+  /** The freight of the whole quotation, beside the lines; null or 0 when it has none. */
+  freightTotal?: Numeric;
   lines: SalesOrderDocumentLineInput[];
 }
 
@@ -132,6 +134,7 @@ export function buildSalesOrderDocument(
     const amount = toNumber(line.lineAmount) ?? (toNumber(line.quantity) ?? 0) * (toNumber(line.unitPrice) ?? 0);
     return sum + amount;
   }, 0);
+  const freight = toNumber(input.freightTotal) ?? 0;
   const discounts = lines.map((line) => toNumber(line.discountPercent)).filter((d): d is number => d != null && d > 0);
   const special = discounts.length ? Math.max(...discounts) : null;
   // revisionNo counts the first order as 1 (a revision is the number plus one), so the label is one less: revision 2 is "Rev. 1".
@@ -184,6 +187,12 @@ export function buildSalesOrderDocument(
       { label: 'Sales / Add Tax %', value: pct('salesTaxPercent') },
       { label: 'Advance Payment %', value: pct('advancePaymentPercent') },
       { label: `Total Value (${currency})`, value: formatNumber(total, 2) },
+      ...(freight > 0
+        ? [
+            { label: `Freight (${currency})`, value: formatNumber(freight, 2) },
+            { label: `Total with Freight (${currency})`, value: formatNumber(total + freight, 2) },
+          ]
+        : []),
       { label: 'Final Insurance %', value: pct('finalInsurancePercent') },
       { label: 'Return After (Months)', value: f('returnAfterMonths') },
       { label: 'Penalties', value: f('penalties') },

@@ -515,6 +515,10 @@ src/server/costing/costingDoneScrapInputs.test.ts
 src/server/costing/metalDetection.test.ts
 src/server/costing/quotationCostingRates.db.test.ts
 src/server/costing/quotationMissingPriceService.db.test.ts
+src/server/costing/materialPriceRequestService.db.test.ts
+src/server/costing/quotationFreightService.db.test.ts
+src/domain/costing/quotationFreight.test.ts
+src/components/quotation-flow/PriceRequestsAndFreight.dom.test.tsx
 src/server/costing/quotationTypedPriceCounts.db.test.ts
 src/server/costing/squareMetreMaterials.db.test.ts
 src/server/costingLineageDurability.test.ts

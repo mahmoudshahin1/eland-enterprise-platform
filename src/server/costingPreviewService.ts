@@ -5,6 +5,7 @@
  * It runs the Costing done checks and the V2 costing engine through the same code as Costing done
  * (dryRunCostingDone), as a dry run: it saves nothing, locks nothing, and changes no status, version or audit trail.
  */
+import { loadCostPreviewFreight } from './costing/quotationFreightService';
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
 import { laggingPreviewWarnings } from './lagging/laggingPlan';
@@ -219,6 +220,7 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
   const metadata = (checks.inquiryMetadata ?? version.commercialMetadata ?? {}) as Record<string, unknown>;
   const bomVersionOf = new Map(checks.lines.map((l) => [l.lineId, l.computed?.request.bomVersion]));
   const { rates, priceEntry } = await withRatesAndPrices(version, metadata, lines, { metals, exchangeRates, bomVersionOf }, actor);
+  const freight = await loadCostPreviewFreight(version.id, checks.lines.some((l) => l.computed?.preview.freightIncluded === true));
   return {
     inquiryId: version.id,
     inquiryNumber: displayInquiryNumber(version),
@@ -227,6 +229,7 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
     currency: costed[0]?.request.currency ?? null,
     lines,
     total,
+    freight,
     complete,
     costingDoneWouldPass: costingDoneWouldPass(checks.quotationRefusal, checks.lines.map((l) => l.reason)),
     quotationBlocker: checks.quotationRefusal,

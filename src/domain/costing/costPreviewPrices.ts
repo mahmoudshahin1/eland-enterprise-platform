@@ -114,6 +114,21 @@ export interface CostPreviewPriceEntry {
   currencies: string[];
   /** Drums of the quotation with no price in the Drum Master. */
   drums: Array<{ drumCode: string; lineNumbers: number[] }>;
+  /** What was asked from Procurement on this quotation: the newest request of each material. */
+  requests?: CostPreviewPriceRequest[];
+}
+
+/** One price asked from Procurement, as Costing sees it. */
+export interface CostPreviewPriceRequest {
+  materialCode: string;
+  status: 'OPEN' | 'ANSWERED' | 'DECLINED';
+  askedBy: string;
+  askedAt: string;
+  note: string | null;
+  answeredBy: string | null;
+  answeredAt: string | null;
+  /** Why Procurement cannot supply a price. */
+  reason: string | null;
 }
 
 /** The materials whose price can be entered from the quotation. */

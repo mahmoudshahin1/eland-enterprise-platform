@@ -11,6 +11,7 @@
  */
 
 import type { OfferFreightCoverage } from './offerFreightCoverage';
+import { quotationFreightTotal } from './costing/quotationFreight';
 import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from './financialOfferCustomerProjection';
 
 export interface InquiryCommercialTotals {
@@ -150,6 +151,14 @@ export function resolveInquiryCommercialTotals(input: InquiryFreightInput & { pr
  */
 export function withoutEstimatedFreight(totals: InquiryCommercialTotals): InquiryCommercialTotals {
   return totals.freightIncludedInPrices ? totals : { ...totals, freightTotal: totals.productsTotal == null ? null : 0, grandTotal: totals.productsTotal };
+}
+
+/** The totals of a quotation Sales made: the products, and the freight Costing entered for the whole quotation (when it did). */
+export function salesQuotationTotals(estimated: InquiryCommercialTotals, metadata: unknown, currency?: string | null): InquiryCommercialTotals {
+  const totals = withoutEstimatedFreight(estimated);
+  const freight = quotationFreightTotal(metadata, currency);
+  if (totals.freightIncludedInPrices || totals.productsTotal == null || freight == null) return totals;
+  return { ...totals, freightTotal: freight, grandTotal: Math.round((totals.productsTotal + freight) * 100) / 100 };
 }
 
 /**

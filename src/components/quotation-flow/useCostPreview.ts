@@ -5,6 +5,7 @@ import {
   type BomScrapInput,
   type CostPreview,
   type DrumStandardLengthInput,
+  type FreightInput,
   type TypedMaterialPrice,
 } from '../../services/quotationFlowApiService';
 import { HttpError } from '../../api/httpClient';
@@ -138,6 +139,22 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
       }),
     [token, inquiryId, savePrice]
   );
+  const askForPrices = useCallback(
+    (materialCodes: string[], note: string) =>
+      savePrice(async () => {
+        await quotationFlowApi.askForPrices(token, inquiryId, { materialCodes, note });
+        return null;
+      }),
+    [token, inquiryId, savePrice]
+  );
+  const saveFreight = useCallback(
+    (input: FreightInput) =>
+      savePrice(async () => {
+        await quotationFlowApi.setFreight(token, inquiryId, input);
+        return null;
+      }),
+    [token, inquiryId, savePrice]
+  );
 
-  return { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice };
+  return { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice, askForPrices, saveFreight };
 }

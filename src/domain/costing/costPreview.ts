@@ -9,6 +9,7 @@ import { roundMoney } from '../inquiryLineValue';
 import type { CostSheetEstimateInput, CostSheetEstimateResult } from './costSheetTypes';
 import { csAutoRule } from './costSheetScrap';
 import type { CostSheetBomScrapChoices } from './costSheetBomScrap';
+import type { CostPreviewFreight } from './quotationFreight';
 import type { CostPreviewBomPrice, CostPreviewPriceEntry, CostPreviewRateStrip } from './costPreviewPrices';
 
 /** The parts of a line's cost, in the quotation currency, for the whole line (all its metres). */
@@ -126,6 +127,8 @@ export interface CostPreview {
   lines: CostPreviewLine[];
   /** Sum of the line totals of the lines that can be costed. */
   total: number | null;
+  /** The freight of the whole quotation, a line of its own: `total` above is the cables only. */
+  freight?: CostPreviewFreight;
   /** True when every line can be costed (Costing done would lock this preview). */
   complete: boolean;
   /**

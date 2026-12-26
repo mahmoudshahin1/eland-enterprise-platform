@@ -206,7 +206,7 @@ import {
   inquiryCommercialFiguresPending,
   resolveInquiryCommercialTotals,
   inquiryFreightLabel,
-  withoutEstimatedFreight,
+  salesQuotationTotals,
   resolveSubmittedProductsTotal,
 } from '../../domain/inquiryGrandTotal';
 import { Badge, StatusBadge } from '../ui/Badge';
@@ -2348,7 +2348,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     // Freight already inside the cable prices (costed with the container study) is not estimated again.
     freightCoverage: inquiry.commercialFreightCoverage ?? null,
   });
-  const commercialTotals = salesPage ? withoutEstimatedFreight(estimatedTotals) : estimatedTotals;
+  const commercialTotals = salesPage ? salesQuotationTotals(estimatedTotals, inquiry.commercialMetadata, inquiry.currency) : estimatedTotals;
   const releasedSalesOrderId =
     typeof inquiry.commercialMetadata?.releasedSalesOrderId === 'string'
       ? inquiry.commercialMetadata.releasedSalesOrderId

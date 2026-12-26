@@ -1,4 +1,5 @@
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { DomainError } from '../platform/errors/domainError';
 import { salesOrderReadiness } from '../domain/salesOrderCreation';
 import type { WorkflowNotificationContext, WorkflowNotificationEvent } from '../domain/workflowNotificationPlan';
@@ -125,7 +126,7 @@ export async function createSalesOrderForInquiry(
       customerMasterId: target.customerMasterId,
       quotationNumber: quotation.quotationNumber,
       quotationVersion: quotation.versionNo,
-      grandTotalLabel: money(quotation.sellingPrice, target.currency),
+      grandTotalLabel: money(Number(quotation.sellingPrice) + (quotationFreightTotal(target.metadata, target.currency) ?? 0), target.currency),
       salesOrderNumber: order.salesOrderNumber,
     });
   } catch (err) {

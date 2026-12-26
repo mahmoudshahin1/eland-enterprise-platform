@@ -1414,13 +1414,9 @@ async function buildIssuedOfferForQuotation(
     lines: mappedLines.map((l) => ({ lineNumber: l.lineNumber, lineTotal: l.lineTotal })),
   }).productsTotal;
 
-  // Whenever a financial offer exists its shipment total is used, even 0 (freight costed into the cable prices).
-  const computedShipmentTotal = offerDocumentShipmentTotal(offer ? offer.shipmentTotal : null, meta);
 
   const resolvedValidUntil = quotation.validUntil ?? null;
   const resolvedValidityDays = quotation.validityDays ?? null;
-
-  const computedGrandTotal = Math.round((finalProductsTotal + computedShipmentTotal) * 100) / 100;
 
   // Every group's freight inside the cable prices (from the offer, else from the prices' costings), as the screens.
   const freightCoverage = (
@@ -1435,6 +1431,10 @@ async function buildIssuedOfferForQuotation(
       },
     ])
   ).get(inquiry.id);
+
+  // The offer's shipment total, even 0 when the freight is inside the cable prices; else the freight Costing entered.
+  const computedShipmentTotal = offerDocumentShipmentTotal(offer ? offer.shipmentTotal : null, meta, quotation.currency, Boolean(freightCoverage?.allGroupsCosted));
+  const computedGrandTotal = Math.round((finalProductsTotal + computedShipmentTotal) * 100) / 100;
 
   const rawOwner = quotation.quotationOwner || inquiry.quotationOwner || inquiry.salesAgent || null;
   const ownerName = rawOwner && !rawOwner.toLowerCase().includes('david') ? rawOwner : null;

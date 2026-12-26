@@ -11,7 +11,7 @@ type BoxDepartment = 'procurement' | 'planning';
 const TEXT: Record<BoxDepartment, { title: string; description: string; module: string }> = {
   procurement: {
     title: 'Procurement',
-    description: 'Answer the Technical Office on the quotations it sent to Procurement.',
+    description: 'Give Costing the prices it asks for, and answer the Technical Office.',
     module: 'Procurement box',
   },
   planning: {

@@ -43,7 +43,8 @@ import { drumLinesOf } from './quotationPriceEntry';
 type Tx = Prisma.TransactionClient;
 type PriceRow = Prisma.RawMaterialPriceGetPayload<object>;
 /** The quotation version Costing holds, with the day it is costed on. */
-type Version = Awaited<ReturnType<typeof loadVersionWithCosting>> & { costingDate: Date };
+export type PricedVersion = Pick<Awaited<ReturnType<typeof loadVersionWithCosting>>, 'id' | 'inquiryNumber' | 'customerId' | 'inquiryGroupKey' | 'versionNo' | 'commercialMetadata'> & { costingDate: Date };
+type Version = PricedVersion;
 
 export const TYPED_PRICE_EVENT = 'RAW_MATERIAL_PRICE_PENDING';
 const COSTING_MANAGER_ROLE = 'COSTING_MANAGER';
@@ -64,7 +65,7 @@ function requireRight(check: (actor: RequestActor) => void, actor: RequestActor)
 
 const nameOf = (actor: RequestActor) => actor.name || actor.email || 'user';
 const quotationName = (version: Version) => `${displayInquiryNumber(version)} V${version.versionNo}`;
-async function loadVersionToPrice(inquiryId: string, actor: RequestActor): Promise<Version> {
+export async function loadVersionToPrice(inquiryId: string, actor: RequestActor): Promise<Version> {
   const version = await loadVersionWithCosting(inquiryId, actor);
   const { inquiryDate } = await prismaOrThrow().commercialInquiry.findUniqueOrThrow({ where: { id: version.id }, select: { inquiryDate: true } });
   return { ...version, costingDate: new Date(normalizeCostingDate(inquiryDate)) };
@@ -73,7 +74,7 @@ async function loadVersionToPrice(inquiryId: string, actor: RequestActor): Promi
 const recordOf = (p: PriceRow): QuotationPriceRecord => ({ ...p, price: p.price != null ? Number(p.price) : null });
 
 /** One write on the quotation at a time: the row lock, and a clash said in plain words. */
-function onQuotation<T>(version: Version, work: (tx: Tx) => Promise<T>): Promise<T> {
+export function onQuotation<T>(version: Pick<Version, 'id'>, work: (tx: Tx) => Promise<T>): Promise<T> {
   return prismaOrThrow()
     .$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
@@ -86,7 +87,7 @@ function onQuotation<T>(version: Version, work: (tx: Tx) => Promise<T>): Promise
 }
 
 /** Every material code of the quotation's BOMs, upper case to the code as it is stored. */
-async function bomMaterialsOf(version: Version): Promise<Map<string, string>> {
+export async function bomMaterialsOf(version: Version): Promise<Map<string, string>> {
   const lines = await prismaOrThrow().commercialInquiryLine.findMany({ where: { inquiryId: version.id }, select: { id: true, materialNumber: true } });
   const codes = new Map<string, string>();
   for (const line of lines) {
@@ -135,7 +136,7 @@ function auditPrice(tx: Tx, price: PriceRow, version: Version, actor: RequestAct
 }
 
 /** Saves one typed price as waiting for approval, in place of the one the person saw waiting. */
-async function saveTypedPriceTx(tx: Tx, input: TypedPriceInput, code: string, version: Version, actor: RequestActor): Promise<PriceRow> {
+export async function saveTypedPriceTx(tx: Tx, input: TypedPriceInput, code: string, version: Version, actor: RequestActor, from: 'COSTING' | 'PROCUREMENT' = 'COSTING'): Promise<PriceRow> {
   const key = quotationPriceKey(version);
   const { costingDate } = version;
   const [material, rows] = await Promise.all([
@@ -170,7 +171,8 @@ async function saveTypedPriceTx(tx: Tx, input: TypedPriceInput, code: string, ve
       uom,
       priceBasis: priceBasisFromPriceUom(uom),
       ...typedPricePeriod(costingDate, approved),
-      source: `Typed in quotation ${quotationName(version)}`,
+      supplier: input.supplier || null,
+      source: `${from === 'PROCUREMENT' ? 'Given by Procurement for' : 'Typed in'} quotation ${quotationName(version)}`,
       workflowStatus: 'SUBMITTED',
       isCurrent: true,
       revision: Math.max(0, ...rows.map((r) => r.revision)) + 1,
@@ -179,11 +181,13 @@ async function saveTypedPriceTx(tx: Tx, input: TypedPriceInput, code: string, ve
       quotationKey: key,
     },
   });
-  await auditPrice(tx, created, version, actor, 'CREATE', 'SUBMITTED', `${code}: ${priceAmountText(recordOf(created))} typed`);
+  await auditPrice(tx, created, version, actor, 'CREATE', 'SUBMITTED', `${code}: ${priceAmountText(recordOf(created))} ${from === 'PROCUREMENT' ? 'given by Procurement' : 'typed'}`);
+  // Costing found the price itself: Procurement is no longer asked for it.
+  if (from === 'COSTING') await tx.materialPriceRequest.updateMany({ where: { quotationKey: key, rawMaterialCode: code, status: 'OPEN' }, data: { status: 'CANCELLED' } });
   return created;
 }
 
-async function tellManagers(version: Version, actor: RequestActor, prices: PriceRow[]) {
+export async function tellManagers(version: Version, actor: RequestActor, prices: PriceRow[]) {
   const managers = await prismaOrThrow().userAccount.findMany({
     where: { isActive: true, isLocked: false, status: 'ACTIVE', userType: 'internal', roles: { some: { role: { code: COSTING_MANAGER_ROLE } } }, ...(actor.id ? { id: { not: actor.id } } : {}) },
     select: { id: true },
@@ -193,7 +197,7 @@ async function tellManagers(version: Version, actor: RequestActor, prices: Price
     await createUserNotification({
       userAccountId: m.id,
       title: prices.length === 1 ? 'Raw material price to approve' : `${prices.length} raw material prices to approve`,
-      message: `${nameOf(actor)} typed ${list} in quotation ${quotationName(version)}. It counts in that quotation until you approve or reject it.`,
+      message: `${nameOf(actor)} entered ${list} in quotation ${quotationName(version)}. It counts in that quotation until you approve or reject it.`,
       eventCode: TYPED_PRICE_EVENT,
       entityType: 'CommercialInquiry',
       entityId: version.id,

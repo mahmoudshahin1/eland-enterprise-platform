@@ -36,6 +36,8 @@ export const notificationPaths = {
   costingRequest: (requestId: string) => `/internal/costing?request=${enc(requestId)}`,
   /** Costing: the custom cable queue opened on the inquiry's request (for rows that stored only the inquiry). */
   costingInquiry: (inquiryId: string) => `/internal/costing?inquiry=${enc(inquiryId)}`,
+  /** Procurement: the open price requests from Costing, on top of its box. */
+  procurementPrices: () => '/internal/procurement#price-requests',
   departmentBox: (box: 'procurement' | 'planning', inquiryId: string) => `/internal/${box}?inquiry=${enc(inquiryId)}`,
   orderRelease: (salesOrderId: string) => `/internal/order-release?order=${enc(salesOrderId)}`,
   customerInquiry: (inquiryId: string) => `/customer/inquiries/${enc(inquiryId)}`,

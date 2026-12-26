@@ -435,7 +435,7 @@ const LOCKED_HEADER_METADATA = [
 export const CUSTOMER_V2_EDITABLE_METADATA_KEYS: readonly string[] = ['preferredContainerType', 'preferredContainerCount'];
 
 /** Freight amounts are set by the shipping and container services, never by a customer save. */
-export const CUSTOMER_NEVER_WRITES_METADATA_KEYS: readonly string[] = ['freightCost', 'shippingCost', 'shippingAmount'];
+export const CUSTOMER_NEVER_WRITES_METADATA_KEYS: readonly string[] = ['freightCost', 'shippingCost', 'shippingAmount', 'quotationFreight'];
 
 function sameHeaderValue(a: unknown, b: unknown): boolean {
   const norm = (v: unknown) => (v == null ? '' : String(v).trim().toUpperCase());
@@ -459,6 +459,7 @@ export const STAFF_PRICED_METADATA_KEYS: readonly string[] = [
   'aluminiumPriceRate',
   'priceBasis',
   'shippingAmount',
+  'quotationFreight',
 ];
 
 /**

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import type { CostPreview, CostPreviewBomLine, TypedMaterialPrice } from '../../services/quotationFlowApiService';
-import { canEnterPrice, type CostPreviewPriceEntry as PriceEntry } from '../../domain/costing/costPreviewPrices';
+import { canEnterPrice, type CostPreviewPriceEntry as PriceEntry, type CostPreviewPriceRequest } from '../../domain/costing/costPreviewPrices';
 import { typedAmount } from '../../domain/costing/quotationPrice';
+import { Badge } from '../ui/Badge';
 import { RAW_MATERIAL_PRICES_HREF, dayText, materialsToPrice } from './CostPreviewModel';
 
 /** Entering a missing price from the quotation (R13-14.5). Each save works the cost out again by itself. */
@@ -12,6 +13,8 @@ export interface CostPreviewPricing {
   onType: (prices: TypedMaterialPrice[], approve: boolean) => Promise<boolean>;
   onDecide: (priceId: string, decision: 'approve' | 'reject', reason?: string) => Promise<boolean>;
   onDrum: (input: { drumCode: string; price: string; currency: string }) => Promise<boolean>;
+  /** Asks Procurement for these materials; absent, the screen offers no Ask for price. */
+  onAsk?: (materialCodes: string[], note: string) => Promise<boolean>;
 }
 
 const PRICE_WORDS = 'Enter a price above zero, in digits with a point for decimals.';
@@ -183,11 +186,52 @@ export const BomPriceFormRow: React.FC<{ b: CostPreviewBomLine; form: BomPriceFo
   return <EnterPriceForm b={b} pricing={pricing} onClose={onClose} />;
 };
 
+/** Where a material's price request stands. */
+const RequestState: React.FC<{ request: CostPreviewPriceRequest | undefined }> = ({ request }) => {
+  if (!request || request.status === 'ANSWERED') return null;
+  if (request.status === 'DECLINED') {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <Badge tone="error">No price from Procurement</Badge>
+        <span className="text-[#9a3412]">{request.reason} ({request.answeredBy}, {dayText(request.answeredAt)})</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <Badge tone="info">Asked Procurement</Badge>
+      <span className="text-slate-500">{request.askedBy}, {dayText(request.askedAt)}</span>
+    </span>
+  );
+};
+
+/** Asks Procurement for the ticked materials, with a note. */
+const AskForPrice: React.FC<{ codes: string[]; pricing: CostPreviewPricing; onAsked: () => void }> = ({ codes, pricing, onAsked }) => {
+  const [note, setNote] = useState('');
+  const ask = async () => {
+    if (await pricing.onAsk!(codes, note.trim())) {
+      setNote('');
+      onAsked();
+    }
+  };
+  return (
+    <span className="ml-auto flex flex-wrap items-center gap-2">
+      <input type="text" className="eq-input h-7 w-56 max-w-full py-0 text-[12px]" aria-label="Note to Procurement" placeholder="Note to Procurement (optional)" maxLength={500} value={note} disabled={pricing.saving} onChange={(e) => setNote(e.target.value)} />
+      <SmallButton label={codes.length ? `Ask Procurement (${codes.length})` : 'Ask Procurement'} testId="missing-prices-ask" disabled={pricing.saving || codes.length === 0} onClick={() => void ask()} />
+    </span>
+  );
+};
+
 /** Every material of the quotation with no price, in one list with one Save. A row left empty stays missing. */
 const MissingMaterials: React.FC<{ materials: Array<{ materialCode: string; description: string | null }>; pricing: CostPreviewPricing }> = ({ materials, pricing }) => {
   const { entry, saving } = pricing;
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
   const [problem, setProblem] = useState<string | null>(null);
+  const requestOf = (code: string) => entry.requests?.find((r) => r.materialCode === code);
+  // Ticked unless already asked, or Costing took the tick off.
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const canAsk = (code: string) => requestOf(code)?.status !== 'OPEN';
+  const toAsk = materials.map((m) => m.materialCode).filter((c) => canAsk(c) && !unticked.has(c));
   const draftOf = (code: string) => drafts[code] ?? emptyDraft(entry);
   const save = async (approve: boolean) => {
     const filled = materials.map((m) => ({ materialCode: m.materialCode, ...draftOf(m.materialCode), replaces: null })).filter((p) => p.price.trim());
@@ -214,11 +258,21 @@ const MissingMaterials: React.FC<{ materials: Array<{ materialCode: string; desc
       <ul className="space-y-1">
         {materials.map((m) => (
           <li key={m.materialCode} className="flex flex-wrap items-center gap-2 text-[12px]" data-testid={`missing-price-${m.materialCode}`}>
+            {pricing.onAsk && (
+              <input
+                type="checkbox"
+                aria-label={`Ask Procurement for ${m.materialCode}`}
+                checked={canAsk(m.materialCode) && !unticked.has(m.materialCode)}
+                disabled={saving || !canAsk(m.materialCode)}
+                onChange={() => setUnticked((was) => { const next = new Set(was); if (!next.delete(m.materialCode)) next.add(m.materialCode); return next; })}
+              />
+            )}
             <span className="min-w-[14rem]">
               <span className="font-semibold text-[#002f60]">{m.materialCode}</span>
               {m.description && <span className="ml-1 text-slate-500">{m.description}</span>}
             </span>
             <PriceFields code={`${m.materialCode} (list)`} draft={draftOf(m.materialCode)} entry={entry} disabled={saving} onChange={(d) => setDrafts((prev) => ({ ...prev, [m.materialCode]: d }))} />
+            <RequestState request={requestOf(m.materialCode)} />
           </li>
         ))}
       </ul>
@@ -226,6 +280,7 @@ const MissingMaterials: React.FC<{ materials: Array<{ materialCode: string; desc
         <SmallButton label="Save prices" testId="missing-prices-save" disabled={saving} onClick={() => void save(false)} />
         {entry.canApprove && <SmallButton label="Save and approve" testId="missing-prices-save-approve" disabled={saving} onClick={() => void save(true)} />}
         <Problem text={problem} />
+        {pricing.onAsk && <AskForPrice codes={toAsk} pricing={pricing} onAsked={() => setUnticked(new Set())} />}
       </div>
     </div>
   );

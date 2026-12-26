@@ -69,6 +69,8 @@ export interface TypedPriceInput {
   per: 'kg' | 'tonne';
   /** The waiting price it takes the place of, as the person saw it; null when they saw none. */
   replaces: string | null;
+  /** Who sells it, when Procurement gave the price. */
+  supplier?: string | null;
 }
 
 export const TYPED_PRICE_CURRENCIES = ['USD', 'EUR', 'LE', 'GBP', 'SAR', 'AED'] as const;

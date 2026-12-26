@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { PriceRequestsPanel } from './PriceRequestsPanel';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -197,6 +198,7 @@ export const DepartmentQuotationBox: React.FC<{
           {notice}
         </div>
       )}
+      {department === 'procurement' && <PriceRequestsPanel token={token} />}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section className="eq-panel p-0" aria-label={text.title}>
           <header className="space-y-3 border-b border-[#ccdcec] px-4 py-3">

@@ -3,6 +3,8 @@
  * Every route needs a signed-in internal user; each service function checks the role itself.
  */
 
+import { answerPriceRequests, askForPrices, declinePriceRequest, listPriceRequests } from './costing/materialPriceRequestService';
+import { setQuotationFreight } from './costing/quotationFreightService';
 import { Router, type Request, type Response } from 'express';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { sendHttpError } from './httpErrorMapper';
@@ -187,7 +189,14 @@ quotationFlowRouter.put(
 // R13-14.5: Costing enters a missing raw material or drum price from inside the quotation; a Costing manager approves or rejects a typed price.
 quotationFlowRouter.post('/quotations/:id/material-prices', route((req, actor) => typeQuotationMaterialPrices(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/material-prices/:priceId/decision', route((req, actor) => decideQuotationMaterialPrice(req.params.id, req.params.priceId, req.body || {}, actor)));
+// D7: Costing asks Procurement for missing prices with one button; the quotation stays at Costing.
+quotationFlowRouter.post('/quotations/:id/price-requests', route((req, actor) => askForPrices(req.params.id, req.body || {}, actor)));
+quotationFlowRouter.get('/price-requests', route((_req, actor) => listPriceRequests(actor)));
+quotationFlowRouter.post('/price-requests/answers', route((req, actor) => answerPriceRequests(req.body || {}, actor)));
+quotationFlowRouter.post('/price-requests/:requestId/decline', route((req, actor) => declinePriceRequest(req.params.requestId, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/drum-prices', route((req, actor) => typeQuotationDrumPrice(req.params.id, req.body || {}, actor)));
+// The freight of the whole quotation, entered by Costing as a line of its own.
+quotationFlowRouter.put('/quotations/:id/freight', route((req, actor) => setQuotationFreight(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.get('/quotations/:id/rejected-prices', route((req, actor) => rejectedPriceNotices(req.params.id, actor)));
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));

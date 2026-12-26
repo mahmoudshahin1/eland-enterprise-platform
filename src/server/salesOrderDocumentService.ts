@@ -85,7 +85,8 @@ export async function approveSalesOrderDocument(actor: RequestActor, idOrNumber:
   }
   try {
     const pdf = await deps.renderPdf(approved, by, at);
-    const total = buildSalesOrderDocument(approved, { printedBy: by, printedAt: at }).commercial.find((f) => f.label.startsWith('Total Value'))?.value;
+    const { commercial } = buildSalesOrderDocument(approved, { printedBy: by, printedAt: at });
+    const total = (commercial.find((f) => f.label.startsWith('Total with Freight')) ?? commercial.find((f) => f.label.startsWith('Total Value')))?.value;
     await deps.notify('SALES_ORDER_DOCUMENT_APPROVED', {
       inquiryId: approved.inquiryId ?? null,
       inquiryNumber: await deps.inquiryNumber(approved.inquiryId),
@@ -105,7 +106,7 @@ export async function approveSalesOrderDocument(actor: RequestActor, idOrNumber:
 /* ---------------- Prisma-backed collaborators ---------------- */
 
 export async function createPrismaSalesOrderDocumentDeps(): Promise<SalesOrderDocumentDeps> {
-  const [{ getPrisma }, { assertCanMutateCommercialFulfillment }, { getSalesOrderById }, { appendServerAudit }, { notifyWorkflowTransition }, { renderSalesOrderPdf }, lifecycle] =
+  const [{ getPrisma }, { assertCanMutateCommercialFulfillment }, { getSalesOrderById, attachSalesOrderTraceRefs }, { appendServerAudit }, { notifyWorkflowTransition }, { renderSalesOrderPdf }, lifecycle] =
     await Promise.all([
       import('./db'),
       import('./rbac'),
@@ -120,8 +121,10 @@ export async function createPrismaSalesOrderDocumentDeps(): Promise<SalesOrderDo
     if (!client) throw Object.assign(new Error('Database is not configured.'), { code: 'DB_UNAVAILABLE' });
     return client;
   };
-  const reload = (id: string) =>
-    prisma().epcSalesOrder.findUniqueOrThrow({ where: { id }, include: { lines: true } }) as unknown as Promise<DocumentOrder>;
+  const reload = async (id: string) => {
+    const order = await prisma().epcSalesOrder.findUniqueOrThrow({ where: { id }, include: { lines: true, quotation: { select: { inquiryId: true } } } });
+    return (await attachSalesOrderTraceRefs(prisma(), order)) as unknown as DocumentOrder;
+  };
 
   return {
     assertCanEdit: assertCanMutateCommercialFulfillment,

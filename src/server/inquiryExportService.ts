@@ -16,7 +16,7 @@ import {
   inquiryFreightLabel,
   resolveInquiryCommercialTotals,
   resolveSubmittedProductsTotal,
-  withoutEstimatedFreight,
+  salesQuotationTotals,
   type InquiryCommercialTotals,
 } from '../domain/inquiryGrandTotal';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
@@ -65,8 +65,8 @@ export function inquiryExportCommercialTotals(input: {
     // Freight already inside the cable prices is not estimated again, as on the screens.
     freightCoverage: input.freightCoverage,
   });
-  // A Sales quotation charges only what its offer says: no container freight estimate, as on its page.
-  return { totals: isSalesQuotationRecord(meta) ? withoutEstimatedFreight(estimated) : estimated, containerType };
+  // A Sales quotation charges only what its offer says: the freight Costing entered and no estimate, as on its page.
+  return { totals: isSalesQuotationRecord(meta) ? salesQuotationTotals(estimated, meta, (input.projected as { currency?: string | null }).currency) : estimated, containerType };
 }
 
 /**

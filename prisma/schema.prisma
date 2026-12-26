@@ -207,6 +207,7 @@ model RawMaterial {
   createdAt        DateTime                   @default(now())
   updatedAt        DateTime                   @updatedAt
   prices           RawMaterialPrice[]
+  priceRequests MaterialPriceRequest[]
   bomLines         CableBomLine[]
   governedBomLines GovernedBomLine[]
   costParameters   RawMaterialCostParameter[]
@@ -271,6 +272,32 @@ model RawMaterialPrice {
   @@index([workflowStatus])
   @@index([effectiveFrom, effectiveTo])
   @@index([quotationKey])
+}
+
+/// Costing asks Procurement for the price of a material from inside a quotation. One OPEN request per material and quotation (partial unique
+/// index in the migration). The answer is a RawMaterialPrice typed in that quotation (priceId), waiting for a Costing manager.
+model MaterialPriceRequest {
+  id                String            @id @default(cuid())
+  /// The quotation family (quotationPriceKey), so every version of the quotation shows it.
+  quotationKey      String
+  inquiryId         String
+  inquiry           CommercialInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  rawMaterialCode   String
+  rawMaterial       RawMaterial       @relation(fields: [rawMaterialCode], references: [code], onDelete: Cascade)
+  note              String?
+  /// OPEN, ANSWERED, DECLINED or CANCELLED (Costing typed the price itself).
+  status            String            @default("OPEN")
+  requestedByUserId String
+  requestedByName   String
+  requestedAt       DateTime          @default(now())
+  answeredByName    String?
+  answeredAt        DateTime?
+  declineReason     String?
+  priceId           String?
+
+  @@index([status, requestedAt])
+  @@index([quotationKey])
+  @@index([inquiryId])
 }
 
 model CableBomLine {
@@ -1752,6 +1779,7 @@ model CommercialInquiry {
   technicalClarificationThreads TechnicalClarificationThread[]
 
   cableImports CableImportBatch[]
+  priceRequests MaterialPriceRequest[]
 
   @@index([customerId])
   @@index([customerMasterId])

@@ -19,6 +19,28 @@ export type {
   CostPreviewDrumRow,
 } from '../domain/costing/costPreview';
 
+/** What Costing sends for the freight: a rate per container of the plan, one amount, none, or take it away. */
+export type FreightInput = { mode: 'CONTAINERS'; rates: Record<string, string> } | { mode: 'AMOUNT'; amount: string } | { mode: 'NONE' | 'CLEAR' };
+
+/** One price Costing asked Procurement for. */
+export interface OpenPriceRequest {
+  id: string;
+  materialCode: string;
+  description: string | null;
+  quotation: string;
+  askedBy: string;
+  askedAt: string;
+  note: string | null;
+  appliesFrom: string;
+}
+export interface PriceRequestAnswer {
+  requestId: string;
+  price: string;
+  currency: string;
+  per: 'kg' | 'tonne';
+  supplier: string;
+}
+
 /** One price Costing typed in a quotation, as typed; the server checks it. */
 export interface TypedMaterialPrice {
   materialCode: string;
@@ -1004,6 +1026,18 @@ export const quotationFlowApi = {
   /** Costing: the price of a drum of the quotation that has none. */
   typeDrumPrice: (token: string, inquiryId: string, input: { drumCode: string; price: string; currency: string }) =>
     httpClient.post<unknown>(`${BASE}/quotations/${id(inquiryId)}/drum-prices`, input, { token }),
+  /** Costing: ask Procurement for the prices of these materials. */
+  askForPrices: (token: string, inquiryId: string, input: { materialCodes: string[]; note: string }) =>
+    httpClient.post<{ asked: string[]; alreadyAsked: string[] }>(`${BASE}/quotations/${id(inquiryId)}/price-requests`, input, { token }),
+  /** Costing: the freight of the whole quotation. */
+  setFreight: (token: string, inquiryId: string, input: FreightInput) =>
+    httpClient.put<{ total: number | null }>(`${BASE}/quotations/${id(inquiryId)}/freight`, input, { token }),
+  /** Procurement: the open price requests, and its answers. */
+  priceRequests: (token: string) => httpClient.get<{ currencies: string[]; requests: OpenPriceRequest[] }>(`${BASE}/price-requests`, { token }),
+  answerPriceRequests: (token: string, answers: PriceRequestAnswer[]) =>
+    httpClient.post<{ answered: string[] }>(`${BASE}/price-requests/answers`, { answers }, { token }),
+  declinePriceRequest: (token: string, requestId: string, reason: string) =>
+    httpClient.post<unknown>(`${BASE}/price-requests/${id(requestId)}/decline`, { reason }, { token }),
   /** Costing, after Costing done: typed prices rejected since. */
   rejectedPrices: (token: string, inquiryId: string) => httpClient.get<{ notices: string[] }>(`${BASE}/quotations/${id(inquiryId)}/rejected-prices`, { token }),
   /** Costing: the standard production length of one drum row of a cable line (null clears it). */

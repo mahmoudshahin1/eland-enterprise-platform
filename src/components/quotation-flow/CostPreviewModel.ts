@@ -136,6 +136,9 @@ export function costingDoneState(preview: CostPreview | null): { disabled: boole
   if (preview && hasMissingPrice(preview)) {
     return { disabled: false, note: 'A missing price or rate counts as 0, with an alarm. It does not stop Costing done.' };
   }
+  if (preview?.freight?.canEnter && preview.freight.total === null) {
+    return { disabled: false, note: 'The freight is not entered, so the offer will not carry it. Enter it, or press No freight. It does not stop Costing done.' };
+  }
   if (preview && hasPriceToApprove(preview)) {
     return { disabled: false, note: 'A price typed here is not approved yet. It counts, with an alarm. It does not stop Costing done.' };
   }
@@ -146,7 +149,10 @@ export const COST_PREVIEW_NOT_RUN = 'Press Calculate to see what Costing done wo
 
 /** The total row's caption: the whole quotation, or only the lines that can be costed. */
 export function totalCaption(preview: CostPreview): string {
-  if (preview.complete) return preview.currency ? `Total for the quotation (${preview.currency})` : 'Total for the quotation';
+  if (preview.complete) {
+    const what = preview.freight ? 'Total of the cables' : 'Total for the quotation';
+    return preview.currency ? `${what} (${preview.currency})` : what;
+  }
   const priced = preview.lines.filter((l) => l.lineTotal !== null).length;
   return `Total of the lines that can be costed (${priced} of ${preview.lines.length})`;
 }

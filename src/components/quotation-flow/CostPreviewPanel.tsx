@@ -1,11 +1,12 @@
 import React from 'react';
 import { Calculator } from 'lucide-react';
-import { ACTION_LABEL, type CostPreview, type FlowAction } from '../../services/quotationFlowApiService';
+import { ACTION_LABEL, type CostPreview, type FlowAction, type FreightInput } from '../../services/quotationFlowApiService';
 import { LoadingState } from '../ui/LoadingState';
 import { clockTime } from './ToFlowModel';
 import { COST_PREVIEW_LABEL, COST_PREVIEW_NOT_RUN, COST_PREVIEW_STALE, blockerItems, costingDoneState, warningItems, type PreviewProblem } from './CostPreviewModel';
 import { CostPreviewRateStrip } from './CostPreviewRateStrip';
 import { CostPreviewTable, type CostPreviewScrapEditing } from './CostPreviewTable';
+import { CostPreviewFreightLine } from './CostPreviewFreightLine';
 import { MissingPricesPanel, type CostPreviewPricing } from './CostPreviewPriceEntry';
 import { useCostPreview } from './useCostPreview';
 
@@ -22,6 +23,8 @@ export interface CostPreviewPanelProps {
   scrapError?: string | null;
   /** Entering missing prices from here; the prices are read-only without it. */
   pricing?: CostPreviewPricing;
+  /** Saves the freight of the quotation; it is read only without it. */
+  onFreight?: (input: FreightInput) => Promise<boolean>;
   /** Why the last price was not saved, or what was saved but not approved. */
   priceMessage?: string | null;
 }
@@ -48,7 +51,7 @@ const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'wa
  * on top, what would stop Costing done (with what to fix) and, apart, what the costing only warns about, then each
  * cable's cost with its BOM and the quotation total. Calculate works it out again.
  */
-export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError, pricing, priceMessage }) => {
+export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError, pricing, priceMessage, onFreight }) => {
   const blockers = preview ? blockerItems(preview) : [];
   const warnings = preview ? warningItems(preview) : [];
   return (
@@ -102,6 +105,7 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
       )}
       {preview && pricing && <MissingPricesPanel preview={preview} pricing={pricing} />}
       {preview && preview.lines.length > 0 && <CostPreviewTable preview={preview} scrap={scrap} pricing={pricing} />}
+      {preview?.freight && preview.lines.length > 0 && <CostPreviewFreightLine key={`${preview.freight.entered?.enteredAt ?? ''}|${preview.freight.containers.map((c) => `${c.type}${c.count}`).join()}`} preview={preview} freight={preview.freight} saving={Boolean(pricing?.saving || loading)} onSave={onFreight} />}
     </section>
   );
 };
@@ -140,7 +144,7 @@ export const CostPreviewAndFinish: React.FC<{
   actions: readonly FlowAction[];
   onAction: (action: FlowAction) => void;
 }> = ({ token, inquiryId, reloadKey, changeKey, actions, onAction }) => {
-  const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice } = useCostPreview(token, inquiryId, reloadKey, changeKey);
+  const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice, askForPrices, saveFreight } = useCostPreview(token, inquiryId, reloadKey, changeKey);
   return (
     <>
       <CostPreviewPanel
@@ -155,8 +159,9 @@ export const CostPreviewAndFinish: React.FC<{
           onDrumLength: (lineId, input) => void saveDrumLength(lineId, input),
         }}
         scrapError={scrapError}
-        pricing={preview?.priceEntry ? { entry: preview.priceEntry, saving: savingPrice || loading, onType: typePrices, onDecide: decidePrice, onDrum: typeDrumPrice } : undefined}
+        pricing={preview?.priceEntry ? { entry: preview.priceEntry, saving: savingPrice || loading, onType: typePrices, onDecide: decidePrice, onDrum: typeDrumPrice, onAsk: askForPrices } : undefined}
         priceMessage={priceMessage}
+        onFreight={saveFreight}
       />
       <CostingDoneBar preview={preview} actions={actions} onAction={onAction} />
     </>

@@ -4,6 +4,7 @@
  * Commercial approval is separate from Increment 12 pricing approval.
  */
 
+import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
@@ -27,7 +28,7 @@ import {
 import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { resolveInquiryCommercialTotals, withoutEstimatedFreight } from '../domain/inquiryGrandTotal';
+import { resolveInquiryCommercialTotals, salesQuotationTotals } from '../domain/inquiryGrandTotal';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
@@ -777,6 +778,7 @@ type TraceRefPrisma = {
 export async function attachSalesOrderTraceRefs<
   T extends {
     inquiryId?: string | null;
+    currency?: string | null;
     quotation?: { inquiryId?: string | null } | null;
     lines?: Array<{ costingRunId?: string | null; costingCalculationId?: string | null }>;
   },
@@ -785,6 +787,8 @@ export async function attachSalesOrderTraceRefs<
   so: T
 ): Promise<
   T & {
+    /** The freight Costing entered for the whole quotation (null when none was): the order's document shows it beside its lines. */
+    freightTotal: number | null;
     inquiry: { id: string; inquiryNumber: string; versionNo: number } | null;
     lines: Array<NonNullable<T['lines']>[number] & { costingRunNumber: string | null; costingCalculationNumber: string | null }>;
   }
@@ -811,6 +815,7 @@ export async function attachSalesOrderTraceRefs<
   const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
   return {
     ...so,
+    freightTotal: quotationFreightTotal(inquiryRow?.commercialMetadata, so.currency),
     inquiry: inquiryRow
       ? { id: inquiryRow.id, inquiryNumber: displayInquiryNumber(inquiryRow), versionNo: inquiryRow.versionNo || 1 }
       : null,
@@ -973,8 +978,8 @@ async function decorateSalesOrdersForDisplay<
             freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
           })
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
-    // A quotation Sales made: the order is its offer's prices, with no estimated container freight on top.
-    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? withoutEstimatedFreight(estimated) : estimated;
+    // A quotation Sales made: its offer's prices and the freight Costing entered, never the estimated container freight.
+    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? salesQuotationTotals(estimated, inquiry?.commercialMetadata, (order as { currency?: string | null }).currency) : estimated;
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
     return {
       ...order,
