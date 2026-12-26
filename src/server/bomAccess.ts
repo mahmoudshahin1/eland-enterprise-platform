@@ -6,6 +6,7 @@
  *  - The roles of BOM_ALSO_FOR_NOW.
  *  - Nobody else: Sales keeps the cost totals, a customer keeps the status of the calculation.
  */
+import { maySeeMaterialPrices } from '../domain/accessPolicy';
 import { QUOTATION_FREIGHT_META_KEY, freightAmountOnly } from '../domain/costing/quotationFreight';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { BOM_SCRAP_META_KEY } from '../domain/costing/costSheetBomScrap';
@@ -228,9 +229,20 @@ export function activityEventFor<T>(actor: RequestActor, event: T): T {
   return { ...row, newValue } as T;
 }
 
+export const MATERIAL_PRICE_MESSAGE = 'Material prices are for Costing.';
+
+export function readsMaterialPrices(actor: RequestActor): boolean {
+  return actor.userType === 'internal' && maySeeMaterialPrices([...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])]);
+}
+
+/** A raw material for whoever works with it: the Technical Office reads everything but its price. */
+export function rawMaterialFor<T extends { price?: number | null; currency?: string }>(actor: RequestActor, material: T): T & { priceHidden?: true } {
+  return readsMaterialPrices(actor) ? material : { ...material, price: null, currency: undefined, priceHidden: true };
+}
+
 /** One row of the import history: Sales reads that the import was made and its counts, not its notes, which may name a cable's materials. */
-export function importBatchFor<T extends { rows: unknown[]; errorsJson: unknown; warningsJson: unknown }>(actor: RequestActor, batch: T): T {
-  return bomClosedToSales(actor) ? { ...batch, rows: [], errorsJson: [], warningsJson: [] } : batch;
+export function importBatchFor<T extends { rows: unknown[]; errorsJson: unknown; warningsJson: unknown; dataType?: string }>(actor: RequestActor, batch: T): T {
+  return bomClosedToSales(actor) || (batch.dataType === 'raw_materials' && !readsMaterialPrices(actor)) ? { ...batch, rows: [], errorsJson: [], warningsJson: [] } : batch;
 }
 
 const CUSTOMER_COSTING_FIELDS = ['status', 'costingStatus', 'errorCode', 'materialNumber', 'costingDate', 'currency', 'quantity', 'lengthMeters', 'persisted', 'incotermChargeStatus'] as const;

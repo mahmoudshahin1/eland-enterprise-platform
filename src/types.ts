@@ -504,6 +504,8 @@ export interface RawMaterialMasterRecord {
   price: number | null;
   currency?: string;
   priceStatus: 'CONFIGURED' | 'PRICE_NOT_CONFIGURED';
+  /** Set by the server for a reader who works with the material but not with its price. */
+  priceHidden?: true;
   /** DATA_REQUIRED when a numeric price has no source effective dates. */
   priceTemporalStatus?: 'EFFECTIVE' | 'DATA_REQUIRED' | 'PRICE_NOT_CONFIGURED';
   priceEffectiveFrom?: string | null;

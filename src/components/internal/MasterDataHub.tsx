@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { isMasterDataSectionShown } from '../../domain/internalNavPolicy';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -145,11 +146,11 @@ export const MasterDataHub: React.FC = () => {
     // Deep links from other modules: /internal/master-data?tab=drums|shipping|import|cables|engineering-mapping|bom-governance|...
     const wanted = new URLSearchParams(window.location.search).get('tab');
     const known: HubTab[] = ['quality', 'readiness', 'customers', 'cables', 'boms', 'raw', 'drums', 'packing', 'drum-safety', 'container-safety', 'import', 'metals', 'shipping', 'params', 'engineering-mapping', 'bom-governance'];
-    return wanted && (known as string[]).includes(wanted) ? (wanted as HubTab) : 'quality';
+    return wanted && (known as string[]).includes(wanted) && isMasterDataSectionShown(wanted, roleCodes) ? (wanted as HubTab) : 'quality';
   });
   useEffect(() => {
     const wanted = searchParams.get('tab') as HubTab | null;
-    if (wanted) setTab(wanted);
+    if (wanted && isMasterDataSectionShown(wanted, roleCodes)) setTab(wanted);
   }, [searchParams]);
   const [q, setQ] = useState('');
   const [importView, setImportView] = useState<'wizard' | 'legacy'>('wizard');
@@ -246,7 +247,7 @@ export const MasterDataHub: React.FC = () => {
     if (result.ok === false) setActionError(result.error);
   };
 
-  const tabs: { id: HubTab; label: string; icon: React.ElementType }[] = [
+  const allTabs: { id: HubTab; label: string; icon: React.ElementType }[] = [
     { id: 'quality', label: 'Data Quality', icon: ShieldAlert },
     { id: 'readiness', label: 'Readiness', icon: AlertTriangle },
     { id: 'customers', label: 'Customers', icon: Building2 },
@@ -270,6 +271,7 @@ export const MasterDataHub: React.FC = () => {
     // Master parameters stay administrator-only (hidden from Technical Office roles, decision D4).
     ...(paramsHidden ? [] : [{ id: 'params' as HubTab, label: 'Master Parameters', icon: SlidersHorizontal }]),
   ];
+  const tabs = allTabs.filter((t) => isMasterDataSectionShown(t.id, roleCodes));
 
   return (
     <div className="space-y-5">
@@ -683,7 +685,9 @@ function RawGrid({
                 <td className="p-2">{r.uom}</td>
                 <td className="p-2">{r.currency || '—'}</td>
                 <td className="p-2">
-                  {r.priceStatus === 'PRICE_NOT_CONFIGURED' ? (
+                  {r.priceHidden ? (
+                    <span className="text-slate-500">For Costing</span>
+                  ) : r.priceStatus === 'PRICE_NOT_CONFIGURED' ? (
                     <span className="text-amber-700 font-bold">PRICE_NOT_CONFIGURED</span>
                   ) : (
                     r.price

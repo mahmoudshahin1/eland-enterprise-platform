@@ -1,3 +1,4 @@
+import { attachmentDisposition } from './attachmentDisposition';
 import path from 'path';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
@@ -60,7 +61,7 @@ import {
   listCableMasterAttachments,
   upsertCableMasterAttachment,
 } from './attachmentRepository';
-import { BOM_REFUSED_MESSAGE, bomClosedToSales, importBatchFor, mayOpenCableFile } from './bomAccess';
+import { BOM_REFUSED_MESSAGE, MATERIAL_PRICE_MESSAGE, bomClosedToSales, importBatchFor, mayOpenCableFile, rawMaterialFor, readsMaterialPrices } from './bomAccess';
 import {
   commitKind,
   memoryImportStores,
@@ -410,7 +411,7 @@ masterDataRouter.get('/cables/:materialNumber/attachments/:attachmentId', async 
     const row = await getCableMasterAttachmentContent(req.params.materialNumber, req.params.attachmentId);
     if (!mayOpenCableFile(actor, row.kind)) return res.status(404).json({ error: 'Attachment not found.' });
     res.setHeader('Content-Type', row.mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Disposition', attachmentDisposition(row.fileName));
     res.send(Buffer.from(row.content));
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -486,7 +487,7 @@ masterDataRouter.get('/raw-materials', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res);
   if (!actor) return;
   try {
-    res.json({ rawMaterials: await listRawMaterials() });
+    res.json({ rawMaterials: (await listRawMaterials()).map((row) => rawMaterialFor(actor, row)) });
   } catch (err) {
     pgError(res, err);
   }
@@ -1402,6 +1403,8 @@ masterDataRouter.get('/source-files/:name', async (req, res) => {
   if (!name) return res.status(404).json({ error: 'Source file not found.', code: 'NOT_FOUND' });
   // The cable workbook holds the Cable Materials sheet: every official cable's BOM.
   if (name === CABLE_SOURCE_FILE && bomClosedToSales(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
+  // The material list carries the prices.
+  if (name === 'Raw Material List.xlsx' && !readsMaterialPrices(actor)) return res.status(403).json({ error: MATERIAL_PRICE_MESSAGE, code: 'UNAUTHORIZED' });
   res.download(path.resolve('data/official-source', name), name);
 });
 
@@ -1641,6 +1644,7 @@ masterDataRouter.get('/imports/:batchNumber/report', async (req, res) => {
   try {
     const report = await getImportReport(req.params.batchNumber);
     if (!report) return res.status(404).json({ error: 'Import batch not found.', code: 'NOT_FOUND' });
+    if (report.summary.dataType === 'raw_materials' && !readsMaterialPrices(actor)) return res.status(403).json({ error: MATERIAL_PRICE_MESSAGE, code: 'UNAUTHORIZED' });
     const workbook = XLSX.utils.book_new();
     const addSheet = (name: string, rows: unknown[]) => XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows.length ? rows : [{ message: 'No rows' }]), name);
     addSheet('Summary', [report.summary]);
@@ -1762,7 +1766,7 @@ masterDataRouter.put('/raw-materials/:code', async (req, res) => {
   try {
     const rawMaterial = await updateRawMaterial(req.params.code, req.body || {}, actor);
     if (!rawMaterial) return res.status(404).json({ error: 'Raw material not found.' });
-    res.json({ rawMaterial });
+    res.json({ rawMaterial: rawMaterialFor(actor, rawMaterial) });
   } catch (err) {
     pgError(res, err);
   }
