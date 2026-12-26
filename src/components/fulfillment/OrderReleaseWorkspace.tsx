@@ -2,7 +2,7 @@ import { Badge } from '../ui/Badge';
 import { Table, THead, TBody, Tr, Th, Td } from '../ui/Table';
 import { rowTone } from '../ui/rowTone';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CableMarks } from '../quotation-flow/CableMarks';
+import { CableMarks, mayReadCableMarks } from '../quotation-flow/CableMarks';
 import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
 import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevisionMarks';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
@@ -49,7 +49,7 @@ const money = (n: number | null, cur: string) => (n == null ? '—' : `${cur} ${
 
 /** /internal/order-release — sales order release after the customer accepts: PO review → Finance → Production. */
 export default function OrderReleaseWorkspace({ initialStage }: { initialStage?: ReleaseStage }) {
-  const { jwtToken } = useAuth();
+  const { jwtToken, currentUser } = useAuth();
   const token = jwtToken || '';
   const [searchParams] = useSearchParams();
   const stageParam = searchParams.get('stage') as ReleaseStage | null;
@@ -234,7 +234,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
             />
           ) : detail.release.stage === 'TECHNICAL_RELEASE' ? (
             <>
-            {detail.salesOrder.inquiryId && <CableMarks token={token} inquiryId={detail.salesOrder.inquiryId} />}
+            {detail.salesOrder.inquiryId && mayReadCableMarks(currentUser) && <CableMarks token={token} inquiryId={detail.salesOrder.inquiryId} />}
             <ProductionReleasePanel
               detail={detail}
               canAct={!!caps?.technical}

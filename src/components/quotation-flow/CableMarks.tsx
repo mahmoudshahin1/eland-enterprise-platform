@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { flowErrorMessage, quotationFlowApi } from '../../services/quotationFlowApiService';
+import { flowActorRoles } from '../../domain/quotationFlow';
 import { CABLE_MARK_TEXT, type CableMark } from '../../domain/cableLibrary/cableMark';
 import { Badge } from '../ui/Badge';
+
+/** Only a role of the quotation path may read the marks (the server answers 403 to the others, so they are not asked). */
+export const mayReadCableMarks = (user: { roles?: readonly string[]; role?: string | null } | null | undefined): boolean =>
+  Object.values(flowActorRoles(user ?? {})).some(Boolean);
 
 /**
  * The cables of a quotation (or of its order) that stand apart from the Cable Master, for every department. Nothing is drawn when there

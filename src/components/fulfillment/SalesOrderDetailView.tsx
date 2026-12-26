@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CableMarks } from '../quotation-flow/CableMarks';
+import { CableMarks, mayReadCableMarks } from '../quotation-flow/CableMarks';
 import { useAuth } from '../../context/AuthContext';
 import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
 import { liveTopics } from '../../domain/liveTopics';
@@ -169,7 +169,7 @@ export function SalesOrderDetailView({
 
       <div className="grid items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_330px]">
         <div className="min-w-0 space-y-[18px]">
-          {inquiryId && <CableMarks token={token} inquiryId={inquiryId} />}
+          {inquiryId && mayReadCableMarks(currentUser) && <CableMarks token={token} inquiryId={inquiryId} />}
 
           <Card flushBody title="Lines — cable, drum & cutting">
             <Table minWidth={680} className="mt-3 rounded-t-none border-0 shadow-none">
