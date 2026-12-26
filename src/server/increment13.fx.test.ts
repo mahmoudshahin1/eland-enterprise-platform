@@ -175,7 +175,8 @@ describe('Increment 13 — multi-currency FX costing', () => {
         requestedLengthMeters: 1000,
         drumType: 'I13F-DRM',
       },
-      salesUser
+      // Sales adds no cable (owner decision, 26 Dec): the Technical Office does.
+      { ...salesUser, roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { technicalOffice: true } }
     );
     lineId = line.id;
   });
