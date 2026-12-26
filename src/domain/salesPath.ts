@@ -8,6 +8,7 @@
  */
 export type SalesPrimaryStep =
   | 'take'
+  | 'open_quotation'
   | 'notify_customer'
   | 'approve_issue'
   | 'confirm_and_send_so'
@@ -29,9 +30,12 @@ export interface SalesPathInput {
   hasQuotation: boolean;
   /** The sales order made from this inquiry, if any. */
   salesOrder: { id: string; documentApprovedAt: string | null } | null;
+  /** An ordinary customer's request on the Technical Office path: every step after Take is on the quotation page. */
+  onPath?: boolean;
 }
 
 export function salesPrimaryStep(input: SalesPathInput): SalesPrimaryStep {
+  if (input.onPath) return input.canTake ? 'take' : 'open_quotation';
   if (input.salesOrder?.documentApprovedAt) return 'open_sales_order';
   if (input.accepted) return 'confirm_and_send_so';
   if (input.salesOrder) return 'open_sales_order';

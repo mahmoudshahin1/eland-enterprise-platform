@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -75,6 +76,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     const materials = options.materials ?? [null, null];
     const row = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerMasterId: options.customerMasterId ?? null,
@@ -302,7 +304,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     const row = await at('returned to Sales');
     const v2 = await copy(row.id);
     const v2Lines = await lines(v2.id);
-    await updateInquiryLine(v2.id, v2Lines[0].id, { requestedLengthMeters: 3000 }, people.sales);
+    await updateInquiryLine(v2.id, v2Lines[0].id, { requestedLengthMeters: 3000 }, people.eng1);
     await send(v2.id);
     const v3 = await copy(row.id);
     assert.equal(v3.versionNo, 3);
@@ -544,7 +546,9 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     await assert.rejects(setQuotationRouting(row.id, { priority: 'URGENT' }, people.sales), /new version/);
     const v2 = await copy(row.id);
     const v2Lines = await lines(v2.id);
-    await updateInquiryLine(v2.id, v2Lines[0].id, { requestedLengthMeters: 1500 }, people.sales);
+    // Owner decision (26 Dec): the cables are the Technical Office's, on a draft too.
+    await assert.rejects(updateInquiryLine(v2.id, v2Lines[0].id, { requestedLengthMeters: 1500 }, people.sales), /The Technical Office adds and changes the cables/);
+    await updateInquiryLine(v2.id, v2Lines[0].id, { requestedLengthMeters: 1500 }, people.eng1);
     await setQuotationRouting(v2.id, { priority: 'URGENT', marketRegion: 'EXPORT_AFRICA' }, people.sales);
     // Sent without naming them again: the routing Sales set on the copy is what goes.
     await act(v2.id, 'send_to_technical_office', people.sales);
@@ -707,6 +711,7 @@ describe('Technical Office path: versions', { skip: !hasDb && 'DATABASE_URL not 
     groups.push(number);
     const row = await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,

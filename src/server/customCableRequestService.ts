@@ -47,6 +47,8 @@ export interface RequestInquiry {
   customerName: string;
   customerId: string;
   customerMasterId: string | null;
+  /** Says which process the inquiry runs (who may add its cables). */
+  commercialMetadata?: unknown;
 }
 
 export interface CatalogMatch {
@@ -92,7 +94,7 @@ export interface PersistedRequest {
 
 export interface CustomCableRequestDeps {
   loadInquiry(inquiryId: string): Promise<RequestInquiry | null>;
-  /** Throws DomainError('UNAUTHORIZED') when the actor may not work on this inquiry. */
+  /** Throws DomainError('UNAUTHORIZED') when the actor may not work on this inquiry or may not add a cable to it. */
   assertCanAccess(actor: RequestActor, inquiry: RequestInquiry): void;
   findCatalogMatches(filter: ConfiguratorCatalogFilter, actor: RequestActor): Promise<CatalogMatch[]>;
   countOpenRequests(inquiry: RequestInquiry): Promise<number>;

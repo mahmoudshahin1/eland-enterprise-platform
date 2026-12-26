@@ -310,6 +310,8 @@ export interface QuotationFlowDetail {
   inquiryId: string;
   /** Item 6: "Quotation" for a Sales quotation, "Inquiry" for a customer's (Eland / VIP) inquiry. */
   recordNoun?: 'Quotation' | 'Inquiry';
+  /** An ordinary customer's own request on the path: Sales works on it as on a quotation it made. */
+  customerRequest?: boolean;
   inquiryNumber: string;
   versionNo: number;
   isCurrent: boolean;

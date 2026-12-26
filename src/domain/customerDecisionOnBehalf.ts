@@ -1,14 +1,14 @@
 /**
- * The customer's reply to an issued Sales quotation, recorded by Sales on the customer's behalf (pure rules).
+ * The answer to an issued offer, recorded by Sales on the customer's behalf (pure rules).
  *
- * A customer who is not on the portal answers Sales by e-mail, a letter or a purchase order. Sales records that
- * reply so the quotation reaches the same place as a portal decision (Accept prepares the draft Sales Order, the
- * Sales Order can then be created). The server checks every rule here again; the page only mirrors them.
+ * The customer answers Sales by e-mail, a letter or a purchase order, or Sales approves the offer without waiting for
+ * an answer. Recording it brings the quotation to the same place as a portal decision (Accept prepares the draft Sales
+ * Order, the Sales Order can then be created). The server checks every rule here again; the page only mirrors them.
  *
- * Who it is for (the user's decision, B2): a customer who is not on the portal. Only on a Sales quotation (made by
- * Sales, CREATED_BY_SALES), and never when the quotation's customer has an active portal user, whatever the
- * customer's process: that customer records their decision on the portal, exactly as today. Never for a customer's
- * own inquiry (the Eland / VIP portal flow).
+ * Who it is for (owner decision, 26 Dec): every ordinary customer, also one with a portal account, on a quotation Sales
+ * made and on the customer's own request. The first answer counts, from the portal or from Sales; the later one is told
+ * the offer is already answered. A VIP customer with a portal user records their decision on the portal, and a VIP
+ * inquiry is never answered here: both exactly as before.
  */
 
 export type CustomerDecision = 'ACCEPT' | 'REJECT' | 'CLARIFICATION';
@@ -38,7 +38,7 @@ export function cairoToday(now = new Date()): string {
 
 export interface CustomerReplyInput {
   decision: CustomerDecision;
-  /** Accept: the customer's PO or reference number. */
+  /** Accept: the customer's PO or reference number, when there is one. */
   customerReference: string | null;
   /** Accept: the date on the customer's PO or written acceptance (YYYY-MM-DD). */
   customerDecisionDate: string | null;
@@ -59,8 +59,8 @@ function isValidYmd(value: string): boolean {
 }
 
 /**
- * Checks what Sales entered. Accept needs the customer's PO / reference number and its date (not after today);
- * Reject needs a reason; Clarification needs the customer's question. `today` is YYYY-MM-DD.
+ * Checks what Sales entered. Accept needs its date (not after today); the customer's PO / reference number is optional,
+ * because Sales may approve the offer before the customer sends one (owner decision, 26 Dec). Reject needs a reason; Clarification needs the customer's question. `today` is YYYY-MM-DD.
  */
 export function parseCustomerReplyInput(raw: unknown, today: string): CustomerReplyParse {
   const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -73,12 +73,11 @@ export function parseCustomerReplyInput(raw: unknown, today: string): CustomerRe
   if (decision === 'ACCEPT') {
     const customerReference = text(body.customerReference);
     const customerDecisionDate = text(body.customerDecisionDate);
-    if (!customerReference) return { ok: false, message: "Enter the customer's PO or reference number." };
     if (customerReference.length > MAX_REFERENCE) return { ok: false, message: `Keep the PO or reference number under ${MAX_REFERENCE} characters.` };
-    if (!customerDecisionDate) return { ok: false, message: "Enter the date of the customer's PO or acceptance." };
+    if (!customerDecisionDate) return { ok: false, message: 'Enter the date of the PO or the acceptance.' };
     if (!isValidYmd(customerDecisionDate)) return { ok: false, message: 'Enter the date as YYYY-MM-DD.' };
-    if (customerDecisionDate > today) return { ok: false, message: "The customer's date cannot be in the future." };
-    return { ok: true, value: { decision, customerReference, customerDecisionDate, reason: reason || null } };
+    if (customerDecisionDate > today) return { ok: false, message: 'The date cannot be in the future.' };
+    return { ok: true, value: { decision, customerReference: customerReference || null, customerDecisionDate, reason: reason || null } };
   }
   if (!reason) {
     return { ok: false, message: decision === 'REJECT' ? 'Enter the reason the customer gave.' : 'Enter what the customer asks.' };
@@ -87,15 +86,15 @@ export function parseCustomerReplyInput(raw: unknown, today: string): CustomerRe
 }
 
 export interface CustomerReplyEligibilityInput {
-  /** The record is a Sales quotation (commercialMetadata.inquiryProcessSource = CREATED_BY_SALES). */
+  /** The offer is an ordinary one: a quotation Sales made, or an ordinary customer's own request (never a VIP inquiry). */
   isSalesQuotation: boolean;
   /**
-   * The quotation's customer resolves to a Customer Master record. When it does not, nobody can tell whether the
-   * customer is on the portal, so the reply is refused (fail closed).
+   * The quotation's customer resolves to a Customer Master record. When it does not, nobody can tell whether this is
+   * a VIP customer on the portal, so the reply is refused (fail closed).
    */
   customerResolved: boolean;
-  /** The quotation's customer has at least one active portal user: they record their decision on the portal. */
-  hasActivePortalUser: boolean;
+  /** A VIP customer with at least one active portal user: they record their decision on the portal. */
+  vipCustomerOnPortal: boolean;
   isSalesOwner: boolean;
   /** A Sales manager (or a system administrator). */
   isSalesManager: boolean;
@@ -112,14 +111,14 @@ export const CUSTOMER_REPLY_REFUSED = {
 export function customerReplyRefusal(input: CustomerReplyEligibilityInput): string | null {
   if (!input.isSalesQuotation) return CUSTOMER_REPLY_REFUSED.NOT_SALES_QUOTATION;
   if (!input.customerResolved) return CUSTOMER_REPLY_REFUSED.NO_CUSTOMER;
-  if (input.hasActivePortalUser) return CUSTOMER_REPLY_REFUSED.ON_PORTAL;
+  if (input.vipCustomerOnPortal) return CUSTOMER_REPLY_REFUSED.ON_PORTAL;
   if (!input.isSalesOwner && !input.isSalesManager) return CUSTOMER_REPLY_REFUSED.NOT_OWNER;
   return null;
 }
 
 /**
  * The one line Sales sees on the Offer section while nobody has replied and the reply step is not offered because of
- * who the customer is: on the portal (they decide there), or not linked to a customer record. Null in every other
+ * who the customer is: a VIP customer on the portal (they decide there), or not linked to a customer record. Null in every other
  * case (a reason about the offer's state or the user's role is not repeated here). Reads only what the server sent.
  */
 export function customerReplyNoteForSales(state: { decision: unknown; recordRefusedReason: string | null } | null | undefined): string | null {
@@ -128,9 +127,9 @@ export function customerReplyNoteForSales(state: { decision: unknown; recordRefu
   return reason === CUSTOMER_REPLY_REFUSED.ON_PORTAL || reason === CUSTOMER_REPLY_REFUSED.NO_CUSTOMER ? reason : null;
 }
 
-/** A customer with at least one active portal user is on the portal, whatever their process (VIP or Standard). */
-export function hasActivePortalUser(input: { activePortalUsers: number }): boolean {
-  return input.activePortalUsers > 0;
+/** Only a VIP customer with an active portal user keeps the decision on the portal; an ordinary customer never blocks Sales. */
+export function isVipCustomerOnPortal(input: { isVipCustomer: boolean; activePortalUsers: number }): boolean {
+  return input.isVipCustomer && input.activePortalUsers > 0;
 }
 
 /** The longest reason kept when a quotation is closed as lost (the server refuses a longer one). */
@@ -193,6 +192,12 @@ export function customerReplyFileRefusal(file: { fileName: string; byteSize: num
 export function seesCustomerReplyLoadError(input: { userId: string | null | undefined; salesOwnerUserId: string | null | undefined; roles: ReadonlySet<string> }): boolean {
   if (input.roles.has('SALES_MANAGER') || input.roles.has('SYSTEM_ADMINISTRATOR')) return true;
   return Boolean(input.userId && input.salesOwnerUserId && input.userId === input.salesOwnerUserId);
+}
+
+/** What the second of two answers is told, on the portal or in Sales: the first one counts. */
+export function offerAlreadyAnswered(decision: string | null | undefined): string {
+  const label = decision === 'ACCEPT' || decision === 'REJECT' ? ` (${CUSTOMER_DECISION_LABEL[decision]})` : '';
+  return `This offer is already answered${label}. Reload the page to see the answer.`;
 }
 
 /** What the quotation's own state allows, whoever asks. */

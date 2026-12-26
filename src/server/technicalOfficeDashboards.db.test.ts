@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -72,6 +73,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     const lastSend = [...opts.steps].reverse().find((s) => s[0] === 'send_to_technical_office');
     const inquiry = await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -208,6 +210,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     // A Sales quotation waiting in the box, sent now (for the Assign list).
     const box = await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: `INQ-${stamp}-BOX`,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -221,6 +224,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     // eng2 takes and releases one today: the Done card.
     const today = await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: `INQ-${stamp}-TODAY`,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -236,6 +240,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     // A Sales draft never sent (Sales dashboard).
     await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: `INQ-${stamp}-DRAFT`,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -249,7 +254,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
     });
     // VIP: one inquiry with two cable requests (one row, 2 cables), one assigned to eng1, one not.
     const vipInquiry = await prisma.commercialInquiry.create({
-      data: { inquiryNumber: `INQ-${stamp}-VIP`, customerId: `C-${stamp}`, customerName: `VIP Customer ${stamp}`, inquiryGroupKey: `INQ-${stamp}-VIP`, marketRegion: 'EXPORT_EUROPE' },
+      data: { attachments: { create: [REQUEST_FILE] }, inquiryNumber: `INQ-${stamp}-VIP`, customerId: `C-${stamp}`, customerName: `VIP Customer ${stamp}`, inquiryGroupKey: `INQ-${stamp}-VIP`, marketRegion: 'EXPORT_EUROPE' },
     });
     q.VIP = vipInquiry.id;
     for (const [n, assigned] of [
@@ -577,7 +582,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
       await quotation('YEST', { lines: [true], region: 'LOCAL', steps: [[SEND, 'TECHNICAL_OFFICE', 'IN_BOX', s, new Date(cairoStartOfToday(new Date()).getTime() - 3 * 3600_000).toISOString()]] });
       // A VIP request the office sent on to Costing today (the workflow's approve step).
       const vipInquiry = await prisma.commercialInquiry.create({
-        data: { inquiryNumber: `INQ-${stamp}-VIPDONE`, customerId: `C-${stamp}`, customerName: `VIP Done ${stamp}`, inquiryGroupKey: `INQ-${stamp}-VIPDONE`, marketRegion: 'LOCAL' },
+        data: { attachments: { create: [REQUEST_FILE] }, inquiryNumber: `INQ-${stamp}-VIPDONE`, customerId: `C-${stamp}`, customerName: `VIP Done ${stamp}`, inquiryGroupKey: `INQ-${stamp}-VIPDONE`, marketRegion: 'LOCAL' },
       });
       const done = await prisma.technicalOfficeRequest.create({
         data: {

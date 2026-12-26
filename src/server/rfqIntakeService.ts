@@ -11,6 +11,7 @@ import { issue } from '../platform/errors/domainError';
 import { getPrisma } from './db';
 import { appendServerAudit } from './serverAudit';
 import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
+import { assertMayChangeLines } from './inquiryVersionGuard';
 import { addInquiryLine } from './commercialRepository';
 import { createTechnicalOfficeRequest } from './masterDataRepository';
 import { toCanonicalTcrStatus } from '../domain/tcrStatus';
@@ -77,9 +78,11 @@ export async function commitIntake(idOrNumber: string, body: Record<string, unkn
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: idOrNumber }, { inquiryNumber: idOrNumber }] },
-    select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true },
+    select: { id: true, inquiryNumber: true, customerName: true, customerMasterId: true, commercialMetadata: true },
   });
   if (!inquiry) throw issue('NOT_FOUND', `Inquiry ${idOrNumber} not found.`);
+  // Before any design request is written: the lines below are refused one by one too.
+  assertMayChangeLines(inquiry, actor);
   // A6: no quotation lines are added for an INACTIVE company.
   await assertCustomerActiveForQuoting(prisma, inquiry.customerMasterId);
 

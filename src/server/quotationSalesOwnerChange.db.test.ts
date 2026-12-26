@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
@@ -53,6 +54,7 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     groups.push(number);
     return getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -208,7 +210,7 @@ describe('Change owner: the new owner gets the list, the counts and the notifica
     const v1 = await quotation(people.repA);
     await prisma.commercialInquiry.update({ where: { id: v1.id }, data: { isCurrent: false } });
     const v2 = await prisma.commercialInquiry.create({
-      data: { inquiryNumber: `${v1.inquiryNumber}-V2`, customerId: v1.customerId, customerName: v1.customerName, inquiryGroupKey: v1.inquiryGroupKey, versionNo: 2, isCurrent: true, status: 'DRAFT' },
+      data: { attachments: { create: [REQUEST_FILE] }, inquiryNumber: `${v1.inquiryNumber}-V2`, customerId: v1.customerId, customerName: v1.customerName, inquiryGroupKey: v1.inquiryGroupKey, versionNo: 2, isCurrent: true, status: 'DRAFT' },
     });
     // The older version carries an earlier change, so the assignment has to clear it there too.
     const [low, high] = [v1.id, v2.id].sort();

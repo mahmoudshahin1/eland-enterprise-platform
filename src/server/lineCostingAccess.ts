@@ -4,7 +4,7 @@
  * as the inquiry's tab list (src/domain/lineCostingAccess.ts), and a department that reads no costs is refused everywhere.
  */
 import { issue } from '../platform/errors/domainError';
-import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import { isOrdinaryQuotation } from '../domain/customerRequest';
 import { COSTING_RUN_REFUSED_MESSAGE, LINE_COSTING_REFUSED_MESSAGE, isSalesRepresentativeOnly } from '../domain/lineCostingAccess';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
@@ -24,10 +24,10 @@ export async function assertMayViewLineCostBreakdown(actor: RequestActor, inquir
   if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryIdOrNumber }, { inquiryNumber: inquiryIdOrNumber }] },
-    select: { commercialMetadata: true },
+    select: { id: true, commercialMetadata: true },
   });
   // An unknown record is the service's NOT_FOUND to report.
-  if (inquiry && isSalesQuotationRecord(inquiry.commercialMetadata)) throw issue('UNAUTHORIZED', LINE_COSTING_REFUSED_MESSAGE);
+  if (isOrdinaryQuotation(inquiry)) throw issue('UNAUTHORIZED', LINE_COSTING_REFUSED_MESSAGE);
 }
 
 /**
@@ -40,9 +40,9 @@ async function linesOpenToRepresentative(lineIds: string[]): Promise<Set<string>
   if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');
   const lines = await prisma.commercialInquiryLine.findMany({
     where: { id: { in: lineIds } },
-    select: { id: true, inquiry: { select: { commercialMetadata: true } } },
+    select: { id: true, inquiry: { select: { id: true, commercialMetadata: true } } },
   });
-  return new Set(lines.filter((l) => !isSalesQuotationRecord(l.inquiry.commercialMetadata)).map((l) => l.id));
+  return new Set(lines.filter((l) => !isOrdinaryQuotation(l.inquiry)).map((l) => l.id));
 }
 
 /**

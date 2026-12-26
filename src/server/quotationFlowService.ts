@@ -8,6 +8,8 @@
 
 import { sectionHeadTeamOf } from './technicalOfficeSectionHead';
 import { SECTION_HEAD_NEEDS_TEAM, type SectionHeadTeam, sectionHeadAssignRefusal } from '../domain/technicalOfficeSectionHead';
+import { isCustomerRequestOnPath, requestMissingForTechnicalOffice } from '../domain/customerRequest';
+import { countRequestFiles } from './customerRequestFiles';
 import { QUOTATION_FREIGHT_META_KEY } from '../domain/costing/quotationFreight';
 import { appendServerAudit } from './serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
@@ -614,11 +616,15 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       priority = request.priority;
     }
     if (!region) throw new QuotationFlowError('Choose the market region before sending to the Technical Office.', 'VALIDATION_FAILED');
-    // Counted on its own: a relation _count in loadVersion makes Postgres count the lines of every version.
-    const lineCount = await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } });
-    // Sales may send the customer's request as files only; the Technical Office adds the cables from them.
-    if (lineCount === 0 && (await prisma.commercialInquiryAttachment.count({ where: { inquiryId: version.id, visibility: { not: 'INTERNAL' } } })) === 0) {
-      throw new QuotationFlowError("Attach the customer's request, or add a cable, before sending to the Technical Office.", 'VALIDATION_FAILED');
+    // Sales sends the customer's request; the Technical Office adds the cables from it, so a cable line never stands in for the
+    // file. A version that comes back is fixed for Sales (no file can be added), so sending it again asks for nothing new.
+    if (!alreadySent) {
+      const missing = requestMissingForTechnicalOffice({
+        commercialMetadata: version.commercialMetadata,
+        lineCount: await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } }),
+        requestFileCount: await countRequestFiles(prisma, version.id),
+      });
+      if (missing) throw new QuotationFlowError(missing, 'VALIDATION_FAILED');
     }
   }
   // Read with every step, never from the screen: the mark and the team are the database's.
@@ -1015,6 +1021,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     onTechnicalOfficePath: onPath,
     /** Item 6: how screens name the record: "Quotation" for a Sales quotation, "Inquiry" for a customer's inquiry. */
     recordNoun: recordNoun(version.commercialMetadata),
+    /** An ordinary customer's own request: Sales works on it on the Sales quotation page, as on a quotation it made. */
+    customerRequest: isCustomerRequestOnPath(version),
     counters,
     ...lateRowFields(live),
     availableActions: actions,

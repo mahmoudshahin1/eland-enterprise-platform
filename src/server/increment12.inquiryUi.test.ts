@@ -46,6 +46,9 @@ describe('Increment 12 — Inquiry UI persistence', () => {
     permissions: { salesQuotations: true },
   };
 
+  /** Adds the cables of an ordinary inquiry: Sales does not (owner decision, 26 Dec). */
+  const engineer = { ...salesUser, id: 'u-to-ui', name: 'Technical Office', email: 'to@energya.com', roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { technicalOffice: true } };
+
   let inquiryId = '';
 
   before(async () => {
@@ -188,7 +191,7 @@ describe('Increment 12 — Inquiry UI persistence', () => {
     await addInquiryLine(
       created.id,
       { cableDescription: 'Submit line', requestedQuantity: 1, requestedLengthMeters: 100 },
-      salesUser
+      engineer
     );
     await attachTechnicalOfferToAllInquiryLines(created.id);
     const submitted = await submitInquiry(created.id, salesUser);
@@ -231,7 +234,7 @@ describe('Increment 12 — Inquiry UI persistence', () => {
     await addInquiryLine(
       created.id,
       { cableDescription: 'Metal rate gate', requestedQuantity: 1, requestedLengthMeters: 100 },
-      salesUser
+      engineer
     );
     const metalBlocked = (err: Error & { codes?: string[] }) =>
       Array.isArray(err.codes) &&

@@ -14,7 +14,8 @@ import {
   customerReplyFileMime,
   customerReplyFileRefusal,
   CUSTOMER_REPLY_FILE_ACCEPT,
-  hasActivePortalUser,
+  isVipCustomerOnPortal,
+  offerAlreadyAnswered,
   lostReasonFor,
   onBehalfDecidedBy,
   parseCustomerReplyInput,
@@ -26,7 +27,7 @@ import {
 const TODAY = '2026-12-19';
 
 describe('customer reply input', () => {
-  it('Accepted needs the PO / reference number and its date, not after today', () => {
+  it('Accepted needs a date, not after today; the PO / reference number is optional (owner decision, 26 Dec: Sales does not wait for the customer)', () => {
     assert.deepEqual(parseCustomerReplyInput({ decision: 'ACCEPT', customerReference: ' PO-4500 ', customerDecisionDate: '2026-12-18' }, TODAY), {
       ok: true,
       value: { decision: 'ACCEPT', customerReference: 'PO-4500', customerDecisionDate: '2026-12-18', reason: null },
@@ -35,8 +36,11 @@ describe('customer reply input', () => {
       const r = parseCustomerReplyInput({ decision: 'ACCEPT', ...body }, TODAY);
       return r.ok === false ? r.message : null;
     };
-    assert.match(refused({ customerDecisionDate: '2026-12-18' }) ?? '', /PO or reference number/);
-    assert.match(refused({ customerReference: 'PO-1' }) ?? '', /date of the customer's PO/);
+    assert.deepEqual(parseCustomerReplyInput({ decision: 'ACCEPT', customerReference: ' ', customerDecisionDate: '2026-12-18' }, TODAY), {
+      ok: true,
+      value: { decision: 'ACCEPT', customerReference: null, customerDecisionDate: '2026-12-18', reason: null },
+    });
+    assert.match(refused({ customerReference: 'PO-1' }) ?? '', /date of the PO/);
     assert.match(refused({ customerReference: 'PO-1', customerDecisionDate: '18/12/2026' }) ?? '', /YYYY-MM-DD/);
     assert.match(refused({ customerReference: 'PO-1', customerDecisionDate: '2026-02-30' }) ?? '', /YYYY-MM-DD/);
     assert.match(refused({ customerReference: 'PO-1', customerDecisionDate: '2026-12-20' }) ?? '', /future/);
@@ -69,7 +73,7 @@ describe('customer reply input', () => {
 });
 
 describe('who records the customer reply', () => {
-  const base = { isSalesQuotation: true, customerResolved: true, hasActivePortalUser: false, isSalesOwner: true, isSalesManager: false };
+  const base = { isSalesQuotation: true, customerResolved: true, vipCustomerOnPortal: false, isSalesOwner: true, isSalesManager: false };
 
   it('the Sales owner or a Sales manager, on a Sales quotation', () => {
     assert.equal(customerReplyRefusal(base), null);
@@ -77,12 +81,13 @@ describe('who records the customer reply', () => {
     assert.equal(customerReplyRefusal({ ...base, isSalesOwner: false }), CUSTOMER_REPLY_REFUSED.NOT_OWNER);
   });
 
-  it('never on a customer’s own (Eland / VIP) inquiry, nor for a customer on the portal (any process)', () => {
+  it('never on a customer’s own (Eland / VIP) inquiry, nor for a VIP customer on the portal; an ordinary customer on the portal does not stop Sales (owner decision, 26 Dec)', () => {
     assert.equal(customerReplyRefusal({ ...base, isSalesQuotation: false, isSalesManager: true }), CUSTOMER_REPLY_REFUSED.NOT_SALES_QUOTATION);
-    assert.equal(customerReplyRefusal({ ...base, hasActivePortalUser: true, isSalesManager: true }), CUSTOMER_REPLY_REFUSED.ON_PORTAL);
+    assert.equal(customerReplyRefusal({ ...base, vipCustomerOnPortal: true, isSalesManager: true }), CUSTOMER_REPLY_REFUSED.ON_PORTAL);
     assert.equal(CUSTOMER_REPLY_REFUSED.ON_PORTAL, 'This customer is on the portal and records their decision there.');
-    assert.equal(hasActivePortalUser({ activePortalUsers: 1 }), true, 'a Standard or VIP customer with a portal user decides there');
-    assert.equal(hasActivePortalUser({ activePortalUsers: 0 }), false, 'a customer not on the portal replies to Sales');
+    assert.equal(isVipCustomerOnPortal({ isVipCustomer: true, activePortalUsers: 1 }), true, 'a VIP customer with a portal user decides there');
+    assert.equal(isVipCustomerOnPortal({ isVipCustomer: false, activePortalUsers: 1 }), false, 'an ordinary customer does not');
+    assert.equal(isVipCustomerOnPortal({ isVipCustomer: true, activePortalUsers: 0 }), false, 'a customer not on the portal replies to Sales');
   });
 
   it('fails closed when the quotation’s customer does not resolve to a customer record', () => {
@@ -107,6 +112,14 @@ describe('who records the customer reply', () => {
     assert.match(customerReplyStateRefusal({ ...open, issued: false }) ?? '', /Issue the offer/);
     assert.match(customerReplyStateRefusal({ ...open, decision: 'ACCEPT' }) ?? '', /already recorded \(Accepted\)/);
     assert.match(customerReplyStateRefusal({ ...open, decision: 'REJECT' }) ?? '', /already recorded \(Rejected\)/);
+  });
+});
+
+describe('two answers to one offer', () => {
+  it('the later one is told the offer is already answered, and how', () => {
+    assert.equal(offerAlreadyAnswered('ACCEPT'), 'This offer is already answered (Accepted). Reload the page to see the answer.');
+    assert.equal(offerAlreadyAnswered('REJECT'), 'This offer is already answered (Rejected). Reload the page to see the answer.');
+    assert.equal(offerAlreadyAnswered(null), 'This offer is already answered. Reload the page to see the answer.');
   });
 });
 

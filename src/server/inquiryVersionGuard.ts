@@ -1,6 +1,8 @@
 import { inquiryWriteLockedReason, type InquiryVersionRow } from '../domain/inquiryVersioning';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { flowPricingBlockedReason, flowWriteLockedReason, readFlowLockMeta } from '../domain/quotationFlow';
+import { isCustomerRequestOnPath } from '../domain/customerRequest';
+import { salesLineChangeRefusal } from '../domain/salesLineAccess';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { issue } from '../platform/errors/domainError';
 import type { RequestActor } from './auth';
@@ -66,6 +68,24 @@ export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: Req
   const err = new Error(reason) as Error & { code: string };
   err.code = 'INVALID_STATE';
   throw err;
+}
+
+/**
+ * The one guard of every write on a cable line (add, change, copy, move, remove, quantity, cutting, drums): refuses a Sales
+ * user on an ordinary quotation (src/domain/salesLineAccess.ts), at any stage, drafts included. 403 on every route.
+ */
+export function assertMayChangeLines(row: { commercialMetadata?: unknown }, actor?: RequestActor | null): void {
+  const refused = salesLineChangeRefusal(actor, row);
+  if (refused) throw issue('UNAUTHORIZED', refused, { reason: 'SALES_CHANGES_NO_LINES' });
+}
+
+/**
+ * An ordinary customer's request reads "sent to Sales" for the customer, which closes it for changes. While it is with the Technical
+ * Office its cables and drums are the engineer's work, as on a quotation Sales made (the path's lock has already said who may write).
+ */
+export function technicalOfficeWorksOnRequest(row: InquiryVersionRow, actor?: RequestActor | null): boolean {
+  if (!actor || actor.userType === 'customer' || !isCustomerRequestOnPath(row)) return false;
+  return String(row.status || '').toUpperCase() === 'DRAFT' && readFlowLockMeta(row.commercialMetadata, row.id)?.stage === 'TECHNICAL_OFFICE';
 }
 
 /**

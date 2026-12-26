@@ -38,6 +38,10 @@ import { notifyWorkflowTransition } from './workflowNotificationService';
 import { shouldEmitSalesHandoff, withSalesHandoffMarker } from '../domain/salesHandoff';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+import { isCustomerRequestOnPath } from '../domain/customerRequest';
+import { salesLineChangeRefusal } from '../domain/salesLineAccess';
+import { offerAlreadyAnswered } from '../domain/customerDecisionOnBehalf';
+import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY, latestSalesOwnerChange } from '../domain/quotationSalesOwner';
 import { loadQuotationSalesOwners, type SalesOwnerFamilyRow } from './quotationSalesOwnerRepository';
 import { KEPT_SALES_PRICE_TERMS_KEY } from '../domain/salesPriceTerms';
@@ -416,7 +420,8 @@ export async function copyInquiryAsNew(inquiryId: string, actor: RequestActor) {
       modifiedBy: actor.name || actor.email || 'user',
       // A copy is another quotation: the new cable the Technical Office built on the original line stays bound
       // to that line, so the copied line does not inherit its record.
-      lines: { create: lineCreates(current.lines, { clearCosting: true, dropNewCable: true }) },
+      // An ordinary quotation Sales copies as a new one starts without cables: the Technical Office adds them from its request (salesLineAccess.ts).
+      lines: { create: salesLineChangeRefusal(actor, current) ? [] : lineCreates(current.lines, { clearCosting: true, dropNewCable: true }) },
       },
       include: inquiryInclude(),
     });
@@ -649,9 +654,9 @@ export async function copyInquiryToNewVersion(
         },
         include: inquiryInclude(),
       });
-      // A Sales quotation may be the customer's files only, so its files go with it to the new version, with who sees each one: an internal
-      // file of the Technical Office or Costing goes along and stays internal. An Eland (VIP) inquiry copies as before.
-      if (isSalesQuotationRecord(locked.commercialMetadata)) {
+      // An ordinary quotation or request may be the customer's files only, so its files go with it to the new version, with who sees each
+      // one: an internal file of the Technical Office or Costing goes along and stays internal. An Eland (VIP) inquiry copies as before.
+      if (!vipJourney) {
         const files = await tx.commercialInquiryAttachment.findMany({ where: { inquiryId: locked.id }, orderBy: { createdAt: 'asc' } });
         for (const { id: _id, inquiryId: _inquiryId, ...file } of files) {
           await tx.commercialInquiryAttachment.create({ data: { ...file, inquiryId: made.id } });
@@ -659,7 +664,7 @@ export async function copyInquiryToNewVersion(
       }
       // Technical Office path: a new version of a quotation that was sent stays on the path. It starts with
       // Sales (editable, not sent), and it is not submitted or priced until the Technical Office releases it.
-      if (onTechnicalOfficePath) {
+      if (onTechnicalOfficePath || (options.mode === 'STAFF' && isCustomerRequestOnPath(locked))) {
         const lock = { inquiryId: made.id, stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false };
         return tx.commercialInquiry.update({
           where: { id: made.id },
@@ -801,11 +806,45 @@ export async function discardPortalRevision(inquiryId: string, actor: RequestAct
   return loadInquiry(restoreId);
 }
 
+/**
+ * An ordinary customer's offer is answered once, by the customer on the portal or by Sales (owner decision, 26 Dec). Approve on the
+ * portal takes the answer first, so an answer Sales records at the same moment is told so, and the other way round. Returns how to give
+ * it back when the approval then fails. Null: nothing to take (a VIP inquiry, or a version the checks below refuse in their own words).
+ */
+async function takeOrdinaryAnswer(inquiryId: string, actor: RequestActor): Promise<(() => Promise<unknown>) | null> {
+  const current = await loadInquiry(inquiryId);
+  assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
+  if (getInquiryProcessCode(current) === 'VIP_FAST_TRACK' || portalLifecycleFromInquiry(current) !== 'NOT_SUBMITTED') return null;
+  const quotation = await currentQuotation(current.id);
+  if (!quotation || quotation.status === 'ACCEPTED' || !isQuotationIssued(quotation)) return null;
+  const { commercialQuotation } = requirePrisma();
+  const before = { customerDecision: quotation.customerDecision, customerDecisionAt: quotation.customerDecisionAt, customerDecisionBy: quotation.customerDecisionBy };
+  const { count } = await commercialQuotation.updateMany({
+    where: { id: quotation.id, OR: [{ customerDecision: null }, { customerDecision: 'CLARIFICATION' }] },
+    data: { customerDecision: 'ACCEPT', customerDecisionAt: new Date(), customerDecisionBy: actor.name || actor.email || actor.id || 'customer' },
+  });
+  if (count === 0) {
+    const now = await commercialQuotation.findUnique({ where: { id: quotation.id }, select: { customerDecision: true } });
+    throwCode(offerAlreadyAnswered(now?.customerDecision), 'INVALID_STATE');
+  }
+  return () => commercialQuotation.update({ where: { id: quotation.id }, data: before });
+}
+
 export async function acceptPortalInquiry(
   inquiryId: string,
   actor: RequestActor,
   fulfillmentType: 'DIRECT_ORDER' | 'SALES_AGREEMENT' = 'DIRECT_ORDER'
 ) {
+  const giveBack = await takeOrdinaryAnswer(inquiryId, actor);
+  try {
+    return await acceptIssuedOffer(inquiryId, actor, fulfillmentType);
+  } catch (err) {
+    await giveBack?.();
+    throw err;
+  }
+}
+
+async function acceptIssuedOffer(inquiryId: string, actor: RequestActor, fulfillmentType: 'DIRECT_ORDER' | 'SALES_AGREEMENT') {
   const current = await loadInquiry(inquiryId);
   assertCanAccessInquiryOwnership(actor, current.customerId, current.customerMasterId);
   if (portalLifecycleFromInquiry(current) === 'CANCELED' || current.status === 'CANCELLED') {

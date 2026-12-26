@@ -40,9 +40,12 @@ function db() {
 /** Jobs started by an upload that have not finished (a test waits for them). */
 export const pendingProposalJobs = new Set<Promise<unknown>>();
 
-/** After a Sales upload: read the item list in the background. A failure is logged and never blocks the upload. */
+/**
+ * After a Sales upload, or when an ordinary customer's request reaches Sales (their file names no department): read the item list in the
+ * background. A failure is logged and never blocks the upload or the request.
+ */
 export function scheduleItemListProposals(inquiryId: string, attachmentId: string, fileName: string, uploaderDepartment: string | null | undefined, actor: RequestActor): void {
-  if (uploaderDepartment !== 'SALES' || !isItemListFile(fileName)) return;
+  if ((uploaderDepartment && uploaderDepartment !== 'SALES') || !isItemListFile(fileName)) return;
   const job = proposeForAttachment(inquiryId, attachmentId, actor, { sharedLibraryRead: true }).catch((err) => {
     console.error('[cableProposals] the item list could not be read', err instanceof Error ? err.message : err);
   });

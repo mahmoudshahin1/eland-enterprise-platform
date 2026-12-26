@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -45,6 +46,7 @@ describe('Sales quotation list', { skip: !hasDb && 'DATABASE_URL not set' }, () 
     const number = `INQ-${stamp}-${seq}`;
     const row = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -148,6 +150,7 @@ describe('Sales quotation list', { skip: !hasDb && 'DATABASE_URL not set' }, () 
     made.push(created.id);
     const number = created.inquiryNumber;
     await getPrisma()!.commercialInquiryLine.create({ data: { inquiryId: created.id, lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 } });
+    await getPrisma()!.commercialInquiryAttachment.create({ data: { inquiryId: created.id, ...REQUEST_FILE } });
     await runQuotationFlowAction(created.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL' }, people.sales);
     await runQuotationFlowAction(created.id, { action: 'take' }, people.eng);
     await runQuotationFlowAction(created.id, { action: 'return_to_sales', comment: 'Port missing' }, people.eng);

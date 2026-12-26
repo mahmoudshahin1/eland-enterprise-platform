@@ -30,7 +30,7 @@ import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals, withFreight, withoutEstimatedFreight } from '../domain/inquiryGrandTotal';
-import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import { isOrdinaryQuotation } from '../domain/customerRequest';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
 import { assertSalesOfferOwnerOfInquiryDomain, assertSalesOfferOwnerOfInquiryDomainInTx } from './salesOfferOwnerGuard';
@@ -984,8 +984,8 @@ async function decorateSalesOrdersForDisplay<
           })
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
-    // A quotation Sales made: its offer's prices and the freight Costing entered, never the estimated container freight.
-    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? withFreight(withoutEstimatedFreight(estimated), carriers.has((order as { id?: string }).id ?? '') ? quotationFreightTotal(inquiry?.commercialMetadata, (order as { currency?: string | null }).currency) : null) : estimated;
+    // An ordinary quotation: its offer's prices and the freight Costing entered, never the estimated container freight.
+    const totals = isOrdinaryQuotation(inquiry) ? withFreight(withoutEstimatedFreight(estimated), carriers.has((order as { id?: string }).id ?? '') ? quotationFreightTotal(inquiry?.commercialMetadata, (order as { currency?: string | null }).currency) : null) : estimated;
     return {
       ...order,
       inquiryId: order.inquiryId || inquiryId,
@@ -1533,8 +1533,8 @@ export async function createSalesOrderFromApprovedQuotation(
       salesOrderId: created.id,
     };
     await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_PLANNING', order);
-    // A quotation Sales made: the Technical Office that prepared it is told too (24 Dec).
-    if (isSalesQuotationRecord(inquiry?.commercialMetadata)) await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', order);
+    // An ordinary quotation: the Technical Office that prepared it is told too (24 Dec).
+    if (isOrdinaryQuotation(inquiry)) await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', order);
   } catch (err) {
     console.warn('[sales-order] order notices failed (order kept)', err);
   }

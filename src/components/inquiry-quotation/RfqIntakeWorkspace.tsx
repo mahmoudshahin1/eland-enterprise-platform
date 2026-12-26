@@ -4,15 +4,15 @@ import type { CommercialInquiryDto } from '../../services/commercialInquiryApiSe
 import { PageHeader } from '../ui/PageHeader';
 import { useNewQuotation } from './new-quotation/useNewQuotation';
 import { NewQuotationDetailsForm } from './new-quotation/NewQuotationDetailsForm';
-import { NewQuotationLinesSection } from './new-quotation/NewQuotationLinesSection';
-import { AgentKeyPanel, CustomerQuestionsPanel, ReadinessPanel } from './new-quotation/NewQuotationSidePanel';
+import { NewQuotationRequestSection } from './new-quotation/NewQuotationRequestSection';
+import { ReadinessPanel } from './new-quotation/NewQuotationSidePanel';
 import type { IntakeSubmitMode } from './new-quotation/newQuotationModel';
 
 export { intakeSendBlocker, saveIntakeExtras, sendCreatedQuotation, type IntakeSubmitMode } from './new-quotation/newQuotationModel';
 
 /**
- * Energya Quotation — New Quotation: Sales makes a quotation for a customer (Standard path) with the RFQ
- * intake agent, then saves it as a draft or sends it to the Technical Office or to Costing. The quotation is
+ * Energya Quotation — New Quotation: Sales enters the customer's data and attaches the request (Standard path), then
+ * saves it as a draft or sends it to the Technical Office (which adds the cables) or to Costing. The quotation is
  * created by Sales directly (CREATED_BY_SALES). Internal users only; the VIP self-service flow in the
  * customer portal is not changed by this screen.
  */
@@ -20,7 +20,7 @@ export { intakeSendBlocker, saveIntakeExtras, sendCreatedQuotation, type IntakeS
 interface Props {
   onCancel: () => void;
   /**
-   * Called once the quotation and its lines exist. `mode` is the button Sales pressed and `sent` whether
+   * Called once the quotation exists. `mode` is the button Sales pressed and `sent` whether
    * the send went through. `notice` is set when something did not save or the send failed, so the page
    * can tell Sales.
    */
@@ -29,16 +29,11 @@ interface Props {
 
 export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => {
   const nq = useNewQuotation(onCreated);
-  const { ready, canSend, marketRegion, busy, stillNeeded, chosen, submit } = nq;
+  const { ready, canSend, marketRegion, busy, stillNeeded, submit } = nq;
   const [askCosting, setAskCosting] = useState(false);
 
   const actions = (
     <>
-      {nq.lines.length > 0 && (
-        <span className="text-xs tabular-nums text-muted" aria-live="polite">
-          {chosen.length} line{chosen.length === 1 ? '' : 's'} chosen
-        </span>
-      )}
       <button
         type="button"
         className="eq-btn2"
@@ -128,27 +123,10 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
             customerSearchState={nq.customerSearchState}
             onRetryCustomerSearch={nq.retryCustomerSearch}
           />
-          <NewQuotationLinesSection
-            files={nq.files}
-            onFiles={nq.setFiles}
-            pasted={nq.pasted}
-            onPasted={nq.setPasted}
-            preview={nq.preview}
-            lines={nq.lines}
-            catalogNotice={nq.catalogNotice}
-            onAddFromCatalog={nq.addFromCatalog}
-            choices={nq.choices}
-            onChoice={nq.setChoice}
-            onAcceptExact={nq.acceptExact}
-            reading={busy === 'reading'}
-            disabled={busy !== 'none'}
-            onRead={() => void nq.readWithAgent()}
-          />
+          <NewQuotationRequestSection files={nq.files} onFiles={nq.setFiles} pasted={nq.pasted} onPasted={nq.setPasted} />
         </div>
         <aside className="space-y-4" style={{ flex: '1 1 280px' }}>
           <ReadinessPanel checks={nq.checks} />
-          <CustomerQuestionsPanel questions={nq.preview?.questions || []} />
-          {nq.preview && <AgentKeyPanel />}
         </aside>
       </div>
     </div>

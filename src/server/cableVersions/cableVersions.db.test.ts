@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from '../requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
@@ -68,7 +69,7 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
     seq += 1;
     const prisma = getPrisma()!;
     const number = `INQ-${stamp}-${seq}`;
-    const row = await prisma.commercialInquiry.create({ data: { inquiryNumber: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, customerMasterId: customerId, inquiryGroupKey: number, createdBy: people.sales.name, commercialMetadata: {} } });
+    const row = await prisma.commercialInquiry.create({ data: { attachments: { create: [REQUEST_FILE] }, inquiryNumber: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, customerMasterId: customerId, inquiryGroupKey: number, createdBy: people.sales.name, commercialMetadata: {} } });
     await prisma.commercialInquiryLine.create({ data: { inquiryId: row.id, lineNumber: 1, cableDescription: 'Cu XLPE SWA PVC 0.6/1 kV 4x240 mm2', requestedLengthMeters: 1000, configurationPayload: {} } });
     const line = await prisma.commercialInquiryLine.create({ data: { inquiryId: row.id, lineNumber: 2, materialNumber, cableDescription: 'bound cable', requestedLengthMeters: 1000, configurationPayload: {} } });
     if (handOver) {
@@ -247,7 +248,7 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       const { inquiry, line } = await heldQuotation(m, false);
       const v1 = await currentCableVersion(m);
       await updateCable(m, { approxWeightKgKm: 9800 }, { id: people.mgr1.id, name: people.mgr1.name });
-      const copy = await duplicateInquiryLine(inquiry.id, line.id, people.sales);
+      const copy = await duplicateInquiryLine(inquiry.id, line.id, people.eng1);
       const copied = await getPrisma()!.commercialInquiryLine.findUniqueOrThrow({ where: { id: (copy as { id: string }).id } });
       assert.equal(copied.cableVersionId, v1!.id);
     });

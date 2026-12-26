@@ -20,9 +20,10 @@ import {
   type SalesInquiryRow,
   type TcrReturnMove,
 } from './salesWorkbenchRepository';
-import { stateOf, toSalesRequestRow } from './salesWorkbenchView';
+import { actionsOf, stateOf, toSalesRequestRow } from './salesWorkbenchView';
+import { isCustomerRequestOnPath } from '../domain/customerRequest';
 import { buildSalesRequestDetail } from './salesWorkbenchDetail';
-import { checkSalesAction, SALES_ASSIGN_CONFLICT_MESSAGE, type SalesAction, type SalesActor } from '../domain/salesWorkbench';
+import { checkSalesAction, SALES_ASSIGN_CONFLICT_MESSAGE, SALES_WORKS_ON_QUOTATION_PAGE, type SalesAction, type SalesActor } from '../domain/salesWorkbench';
 import { countBySalesPill } from '../domain/salesStatusGroups';
 import { customCableActorFrom, tcrStatusForCustomCableState, transitionCustomCable, type CustomCableState } from '../domain/customCableWorkflow';
 import type { WorkflowNotificationContext, WorkflowNotificationEvent } from '../domain/workflowNotificationPlan';
@@ -127,6 +128,9 @@ export async function performSalesAction(
   const hasTcr = row.technicalOfficeRequests.length > 0;
   const check = checkSalesAction(action, stateOf(row), holder, sales, hasTcr, input);
   if (check.ok === false) return fail(check.code, check.message);
+  if (isCustomerRequestOnPath(row) && !['assign', 'take', 'release'].includes(action) && !(action === 'mark_lost' && actionsOf(row, sales).canMarkLost)) {
+    return fail('INVALID_STATE', SALES_WORKS_ON_QUOTATION_PAGE);
+  }
 
   const reason = (input.reason || '').trim() || null;
   const actorName = actor.name || actor.email || null;

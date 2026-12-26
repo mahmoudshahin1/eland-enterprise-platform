@@ -169,8 +169,8 @@ describe('R13-5 routes (database)', { skip: !hasDb && 'DATABASE_URL not set' }, 
     const internalId = ((await internal.json()) as { file: { id: string } }).file.id;
     assert.equal((await call('POST', `/quotations/${inquiryId}/files`, 'engineer', file('shared.txt', 'SALES_AND_CUSTOMER'))).status, 201);
     const names = async (who: string) => ((await (await call('GET', `/quotations/${inquiryId}/files`, who)).json()) as { files: Array<{ fileName: string }> }).files.map((f) => f.fileName).sort();
-    assert.deepEqual(await names('engineer'), ['internal.txt', 'shared.txt']);
-    assert.deepEqual(await names('sales'), ['shared.txt']);
+    assert.deepEqual(await names('engineer'), ['internal.txt', 'request.txt', 'shared.txt']);
+    assert.deepEqual(await names('sales'), ['request.txt', 'shared.txt']);
     assert.equal((await call('GET', `/quotations/${inquiryId}/files/${internalId}`, 'sales')).status, 404, 'hidden like a file that is not there');
     assert.equal((await call('GET', `/quotations/${inquiryId}/files/${internalId}`, 'engineer')).status, 200);
     assert.equal((await call('DELETE', `/quotations/${inquiryId}/files/${internalId}`, 'sales')).status, 403, 'Sales is not a file writer here');

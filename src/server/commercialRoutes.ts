@@ -518,6 +518,7 @@ inquiriesRouter.post('/:id/lines/reorder', async (req, res) => {
     res.json({ inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : null });
   } catch (err: any) {
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
@@ -539,6 +540,7 @@ inquiriesRouter.patch('/:id/lines/:lineId', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
@@ -599,6 +601,7 @@ inquiriesRouter.delete('/:id/lines/:lineId', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
@@ -615,6 +618,7 @@ inquiriesRouter.post('/:id/lines/:lineId/duplicate', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
+    if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     res.status(500).json({ error: err.message, code: err.code });
   }
 });
@@ -1011,7 +1015,7 @@ inquiriesRouter.post('/:id/send-to-sales', async (req, res) => {
     if (err instanceof DomainError) return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    if (['EMPTY_INQUIRY', 'CALCULATION_REQUIRED', 'TECHNICAL_OFFER_REQUIRED', 'VALIDATION_FAILED'].includes(err.code)) {
+    if (['EMPTY_INQUIRY', 'CALCULATION_REQUIRED', 'TECHNICAL_OFFER_REQUIRED', 'INVALID_CONFIGURATION', 'VALIDATION_FAILED'].includes(err.code)) {
       return res.status(422).json({ error: err.message, code: err.code, lineNumbers: err.lineNumbers });
     }
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });

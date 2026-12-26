@@ -3,6 +3,7 @@
  * their scope. Rows carry the stamp; the test deletes only its own.
  */
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from '../requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import type { RequestActor } from '../auth';
@@ -31,6 +32,7 @@ describe('R13-15 dashboard figures, their lists and their scope', { skip: !hasDb
     const number = `INQ-${stamp}-${key}`;
     const row = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,

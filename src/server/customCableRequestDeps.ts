@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { getPrisma } from './db';
 import { assertCanAccessInquiryOwnership } from './rbac';
+import { assertMayChangeLines } from './inquiryVersionGuard';
 import { appendServerAudit } from './serverAudit';
 import { notifyWorkflowTransition } from './workflowNotificationService';
 import { allocateTechnicalOfficeRequestNumber } from './technicalOfficeRequestNumbering';
@@ -34,11 +35,13 @@ export const prismaCustomCableRequestDeps: CustomCableRequestDeps = {
       customerName: row.customerName,
       customerId: row.customerId,
       customerMasterId: row.customerMasterId,
+      commercialMetadata: row.commercialMetadata,
     };
   },
 
   assertCanAccess(actor, inquiry) {
     assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+    assertMayChangeLines(inquiry, actor);
   },
 
   findCatalogMatches(filter, actor) {

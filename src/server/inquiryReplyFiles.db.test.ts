@@ -135,9 +135,14 @@ describe('R13-5: the inquiry reply lists files by the same rule as the file list
 
   it('the other replies that go back to the Sales screen carry the same files as the file list: reorder the cables and Calculate', async () => {
     const lineId = (await getPrisma()!.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId } })).id;
+    // Owner decision (26 Dec): on an ordinary quotation Sales does not move the cables; on a VIP inquiry it still does.
+    await assert.rejects(reorderInquiryLines(inquiryId, [lineId], rep), /The Technical Office adds and changes the cables/);
+    const process = (inquiryProcessCode: string) => getPrisma()!.commercialInquiry.update({ where: { id: inquiryId }, data: { commercialMetadata: { inquiryProcessCode } } });
+    await process('VIP_FAST_TRACK');
     const reordered = (await reorderInquiryLines(inquiryId, [lineId], rep)) as { attachments: Array<{ id: string; fileName: string }> };
     assert.deepEqual(names(reordered.attachments), [FILES.salesShared, FILES.toShared].sort(), 'not an empty list, and not the Internal file');
     assert.deepEqual(ids(reordered.attachments), ids(await listFiles(rep)));
+    await process('STANDARD_WORKFLOW');
     const calculated = await calculateInquiryCost(inquiryId, rep).then((r) => r, (e: Error) => e);
     if (calculated instanceof Error) {
       // The fixture cable has no costing data; the reply of a refused calculation carries no inquiry. Say so rather than pass quietly.

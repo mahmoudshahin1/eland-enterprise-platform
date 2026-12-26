@@ -27,6 +27,7 @@ export const salesInquiryInclude = {
       costingCalculationId: true,
     },
   },
+  attachments: { orderBy: { createdAt: 'asc' }, select: { id: true, fileName: true, byteSize: true, uploadedByDepartment: true } },
   technicalOfficeRequests: {
     where: { customCableState: { not: null } },
     orderBy: { createdAt: 'asc' },

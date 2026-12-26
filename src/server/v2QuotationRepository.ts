@@ -30,6 +30,7 @@ import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import {
   CUSTOMER_REPLY_ON_BEHALF_KEY,
   customerReplySummary,
+  offerAlreadyAnswered,
   onBehalfDecidedBy,
   type CustomerDecisionActorKind,
   type CustomerReplyRecord,
@@ -2348,7 +2349,7 @@ export async function recordCustomerQuotationDecision(
     throwCode('Only issued quotations can be accepted, rejected, or clarified.', 'UNAUTHORIZED');
   }
   if (quotation.customerDecision === 'ACCEPT' || quotation.customerDecision === 'REJECT') {
-    throwCode(`Quotation already ${quotation.customerDecision}.`, 'CONFLICT');
+    throwCode(offerAlreadyAnswered(quotation.customerDecision), 'CONFLICT');
   }
 
   const prisma = requirePrisma();
@@ -2365,6 +2366,10 @@ export async function recordCustomerQuotationDecision(
     // Owner decision 4: checked again inside the update, so a version superseded meanwhile cannot decide.
     inquiry: { isCurrent: true },
   };
+
+  /** The answer that won, for the one that came a moment later (the customer on the portal, or Sales). */
+  const decisionNow = async (db: Pick<Prisma.TransactionClient, 'commercialQuotation'>) =>
+    (await db.commercialQuotation.findUnique({ where: { id: quotation.id }, select: { customerDecision: true } }))?.customerDecision;
 
   let updated: Omit<NonNullable<Awaited<ReturnType<typeof getV2CurrentQuotation>>>, 'inquiry'>;
 
@@ -2400,7 +2405,7 @@ export async function recordCustomerQuotationDecision(
         });
         if (gated.count === 0) {
           await throwIfVersionSuperseded(tx, inquiry.id);
-          throwCode('Quotation already ACCEPT.', 'CONFLICT');
+          throwCode(offerAlreadyAnswered(await decisionNow(tx)), 'CONFLICT');
         }
 
         const quoteRow = await tx.commercialQuotation.findUniqueOrThrow({
@@ -2454,7 +2459,7 @@ export async function recordCustomerQuotationDecision(
     } catch (err) {
       const coded = err as Error & { code?: string };
       if (coded.code === 'P2002') {
-        throwCode('Quotation already ACCEPT.', 'CONFLICT');
+        throwCode(offerAlreadyAnswered(await decisionNow(prisma)), 'CONFLICT');
       }
       throw err;
     }
@@ -2480,7 +2485,7 @@ export async function recordCustomerQuotationDecision(
       });
       if (gated.count === 0) {
         await throwIfVersionSuperseded(db, inquiry.id);
-        throwCode(`Quotation already ${quotation.customerDecision || 'decided'}.`, 'CONFLICT');
+        throwCode(offerAlreadyAnswered(await decisionNow(db)), 'CONFLICT');
       }
       if (onBehalf) await writeCustomerReplyRecord(db, inquiry.id, onBehalf);
     };

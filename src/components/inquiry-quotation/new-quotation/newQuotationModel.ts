@@ -9,21 +9,11 @@ import {
   type MarketRegion,
   type QuotationPriority,
 } from '../../../services/quotationFlowApiService';
-import { acceptableAsExactMaterialNumber } from '../../../domain/cableLibrary/cableCandidates';
-import type { IntakeCommitLine, IntakeCustomerOption, IntakeProposalDto } from '../../../services/rfqIntakeApiService';
-import { CATALOG_LINE_SOURCE } from '../../../domain/rfqIntakeAgent';
+import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
 import { regionAfterCustomerPick, regionChosenBySales, type QuotationRegionState } from '../../../domain/customerRegion';
 
 /** What the New Quotation buttons do after the quotation is created. */
 export type IntakeSubmitMode = 'draft' | 'technical_office' | 'costing';
-
-export interface LineChoice {
-  use: boolean;
-  quantity: string;
-  uom: 'KM' | 'M';
-  materialNumber: string | null;
-  requestDesign: boolean;
-}
 
 /* ------------------------------------------------------------------ form details */
 
@@ -107,112 +97,33 @@ export function neededByWarning(neededBy: string, today: string = todayIso()): s
   return neededBy && neededBy < today ? 'This date has already passed.' : null;
 }
 
-/* ------------------------------------------------------------------ lines and readiness */
-
-/**
- * The starting choice for each line the agent proposes: nothing is chosen. A line is used, a cable is bound and a design is requested only
- * when Sales presses a button (R13-9: "Use this", or the one button that accepts every exact material-number match). Quantities the file
- * states are filled in, never guessed.
- */
-export function initialChoices(proposals: IntakeProposalDto[]): Record<number, LineChoice> {
-  const next: Record<number, LineChoice> = {};
-  for (const p of proposals) {
-    next[p.lineNo] = {
-      use: false,
-      quantity: p.quantity != null ? String(p.quantity) : '',
-      uom: p.uom === 'M' ? 'M' : 'KM',
-      materialNumber: null,
-      requestDesign: false,
-    };
-  }
-  return next;
-}
-
-/** The lines whose file names a material number of the library and states nothing against it: what the one "Accept all exact material-number matches" button takes. */
-export function exactMaterialNumberLines(proposals: readonly IntakeProposalDto[]): IntakeProposalDto[] {
-  return proposals.filter((p) => !isCatalogLine(p) && p.candidates[0] && acceptableAsExactMaterialNumber(p.candidates[0]));
-}
-
-/** The choices after that button: each such line is used with its named cable. Other lines, and every non-exact candidate, are left as they were. */
-export function acceptExactMaterialNumbers(proposals: readonly IntakeProposalDto[], choices: Record<number, LineChoice>): Record<number, LineChoice> {
-  const next = { ...choices };
-  for (const p of exactMaterialNumberLines(proposals)) next[p.lineNo] = { ...next[p.lineNo], use: true, materialNumber: p.candidates[0].materialNumber, requestDesign: false };
-  return next;
-}
-
-export function chosenProposals(proposals: IntakeProposalDto[], choices: Record<number, LineChoice>): IntakeProposalDto[] {
-  return proposals.filter((p) => choices[p.lineNo]?.use);
-}
-
-export function hasConfirmedQuantity(choice: LineChoice | undefined): boolean {
-  return Number(choice?.quantity) > 0;
-}
+/* ------------------------------------------------------------------ readiness */
 
 export interface ReadinessCheck {
   ok: boolean;
   text: string;
-  /** A warning: shown in the panel, never blocks saving. */
-  warning?: boolean;
 }
 
 /**
- * The Cable Master number a chosen line is saved with, or null when it is saved as free text or a design request.
- * The commit route uses the same rule: a line with a chosen material number becomes a catalog line (after the server checks the cable).
+ * What Sales must fill in: the customer, the date, and the request itself (at least one file, or the pasted text). Sales enters no
+ * cable and no quantity: the Technical Office reads the request and adds the cables (owner decision, 26 Dec).
  */
-export function committedCableCode(_p: Pick<IntakeProposalDto, 'outcome'>, choice: LineChoice | undefined): string | null {
-  // A line that asks for a design carries no cable.
-  if (choice?.requestDesign) return null;
-  const code = choice?.materialNumber?.trim();
-  return code || null;
-}
-
-/** Cable Master numbers that two or more chosen lines point at, in the order they first appear. */
-export function duplicateCableCodes(chosen: IntakeProposalDto[], choices: Record<number, LineChoice>): string[] {
-  const seen = new Map<string, number>();
-  for (const p of chosen) {
-    const code = committedCableCode(p, choices[p.lineNo]);
-    if (code) seen.set(code, (seen.get(code) ?? 0) + 1);
-  }
-  return [...seen].filter(([, n]) => n > 1).map(([code]) => code);
-}
-
-/**
- * What Sales must fill in: the customer, the date, and the request itself: at least one file (or pasted text), or a cable line.
- * Sales need not choose a cable; the Technical Office reads the file and adds the cables.
- */
-export function readinessChecks(
-  details: Pick<NewQuotationDetails, 'customer' | 'neededBy'>,
-  chosen: IntakeProposalDto[],
-  choices: Record<number, LineChoice>,
-  attachmentCount = 0
-): ReadinessCheck[] {
-  const missingQty = chosen.filter((p) => !hasConfirmedQuantity(choices[p.lineNo]));
-  const checks: ReadinessCheck[] = [
+export function readinessChecks(details: Pick<NewQuotationDetails, 'customer' | 'neededBy'>, requestFileCount: number): ReadinessCheck[] {
+  return [
     { ok: !!details.customer, text: 'Customer chosen from Customer Master' },
     { ok: !!details.neededBy, text: 'Needed-by date set' },
-    { ok: attachmentCount > 0 || chosen.length > 0, text: "The customer's request attached (a file or pasted lines)" },
+    { ok: requestFileCount > 0, text: "The customer's request attached (a file or pasted text)" },
   ];
-  if (chosen.length > 0) checks.push({ ok: missingQty.length === 0, text: 'Every chosen line has a confirmed quantity' });
-  // The server accepts the same cable on two lines (for example two lengths), so this only warns.
-  const duplicates = duplicateCableCodes(chosen, choices);
-  if (duplicates.length) {
-    checks.push({
-      ok: false,
-      warning: true,
-      text: `The same cable is on more than one chosen line: ${duplicates.join(', ')}. Check this is intended; you can still save.`,
-    });
-  }
-  return checks;
 }
 
-/** Every check that blocks saving is met (warnings do not block). */
+/** Every check is met. */
 export function isReadyToSave(checks: ReadinessCheck[]): boolean {
-  return checks.every((c) => c.ok || c.warning);
+  return checks.every((c) => c.ok);
 }
 
-/** The tooltip on a disabled button: what is still missing, or undefined when ready. Warnings are not listed. */
+/** The tooltip on a disabled button: what is still missing, or undefined when ready. */
 export function stillNeededText(checks: ReadinessCheck[]): string | undefined {
-  const missing = checks.filter((c) => !c.ok && !c.warning);
+  const missing = checks.filter((c) => !c.ok);
   return missing.length ? `Still needed: ${missing.map((c) => c.text).join('; ')}` : undefined;
 }
 
@@ -221,108 +132,6 @@ export function intakeSendBlocker(mode: IntakeSubmitMode, input: { marketRegion:
   if (mode === 'technical_office' && !input.marketRegion) return 'Choose the region before sending to the Technical Office.';
   if (mode === 'costing' && !input.question.trim()) return 'Write the question for Costing.';
   return null;
-}
-
-/* ------------------------------------------------------------------ lines picked from the catalog */
-
-/** Where a line picked in the cable catalog (not read by the agent) came from; shown under the line. */
-export { CATALOG_LINE_SOURCE };
-/** Catalog lines are numbered from here, so they never share a number with the agent's lines (read again or not). */
-export const CATALOG_LINE_START = 1001;
-
-/** A cable picked in the catalog (CableSearchSelectModal's item). */
-export interface CatalogPick {
-  cableCode: string;
-  itemDescription: string;
-}
-
-export function isCatalogLine(p: Pick<IntakeProposalDto, 'lineNo' | 'source'>): boolean {
-  return p.lineNo >= CATALOG_LINE_START && p.source === CATALOG_LINE_SOURCE;
-}
-
-/** A picked cable as a line of the draft: an existing Cable Master record, its quantity still to confirm. */
-export function catalogProposal(lineNo: number, pick: CatalogPick): IntakeProposalDto {
-  const description = pick.itemDescription || pick.cableCode;
-  return {
-    lineNo,
-    text: description,
-    source: CATALOG_LINE_SOURCE,
-    parsed: {},
-    quantity: null,
-    uom: null,
-    outcome: 'EXISTS',
-    confidence: 100,
-    reason: `Cable Master ${pick.cableCode}, chosen by Sales.`,
-    materialNumber: pick.cableCode,
-    candidates: [
-      {
-        source: 'CABLE_MASTER', id: pick.cableCode, materialNumber: pick.cableCode, description, reference: pick.cableCode, exactMaterialNumber: true,
-        matchPercent: 100, parameterScore: 100, textSimilarity: 100, exact: true, coreMatch: true, matched: [], differences: [], unknown: [], materialNumberConflict: false,
-      },
-    ],
-    questions: [],
-  };
-}
-
-/**
- * The Cable Master numbers already on the draft: every catalog line, and every line the agent matched to an existing
- * cable (the number Sales kept for it, else the agent's match). Only lines in use count: a line Sales unticked does
- * not stop the same cable being added.
- */
-export function materialsOnList(lines: IntakeProposalDto[], choices: Record<number, LineChoice>): Set<string> {
-  const have = new Set<string>();
-  for (const l of lines) {
-    if (choices[l.lineNo]?.use === false) continue;
-    const code = isCatalogLine(l) ? l.candidates[0]?.materialNumber : choices[l.lineNo]?.materialNumber;
-    if (code && code.trim()) have.add(code.trim());
-  }
-  return have;
-}
-
-/**
- * Adds the cables picked in the catalog to the draft's catalog lines: each new cable once (a cable already on the
- * list in use, a catalog line or an agent's line matched to it, is not added again), numbered after the last catalog
- * line, used, with the quantity left for Sales to enter. `onList` is materialsOnList of every current line. A catalog
- * line Sales unticked (`current` choices, use false) is ticked again instead of being added twice.
- */
-export function addCatalogPicks(
-  lines: IntakeProposalDto[],
-  picks: CatalogPick[],
-  onList: Iterable<string> = [],
-  current: Record<number, LineChoice> = {}
-): { lines: IntakeProposalDto[]; choices: Record<number, LineChoice>; skipped: string[] } {
-  const have = new Set<string>(onList);
-  const unticked = new Map<string, number>();
-  for (const l of lines) {
-    const code = (isCatalogLine(l) ? l.candidates[0]?.materialNumber : current[l.lineNo]?.materialNumber)?.trim();
-    if (!code) continue;
-    if (current[l.lineNo]?.use === false) {
-      if (!unticked.has(code)) unticked.set(code, l.lineNo);
-    } else have.add(code);
-  }
-  let next = lines.reduce((max, l) => Math.max(max, l.lineNo), CATALOG_LINE_START - 1);
-  const added: IntakeProposalDto[] = [];
-  const choices: Record<number, LineChoice> = {};
-  const skipped: string[] = [];
-  for (const pick of picks) {
-    const code = String(pick.cableCode || '').trim();
-    if (!code) continue;
-    if (have.has(code)) {
-      skipped.push(code);
-      continue;
-    }
-    const again = unticked.get(code);
-    if (again !== undefined) {
-      have.add(code);
-      choices[again] = { ...current[again], use: true };
-      continue;
-    }
-    have.add(code);
-    next += 1;
-    added.push(catalogProposal(next, { ...pick, cableCode: code }));
-    choices[next] = { use: true, quantity: '', uom: 'KM', materialNumber: code, requestDesign: false };
-  }
-  return { lines: [...lines, ...added], choices, skipped };
 }
 
 /* ------------------------------------------------------------------ create steps */
@@ -396,28 +205,12 @@ async function saveExtras(deps: IntakeExtrasDeps, inquiryId: string, input: Inta
   return { notice: problems.length ? `The quotation was created, but: ${problems.join(' ')}` : undefined, failedFiles: failed.length };
 }
 
-/** The name the pasted lines are kept under on the quotation, so the Technical Office opens and reads them like any file. */
+/** The name the pasted text is kept under on the quotation, so the Technical Office opens and reads them like any file. */
 export const PASTED_REQUEST_FILE = 'Pasted request.txt';
 
-/** Every file the quotation keeps: the attached ones, and the pasted lines as a text file. */
+/** Every file the quotation keeps: the attached ones, and the pasted text as a text file. */
 export function filesToKeep(files: File[], pasted: string): File[] {
   return pasted.trim() ? [...files, new File([pasted.trim()], PASTED_REQUEST_FILE, { type: 'text/plain' })] : files;
-}
-
-/** The lines Sales confirmed, as the commit call takes them. */
-export function commitLines(chosen: IntakeProposalDto[], choices: Record<number, LineChoice>): IntakeCommitLine[] {
-  return chosen.map((p) => {
-    const c = choices[p.lineNo];
-    return {
-      lineNo: p.lineNo,
-      text: p.text,
-      quantity: Number(c.quantity),
-      uom: c.uom,
-      materialNumber: c.requestDesign ? null : c.materialNumber,
-      requestDesign: c.requestDesign,
-      source: p.source,
-    };
-  });
 }
 
 export interface CreateQuotationDeps {
@@ -429,7 +222,6 @@ export interface CreateQuotationDeps {
     projectName?: string;
     notes?: string;
   }) => Promise<CommercialInquiryDto>;
-  commit: (inquiryId: string, lines: IntakeCommitLine[]) => Promise<unknown>;
   setRouting: (inquiryId: string, input: { marketRegion?: MarketRegion; priority?: QuotationPriority }) => Promise<unknown>;
   upload: (inquiryId: string, file: File) => Promise<unknown>;
   runAction: (inquiryId: string, input: FlowActionInput) => Promise<unknown>;
@@ -437,15 +229,14 @@ export interface CreateQuotationDeps {
 
 export interface CreateQuotationInput {
   details: NewQuotationDetails;
-  chosen: IntakeProposalDto[];
-  choices: Record<number, LineChoice>;
+  /** The customer's request: the attached files, and the pasted text as a file (filesToKeep). */
   files: File[];
   question: string;
 }
 
 /**
- * Creates the Sales quotation (the server marks it CREATED_BY_SALES), adds the confirmed lines if there are any, saves
- * the region, priority and files, then sends it on when Sales asked for that.
+ * Creates the Sales quotation (the server marks it CREATED_BY_SALES, with no cable line), saves the region, priority and files,
+ * then sends it on when Sales asked for that.
  */
 export async function createNewQuotation(
   deps: CreateQuotationDeps,
@@ -463,10 +254,9 @@ export async function createNewQuotation(
     projectName: details.project || undefined,
     notes: details.notes || undefined,
   });
-  if (input.chosen.length > 0) await deps.commit(inquiry.id, commitLines(input.chosen, input.choices));
   const extras = await saveExtras(deps, inquiry.id, { marketRegion, priority: details.priority, files: input.files });
-  // Without cable lines the files are the whole request: it is not sent while one of them is missing.
-  if (mode !== 'draft' && input.chosen.length === 0 && extras.failedFiles > 0) {
+  // The files are the whole request: it is not sent while one of them is missing.
+  if (mode !== 'draft' && extras.failedFiles > 0) {
     return { inquiry, sent: false, notice: `${extras.notice} It was saved as a draft and not sent.` };
   }
   const sent = await sendCreatedQuotation(deps, inquiry.id, mode, { marketRegion, priority: details.priority, question: input.question });

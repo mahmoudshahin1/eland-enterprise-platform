@@ -235,6 +235,8 @@ import { versionWhereNowLabel } from '../../domain/quotationFlow';
 import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './GenerateQuotationHeaderButton';
 import { salesSectionShownTabs, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
 import { SalesDetailsActions } from './SalesDetailsActions';
+import { SALES_NO_LINES_YET, salesLineChangeRefusal } from '../../domain/salesLineAccess';
+import { customerMaySendRequest, customerRequestMissing, isCustomerRequestFile, isOrdinaryQuotation } from '../../domain/customerRequest';
 
 interface CommercialInquiryDetailProps {
   inquiryId: string;
@@ -770,6 +772,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     [inquiry, versions, isCustomer, currentUser]
   );
   const isEditable = Boolean(versionView?.canEditInPlace);
+  // Owner decision (26 Dec): on an ordinary quotation the Technical Office works on the cables, Sales only reads them. The server refuses the same.
+  const salesReadsLines = !isCustomer && Boolean(inquiry && salesLineChangeRefusal(currentUser, inquiry));
+  const canEditLines = isEditable && !salesReadsLines;
   const editingLine = resolveOpenLine(inquiry?.lines, editingLineId);
   const scheduleLine = resolveOpenLine(inquiry?.lines, scheduleLineId);
 
@@ -906,7 +911,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
   // Block 2 (UX review): a quotation Sales made, on a staff screen. It follows the Technical Office path, so the
   // header reads its where-now line and the legacy inquiry Submit / status chip are not shown.
-  const salesQuotationStaff = !isCustomer && Boolean(inquiry && isSalesQuotationRecord(inquiry.commercialMetadata));
+  // The Sales quotation page also opens an ordinary customer's own request, which follows the same path.
+  const salesQuotationStaff = !isCustomer && Boolean(inquiry && (salesPage || isSalesQuotationRecord(inquiry.commercialMetadata)));
   // Only while the version is a draft or sent (not yet approved or issued): an older, cancelled, issued, approved
   // or ordered version keeps its own status chip.
   const salesQuotationBucket = inquiry
@@ -1638,7 +1644,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       setInquiry(updated);
       notifyInquiryChanged(updated);
       const fulfillmentLabel = fulfillmentType === 'DIRECT_ORDER' ? 'Direct Sales Order' : 'Sales Agreement';
-      notify(alreadySent ? 'This inquiry is already with Sales.' : `Submitted to Sales as ${fulfillmentLabel}`);
+      notify(alreadySent ? 'This inquiry is already with Sales.' : isVipV2Inquiry ? `Submitted to Sales as ${fulfillmentLabel}` : 'Your request was sent to Sales.');
       await load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to submit request to Sales');
@@ -2106,7 +2112,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   /** UX-1c: length only — VIP Calculate (UX-1b) creates AUTO drums; Cutting & Drums stays for MANUAL. */
   const lineTotalLengthCell = (line: CommercialInquiryLineDto) => {
     const savedLength = resolveInquiryLineTotalLengthMeters(line);
-    if (!isEditable) return savedLength.toLocaleString();
+    if (!canEditLines) return savedLength.toLocaleString();
     const draft = lengthDrafts[line.id] ?? String(savedLength);
     const parsed = parseAutoOptimizeTotalLength(draft);
     const schedule = parseInquiryDrumSchedule(line.drumSchedule);
@@ -2180,7 +2186,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         return (
           <LineToleranceCell
             line={line}
-            editable={isEditable && Boolean(jwtToken && inquiry)}
+            editable={canEditLines && Boolean(jwtToken && inquiry)}
             onCommit={async (plusPercent, minusPercent) => {
               if (!jwtToken || !inquiry) return;
               await updateCommercialInquiryLine(jwtToken, inquiry.id, line.id, {
@@ -2350,7 +2356,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     freightCoverage: inquiry.commercialFreightCoverage ?? null,
   });
   // A quotation Sales made charges what its offer says, also on the customer's page: never the estimate.
-  const commercialTotals = salesPage || isSalesQuotationRecord(inquiry.commercialMetadata) ? salesQuotationTotals(estimatedTotals, inquiry.commercialMetadata, inquiry.currency) : estimatedTotals;
+  const commercialTotals = salesPage || isOrdinaryQuotation(inquiry) ? salesQuotationTotals(estimatedTotals, inquiry.commercialMetadata, inquiry.currency) : estimatedTotals;
   const releasedSalesOrderId =
     typeof inquiry.commercialMetadata?.releasedSalesOrderId === 'string'
       ? inquiry.commercialMetadata.releasedSalesOrderId
@@ -2383,6 +2389,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     total: commercialTotals.grandTotal == null ? null : Number(commercialTotals.grandTotal),
     quotationIssued: Boolean(v2Quotation?.issuedAt),
   });
+  // An ordinary customer sends the request itself: a file, or cable lines, with nothing to calculate first (customerRequest.ts).
+  const sendsOwnRequest = isCustomer && customerMaySendRequest(inquiry);
+  const ownRequestBlockedReason = headerIsDirty
+    ? 'Save your changes first.'
+    : customerRequestMissing({ lineCount: (inquiry.lines || []).length, requestFileCount: (inquiry.attachments || []).filter(isCustomerRequestFile).length });
   const canSendToSales =
     isCustomer &&
     isVipV2Inquiry &&
@@ -2626,7 +2637,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     canSave={Boolean(isEditable && headerIsDirty)}
                     canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
                     canApprove={canApproveInquiry}
-                    canSendToSales={canSendToSales}
+                    canSendToSales={canSendToSales || sendsOwnRequest}
+                    sendToSalesLabel={sendsOwnRequest ? 'Send to Sales' : undefined}
+                    sendToSalesBlockedReason={sendsOwnRequest ? ownRequestBlockedReason : null}
                     canCancel={Boolean(canCancel)}
                     canCopy={Boolean(inquiry)}
                     canCreateRevision={canCreateRevision}
@@ -2644,7 +2657,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     onSave={() => void saveHeader()}
                     onCalculate={() => void runCalculateInquiry()}
                     onApprove={() => openContractStep()}
-                    onSendToSales={() => openContractStep()}
+                    onSendToSales={() => (sendsOwnRequest ? void handleSubmitToSales('DIRECT_ORDER').catch(() => undefined) : openContractStep())}
                     onCancel={() => setConfirmCancelOpen(true)}
                     onCopy={() => void handleCopyInquiry()}
                   />
@@ -3304,7 +3317,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             {/* Cables Header & Controls */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <CableLinesToolbarLeft
-                isEditable={isEditable}
+                isEditable={canEditLines}
                 isCustomer={isCustomer}
                 canExport={Boolean(jwtToken && inquiry)}
                 hasSingleSelection={Boolean(selectedLineId)}
@@ -3417,7 +3430,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             )}
 
             {/* Line Selection Action Toolbar */}
-            {selectedLineIds.size > 0 && isEditable && (
+            {selectedLineIds.size > 0 && canEditLines && (
               <CableLinesSelectionBar
                 selectedCount={selectedLineIds.size}
                 hasSingleSelection={Boolean(selectedLineId)}
@@ -3477,16 +3490,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             <div>
                               <p className="font-bold text-slate-800 text-sm">No cables added yet</p>
                               <p className="text-slate-400 text-xs mt-0.5">
-                                Add your first cable to get started
+                                {salesReadsLines ? SALES_NO_LINES_YET : sendsOwnRequest ? 'Add your first cable, or attach a file with what you need' : 'Add your first cable to get started'}
                               </p>
                             </div>
-                            {isEditable && (
+                            {canEditLines && (
                               <button
                                 type="button"
                                 onClick={() => void addLine()}
                                 className="px-4 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors"
                               >
                                 Add Cable
+                              </button>
+                            )}
+                            {sendsOwnRequest && (
+                              <button type="button" className="eq-btn2" data-testid="customer-attach-request" onClick={() => setTab('documents')}>
+                                Attach a file
                               </button>
                             )}
                           </div>
@@ -3540,7 +3558,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             </td>
                           )}
                           <td className="eq-num whitespace-nowrap">
-                            {isEditable ? (
+                            {canEditLines ? (
                               <div className="flex items-center justify-end gap-1">
                                 <button
                                   type="button"
@@ -4185,6 +4203,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             {(shouldMountInquiryV2BridgeInPacking(cuttingDrumsWorkspace) ||
               shouldMountInquiryV2BridgeInCutting(cuttingDrumsWorkspace)) &&
               v2CuttingDrumsBridgeTab &&
+              !salesReadsLines &&
               inquiry && (
               <InquiryV2TabBridge
                 inquiryId={inquiry.id}
@@ -4201,7 +4220,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             </div>
 
             {(inquiry.lines || []).length === 0 ? (
-              <p className="text-slate-400 py-10 text-center">Add cable lines to configure cutting schedules.</p>
+              <p className="text-slate-400 py-10 text-center">{salesReadsLines ? SALES_NO_LINES_YET : 'Add cable lines to configure cutting schedules.'}</p>
             ) : (
               <div className="space-y-3">
                 {(inquiry.lines || []).map((line) => {
@@ -4235,7 +4254,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               [{range.minM.toLocaleString()} m – {range.maxM.toLocaleString()} m] (±{tol}%)
                             </p>
                           </div>
-                          {isEditable && (
+                          {canEditLines && (
                             <button
                               type="button"
                               onClick={() => setScheduleLineId(line.id)}
@@ -4469,7 +4488,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           line={editingLine}
           inquiry={inquiry}
           form={lineEditForm}
-          isEditable={isEditable}
+          isEditable={canEditLines}
           isV2Inquiry={isV2Inquiry}
           cuttingError={cuttingError}
           onChange={(patch) => setLineEditForm((prev) => ({ ...prev, ...patch }))}
@@ -4585,7 +4604,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           line={scheduleLine}
           drums={drumMaster}
           jwtToken={jwtToken}
-          readOnly={!portalInquiryHeaderEditable(inquiry) || Boolean(versionView?.isSuperseded)}
+          readOnly={salesReadsLines || !portalInquiryHeaderEditable(inquiry) || Boolean(versionView?.isSuperseded)}
           onConfirmed={() => {
             void load();
           }}

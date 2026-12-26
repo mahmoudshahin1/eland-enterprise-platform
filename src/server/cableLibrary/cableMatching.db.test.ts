@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from '../requestFileTestFixture';
 import { after, afterEach, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import * as XLSX from 'xlsx';
@@ -67,7 +68,7 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
     seq += 1;
     const number = `INQ-${stamp}-${seq}`;
     const row = await getPrisma()!.commercialInquiry.create({
-      data: { inquiryNumber: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, customerMasterId: opts.customer === undefined ? customerId : opts.customer, inquiryGroupKey: number, createdBy: people.sales.name, commercialMetadata: {} },
+      data: { attachments: { create: [REQUEST_FILE] }, inquiryNumber: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, customerMasterId: opts.customer === undefined ? customerId : opts.customer, inquiryGroupKey: number, createdBy: people.sales.name, commercialMetadata: {} },
     });
     // The Technical Office only receives a quotation that has a cable: one placeholder line (the lines the tests add come after it).
     await getPrisma()!.commercialInquiryLine.create({ data: { inquiryId: row.id, lineNumber: 1, cableDescription: PLACEHOLDER, requestedLengthMeters: 1000, configurationPayload: {} } });
@@ -172,7 +173,9 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
 
     it('Intake commit: a browser-sent outcome, parsed text and percent are ignored; the server\'s own number is recorded', async () => {
       const q = await quotation();
-      const done = await commitIntake(q.id, { lines: [{ lineNo: 1, text: '4x240 Cu XLPE SWA PVC 0.6/1kV', quantity: 2, uom: 'KM', materialNumber: materials.A, outcome: 'NEW_DESIGN', parsed: { cores: 99 }, matchPercent: 12, requestDesign: true }] }, people.sales);
+      // Owner decision (26 Dec): Sales enters no cable line; the Technical Office does.
+      assert.match((await refusal(commitIntake(q.id, { lines: [{ lineNo: 1, text: 'x', quantity: 1, uom: 'KM', materialNumber: materials.A }] }, people.sales))).message, /The Technical Office adds and changes the cables/);
+      const done = await commitIntake(q.id, { lines: [{ lineNo: 1, text: '4x240 Cu XLPE SWA PVC 0.6/1kV', quantity: 2, uom: 'KM', materialNumber: materials.A, outcome: 'NEW_DESIGN', parsed: { cores: 99 }, matchPercent: 12, requestDesign: true }] }, people.admin);
       assert.equal(done.added[0].materialNumber, materials.A);
       assert.equal(done.added[0].technicalOfficeRequest, undefined, 'a design is not requested for a line that has its cable');
       assert.ok((done.added[0].matchPercent ?? 0) > 50, `the match is the server's own: ${done.added[0].matchPercent}`);
@@ -185,7 +188,7 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
     it('Intake commit refuses a pending, rejected, inactive or other customer\'s cable, adds nothing, and names the lines', async () => {
       for (const k of ['PEND', 'REJ', 'INACT', 'OTHER']) {
         const q = await quotation();
-        const err = await refusal(commitIntake(q.id, { lines: [{ lineNo: 1, text: 'ok line', quantity: 1, uom: 'KM', materialNumber: materials.A }, { lineNo: 2, text: 'bad line', quantity: 1, uom: 'KM', materialNumber: materials[k] }] }, people.sales));
+        const err = await refusal(commitIntake(q.id, { lines: [{ lineNo: 1, text: 'ok line', quantity: 1, uom: 'KM', materialNumber: materials.A }, { lineNo: 2, text: 'bad line', quantity: 1, uom: 'KM', materialNumber: materials[k] }] }, people.admin));
         assert.match(err.message, new RegExp(materials[k]), k);
         assert.equal(await getPrisma()!.commercialInquiryLine.count({ where: { inquiryId: q.id } }), 1, `${k}: nothing was added, not even the good line (only the placeholder is there)`);
       }

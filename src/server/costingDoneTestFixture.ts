@@ -8,6 +8,7 @@ import { getPrisma } from './db';
 import { buildPricingScopeKey } from '../domain/commercialPricingEngine';
 import type { RequestActor } from './auth';
 import { runQuotationFlowAction } from './quotationFlowService';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { updateTechnicalOfficeLine, uploadTechnicalOffer } from './quotationFlowTechnicalRepository';
 
 export interface CostableMasters {
@@ -298,6 +299,7 @@ export async function quotationWithCosting(
       currency: 'USD',
       createdBy: people.sales.name,
       commercialMetadata: options.versionA ? {} : { workflowChannel: 'V2_CONFIGURATION' },
+      attachments: { create: [REQUEST_FILE] },
       lines: {
         create: lines.map((l, i) => ({
           lineNumber: i + 1,

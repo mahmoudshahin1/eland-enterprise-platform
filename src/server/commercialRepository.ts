@@ -62,7 +62,9 @@ import {
   portalLifecycleFromInquiry,
 } from '../domain/inquiryPortalLifecycle';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
-import { assertInquiryVersionWritable, assertVersionPriceable, quotationFlowLockedReason } from './inquiryVersionGuard';
+import { onPathMetadata, ordinaryRequestGoesOnPath, readRequestFiles } from './customerRequestHandOver';
+import { isCustomerRequestOnPath } from '../domain/customerRequest';
+import { assertInquiryVersionWritable, assertMayChangeLines, assertVersionPriceable, quotationFlowLockedReason, technicalOfficeWorksOnRequest } from './inquiryVersionGuard';
 import {
   DEFAULT_INQUIRY_FILE_VISIBILITY,
   inquiryFileDepartmentOf,
@@ -965,12 +967,15 @@ export async function sendInquiryToSales(
   if (existingMeta.submittedToSales === true) {
     return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: true };
   }
-  if (found.lines.length === 0) {
+  const isVip = getInquiryProcessCode(found) === 'VIP_FAST_TRACK';
+  // An ordinary customer's own request: a file alone is enough, and the Technical Office adds the cables from it.
+  const ordinaryRequest = !isVip && !isSalesQuotationRecord(found.commercialMetadata);
+  if (found.lines.length === 0 && !ordinaryRequest) {
     const err = new Error('Add at least one cable line before sending the inquiry to Sales.') as Error & { code: string };
     err.code = 'EMPTY_INQUIRY';
     throw err;
   }
-  if (getInquiryProcessCode(found) === 'VIP_FAST_TRACK') {
+  if (isVip) {
     // The customer approves what Calculate priced: the current version, calculated, with nothing changed since.
     const { settleStaleInquiryCalculation } = await import('./inquiryPortalLifecycleRepository');
     const settled = await settleStaleInquiryCalculation(found);
@@ -985,15 +990,18 @@ export async function sendInquiryToSales(
     }
   }
 
-  if (canSubmitInquiry(found) && (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW')) {
+  let onPath = false;
+  if (ordinaryRequest) {
+    onPath = await ordinaryRequestGoesOnPath(found, () => submitInquiry(found.id, actor));
+  } else if (canSubmitInquiry(found) && (found.status === 'DRAFT' || found.status === 'UNDER_REVIEW')) {
     // Only Standard Workflow inquiries submit here (calculation done, technical offer, header).
     // VIP Fast Track inquiries stay DRAFT until quotation Issue (D-A) and proceed directly to Sales hand-off.
     await submitInquiry(found.id, actor);
   }
 
   const sentAt = new Date().toISOString();
-  const isVip = getInquiryProcessCode(found) === 'VIP_FAST_TRACK';
   const { reserveVipQuotationNumberTx } = await import('./v2QuotationRepository');
+  const withPath = (metadata: Record<string, unknown>) => (onPath ? onPathMetadata(metadata, found.id) : metadata);
   // One transaction: the hand-off and, for VIP, the quotation number reserved on the draft offer
   // (the number shows on the offer once Sales issues it). Re-sending keeps the reserved number.
   const reservedQuotation = await prisma.$transaction(async (tx) => {
@@ -1008,13 +1016,13 @@ export async function sendInquiryToSales(
     await tx.commercialInquiry.update({
       where: { id: found.id },
       data: {
-        commercialMetadata: {
+        commercialMetadata: withPath({
           ...(((current?.commercialMetadata || existingMeta) as Record<string, unknown>) || {}),
           requestedFulfillmentType: fulfillmentType,
           submittedToSales: true,
           submittedToSalesAt: sentAt,
           productionStatus: 'AWAITING_SALES_SIGN_OFF',
-        } as Prisma.InputJsonValue,
+        }) as Prisma.InputJsonValue,
         modifiedBy: actor.name || actor.email || found.modifiedBy,
       },
     });
@@ -1038,6 +1046,7 @@ export async function sendInquiryToSales(
   }
 
   await stampSalesReceived(found.id);
+  if (onPath) await readRequestFiles(found.id, actor);
 
   await appendServerAudit({
     actorId: actor.id,
@@ -1102,7 +1111,8 @@ async function resolveMutableInquiryForEdit(
   options: { isLineWrite: boolean; headerPatch?: UpdateInquiryInput; reason: string }
 ) {
   const inquiry = await loadMutableInquiry(inquiryId, actor);
-  if (!isInquirySentOrSubmitted(inquiry)) {
+  if (options.isLineWrite) assertMayChangeLines(inquiry, actor);
+  if (!isInquirySentOrSubmitted(inquiry) || technicalOfficeWorksOnRequest(inquiry, actor)) {
     if (inquiry.status !== 'DRAFT' && inquiry.status !== 'UNDER_REVIEW') {
       const err = new Error(`${recordNoun(inquiry.commercialMetadata)} ${inquiry.inquiryNumber} must be in DRAFT to edit header/lines.`);
       (err as Error & { code: string }).code = 'INVALID_STATE';
@@ -1707,7 +1717,7 @@ export async function updateInquiryLine(
         !inquiryDrumScheduleRowsEquivalent(existingSchedule?.rows, nextSchedule?.rows) ||
         nextSchedule?.lifecycleStatus !== 'CONFIRMED';
       if (scheduleChanged) assertInquiryVersionWritable(inquiry, actor);
-      if (scheduleChanged && !portalInquiryEditable(inquiry)) {
+      if (scheduleChanged && !portalInquiryEditable(inquiry) && !technicalOfficeWorksOnRequest(inquiry, actor)) {
         const err = new Error(
           'Confirmed drum plan cannot be edited in place. Create a new version to supersede it.'
         );
@@ -1852,6 +1862,7 @@ export async function confirmInquiryDrumSchedule(
 ) {
   const prisma = requirePrisma();
   const inquiry = await loadMutableInquiry(inquiryId, actor);
+  assertMayChangeLines(inquiry, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
   if (!line) {
     const err = new Error(`Inquiry line ${lineId} not found.`);
@@ -1910,7 +1921,7 @@ export async function confirmInquiryDrumSchedule(
     return { line, schedule: stored, inquiry };
   }
   assertInquiryVersionWritable(inquiry, actor);
-  if (!portalInquiryEditable(inquiry)) {
+  if (!portalInquiryEditable(inquiry) && !technicalOfficeWorksOnRequest(inquiry, actor)) {
     const err = new Error('Confirmed drum plan cannot be edited in place. Create a new version to supersede it.');
     (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
@@ -2043,6 +2054,7 @@ export async function autoOptimizeInquiryLineDrumSchedule(
 ) {
   const prisma = requirePrisma();
   const inquiry = await loadMutableInquiry(inquiryId, actor);
+  assertMayChangeLines(inquiry, actor);
   const line = inquiry.lines.find((l) => l.id === lineId);
   const fail = (code: 'NOT_FOUND' | 'VALIDATION_FAILED' | 'INVALID_STATE', message: string): never => {
     const err = new Error(message) as Error & { code: string };
@@ -3303,9 +3315,9 @@ export async function addInquiryAttachment(
     action: 'CREATE',
     message: `Attached ${fileName} to ${inquiry.inquiryNumber}`,
   });
-  // R13-9: an item list Sales attached (Excel, CSV, text PDF) gets its cable proposals in the background; nothing is bound and the upload
-  // never waits for it. (Loaded when needed: the proposals read the cable library, which reads this module.)
-  if (department === 'SALES') {
+  // R13-9: an item list Sales attached (Excel, CSV, text PDF), or one an ordinary customer adds to a request Sales already has, gets its
+  // cable proposals in the background; nothing is bound and the upload never waits for it. (Loaded when needed: the proposals read the cable library, which reads this module.)
+  if (department === 'SALES' || (actor.userType === 'customer' && isCustomerRequestOnPath(inquiry))) {
     void import('./cableLibrary/cableProposalService').then((m) => m.scheduleItemListProposals(inquiry.id, row.id, row.fileName, row.uploadedByDepartment, actor));
   }
   return {
@@ -3369,6 +3381,12 @@ export async function deleteInquiryAttachment(inquiryId: string, attachmentId: s
   if (viewer !== 'STAFF' && !inquiryFileVisibleTo(existing, viewer, { salesIssued: await inquiryIssuedBySales(inquiry.id) })) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
+    throw err;
+  }
+  // What the customer sent to Sales stays with the request: Sales and the Technical Office work from it.
+  if (actor.userType === 'customer' && isCustomerRequestOnPath(inquiry)) {
+    const err = new Error('This request is already with Sales, so its files stay on it. You can add another file.');
+    (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   const department = inquiryFileDepartmentOf(actor);

@@ -330,4 +330,49 @@ describe('Sends from the quotation page (R2: the Sales quotation page header, wh
     await ui.waitFor(() => detailReads() > before, 'the quotation reloads');
     await ui.unmount();
   });
+
+  const lineDto = {
+    id: 'l1', lineNumber: 1, cableDescription: 'NYY 4x16 made by the Technical Office', materialNumber: null, requestedQuantity: 1, requestedLengthMeters: 1000,
+    cableTolerancePercent: 1, status: 'DRAFT', attachments: [], drumSchedule: null, configurationPayload: null,
+  };
+  const draftMeta = { inquiryProcessSource: 'CREATED_BY_SALES', inquiryProcessCode: 'STANDARD_WORKFLOW' };
+  const lineControls = (ui: Ui) => ({
+    buttons: buttonLabels(ui).filter((b) => /^(Add Line|Add Cable|Edit Line|Duplicate|Recalculate Line)$/.test(b)),
+    rowActions: ui.all('button[title="Edit Line"], button[title="Cutting"], button[title="Delete Line"], button[title="Move Up"], button[title="Move Down"]').length,
+    inputs: ui.all('input[type="number"]').filter((el) => /length|tolerance/i.test(el.getAttribute('aria-label') || '')).length,
+  });
+
+  for (const user of [salesRep, salesManager]) {
+    it(`${user.roles[0]}: a draft shows the Technical Office's cables with nothing to add, change, copy, move or delete`, async () => {
+      const dom = installDom(user, route(salesQuotation({ status: 'DRAFT', commercialMetadata: draftMeta, lines: [lineDto] })));
+      restore = dom.restore;
+      const ui = await mount(<CommercialInquiryDetail inquiryId="q1" onBack={() => undefined} initialTab="lines" />, '/');
+      await ui.waitFor(() => /NYY 4x16 made by the Technical Office/.test(ui.text()), 'the cable');
+      assert.deepEqual(lineControls(ui), { buttons: [], rowActions: 0, inputs: 0 });
+      await ui.click(ui.all('tbody input[type="checkbox"]')[0] as HTMLElement);
+      assert.deepEqual(lineControls(ui), { buttons: [], rowActions: 0, inputs: 0 }, 'also with the line selected');
+      await ui.unmount();
+    });
+  }
+
+  it('a draft without a cable tells Sales who adds them', async () => {
+    const dom = installDom(salesRep, route(salesQuotation({ status: 'DRAFT', commercialMetadata: draftMeta })));
+    restore = dom.restore;
+    const ui = await mount(<CommercialInquiryDetail inquiryId="q1" onBack={() => undefined} initialTab="lines" />, '/');
+    await ui.waitFor(() => /No cables added yet/.test(ui.text()), 'the empty list');
+    assert.match(ui.text(), /The Technical Office adds the cables from the customer's request\./);
+    assert.deepEqual(lineControls(ui).buttons, []);
+    await ui.unmount();
+  });
+
+  it('the VIP inquiry keeps its line buttons for Sales', async () => {
+    const vip = { inquiryProcessSource: 'CUSTOMER_OVERRIDE', inquiryProcessCode: 'VIP_FAST_TRACK' };
+    const dom = installDom(salesRep, route(salesQuotation({ status: 'DRAFT', commercialMetadata: vip, lines: [lineDto] })));
+    restore = dom.restore;
+    const ui = await mount(<CommercialInquiryDetail inquiryId="q1" onBack={() => undefined} initialTab="lines" />, '/');
+    await ui.waitFor(() => /NYY 4x16/.test(ui.text()), 'the cable');
+    assert.deepEqual(lineControls(ui).buttons, ['Add Line']);
+    assert.equal(lineControls(ui).rowActions, 3);
+    await ui.unmount();
+  });
 });

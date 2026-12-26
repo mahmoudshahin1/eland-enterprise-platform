@@ -58,10 +58,12 @@ describe('Technical Office box and manager dashboard', { skip: !hasDb && 'DATABA
         inquiryGroupKey: number,
         createdBy: people.sales.name,
         lines: { create: [{ lineNumber: 1, cableDescription: 'NYY 4x16', requestedLengthMeters: 1000 }] },
-        ...(opts.file ? { attachments: { create: { fileName: 'boq.xlsx', mimeType: 'application/octet-stream', byteSize: 3, content: Buffer.from('abc') } } } : {}),
+        attachments: { create: { fileName: 'boq.xlsx', mimeType: 'application/octet-stream', byteSize: 3, content: Buffer.from('abc') } },
       },
     });
     await runQuotationFlowAction(row.id, { action: 'send_to_technical_office', marketRegion: opts.region ?? 'LOCAL', priority: opts.priority ?? 'NORMAL' }, people.sales);
+    // Sent before a file was asked for (24 December and earlier): the files filter still tells them apart.
+    if (!opts.file) await prisma.commercialInquiryAttachment.deleteMany({ where: { inquiryId: row.id } });
     q[key] = row.id;
     return row.id;
   }

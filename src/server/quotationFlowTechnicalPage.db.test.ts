@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { repinLinesToLatest } from './cableVersions/cableVersionTestSupport';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
@@ -126,6 +127,7 @@ describe('Technical Office quotation page', { skip: !hasDb && 'DATABASE_URL not 
     const number = `INQ-${stamp}-${seq}`;
     const row = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,

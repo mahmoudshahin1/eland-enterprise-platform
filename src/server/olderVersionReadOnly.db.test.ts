@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -76,6 +77,7 @@ describe('Older quotation versions are read-only on every route', { skip: !hasDb
     groups.push(number);
     return getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
@@ -255,8 +257,9 @@ describe('Older quotation versions are read-only on every route', { skip: !hasDb
     assert.equal(v3.versionNo, 3);
     const v3Lines = await prisma.commercialInquiryLine.findMany({ where: { inquiryId: v3.id }, orderBy: { lineNumber: 'asc' } });
     assert.deepEqual(v3Lines.map((l) => l.cableDescription), ['NYY 4x16', 'NYY 4x17']);
-    // The copy is the working version: Sales edits it in place.
-    await updateInquiryLine(v3.id, v3Lines[0].id, { requestedLengthMeters: 1200 } as any, people.sales);
+    // The copy is the working version: its cables are edited in place, by the Technical Office (owner decision, 26 Dec), not by Sales.
+    await assert.rejects(updateInquiryLine(v3.id, v3Lines[0].id, { requestedLengthMeters: 1200 } as any, people.sales), /The Technical Office adds and changes the cables/);
+    await updateInquiryLine(v3.id, v3Lines[0].id, { requestedLengthMeters: 1200 } as any, people.eng1);
     const edited = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: v3Lines[0].id } });
     assert.equal(Number(edited.requestedLengthMeters), 1200);
     // The older versions stay as they were.

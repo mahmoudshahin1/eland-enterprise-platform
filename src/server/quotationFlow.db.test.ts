@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -59,6 +60,7 @@ describe('Technical Office path for Sales quotations', { skip: !hasDb && 'DATABA
     const prisma = getPrisma()!;
     const inquiry = await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: `INQ-${stamp}`,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,
