@@ -261,7 +261,7 @@ describe('e2e Sales page helpers on the Sales quotation page', { skip }, () => {
     const row = sp.pathRow(s, q.number);
     assert.ok(row, 'the row of the quotation');
     assert.match(s.text(row), new RegExp(`^${q.number} V1`));
-    assert.equal(sp.pathCell(s, row, 'Customer'), 'Acme Cables');
+    assert.match(sp.pathCell(s, row, 'Customer · Project'), /Acme Cables/);
     assert.equal(sp.pathCell(s, row, 'Where now'), 'Back with Sales after costing');
     assert.equal(sp.pathCell(s, row, 'Department now'), 'Sales 1 d');
     const other = sp.pathRow(s, 'QUO26-00001');
