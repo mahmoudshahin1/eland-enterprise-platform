@@ -4,10 +4,18 @@ import { cableLibraryApi, type ItemProposal, type ItemProposalList } from '../..
 import type { TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { flowErrorMessage } from '../../services/quotationFlowApiService';
 import { acceptableAsExactMaterialNumber } from '../../domain/cableLibrary/cableCandidates';
+import { lengthMetersOf } from '../../domain/rfqIntakeAgent';
+import { ItemOnLineChoice, lineChoiceInput, startChoice } from './ItemOnLineChoice';
 import { ProposedCableCard } from '../cable-matching/ProposedCableCard';
 
+/** Who put the lists on the quotation, in words: Sales (or the customer), or another department. */
+export function listsFromWords(lists: ItemProposalList['itemLists']): string {
+  const names = [...new Set(lists.map((l) => (l.addedBy === 'TECHNICAL_OFFICE' ? 'the Technical Office added' : l.addedBy === 'COSTING' ? 'Costing added' : l.addedBy === 'ADMIN' ? 'an administrator added' : 'Sales attached')))];
+  return `From the ${lists.length > 1 ? 'lists' : 'list'} ${names.join(' and ') || 'Sales attached'}.`;
+}
+
 /**
- * R13-9: the cable proposals for the item lists Sales attached to the quotation. For each item: up to three cables with their separate
+ * R13-9: the cable proposals for the item lists attached to the quotation (by Sales, or added later by the Technical Office). For each item: up to three cables with their separate
  * figures. Nothing is chosen for the engineer: a line is added only when they press Use this (or the one button that takes every item whose
  * file names a material number of the library). The server looks the cable up again and works the match out when it is pressed.
  */
@@ -22,6 +30,8 @@ export const TechQuoteItemProposals: React.FC<{
 }> = ({ token, inquiryId, canEdit, reloadKey = 0, onBound }) => {
   const [data, setData] = useState<ItemProposalList | null>(null);
   const [lengths, setLengths] = useState<Record<string, string>>({});
+  /** For a cable that is on the quotation already, by item and cable: the line it updates, or a new one. */
+  const [choices, setChoices] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -55,8 +65,9 @@ export const TechQuoteItemProposals: React.FC<{
   // The list's own length counts only with a unit (km or m): a number with no unit is never read as one, the length is typed.
   const statesLength = (p: ItemProposal) => Boolean(p.quantity && p.quantity > 0 && (p.uom === 'KM' || p.uom === 'M'));
   const open = data.proposals.filter((p) => p.status === 'OPEN');
-  // Accept all takes only items whose length the list states with its unit; the others are bound by hand with a typed length.
-  const exactCount = open.filter((p) => p.candidates[0] && acceptableAsExactMaterialNumber(p.candidates[0]) && statesLength(p)).length;
+  const linesWith = (c: ItemProposal['candidates'][number]) => (c.source === 'CABLE_MASTER' && c.materialNumber ? data.onLines?.[c.materialNumber] ?? [] : []);
+  // Accept all takes only items whose length the list states with its unit, and no cable that is on a line already; the others are bound by hand.
+  const exactCount = open.filter((p) => p.candidates[0] && acceptableAsExactMaterialNumber(p.candidates[0]) && statesLength(p) && linesWith(p.candidates[0]).length === 0).length;
   const unread = data.itemLists.filter((l) => l.items === 0);
   const changed = data.proposals.filter((p) => p.changedAt);
 
@@ -72,7 +83,7 @@ export const TechQuoteItemProposals: React.FC<{
         <div>
           <h3 className="font-bold text-ink">Proposals for the item list</h3>
           <p className="text-[12px] text-slate-600">
-            From the list Sales attached. Up to three cables for each item, with the parameter score and the text similarity apart. Nothing is chosen until you press Use this.
+            {listsFromWords(data.itemLists)} Up to three cables for each item, with the parameter score and the text similarity apart. Nothing is chosen until you press Use this.
           </p>
         </div>
         {canEdit && (
@@ -86,7 +97,7 @@ export const TechQuoteItemProposals: React.FC<{
                 onClick={() =>
                   void run(async () => {
                     const r = await cableLibraryApi.acceptExactProposals(token, inquiryId);
-                    setData({ proposals: r.proposals, itemLists: r.itemLists });
+                    setData(r);
                     onBound(r.technical, `${r.accepted} item${r.accepted === 1 ? '' : 's'} took the cable named by their material number.`);
                     if (r.skipped.length) setNotice(`Not taken: ${r.skipped.map((s) => `item ${s.itemNo} (${s.reason})`).join('; ')}`);
                   }, 'The items were not added.')
@@ -104,7 +115,7 @@ export const TechQuoteItemProposals: React.FC<{
               onClick={() =>
                 void run(async () => {
                   const r = await cableLibraryApi.refreshProposals(token, inquiryId);
-                  setData({ proposals: r.proposals, itemLists: r.itemLists });
+                  setData(r);
                   setNotice(r.changed ? `${r.changed} item${r.changed === 1 ? '' : 's'} have new proposals (marked below).` : 'No proposal changed.');
                 }, 'The item lists were not rematched.')
               }
@@ -135,7 +146,7 @@ export const TechQuoteItemProposals: React.FC<{
               onClick={() =>
                 void run(async () => {
                   const r = await cableLibraryApi.readItemList(token, inquiryId, l.id);
-                  setData({ proposals: r.proposals, itemLists: r.itemLists });
+                  setData(r);
                   setNotice(r.items ? `${r.items} item${r.items === 1 ? '' : 's'} read from ${l.fileName}.` : r.warnings.join(' ') || 'No items were found in that file.');
                 }, 'The list could not be read.')
               }
@@ -180,24 +191,32 @@ export const TechQuoteItemProposals: React.FC<{
                       />
                     </label>
                   )}
-                  {p.candidates.map((c) => (
-                    <ProposedCableCard
-                      key={`${c.source}-${c.id}`}
-                      c={c}
-                      forLabel={`item ${p.itemNo}`}
-                      disabled={busy || !length.ok}
-                      onUse={
-                        canEdit
-                          ? () =>
-                              void run(async () => {
-                                const r = await cableLibraryApi.useProposal(token, inquiryId, p.id, { source: c.source, id: c.id, ...(length.metres ? { lengthMeters: length.metres } : {}) });
-                                setData({ proposals: r.proposals, itemLists: r.itemLists });
-                                onBound(r.technical, `Item ${p.itemNo} now has ${c.materialNumber ?? c.reference ?? 'the chosen cable'} on the quotation.`);
-                              }, 'The cable was not added.')
-                          : undefined
-                      }
-                    />
-                  ))}
+                  {p.candidates.map((c) => {
+                    const key = `${p.id}|${c.source}|${c.id}`;
+                    const lines = canEdit ? linesWith(c) : [];
+                    const choice = choices[key] ?? startChoice(lines);
+                    const updated = lines.find((l) => l.lineId === choice);
+                    return (
+                      <React.Fragment key={key}>
+                        <ProposedCableCard
+                          c={c}
+                          forLabel={`item ${p.itemNo}`}
+                          disabled={busy || !length.ok || (lines.length > 0 && !choice)}
+                          onUse={
+                            canEdit
+                              ? () =>
+                                  void run(async () => {
+                                    const r = await cableLibraryApi.useProposal(token, inquiryId, p.id, { source: c.source, id: c.id, ...(length.metres ? { lengthMeters: length.metres } : {}), ...lineChoiceInput(lines, choice) });
+                                    setData(r);
+                                    onBound(r.technical, updated ? `Line ${updated.lineNumber} took the length of item ${p.itemNo}.` : `Item ${p.itemNo} now has ${c.materialNumber ?? c.reference ?? 'the chosen cable'} on the quotation.`);
+                                  }, 'The cable was not added.')
+                              : undefined
+                          }
+                        />
+                        {lines.length > 0 && <ItemOnLineChoice id={key} material={c.materialNumber!} lines={lines} choice={choice} lengthMeters={length.metres ?? (statesLength(p) ? lengthMetersOf(p.quantity!, p.uom) : null)} onChoose={(v) => setChoices((all) => ({ ...all, [key]: v }))} />}
+                      </React.Fragment>
+                    );
+                  })}
                 </div>
               )}
             </div>

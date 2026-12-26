@@ -219,6 +219,17 @@ export async function joinSalesTeam(stamp: string, user: RequestActor, region: '
   return team.id;
 }
 
+/** One Technical Office team of these people (a Section Head acts for the own team). `deleteTechnicalOfficeTeam(stamp)` removes it. */
+export async function technicalOfficeTeam(stamp: string, region: 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA', ...users: RequestActor[]): Promise<string> {
+  const prisma = getPrisma()!;
+  const department = await prisma.orgDepartment.upsert({ where: { code: 'TECHNICAL_OFFICE' }, update: {}, create: { code: 'TECHNICAL_OFFICE', name: 'Technical Office' } });
+  const team = await prisma.orgTeam.create({
+    data: { departmentId: department.id, code: `TO-${region}-${stamp}`, name: `Technical Office ${region} ${stamp}`, marketRegion: region, members: { create: users.map((u) => ({ userId: u.id!, position: 'ENGINEER' })) } },
+  });
+  return team.id;
+}
+export const deleteTechnicalOfficeTeams = (stamp: string) => getPrisma()!.orgTeam.deleteMany({ where: { code: { startsWith: 'TO-', endsWith: `-${stamp}` } } });
+
 /** Removes the Sales teams joinSalesTeam made for this stamp (their members first). */
 export async function deleteSalesTeams(stamp: string): Promise<void> {
   const prisma = getPrisma()!;

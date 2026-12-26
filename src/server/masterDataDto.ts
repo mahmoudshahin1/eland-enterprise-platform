@@ -27,6 +27,7 @@ export function cableFromRow(row: {
   weight: unknown;
   status: string;
   sourceBatch: string | null;
+  updatedAt?: Date | null;
 }): MasterCableCatalogItem {
   const cross = row.conductorSize ? Number(row.conductorSize) : 0;
   return {
@@ -48,6 +49,7 @@ export function cableFromRow(row: {
     elandItemNumber: row.elandItemNumber || undefined,
     sourceBatch: row.sourceBatch || undefined,
     status: row.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+    ...(row.updatedAt ? { updatedAt: row.updatedAt.toISOString() } : {}),
   };
 }
 

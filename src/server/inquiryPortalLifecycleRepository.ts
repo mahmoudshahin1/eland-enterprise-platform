@@ -649,10 +649,10 @@ export async function copyInquiryToNewVersion(
         },
         include: inquiryInclude(),
       });
-      // A Sales quotation may be the customer's files only, so its files go with it to the new version (the files the
-      // Technical Office kept internal stay on the version they were added to). An Eland (VIP) inquiry copies as before.
+      // A Sales quotation may be the customer's files only, so its files go with it to the new version, with who sees each one: an internal
+      // file of the Technical Office or Costing goes along and stays internal. An Eland (VIP) inquiry copies as before.
       if (isSalesQuotationRecord(locked.commercialMetadata)) {
-        const files = await tx.commercialInquiryAttachment.findMany({ where: { inquiryId: locked.id, visibility: { not: 'INTERNAL' } }, orderBy: { createdAt: 'asc' } });
+        const files = await tx.commercialInquiryAttachment.findMany({ where: { inquiryId: locked.id }, orderBy: { createdAt: 'asc' } });
         for (const { id: _id, inquiryId: _inquiryId, ...file } of files) {
           await tx.commercialInquiryAttachment.create({ data: { ...file, inquiryId: made.id } });
         }

@@ -1,5 +1,5 @@
 /** The words the cable import screen uses for states and fields. */
-import type { CableImportDecisionResult } from '../../../services/cableImportApiService';
+import type { CableImportBatchView, CableImportDecisionResult, QuotationCableWaiting } from '../../../services/cableImportApiService';
 
 export const STATUS_LABEL: Record<string, string> = {
   PENDING_APPROVAL: 'Waiting for approval',
@@ -44,6 +44,17 @@ export function decidedSentence(decision: 'APPROVE' | 'REJECT', r: CableImportDe
   const materials = r.newMaterials?.length ? ` ${plural(r.newMaterials.length, 'new material', 'new materials')} added without a price: ${r.newMaterials.join(', ')}.` : '';
   const corrected = r.corrected?.length ? ` The corrected BOM is the next version of ${r.corrected.map((c) => `${c.materialNumber} (version ${c.versionNo})`).join(', ')}.` : '';
   return `${cables}${corrected}${drums ? ` ${drums}` : ''}${tds}${materials}`;
+}
+
+/** What waits in the queue, each cable once: what the reader decides, or everything for who decides none. */
+export function queueWords(batches: CableImportBatchView[], built: QuotationCableWaiting[]): string {
+  const numbers = (mine: boolean) => new Set([
+    ...batches.filter((b) => !mine || b.canDecide).flatMap((b) => b.rows.filter((r) => r.status === 'PENDING_APPROVAL').map((r) => r.materialNumber.toUpperCase())),
+    ...built.filter((c) => !mine || c.canDecide).map((c) => c.materialNumber.toUpperCase()),
+  ]).size;
+  const mine = numbers(true);
+  const all = numbers(false);
+  return mine ? `${plural(mine, 'cable waits', 'cables wait')} for your decision` : all ? `${plural(all, 'cable waits', 'cables wait')}` : 'Nothing waits';
 }
 
 /** The quiet link-like button of the queue. */

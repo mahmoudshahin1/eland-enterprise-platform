@@ -4,13 +4,14 @@ import { useAuth } from '../../../context/AuthContext';
 import { HttpError } from '../../../api/httpClient';
 import { cableImportApi, type CableImportBatchView, type CableImportRowView, type NotTakenCable, type QuotationCableWaiting } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
+import { cableLibraryApi } from '../../../services/cableLibraryApiService';
 import { fileToBase64 } from '../../../services/rfqIntakeApiService';
 import { CableImportBatch } from './CableImportBatch';
 import { CableImportChangeList } from './CableImportChangeList';
 import type { TdsActions } from './CableImportRowTds';
-import { CablesFromQuotations } from './CablesFromQuotations';
+import { CablesFromQuotations, type BuiltCableActions } from './CablesFromQuotations';
 import { CableImportUpload, type CableImportFiles } from './CableImportUpload';
-import { decidedSentence, stagedSentence } from './cableImportLabels';
+import { decidedSentence, queueWords, stagedSentence } from './cableImportLabels';
 import { useTdsUploads } from './useTdsUploads';
 
 /** New cables, and cables the import changes nothing on (their TDS): what "Upload and add to master" adds without a look at a difference. */
@@ -19,7 +20,8 @@ const addsWithoutLooking = (r: CableImportRowView) => r.status === 'PENDING_APPR
 /**
  * R13-9 (D6): the cable import. Every file at once (the cables are STAGED, usable nowhere), and the queue where a Technical Office manager or
  * Section Head adds them to the Cable Master or rejects them, their own uploads included. They may also add the new cables with the upload; a
- * change to a cable that is already there always waits in the queue, where the difference is shown. The server checks the same rules again.
+ * change to a cable that is already there always waits in the queue, where the difference is shown. The cables built on quotations wait in the
+ * same queue. The server checks the same rules again.
  */
 export const TechnicalOfficeCableImport: React.FC = () => {
   const { jwtToken } = useAuth();
@@ -123,6 +125,23 @@ export const TechnicalOfficeCableImport: React.FC = () => {
       await load();
     }, 'The files were not uploaded.');
 
+  const built = queue?.quotationCables ?? [];
+  /** A cable built on a line: decided with what this screen shows of it; read again after a refusal, which usually means it changed. */
+  const decideBuilt = (work: () => Promise<unknown>, done: string) =>
+    run(async () => {
+      try {
+        await work();
+        setNotice(done);
+      } finally {
+        await load();
+      }
+    }, 'The decision was not saved.');
+  const seenOf = (c: QuotationCableWaiting) => ({ materialNumber: c.materialNumber, builtAt: c.builtAt, cableUpdatedAt: c.cableUpdatedAt });
+  const builtActions: BuiltCableActions = {
+    onAdd: (c) => decideBuilt(() => cableLibraryApi.approveNewCable(token, c.inquiryId, c.lineId, seenOf(c)), `Cable ${c.materialNumber} added to the Cable Master.`),
+    onReturn: (c, reason) => decideBuilt(() => cableLibraryApi.returnNewCable(token, c.inquiryId, c.lineId, { ...seenOf(c), reason }), `Cable ${c.materialNumber} was returned to its engineer. The quotation goes on.`),
+  };
+
   const acceptWeight = () => {
     const taken = notTaken.filter((n) => n.canAccept);
     const names = new Set(taken.flatMap((n) => n.fileName.split(', ')));
@@ -144,11 +163,13 @@ export const TechnicalOfficeCableImport: React.FC = () => {
         onSend={send}
       />
 
-      {(queue?.quotationCables ?? []).length > 0 && <CablesFromQuotations cables={queue!.quotationCables!} canAdd={queue!.canAddToMaster === true} />}
-
       <div className="space-y-3">
-        <h3 className="font-bold text-ink">Approval queue</h3>
-        {queue && queue.batches.length === 0 && <p className="text-[12px] text-slate-600">No import has been uploaded yet.</p>}
+        <div>
+          <h3 className="font-bold text-ink">Approval queue</h3>
+          {queue && <p className="text-[12px] text-slate-600" data-testid="cable-queue-count">{queueWords(queue.batches, built)}</p>}
+        </div>
+        {built.length > 0 && <CablesFromQuotations cables={built} busy={busy || uploads.running} actions={builtActions} />}
+        {queue && queue.batches.length === 0 && built.length === 0 && <p className="text-[12px] text-slate-600">No import has been uploaded yet.</p>}
         {queue?.batches.map((b) => <CableImportBatch key={b.id} token={token} b={b} busy={busy || uploads.running} queueLoad={queueLoad} onDecide={decide} tdsActions={tdsActions} uploads={uploads} />)}
       </div>
 

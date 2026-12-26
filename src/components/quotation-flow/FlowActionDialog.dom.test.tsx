@@ -80,6 +80,23 @@ describe('Delegate dialog on screen', { skip }, () => {
     await ui.unmount();
   });
 
+  it('a Section Head is offered the own team only to assign to; delegating stays open to every engineer', async () => {
+    const marked = ENGINEERS.map((e) => ({ ...e, inMyTeam: e.marketRegion === 'EXPORT_EUROPE' }));
+    dom.restore();
+    dom = installDom((call) => (call.url.endsWith('/api/quotation-flow/engineers') ? { body: { engineers: marked } } : undefined));
+    try {
+      for (const [action, ids] of [['assign', ['e-eu-2', 'e-eu-1']], ['delegate', ['e-eu-2', 'e-eu-1', 'e-afr-1', 'mgr']]] as const) {
+        const ui = await mount(<FlowActionDialog token="tok" inquiryId="inq-1" action={action} marketRegion={'EXPORT_EUROPE'} onClose={() => undefined} onDone={() => undefined} />);
+        await ui.waitFor(() => document.querySelectorAll('optgroup').length > 0, 'the engineer list');
+        assert.deepEqual([...document.querySelectorAll('optgroup option')].map((o) => (o as HTMLOptionElement).value), ids, action);
+        await ui.unmount();
+      }
+    } finally {
+      dom.restore();
+      dom = installDom(route);
+    }
+  });
+
   it('the Release dialog says when some cables have no technical offer (TDS), and that it does not stop the release', async () => {
     const hint = (el: ReturnType<typeof mount> extends Promise<infer T> ? T : never) => el.byTestId('flow-action-hint').textContent ?? '';
     const normal = await mount(<FlowActionDialog token="tok" inquiryId="inq-1" action="release" onClose={() => undefined} onDone={() => undefined} />);

@@ -114,7 +114,8 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       quotationFlowApi.rejectReasons(token).then(setRejectReasons).catch((e) => setError(flowErrorMessage(e)));
     }
     if (action && NEEDS_PERSON[action]) {
-      quotationFlowApi.engineers(token).then(setEngineers).catch((e) => setError(flowErrorMessage(e)));
+      // A Section Head assigns to the own team only (the server refuses the others); delegating is open to every engineer.
+      quotationFlowApi.engineers(token).then((list) => setEngineers(action === 'assign' ? list.filter((e) => e.inMyTeam !== false) : list)).catch((e) => setError(flowErrorMessage(e)));
     }
   }, [action, token, marketRegion, priority]);
 

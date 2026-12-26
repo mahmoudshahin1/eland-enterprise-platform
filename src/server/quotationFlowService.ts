@@ -6,6 +6,8 @@
  * notifications (bell + email, and WhatsApp once it is set up).
  */
 
+import { sectionHeadTeamOf } from './technicalOfficeSectionHead';
+import { SECTION_HEAD_NEEDS_TEAM, type SectionHeadTeam, sectionHeadAssignRefusal } from '../domain/technicalOfficeSectionHead';
 import { QUOTATION_FREIGHT_META_KEY } from '../domain/costing/quotationFreight';
 import { appendServerAudit } from './serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
@@ -215,6 +217,7 @@ export async function listTechnicalOfficeEngineers(actor: RequestActor) {
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees the engineer list.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
+  const team = await sectionHeadTeamOf(actor);
   const rows = await prisma.userAccount.findMany({
     where: { isActive: true, isLocked: false, roles: { some: { role: { code: { in: ENGINEER_ROLES } } } } },
     select: {
@@ -227,13 +230,15 @@ export async function listTechnicalOfficeEngineers(actor: RequestActor) {
     orderBy: { fullName: 'asc' },
   });
   return rows.map((r) => {
-    const team = r.orgTeamMemberships.find((m) => m.team.department.code === 'TECHNICAL_OFFICE')?.team;
+    const own = r.orgTeamMemberships.find((m) => m.team.department.code === 'TECHNICAL_OFFICE')?.team;
     return {
       id: r.id,
       name: r.fullName || r.email,
       isManager: r.roles.some((x) => x.role.code === 'TECHNICAL_OFFICE_MANAGER'),
-      teamName: team?.name ?? null,
-      marketRegion: team?.marketRegion ?? null,
+      teamName: own?.name ?? null,
+      marketRegion: own?.marketRegion ?? null,
+      /** For a Section Head only: whether they may assign to this person (the own team). */
+      ...(team === undefined ? {} : { inMyTeam: Boolean(team?.memberUserIds.includes(r.id)) }),
     };
   });
 }
@@ -603,10 +608,12 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     // Counted on its own: a relation _count in loadVersion makes Postgres count the lines of every version.
     const lineCount = await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } });
     // Sales may send the customer's request as files only; the Technical Office adds the cables from them.
-    if (lineCount === 0 && (await prisma.commercialInquiryAttachment.count({ where: { inquiryId: version.id } })) === 0) {
+    if (lineCount === 0 && (await prisma.commercialInquiryAttachment.count({ where: { inquiryId: version.id, visibility: { not: 'INTERNAL' } } })) === 0) {
       throw new QuotationFlowError("Attach the customer's request, or add a cable, before sending to the Technical Office.", 'VALIDATION_FAILED');
     }
   }
+  // Read with every step, never from the screen: the mark and the team are the database's.
+  const sectionHead = action === 'assign' ? await sectionHeadTeamOf(actor) : undefined;
   if ((action === 'assign' || action === 'delegate') && targetUserId && !(await isActiveTechnicalOfficeUser(targetUserId))) {
     throw new QuotationFlowError('That person is not an active Technical Office engineer.', 'VALIDATION_FAILED');
   }
@@ -630,6 +637,7 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
       rejectReasonCode: rejectReason?.code ?? (typeof request.rejectReasonCode === 'string' ? request.rejectReasonCode : null),
       previousEngineerId: action === 'send_to_technical_office' ? await previousEngineer(version) : null,
       salesOwner: action === 'send_to_technical_office' ? await salesOwnerForSend(version, who) : undefined,
+      sectionHeadRefusal: sectionHead === undefined ? undefined : sectionHeadAssignRefusal(sectionHead, { holderUserId: state.holderUserId, marketRegion: version.marketRegion }, targetUserId),
     });
   } catch (err) {
     if (err instanceof FlowRuleError) throw new QuotationFlowError(err.message, err.code);
@@ -943,7 +951,9 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       onSalesPath: canJoinPath(version),
       ownerUserIds: [],
     }) === null;
-  const possible = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner }) : [];
+  const sectionHead = canAct && state.stage === 'TECHNICAL_OFFICE' ? await sectionHeadTeamOf(actor) : undefined;
+  const sectionHeadRefusal = sectionHead === undefined ? undefined : sectionHeadAssignRefusal(sectionHead, { holderUserId: state.holderUserId, marketRegion: version.marketRegion });
+  const possible = canAct ? availableFlowActions(state, who.id, who.roles, { salesOwner, sectionHeadRefusal }) : [];
   // Send back to Costing removes the draft offer, so it is offered to whoever may price it, and not once an offer was issued.
   const mayReturn =
     !possible.includes('return_to_costing') ||
@@ -1116,6 +1126,8 @@ export interface FlowListFilter {
    * for held by anyone. Set by the server (the Assign screen's team filter), never read from a query.
    */
   holderIds?: string[] | 'any';
+  /** Scope team: the own team of a Section Head. Set by the server, never read from a query. */
+  ownTeam?: SectionHeadTeam;
   /** Scope done_since: the start of the period (finishing steps on or after it). Set by the server, never read from a query. */
   doneSince?: Date;
   /** Technical Office lists: last sent to the office before this Cairo day (YYYY-MM-DD), e.g. "in the box since yesterday". */
@@ -1388,6 +1400,11 @@ async function finishedTodayInquiryIds(since: Date, actions: readonly string[], 
 
 export const ROUND_REF_SELECT = { id: true, inquiryId: true, inquiryGroupKey: true, sentToTechnicalOfficeAt: true } satisfies Prisma.QuotationFlowSelect;
 
+/** What a Section Head's team holds, and what waits in the box for its region (the rule of sectionHeadQuotationRefusal). */
+const teamWorkWhere = (team: SectionHeadTeam): Prisma.QuotationFlowWhereInput => ({
+  OR: [{ holderUserId: { in: [...team.memberUserIds] } }, { holderUserId: null, inquiry: { marketRegion: { in: [...team.regions] } } }],
+});
+
 function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActorRoles }) {
   switch (scope) {
     case 'box':
@@ -1424,6 +1441,7 @@ function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActor
  * - done: the Technical Office finished its round (released, returned to Sales or rejected)
  * - done_today: finished today (an engineer sees their own; the manager sees all)
  * - returned: back with Sales now, waiting for Sales to change and resend it
+ * - team: a Section Head's own team: what its people hold, and what waits in the box for the team's region
  *
  * "Late only" (the round passed 3 working days, hold and Sales time left out) cannot be one SQL
  * condition, because the counter skips weekends and hold time. The database first keeps only
@@ -1437,8 +1455,12 @@ export async function listTechnicalOfficeQuotations(filter: FlowListFilter, acto
   const who = requireActor(actor);
   if (!who.roles.technicalOffice) throw new QuotationFlowError('Only the Technical Office sees this box.', 'FORBIDDEN');
   const { page, pageSize, skip, take } = pageArgs(filter);
-  const result = await technicalOfficeListWindow({ ...filter, holderIds: undefined }, who, skip, take);
-  return { page, pageSize, ...result };
+  const team = await sectionHeadTeamOf(actor);
+  if (filter.scope === 'team' && !team) throw new QuotationFlowError(team === null ? SECTION_HEAD_NEEDS_TEAM : 'Only a Section Head opens the list of the own team.', 'FORBIDDEN');
+  const result = await technicalOfficeListWindow({ ...filter, holderIds: undefined, ownTeam: filter.scope === 'team' ? team! : undefined }, who, skip, take);
+  if (!team) return { page, pageSize, ...result };
+  // A Section Head's own team: the rows they may assign say so.
+  return { page, pageSize, ...result, rows: result.rows.map((r) => ({ ...r, canAssign: sectionHeadAssignRefusal(team, r) === null })) };
 }
 
 /**
@@ -1462,6 +1484,7 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   // R13-15: `?state=` lists what a dashboard card counted, in place of the scope above; every other filter still applies.
   const stateList = await officeListWhere(filter, who, cairoDayStart, now);
   const and: Prisma.QuotationFlowWhereInput[] = stateList ? [stateList] : [doneToday || scopeName === 'received_today' ? {} : { inquiry: LIVE_INQUIRY }, scope.where];
+  if (filter.ownTeam) and.push(teamWorkWhere(filter.ownTeam));
   if (scopeName === 'received_today' || scopeName === 'received_today_open') {
     // The manager's "Received today" rings: every version sent to the office today, done or not.
     const sent = await prisma.quotationFlowEvent.findMany({
@@ -2187,6 +2210,7 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
     return Boolean(myCounters.get(r.id)?.closeToLimit);
   }).length;
   const oldestHeld = [...myHeld].sort((a, b) => (myCounters.get(b.id)?.days ?? 0) - (myCounters.get(a.id)?.days ?? 0))[0];
+  const sectionHead = await sectionHeadFigures(actor);
   const lateRows = late.rows.filter((r) => late.counters.get(r.id)?.late);
   const mineInProgress = countBy(mine, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'IN_PROGRESS');
   const mineOnHold = countBy(mine, (g) => g.stage === 'TECHNICAL_OFFICE' && g.toStatus === 'ON_HOLD');
@@ -2215,7 +2239,23 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
       : null,
     /** VIP custom cable requests assigned to me and still with the office. */
     myVipRequests: myVip,
+    /** Only for a Section Head. */
+    ...(sectionHead ? { sectionHead } : {}),
   };
+}
+
+/** A Section Head's figures: the own team's open quotations and the cables waiting for their decision; or why there are none. */
+async function sectionHeadFigures(actor: RequestActor): Promise<{ teamOpen: number; cablesWaiting: number; note: string | null } | null> {
+  const team = await sectionHeadTeamOf(actor);
+  if (team === undefined) return null;
+  if (team === null) return { teamOpen: 0, cablesWaiting: 0, note: SECTION_HEAD_NEEDS_TEAM };
+  // Loaded when needed: the cable library reads this module.
+  const { countCablesToDecide } = await import('./cableLibrary/quotationCablesWaiting');
+  const [teamOpen, cablesWaiting] = await Promise.all([
+    prismaOrThrow().quotationFlow.count({ where: { AND: [{ inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } }, teamWorkWhere(team)] } }),
+    countCablesToDecide(actor),
+  ]);
+  return { teamOpen, cablesWaiting, note: null };
 }
 
 const MANAGER_CACHE_MS = 10_000;

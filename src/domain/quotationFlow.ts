@@ -196,6 +196,11 @@ export interface FlowActionInput {
    * of it, or created its first version). Left out when the caller does not know it.
    */
   salesOwner?: boolean;
+  /**
+   * assign, by a Section Head (technicalOfficeSectionHead.ts): null when the quotation and the engineer are of the own team, else why not.
+   * Left out for everyone else.
+   */
+  sectionHeadRefusal?: string | null;
 }
 
 export const SEND_TO_TECHNICAL_OFFICE_OWNER_ONLY = "Only the quotation's Sales owner sends it to the Technical Office.";
@@ -318,7 +323,12 @@ export function planFlowTransition(state: FlowState, input: FlowActionInput): Fl
       };
     }
     case 'assign': {
-      if (!roles.technicalOfficeManager) throw new FlowRuleError('Only the Technical Office manager assigns quotations.', 'FORBIDDEN');
+      // A Section Head assigns the own team's quotations to the own team's engineers; the manager assigns every one.
+      if (!roles.technicalOfficeManager) {
+        const headOfTeam = roles.technicalOffice && input.sectionHeadRefusal !== undefined;
+        if (!headOfTeam) throw new FlowRuleError('Only the Technical Office manager assigns quotations.', 'FORBIDDEN');
+        if (input.sectionHeadRefusal) throw new FlowRuleError(input.sectionHeadRefusal, 'FORBIDDEN');
+      }
       requireStage(state, ['TECHNICAL_OFFICE'], 'Assign');
       requireStatus(state, TO_ACTIVE, 'Assign');
       if (!input.targetUserId) throw new FlowRuleError('Choose the engineer to assign.', 'ASSIGNEE_REQUIRED');
@@ -456,10 +466,10 @@ export function availableFlowActions(
   state: FlowState,
   actorUserId: string,
   roles: FlowActorRoles,
-  context: { salesOwner?: boolean } = {}
+  context: { salesOwner?: boolean; sectionHeadRefusal?: string | null } = {}
 ): FlowAction[] {
   const probe: Partial<Record<FlowAction, Partial<FlowActionInput>>> = {
-    assign: { targetUserId: '__probe__' },
+    assign: { targetUserId: '__probe__', sectionHeadRefusal: context.sectionHeadRefusal },
     delegate: { targetUserId: '__probe__' },
     reject: { rejectReasonCode: '__probe__' },
     procurement_reply: { answer: 'AVAILABLE' },

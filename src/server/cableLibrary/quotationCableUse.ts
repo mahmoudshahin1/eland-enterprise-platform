@@ -49,11 +49,17 @@ export async function lineMasterStates(db: Db, inquiryId: string): Promise<Map<s
     where: { inquiryId, cableImportRow: { status: { in: ['PENDING_APPROVAL', 'REJECTED'] } } },
     select: { id: true, materialNumber: true, cableVersion: { select: { status: true } }, cableImportRow: { select: { materialNumber: true, status: true, decisionReason: true } } },
   });
-  return new Map(lines.flatMap((l): Array<[string, { state: LineMasterState; reason: string | null }]> => {
+  // A cable built on the line and returned to its engineer says so in the same way as an upload.
+  const built = await db.commercialInquiryLine.findMany({ where: { inquiryId, configurationPayload: { path: ['toNewCable', 'status'], equals: 'PENDING_APPROVAL' } }, select: { id: true, materialNumber: true, configurationPayload: true } });
+  const returned = built.flatMap((l): Array<[string, { state: LineMasterState; reason: string | null }]> => {
+    const back = pendingCableOnLine(l)?.returned;
+    return back ? [[l.id, { state: 'RETURNED', reason: back.reason }]] : [];
+  });
+  return new Map([...returned, ...lines.flatMap((l): Array<[string, { state: LineMasterState; reason: string | null }]> => {
     const row = l.cableImportRow!;
     if (row.materialNumber !== l.materialNumber) return [];
     const proposed = l.cableVersion?.status === 'PROPOSED';
     if (row.status === 'REJECTED') return [[l.id, { state: 'RETURNED', reason: row.decisionReason }]];
     return [[l.id, { state: proposed ? 'NEW_BOM_WAITING' : 'NOT_IN_MASTER', reason: null }]];
-  }));
+  })]);
 }

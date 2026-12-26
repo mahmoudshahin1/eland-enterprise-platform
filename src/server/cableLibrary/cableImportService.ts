@@ -26,7 +26,7 @@ import { appendServerAuditTx } from '../serverAudit';
 import { createUserNotification } from '../userNotificationService';
 import { validateEnglishOnlyText } from '../../domain/englishOnlyValidation';
 import {
-  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, repeatedBomLineProblems, importApprovalBlockers, cableImportDecisionGate, canSeeCableImports,
+  IMPORT_BOM_COLUMNS, IMPORT_BOM_SHEET, IMPORT_CABLE_COLUMNS, IMPORT_CABLES_SHEET, repeatedBomLineProblems, importApprovalBlockers, canSeeCableImports,
   canUploadCableImport, proposedBomChangeOf, proposedChangeOf, readImportBomLines, readImportCableRows, type CableImportBatchView, type CableImportRowView, type CurrentBomLine, type ImportBomLine,
 } from '../../domain/cableLibrary/cableImport';
 import { buildImportRowReview, liveImportChange, type ImportRowReview } from '../../domain/cableLibrary/cableImportReview';
@@ -36,6 +36,7 @@ import { scheduleRematchAfterImport } from './cableProposalService';
 import { applyImportRowToExistingCable } from './cableImportApply';
 import { batchLiveState, bomSignature, comparedCablesOf, currentBomLinesOf, masterNumbersOf, rawMaterialsOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
 import { activeCableApprovers, tellCableApprovers } from './cableApprovers';
+import { cableMasterRightsOf } from './cableMasterRights';
 import { cablesWaitingOnQuotations, type QuotationCableWaiting } from './quotationCablesWaiting';
 import { addNewMaterials, createImportedCables } from './cableImportNewCables';
 import { followApprovedProposal, pendingMasters, publishQuotationCables } from './quotationCableMaster';
@@ -44,7 +45,6 @@ import { tdsViewsOf } from './cableImportTdsViews';
 import { approveCableDrumLists, approveDrumRows, drumApprovalRefusals, lockDrums } from './cableImportDrumApproval';
 import { readDrumSheets, stagedDrumRows } from './cableImportDrumStaging';
 import { drumFingerprint, drumLiveState, drumReviewsOf, drumViewsOf } from './cableImportDrumState';
-import { getAdminSetting } from '../platform/settingsRegistry';
 import { appendAudit } from '../../platform/audit/auditLogService';
 import { IMPORT_CABLE_DRUMS_SHEET, IMPORT_CABLE_DRUM_COLUMNS, IMPORT_DRUMS_SHEET, IMPORT_DRUM_COLUMNS, groupByCable } from '../../domain/cableLibrary/importDrumSheets';
 import type { ImportCableDrumReview, ImportDrumReview } from '../../domain/cableLibrary/importDrumReview';
@@ -70,11 +70,6 @@ function db() {
 }
 
 const rolesOf = (actor: RequestActor): string[] => [...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])];
-
-/** `ownUploadAllowed`: the business rule as Administration has it now. */
-const decisionGateOf = (actor: RequestActor, uploadedByUserId: string | null, ownUploadAllowed: boolean) =>
-  cableImportDecisionGate({ roleCodes: rolesOf(actor), isSectionHead: actor.technicalOfficeSectionHead, ownUploadBlocked: !ownUploadAllowed && uploadedByUserId === actor.id });
-const mayAddOwnUpload = () => getAdminSetting<boolean>('cables.approverMayAddOwnUpload');
 
 function assertSignedIn(actor: RequestActor) {
   if (!actor.id) throw issue('UNAUTHORIZED', 'Sign in is required.');
@@ -316,9 +311,9 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
     const change = r.existingMaterial && cable ? liveImportChange(stagedValuesOf(r.params), bom, { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] }) : null;
     return { proposedChange: change, cannotApprove };
   };
-  const ownUploadAllowed = await mayAddOwnUpload();
+  const rights = await cableMasterRightsOf(actor);
   const views = batches.map((b): CableImportBatchView => {
-    const gate = decisionGateOf(actor, b.uploadedByUserId, ownUploadAllowed);
+    const gate = rights.of(b.uploadedByUserId);
     const rows = b.rows.map((r): CableImportRowView => ({
       id: r.id, sheetRow: r.sheetRow, materialNumber: r.materialNumber, c2No: r.c2No, designation: r.designation, existingMaterial: r.existingMaterial,
       ...stateNow(r),
@@ -333,6 +328,8 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       id: b.id, fileName: b.fileName, uploadedByName: b.uploadedByName, uploadedByYou: b.uploadedByUserId === actor.id, createdAt: b.createdAt.toISOString(), status: b.status,
       decidedByName: b.decidedByName, decidedAt: b.decidedAt ? b.decidedAt.toISOString() : null, decisionReason: b.decisionReason,
       canDecide: gate.allowed && waitingItems > 0,
+      // Said to a Section Head and a manager; an engineer decides none.
+      ...(!gate.allowed && rights.mayDecide && waitingItems > 0 ? { cannotDecide: gate.reason } : {}),
       quotation: b.inquiry ? { inquiryId: b.inquiry.id, inquiryNumber: b.inquiry.inquiryNumber, customerName: b.inquiry.customerName } : null,
       pendingRows, readNotes: readNotesOf(b.readNotes, waitingItems), rows,
       ...(drums.length ? { drums } : {}),
@@ -341,7 +338,7 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       canChangeTds: pendingRows > 0 && (b.uploadedByUserId === actor.id || canUploadCableImport(rolesOf(actor))),
     };
   });
-  return { quotationCables: await cablesWaitingOnQuotations(prisma), canAddToMaster: ownUploadAllowed && decisionGateOf(actor, null, true).allowed, batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
+  return { quotationCables: await cablesWaitingOnQuotations(prisma, rights), canAddToMaster: rights.own.allowed, batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
 }
 
 /**
@@ -437,7 +434,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, uploadedByName: true, fileName: true } });
   if (!batch) throw issue('NOT_FOUND', 'That import was not found.');
-  const gate = decisionGateOf(actor, batch.uploadedByUserId, await mayAddOwnUpload());
+  const gate = (await cableMasterRightsOf(actor)).of(batch.uploadedByUserId);
   if (!gate.allowed) throw issue('UNAUTHORIZED', gate.reason!);
   const decision = String(body.decision ?? '').toUpperCase();
   if (decision !== 'APPROVE' && decision !== 'REJECT') throw issue('VALIDATION_FAILED', 'Choose Approve or Reject.');

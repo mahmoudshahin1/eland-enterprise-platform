@@ -138,6 +138,8 @@ export interface MasterCableCatalogItem {
   priceConfigured?: boolean;
   elandItemNumber?: string;
   sourceBatch?: string;
+  /** The cable's last change when it was read: sent back with an edit, so an edit does not undo a change made meanwhile. */
+  updatedAt?: string;
   status?: 'ACTIVE' | 'INACTIVE' | 'SUPERSEDED';
   family?: string | null;
   insulation?: string | null;

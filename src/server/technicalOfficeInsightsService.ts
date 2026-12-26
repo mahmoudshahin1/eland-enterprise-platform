@@ -13,12 +13,15 @@ import {
 import { todayForecast, DAY_MS, cairoYmd } from '../domain/technicalOfficeMetrics';
 import type { AssignView } from '../domain/technicalOfficeAssign';
 import { LIVE_INQUIRY, QuotationFlowError, cairoStartOfToday, prismaOrThrow, getTechnicalOfficeManagerDashboard, requireActor } from './quotationFlowService';
+import { countCablesToDecide } from './cableLibrary/quotationCablesWaiting';
 import { readVipAssignRows } from './technicalOfficeAssignService';
 
 /** Where a click on an attention item goes: a card of the live dashboard or of the Assign screen. */
 export type AttentionTarget =
   | { screen: 'live'; card: 'late' | 'atProcurement' | 'returnedToSales' | 'inBox' }
-  | { screen: 'assign'; view: AssignView; source?: 'SALES' | 'VIP'; sentBefore?: string };
+  | { screen: 'assign'; view: AssignView; source?: 'SALES' | 'VIP'; sentBefore?: string }
+  /** The one approval queue of cables (Technical Office, Cable import). */
+  | { screen: 'cables' };
 
 export interface AttentionItem {
   key: string;
@@ -135,7 +138,8 @@ export async function getTechnicalOfficeManagerInsights(actor: RequestActor, now
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager sees this dashboard.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
-  const [dashboard, vip, waitingSinceYesterday, neck] = await Promise.all([
+  const [cablesWaiting, dashboard, vip, waitingSinceYesterday, neck] = await Promise.all([
+    countCablesToDecide(actor),
     getTechnicalOfficeManagerDashboard(actor),
     readVipAssignRows(now),
     prisma.quotationFlow.count({
@@ -159,6 +163,7 @@ export async function getTechnicalOfficeManagerInsights(actor: RequestActor, now
     { key: 'near', label: 'Close to the limit', detail: 'Within a working day of 3 days, or VIP at risk', count: s.nearLimit + vipCountsNear, tone: 'warning', target: { screen: 'assign', view: 'near_limit' } },
     { key: 'waitingBox', label: 'In the box since yesterday', detail: 'Nobody took them yet', count: waitingSinceYesterday, tone: 'warning', target: { screen: 'assign', view: 'unassigned', source: 'SALES', sentBefore: cairoYmd(now) } },
     { key: 'vipUnassigned', label: 'VIP requests without an engineer', detail: 'Assign them from the Assign screen', count: vipCounts.unassigned, tone: 'warning', target: { screen: 'assign', view: 'unassigned', source: 'VIP' } },
+    { key: 'cables', label: 'Cables waiting for approval', detail: 'To be added to the Cable Master', count: cablesWaiting, tone: 'warning', target: { screen: 'cables' } },
     { key: 'procurement', label: 'Waiting on Procurement', detail: 'Material availability asked', count: s.atProcurement, tone: 'info', target: { screen: 'live', card: 'atProcurement' } },
     { key: 'sales', label: 'Waiting on Sales', detail: 'Returned to Sales for changes', count: s.returnedToSales, tone: 'info', target: { screen: 'live', card: 'returnedToSales' } },
   ];

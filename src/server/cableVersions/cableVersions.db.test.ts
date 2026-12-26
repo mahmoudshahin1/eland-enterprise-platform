@@ -168,6 +168,29 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       assert.equal((await listCableVersions(m)).length, 1);
     });
 
+    it('an edit does not undo a change made since the cable was opened (an import approved at the same time)', async () => {
+      const prisma = getPrisma()!;
+      const m = await cable('MEAN');
+      const who = { id: people.mgr1.id, name: people.mgr1.name };
+      const opened = (await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: m } })).updatedAt.toISOString();
+      await prisma.cableMaster.update({ where: { materialNumber: m }, data: { weight: 9400, sheath: 'LSHF' } });
+      const err = await refusal(updateCable(m, { description: 'Edited', updatedAt: opened }, who));
+      assert.deepEqual([err.code, /changed after you opened it .*Nothing was saved\. Reload it/.test(err.message)], ['CONFLICT', true]);
+      const now = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: m } });
+      assert.deepEqual([Number(now.weight), now.sheath, now.description === 'Edited'], [9400, 'LSHF', false]);
+      const saved = await updateCable(m, { description: 'Edited', updatedAt: now.updatedAt.toISOString() }, who);
+      assert.equal(saved!.description, 'Edited');
+      // The approval holds the cable's row while the edit is on its way: the edit waits, then sees the change and is refused.
+      let edit!: Promise<Error>;
+      await prisma.$transaction(async (tx) => {
+        await tx.cableMaster.update({ where: { materialNumber: m }, data: { weight: 9500 } });
+        edit = refusal(updateCable(m, { approxWeightKgKm: 9000 }, who));
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      assert.match((await edit).message, /changed after you opened it/);
+      assert.equal(Number((await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: m } })).weight), 9500);
+    });
+
     it('never two current versions of a cable', async () => {
       const m = await cable('TWO');
       const err = await refusal(getPrisma()!.cableVersion.create({ data: { cableMaterialNumber: m, versionNo: 2, validFrom: new Date(), snapshot: {}, reason: 'x' } }));
@@ -267,6 +290,25 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       assert.equal(stored.costingReadinessStatus, 'STALE');
       assert.equal(stored.materialCost, null);
       assert.match((await refusal(useLatestCableVersionOnLine(inquiry.id, line.id, { expectedLatestVersionNo: 2 }, people.eng1))).message, /already uses the latest/);
+    });
+
+    it('only the current offer moves with the line; the offers before it and the older versions of the request keep the version they were made with', async () => {
+      const prisma = getPrisma()!;
+      const m = await cable('ULO');
+      const { inquiry, line } = await heldQuotation(m);
+      const v1 = (await currentCableVersion(m))!.id;
+      const older = await prisma.commercialInquiry.create({ data: { inquiryNumber: `INQ-${stamp}-ULO-old`, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, customerMasterId: customerId, inquiryGroupKey: inquiry.inquiryGroupKey, versionNo: 99, isCurrent: false, createdBy: people.sales.name, commercialMetadata: {}, lines: { create: [{ lineNumber: 1, materialNumber: m, cableDescription: 'bound cable', requestedLengthMeters: 1000 }] } }, include: { lines: true } });
+      const offer = (versionNo: number, isCurrent: boolean) => prisma.commercialQuotation.create({
+        data: { quotationNumber: `QUO-${stamp}-ULO-${versionNo}`, inquiryId: inquiry.id, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, versionNo, isCurrent, status: 'DRAFT', currency: 'USD', lines: { create: [{ inquiryLineId: line.id, lineNumber: 1, materialNumber: m, itemDescription: 'bound cable', cableVersionId: v1 }] } },
+        include: { lines: true },
+      });
+      const [first, now] = [await offer(1, false), await offer(2, true)];
+      await updateCable(m, { approxWeightKgKm: 9300 }, { id: people.mgr1.id, name: people.mgr1.name });
+      const v2 = (await currentCableVersion(m))!.id;
+      await useLatestCableVersionOnLine(inquiry.id, line.id, { expectedLatestVersionNo: 2 }, people.eng1);
+      const versionOf = async (id: string) => (await prisma.commercialQuotationLine.findUniqueOrThrow({ where: { id } })).cableVersionId;
+      assert.deepEqual([await versionOf(first.lines[0].id), await versionOf(now.lines[0].id), (await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: older.lines[0].id } })).cableVersionId], [v1, v2, v1]);
+      await prisma.commercialQuotation.deleteMany({ where: { inquiryId: inquiry.id } });
     });
 
     it('refused: no sight of the difference, a newer version than the one seen, Sales, another engineer', async () => {
@@ -449,6 +491,26 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
       assert.match((await pinnedBomVersionAlarm(m, 1)) ?? '', /ALARM: BOM version 1 of .* is retired now/);
       assert.equal(await pinnedBomVersionAlarm(m, null), null);
       assert.ok(await refusal(resolveEffectiveBomVersion(m, new Date(), 99)), 'a BOM version that does not exist still stops the costing');
+    });
+
+    it('the BOM Excel upload writes version 1: a cable made with a later version is refused in words, and nothing of the file is written', async () => {
+      const prisma = getPrisma()!;
+      const rm = `RM-V2-${stamp.toUpperCase()}`;
+      await prisma.rawMaterial.create({ data: { code: rm, description: `Later raw ${stamp}`, uom: 'kg', pricingCategory: 'STANDARD_RAW_MATERIAL', metalType: 'NONE', priceStatus: 'PRICE_NOT_CONFIGURED', currency: 'USD', sourceBatch: stamp } });
+      try {
+        const [later, plain] = [await cable('BOML'), await cable('BOMX')];
+        await prisma.bomVersion.create({ data: { cableMaterialNumber: later, versionNo: 1, status: 'APPROVED', source: 'LEGACY', approvedAt: new Date() } });
+        await prisma.bomVersion.create({ data: { cableMaterialNumber: later, versionNo: 2, status: 'APPROVED', source: 'LEGACY', approvedAt: new Date() } });
+        await prisma.$transaction((tx) => ensureFirstBomVersion(tx, later));
+        const file = (...cables: string[]) => persistCableBomExcelCommit({ lines: cables.map((m) => ({ cableMaterialNumber: m, rawMaterial: rm, weight: 3, unitKm: 'kg' }) as never), replaceCableMaterialNumbers: cables, actor: { id: people.mgr1.id, name: people.mgr1.name } });
+        assert.match((await refusal(file(plain, later))).message, /is made with version 2 of its BOM, so this upload does not change it\. Load the changed BOM through the cable import/);
+        assert.equal(await prisma.cableBomLine.count({ where: { cableMaterialNumber: { in: [later, plain] } } }), 0);
+        await file(plain);
+        assert.equal(await prisma.cableBomLine.count({ where: { cableMaterialNumber: plain, bomVersion: 1 } }), 1);
+      } finally {
+        await prisma.cableBomLine.deleteMany({ where: { rawMaterialCode: rm } });
+        await prisma.rawMaterial.deleteMany({ where: { code: rm } });
+      }
     });
 
     it('the link of a cable version to its BOM version is never cleared, and a BOM version a cable version reads is not deleted', async () => {

@@ -63,6 +63,13 @@ Decisions taken while building:
   that needs a reason. Else the Price step confirms the price itself (`salesPriceNeedsManager`, mark `salesPricedBy.withinLimits`) and
   Sales issues it; no bell, no mail, no queue. A price made before this rule has no mark, so it waits for a manager until it is priced
   again. A returned offer needs a new Price. The legacy price route, the zero-price block, the region rule and VIP are unchanged.
+- A returned cable (26 December, decision 4): a C2 file, a master number or an item of an attached list whose cable is on a line says so,
+  with what differs, and updates that line or adds a new one as the engineer chooses (`quotationLineUpdate.ts`). The server compares the
+  line again under the quotation's lock. Another length, weight or diameter takes the saved Cutting & Drums off; the container plan then
+  reads as out of date. The upload the line used before leaves the approval queue.
+- One approval queue (decision 5): Technical Office > Cable import lists uploads and the cables built on lines, with the quotation and the
+  customer; the button on the line is the same decision. A Section Head (`technicalOfficeSectionHead.ts`) assigns, follows and decides for
+  the own team only; without a team it is refused until an administrator sets one.
 
 The whole flow again with pictures, on invented data and in one command: `docs/handoff/e2e/flowCheck/README.md`. What it found in the
 application, and nothing is changed for yet, is in `docs/handoff/e2e/flowCheck/findings.mjs`.

@@ -23,6 +23,8 @@ export interface QuotationNoticeToSend {
   eventCode: string;
   /** The quotation the notice is about; null for a summary over several. */
   entityId: string | null;
+  /** What `entityId` is, when it is not a quotation. */
+  entityType?: string;
 }
 
 const EMAIL_PARALLEL = 4;
@@ -39,8 +41,9 @@ export async function deliverQuotationNotice(
 ): Promise<void> {
   const prisma = getPrisma();
   if (!prisma) return;
+  const entityType = notice.entityType ?? 'CommercialInquiry';
   if (!off.has('BELL') && people.length) {
-    const base = { title: notice.title, message: notice.message, eventCode: notice.eventCode, entityType: 'CommercialInquiry', entityId: notice.entityId ?? undefined, link: notice.link };
+    const base = { title: notice.title, message: notice.message, eventCode: notice.eventCode, entityType, entityId: notice.entityId ?? undefined, link: notice.link };
     if (people.length === 1) await createUserNotification({ userAccountId: people[0].id, ...base });
     else await prisma.userNotification.createMany({ data: people.map((p) => ({ userAccountId: p.id, ...base })) });
   }
@@ -55,7 +58,7 @@ export async function deliverQuotationNotice(
             subject: notice.title,
             bodyText: `${notice.message}\n\nOpen in Energya Quotation: ${absolute(notice.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
             eventCode: notice.eventCode,
-            entityType: 'CommercialInquiry',
+            entityType,
             entityId: notice.entityId ?? undefined,
           }).catch((err) => console.warn(options.emailFailure, err))
         )

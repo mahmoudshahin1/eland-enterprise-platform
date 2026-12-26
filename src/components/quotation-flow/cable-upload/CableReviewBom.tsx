@@ -4,9 +4,9 @@ import type { ReviewCable } from '../../../services/cableLibraryApiService';
 import { Badge } from '../../ui/Badge';
 import { isEditable, sumKg, type CableDraft } from './cableUploadModel';
 
-const Difference: React.FC<{ d: NonNullable<ReviewCable['difference']> }> = ({ d }) => (
+const Difference: React.FC<{ d: NonNullable<ReviewCable['difference']>; now: string }> = ({ d, now }) => (
   <table className="eq-table max-w-2xl bg-white text-[12px]" data-testid="cable-review-difference">
-    <thead><tr><th>What differs</th><th className="eq-num">In master</th><th className="eq-num">In the file</th></tr></thead>
+    <thead><tr><th>What differs</th><th className="eq-num">{now}</th><th className="eq-num">In the file</th></tr></thead>
     <tbody>
       {d.changed.map((l) => <tr key={`c${l.code}${l.uom}`}><td>{l.code}</td><td className="eq-num">{l.from} {l.uom}</td><td className="eq-num font-semibold">{l.to} {l.uom}</td></tr>)}
       {d.added.map((l) => <tr key={`a${l.code}${l.uom}`}><td>{l.code}</td><td className="eq-num">—</td><td className="eq-num font-semibold">{l.quantity} {l.uom}</td></tr>)}
@@ -22,6 +22,8 @@ const FIELD = 'eq-input h-8 py-0 text-[12px]';
 export const CableReviewBom: React.FC<{ d: CableDraft; onChange: (next: CableDraft) => void }> = ({ d, onChange }) => {
   const { cable } = d;
   const editable = isEditable(d);
+  // The cable is not in the master yet and only its line uses it: the file is compared with the line's own design.
+  const own = Boolean(cable.ownOfLine);
   const setLine = (i: number, patch: Partial<CableDraft['lines'][number]>) => onChange({ ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
   return (
     <div className="space-y-3 bg-brand-surface p-3 text-[12px]" data-testid={`cable-review-open-${cable.materialNumber}`}>
@@ -38,12 +40,12 @@ export const CableReviewBom: React.FC<{ d: CableDraft; onChange: (next: CableDra
       {cable.note && <p className="text-slate-600">{cable.note}</p>}
       {cable.difference && (
         <div className="space-y-2">
-          <Difference d={cable.difference} />
+          <Difference d={cable.difference} now={own ? 'On the line' : 'In master'} />
           <div className="flex flex-wrap gap-4 font-semibold" role="radiogroup" aria-label={`BOM of ${cable.materialNumber}`}>
-            <label className="inline-flex items-center gap-2"><input type="radio" name={`bom-${cable.materialNumber}`} checked={d.useBom === 'MASTER'} onChange={() => onChange({ ...d, useBom: 'MASTER' })} aria-label={`Use the master's BOM for ${cable.materialNumber}`} /> Use the master&apos;s</label>
+            <label className="inline-flex items-center gap-2"><input type="radio" name={`bom-${cable.materialNumber}`} checked={d.useBom === 'MASTER'} onChange={() => onChange({ ...d, useBom: 'MASTER' })} aria-label={`${own ? "Keep the line's" : "Use the master's"} BOM for ${cable.materialNumber}`} /> {own ? <>Keep the line&apos;s</> : <>Use the master&apos;s</>}</label>
             <label className="inline-flex items-center gap-2"><input type="radio" name={`bom-${cable.materialNumber}`} checked={d.useBom === 'FILE'} onChange={() => onChange({ ...d, useBom: 'FILE' })} aria-label={`Use the file's BOM for ${cable.materialNumber}`} /> Use the file&apos;s</label>
           </div>
-          {d.useBom === 'FILE' && <p className="text-slate-600">This quotation uses the file&apos;s. The Cable Master changes only when a manager or Section Head adds it.</p>}
+          {d.useBom === 'FILE' && !own && <p className="text-slate-600">This quotation uses the file&apos;s. The Cable Master changes only when a manager or Section Head adds it.</p>}
         </div>
       )}
       <div className="flex flex-wrap items-end gap-3">
