@@ -135,7 +135,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
         <>
           <div className="overflow-x-auto border border-[#ccdcec]">
             <table className="eq-table text-[12px]" data-testid="quotation-cable-review">
-              <thead><tr><th><span className="sr-only">Add</span></th><th>Cable</th><th>State</th>{items.length > 0 && <th>Sales item</th>}<th>Length (m)</th><th>Tolerance (%)</th><th>TDS</th><th>Still needed</th></tr></thead>
+              <thead><tr><th className="w-8"><span className="sr-only">Add</span></th><th>Cable</th><th>{items.length > 0 ? 'Sales item and TDS' : 'TDS'}</th><th>Length and tolerance</th></tr></thead>
               <tbody>
                 {drafts.map((d) => {
                   const no = d.cable.materialNumber;
@@ -146,35 +146,41 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
                     <React.Fragment key={no}>
                       <tr data-testid={`cable-review-${no}`}>
                         <td><input type="checkbox" checked={d.include} onChange={(e) => change({ ...d, include: e.target.checked })} aria-label={`Add ${no}`} /></td>
-                        <td className="min-w-[240px]">
-                          <button type="button" className="inline-flex items-center gap-1 font-semibold text-[#0050a2]" aria-expanded={shown} onClick={() => setOpen((was) => { const next = new Set(was); if (!next.delete(no)) next.add(no); return next; })} data-testid={`cable-review-toggle-${no}`}>
-                            {shown ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />} {no}
-                          </button>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button type="button" className="inline-flex items-center gap-1 font-semibold text-[#0050a2]" aria-expanded={shown} onClick={() => setOpen((was) => { const next = new Set(was); if (!next.delete(no)) next.add(no); return next; })} data-testid={`cable-review-toggle-${no}`}>
+                              {shown ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />} {no}
+                            </button>
+                            <Badge tone={label.tone}>{label.text}</Badge>
+                          </div>
                           <div>{d.description || '—'}</div>
                           <div className="text-slate-500">{plural(d.lines.length, 'material')}{d.weight ? ` · ${d.weight} kg/km` : ''}{d.cable.fileName ? ` · ${d.cable.fileName}` : ''}</div>
+                          <div className={`font-semibold ${need.length ? 'text-[#9a3412]' : 'text-green-700'}`} data-testid={`cable-review-need-${no}`}>{need.length ? need.join('. ') : 'Ready'}</div>
                         </td>
-                        <td><Badge tone={label.tone}>{label.text}</Badge></td>
-                        {items.length > 0 && (
-                          <td>
-                            <select className="eq-input h-8 max-w-[220px] py-0 text-[12px]" value={d.itemId} aria-label={`Sales item of ${no}`} onChange={(e) => change(withItem(d, e.target.value, items))}>
-                              <option value="">None</option>
-                              {items.filter((i) => i.id === d.itemId || !takenItems.has(i.id)).map((i) => <option key={i.id} value={i.id}>{i.itemNo}. {i.text}</option>)}
-                            </select>
-                          </td>
-                        )}
-                        <td><input className="eq-input h-8 w-24 py-0 text-right text-[12px]" inputMode="decimal" value={d.length} aria-label={`Length of ${no}`} onChange={(e) => change({ ...d, length: e.target.value })} /></td>
-                        <td><input className="eq-input h-8 w-16 py-0 text-right text-[12px]" inputMode="decimal" value={d.tolerance} aria-label={`Tolerance of ${no}`} onChange={(e) => change({ ...d, tolerance: e.target.value })} /></td>
-                        <td>
-                          {pdfs.length > 0 ? (
-                            <select className="eq-input h-8 max-w-[180px] py-0 text-[12px]" value={d.tdsFileName} aria-label={`TDS of ${no}`} onChange={(e) => change({ ...d, tdsFileName: e.target.value })}>
-                              <option value="">No TDS</option>
-                              {pdfs.filter((f) => f.name === d.tdsFileName || !takenPdfs.has(f.name)).map((f) => <option key={f.name}>{f.name}</option>)}
-                            </select>
-                          ) : 'No TDS'}
+                        <td className="w-[220px]">
+                          <div className="space-y-1">
+                            {items.length > 0 && (
+                              <select className="eq-input h-8 w-[200px] py-0 text-[12px]" value={d.itemId} aria-label={`Sales item of ${no}`} onChange={(e) => change(withItem(d, e.target.value, items))}>
+                                <option value="">No item</option>
+                                {items.filter((i) => i.id === d.itemId || !takenItems.has(i.id)).map((i) => <option key={i.id} value={i.id}>{i.itemNo}. {i.text}</option>)}
+                              </select>
+                            )}
+                            {pdfs.length > 0 ? (
+                              <select className="eq-input h-8 w-[200px] py-0 text-[12px]" value={d.tdsFileName} aria-label={`TDS of ${no}`} onChange={(e) => change({ ...d, tdsFileName: e.target.value })}>
+                                <option value="">No TDS</option>
+                                {pdfs.filter((f) => f.name === d.tdsFileName || !takenPdfs.has(f.name)).map((f) => <option key={f.name}>{f.name}</option>)}
+                              </select>
+                            ) : <div className="text-slate-500">No TDS</div>}
+                          </div>
                         </td>
-                        <td className={need.length ? 'text-[#9a3412]' : 'text-green-700'} data-testid={`cable-review-need-${no}`}>{need.length ? need.join('. ') : 'Ready'}</td>
+                        <td className="w-[150px]">
+                          <div className="space-y-1">
+                            <span className="flex items-center gap-1"><input className="eq-input h-8 w-24 py-0 text-right text-[12px]" inputMode="decimal" value={d.length} aria-label={`Length of ${no}`} onChange={(e) => change({ ...d, length: e.target.value })} /> m</span>
+                            <span className="flex items-center gap-1"><input className="eq-input h-8 w-24 py-0 text-right text-[12px]" inputMode="decimal" value={d.tolerance} aria-label={`Tolerance of ${no}`} onChange={(e) => change({ ...d, tolerance: e.target.value })} /> ± %</span>
+                          </div>
+                        </td>
                       </tr>
-                      {shown && <tr><td colSpan={items.length > 0 ? 8 : 7} className="p-0"><CableReviewBom d={d} onChange={change} /></td></tr>}
+                      {shown && <tr><td colSpan={4} className="p-0"><CableReviewBom d={d} onChange={change} /></td></tr>}
                     </React.Fragment>
                   );
                 })}

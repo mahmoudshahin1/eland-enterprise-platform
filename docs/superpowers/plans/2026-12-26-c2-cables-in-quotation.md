@@ -27,11 +27,13 @@
 - The reader (`bomFileReader.ts`), `POST /imports/files`, `POST /imports/tds-only`, new materials added on approval, and the many-file screen.
 - Managers and Section Heads decide their own uploads: `cableImportDecisionGate({ roleCodes, isSectionHead })`, `RequestActor.technicalOfficeSectionHead`.
 - `stageCableImport(source, actor)` is the shared staging. Task 4 calls it with the quotation.
-- **Task 3, built** for a cable the engineer builds on a line (`buildQuotationLineCable`): the line takes the number at once, and
-  `linesUsingPendingCable(db, inquiryId, lines)` (`quotationCableUse.ts`) lets this quotation, and its later versions, go on with it.
-  `approveQuotationLineCable` works at any step, for managers and Section Heads, and leaves the price alone. A cable already in an offer or
-  another version is not changed in place. Waiting cables are listed on the Cable import page. Task 4 extends `linesUsingPendingCable` with
-  the import row of an uploaded cable; the `cableImportRowId` column and the `PROPOSED` version of Task 2 are **not** built yet.
+- **Tasks 2, 3, 4, 5 and the Technical Office part of Task 7, built.** A quotation takes C2's BOM and TDS files, or numbers of the master, under
+  Add cable, "C2 cables" (`quotationCableUpload.ts`, `cable-upload/`). The lines, the import row that waits for the master and, for another
+  BOM, a `PROPOSED` cable version are written together or not at all. `linesUsingPendingCable` lets the quotation and its later versions go
+  on. `quotationCableMaster.ts` publishes a cable, or makes a proposed version the cable's next one and moves its lines to it.
+  The per-line "new cable" (`quotationNewCableService.ts`) follows the same rule. `MaterialPriceRequest` of Task 2 is **not** built.
+- Different from the plan below: the item suggestion reads the Sales list already stored (`suggestSalesItems`); a manager cannot yet correct
+  the BOM inside Add to master (`edits`, Task 5): they return it with a reason.
 - **Task 6 Step 1, built:** `tapeWeight.ts` (entered weight, else approximate by thickness), `RawMaterial.kgPerM2` (migration `20270101100000_material_kg_per_m2`), `bomLineKgPerKm`, `squareMetreMaterials.ts`.
 - **Business rules, built:** `settingsRegistry.ts` (an entry with `rule` shows on the page), `BusinessRulesPanel.tsx`. A new uncertain rule is
   added there, never as a constant in the code.
@@ -42,6 +44,8 @@
   failures in each. `increment13.bomScrap.test.ts` never exits on either, so it was stopped.
 - Tests that were already failing and state an old rule: `costSheetC1.db.test.ts` and `costSheetBomScrap.test.ts` expect a line that is not
   in kg to block Costing (since 24 December it warns); `costSheetC1` also expects m2 to be left out. Rewrite them with the owner's rules.
+- `cableMatching.db.test.ts`, "a 20-item Excel gives 20 proposals", sometimes counts before the background reading has started (the job is
+  registered after the upload answers). It is the test's own race; wait for the proposals instead of the job set.
 - Not run: 41 registered database files of areas this work does not touch (planning, CRM, logistics and the like).
 
 ## Review Focus
@@ -111,7 +115,7 @@ export function readBomGrids(grids: readonly BomGrid[], knownCodes: ReadonlySet<
 - [ ] **Step 5:** `loadMaterialCodeHints.ts` reads code, description and unit of C2 raw materials from the local C2 export (`data/c2-source`, kept out of git) into `MaterialCodeHint`. Running it twice changes nothing. No prices. If the Import Center already stores these on the branch, read them from there and drop the table.
 - [ ] **Step 6:** Commit.
 
-### Task 2: Tables
+### Task 2: Tables (built, without the price requests)
 
 **Files:** Modify `prisma/schema.prisma`. Create `prisma/migrations/20270102100000_quotation_cable_upload/migration.sql` and `src/server/cableLibrary/quotationCableUpload.schema.db.test.ts`.
 
@@ -127,7 +131,7 @@ export function readBomGrids(grids: readonly BomGrid[], knownCodes: ReadonlySet<
 - [ ] **Step 2:** Write the migration and schema, run `npx prisma generate`, apply to an isolated test database, tests pass.
 - [ ] **Step 3:** Run the existing `src/server/cableVersions/*.db.test.ts`; they stay green. Commit with a rollback note in the migration.
 
-### Task 3: The quotation does not wait
+### Task 3: The quotation does not wait (built)
 
 **Files:** Create `src/domain/cableLibrary/quotationCableUse.ts` and test, `src/server/cableLibrary/quotationCableUseRepository.ts`, `quotationCableUse.db.test.ts`. Modify `quotationFlowService.ts` (`linesWithNewCableAwaitingApproval`, Release), `quotationFlowCostingDone.ts` (`prepareLine`), `importedCableCalculationEvidence.ts`, `src/domain/importedCableCalculationAuthority.ts`, `v2QuotationRepository.ts:223`, `bomVersionRepository.ts` (`pinnedBomVersionAlarm`), `quotationNewCableService.ts`, `commercialRepository.ts` (the four copies of `cableVersionId`) and `inquiryPortalLifecycleRepository.ts:85`.
 
@@ -153,7 +157,7 @@ export async function loadQuotationCableUse(inquiryId: string, db?: Prisma.Trans
 - [ ] **Step 6:** Test: Copy to new version and Revise keep `cableImportRowId`, `cableVersionId` and the mark.
 - [ ] **Step 7:** Existing tests that expect the old refusal (`quotationNewCable.db.test.ts`, `quotationFlowCostingDone.db.test.ts`) are changed to the new rule, each named in the commit. VIP and catalog tests stay as they are and green. Commit.
 
-### Task 4: Upload on the quotation (server)
+### Task 4: Upload on the quotation (server) (built)
 
 **Files:** Create `src/server/cableLibrary/quotationCableUpload.ts` and `.db.test.ts`, `src/domain/cableLibrary/bomDifference.ts` and test. Modify `cableLibraryRoutes.ts`, `cableImport.ts`, `cableImportService.ts`.
 
@@ -191,7 +195,7 @@ What `add` writes, in one transaction per upload, under the quotation's row lock
 - [ ] **Step 4:** Suggested item: the Sales item list naming the number first, else the best existing match (`CableItemProposal`). Never bound without the engineer's Add.
 - [ ] **Step 5:** Sales reading the quotation gets the state and never the lines or the difference (test the API answers). Limits: 300 cables and the existing file size limit, each refused with a clear message. Tests pass, commit.
 
-### Task 5: Add to master (server)
+### Task 5: Add to master (server) (built, without `edits`)
 
 **Files:** Modify `cableImport.ts` (`cableImportDecisionGate`, `importApprovalBlockers`), `cableImportService.ts` (`listCableImports`, `reviewCableImport`, `decideCableImport`), `cableImportApply.ts`, `cableImportTdsApproval.ts` (`tdsBlockers`), `cableVersionService.ts`, `auth.ts`. Test `quotationCableAddToMaster.db.test.ts`.
 
@@ -228,7 +232,10 @@ declinePriceRequest(requestId, { reason }, actor)
 - [ ] **Step 3:** Requests, failing tests first: only Costing asks, only while it holds the quotation. Only Procurement answers, only for an open request. The answer is saved through `saveTypedPriceTx` as a waiting price of that quotation, so it counts there at once and a Costing manager approves it. A second request for the same code returns the open one. Typing the price at Costing cancels the open request. A declined request shows its reason. Procurement's answer holds no cost, margin or selling price. The quotation's stage never changes.
 - [ ] **Step 4:** Tests pass, together with the existing costing tests. Commit m2, freight and requests as three commits.
 
-### Task 7: Technical Office screens 1 and 2
+### Task 7: Technical Office screens 1 and 2 (built in the app's present look; the final look waits for Task 0)
+
+Seen in the browser, there before this work: on a narrow window the Actions column of the cable table stacks its buttons, so each row is very tall.
+
 
 **Files:** Modify `CableFileImport.tsx`, `TechQuoteAddCable.tsx`, `CableMasterBrowser.tsx`, `TechQuoteCableGrid.tsx`, `useTechQuoteDecisions.ts`, `cableLibraryApiService.ts`. New parts stay under about 300 lines each.
 
@@ -284,7 +291,7 @@ The owner will replace all present cables and BOMs. Nothing was deleted. On the 
 
 ## Ready for the trial period when
 
-- Tasks 2 to 6 are done and Task 10 Step 1 passes with real clicks;
+- Task 6 is done and Task 10 Step 1 passes with real clicks (the engineer's upload and the manager's Add to master were pressed on 26 December);
 - every material on the first quotations has a price, and every tape its real weight per m2 (approximate ones are for testing only);
 - the owner approved the screens (Task 0) and the full registered suite was compared with the list from before.
 
@@ -295,4 +302,4 @@ The owner will replace all present cables and BOMs. Nothing was deleted. On the 
 
 ## Order
 
-Task 2, then 4, then what is left of 5. The rest of Task 6 needs only 2. Tasks 7 to 9 need Task 0's approval and the server task they show. Task 10 is last.
+What is left: `edits` of Task 5, Task 6 from Step 2 (freight, Ask for price), Tasks 8 and 9, Task 10, Task 11. The rest of Task 6 needs only 2. Tasks 7 to 9 need Task 0's approval and the server task they show. Task 10 is last.

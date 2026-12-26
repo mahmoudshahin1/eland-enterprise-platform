@@ -5,7 +5,7 @@ import { Badge } from '../../ui/Badge';
 import { isEditable, sumKg, type CableDraft } from './cableUploadModel';
 
 const Difference: React.FC<{ d: NonNullable<ReviewCable['difference']> }> = ({ d }) => (
-  <table className="eq-table bg-white text-[12px]" data-testid="cable-review-difference">
+  <table className="eq-table max-w-2xl bg-white text-[12px]" data-testid="cable-review-difference">
     <thead><tr><th>What differs</th><th className="eq-num">In master</th><th className="eq-num">In the file</th></tr></thead>
     <tbody>
       {d.changed.map((l) => <tr key={`c${l.code}${l.uom}`}><td>{l.code}</td><td className="eq-num">{l.from} {l.uom}</td><td className="eq-num font-semibold">{l.to} {l.uom}</td></tr>)}

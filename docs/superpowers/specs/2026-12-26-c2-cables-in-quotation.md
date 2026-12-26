@@ -102,7 +102,7 @@ master, or the template (which also holds drums).
 - Weight of one m2 of each tape, with the number of cables using it, those without a weight first. Every change is audited.
 - To do later (D12): the same section in each department, for its manager.
 
-### 1. Technical Office, quotation, Cables: Add cable
+### 1. Technical Office, quotation, Cables: Add cable (built: tab "C2 cables")
 Existing: `TechQuoteAddCable` (All cables, Specs & Rematch, Upload files).
 
 - One field that takes many master numbers at once (pasted from Excel, one per line or separated by commas or spaces).
@@ -118,14 +118,14 @@ Existing: `TechQuoteAddCable` (All cables, Specs & Rematch, Upload files).
 
 States to design: empty, reading, review, some rows need a check, adding, added, error, read-only (another engineer holds the quotation).
 
-### 2. Technical Office, quotation, Cables: after adding
+### 2. Technical Office, quotation, Cables: after adding (built, without the count on Release)
 Existing: `TechQuoteCableGrid`.
 
 - Each cable: number, description, length, tolerance, drums, TDS, and a mark **Not in master yet**, **New BOM waiting** or **Returned** (with the reason).
 - The BOM can be opened from the row. Cutting, drums, container and Release work as for any cable.
 - Release is open, and says how many cables are not in the master yet (information, not a stop).
 
-### 3. Manager and Section Head: Add to master
+### 3. Manager and Section Head: Add to master (built, without correcting the BOM there)
 Existing: Cable import, Approval queue (`TechnicalOfficeCableImport`). The same action also from the quotation, for all its cables at once.
 
 - Each waiting cable: number, description, quotation and customer, who uploaded it and when, new cable or changed BOM, TDS, new materials.
