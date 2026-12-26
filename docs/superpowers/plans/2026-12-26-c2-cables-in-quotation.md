@@ -39,10 +39,10 @@
 - Failing before this work and still failing: `costingPreview.db.test.ts`, "names every line that would stop Costing done" (657.58 against 314.81, the same on `5bf8ce72`). It expects the older rule that an unapproved or incomplete line is not costed: settle it in Task 6.
 - Compared with the original code (`5bf8ce72`), same files, same databases: **no test passes there and fails here.** Run here: 660 files
   without a database (4,837 pass) and 69 database files (665 pass). Every file with a failure was run on both, with a database: the same
-  failures in each. `increment13.bomScrap.test.ts` never exits on either; its tests pass.
+  failures in each. `increment13.bomScrap.test.ts` never exits on either, so it was stopped.
 - Tests that were already failing and state an old rule: `costSheetC1.db.test.ts` and `costSheetBomScrap.test.ts` expect a line that is not
   in kg to block Costing (since 24 December it warns); `costSheetC1` also expects m2 to be left out. Rewrite them with the owner's rules.
-- Not run: about 50 database files of areas this work does not touch (planning, CRM, logistics and the like).
+- Not run: 41 registered database files of areas this work does not touch (planning, CRM, logistics and the like).
 
 ## Review Focus
 
