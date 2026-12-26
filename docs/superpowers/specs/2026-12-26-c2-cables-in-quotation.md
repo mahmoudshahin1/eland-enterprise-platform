@@ -58,7 +58,7 @@ Built: `src/domain/cableLibrary/bomFileReader.ts` with its tests. Its rules:
 - It never guesses: no unit, no weight, two columns that both fit, or a difference means **Please check** with the reason in words.
 
 Results of the first trial version, 26 December (invented layouts made from the 432 official cables). The built one was measured again
-on 8,600 cables: none read wrong and shown as right, and no diameter or description taken from another cable:
+on 8,629 cables: none read wrong and shown as right, no description from another cable; diameters checked on 1,082, none wrong:
 
 | | Cables |
 |---|---|
