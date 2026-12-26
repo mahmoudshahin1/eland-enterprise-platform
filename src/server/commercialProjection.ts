@@ -305,7 +305,8 @@ export function projectChangedLineForActor<T>(line: T, actor: RequestActor): T {
 }
 
 export function projectChangedInquiryForActor<T>(inquiry: T, actor: RequestActor): T {
-  return forActor(inquiry, actor, customerInquiry);
+  const seen = forActor(inquiry, actor, customerInquiry);
+  return isRow(seen) ? (withVisibleLineAttachments(actor, seen as { lines?: Array<Record<string, unknown>> }) as T) : seen;
 }
 
 export function projectCommitmentForActor<T>(commitment: T, actor: RequestActor): T {

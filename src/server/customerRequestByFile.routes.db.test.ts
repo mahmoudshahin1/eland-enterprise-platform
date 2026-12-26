@@ -22,6 +22,8 @@ import { addTechnicalOfficeLine, updateTechnicalOfficeLine } from './quotationFl
 import { createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing, approveV2Quotation } from './v2QuotationRepository';
 import { getCustomerReplyState, recordCustomerReplyOnBehalf } from './customerReplyOnBehalfService';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
+import { addV2InquiryLine } from './v2InquiryConfigurationRepository';
+import { readFlowLockMeta } from '../domain/quotationFlow';
 import { cleanupCostableMasters, deleteSalesTeams, deleteTestInquiries, joinSalesTeam, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
 
 dotenv.config();
@@ -179,5 +181,43 @@ describe("An ordinary customer's request with a file alone", { skip: !hasDb && '
     const state = await recordCustomerReplyOnBehalf(q.id, { decision: 'ACCEPT', customerDecisionDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) }, people.sales);
     assert.equal(state.decision?.decision, 'ACCEPT');
     assert.equal(await prisma.epcSalesOrder.count({ where: { inquiryId: q.id, status: 'DRAFT' } }), 1);
+  });
+
+  it('once sent it is fixed for the customer on every route, a file may still be added, and only the customer uses the portal approval', async () => {
+    const prisma = getPrisma()!;
+    const q = await draft('STANDARD_WORKFLOW', 1);
+    assert.equal((await attach(q.id)).status, 201);
+    assert.equal((await sendToSales(q.id)).status, 200);
+    await assert.rejects(addV2InquiryLine(q.id, { cableDescription: 'Late cable' }, people.buyer), /already with Sales/);
+    assert.equal(await prisma.commercialInquiryLine.count({ where: { inquiryId: q.id } }), 1);
+    assert.equal((await attach(q.id, 'Spec.csv')).status, 201);
+    const approve = await call(people.sales, 'POST', `/api/inquiries/${q.id}/approve`, {});
+    assert.equal(approve.status, 403, JSON.stringify(approve.body));
+    assert.match(approve.body.error, /Only the customer approves here/);
+  });
+
+  it('a new version stays with the customer until they send it, and a Send never takes the Technical Office off a version it works on', async () => {
+    const prisma = getPrisma()!;
+    const q = await draft();
+    assert.equal((await attach(q.id)).status, 201);
+    assert.equal((await sendToSales(q.id)).status, 200);
+    assert.equal((await call(people.sales, 'POST', `/api/sales-workbench/${q.id}/take`)).status, 200);
+    const send = { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' } as const;
+    await runQuotationFlowAction(q.id, send, people.sales);
+    const revised = await call(people.buyer, 'POST', `/api/inquiries/${q.id}/revisions`, { reason: 'Another drawing' });
+    assert.equal(revised.status, 201, JSON.stringify(revised.body));
+    const v2 = await prisma.commercialInquiry.findFirstOrThrow({ where: { supersedesInquiryId: q.id } });
+    await assert.rejects(runQuotationFlowAction(v2.id, send, people.sales), /has not sent this version to Sales yet/);
+    // Their own unsent version: a wrong file can go.
+    const [file] = await prisma.commercialInquiryAttachment.findMany({ where: { inquiryId: v2.id } });
+    assert.equal((await call(people.buyer, 'DELETE', `/api/inquiries/${v2.id}/attachments/${file.id}`)).status, 200);
+    assert.equal((await attach(v2.id, 'New.csv')).status, 201);
+    // As data saved before this rule: at the Technical Office, not marked as sent by the customer.
+    const meta = v2.commercialMetadata as Record<string, unknown>;
+    const lock = { inquiryId: v2.id, stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holderUserId: people.engineer.id, sentOnce: true };
+    await prisma.commercialInquiry.update({ where: { id: v2.id }, data: { commercialMetadata: { ...meta, quotationFlowLock: lock } as object } });
+    await sendToSales(v2.id);
+    const kept = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } });
+    assert.equal(readFlowLockMeta(kept.commercialMetadata, v2.id)?.stage, 'TECHNICAL_OFFICE');
   });
 });

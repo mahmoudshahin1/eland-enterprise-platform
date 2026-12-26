@@ -16,7 +16,7 @@ import {
 } from './rbac';
 import { assertCustomerBusinessScope, auditAmbiguousCustomerScope } from './customerScope';
 import { isInternalActor, isVipCustomer, projectV2QuotationForCustomer } from './commercialProjection';
-import { calculateAnswerFor, commercialRecordFor, v2CostingRunFor } from './bomAccess';
+import { assertMayReadCosts, calculateAnswerFor, commercialRecordFor, v2CostingRunFor } from './bomAccess';
 import { assertCustomerPortalPermission } from './customerPortalPermissions';
 import {
   addV2InquiryLine,
@@ -579,6 +579,7 @@ v2InquiryConfigurationRouter.post('/:id/lines/:lineId/commercial-pricing/preview
   if (!actor) return;
   try {
     assertCanRunV2Costing(actor);
+    assertMayReadCosts(actor);
     const body = (req.body || {}) as { pricingCurrency?: string; requestedDiscountPercentage?: number };
     const result = await previewV2CommercialPricing(req.params.id, req.params.lineId, actor, body);
     res.json(result);

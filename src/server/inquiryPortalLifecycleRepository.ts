@@ -835,6 +835,8 @@ export async function acceptPortalInquiry(
   actor: RequestActor,
   fulfillmentType: 'DIRECT_ORDER' | 'SALES_AGREEMENT' = 'DIRECT_ORDER'
 ) {
+  // The customer's own answer. Sales records an ordinary customer's reply in customerReplyOnBehalfService, which keeps who, when and which PO.
+  if (actor.userType !== 'customer') throwCode("Only the customer approves here. Record an ordinary customer's reply on the quotation.", 'UNAUTHORIZED');
   const giveBack = await takeOrdinaryAnswer(inquiryId, actor);
   try {
     return await acceptIssuedOffer(inquiryId, actor, fulfillmentType);

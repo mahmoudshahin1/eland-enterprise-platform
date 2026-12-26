@@ -9,7 +9,7 @@
 import { customerRequestMissing } from '../domain/customerRequest';
 import { INQUIRY_ALUMINIUM_PRICE_REQUIRED, INQUIRY_COPPER_PRICE_REQUIRED } from '../domain/inquiryMetalPricing';
 import { withPortalLifecycle } from '../domain/inquiryPortalLifecycle';
-import { FLOW_LOCK_META_KEY, type FlowLockMeta } from '../domain/quotationFlow';
+import { FLOW_LOCK_META_KEY, readFlowLockMeta, type FlowLockMeta } from '../domain/quotationFlow';
 import type { RequestActor } from './auth';
 import { countRequestFiles } from './customerRequestFiles';
 import { getPrisma } from './db';
@@ -52,9 +52,12 @@ export async function ordinaryRequestGoesOnPath(request: OrdinaryRequest, submit
   }
 }
 
-/** The metadata of a request that starts on the path: with Sales, not sent to the Technical Office yet; "Sent to Sales" for the customer. */
+/**
+ * The metadata of a request that starts on the path: with Sales, not sent to the Technical Office yet; "Sent to Sales" for the customer.
+ * A version already on the path keeps its lock: the Technical Office may be working on it.
+ */
 export function onPathMetadata(metadata: Record<string, unknown>, inquiryId: string): Record<string, unknown> {
-  const lock: FlowLockMeta = { inquiryId, stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false };
+  const lock: FlowLockMeta = readFlowLockMeta(metadata, inquiryId) ?? { inquiryId, stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false };
   return { ...withPortalLifecycle(metadata, 'NOT_SUBMITTED'), [FLOW_LOCK_META_KEY]: lock };
 }
 

@@ -619,6 +619,10 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     // Sales sends the customer's request; the Technical Office adds the cables from it, so a cable line never stands in for the
     // file. A version that comes back is fixed for Sales (no file can be added), so sending it again asks for nothing new.
     if (!alreadySent) {
+      // A new version the customer is still writing is theirs until they send it.
+      if (isCustomerRequestOnPath(version) && !(version.commercialMetadata as { submittedToSales?: unknown } | null)?.submittedToSales) {
+        throw new QuotationFlowError('The customer has not sent this version to Sales yet.', 'INVALID_STATE');
+      }
       const missing = requestMissingForTechnicalOffice({
         commercialMetadata: version.commercialMetadata,
         lineCount: await prisma.commercialInquiryLine.count({ where: { inquiryId: version.id } }),

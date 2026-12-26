@@ -3253,7 +3253,7 @@ export async function addInquiryAttachment(
     throw err;
   }
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
-  assertInquiryVersionWritable(inquiry, actor);
+  assertInquiryVersionWritable(inquiry, actor, { addingFile: true });
   const fileName = (input.fileName || '').trim();
   if (!fileName) {
     const err = new Error('fileName is required.');
@@ -3381,12 +3381,6 @@ export async function deleteInquiryAttachment(inquiryId: string, attachmentId: s
   if (viewer !== 'STAFF' && !inquiryFileVisibleTo(existing, viewer, { salesIssued: await inquiryIssuedBySales(inquiry.id) })) {
     const err = new Error('Attachment not found.');
     (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
-  // What the customer sent to Sales stays with the request: Sales and the Technical Office work from it.
-  if (actor.userType === 'customer' && isCustomerRequestOnPath(inquiry)) {
-    const err = new Error('This request is already with Sales, so its files stay on it. You can add another file.');
-    (err as Error & { code: string }).code = 'INVALID_STATE';
     throw err;
   }
   const department = inquiryFileDepartmentOf(actor);

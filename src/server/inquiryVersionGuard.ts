@@ -16,6 +16,7 @@ import { assertCanAccessInquiryOwnership } from './rbac';
 /**
  * Owner decision (16 Dec): a VIP version the customer approved and sent to Sales is fixed for the customer.
  * Any change is made in a new version (Edit). Staff and Sales keep their own work on it (TDS, pricing, issue).
+ * An ordinary customer's request on the Technical Office path is fixed the same way once it is with Sales; a file may still be added.
  */
 export function customerSentVersionLockedReason(row: InquiryVersionRow, actor?: RequestActor | null): string | null {
   if (!actor || actor.userType !== 'customer') return null;
@@ -24,6 +25,7 @@ export function customerSentVersionLockedReason(row: InquiryVersionRow, actor?: 
       ? (row.commercialMetadata as Record<string, unknown>)
       : {};
   if (meta.submittedToSales !== true) return null;
+  if (isCustomerRequestOnPath(row)) return 'This request is already with Sales. Make a new version for any change; you can still add a file to this one.';
   if (getInquiryProcessCode({ commercialMetadata: row.commercialMetadata }) !== 'VIP_FAST_TRACK') return null;
   return `V${row.versionNo || 1} was approved and sent to Sales. Press Edit to make a new version for any change.`;
 }
@@ -62,8 +64,9 @@ export function assertVersionPriceable(row: InquiryVersionRow | null | undefined
   throw err;
 }
 
-export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: RequestActor | null): void {
-  const reason = inquiryWriteLockedReason(row) ?? customerSentVersionLockedReason(row, actor) ?? quotationFlowLockedReason(row, actor);
+export function assertInquiryVersionWritable(row: InquiryVersionRow, actor?: RequestActor | null, options: { addingFile?: boolean } = {}): void {
+  const sent = options.addingFile && isCustomerRequestOnPath(row) ? null : customerSentVersionLockedReason(row, actor);
+  const reason = inquiryWriteLockedReason(row) ?? sent ?? quotationFlowLockedReason(row, actor);
   if (!reason) return;
   const err = new Error(reason) as Error & { code: string };
   err.code = 'INVALID_STATE';
