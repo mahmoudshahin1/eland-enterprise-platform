@@ -31,6 +31,11 @@ export const SearchInput: React.FC<{ value: string; onChange: (v: string) => voi
   </div>
 );
 
+/** The search, the filters and the buttons of a list, on their own line under its title: the line wraps on a narrow screen. */
+export const CardTools: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-[18px] pt-3">{children}</div>
+);
+
 /** A table that stands inside a card: the card gives the frame. With `scroll` it keeps its head in view while its rows scroll. */
 export const CardTable: React.FC<{ children: React.ReactNode; minWidth?: number; scroll?: boolean }> = ({ children, minWidth, scroll = false }) => (
   <Table minWidth={minWidth} className={`!border-0 !shadow-none ${scroll ? 'max-h-[560px] [&_th]:sticky [&_th]:top-0 [&_th]:z-[1]' : ''}`}>

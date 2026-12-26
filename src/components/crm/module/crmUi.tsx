@@ -41,8 +41,9 @@ export const CREDIT_TONE: Record<string, BadgeTone> = {
 export function dueTone(dueAt: string | null | undefined, now = new Date()): BadgeTone | null {
   if (!dueAt) return null;
   const due = new Date(dueAt);
-  if (due.getTime() < now.getTime()) return 'late';
-  return due.toDateString() === now.toDateString() ? 'near' : null;
+  // The day first, as the server counts "Overdue": an activity logged with a date only stands at midnight.
+  if (due.toDateString() === now.toDateString()) return 'near';
+  return due.getTime() < now.getTime() ? 'late' : null;
 }
 
 /** A table that stands inside a card: the card already draws the frame. */

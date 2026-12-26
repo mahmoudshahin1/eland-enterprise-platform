@@ -263,7 +263,7 @@ export const MasterDataHub: React.FC = () => {
       {!inBatch && (
         <div role="tablist" aria-label="Master data" className="eq-tabs flex flex-wrap border-b border-line">
           {tabs.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => openTab(t.id)} className="inline-flex items-center gap-1.5">
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} aria-label={t.count ? `${t.label}, ${t.count.toLocaleString('en-US')}` : undefined} onClick={() => openTab(t.id)} className="inline-flex items-center gap-1.5">
               <t.icon className="h-4 w-4" aria-hidden />
               {t.label}
               {t.count ? <span className="eq-chip">{t.count.toLocaleString('en-US')}</span> : null}

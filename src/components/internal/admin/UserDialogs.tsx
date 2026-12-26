@@ -1,7 +1,7 @@
 /** Administration > Users: the Create user and Edit user dialogs. */
 import React, { useId, useState } from 'react';
 import { Check } from 'lucide-react';
-import { Button, Input, Modal, Select } from '../../ui';
+import { Button, Input, FormModal, Select } from '../../ui';
 import { CheckField, Failure, InputField, SelectField, StateBadge } from './AdminParts';
 import { CREATE_USER_FIELD_LABEL, roleOptionLabel, type SafeRole, type SafeUser } from './adminTypes';
 import { UserRolesList } from './UserRolesList';
@@ -53,7 +53,7 @@ export const CreateUserDialog: React.FC<DialogProps & { onCreate: (form: NewUser
     </label>
   );
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title="Create user"
@@ -89,7 +89,7 @@ export const CreateUserDialog: React.FC<DialogProps & { onCreate: (form: NewUser
           {field('customerId')}
         </div>
       </Group>
-    </Modal>
+    </FormModal>
   );
 };
 
@@ -130,7 +130,7 @@ export const EditUserDialog: React.FC<
     ).then((ok) => setRefused(!ok));
 
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title={`Edit ${user.fullName}`}
@@ -186,6 +186,6 @@ export const EditUserDialog: React.FC<
           ))}
         </SelectField>
       </Group>
-    </Modal>
+    </FormModal>
   );
 };

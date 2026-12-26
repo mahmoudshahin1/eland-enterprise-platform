@@ -6,7 +6,7 @@ import { CRM_PIPELINE_LABELS, CRM_STAGE_LABELS, CRM_PIPELINES } from '../../../d
 import { isOpenStage } from '../../../domain/crmDomain';
 import { crmApi, type CrmOpp, type CrmStageCode } from '../../../services/crmModuleApiService';
 import { listCrmAccounts, type CrmAccountRow } from '../../../services/crmApiService';
-import { Badge, Button, Card, ErrorState, Field, Input, Modal, Select } from '../../ui';
+import { Badge, Button, Card, ErrorState, Field, Input, FormModal, Select } from '../../ui';
 import { STAGES, day, moneyK } from './crmUi';
 import { CrmPage, type CrmNav } from './CrmPage';
 import { CrmLostDialog } from './CrmLostDialog';
@@ -167,7 +167,7 @@ function NewOpportunityDialog({ pipeline, onClose, onCreated }: { pipeline: stri
   };
 
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title="New opportunity"
@@ -186,6 +186,6 @@ function NewOpportunityDialog({ pipeline, onClose, onCreated }: { pipeline: stri
         <Field label="Estimated value (USD)" htmlFor="new-opp-value"><Input id="new-opp-value" inputMode="decimal" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} /></Field>
         <Field label="Expected close" htmlFor="new-opp-close"><Input id="new-opp-close" type="date" value={form.close} onChange={(e) => setForm({ ...form, close: e.target.value })} /></Field>
       </div>
-    </Modal>
+    </FormModal>
   );
 }

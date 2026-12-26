@@ -6,7 +6,7 @@ import { deleteOrDeactivateDrumViaApi, downloadMasterExcel } from '../../service
 import { Badge, Button, Card, Select, TBody, Td, Th, THead, Tr } from '../ui';
 import { DrumExcelImport } from './masterData/DrumExcelImport';
 import { DrumFormDialog } from './masterData/DrumFormDialog';
-import { CardTable, ConfirmDialog, Note, RemoveButton, SearchInput } from './masterData/MasterParts';
+import { CardTable, CardTools, ConfirmDialog, Note, RemoveButton, SearchInput } from './masterData/MasterParts';
 import { figure, inUseTone, sentence } from './masterData/masterDataWords';
 
 type StatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
@@ -81,19 +81,17 @@ export function DrumMasterAdminPanel({
         subtitle="Complete Drum Master list. Suitability for a cable does not hide records."
         flushBody
         className="overflow-hidden"
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchInput value={q} onChange={setQ} placeholder="Search drum code or description" />
-            <Select className="!w-auto" aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
-              <option value="ALL">All statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </Select>
-            <Button variant="secondary" leadingIcon={Download} onClick={() => void downloadMasterExcel('drums', jwtToken || '', { q, status: statusFilter })}>Export Excel</Button>
-            <Button leadingIcon={Plus} onClick={() => openForm(null)}>Add Drum</Button>
-          </div>
-        }
       >
+        <CardTools>
+          <SearchInput value={q} onChange={setQ} placeholder="Search drum code or description" />
+          <Select className="!w-auto" aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
+            <option value="ALL">All statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+          </Select>
+          <Button variant="secondary" leadingIcon={Download} onClick={() => void downloadMasterExcel('drums', jwtToken || '', { q, status: statusFilter })}>Export Excel</Button>
+          <Button leadingIcon={Plus} onClick={() => openForm(null)}>Add Drum</Button>
+        </CardTools>
         <div className="mt-3.5">
           {rows.length === 0 ? (
             <div className="eq-panel-pad pt-0"><Note>No drums match the current filter. Change the search or the status.</Note></div>

@@ -61,7 +61,14 @@ export const AdministrationHub: React.FC = () => {
         }
       />
 
-      <Tabs label="Administration sections" items={TABS} activeId={tab} onChange={(id) => setTab(id as AdminTab)} />
+      {/* The shared Tabs cannot stand on two lines, and these are nine: the shared tab look, wrapped. */}
+      <div role="tablist" aria-label="Administration sections" className="eq-tabs flex flex-wrap border-b border-line">
+        {TABS.map((item) => (
+          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}>
+            {item.label}
+          </button>
+        ))}
+      </div>
 
       <Failure message={admin.error} />
 

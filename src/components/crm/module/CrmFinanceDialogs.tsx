@@ -1,6 +1,6 @@
 import React from 'react';
 import type { FinanceImportResult, FinanceView } from '../../../services/crmModuleApiService';
-import { Button, ErrorState, Field, Input, Modal, Select, Table, TBody, Td, Th, THead, Tr } from '../../ui';
+import { Button, ErrorState, Field, Input, FormModal, Modal, Select, Table, TBody, Td, Th, THead, Tr } from '../../ui';
 import { day, money } from './crmUi';
 
 /** One customer's figures as Finance types them; the names are the ones the server reads. */
@@ -10,7 +10,7 @@ export type Figures = ReturnType<typeof blankFigures>;
 /** What the uploaded sheet holds, before anything of it is saved. */
 export function CheckUploadDialog({ fileName, check, busy, error, onSave, onClose }: { fileName: string; check: FinanceImportResult; busy: boolean; error: string | null; onSave: () => void; onClose: () => void }) {
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title={`Check · ${fileName}`}
@@ -30,7 +30,7 @@ export function CheckUploadDialog({ fileName, check, busy, error, onSave, onClos
           <TBody>{check.results.filter((r) => !r.ok).map((r) => <Tr key={r.line}><Td>{r.line}</Td><Td>{r.customerCode || '—'}</Td><Td>{r.errors.join(' ')}</Td></Tr>)}</TBody>
         </Table>
       ) : null}
-    </Modal>
+    </FormModal>
   );
 }
 
@@ -47,7 +47,7 @@ export function EnterFiguresDialog({ form, customers, busy, error, onChange, onS
     <Field label={label} htmlFor={`figures-${key}`}><Input id={`figures-${key}`} inputMode="decimal" value={form[key]} onChange={(e) => onChange({ ...form, [key]: e.target.value })} /></Field>
   );
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title="Enter figures"
@@ -86,7 +86,7 @@ export function EnterFiguresDialog({ form, customers, busy, error, onChange, onS
           </div>
         </section>
       </div>
-    </Modal>
+    </FormModal>
   );
 }
 

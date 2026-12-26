@@ -3,7 +3,7 @@ import { CheckSquare, MapPin, Mail, PencilLine, Phone, Users } from 'lucide-reac
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_PIPELINE_LABELS, CRM_PIPELINES } from '../../../domain/crmModule';
 import { crmApi, type CrmActivityRow, type CrmOpp, type OpportunityDetailDto } from '../../../services/crmModuleApiService';
-import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, KeyFacts, Modal, Select, Table, Tabs, TBody, Td, Textarea, Th, THead, Tr, rowTone, type BadgeTone } from '../../ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, KeyFacts, FormModal, Select, Table, Tabs, TBody, Td, Textarea, Th, THead, Tr, rowTone, type BadgeTone } from '../../ui';
 import { CREDIT_TONE, NARROW_FACTS, TABLE_IN_CARD, day, dayTime, money, words } from './crmUi';
 
 const COMPOSERS = [
@@ -206,7 +206,7 @@ export function EditOpportunityDialog({ opportunity: o, competitors, onClose, on
   };
 
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title="Edit details"
@@ -229,6 +229,6 @@ export function EditOpportunityDialog({ opportunity: o, competitors, onClose, on
         <Field label="Project / tender" htmlFor="edit-opp-project"><Select id="edit-opp-project" value={form.projectId} onChange={set('projectId')}><option value="">—</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
         <Field label="Main competitor" htmlFor="edit-opp-competitor"><Select id="edit-opp-competitor" value={form.competitor} onChange={set('competitor')}><option value="">—</option>{competitors.map((c) => <option key={c}>{c}</option>)}</Select></Field>
       </div>
-    </Modal>
+    </FormModal>
   );
 }

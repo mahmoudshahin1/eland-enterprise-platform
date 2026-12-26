@@ -1,7 +1,7 @@
 /** Administration > Roles & Permissions: the roles, what each may do, and who holds it. */
 import React, { useState } from 'react';
 import { Check, Plus } from 'lucide-react';
-import { Button, Card, EmptyState, Modal, Table, TBody, Td, Textarea, Th, THead, Field } from '../../ui';
+import { Button, Card, EmptyState, FormModal, Table, TBody, Td, Textarea, Th, THead, Field } from '../../ui';
 import { ConfirmDialog, Failure, Initials, InputField, StateBadge, type Question } from './AdminParts';
 import type { PermissionRow } from './adminTypes';
 import type { AdministrationData } from './useAdministrationData';
@@ -144,7 +144,7 @@ export const RolesTab: React.FC<{ admin: AdministrationData }> = ({ admin }) => 
         </div>
       )}
 
-      <Modal
+      <FormModal
         open={form !== null}
         onClose={() => setForm(null)}
         title="Create role"
@@ -174,7 +174,7 @@ export const RolesTab: React.FC<{ admin: AdministrationData }> = ({ admin }) => 
             </Field>
           </>
         )}
-      </Modal>
+      </FormModal>
       <ConfirmDialog question={question} busy={busy} onClose={() => setQuestion(null)} />
     </div>
   );

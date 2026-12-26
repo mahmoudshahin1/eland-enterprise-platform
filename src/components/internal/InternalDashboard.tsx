@@ -104,7 +104,7 @@ const WhereNow: React.FC<{ flow: FlowPart[] }> = ({ flow }) => {
       <div className="grid grid-cols-1 items-center gap-5 lg:grid-cols-[184px_minmax(0,1fr)]">
         {/* The tiles beside the ring already name every part and its number, so the ring goes without its own list. */}
         <div className="flex justify-center [&_ul]:hidden">
-          <Ring parts={parts} total={total} caption="open quotations" />
+          <Ring parts={parts} total={total} caption="with the departments" />
         </div>
         <StageTiles
           stages={flow.map((f, i) => ({ key: f.key, label: f.label, value: f.value, color: parts[i].color, late: f.late, hint: f.returned === undefined ? 'None late' : `${f.returned || 'None'} returned`, onPick: f.onPick }))}

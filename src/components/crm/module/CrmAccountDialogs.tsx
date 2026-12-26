@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { CRM_ACTIVITY_TYPES } from '../../../domain/crmDomain';
 import type { CrmOpportunityDto } from '../../../services/crmApiService';
-import { Button, ErrorState, Field, Input, Modal, Select } from '../../ui';
+import { Button, ErrorState, Field, Input, FormModal, Select } from '../../ui';
 import { words } from './crmUi';
 
 /** A small form in a dialog; the browser itself asks for the required fields. */
 const FormDialog: React.FC<{ id: string; title: string; about: string; saveLabel: string; error: string | null; onClose: () => void; onSubmit: () => void; children: React.ReactNode }> = ({ id, title, about, saveLabel, error, onClose, onSubmit, children }) => (
-  <Modal
+  <FormModal
     open
     onClose={onClose}
     title={title}
@@ -29,7 +29,7 @@ const FormDialog: React.FC<{ id: string; title: string; about: string; saveLabel
     >
       {children}
     </form>
-  </Modal>
+  </FormModal>
 );
 
 export function AccountOpportunityDialog({ customer, error, onClose, onSave }: { customer: string; error: string | null; onClose: () => void; onSave: (f: { name: string; value: string; close: string }) => void }) {

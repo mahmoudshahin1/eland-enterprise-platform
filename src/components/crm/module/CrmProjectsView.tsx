@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_PROJECT_PHASE_LABELS, CRM_PROJECT_PHASES } from '../../../domain/crmModule';
 import { crmApi, type CrmProjectRow } from '../../../services/crmModuleApiService';
-import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, Select, Table, Tabs, TBody, Td, Th, THead, Tr, type BadgeTone } from '../../ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, FormModal, Select, Table, Tabs, TBody, Td, Th, THead, Tr, type BadgeTone } from '../../ui';
 import { TABLE_IN_CARD, day, money } from './crmUi';
 import { CrmPage, type CrmNav } from './CrmPage';
 import { CrmProjectDetail } from './CrmProjectDetail';
@@ -11,11 +11,12 @@ const PHASE_TONE: Record<string, BadgeTone> = { ANNOUNCED: 'info', DESIGN: 'info
 const phaseLabel = (p: string) => CRM_PROJECT_PHASE_LABELS[p as keyof typeof CRM_PROJECT_PHASE_LABELS] || p;
 const ALL = 'all';
 
-/** Red once the deadline has passed, amber in its last 14 days. */
+/** Red once the day of the deadline has passed, amber in its last 14 days and on the day itself. */
 function deadlineTone(date: string | null): BadgeTone | null {
   if (!date) return null;
-  const left = new Date(date).getTime() - Date.now();
-  if (left < 0) return 'late';
+  const deadline = new Date(date);
+  const left = deadline.getTime() - Date.now();
+  if (left < 0) return deadline.toDateString() === new Date().toDateString() ? 'near' : 'late';
   return left < 14 * 86_400_000 ? 'near' : null;
 }
 
@@ -126,7 +127,7 @@ function NewProjectDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
   );
 
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title="New project or tender"
@@ -166,6 +167,6 @@ function NewProjectDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
           </div>
         </section>
       </div>
-    </Modal>
+    </FormModal>
   );
 }

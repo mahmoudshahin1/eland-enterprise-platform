@@ -21,12 +21,23 @@ const SETTING_NAME: Record<string, string> = {
   'storage.maxImportBytes': 'Largest import file, in bytes',
   'storage.maxDocumentBytes': 'Largest document file, in bytes',
   'workflow.emergencyPublishEnabled': 'Emergency publish of a workflow version',
-  'workflow.engine.standard': 'Standard inquiry workflow',
-  'workflow.engine.vip': 'VIP workflow',
-  'workflow.engine.customCable': 'Custom cable workflow',
-  'workflow.engine.orderRelease': 'Order release workflow',
+  'workflow.engine.standard': 'Workflow engine for standard inquiries (roll-out switch)',
+  'workflow.engine.vip': 'Workflow engine for VIP requests (roll-out switch)',
+  'workflow.engine.customCable': 'Workflow engine for custom cables (roll-out switch)',
+  'workflow.engine.orderRelease': 'Workflow engine for order release (roll-out switch)',
   'ui.pilotR13Enabled': 'New look of the pilot screens',
 };
+
+/** Stored and checked by the server, but nothing in the application reads them yet. */
+const NOT_USED_YET = new Set([
+  'security.autoUnlockMinutes',
+  'notifications.emailEnabled',
+  'storage.maxImportBytes',
+  'storage.maxDocumentBytes',
+  'workflow.engine.vip',
+  'workflow.engine.customCable',
+  'workflow.engine.orderRelease',
+]);
 
 export const SettingsTab: React.FC<{ admin: AdministrationData }> = ({ admin }) => {
   const { api, runAction, settings } = admin;
@@ -45,7 +56,13 @@ export const SettingsTab: React.FC<{ admin: AdministrationData }> = ({ admin }) 
   const line = (setting: AdminSettingRow) => {
     const id = `setting-${setting.key}`;
     const name = SETTING_NAME[setting.key] ?? setting.key;
-    const origin = setting.persisted ? 'Changed here' : 'Default value';
+    const origin = (
+      <>
+        {setting.persisted ? 'Changed here' : 'Default value'}
+        {NOT_USED_YET.has(setting.key) && <span className="block font-semibold text-near">Not used by the application yet</span>}
+        <span className="block break-all">{setting.key}</span>
+      </>
+    );
     if (typeof setting.valueJson === 'boolean')
       return (
         <label key={setting.key} htmlFor={id} className="flex items-start gap-2.5 text-[14px]">

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { COIL_TYPES, COIL_TYPE_LABEL, type PackingRule } from '../../../domain/packing/packingTypes';
 import { Plus } from 'lucide-react';
 import { Badge, Button, Card, TBody, Td, Th, THead, Tr } from '../../ui';
-import { CardTable, FieldGroup, FormDialog, Note, SearchInput } from '../masterData/MasterParts';
+import { CardTable, CardTools, FieldGroup, FormDialog, Note, SearchInput } from '../masterData/MasterParts';
 import { CheckInput, dateOnly, SelectInput, str, TextInput, textOrNull } from './PackingFields';
 import type { PackingMaster } from './packingMasterApi';
 
@@ -80,14 +80,12 @@ export const PackingRulesSection: React.FC<{
         className="overflow-hidden"
         flushBody
         title={`Packing rules (${master.rules.filter(isOpen).length} open)`}
-        action={
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <SearchInput label="Filter the packing rules" placeholder="Filter by size or code" value={filter} onChange={setFilter} />
-            <CheckInput label="Show closed rules" checked={showClosed} onChange={setShowClosed} />
-            {canEdit && <Button variant="secondary" leadingIcon={Plus} onClick={() => show({ id: null, name: '', start: blank, f: blank })} data-testid="packing-rule-add">Add rule</Button>}
-          </div>
-        }
       >
+        <CardTools>
+          <SearchInput label="Filter the packing rules" placeholder="Filter by size or code" value={filter} onChange={setFilter} />
+          <CheckInput label="Show closed rules" checked={showClosed} onChange={setShowClosed} />
+          {canEdit && <Button variant="secondary" leadingIcon={Plus} onClick={() => show({ id: null, name: '', start: blank, f: blank })} data-testid="packing-rule-add">Add rule</Button>}
+        </CardTools>
         <div className="mt-3.5" data-testid="packing-rules-table">
           <CardTable minWidth={canEdit ? 1060 : 860} scroll>
             <THead>

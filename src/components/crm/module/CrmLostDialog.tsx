@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, ErrorState, Field, Input, Modal, Select } from '../../ui';
+import { Button, ErrorState, Field, Input, FormModal, Select } from '../../ui';
 
 /** Why an opportunity was lost: the same dialog on the pipeline and on the opportunity. */
 export function CrmLostDialog({ number, reasons, competitors, onClose, onConfirm }: {
@@ -25,7 +25,7 @@ export function CrmLostDialog({ number, reasons, competitors, onClose, onConfirm
   };
 
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title={`Mark ${number} lost`}
@@ -43,6 +43,6 @@ export function CrmLostDialog({ number, reasons, competitors, onClose, onConfirm
         <Field label="Price gap %" htmlFor="lost-gap"><Input id="lost-gap" inputMode="decimal" value={lost.gap} onChange={(e) => setLost({ ...lost, gap: e.target.value })} /></Field>
       </div>
       <Field label="Note" htmlFor="lost-note"><Input id="lost-note" value={lost.note} onChange={(e) => setLost({ ...lost, note: e.target.value })} /></Field>
-    </Modal>
+    </FormModal>
   );
 }

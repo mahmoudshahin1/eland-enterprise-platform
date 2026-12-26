@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { crmApi, type CrmCampaignRow } from '../../../services/crmModuleApiService';
-import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, Select, Table, TBody, Td, Th, THead, Tr, type BadgeTone } from '../../ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, FormModal, Select, Table, TBody, Td, Th, THead, Tr, type BadgeTone } from '../../ui';
 import { TABLE_IN_CARD, day, moneyK, words } from './crmUi';
 import { CrmPage, type CrmNav } from './CrmPage';
 
@@ -86,7 +86,7 @@ function NewCampaignDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
       .then(onSaved)
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not save.'));
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title="New campaign"
@@ -106,7 +106,7 @@ function NewCampaignDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
         <Field label="Budget (USD)" htmlFor="new-campaign-budget"><Input id="new-campaign-budget" value={form.budget} onChange={set('budget')} /></Field>
       </div>
       <Field label="Audience" htmlFor="new-campaign-audience"><Input id="new-campaign-audience" value={form.audience} onChange={set('audience')} placeholder="e.g. consultants in KSA, UAE and Qatar" /></Field>
-    </Modal>
+    </FormModal>
   );
 }
 
@@ -120,7 +120,7 @@ function CampaignResultsDialog({ campaign, onClose, onSaved }: { campaign: CrmCa
       .then(onSaved)
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not save.'));
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title={`Results · ${campaign.name}`}
@@ -139,6 +139,6 @@ function CampaignResultsDialog({ campaign, onClose, onSaved }: { campaign: CrmCa
         ))}
       </div>
       <p className="eq-muted">Enter sent / opened / clicked from your mailing tool until Microsoft 365 is connected.</p>
-    </Modal>
+    </FormModal>
   );
 }

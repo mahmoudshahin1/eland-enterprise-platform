@@ -277,7 +277,7 @@ export const MasterDataImport: React.FC = () => {
             <FilePick
               label={`${kindLabel(importType)} file`}
               accept=".xlsx, .xls, .csv"
-              text={fileName ? `File: ${fileName}` : 'Click or drop Excel / CSV'}
+              text={fileName ? `File: ${fileName}` : 'Choose or drop an Excel or CSV file'}
               hint={`${parsedData.length.toLocaleString('en-US')} preview rows`}
               onFile={processFile}
             >

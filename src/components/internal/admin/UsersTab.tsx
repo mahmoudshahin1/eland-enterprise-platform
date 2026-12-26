@@ -226,7 +226,13 @@ export const UsersTab: React.FC<{ token: string | null; admin: AdministrationDat
       )}
 
       <ConfirmDialog question={question} busy={busy} onClose={() => setQuestion(null)} />
-      <Modal open={resetNotice !== null} onClose={() => setResetNotice(null)} title="Issue password reset" widthClassName="max-w-md" footer={<Button onClick={() => setResetNotice(null)}>OK</Button>}>
+      <Modal
+        open={resetNotice !== null}
+        onClose={() => {
+          // The ticket is shown once: a press beside the box must not lose it.
+          if (window.confirm('Close this message? It is shown only once.')) setResetNotice(null);
+        }}
+        title="Issue password reset" widthClassName="max-w-md" footer={<Button onClick={() => setResetNotice(null)}>OK</Button>}>
         <p className="break-words text-[14px] text-ink" role="status">
           {resetNotice}
         </p>

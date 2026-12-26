@@ -1,7 +1,7 @@
 import React from 'react';
 import { Download } from 'lucide-react';
 import { Button, Card } from '../../ui';
-import { CardTable, Note, SearchInput } from './MasterParts';
+import { CardTable, CardTools, Note, SearchInput } from './MasterParts';
 
 /** One master list: its name with how many match, the search, the Excel export and the table. `shown` says when only the first rows are drawn. */
 export const GridCard: React.FC<{
@@ -22,20 +22,18 @@ export const GridCard: React.FC<{
     subtitle={note}
     flushBody
     className="overflow-hidden"
-    action={
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={q} onChange={setQ} placeholder={searchPlaceholder} />
-        <Button variant="secondary" leadingIcon={Download} onClick={onExport}>Export Excel</Button>
-      </div>
-    }
   >
+    <CardTools>
+      <SearchInput value={q} onChange={setQ} placeholder={searchPlaceholder} />
+      <Button variant="secondary" leadingIcon={Download} onClick={onExport}>Export Excel</Button>
+    </CardTools>
     <div className="mt-3.5">
       {total === 0 ? (
         <div className="eq-panel-pad pt-0"><Note>{emptyText}</Note></div>
       ) : (
         <CardTable scroll minWidth={minWidth}>{children}</CardTable>
       )}
-      {shown < total && <p className="eq-muted border-t border-line px-[18px] py-2.5">The first {shown.toLocaleString('en-US')} rows are shown. Search to find the others; the Excel file holds them all.</p>}
+      {shown < total && <p className="eq-muted border-t border-line px-[18px] py-2.5">The first {shown.toLocaleString('en-US')} rows are shown. Search to find the others.</p>}
     </div>
   </Card>
 );

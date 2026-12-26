@@ -3,7 +3,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { CRM_LEAD_SOURCES, CRM_PIPELINE_LABELS, CRM_PIPELINES, CRM_SEGMENTS, scoreLead } from '../../../domain/crmModule';
 import { listCrmAccounts, type CrmAccountRow } from '../../../services/crmApiService';
 import { crmApi, type CrmLeadRow } from '../../../services/crmModuleApiService';
-import { Button, ErrorState, Field, Input, Modal, Select, Textarea } from '../../ui';
+import { Button, ErrorState, Field, Input, FormModal, Select, Textarea } from '../../ui';
 import { words } from './crmUi';
 
 const BLANK = { company: '', contactName: '', email: '', phone: '', country: '', segment: 'EPC contractor', source: 'Website form', need: '', estimatedValue: '', ownerName: '', campaignId: '' };
@@ -55,7 +55,7 @@ export function NewLeadDialog({ onClose, onSaved }: { onClose: () => void; onSav
   const score = scoreLead({ ...form, estimatedValue: Number(form.estimatedValue.replace(/,/g, '')) || null });
 
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title="New lead"
@@ -94,7 +94,7 @@ export function NewLeadDialog({ onClose, onSaved }: { onClose: () => void; onSav
         <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={form.ownerName === ''} onChange={(e) => setForm({ ...form, ownerName: e.target.checked ? '' : 'unassigned' })} /> Assign to me (untick to leave it in the unassigned queue)</label>
         <p className="text-[14px]">Score preview: <strong>{score}</strong> / 100</p>
       </div>
-    </Modal>
+    </FormModal>
   );
 }
 
@@ -132,7 +132,7 @@ export function ConvertLeadDialog({ lead, onClose, onConverted }: { lead: CrmLea
     });
 
   return (
-    <Modal
+    <FormModal
       open
       onClose={onClose}
       title={`Convert ${lead.company}`}
@@ -170,6 +170,6 @@ export function ConvertLeadDialog({ lead, onClose, onConverted }: { lead: CrmLea
           </div>
         </section>
       </div>
-    </Modal>
+    </FormModal>
   );
 }
