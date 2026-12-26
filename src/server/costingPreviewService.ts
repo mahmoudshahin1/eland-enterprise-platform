@@ -41,7 +41,7 @@ import type { CostPreviewPriceEntry } from '../domain/costing/costPreviewPrices'
 import { quotationPriceKeyOf } from './costing/quotationPriceKeyRepository';
 import { quotationPriceEntry } from './costing/quotationPriceEntry';
 import { ALARM_BOM_MISSING } from '../domain/pricingAlarms';
-import { normalizeCostingDate } from '../services/costingRequestService';
+import { normalizeCostingDate } from '../domain/costing/costingDate';
 import { loadBomMaterialPrices, loadCableBom, loadQuotationRates } from './costing/quotationCostingRates';
 import { dryRunCostingDone, estimateSettingsMissing, type CheckedCostingDoneLine } from './quotationFlowCostingDone';
 import type { ComputedInquiryLineCosting } from './costingOrchestrationService';

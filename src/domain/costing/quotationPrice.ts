@@ -157,3 +157,15 @@ export const priceRejectedAfterCosting = (materialCode: string | null): string =
   materialCode
     ? `${materialCode} price was rejected after Costing done. Calculate again.`
     : 'A raw material price was rejected after Costing done. Costing has to calculate again.';
+
+/** One price Costing asked Procurement for. */
+export interface OpenPriceRequest {
+  id: string;
+  materialCode: string;
+  description: string | null;
+  quotation: string;
+  askedBy: string;
+  askedAt: string;
+  note: string | null;
+  appliesFrom: string;
+}

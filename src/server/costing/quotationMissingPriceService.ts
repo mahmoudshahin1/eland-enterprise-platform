@@ -33,7 +33,7 @@ import {
   type QuotationPriceRecord,
   type TypedPriceInput,
 } from '../../domain/costing/quotationPrice';
-import { normalizeCostingDate } from '../../services/costingRequestService';
+import { normalizeCostingDate } from '../../domain/costing/costingDate';
 import { loadVersionWithCosting } from '../costingPreviewService';
 import { CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, isConcurrentChangeAbort } from '../quotationFlowService';
 import { metalOf } from './costSheetInputRepository';
