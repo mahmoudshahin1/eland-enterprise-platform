@@ -80,6 +80,9 @@ export const STAFF_RULES: readonly StaffRule[] = [
   { path: /^\/crm\/finance(\/|$)/, on: 'read', roles: [...SALES, ...FINANCE], message: 'Your role cannot view customer finance data.' },
   { path: /^\/crm\/finance(\/|$)/, roles: FINANCE, message: 'Finance enters customer finance data.', readersMayWrite: true },
 
+  // Freight figures: the container study hides them from the Technical Office, so these addresses do too.
+  { path: /^\/v2\/(shipment-cost-snapshots|container-study-results\/[^/]+\/shipment-cost-snapshot)(\/|$)/, roles: [...SALES, ...COSTING, ...PLANNING, ...FINANCE_MANAGER], message: 'Freight costs are not for your role.' },
+
   // Costs and material prices.
   { path: /^\/costing(\/|$)/, roles: COSTING, message: COST_MESSAGE },
   { path: /^\/quotations\/[^/]+\/costing$/, roles: [...SALES, ...COSTING], message: COST_MESSAGE },

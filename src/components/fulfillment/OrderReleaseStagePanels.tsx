@@ -168,6 +168,8 @@ export function PoReviewPanel({
 export function FinanceReleasePanel({ detail, canAct, busy, onRelease, onReturn }: { detail: ReleaseDetail; canAct: boolean; busy: boolean; onRelease: (reason?: string) => void; onReturn: (reason: string) => void }) {
   const fin = detail.finance;
   const f = detail.salesOrder.figures;
+  // The server sends no credit figures to a reader who may not have them.
+  if (fin === undefined) return <p className="eq-muted">This order is with Finance.</p>;
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)] items-start">
       <section className="eq-card p-4 flex flex-col gap-3">

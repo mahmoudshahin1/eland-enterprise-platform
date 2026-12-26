@@ -309,10 +309,10 @@ async function ensureRelease(order: OrderWithRelease, actor: RequestActor): Prom
 export async function getRelease(actor: RequestActor, salesOrderId: string) {
   assertCap(actor, 'view', 'view order release');
   const order = await ensureRelease(await loadOrder(salesOrderId), actor);
-  return present(order);
+  return present(actor, order);
 }
 
-async function present(order: OrderWithRelease) {
+async function present(actor: RequestActor, order: OrderWithRelease) {
   const r = order.release!;
   const figures = orderFigures(order);
   const finance = await latestFinance(order.customerMasterId);
@@ -322,7 +322,11 @@ async function present(order: OrderWithRelease) {
   );
   const financeChecks = evaluateFinanceChecks(figures, finance);
   const technicalChecks = await technicalChecksFor(order);
-  return presentRelease(order, { poChecks, financeChecks, technicalChecks, finance });
+  const out = presentRelease(order, { poChecks, financeChecks, technicalChecks, finance });
+  // A customer's credit figures are for Sales and Finance; Planning reads the order without them.
+  const caps = releaseCapabilities(actor);
+  if (caps.po || caps.finance) return out;
+  return { ...out, checks: { ...out.checks, finance: [] }, finance: undefined };
 }
 
 /** Queue of confirmed orders with their release stage (orders never opened show as PO review). */
@@ -433,7 +437,7 @@ export async function savePurchaseOrder(actor: RequestActor, salesOrderId: strin
     await tx.salesOrderRelease.update({ where: { id: order.release!.id }, data: poData(input) });
     await record(tx, actor, order, { action: 'SAVE_PO', note: input.poNumber ? `PO ${input.poNumber}` : null });
   });
-  return present(await loadOrder(salesOrderId));
+  return present(actor, await loadOrder(salesOrderId));
 }
 
 async function advance(
@@ -475,7 +479,7 @@ async function advance(
     createdBy: (order as { createdBy?: string | null }).createdBy ?? null,
     toStage: to,
   });
-  return present(await loadOrder(salesOrderId));
+  return present(actor, await loadOrder(salesOrderId));
 }
 
 export async function validatePurchaseOrder(actor: RequestActor, salesOrderId: string, input: PoInput & { overrideReason?: string | null }) {
@@ -559,7 +563,7 @@ export async function returnRelease(actor: RequestActor, salesOrderId: string, r
     toStage: stage === 'PO_VALIDATION' ? 'SALES' : to,
     reason: text,
   });
-  return present(await loadOrder(salesOrderId));
+  return present(actor, await loadOrder(salesOrderId));
 }
 
 /** Audit trail for the order-release and commercial entities, newest first. */

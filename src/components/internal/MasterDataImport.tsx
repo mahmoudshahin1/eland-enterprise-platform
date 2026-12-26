@@ -158,24 +158,28 @@ export const MasterDataImport: React.FC = () => {
     setErrorMessage(null);
     setPgNote(null);
     try {
-      const rmWb = await fetchOfficialWorkbook('/api/master/source-files/Raw%20Material%20List.xlsx', jwtToken);
+      // Material prices are for Costing: another reader previews the other files without them.
+      const rmWb = await fetchOfficialWorkbook('/api/master/source-files/Raw%20Material%20List.xlsx', jwtToken).catch((e) => {
+        if (String(e?.message).includes('(403)')) return null;
+        throw e;
+      });
       const drumWb = await fetchOfficialWorkbook('/api/master/source-files/Drum%20List.xlsx', jwtToken);
       const cableWb = await fetchOfficialWorkbook('/api/master/source-files/Energya%20Cable%20Master%20Data.xlsx', jwtToken);
 
-      const rmRows = sheetToObjects(rmWb);
+      const rmRows = rmWb ? sheetToObjects(rmWb) : [];
       const drumRows = sheetToObjects(drumWb);
       const cableRows = sheetToObjects(cableWb, 'Cable List');
       const bomRows = sheetToObjects(cableWb, 'Cable Materials');
 
       const batches = [
-        previewKind('raw_materials', rmRows, 'Raw Material List.xlsx', importedBy).batch,
+        ...(rmWb ? [previewKind('raw_materials', rmRows, 'Raw Material List.xlsx', importedBy).batch] : []),
         previewKind('cables', cableRows, 'Energya Cable Master Data.xlsx (Cable List)', importedBy).batch,
         previewKind('boms', bomRows, 'Energya Cable Master Data.xlsx (Cable Materials)', importedBy).batch,
         previewKind('drums', drumRows, 'Drum List.xlsx', importedBy).batch,
       ];
       setOfficialBatches(batches);
       setOfficialRows({ rmRows, drumRows, cableRows, bomRows });
-      setLastBatch(batches[1]);
+      setLastBatch(batches.find((b) => b.dataType === 'cables') || batches[0]);
       setFileName('Official ENERGYA extracts (preview — confirm to commit)');
       setParsedData(cableRows);
       setImportType('cables');
@@ -207,7 +211,7 @@ export const MasterDataImport: React.FC = () => {
         { kind: 'boms', rows: cache.bomRows, source: 'Energya Cable Master Data.xlsx (Cable Materials)' },
       ];
       const committed: ImportBatchRecord[] = [];
-      for (const job of jobs) {
+      for (const job of jobs.filter((j) => j.rows.length > 0)) {
         const preview = previewKind(job.kind, job.rows, job.source, importedBy);
         if (preview.batch.errorCount > 0) {
           committed.push(preview.batch);

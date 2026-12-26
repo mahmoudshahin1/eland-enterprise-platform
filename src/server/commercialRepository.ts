@@ -1667,7 +1667,11 @@ export async function listInquiryVersions(inquiryId: string, actor: RequestActor
     // Versions of one inquiry always belong to its customer; a row of another customer that
     // happens to share an old key is never part of this inquiry.
     where: { inquiryGroupKey: groupKey, customerId: inquiry.customerId },
-    include: { lines: { orderBy: { lineNumber: 'asc' } } },
+    include: {
+      lines: { orderBy: { lineNumber: 'asc' } },
+      // Tells the customer's view whether the offer went out; without it the prices would not be hidden.
+      quotations: { select: { id: true, quotationNumber: true, status: true, isCurrent: true, issuedAt: true } },
+    },
     // Newest first: every version list reads this order.
     orderBy: [{ versionNo: 'desc' }, { createdAt: 'desc' }],
   });

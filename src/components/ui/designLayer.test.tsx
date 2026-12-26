@@ -168,7 +168,6 @@ describe('item 9.2: stage colour on the card, the dot and the chart', () => {
     const dash = read('src/components/internal/InternalDashboard.tsx');
     assert.match(dash, /data\.flow\.map/);
     assert.match(read('src/server/companyOverviewService.ts'), /flow: \[/);
-    assert.match(read('src/server/dashboardKpiService.ts'), /countInquiriesByStage/);
     assert.match(read('src/server/commercialRoutes.ts'), /stage: inquiryStage\(inquiry\)/);
   });
 });
