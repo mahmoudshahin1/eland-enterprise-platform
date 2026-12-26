@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Search } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { PageHeader } from '../ui/PageHeader';
+import { Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, PageHeader, Select, Table, TBody, Td, Th, THead, Tr } from '../ui';
 import { fetchAudit, type AuditRow } from '../../services/orderReleaseApiService';
 
 const csvCell = (v: string | null) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -10,6 +10,7 @@ const csvCell = (v: string | null) => `"${String(v ?? '').replace(/"/g, '""')}"`
 /** /internal/audit — read-only search over the server audit log (who did what, when, on which record). */
 export default function AuditTrailPage() {
   const { jwtToken } = useAuth();
+  const navigate = useNavigate();
   // Deep links: ?entity=<Entity|Costing>&q=<text> (the Costing workspace opens ?entity=Costing).
   const [searchParams] = useSearchParams();
   const [q, setQ] = useState(searchParams.get('q') || '');
@@ -59,77 +60,67 @@ export default function AuditTrailPage() {
     URL.revokeObjectURL(a.href);
   };
 
+  const costingOnly = entity === 'Costing';
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="space-y-4">
       <PageHeader
-        title="Audit trail"
-        description="Every recorded change: quotations, approvals, order release, master data and users. Read-only."
-        actions={
-          <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={exportCsv} disabled={rows.length === 0}>
-            <Download size={14} aria-hidden /> Export CSV
-          </button>
-        }
+        breadcrumbs={[{ label: 'Home', onClick: () => navigate('/internal') }, { label: costingOnly ? 'Costing audit trail' : 'Audit trail' }]}
+        title={costingOnly ? 'Costing audit trail' : 'Audit trail'}
+        description={costingOnly ? 'Every recorded change to costing: quotations costed, prices, rates and rules. Read-only.' : 'Every recorded change: quotations, approvals, order release, master data and users. Read-only.'}
+        actions={<Button variant="secondary" leadingIcon={Download} onClick={exportCsv} disabled={rows.length === 0}>Export CSV</Button>}
         className="mb-0"
       />
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setPage(1);
-          void load();
-        }}
-      >
-        <label className="eq-label grow max-w-[420px]">
-          Search (record number, action, user, text)
-          <input className="eq-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. SO-2026, APPROVE, sales.manager" />
-        </label>
-        <label className="eq-label">
-          Record type
-          <select className="eq-input" value={entity} onChange={(e) => setEntity(e.target.value)}>
-            <option value="">All types</option>
-            <option value="Costing">Costing (all costing records)</option>
-            {entities.map((x) => (
-              <option key={x.entity} value={x.entity}>{x.entity} ({x.count})</option>
+      <Card>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPage(1);
+            void load();
+          }}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Search (record number, action, user, text)" htmlFor="audit-search" className="lg:col-span-2"><Input id="audit-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. SO-2026, APPROVE, sales.manager" /></Field>
+            <Field label="Record type" htmlFor="audit-entity">
+              <Select id="audit-entity" value={entity} onChange={(e) => setEntity(e.target.value)}>
+                <option value="">All types</option>
+                <option value="Costing">Costing (all costing records)</option>
+                {entities.map((x) => <option key={x.entity} value={x.entity}>{x.entity} ({x.count})</option>)}
+              </Select>
+            </Field>
+            <Field label="Actor ID" htmlFor="audit-actor"><Input id="audit-actor" value={actorId} onChange={(e) => setActorId(e.target.value)} placeholder="user id" /></Field>
+            <Field label="From" htmlFor="audit-from"><Input id="audit-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+            <Field label="To" htmlFor="audit-to"><Input id="audit-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+          </div>
+          <div className="mt-4 flex justify-end"><Button type="submit" leadingIcon={Search}>Search</Button></div>
+        </form>
+      </Card>
+      {error ? <ErrorState title={error} /> : null}
+      {rows.length === 0 ? (
+        loading ? <LoadingState text="Loading…" /> : <EmptyState title="No matching events." />
+      ) : (
+        <Table minWidth={860}>
+          <THead><Tr><Th>Time</Th><Th>User</Th><Th>Record type</Th><Th>Record</Th><Th>Action</Th><Th>Details</Th></Tr></THead>
+          <TBody>
+            {rows.map((r) => (
+              <Tr key={r.id}>
+                <Td className="whitespace-nowrap">{new Date(r.at).toLocaleString()}</Td>
+                <Td>{r.actorName || 'system'}</Td>
+                <Td>{r.entity}</Td>
+                <Td>{r.entityId}</Td>
+                <Td className="font-semibold">{r.action}</Td>
+                <Td className="max-w-[360px]">{r.message || '—'}</Td>
+              </Tr>
             ))}
-          </select>
-        </label>
-        <label className="eq-label">
-          Actor ID
-          <input className="eq-input" value={actorId} onChange={(e) => setActorId(e.target.value)} placeholder="user id" />
-        </label>
-        <label className="eq-label">From<input type="date" className="eq-input" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="eq-label">To<input type="date" className="eq-input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <button type="submit" className="eq-btn inline-flex items-center gap-1.5"><Search size={14} aria-hidden /> Search</button>
-      </form>
-      {error ? <div role="alert" className="border border-accent-500 bg-accent-50 px-3 py-2 text-[14px]">{error}</div> : null}
-      <section className="eq-card p-0 overflow-x-auto">
-        <table className="eq-table min-w-[820px]">
-          <thead>
-            <tr><th>Time</th><th>User</th><th>Record type</th><th>Record</th><th>Action</th><th>Details</th></tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr><td colSpan={6} className="eq-muted">{loading ? 'Loading…' : 'No matching events.'}</td></tr>
-            ) : (
-              rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="tabular-nums whitespace-nowrap">{new Date(r.at).toLocaleString()}</td>
-                  <td>{r.actorName || 'system'}</td>
-                  <td>{r.entity}</td>
-                  <td className="tabular-nums">{r.entityId}</td>
-                  <td className="font-semibold">{r.action}</td>
-                  <td className="max-w-[360px]">{r.message || '—'}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </section>
-      <div className="flex items-center justify-between gap-3">
-        <p className="eq-muted">Showing {rows.length} of {total} events · page {page}</p>
+          </TBody>
+        </Table>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="eq-muted">Showing {rows.length} of {total} events · page {page} of {pages}</p>
         <div className="flex gap-2">
-          <button type="button" className="eq-btn2" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button>
-          <button type="button" className="eq-btn2" disabled={!hasNext || loading} onClick={() => setPage((value) => value + 1)}>Next</button>
+          <Button variant="secondary" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</Button>
+          <Button variant="secondary" disabled={!hasNext || loading} onClick={() => setPage((value) => value + 1)}>Next</Button>
         </div>
       </div>
     </div>
