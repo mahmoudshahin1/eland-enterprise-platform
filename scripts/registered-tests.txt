@@ -45,6 +45,7 @@ src/components/costing/v3/costingV3Nav.test.ts
 src/components/costing/v3/panels/pricingRulesPanel.test.tsx
 src/components/costing/v3/pricingRulesUi.test.ts
 src/components/crm/module/CrmFinanceView.dom.test.tsx
+src/components/crm/salesManagementOnly.dom.test.tsx
 src/components/custom-cable/CustomCableDrawerWithoutBom.dom.test.tsx
 src/components/customer/CustomerFinancialOfferPanel.dom.test.tsx
 src/components/customer/CustomerHomeHero.test.tsx
@@ -727,11 +728,13 @@ src/server/salesQuotationOfferAndCopy.db.test.ts
 src/server/salesQuotationRenumberBuckets.db.test.ts
 src/server/salesQuotationRenumberFamilies.test.ts
 src/server/salesQuotationWriteLocks.db.test.ts
+src/server/salesRecordScope.routes.db.test.ts
 src/server/salesScopeBothRouteSets.db.test.ts
 src/server/salesTakeOwnership.db.test.ts
 src/server/seedPasswordPolicy.test.ts
 src/server/sendInquiryToSalesVipAndStandard.test.ts
 src/server/serverAudit.test.ts
+src/server/serverWiring.routes.db.test.ts
 src/server/shippingCostMaster.e2e.test.ts
 src/server/standaloneCommercialFulfillment.test.ts
 src/server/standardFlow.db.test.ts

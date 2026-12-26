@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_STAGE_LABELS, quarterOf, type CrmSettings } from '../../../domain/crmModule';
+import { isSalesManagement } from '../../../domain/accessPolicy';
 import { crmApi } from '../../../services/crmModuleApiService';
 import { Btn, Card, ErrorLine, field, lbl, td, th } from './crmUi';
 
@@ -28,7 +29,9 @@ function ListEditor({ label, values, onChange }: { label: string; values: string
 }
 
 export function CrmSettingsView() {
-  const { jwtToken } = useAuth();
+  const { jwtToken, currentUser } = useAuth();
+  // A representative reads them; the server refuses the change too.
+  const mayChange = isSalesManagement(currentUser?.roles ?? []);
   const [s, setS] = useState<CrmSettings | null>(null);
   const [rules, setRules] = useState<Array<{ key: string; when: string; then: string }>>([]);
   const [period, setPeriod] = useState(quarterOf(new Date()));
@@ -69,8 +72,9 @@ export function CrmSettingsView() {
   return (
     <div className="space-y-4">
       <ErrorLine error={error} />
+      {mayChange ? null : <p className="border border-line bg-brand-50 p-2 text-sm">A Sales manager changes the settings and the quotas.</p>}
       {msg ? <p className="border border-line bg-brand-50 p-2 text-sm">{msg}</p> : null}
-      <Card title="Stages" actions={<Btn onClick={() => void save()}>Save settings</Btn>}>
+      <Card title="Stages" actions={mayChange ? <Btn onClick={() => void save()}>Save settings</Btn> : undefined}>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">
             <thead><tr><th className={th}>Stage</th><th className={th}>Default probability %</th><th className={th}>Idle alert after (days)</th></tr></thead>
@@ -92,7 +96,7 @@ export function CrmSettingsView() {
           <div className="space-y-4 p-4">
             <ListEditor label="Lost reasons" values={s.lossReasons} onChange={(v) => setS({ ...s, lossReasons: v })} />
             <ListEditor label="Competitors" values={s.competitors} onChange={(v) => setS({ ...s, competitors: v })} />
-            <Btn onClick={() => void save()}>Save settings</Btn>
+            {mayChange ? <Btn onClick={() => void save()}>Save settings</Btn> : null}
           </div>
         </Card>
         <Card title="Automation">
@@ -104,7 +108,7 @@ export function CrmSettingsView() {
               </label>
             ))}
             <p className="text-xs text-slate-600">Rules run when someone presses “Update from inquiries & quotations” on the CRM dashboard. They only change CRM records.</p>
-            <Btn onClick={() => void save()}>Save settings</Btn>
+            {mayChange ? <Btn onClick={() => void save()}>Save settings</Btn> : null}
           </div>
         </Card>
       </div>
@@ -116,7 +120,7 @@ export function CrmSettingsView() {
               <input className={`${field} w-40`} value={q.amount} inputMode="decimal" placeholder="USD" aria-label="Quota" onChange={(e) => setQuotas(quotas.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
             </div>
           ))}
-          <div className="flex gap-2"><Btn kind="secondary" onClick={() => setQuotas([...quotas, { ownerName: '', amount: '' }])}>+ Add salesperson</Btn><Btn onClick={() => void saveQuotas()}>Save quotas</Btn></div>
+          {mayChange ? <div className="flex gap-2"><Btn kind="secondary" onClick={() => setQuotas([...quotas, { ownerName: '', amount: '' }])}>+ Add salesperson</Btn><Btn onClick={() => void saveQuotas()}>Save quotas</Btn></div> : null}
         </div>
       </Card>
       <Card title="Access and integrations">

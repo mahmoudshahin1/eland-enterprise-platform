@@ -12,8 +12,7 @@ import {
   RETIRED_INTERNAL_TABS,
   roleHome,
   roleWork,
-  type InternalNavTab,
-} from './internalNavPolicy';
+  type InternalNavTab, isMasterDataSectionShown } from './internalNavPolicy';
 
 const ALL: InternalNavTab[] = [
   'overview', 'technical_office', 'cable_configurator', 'costing_pricing', 'sales_quotations', 'sales_orders',
@@ -168,5 +167,13 @@ describe('internalNavPolicy: per-role landing and one home page that puts the ro
     ]) {
       assert.equal(canViewCompanyOverview(roles), false, roles.join('+') || '(none)');
     }
+  });
+
+  it('Master Data shows each role the sections it may read', () => {
+    const shown = (role: string) => ['cables', 'customers', 'import', 'metals', 'shipping'].filter((section) => isMasterDataSectionShown(section, [role]));
+    assert.deepEqual(shown('TECHNICAL_OFFICE_ENGINEER'), ['cables', 'import']);
+    assert.deepEqual(shown('TECHNICAL_OFFICE_MANAGER'), ['cables', 'import', 'shipping']);
+    assert.deepEqual(shown('COSTING_USER'), ['cables', 'metals']);
+    assert.deepEqual(shown('SYSTEM_ADMINISTRATOR'), ['cables', 'customers', 'import', 'metals', 'shipping']);
   });
 });

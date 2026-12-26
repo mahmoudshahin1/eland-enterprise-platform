@@ -1,3 +1,4 @@
+import { isSalesManagement } from '../../domain/accessPolicy';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CableMarks } from '../quotation-flow/CableMarks';
 import { MY_ORDERS_LABEL, isSalesStaff } from '../../domain/salesQuotationPage';
@@ -102,6 +103,7 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
     );
   }
 
+  const mayOrderDirect = isSalesManagement(currentUser?.roles ?? []);
   const detail: DetailMode = selectedId
     ? { kind: view === 'agreements' ? 'agreement' : 'order', id: selectedId }
     : null;
@@ -122,7 +124,7 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
         items={[
           { id: 'orders', label: 'Sales orders', icon: ShoppingCart },
           { id: 'agreements', label: 'Agreements', icon: FileSpreadsheet },
-          { id: 'direct-mts', label: 'Direct MTS', icon: Warehouse },
+          ...(mayOrderDirect ? [{ id: 'direct-mts', label: 'Direct MTS', icon: Warehouse }] : []),
         ]}
         activeId={view}
         onChange={(id) => setView(id as FulfillmentWorkspaceView)}
@@ -147,7 +149,7 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
           onOpenOrder={(id) => openDetail('order', id)}
         />
       )}
-      {view === 'direct-mts' && (
+      {view === 'direct-mts' && mayOrderDirect && (
         <DirectMtsPane
           token={jwtToken}
           canCreate={actions.canCreateDirectMts}
