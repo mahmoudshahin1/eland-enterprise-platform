@@ -11,8 +11,6 @@ import { ChevronRight } from 'lucide-react';
 
 /** The realistic picture beside each department's name. */
 const SECTION_PICTURE: Record<string, PictureName> = { sales: 'folder', technicalOffice: 'cable', costing: 'calc', procurement: 'parcel', orders: 'doc', masterData: 'data' };
-/** What a count is called on this page where the server's own words differ: Sales approves the offer once Costing has priced it. */
-const CARD_LABEL: Record<string, string> = { 'sales.priced': 'Priced, offer to approve' };
 
 /**
  * The company overview (item 30): a read-only view of the whole company that every internal user can open, one
@@ -65,7 +63,7 @@ export const InternalDashboard: React.FC<{ note?: string }> = ({ note = 'Read-on
                         return (
                           <CountLine
                             key={card.key}
-                            label={CARD_LABEL[`${section.key}.${card.key}`] ?? card.label}
+                            label={card.label}
                             value={card.value}
                             critical={card.tone === 'critical' && card.value > 0}
                             {...(link ? { onOpen: () => navigate(link) } : {})}

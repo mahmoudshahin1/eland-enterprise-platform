@@ -94,7 +94,7 @@ async function buildOverview(now: Date) {
         cards: [
           { key: 'drafts', label: 'Drafts not sent', value: drafts },
           { key: 'returned', label: 'Returned to Sales', value: returned },
-          { key: 'priced', label: 'Priced, ready for the customer', value: where('PRICED') },
+          { key: 'priced', label: 'Priced, offer to approve', value: where('PRICED') },
           { key: 'sentToday', label: 'Sent to the office today', value: sentToday },
         ],
       },

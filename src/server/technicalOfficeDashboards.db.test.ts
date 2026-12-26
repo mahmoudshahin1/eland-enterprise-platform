@@ -621,7 +621,7 @@ describe('Technical Office dashboards, Assign screen and team follow-up', { skip
       }
     });
 
-    it('"Priced, ready for the customer" leaves out a quotation already made into a commercial quotation', async () => {
+    it('"Priced, offer to approve" leaves out a quotation already made into a commercial quotation', async () => {
       const priced = await listSalesQuotationFlows({ scope: 'all', whereNow: 'PRICED', search: `INQ-${stamp}-`, pageSize: 50 }, people.salesMgr);
       const ids = priced.rows.map((r) => r.inquiryId);
       assert.ok(ids.includes(q.R1), 'R1 is priced and not quoted yet');

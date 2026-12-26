@@ -15,7 +15,7 @@ export const SALES_WHERE_NOW_LABEL: Record<SalesWhereNow, string> = {
   PROCUREMENT: 'At Procurement',
   COSTING: 'At Costing',
   RETURNED: 'Returned to Sales',
-  PRICED: 'Priced, ready for the customer',
+  PRICED: 'Priced, offer to approve',
   REJECTED: 'Rejected',
 };
 
@@ -44,7 +44,7 @@ export function salesWhereNowText(groups: readonly SalesWhereNow[]): string {
 }
 
 /**
- * Inquiry statuses that take a priced quotation off "Priced, ready for the customer": the offer was
+ * Inquiry statuses that take a priced quotation off "Priced, offer to approve": the offer was
  * made (QUOTED), or the inquiry was closed or cancelled.
  */
 export const SALES_PRICED_DONE_STATUSES = ['QUOTED', 'CLOSED', 'CANCELLED'] as const;

@@ -212,7 +212,7 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     reps,
     attention: [
       { key: 'RETURNED', label: 'Returned to Sales', detail: 'Change and send again', count: byWhereNow.RETURNED, tone: 'warning' as const },
-      { key: 'PRICED', label: 'Priced, ready for the customer', detail: 'Send the offer', count: byWhereNow.PRICED, tone: 'info' as const },
+      { key: 'PRICED', label: 'Priced, offer to approve', detail: 'Send the offer', count: byWhereNow.PRICED, tone: 'info' as const },
       { key: 'DRAFT', label: 'Drafts not sent', detail: 'Finish and send to the Technical Office', count: byWhereNow.DRAFT, tone: 'info' as const },
     ].filter((a) => a.count > 0),
   };
