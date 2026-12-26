@@ -1,6 +1,6 @@
 // Enters the invented data through the application's screens, by the person who does it in real work, with a picture of
-// each. What has no screen is done with one call of the same server route and is listed as a finding ("no screen").
-import { as, api, go, main, opened, put, start, stop, Scenario } from './lib.mjs';
+// each.
+import { as, go, main, opened, put, start, stop, Scenario } from './lib.mjs';
 import { BOM_CONFLICT, CABLES, DRUMS, FREIGHT, FX, LME, MATERIALS, PARAMETERS, PRICING_RULE, SCRAP, SETTINGS, TODAY } from './data.mjs';
 import { FINDINGS } from './findings.mjs';
 import { bulkImport } from './flow.mjs';
@@ -141,21 +141,22 @@ parts.rates = async (sc) => {
     await p.waitForTimeout(1000);
   }
   await sc.step('التسعير', 'أسعار العملات: الدولار 50 واليورو 55، مسودة', p);
-  const menu = p.locator('tbody tr').first().getByRole('button', { name: 'Actions' });
-  if (await menu.count()) { await menu.click(); await p.waitForTimeout(500); }
-  const buttons = (await p.locator('button, [role=menuitem]').allInnerTexts()).join(' | ');
-  await p.keyboard.press('Escape');
-  const list = await api(p, 'GET', '/api/admin/costing/exchange-rates');
-  const rows = (list.body?.rates || list.body?.exchangeRates || list.body?.items || (Array.isArray(list.body) ? list.body : [])).filter((r) => r.workflowStatus === 'DRAFT');
-  const submitted = [];
-  for (const r of rows) submitted.push((await api(p, 'POST', `/api/admin/costing/exchange-rates/${r.id}/submit`, {})).status);
-  sc.check('زرار إرسال سعر العملة للاعتماد موجود', /\bSubmit\b/.test(buttons), { expected: 'Submit', shown: /\bEdit\b/.test(buttons) ? 'Edit only' : buttons, known: /\bEdit\b/.test(buttons) ? 'F5' : null });
+  // Each typed rate is sent for approval from its own row.
+  for (const cur of Object.keys(FX)) {
+    const row = p.locator('tbody tr', { hasText: cur }).filter({ hasText: 'DRAFT' }).first();
+    await row.getByRole('button', { name: 'Actions' }).click();
+    const submit = row.getByRole('button', { name: 'Submit for approval' });
+    sc.check(`زرار إرسال سعر ${cur} للاعتماد موجود`, (await submit.count()) === 1, { expected: 'Submit for approval', shown: (await row.innerText()).replace(/\s+/g, ' ') });
+    await submit.click();
+    await p.waitForTimeout(1500);
+  }
+  await sc.step('التسعير', 'السعرين اتبعتوا للاعتماد من نفس الشاشة', p);
   await go(p, '/internal/costing?tab=exchange_rates');
   await p.getByRole('button', { name: /^Approve all/ }).click();
   await p.waitForTimeout(1800);
   await sc.step('مدير التسعير', 'اعتماد أسعار العملات', p);
   const rows2 = (await p.locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
-  for (const [cur, rate] of Object.entries(FX)) sc.check(`سعر ${cur} معتمد`, rows2.some((t) => t.includes(cur) && /\bapproved\b/i.test(t) && new RegExp(`\\b${rate}(\\.0+)?\\b`).test(t)), { expected: `${cur} ${rate} approved`, shown: `${rows2.join(' / ')} (${submitted.join(',')})` });
+  for (const [cur, rate] of Object.entries(FX)) sc.check(`سعر ${cur} معتمد`, rows2.some((t) => t.includes(cur) && /\bapproved\b/i.test(t) && new RegExp(`\\b${rate}(\\.0+)?\\b`).test(t)), { expected: `${cur} ${rate} approved`, shown: rows2.join(' / ') });
 };
 
 parts.metals = async (sc) => {

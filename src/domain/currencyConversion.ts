@@ -20,6 +20,10 @@ export function isConsumableGovernedFxStatus(workflowStatus?: string | null): bo
   return s === 'APPROVED' || s === 'ACTIVE';
 }
 
+/** Sent for approval only from these: a typed rate starts as a draft. The server and the screen ask the same. */
+export const FX_SUBMIT_FROM = ['DRAFT', 'VALIDATION'];
+export const canSubmitExchangeRate = (workflowStatus?: string | null): boolean => FX_SUBMIT_FROM.includes(String(workflowStatus || '').toUpperCase());
+
 export type FxRateSource =
   | 'SAME_CURRENCY'
   | 'INQUIRY_RAW_MATERIAL_RATE'
