@@ -1,16 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Cable,
-  CheckCircle2,
-  Clock,
-  Coins,
-  FileText,
-  Layers3,
-  AlertTriangle,
-  XCircle,
-} from 'lucide-react';
+import { AlertTriangle, Cable, CheckCircle2, Clock, Coins } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardStatCard } from '../common/DashboardStatCard';
+import { Card, KeyFacts, LoadingState, type KeyFact } from '../ui';
+import { Note } from './masterData/MasterParts';
+import { figure, sentence } from './masterData/masterDataWords';
 
 type Readiness = {
   cableMaster?: { total: number; active: number };
@@ -67,48 +61,51 @@ export const MasterDataReadinessPanel: React.FC = () => {
     };
   }, [jwtToken]);
 
-  if (loading) {
-    return <p className="text-xs text-slate-500">Loading PostgreSQL data-readiness metrics…</p>;
-  }
-  if (error) {
-    return (
-      <div className="p-4 border border-amber-200 bg-amber-50 rounded-panel text-xs text-amber-900">
-        {error}. Sign in as an internal user if the API requires it. Costing is not implemented.
-      </div>
-    );
-  }
+  if (loading) return <LoadingState text="Loading the readiness figures…" />;
+  if (error) return <Note tone="warning">{error}. Sign in as an internal user if the page asks for it.</Note>;
 
   const em = data?.engineeringMapping;
   const bom = data?.bom;
   const rm = data?.rawMaterials;
+  const facts = (rows: Array<[string, number]>): KeyFact[] => rows.map(([label, value]) => ({ label, value: figure(value) }));
+  const conflicts = bom?.conflictGroups ?? 81;
+  const unresolved = bom?.unresolvedConflicts ?? 81;
+  const unpriced = rm?.priceNotConfigured ?? 0;
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-slate-500">
-        Internal governance view from PostgreSQL. Description parses are Suggested only. Blank RM prices stay
-        PRICE_NOT_CONFIGURED. Costing and drum formulas are not started.
-      </p>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <DashboardStatCard icon={Cable} label="Cable Master total" value={data?.cableMaster?.total ?? 0} />
-        <DashboardStatCard icon={CheckCircle2} label="Approved Mapping" value={em?.approved ?? 0} />
-        <DashboardStatCard icon={FileText} label="Draft Mapping" value={em?.draft ?? 0} />
-        <DashboardStatCard icon={Clock} label="Under Review" value={em?.underReview ?? 0} />
-        <DashboardStatCard icon={XCircle} label="Rejected Mapping" value={em?.rejected ?? 0} />
-        <DashboardStatCard icon={CheckCircle2} label="Engineering complete" value={em?.complete ?? 0} />
-        <DashboardStatCard icon={Layers3} label="Engineering partial" value={em?.partial ?? 0} />
-        <DashboardStatCard icon={Layers3} label="BOM lines (source rows)" value={data?.bom?.totalSourceRows ?? 4986} />
-        <DashboardStatCard icon={Layers3} label="BOM unique lines" value={bom?.validLines ?? 4822} />
-        <DashboardStatCard icon={AlertTriangle} label="BOM conflict groups" value={bom?.conflictGroups ?? 81} />
-        <DashboardStatCard icon={Clock} label="BOM unresolved (BDR)" value={bom?.unresolvedConflicts ?? 81} />
-        <DashboardStatCard icon={CheckCircle2} label="BOM Governed Approved" value={bom?.approved ?? 0} />
-        <DashboardStatCard icon={Layers3} label="RM total" value={rm?.total ?? 0} />
-        <DashboardStatCard icon={Coins} label="RM price configured" value={rm?.priceConfigured ?? 0} />
-        <DashboardStatCard icon={XCircle} label="RM PRICE_NOT_CONFIGURED" value={rm?.priceNotConfigured ?? 0} />
+      <div>
+        <h2 className="eq-h2">Data governance readiness</h2>
+        <p className="eq-muted mt-0.5">Read from the database. A value read out of a description is only a suggestion. A raw material without a price stays marked as such.</p>
       </div>
-      <p className="text-[11px] text-slate-400">
-        Costing: {data?.costing || 'NOT_IMPLEMENTED'} · Drum: {data?.drumOptimization || 'CONFIGURATION_REQUIRED'}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
+        <DashboardStatCard icon={Cable} label="Cable Master total" value={data?.cableMaster?.total ?? 0} />
+        <DashboardStatCard icon={CheckCircle2} tone="done" label="Approved mapping" value={em?.approved ?? 0} />
+        <DashboardStatCard icon={CheckCircle2} tone="done" label="Engineering complete" value={em?.complete ?? 0} />
+        <DashboardStatCard icon={AlertTriangle} tone={conflicts ? 'near' : 'done'} label="BOM conflict groups" value={conflicts} />
+        <DashboardStatCard icon={Clock} tone={unresolved ? 'near' : 'done'} label="BOM conflicts waiting for a decision" value={unresolved} />
+        <DashboardStatCard icon={Coins} tone={unpriced ? 'near' : 'done'} label="Raw materials without price" value={unpriced} />
+      </div>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <Card title="Engineering mapping">
+          <KeyFacts label="Engineering mapping" className={TWO_COLUMNS} facts={facts([['Draft', em?.draft ?? 0], ['Under review', em?.underReview ?? 0], ['Rejected', em?.rejected ?? 0], ['Engineering partial', em?.partial ?? 0]])} />
+        </Card>
+        <Card title="Cable BOM">
+          <KeyFacts label="Cable BOM" className={TWO_COLUMNS} facts={facts([['Lines in the source files', bom?.totalSourceRows ?? 4986], ['Unique lines', bom?.validLines ?? 4822], ['Approved lines', bom?.approved ?? 0]])} />
+        </Card>
+        <Card title="Raw materials">
+          <KeyFacts label="Raw materials" className={TWO_COLUMNS} facts={facts([['Total', rm?.total ?? 0], ['With a price', rm?.priceConfigured ?? 0]])} />
+        </Card>
+      </div>
+      <p className="eq-muted">
+        Costing: {stateWords(data?.costing || 'NOT_IMPLEMENTED')} · Drum: {stateWords(data?.drumOptimization || 'CONFIGURATION_REQUIRED')}
       </p>
     </div>
   );
 };
 
+/** A narrow card keeps its facts two beside each other. */
+const TWO_COLUMNS = '[&_dl]:grid-cols-2';
+
+const STATE_WORDS: Record<string, string> = { NOT_IMPLEMENTED: 'not available yet', CONFIGURATION_REQUIRED: 'needs configuration' };
+const stateWords = (state: string): string => STATE_WORDS[state] ?? sentence(state).toLowerCase();

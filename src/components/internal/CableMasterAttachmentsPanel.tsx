@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Paperclip, Trash2, X } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
 import {
   ATTACHMENT_SOURCE_CABLE_MASTER,
   ATTACHMENT_SOURCE_MANUAL,
@@ -14,6 +14,8 @@ import {
   listCableMasterAttachments,
   uploadCableMasterAttachment,
 } from '../../services/cableMasterAttachmentApiService';
+import { Button, EmptyState, Field, LoadingState, Modal } from '../ui';
+import { Note, RemoveButton } from './masterData/MasterParts';
 
 function sourceLabel(source: string): string {
   if (source === ATTACHMENT_SOURCE_CABLE_MASTER) return 'Cable master default';
@@ -87,124 +89,58 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
   const hasOffer = lineHasRequiredTechnicalOffer(attachments);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
-      <div className="w-full max-w-lg rounded-panel border border-slate-200 bg-white p-4">
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div>
-            <p className="text-sm font-bold text-slate-800">
-              Cable {materialNumber} — default attachments
-            </p>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Defaults copy to inquiry lines when this cable is selected. Technical team only.
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Modal
+      open
+      onClose={onClose}
+      title={`Cable ${materialNumber} — default attachments`}
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
+    >
+      <p className="eq-muted">Defaults copy to inquiry lines when this cable is selected. Technical team only.</p>
 
-        {error && <p className="text-xs text-red-600 mb-2">{error}</p>}
+      {error && <Note tone="error">{error}</Note>}
 
-        {canEdit && jwtToken && (
-          <div className="mb-3">
-            <label className="text-xs font-bold text-slate-600 block mb-1">
-              Upload Technical Offer default
-            </label>
-            <input
-              type="file"
-              disabled={loading}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) void handleUpload(file);
-              }}
-            />
-            <p className="text-[10px] text-slate-400 mt-1">Max 8 MB per file.</p>
-          </div>
-        )}
+      {canEdit && jwtToken && (
+        <Field label="Upload Technical Offer default" htmlFor="cable-default-file" hint="Max 8 MB per file.">
+          <input
+            id="cable-default-file"
+            type="file"
+            className="block w-full text-[14px] text-ink"
+            disabled={loading}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void handleUpload(file);
+            }}
+          />
+        </Field>
+      )}
 
-        <div className="space-y-2 max-h-64 overflow-y-auto">
-          {loading && attachments.length === 0 && <p className="text-xs text-slate-500">Loading…</p>}
-          {!loading && attachments.length === 0 && (
-            <p className="text-xs text-slate-500">No default attachments configured.</p>
-          )}
+      {loading && attachments.length === 0 && <LoadingState inline text="Loading…" />}
+      {!loading && !error && attachments.length === 0 && <EmptyState title="No default attachments configured." />}
+      {attachments.length > 0 && (
+        <ul className="divide-y divide-line border-y border-line">
           {attachments.map((att) => (
-            <div
-              key={att.id}
-              className="flex items-center justify-between gap-2 rounded-field border border-slate-200 p-2"
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-bold truncate">{att.fileName}</p>
-                <p className="text-[10px] text-slate-400">
-                  {LINE_ATTACHMENT_KIND_LABELS[att.kind] || att.kind} · {sourceLabel(att.source)} · {att.byteSize} bytes
+            <li key={att.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="break-words text-[14px] font-semibold text-ink">{att.fileName}</p>
+                <p className="eq-muted">
+                  {LINE_ATTACHMENT_KIND_LABELS[att.kind] || att.kind} · {sourceLabel(att.source)} · {att.byteSize.toLocaleString('en-US')} bytes
                 </p>
               </div>
-              <div className="flex gap-1 shrink-0">
+              <div className="flex shrink-0 gap-1">
                 {jwtToken && (
-                  <button
-                    type="button"
-                    className="p-1 rounded-btn text-blue-600 hover:bg-blue-50"
-                    onClick={() => void downloadCableMasterAttachment(jwtToken, materialNumber, att)}
-                  >
-                    <Download className="h-4 w-4" />
-                  </button>
+                  <Button variant="tertiary" size="sm" leadingIcon={Download} aria-label={`Download ${att.fileName}`} title="Download" onClick={() => void downloadCableMasterAttachment(jwtToken, materialNumber, att)} />
                 )}
                 {canEdit && jwtToken && (
-                  <button
-                    type="button"
-                    className="p-1 rounded-btn text-red-600 hover:bg-red-50"
-                    onClick={() => void handleDelete(att.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <RemoveButton leadingIcon={Trash2} aria-label={`Delete ${att.fileName}`} title="Delete" onClick={() => void handleDelete(att.id)} />
                 )}
               </div>
-            </div>
+            </li>
           ))}
-        </div>
-
-        {!hasOffer && (
-          <p className="mt-3 text-xs text-amber-700 font-semibold">
-            Recommended: attach a Technical Offer default for inquiry auto-copy.
-          </p>
-        )}
-      </div>
-    </div>
-  );
-};
-
-interface CableMasterAttachmentsButtonProps {
-  materialNumber: string;
-  jwtToken?: string | null;
-  canEdit: boolean;
-}
-
-export const CableMasterAttachmentsButton: React.FC<CableMasterAttachmentsButtonProps> = ({
-  materialNumber,
-  jwtToken,
-  canEdit,
-}) => {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-btn px-2 py-1 text-[10px] font-bold border border-slate-300 hover:bg-slate-50"
-        title="Cable master attachments"
-      >
-        <Paperclip className="h-3 w-3" />
-        Files
-      </button>
-      {open && (
-        <CableMasterAttachmentsPanel
-          materialNumber={materialNumber}
-          jwtToken={jwtToken}
-          canEdit={canEdit}
-          onClose={() => setOpen(false)}
-        />
+        </ul>
       )}
-    </>
+
+      {!hasOffer && <Note tone="warning">Recommended: attach a Technical Offer default for inquiry auto-copy.</Note>}
+    </Modal>
   );
 };
