@@ -32,6 +32,9 @@ describe('Increment 13 — multi-currency FX costing', () => {
     permissions: { salesQuotations: true, costingPricing: true },
   };
 
+  /** Adds the cable of an ordinary inquiry: Sales does not (owner decision, 26 Dec). */
+  const engineer = { ...salesUser, id: 'u-to-fx', name: 'Technical Office', email: 'to-fx@energya.com', roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { technicalOffice: true } };
+
   const managerUser = {
     id: 'u-mgr-fx',
     name: 'Manager FX',
@@ -175,8 +178,7 @@ describe('Increment 13 — multi-currency FX costing', () => {
         requestedLengthMeters: 1000,
         drumType: 'I13F-DRM',
       },
-      // Sales adds no cable (owner decision, 26 Dec): the Technical Office does.
-      { ...salesUser, roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { technicalOffice: true } }
+      engineer
     );
     lineId = line.id;
   });
