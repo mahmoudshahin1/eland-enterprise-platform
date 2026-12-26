@@ -349,8 +349,7 @@ describe('Sends from the quotation page (R2: the Sales quotation page header, wh
       const ui = await mount(<CommercialInquiryDetail inquiryId="q1" onBack={() => undefined} initialTab="lines" />, '/');
       await ui.waitFor(() => /NYY 4x16 made by the Technical Office/.test(ui.text()), 'the cable');
       assert.deepEqual(lineControls(ui), { buttons: [], rowActions: 0, inputs: 0 });
-      await ui.click(ui.all('tbody input[type="checkbox"]')[0] as HTMLElement);
-      assert.deepEqual(lineControls(ui), { buttons: [], rowActions: 0, inputs: 0 }, 'also with the line selected');
+      assert.equal(ui.all('tbody input[type="checkbox"]').length, 0, 'no line to select');
       await ui.unmount();
     });
   }

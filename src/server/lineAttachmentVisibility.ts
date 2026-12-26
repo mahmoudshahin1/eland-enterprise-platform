@@ -29,6 +29,8 @@ export function withVisibleLineAttachments<T extends { lines?: Array<Record<stri
   record: T
 ): T {
   if (!record || !Array.isArray(record.lines) || actorMaySeeCostingTechnicalSheet(actor)) return record;
+  const hidden = (a: unknown) => (a as { kind?: string } | null)?.kind === LINE_ATTACHMENT_KIND_COSTING_TECH_SHEET;
+  if (!record.lines.some((line) => Array.isArray(line?.attachments) && line.attachments.some(hidden))) return record;
   return {
     ...record,
     lines: record.lines.map((line) =>

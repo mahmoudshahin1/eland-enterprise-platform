@@ -196,7 +196,7 @@ describe("An ordinary customer's request with a file alone", { skip: !hasDb && '
     assert.match(approve.body.error, /Only the customer approves here/);
   });
 
-  it('a new version stays with the customer until they send it, and a Send never takes the Technical Office off a version it works on', async () => {
+  it('a Send never takes the Technical Office off a version it works on, and a wrong file of an unsent version can go', async () => {
     const prisma = getPrisma()!;
     const q = await draft();
     assert.equal((await attach(q.id)).status, 201);
@@ -207,15 +207,12 @@ describe("An ordinary customer's request with a file alone", { skip: !hasDb && '
     const revised = await call(people.buyer, 'POST', `/api/inquiries/${q.id}/revisions`, { reason: 'Another drawing' });
     assert.equal(revised.status, 201, JSON.stringify(revised.body));
     const v2 = await prisma.commercialInquiry.findFirstOrThrow({ where: { supersedesInquiryId: q.id } });
-    await assert.rejects(runQuotationFlowAction(v2.id, send, people.sales), /has not sent this version to Sales yet/);
     // Their own unsent version: a wrong file can go.
     const [file] = await prisma.commercialInquiryAttachment.findMany({ where: { inquiryId: v2.id } });
     assert.equal((await call(people.buyer, 'DELETE', `/api/inquiries/${v2.id}/attachments/${file.id}`)).status, 200);
     assert.equal((await attach(v2.id, 'New.csv')).status, 201);
-    // As data saved before this rule: at the Technical Office, not marked as sent by the customer.
-    const meta = v2.commercialMetadata as Record<string, unknown>;
-    const lock = { inquiryId: v2.id, stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holderUserId: people.engineer.id, sentOnce: true };
-    await prisma.commercialInquiry.update({ where: { id: v2.id }, data: { commercialMetadata: { ...meta, quotationFlowLock: lock } as object } });
+    // Sales sends it on before the customer pressed Send.
+    await runQuotationFlowAction(v2.id, send, people.sales);
     await sendToSales(v2.id);
     const kept = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: v2.id } });
     assert.equal(readFlowLockMeta(kept.commercialMetadata, v2.id)?.stage, 'TECHNICAL_OFFICE');

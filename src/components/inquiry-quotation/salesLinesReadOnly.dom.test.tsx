@@ -43,7 +43,7 @@ describe('Cable lines of a quotation Sales made (jsdom)', { skip }, () => {
       />,
       '/'
     );
-    await ui.waitFor(() => /Cables & Requirements/.test(ui.text()) && /CU\/XLPE 3x95|No cable lines|cables of this quotation|Add your first/.test(ui.text()), 'the lines');
+    await ui.waitFor(() => /Cables & Requirements/.test(ui.text()) && /CU\/XLPE 3x95|No cable lines|The Technical Office adds the cables|Add your first/.test(ui.text()), 'the lines');
     const table = ui.all('table').find((t) => /Cable Description/.test(t.textContent || ''));
     assert.ok(table, 'the lines table');
     const seen = {
@@ -67,7 +67,7 @@ describe('Cable lines of a quotation Sales made (jsdom)', { skip }, () => {
 
   it('an empty quotation tells Sales who adds the cables', async () => {
     const seen = await open(sales, SALES_QUOTATION, { salesPage: true, lines: [] });
-    assert.match(seen.text, /The Technical Office adds the cables of this quotation\./);
+    assert.match(seen.text, /The Technical Office adds the cables from the customer's request\./);
     assert.equal(seen.add, 0);
   });
 

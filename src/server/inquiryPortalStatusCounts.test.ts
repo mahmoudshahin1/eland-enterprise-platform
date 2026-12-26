@@ -191,7 +191,7 @@ describe('inquiry portal status counts', () => {
   it('rejects portal accept when the quotation is not issued (SA-1)', async () => {
     const prisma = getPrisma();
     assert.ok(prisma);
-    const actor = { id: 'portal-approve-test', name: 'Portal Approve', email: 'portal-approve@example.com', userType: 'internal' };
+    const actor = { id: 'portal-approve-test', name: 'Portal Approve', email: 'portal-approve@example.com', userType: 'customer', customerId: approveCustomerId, customerScopeKeys: [approveCustomerId], customerMasterIds: [approveCustomerId] };
     const number = `INQ-${stamp}-UNISSUED`;
     const inquiry = await prisma.commercialInquiry.create({
       data: {
@@ -242,7 +242,7 @@ describe('inquiry portal status counts', () => {
   it('approves a calculated inquiry in place as a direct order or a sales agreement', async () => {
     const prisma = getPrisma();
     assert.ok(prisma);
-    const actor = { id: 'portal-approve-test', name: 'Portal Approve', email: 'portal-approve@example.com', userType: 'internal' };
+    const actor = { id: 'portal-approve-test', name: 'Portal Approve', email: 'portal-approve@example.com', userType: 'customer', customerId: approveCustomerId, customerScopeKeys: [approveCustomerId], customerMasterIds: [approveCustomerId] };
 
     async function seed(suffix: string) {
       const number = `INQ-${stamp}-${suffix}`;
