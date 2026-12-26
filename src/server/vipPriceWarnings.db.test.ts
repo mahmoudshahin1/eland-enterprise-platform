@@ -154,7 +154,7 @@ describe('VIP price worked out with missing data: the warning, on a real databas
   });
 
   /** A VIP customer's inquiry in EUR with one approved catalog cable, ready for Calculate. */
-  async function vipInquiry(suffix: string): Promise<string> {
+  async function vipInquiry(suffix: string, quantities: object = { requestedQuantity: 1, requestedLengthMeters: 1000, cuttingLengthMeters: 1000 }): Promise<string> {
     const prisma = getPrisma()!;
     const row = await prisma.commercialInquiry.create({
       data: {
@@ -178,7 +178,7 @@ describe('VIP price worked out with missing data: the warning, on a real databas
           deliveryDestination: 'Alexandria',
           incoterms: 'FOB',
         },
-        lines: { create: [{ lineNumber: 1, materialNumber: material, cableDescription: `NYY 4x70 ${stamp}`, requestedQuantity: 1, requestedLengthMeters: 1000, cuttingLengthMeters: 1000 }] },
+        lines: { create: [{ lineNumber: 1, materialNumber: material, cableDescription: `NYY 4x70 ${stamp}`, ...quantities }] },
       },
     });
     return row.id;
@@ -291,5 +291,30 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     await approveV2Quotation(inquiryId, people.manager, { alarmApprovalReason: 'Rate confirmed with Treasury.' });
     assert.ok((await issueV2Quotation(inquiryId, people.rep)).issuedAt);
     assert.equal('priceWarnings' in (await read('sales', inquiryId)).quotation, false, 'a Sales quotation keeps its alarm list, not the VIP warning');
+  });
+
+  it('a line on several drums is costed and priced over its total metres once, and the offer and order quantity is km', async () => {
+    const onDrums = (count: number, metres: number) => ({
+      requestedQuantity: count,
+      requestedLengthMeters: count * metres,
+      cuttingLengthMeters: metres,
+      drumSchedule: { rows: [{ drumCode: 'EWD630-T06', noOfDrums: count, cuttingLengthM: metres, drumTolerancePercent: 0, drumToleranceNegativePercent: 0, drumTolerancePositivePercent: 0 }], source: 'MANUAL', lifecycleStatus: 'CONFIRMED', versionNo: 1, confirmedAt: '2026-12-26T00:00:00.000Z', cableTolerancePercent: 0 },
+    });
+    const figures = async (suffix: string, quantities?: object) => {
+      const id = await vipInquiry(suffix, quantities);
+      const result = await calculateInquiry(id, customer);
+      assert.equal(result.status, 'COMPLETED', JSON.stringify(result.blockingReasons));
+      const line = (await quotationOf(id)).lines[0];
+      const snapshot = await getPrisma()!.commercialPricingSnapshot.findUniqueOrThrow({ where: { quotationLineId: line.id } });
+      return {
+        materialCost: Number(line.materialCost), sellingPrice: Number(line.sellingPrice), perKm: Number(snapshot.unitSellingPrice),
+        quantity: Number(line.quantity), uom: line.quantityUom, drums: line.drumQuantity === null ? null : Number(line.drumQuantity),
+      };
+    };
+    const whole = await figures('WHOLE');
+    assert.deepEqual(await figures('DRUMS', onDrums(4, 250)), { ...whole, drums: 4 });
+    const half = await figures('HALF', { requestedQuantity: 1, requestedLengthMeters: 500, cuttingLengthMeters: 500 });
+    assert.equal(half.quantity, 0.5, '500 m is half a km');
+    assert.deepEqual(await figures('HALF2', onDrums(2, 250)), { ...half, drums: 2 });
   });
 });

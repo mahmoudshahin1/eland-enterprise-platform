@@ -7,7 +7,7 @@ import { costBaseLabel, costingEngineOf, freightForPrice, pricingBoundaryNote, s
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
-import { v2CostingLineQuantity } from './v2CostingRunRepository';
+import { V2_COSTING_LINE_QUANTITY } from './v2CostingRunRepository';
 import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import {
   calculateCommercialSellingPrice,
@@ -118,7 +118,7 @@ export async function previewV2CommercialPricing(
     customerId: inquiry.customerMasterId || inquiry.customerId,
     pricingDate: inquiry.inquiryDate,
     // The quantity the run was costed with, so the price per km matches the cost.
-    quantity: run ? Number(run.quantity) : v2CostingLineQuantity(inquiry, line),
+    quantity: run ? Number(run.quantity) : V2_COSTING_LINE_QUANTITY,
     lengthMeters: Number(run?.lengthMeters ?? line.requestedLengthMeters),
     requestedDiscountPercentage: options?.requestedDiscountPercentage,
     exactCurrency: !salesPricingApprovalApplies(inquiry),

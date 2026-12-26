@@ -10,7 +10,6 @@ import {
   type V2CostingLineageAnswer,
 } from '../domain/v2CostingRunService';
 import { DECISION5_STATUS, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
-import { isSentOnTechnicalOfficePath } from '../domain/quotationFlow';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -29,19 +28,10 @@ function assertCostingAllowed(inquiry: { inquiryNumber: string; status: string }
 }
 
 /**
- * The quantity the V2 costing multiplies the drum plan by. On a version sent to the Technical Office (its lock has
- * sentOnce) the line's requestedQuantity is the drum count the engineer
- * saved in Cutting & Drums, while the drum plan's total is already every metre of the line: the line is costed
- * once (quantity 1), as Costing done costs it. VIP and standard V2 keep the line's requested quantity.
+ * The quantity the V2 costing multiplies the drum plan by. The plan's total is already every metre of the line and
+ * the line's requestedQuantity is its drum count, so every line is costed once, on every path.
  */
-export function v2CostingLineQuantity(
-  inquiry: { id: string; commercialMetadata: unknown },
-  line: { requestedQuantity: unknown }
-): number {
-  // A lock written by a Costing question alone (never sent) leaves Sales' own quantity on the line.
-  if (isSentOnTechnicalOfficePath(inquiry)) return 1;
-  return Number(line.requestedQuantity);
-}
+export const V2_COSTING_LINE_QUANTITY = 1;
 
 async function resolveV2Handoff(
   inquiryId: string,
@@ -84,7 +74,7 @@ export async function previewV2CostingRun(
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
       },
-      lineQuantity: v2CostingLineQuantity(inquiry, line),
+      lineQuantity: V2_COSTING_LINE_QUANTITY,
     },
     actor
   );
@@ -132,7 +122,7 @@ export async function calculateV2CostingRun(
         incoterms: inquiry.incoterms,
         commercialMetadata: inquiry.commercialMetadata as Record<string, unknown> | null,
       },
-      lineQuantity: v2CostingLineQuantity(inquiry, line),
+      lineQuantity: V2_COSTING_LINE_QUANTITY,
       containerStudyResultId: options?.containerStudyResultId,
     },
     actor

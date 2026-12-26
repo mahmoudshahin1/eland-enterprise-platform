@@ -1,4 +1,5 @@
 import { assertCableOpenToCustomer } from './customerCatalogScope';
+import { offerLineDrumCount, offerLineQuantity } from '../domain/orderLengthPlan';
 import { resolveInquiryProcess } from './inquiryProcessRepository';
 import { QUOTATION_FREIGHT_META_KEY } from '../domain/costing/quotationFreight';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
@@ -2423,8 +2424,8 @@ export async function createQuotationFromInquiry(
           materialNumber: l.materialNumber,
           cableVersionId: l.cableVersionId,
           itemDescription: l.cableDescription,
-          quantity: l.requestedQuantity,
-          quantityUom: l.quantityUom,
+          ...offerLineQuantity(l.requestedLengthMeters),
+          drumQuantity: offerLineDrumCount(l),
           lengthMeters: l.requestedLengthMeters,
           customerCableCode: l.customerCode,
           cuttingLengthMeters: l.cuttingLengthMeters,

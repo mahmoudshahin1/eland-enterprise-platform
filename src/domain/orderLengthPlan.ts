@@ -98,6 +98,19 @@ export function autoFillTotal<T extends { totalM: string; drums: string; cutM: s
   return row;
 }
 
+/**
+ * The quantity an offer or order line states: its total length in km. An inquiry line's requestedQuantity is its
+ * drum count, never a length, so it is not copied there.
+ */
+export function offerLineQuantity(totalMeters: unknown): { quantity: number; quantityUom: 'KM' } {
+  return { quantity: Math.round(Number(totalMeters) * 1000) / 1_000_000, quantityUom: 'KM' };
+}
+
+/** The drum count an offer or order line carries: the line's requestedQuantity once drums are stated. */
+export function offerLineDrumCount(line: { requestedQuantity: unknown; cuttingLengthMeters: unknown }): number | null {
+  return line.cuttingLengthMeters == null || line.requestedQuantity == null ? null : Number(line.requestedQuantity);
+}
+
 /** Payload for an inquiry line: requestedQuantity = drums (1 until planned), length in metres. */
 export function lengthPlanToLine(plan: LengthPlan): {
   requestedQuantity: number;

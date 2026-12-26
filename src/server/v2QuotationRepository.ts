@@ -52,6 +52,7 @@ import {
   resolveOfferIncotermAndDestination,
 } from '../domain/commercialOfferDocument';
 import { parseInquiryDrumSchedule } from '../domain/inquiryDrumSchedule';
+import { offerLineDrumCount, offerLineQuantity } from '../domain/orderLengthPlan';
 import { buildQuotationIssuedEmail, quotationPortalLink, runEmailWithoutRollback } from '../domain/quotationIssuedEmail';
 import { attachShippingFacts } from '../domain/customerShippingCost';
 import { formatDateOnlyUtc } from '../domain/shippingCostCanonical';
@@ -594,8 +595,7 @@ export async function createV2QuotationDraft(
       inquiryLineId: line.id,
       materialNumber: cfg?.cableMaterialNumber || line.materialNumber,
       itemDescription: line.cableDescription,
-      quantity: line.requestedQuantity,
-      quantityUom: line.quantityUom,
+      ...offerLineQuantity(plannedLength),
       lengthMeters: plannedLength,
       plannedLengthM: handoff ? handoff.totalPlannedLengthM : null,
       customerCableCode: line.customerCode,
@@ -806,7 +806,6 @@ export async function persistV2QuotationPricing(
   // Owner decision 24 Dec: a Sales price within the limits, with no alarm a manager decides on, is issued by Sales itself.
   // The automatic flows' own Price (their bypass) keeps waiting for a manager.
   let withinLimits = salesPrice && !options?.vipOrchestratorBypassRbac;
-  const pricedOnDrumPlanTotal = costingDoneOnTechnicalOfficePath(inquiry);
   // Sales quotation: a new price clears the earlier approval. Eland (VIP) keeps it, as before.
   const repriceClears = approvalClearedOnReprice(inquiry);
   // Sales quotation: the writes run later, in the locked write phase. Eland (VIP) writes as it prices, as before.
@@ -856,9 +855,8 @@ export async function persistV2QuotationPricing(
         customerGroupId: context.customerGroupId,
         cableFamily: context.cableFamily,
         pricingDate: new Date(),
-        // Technical Office path: plannedLengthM is the drum plan's total (every drum), costed once by Costing done,
-        // while the line's quantity is its drum count; the price per km is over the total metres.
-        quantity: pricedOnDrumPlanTotal && line.plannedLengthM != null ? 1 : Number(line.quantity),
+        // The length is the line's total over every drum; the price per km is over those metres.
+        quantity: 1,
         lengthMeters: Number(line.plannedLengthM ?? line.lengthMeters),
         // A Sales quotation takes the saved margin and discount only, so the screen always shows what the price used.
         requestedDiscountPercentage: salesPrice ? lineTerms.discountPercent ?? undefined : options?.requestedDiscountPercentage,
@@ -1942,8 +1940,8 @@ export async function reviseV2Quotation(
               inquiryLineId: l.id,
               materialNumber: l.materialNumber,
               itemDescription: l.cableDescription,
-              quantity: l.requestedQuantity,
-              quantityUom: l.quantityUom,
+              ...offerLineQuantity(l.requestedLengthMeters),
+              drumQuantity: offerLineDrumCount(l),
               lengthMeters: l.requestedLengthMeters,
               cuttingLengthMeters: l.cuttingLengthMeters,
               costingRunId: l.costingRunId,
@@ -2081,11 +2079,11 @@ async function syncVipDraftLinesFromInquiry(
     await prisma.commercialQuotationLine.update({
       where: { id: line.id },
       data: {
-        quantity: source.requestedQuantity,
+        ...offerLineQuantity(source.requestedLengthMeters),
         lengthMeters: source.requestedLengthMeters,
         cuttingLengthMeters: source.cuttingLengthMeters,
         drumType: source.drumType,
-        drumQuantity: source.requestedQuantity,
+        drumQuantity: offerLineDrumCount(source),
       },
     });
   }
@@ -2153,8 +2151,8 @@ async function appendInquiryLinesMissingFromDraft(
         inquiryLineId: line.id,
         materialNumber: cfg?.cableMaterialNumber || line.materialNumber,
         itemDescription: line.cableDescription || line.materialNumber || `Line ${line.lineNumber}`,
-        quantity: line.requestedQuantity == null ? 1 : Number(line.requestedQuantity),
-        quantityUom: line.quantityUom || 'KM',
+        ...offerLineQuantity(plannedLength),
+        drumQuantity: offerLineDrumCount(line),
         lengthMeters: plannedLength,
         plannedLengthM: handoff ? handoff.totalPlannedLengthM : null,
         customerCableCode: line.customerCode,

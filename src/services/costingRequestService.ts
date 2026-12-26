@@ -107,21 +107,15 @@ export function buildCostingRequestFromInquiryLine(
     return { error: 'Inquiry line has no material number — costing request cannot be built.' };
   }
 
-  const quantity = Number(line.requestedQuantity ?? 1);
+  // requestedQuantity is the line's drum count and requestedLengthMeters its total over all the drums. The cost
+  // sheet orders lengthMeters x quantity, so the total is costed once: quantity 1.
+  const drums = Number(line.requestedQuantity ?? 1);
   const cuttingLength = Number(line.cuttingLengthMeters);
-  const storedLength = Number(line.requestedLengthMeters ?? 1000);
-  const lengthFromCutting =
-    Number.isFinite(quantity) &&
-    quantity > 0 &&
-    Number.isFinite(cuttingLength) &&
-    cuttingLength > 0
-      ? quantity * cuttingLength
-      : null;
-  const lengthMeters = lengthFromCutting ?? storedLength;
 
-  if (!Number.isFinite(quantity) || quantity <= 0) {
+  if (!Number.isFinite(drums) || drums <= 0) {
     return { error: 'Quantity must be greater than zero.' };
   }
+  const lengthMeters = Number(line.requestedLengthMeters ?? (cuttingLength > 0 ? drums * cuttingLength : 1000));
   if (!Number.isFinite(lengthMeters) || lengthMeters <= 0) {
     return { error: 'Length must be greater than zero.' };
   }
@@ -141,7 +135,7 @@ export function buildCostingRequestFromInquiryLine(
   return {
     materialNumber,
     costingDate: normalizeCostingDate(header.inquiryDate),
-    quantity,
+    quantity: 1,
     lengthMeters,
     currency: (header.currency || 'USD').toUpperCase(),
     configurationVersionId: options?.configurationVersionId,
