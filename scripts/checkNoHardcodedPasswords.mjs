@@ -74,6 +74,8 @@ export const RULES = [
     what: 'a strong-password-shaped literal on a line about passwords or secrets',
     test: (line) => {
       if (!KEYWORD.test(line)) return false;
+      // A package's checksum in package-lock.json is random letters: it can hold the word by chance.
+      if (/^\s*"integrity": "sha\d+-[A-Za-z0-9+/=]+",?$/.test(line)) return false;
       for (const m of line.matchAll(QUOTED)) if (looksLikeStrongPassword(m[2])) return true;
       return false;
     },

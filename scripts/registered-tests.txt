@@ -24,6 +24,7 @@ src/app/salesWorkspaceRoute.test.ts
 src/app/shellRoutes.test.ts
 src/auth/loginRoutes.test.ts
 src/auth/tokenStorage.test.ts
+src/components/auth/ForgotPasswordForm.dom.test.tsx
 src/components/cable-configurator/v2/components/CostingSectionV2.dom.test.tsx
 src/components/cable-configurator/v2/components/LineCostingGate.dom.test.tsx
 src/components/cable-configurator/v2/components/QuotationSectionV2.dom.test.tsx
@@ -177,6 +178,7 @@ src/components/ui/pilot/DesignPreviewPage.dom.test.tsx
 src/components/ui/useUnsavedChangesGuard.dom.test.tsx
 src/components/ui/v2FoundationPrimitives.test.tsx
 src/components/v2/customer/v2CustomerInquiry.test.tsx
+src/domain/accessPolicy.test.ts
 src/domain/advarisIntegration.test.ts
 src/domain/approvedCableDrum.test.ts
 src/domain/approvedCableTds.test.ts
@@ -256,6 +258,7 @@ src/domain/costingFormulaEngine.test.ts
 src/domain/costingV2CommercialPricing.test.ts
 src/domain/crmDomain.test.ts
 src/domain/crmModule.test.ts
+src/domain/csvCell.test.ts
 src/domain/currencyConversion.test.ts
 src/domain/customCableAwaitingLine.test.ts
 src/domain/customCableBom.test.ts
@@ -555,6 +558,7 @@ src/server/dashboardStates/dashboardStates.db.test.ts
 src/server/dbNormalization.test.ts
 src/server/decision5Issue.test.ts
 src/server/demoMode.test.ts
+src/server/departmentAccess.routes.db.test.ts
 src/server/draftCommercialOffer.test.ts
 src/server/drumSchedulePdfRenderer.test.ts
 src/server/drumScheduleReconfirm.test.ts
@@ -565,6 +569,8 @@ src/server/email/outlookBridgeRoutes.test.ts
 src/server/emailOutboxDrain.db.test.ts
 src/server/emailOutboxService.test.ts
 src/server/engineeringMappingApprovalGuard.test.ts
+src/server/errorDetailGuard.test.ts
+src/server/everyRouteNeedsASession.test.ts
 src/server/flowASendToSales.test.ts
 src/server/freightCoverageLoader.db.test.ts
 src/server/headOfSales.db.test.ts
@@ -661,6 +667,7 @@ src/server/packing/linePacking.db.test.ts
 src/server/packing/packingCostingAlarm.db.test.ts
 src/server/packing/packingCustomerProjection.test.ts
 src/server/packing/packingMaster.db.test.ts
+src/server/passwordResetMail.db.test.ts
 src/server/phase1.quoteToCash.test.ts
 src/server/phase3aMigrationSchema.test.ts
 src/server/phase3bOrgBackfill.test.ts
@@ -694,6 +701,7 @@ src/server/quotationSalesOwnerRepository.test.ts
 src/server/rbac.test.ts
 src/server/reportRuntime.persistence.test.ts
 src/server/requestCommentRepository.test.ts
+src/server/safeWorkbook.test.ts
 src/server/salesApprovalQueue.db.test.ts
 src/server/salesCreatedStandardPath.db.test.ts
 src/server/salesDashboardHeadOfSalesScope.db.test.ts
