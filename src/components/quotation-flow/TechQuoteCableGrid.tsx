@@ -23,12 +23,14 @@ import { useLagging, type LaggingControl } from './useLagging';
 import { choiceAfterToggle } from '../../domain/lagging/laggingChoice';
 import { TechQuoteLaggingToggle } from './TechQuoteLaggingToggle';
 import { TechQuoteDiscardDialog } from './TechQuoteDiscardDialog';
+import { TechQuoteCuttingRow } from './TechQuoteCuttingRow';
+import { Modal } from '../ui/Modal';
 import { useCuttingRows } from './useCuttingRows';
 
 // The drum rows moved to their own file; the grid keeps exporting them for the screens that import them from here.
 export { TechQuoteDrumRows } from './TechQuoteDrumRows';
 
-/** R13-6: with this the cutting lengths and drums of a cable are edited in a row under it, on the same screen. */
+/** R13-6: with this the cutting lengths and drums of a cable are edited in a window opened from its Cutting & Drums button. */
 export interface TechQuoteCableGridCutting {
   token: string;
   inquiryId: string;
@@ -135,7 +137,8 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   // R13-7B: the Lagging switch of each cable and of each of its drum rows (Technical Office page only).
   const ownLagging = useLagging(cutting && !cutting.lagging ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
   const lagging = cutting?.lagging ?? ownLagging;
-  const { expanded, discardId, setLineUnsaved, closeRow, toggle, openCuttingRow } = rowsState;
+  const { expanded, cuttingId, discardId, setLineUnsaved, toggle, openCutting, closeCutting } = rowsState;
+  const cuttingLine = cuttingId ? lines.find((l) => l.id === cuttingId) : undefined;
 
   if (lines.length === 0) {
     return (
@@ -289,7 +292,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       canEdit={canEdit}
                       canEditTds={canEditTds}
                       cuttingInPlace={Boolean(cutting)}
-                      onOpenCutting={cutting || onOpenCutting ? () => (cutting ? openCuttingRow(line) : onOpenCutting?.(line)) : undefined}
+                      onOpenCutting={cutting || onOpenCutting ? () => (cutting ? openCutting(line) : onOpenCutting?.(line)) : undefined}
                       onTogglePacking={cutting && canEdit ? () => void packing.set(line, !line.packing?.enabled, undefined, 'button') : undefined}
                       packingError={cutting && canEdit ? packing.errorOf(line.id, 'button') : null}
                       laggingToggle={
@@ -349,8 +352,6 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                         canEdit={canEdit}
                         drums={drums}
                         cutting={cutting}
-                        onDirtyChange={setLineUnsaved}
-                        onRequestClose={() => closeRow(line.id)}
                         onSaveDescription2={onSaveDescription2}
                         onSaveColour={onSaveColour}
                         renderLineExtra={renderLineExtra}
@@ -370,6 +371,23 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
         <p className="mt-1 text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-lagging-grid-error">
           {lagging.error}
         </p>
+      )}
+      {cutting && cuttingLine && (
+        <Modal open onClose={closeCutting} title={`Cutting and drums of line ${cuttingLine.lineNumber}`} widthClassName="max-w-6xl" keepOnOutsidePress>
+          <TechQuoteCuttingRow
+            key={cuttingLine.id}
+            token={cutting.token}
+            inquiryId={cutting.inquiryId}
+            line={cuttingLine}
+            drumMaster={cutting.drumMaster}
+            canEdit={canEdit}
+            busy={busyLineId === cuttingLine.id}
+            readOnlyReason={cutting.readOnlyReason}
+            onUpdated={cutting.onUpdated}
+            onDirtyChange={setLineUnsaved}
+            onRequestClose={closeCutting}
+          />
+        </Modal>
       )}
       {discardId && (
         <TechQuoteDiscardDialog lineNumber={lines.find((l) => l.id === discardId)?.lineNumber ?? ''} onKeep={rowsState.keepEditing} onDiscard={rowsState.discardRow} />

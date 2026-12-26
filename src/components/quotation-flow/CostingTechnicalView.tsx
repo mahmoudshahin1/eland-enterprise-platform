@@ -10,6 +10,7 @@ import {
   type TechnicalQuotation,
 } from '../../services/quotationFlowApiService';
 import { TechQuoteCableGrid, TechQuoteDrumRows } from './TechQuoteCableGrid';
+import { DownloadAllSheetsButton } from './DownloadAllSheetsButton';
 import { latestEvent } from './DeptBoxModel';
 import { UrgentPanel } from './UrgentPanel';
 import { CombinedOfferPanel } from './CombinedOfferPanel';
@@ -23,6 +24,8 @@ export interface CostingTechnicalPanelProps {
   files: QuotationFile[] | null;
   loading?: boolean;
   error?: string | null;
+  /** The one button that downloads every cable's TDS and technical sheet. */
+  downloadAll?: React.ReactNode;
   onDownloadTds?: (line: TechnicalLine) => void;
   onOpenApprovedTds?: (line: TechnicalLine) => void;
   onDownloadTechSheet?: (line: TechnicalLine) => void;
@@ -46,7 +49,7 @@ const fileSize = (bytes: number | null | undefined) => {
  * why it is here), the engineer's release comment, the drums and containers handed over, the cables with
  * their drums, and the files. Read-only; no prices are added here.
  */
-export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onOpenApprovedTds, onDownloadTechSheet, onDownloadFile, canUploadTds, onUploadTds, onRemoveTds, extra }) => {
+export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ flow, technical, files, loading, error, onDownloadTds, onOpenApprovedTds, onDownloadTechSheet, onDownloadFile, canUploadTds, onUploadTds, onRemoveTds, extra, downloadAll }) => {
   const [drumLine, setDrumLine] = useState<TechnicalLine | null>(null);
   const question = flow.stage === 'COSTING_QUESTION' ? latestEvent(flow.events, 'send_to_costing') : null;
   const release = latestEvent(flow.events, 'release');
@@ -112,7 +115,10 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
       {extra}
 
       <div>
-        <h4 className="mb-2 font-semibold text-ink">Cables and drums</h4>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-semibold text-ink">Cables and drums</h4>
+          {downloadAll}
+        </div>
         {technical ? (
           <TechQuoteCableGrid
             lines={technical.lines}
@@ -244,6 +250,7 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
       }}
       onDownloadFile={(file) => download(() => quotationFlowApi.downloadFile(token, inquiryId, file))}
       canUploadTds={canWriteTds}
+      downloadAll={<DownloadAllSheetsButton token={token} inquiryId={inquiryId} lines={technical?.lines ?? []} zipName={`${flow.inquiryNumber}-V${flow.versionNo}-TDS-and-sheets.zip`} onError={setDownloadError} />}
       onUploadTds={(line, file) =>
         download(async () => {
           setTechnical(await quotationFlowApi.uploadTechnicalOffer(token, inquiryId, line.id, file));

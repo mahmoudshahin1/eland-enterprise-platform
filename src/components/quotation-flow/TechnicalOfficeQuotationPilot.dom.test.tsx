@@ -263,20 +263,24 @@ describe('R13-11 pilot Technical Office quotation screen, pressed in a real DOM'
     }
   });
 
-  it('read-only holder: the first cutting row opens read-only with the server\'s reason; Save is not offered', async () => {
+  it('read-only holder: the first cable\'s cutting window opens read-only with the server\'s reason; Save is not offered', async () => {
     detailOver = { readOnlyBanner: 'Read only — owned by Costing', availableActions: [] };
     technicalOver = { canEdit: false };
     const page = await start(manager, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
     await ready(page);
+    await page.waitFor(() => page.all('[data-testid="techquote-open-cutting"]').length > 0, 'the cable rows');
+    await page.click(page.all('[data-testid="techquote-open-cutting"]')[0]);
     await page.waitFor(() => page.all('[data-testid="techquote-cutting-row"]').length === 1, 'the first cutting row');
     assert.match(page.byTestId('techquote-cutting-readonly').textContent ?? '', /Read only — owned by Costing/);
     assert.equal(page.all('[data-testid="techquote-save-cutting"]').length, 0);
   });
 
-  it('five tabs; Cables shows the cutting row of the first cable; each other tab opens its own panel; the Decisions side panel is gone', async () => {
+  it('five tabs; Cables opens the cutting window of the first cable; each other tab opens its own panel; the Decisions side panel is gone', async () => {
     const page = await start(engineer, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
     await ready(page);
     assert.deepEqual(page.all('[role="tab"]').map((t) => t.textContent), ['Cables (2)', 'Files (0)', 'Container', 'Chat', 'History']);
+    await page.waitFor(() => page.all('[data-testid="techquote-open-cutting"]').length > 0, 'the cable rows');
+    await page.click(page.all('[data-testid="techquote-open-cutting"]')[0]);
     await page.waitFor(() => page.all('[data-testid="techquote-cutting-row"]').length === 1, 'the cutting row');
     assert.ok(page.byTestId('techquote-pilot-panel-cables'));
     assert.equal(page.all('aside').length, 0, 'one action bar, no Decisions side panel');

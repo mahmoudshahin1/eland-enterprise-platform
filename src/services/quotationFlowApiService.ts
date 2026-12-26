@@ -967,7 +967,10 @@ export function flowErrorMessage(err: unknown, fallback = 'Something went wrong.
 }
 
 async function download(token: string, url: string, fileName: string) {
-  const { blob } = await httpClient.getBlob(url, { token });
+  saveBlob((await httpClient.getBlob(url, { token })).blob, fileName);
+}
+
+function saveBlob(blob: Blob, fileName: string) {
   const href = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = href;
@@ -1152,6 +1155,21 @@ export const quotationFlowApi = {
     httpClient.del<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet/${id(attachmentId)}`, { token }),
   downloadTechnicalSheet: (token: string, inquiryId: string, lineId: string, file: TechnicalOfferFile) =>
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet/${id(file.id)}`, file.fileName),
+  /** Every cable's TDS (the uploaded one, else the approved one) and technical sheet, as one zip. */
+  downloadAllSheets: async (token: string, inquiryId: string, lines: TechnicalLine[], zipName: string) => {
+    const { default: JSZip } = await import('jszip');
+    const zip = new JSZip();
+    const add = async (lineNumber: number | string, kind: string, path: string, fileName: string) => {
+      const { blob } = await httpClient.getBlob(`${BASE}/quotations/${id(inquiryId)}/technical/lines/${path}`, { token });
+      zip.file(`Line ${lineNumber} - ${kind} - ${fileName.replace(/[\\/]/g, '-')}`, await blob.arrayBuffer());
+    };
+    for (const line of lines) {
+      if (line.technicalOffer) await add(line.lineNumber, 'TDS', `${id(line.id)}/technical-offer/${id(line.technicalOffer.id)}`, line.technicalOffer.fileName);
+      else if (line.approvedTds) await add(line.lineNumber, 'TDS', `${id(line.id)}/approved-tds`, line.approvedTds.fileName);
+      if (line.technicalSheet) await add(line.lineNumber, 'Tech sheet', `${id(line.id)}/technical-sheet/${id(line.technicalSheet.id)}`, line.technicalSheet.fileName);
+    }
+    saveBlob(await zip.generateAsync({ type: 'blob' }), zipName);
+  },
 
   urgentState: (token: string, inquiryId: string) => httpClient.get<UrgentState>(`${BASE}/quotations/${id(inquiryId)}/urgent`, { token }),
   requestUrgent: (token: string, inquiryId: string, reason: string) => httpClient.post<UrgentState>(`${BASE}/quotations/${id(inquiryId)}/urgent`, { reason }, { token }),

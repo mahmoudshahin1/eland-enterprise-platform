@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { GitCompare } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { ROW_MENU_ITEM } from '../ui/RowMenu';
 import { Badge } from '../ui/Badge';
 import { cableLibraryApi, type QuotationLineMatch } from '../../services/cableLibraryApiService';
 import { flowErrorMessage, type TechnicalQuotation } from '../../services/quotationFlowApiService';
@@ -13,11 +14,13 @@ export interface TechQuoteRematchAllProps {
   inquiryId: string;
   canEdit: boolean;
   disabled?: boolean;
+  /** Drawn as a choice of the "More" menu (the menu stays open behind the results window). */
+  inMenu?: boolean;
   onChanged: (next: TechnicalQuotation, message: string) => void;
 }
 
 /** Toolbar button: rematch every cable of the quotation and show, per cable, its best matches and its history. */
-export const TechQuoteRematchAll: React.FC<TechQuoteRematchAllProps> = ({ token, inquiryId, canEdit, disabled, onChanged }) => {
+export const TechQuoteRematchAll: React.FC<TechQuoteRematchAllProps> = ({ token, inquiryId, canEdit, disabled, inMenu, onChanged }) => {
   const [lines, setLines] = useState<QuotationLineMatch[] | null>(null);
   const [openLine, setOpenLine] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +57,7 @@ export const TechQuoteRematchAll: React.FC<TechQuoteRematchAllProps> = ({ token,
 
   return (
     <>
-      <button type="button" className="eq-btn2 inline-flex items-center gap-1" disabled={disabled || busy} onClick={() => void rematchAll()} data-testid="techquote-rematch-all">
+      <button type="button" className={inMenu ? ROW_MENU_ITEM : 'eq-btn2 inline-flex items-center gap-1'} disabled={disabled || busy} onClick={() => void rematchAll()} data-testid="techquote-rematch-all">
         <GitCompare className="h-3.5 w-3.5" aria-hidden /> {busy && !lines ? 'Rematching…' : 'Rematch all'}
       </button>
       {lines && (

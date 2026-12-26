@@ -2,6 +2,7 @@ import React from 'react';
 import { Download, Trash2, Upload } from 'lucide-react';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
 import { TechQuotePackingButton } from './TechQuotePackingButton';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 
 export interface TechQuoteLineActionsProps {
   line: TechnicalLine;
@@ -28,7 +29,7 @@ export interface TechQuoteLineActionsProps {
   onDelete: (line: TechnicalLine) => void;
 }
 
-/** The buttons of one cable's Actions cell: Cutting & Drums, the TDS file, the Costing-only Tech Sheet and Delete. */
+/** One cable's Actions cell: Cutting & Drums, Packing and Lagging in view; the TDS file, the Costing-only Tech Sheet and Delete in the "⋯" menu. */
 export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
   line,
   busy,
@@ -54,7 +55,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
         className="eq-btn2 font-semibold"
         onClick={onOpenCutting}
         disabled={busy}
-        title={cuttingInPlace ? 'Open the cutting lengths and drums of this cable under it' : undefined}
+        title={cuttingInPlace ? 'Open the cutting lengths and drums of this cable' : undefined}
         data-testid="techquote-open-cutting"
       >
         Cutting &amp; Drums
@@ -67,84 +68,90 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
         {packingError}
       </p>
     )}
-    {line.technicalOffer && (
-      <button type="button" className="eq-btn2 inline-flex items-center gap-1" title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
-        <Download className="h-3.5 w-3.5" /> TDS
-      </button>
-    )}
-    {(canEditTds ?? canEdit) && (
-      <label
-        className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 ${busy ? 'pointer-events-none opacity-55' : ''}`}
-        title={line.technicalOffer ? 'Replace the technical offer file (visible to Sales)' : 'Upload the technical offer file (visible to Sales)'}
-      >
-        <Upload className="h-3.5 w-3.5" />
-        {line.technicalOffer ? 'Replace TDS' : 'Upload TDS'}
-        <input
-          type="file"
-          className="hidden"
+    <RowMenu label={`More for line ${line.lineNumber}`}>
+      {line.technicalOffer && (
+        <button type="button" role="menuitem" className={ROW_MENU_ITEM} title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
+          <Download className="h-3.5 w-3.5" /> TDS
+        </button>
+      )}
+      {(canEditTds ?? canEdit) && (
+        <label
+          role="menuitem"
+          className={`${ROW_MENU_ITEM} cursor-pointer ${busy ? 'pointer-events-none opacity-55' : ''}`}
+          title={line.technicalOffer ? 'Replace the technical offer file (visible to Sales)' : 'Upload the technical offer file (visible to Sales)'}
+        >
+          <Upload className="h-3.5 w-3.5" />
+          {line.technicalOffer ? 'Replace TDS' : 'Upload TDS'}
+          <input
+            type="file"
+            className="hidden"
+            disabled={busy}
+            aria-label={`${line.technicalOffer ? 'Replace' : 'Upload'} TDS of line ${line.lineNumber}`}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) onUploadTds(line, file);
+            }}
+          />
+        </label>
+      )}
+      {(canEditTds ?? canEdit) && line.technicalOffer && (
+        <button type="button" role="menuitem" className={ROW_MENU_ITEM} disabled={busy} onClick={() => onRemoveTds(line)}>
+          Remove TDS
+        </button>
+      )}
+      {line.technicalSheet && onDownloadTechSheet && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ROW_MENU_ITEM}
+          title="Download Technical Sheet / BOM (Costing only)"
+          aria-label={`Download Technical Sheet of line ${line.lineNumber}`}
+          data-testid="techquote-download-tech-sheet"
+          onClick={() => onDownloadTechSheet(line)}
+        >
+          <Download className="h-3.5 w-3.5" /> Tech Sheet
+        </button>
+      )}
+      {canEdit && onUploadTechSheet && (
+        <label
+          role="menuitem"
+          className={`${ROW_MENU_ITEM} cursor-pointer ${busy ? 'pointer-events-none opacity-55' : ''}`}
+          title="Upload Technical Sheet / BOM for Costing only (hidden from Sales)"
+        >
+          <Upload className="h-3.5 w-3.5" />
+          {line.technicalSheet ? 'Replace Tech Sheet' : 'Upload Tech Sheet'}
+          <input
+            type="file"
+            className="hidden"
+            disabled={busy}
+            aria-label={`${line.technicalSheet ? 'Replace' : 'Upload'} Technical Sheet of line ${line.lineNumber}`}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) onUploadTechSheet(line, file);
+            }}
+          />
+        </label>
+      )}
+      {canEdit && line.technicalSheet && onRemoveTechSheet && (
+        <button type="button" role="menuitem" className={ROW_MENU_ITEM} disabled={busy} onClick={() => onRemoveTechSheet(line)}>
+          Remove Tech Sheet
+        </button>
+      )}
+      {canEdit && (
+        <button
+          type="button"
+          role="menuitem"
+          className={`${ROW_MENU_ITEM} !text-late`}
           disabled={busy}
-          aria-label={`${line.technicalOffer ? 'Replace' : 'Upload'} TDS of line ${line.lineNumber}`}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) onUploadTds(line, file);
-          }}
-        />
-      </label>
-    )}
-    {(canEditTds ?? canEdit) && line.technicalOffer && (
-      <button type="button" className="eq-btn2" disabled={busy} onClick={() => onRemoveTds(line)}>
-        Remove TDS
-      </button>
-    )}
-    {line.technicalSheet && onDownloadTechSheet && (
-      <button
-        type="button"
-        className="eq-btn2 inline-flex items-center gap-1 border-brand-500 text-brand-500"
-        title="Download Technical Sheet / BOM (Costing only)"
-        aria-label={`Download Technical Sheet of line ${line.lineNumber}`}
-        data-testid="techquote-download-tech-sheet"
-        onClick={() => onDownloadTechSheet(line)}
-      >
-        <Download className="h-3.5 w-3.5" /> Tech Sheet
-      </button>
-    )}
-    {canEdit && onUploadTechSheet && (
-      <label
-        className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 border-brand-500 text-brand-500 ${busy ? 'pointer-events-none opacity-55' : ''}`}
-        title="Upload Technical Sheet / BOM for Costing only (hidden from Sales)"
-      >
-        <Upload className="h-3.5 w-3.5" />
-        {line.technicalSheet ? 'Replace Tech Sheet' : 'Upload Tech Sheet'}
-        <input
-          type="file"
-          className="hidden"
-          disabled={busy}
-          aria-label={`${line.technicalSheet ? 'Replace' : 'Upload'} Technical Sheet of line ${line.lineNumber}`}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) onUploadTechSheet(line, file);
-          }}
-        />
-      </label>
-    )}
-    {canEdit && line.technicalSheet && onRemoveTechSheet && (
-      <button type="button" className="eq-btn2" disabled={busy} onClick={() => onRemoveTechSheet(line)}>
-        Remove Tech Sheet
-      </button>
-    )}
-    {canEdit && (
-      <button
-        type="button"
-        className="eq-btn2 text-red-700"
-        disabled={busy}
-        title="Delete this cable"
-        aria-label={`Delete line ${line.lineNumber}`}
-        onClick={() => onDelete(line)}
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
-    )}
+          title="Delete this cable"
+          aria-label={`Delete line ${line.lineNumber}`}
+          onClick={() => onDelete(line)}
+        >
+          <Trash2 className="h-3.5 w-3.5" /> Delete this cable
+        </button>
+      )}
+    </RowMenu>
   </div>
 );

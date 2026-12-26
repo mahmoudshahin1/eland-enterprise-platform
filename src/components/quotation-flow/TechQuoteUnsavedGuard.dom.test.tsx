@@ -165,12 +165,22 @@ describe('R13-6 review: unsaved cutting changes are never lost without the quest
     answer = false;
   });
 
+  /** The dialogs of the page's own steps: not the cutting window the test is editing in. */
+  const stepDialogs = (page: Page) => page.all('[role="dialog"]').filter((d) => !d.querySelector('[data-testid="techquote-cutting-row"]'));
+
+  /** Cutting and drums are a window now: the first cable's button opens it. */
+  const openCutting = async (page: Page) => {
+    await page.waitFor(() => page.all('[data-testid="techquote-open-cutting"]').length > 0, 'the cable rows');
+    await page.click(page.all('[data-testid="techquote-open-cutting"]')[0]);
+    await page.waitFor(() => page.all('[data-testid="techquote-cutting-row"]').length === 1, 'the cutting window');
+  };
+
   /** Opens the screen and makes the first cable's row unsaved (one drum less). */
   const start = async (screen: Screen) => {
     env = installDom(engineer, route);
     ui = await mount(screen.element, '/internal/technical-office/quotations/q1');
     const page = ui;
-    await page.waitFor(() => page.all('[data-testid="techquote-cutting-row"]').length === 1, 'the first cutting row');
+    await openCutting(page);
     // The browser question: the test answers it and keeps the words.
     (window as unknown as { confirm: (m: string) => boolean }).confirm = (m) => {
       questions.push(String(m));
@@ -216,7 +226,7 @@ describe('R13-6 review: unsaved cutting changes are never lost without the quest
       assert.equal(page.all('[data-testid="techquote-cutting-row"]').length, 0, 'the Cables tab is gone');
       // Back on Cables: the row starts again from what was saved, nothing is flagged, and no question is asked now.
       await page.click(cablesTab(page));
-      await page.waitFor(() => page.all('[data-testid="techquote-cutting-row"]').length === 1, 'the cutting row again');
+      await openCutting(page);
       assert.equal(unsavedNow(page), false, 'the discarded edit is not brought back');
       await page.click(otherTab(page));
       assert.equal(questions.length, 2, 'nothing unsaved: no question');
@@ -259,7 +269,7 @@ describe('R13-6 review: unsaved cutting changes are never lost without the quest
         assert.equal(questions.length, before + 1, `${action} asks`);
         assert.equal(questions.at(-1), DISCARD_CUTTING_QUESTION);
         assert.deepEqual(sent(), [], `${action}: nothing sent`);
-        assert.equal(page.all('[role="dialog"]').length, 0, `${action}: no dialog opened`);
+        assert.equal(stepDialogs(page).length, 0, `${action}: no dialog opened`);
         assert.ok(unsavedNow(page), `${action}: the changes are still there`);
       }
       // Take is one click: with Yes it is sent at once.
@@ -289,7 +299,7 @@ describe('R13-6 review: unsaved cutting changes are never lost without the quest
       answer = false;
       await page.click(page.byTestId('techquote-recalculate-all'));
       assert.deepEqual(questions, [DISCARD_CUTTING_QUESTION]);
-      assert.equal(page.all('[role="dialog"]').length, 0, 'no confirmation opened');
+      assert.equal(stepDialogs(page).length, 0, 'no confirmation opened');
       assert.deepEqual(sent(), []);
       answer = true;
       await page.click(page.byTestId('techquote-recalculate-all'));

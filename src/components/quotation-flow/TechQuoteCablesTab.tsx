@@ -10,6 +10,8 @@ import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteLaggingAlarms } from './TechQuoteLaggingAlarms';
 import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
 import { TechQuoteRematchAll } from './TechQuoteRematchAll';
+import { DownloadAllSheetsButton } from './DownloadAllSheetsButton';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import type { TechQuotationPage } from './useTechQuotationPage';
 
 const RESULT_TONE: Record<RecalculateLineResult['status'], string> = {
@@ -45,41 +47,45 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
             TDS {tds.done} of {tds.total}
           </span>
         </div>
-        {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={`${secondary} inline-flex items-center gap-1`}
-              disabled={recalcBusy || technical.lines.length === 0}
-              title="Suggest drums again for every cable. Drums you set by hand are kept."
-              data-testid="techquote-recalculate-all"
-              onClick={() => {
-                // Recalculate suggests the drums again and reloads the rows: a row holding unsaved drums is asked about first.
-                if (!confirmDiscard()) return;
-                setConfirm({
-                  title: 'Recalculate drums?',
-                  message:
-                    'Drums are suggested again for every cable from its required length and tolerance. Cables whose drums you set by hand keep them. The container study may need a new calculation after this.',
-                  confirmLabel: 'Recalculate drums',
-                  run: recalculateAll,
-                });
-              }}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${recalcBusy ? 'animate-spin' : ''}`} /> {recalcBusy ? 'Recalculating…' : 'Recalculate drums'}
+        <div className="flex flex-wrap items-center gap-2">
+          {canEdit && !addingCable && (
+            <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
+              <Plus className="h-3.5 w-3.5" /> Add cable
             </button>
-            <TechQuoteRematchAll token={token} inquiryId={detail.inquiryId} canEdit={canEdit} disabled={technical.lines.length === 0} onChanged={onCableChanged} />
-            {technical.canUseCableLibrary === true && !searching && (
-              <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setSearching(true)} data-testid="techquote-open-cable-search">
-                <Search className="h-3.5 w-3.5" /> Search cables
+          )}
+          {canEdit && technical.canUseCableLibrary === true && !searching && (
+            <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setSearching(true)} data-testid="techquote-open-cable-search">
+              <Search className="h-3.5 w-3.5" /> Search cables
+            </button>
+          )}
+          <DownloadAllSheetsButton token={token} inquiryId={detail.inquiryId} lines={technical.lines} zipName={`${detail.inquiryNumber}-V${detail.versionNo}-TDS-and-sheets.zip`} onError={setOpError} />
+          {canEdit && (
+            <RowMenu label="More cable actions" text="More">
+              <button
+                type="button"
+                role="menuitem"
+                className={ROW_MENU_ITEM}
+                disabled={recalcBusy || technical.lines.length === 0}
+                title="Suggest drums again for every cable. Drums you set by hand are kept."
+                data-testid="techquote-recalculate-all"
+                onClick={() => {
+                  // Recalculate suggests the drums again and reloads the rows: a row holding unsaved drums is asked about first.
+                  if (!confirmDiscard()) return;
+                  setConfirm({
+                    title: 'Recalculate drums?',
+                    message:
+                      'Drums are suggested again for every cable from its required length and tolerance. Cables whose drums you set by hand keep them. The container study may need a new calculation after this.',
+                    confirmLabel: 'Recalculate drums',
+                    run: recalculateAll,
+                  });
+                }}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${recalcBusy ? 'animate-spin' : ''}`} /> {recalcBusy ? 'Recalculating…' : 'Recalculate drums'}
               </button>
-            )}
-            {!addingCable && (
-              <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
-                <Plus className="h-3.5 w-3.5" /> Add cable
-              </button>
-            )}
-          </div>
-        )}
+              <TechQuoteRematchAll inMenu token={token} inquiryId={detail.inquiryId} canEdit={canEdit} disabled={technical.lines.length === 0} onChanged={onCableChanged} />
+            </RowMenu>
+          )}
+        </div>
       </div>
 
       <CombinedOfferPanel

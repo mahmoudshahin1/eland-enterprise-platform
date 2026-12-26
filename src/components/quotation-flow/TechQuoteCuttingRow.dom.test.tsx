@@ -1,6 +1,6 @@
 /**
  * R13-6 on the screen: the cutting lengths and drums of a cable are edited in a row under it (no popup). jsdom with a
- * mocked fetch: the buttons are pressed and the requests they send are checked. The first cable's row is open by default,
+ * mocked fetch: the buttons are pressed and the requests they send are checked. Cutting and drums open in a window from the cable's button;
  * Save and Cancel belong to one cable, unsaved changes are flagged and asked about before the row closes, and a holder
  * who may not edit sees the row read-only with the server's reason.
  */
@@ -486,14 +486,20 @@ describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () =
     );
   };
 
-  it('the first cable\'s row is open by default, the second opens with its chevron or its Cutting & Drums button', async () => {
+  /** Cutting and drums are a window now: the "Cutting & Drums" button of the cable opens it. */
+  const openCutting = (page: Awaited<ReturnType<typeof mount>>, n = 0) => page.click(page.all('[data-testid="techquote-open-cutting"]')[n]);
+
+  it('no cutting window at first; each cable\'s Cutting & Drums button opens its own', async () => {
     lines = [line(), line({ id: 'l2', lineNumber: 2 })];
     const page = await mount(<Grid unsaved={[]} />);
-    assert.equal(page.all('[data-testid="techquote-cutting-row"]').length, 1);
+    assert.equal(page.all('[data-testid="techquote-cutting-row"]').length, 0);
+    await openCutting(page);
     assert.ok(rowOf(page.host, 'l1'));
-    await page.click(page.all('[data-testid="techquote-open-cutting"]')[1]);
-    assert.ok(rowOf(page.host, 'l2'), 'the button opens the cable\'s row');
-    assert.ok(rowOf(page.host, 'l1'), 'the first stays open');
+    await page.click(page.byTestId('techquote-cutting-cancel'));
+    assert.equal(rowOf(page.host, 'l1'), null);
+    await openCutting(page, 1);
+    assert.ok(rowOf(page.host, 'l2'), 'the button opens that cable');
+    assert.equal(page.all('[data-testid="techquote-cutting-row"]').length, 1);
     await page.unmount();
   });
 
@@ -501,72 +507,64 @@ describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () =
     lines = [line(), line({ id: 'l2', lineNumber: 2 })];
     const unsaved: boolean[] = [];
     const page = await mount(<Grid unsaved={unsaved} />);
+    await openCutting(page);
     await page.type(countInputs(page.host)[0], '1');
     assert.equal(unsaved.at(-1), true, 'the page is told about the edit');
     await page.unmount();
     assert.equal(unsaved.at(-1), false, 'and told it is gone, so it stops counting the page as unsaved');
   });
 
-  it('closing a row with unsaved changes asks first; Keep editing keeps them, Discard closes the row', async () => {
+  it('closing the window with unsaved changes asks first; Keep editing keeps them, Discard closes it', async () => {
     lines = [line(), line({ id: 'l2', lineNumber: 2 })];
     const unsaved: boolean[] = [];
     const page = await mount(<Grid unsaved={unsaved} />);
+    await openCutting(page);
     await page.type(countInputs(page.host)[0], '1');
     assert.equal(unsaved.at(-1), true, 'the page is told');
-    const chevron = () => page.all('button[aria-label="Hide drums of line 1"]')[0];
-    await page.click(chevron());
-    assert.ok(page.byTestId('techquote-discard-message'));
+    await page.click(page.byTestId('techquote-cutting-cancel'));
     assert.match(page.byTestId('techquote-discard-message').textContent ?? '', /Line 1 has cutting lengths or drums that are not saved/);
     await page.click(page.byTestId('techquote-discard-keep'));
-    assert.ok(rowOf(page.host, 'l1'), 'Keep editing leaves the row open');
+    assert.ok(rowOf(page.host, 'l1'), 'Keep editing leaves the window open');
     assert.equal(countInputs(page.host)[0].value, '1', 'with what was typed');
-    // Cancel in the row asks the same question.
     await page.click(page.byTestId('techquote-cutting-cancel'));
-    assert.ok(page.byTestId('techquote-discard-confirm'));
     await page.click(page.byTestId('techquote-discard-confirm'));
-    assert.equal(rowOf(page.host, 'l1'), null, 'Discard closes the row');
+    assert.equal(rowOf(page.host, 'l1'), null, 'Discard closes the window');
     assert.equal(unsaved.at(-1), false, 'and nothing is unsaved any more');
     // Opened again it starts from what is saved.
-    await page.click(page.all('button[aria-label="Show drums of line 1"]')[0]);
+    await openCutting(page);
     assert.equal(countInputs(page.host)[0].value, '2', 'the saved count is back');
     await page.unmount();
   });
 
-  it('a clean row closes without a question', async () => {
+  it('a clean window closes without a question', async () => {
     lines = [line()];
     const page = await mount(<Grid unsaved={[]} />);
-    await page.click(page.all('button[aria-label="Hide drums of line 1"]')[0]);
+    await openCutting(page);
+    await page.click(page.byTestId('techquote-cutting-cancel'));
     assert.equal(page.all('[data-testid="techquote-discard-message"]').length, 0);
     assert.equal(rowOf(page.host, 'l1'), null);
     await page.unmount();
   });
 
-  it('saving one cable does not reload the others: another row keeps its unsaved edits', async () => {
+  it('Save in the window sends that cable only', async () => {
     lines = [line(), line({ id: 'l2', lineNumber: 2 })];
-    const unsaved: boolean[] = [];
-    const page = await mount(<Grid unsaved={unsaved} />);
-    await page.click(page.all('[data-testid="techquote-open-cutting"]')[1]);
+    const page = await mount(<Grid unsaved={[]} />);
+    await openCutting(page);
     const a = rowOf(page.host, 'l1')!;
-    const b = rowOf(page.host, 'l2')!;
-    const inputsOf = (row: HTMLElement) => Array.from(row.querySelectorAll<HTMLInputElement>('input[aria-label^="Number of drums for row"]'));
-    await page.type(inputsOf(b)[0], '5');
-    await page.type(inputsOf(a)[0], '1');
-    await page.type(inputsOf(a)[1], '3');
+    await page.type(countInputs(page.host)[0], '1');
+    await page.type(countInputs(page.host)[1], '3');
     calls.length = 0;
     await page.click(within(a, 'techquote-save-cutting')!);
     assert.equal(patches().length, 1);
     assert.ok(/\/lines\/l1$/.test(patches()[0].url));
     assert.ok(within(rowOf(page.host, 'l1'), 'techquote-cutting-saved'), 'cable 1 shows Saved');
-    const bAfter = rowOf(page.host, 'l2')!;
-    assert.ok(within(bAfter, 'techquote-cutting-unsaved'), 'cable 2 still holds its unsaved change');
-    assert.equal(inputsOf(bAfter)[0].value, '5');
-    assert.equal(unsaved.at(-1), true, 'the page is still told something is unsaved');
     await page.unmount();
   });
 
-  it('negative: a read-only holder gets the same rows, read-only, with the reason, and cannot save', async () => {
+  it('negative: a read-only holder opens the same window, read-only, with the reason, and cannot save', async () => {
     lines = [line()];
     const page = await mount(<Grid unsaved={[]} canEdit={false} />);
+    await openCutting(page);
     const row = rowOf(page.host, 'l1')!;
     assert.match(within(row, 'techquote-cutting-readonly')?.textContent ?? '', /Read only — owned by Costing/);
     assert.equal(within(row, 'techquote-save-cutting'), null);

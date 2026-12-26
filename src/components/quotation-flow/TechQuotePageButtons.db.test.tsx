@@ -265,9 +265,11 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
   const inRow = (n: number, testId: string) => rowOf(n)?.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ?? null;
   const scheduledText = (n: number) => inRow(n, 'drum-schedule-summary-strip')?.textContent ?? '';
 
-  it('opens the first cable\'s cutting row by default, chooses the drums automatically, saves, and shows them under the cable', async () => {
+  it('opens the cable\'s cutting window from its button, chooses the drums automatically, saves, and shows them under the cable', async () => {
     await waitFor('the grid', () => byTestId('techquote-cable-row').length === 2);
-    // One row is open by default: the first cable's. There is no popup any more.
+    // Cutting and drums are a window, opened by the cable's button.
+    assert.equal(byTestId('techquote-cutting-row').length, 0);
+    click(byTestId('techquote-open-cutting')[0]);
     await waitFor('the first cutting row', () => byTestId('techquote-cutting-row').length === 1);
     assert.equal(byTestId('techquote-cutting-row')[0].getAttribute('data-line-id'), lineIds[0]);
     assert.equal(byTestId('techquote-cutting-dialog').length, 0, 'the popup is gone');
@@ -287,11 +289,12 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     assert.ok(byTestId('techquote-drum-chip').length >= 1);
     assert.match(doc().body.textContent ?? '', /Cutting and drums saved/);
 
-    // The second cable: its Cutting & Drums button opens its row beside the first, which stays as it was.
+    // The second cable: close the first window, then its Cutting & Drums button opens its own.
+    click(inRow(0, 'techquote-cutting-cancel')!);
+    await waitFor('the first window to close', () => byTestId('techquote-cutting-row').length === 0);
     click(byTestId('techquote-open-cutting')[1]);
-    await waitFor('the second row', () => byTestId('techquote-cutting-row').length === 2);
+    await waitFor('the second window', () => byTestId('techquote-cutting-row').length === 1);
     await waitFor('automatic drums for 800 m', () => /Scheduled Length\s*800 m/.test(scheduledText(1)));
-    assert.ok(inRow(0, 'techquote-cutting-saved'), 'saving or opening another cable leaves the first row alone');
     const before = optimizeCalls;
     click(inRow(1, 'techquote-suggest')!);
     await waitFor('the automatic choice to run again', () => optimizeCalls > before);
@@ -308,6 +311,7 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
   });
 
   it('a manual change is saved as set by hand; the row flags it unsaved until Save, and closing it asks first', async () => {
+    click(await waitFor('the button', () => byTestId('techquote-open-cutting')[0]));
     const countBox = await waitFor('the number-of-drums box', () => rowOf(0).querySelector<HTMLInputElement>('input[aria-label="Number of drums for row 1"]'));
     const savedBefore = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
     const rowsBefore = (savedBefore.drumSchedule as { rows: Array<{ noOfDrums: number; cuttingLengthM: number }> }).rows;
@@ -315,7 +319,7 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     typeInto(countBox, String(rowsBefore[0].noOfDrums + 1));
     await waitFor('the row to be flagged', () => inRow(0, 'techquote-cutting-unsaved'));
     // Closing a row with an unsaved change asks first; Keep editing leaves everything as it is.
-    click(doc().querySelector('button[aria-label="Hide drums of line 1"]')!);
+    click(inRow(0, 'techquote-cutting-cancel')!);
     await waitFor('the question', () => one('techquote-discard-message'));
     click(one('techquote-discard-keep'));
     await waitFor('the question to close', () => !one('techquote-discard-message'));
@@ -336,7 +340,7 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     const after = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
     assert.deepEqual(after.drumSchedule, savedBefore.drumSchedule, 'nothing was saved');
     // Open it again: it shows what is saved, nothing unsaved.
-    click(doc().querySelector('button[aria-label="Show drums of line 1"]')!);
+    click(byTestId('techquote-open-cutting')[0]);
     await waitFor('the row again', () => rowOf(0));
     assert.equal(byTestId('techquote-cutting-unsaved').length, 0);
     assert.equal(rowOf(0).querySelector<HTMLInputElement>('input[aria-label="Number of drums for row 1"]')?.value, String(rowsBefore[0].noOfDrums));
@@ -442,7 +446,8 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     const stored = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineId } });
     assert.equal((stored.configurationPayload as { cableSpec?: { params?: { colour?: string } } }).cableSpec?.params?.colour, 'Red, Black');
     // The Technical Office engineer opens the cable: Rematch this cable is there (hidden for other roles).
-    click(await waitFor('the open button', () => doc().querySelector('button[aria-label="Show drums of line 1"]')));
+    const show = await waitFor('the open button', () => doc().querySelector('button[aria-label="Show drums of line 1"], button[aria-label="Hide drums of line 1"]'));
+    if (show.getAttribute('aria-label')!.startsWith('Show')) click(show);
     await waitFor('Rematch this cable', () => one('techquote-rematch-line'));
   });
 
