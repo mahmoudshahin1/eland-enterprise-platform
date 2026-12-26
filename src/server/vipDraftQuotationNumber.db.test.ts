@@ -160,7 +160,7 @@ describe('VIP draft offer: the quotation number is reserved at Send to Sales', {
         materialNumber,
         costingDate: new Date(),
         currency: 'USD',
-        quantity: 2,
+        quantity: 1,
         lengthMeters: 1000,
         lengthKm: 1,
         materialCost: 1000,
