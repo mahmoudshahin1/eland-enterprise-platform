@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { as, go, main, mainText, MAILS, number, state } from './lib.mjs';
 import * as F from './flow.mjs';
 import { checkContainers, checkCost, checkDrums, checkTyped, shownFreight } from './figures.mjs';
-import { cableOf, linePrice, productionLimit, round2 } from './expected.mjs';
+import { cableOf, freightOf, linePrice, productionLimit, round2 } from './expected.mjs';
 import { LATE_BOM, NEW_CABLE, PRICING_RULE } from './data.mjs';
 import { bomFile, cableFile } from './workbooks.mjs';
 
@@ -303,24 +303,31 @@ async function s4(sc) {
   await F.saveContainerPlan(e);
   await F.release(e);
   const c = await F.openCosting(q);
-  await sc.step('التسعير', 'تكلفة طلب التصدير باليورو، وفيها خانة الشحن والتأمين', c.getByTestId('cost-preview'), { wide: true });
+  await sc.step('التسعير', 'تكلفة طلب التصدير باليورو. الشحن سطر لوحده، ولسه مش معروف', c.getByTestId('cost-preview'), { wide: true });
+  await has(sc, c, 'الشحن الناقص متقال عليه، مش صفر', /The freight is not known yet/);
   const c1 = await checkCost(sc, c, 1, ARMOURED, d1, { currency: 'EUR' });
   const c2 = await checkCost(sc, c, 2, LV, d2, { currency: 'EUR' });
-  const freight = await shownFreight(c, 1);
+  const freight = freightOf(study.boxes, 'EUR');
+  const entered = await F.enterFreight(c, freight.rates);
+  await sc.step('التسعير', 'الكوستنج كتب سعر الشحن لكل container', c.getByTestId('cost-preview-freight'));
+  sc.figure('الشحن (يورو)', freight.total, entered.freight, 0.01);
+  sc.figure('تكلفة الكوتيشن بالشحن (يورو)', round2(c1.hand + c2.hand + freight.total), entered.total, 0.05);
+  const inCables = (await shownFreight(c, 1)) || 0;
+  sc.check('الشحن مش متحسوب مرة تانية جوه الكابلات', inCables === 0, { expected: '0', shown: inCables });
   await F.costingDone(c);
   const p = await F.openOffer(q, EUROPE);
   await F.createDraft(p);
   await F.price(p, { discount: 5 });
   await sc.step('السيلز', 'عرض التصدير باليورو: مارجن القاعدة 20% اتطبق لوحده، وخصم 5%', F.offerPanel(p));
-  sc.figure('إجمالي عرض التصدير (يورو)', priceOf([c1, c2], PRICING_RULE.marginPct, 5), await offerTotal(p), 0.03);
+  // The margin and the discount are on the cables only; the freight is added once, as it is.
+  const total = round2(priceOf([c1, c2], PRICING_RULE.marginPct, 5) + freight.total);
+  sc.figure('إجمالي عرض التصدير بالشحن (يورو)', total, await offerTotal(p), 0.03);
   await F.issue(p);
   await sc.step('السيلز', 'عرض التصدير اتصدر', main(p));
   await has(sc, p, 'العرض صدر', /Issued on|Quotation issued/);
-  const pdf = await checkPdf(sc, p, priceOf([c1, c2], PRICING_RULE.marginPct, 5), [{ cable: ARMOURED, drums: d1 }, { cable: LV, drums: d2 }]);
-  // The customer's term is DAP: Energya pays the freight, so it has to be in the cables' cost or a figure of its own on the offer.
+  const pdf = await checkPdf(sc, p, total, [{ cable: ARMOURED, drums: d1 }, { cable: LV, drums: d2 }]);
   const line = /Shipping \(DAP[^)]*\)\s+\S+\s+([\d,]+\.\d\d)/.exec(pdf.text);
-  const onOffer = number(line?.[1]) || 0;
-  sc.check('الشحن داخل في التكلفة أو مكتوب في العرض (العميل DAP)', freight > 0 || onOffer > 0, { expected: 'freight', shown: `cost ${freight}, PDF ${line?.[0] ?? 'none'}`, known: freight === 0 && line && onOffer === 0 ? 'F10' : null });
+  sc.figure('الشحن في الـ PDF (يورو)', freight.total, number(line?.[1]), 0.01);
 }
 
 async function s5(sc) {

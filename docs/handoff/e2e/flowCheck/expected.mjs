@@ -1,6 +1,6 @@
 // The hand calculation: every figure the flow check compares, worked out from data.mjs with plain arithmetic.
 // It imports nothing from the application on purpose, so a change of the application's formulas shows as a difference.
-import { CABLES, DRUMS, FX, LME, MATERIALS, PARAMETERS, RULE_OF, SCRAP, SETTINGS } from './data.mjs';
+import { CABLES, DRUMS, FREIGHT, FX, LME, MATERIALS, PARAMETERS, RULE_OF, SCRAP, SETTINGS } from './data.mjs';
 
 export const round2 = (x) => Math.round(x * 100 + 1e-6) / 100; // half up; 1e-6 undoes the binary error of a figure like 1452205.875
 export const cableOf = (materialNumber) => CABLES.find((c) => c.materialNumber === materialNumber);
@@ -75,6 +75,13 @@ export function packContainers(units, length = 12000) {
     const tallest = Math.max(...b.rows.flatMap((r) => r.drums.map((d) => d.flange)));
     return { type: tallest >= 2300 ? '40HQ' : used <= 5900 ? '20STD' : '40STD', drums: b.rows.reduce((a, r) => a + r.drums.length, 0), kg: b.kg, usedMm: used };
   });
+}
+
+/** What Costing types for the freight, in the quotation's currency: a rate per container type, and the total of all containers. boxes: packContainers' answer. */
+export function freightOf(boxes, currency) {
+  const rates = {};
+  for (const { type } of boxes) rates[type] = round2((FREIGHT.rates.find(([, , types]) => types.includes(type))[1] * FX.USD) / FX[currency]);
+  return { rates, total: round2(boxes.reduce((a, b) => a + rates[b.type], 0)) };
 }
 
 const rate = (currency) => (currency === 'LE' ? 1 : FX[currency]);

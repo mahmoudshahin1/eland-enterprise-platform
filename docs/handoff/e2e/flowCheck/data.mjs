@@ -7,8 +7,8 @@ export const LME = { CU: 9800, AL: 2600 }; // USD per tonne, cash ask
 export const FX = { USD: 50, EUR: 55 }; // LE per unit
 export const SETTINGS = { moh: 5, fin: 2, ga: 3, insurance: 0.3 }; // percent
 export const PRICING_RULE = { marginPct: 20 }; // no field on the screen for the rule's own discount limit: the application's 15% stands
-/** Invented freight per container, USD, for the export customer of scenario s4 (the customer's own term is DAP). */
-export const FREIGHT = { customer: 'TC-EUR-001', name: 'Hanseatic Grid Contractors', incoterm: 'DAP', point: 'Rotterdam', rates: [["20' SD", 1500], ["40' SD/HC", 2800]] };
+/** Invented freight per container, USD, for the export customer of scenario s4 (the customer's own term is DAP): the type on the Shipping page, the rate, the types of the container study. */
+export const FREIGHT = { customer: 'TC-EUR-001', name: 'Hanseatic Grid Contractors', incoterm: 'DAP', point: 'Rotterdam', rates: [["20' SD", 1500, ['20STD']], ["40' SD/HC", 2800, ['40STD', '40HQ']]] };
 
 /** price: per kg. metal: priced from the LME. No price: scenario "a material without a price". */
 export const MATERIALS = [

@@ -3,7 +3,6 @@
 // again, because lib.mjs accepts a known difference only while its finding is listed here. `in: 'data'`: seen while the
 // data is entered, not in a scenario. `sometimes`: does not happen in every run.
 export const FINDINGS = {
-  F10: { level: 'high', title: 'الشحن مكتوب صفر في عرض التصدير', what: 'عميل التصدير شروطه DAP يعني الشحن علينا، وأسعار الشحن متسجلة، والـ container study طلّع 4 containers. ومع كده ملف العرض اللي بيروح للعميل كاتب Shipping (DAP) = 0.00، ومفيش أي تنبيه.', fix: 'محتاج قرار: الشحن يدخل في سعر الكابل، ولا يتكتب سطر لوحده في العرض؟ ولحد ما يتحدد، السيستم ينبّه إن الشحن ناقص.' },
   F3: { level: 'medium', title: 'هالك القطع محسوب مرة واحدة مهما كان عدد الدرامات', what: 'الشاشة بتقول "أمتار بتضيع في كل قطعة"، والحساب بيعدّها مرة واحدة للسطر كله. الفرق صغير في التجربة، وبيكبر مع عدد الدرامات.', fix: 'محتاج قرار: يتضرب في عدد القطع، ولا ده اللي بتحسبوه فعلًا؟' },
   F8: { level: 'medium', title: 'السيلز شايف إجمالي تكلفة الكابل', what: 'خانة Value في Files & cables عند السيلز فيها تكلفة الكابل كاملة. تفاصيل التكلفة مستخبية زي ما اتفقنا، بس الإجمالي ظاهر.', fix: 'محتاج قرار: الإجمالي يستخبى، ولا الخانة تبقى سعر البيع؟' },
 };
