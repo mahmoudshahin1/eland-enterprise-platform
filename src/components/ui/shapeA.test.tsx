@@ -96,6 +96,8 @@ describe('the script that moves old class names', () => {
     assert.match(text, /data-testid="uppercase"/);
     assert.match(text, />uppercase rounded-none</);
     assert.match(text, /className="font-bold"/);
+    const quiet = `const B = () => <i data-testid={"uppercase rounded-none"} title="rounded-none uppercase">{say("must be uppercase letters")}</i>;`;
+    assert.equal(moveSource(quiet, 'b.tsx'), quiet);
   });
 });
 

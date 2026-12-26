@@ -23,6 +23,8 @@
 /* ── What an element looks like before a screen says anything (any utility class wins over these) ─────────────── */
 @layer base {
   button, a[role="button"] { border-radius: var(--radius-btn); }
+  /* underlined tabs and tiles with a thick side keep a straight line */
+  button:where([class*="border-b-2"], [class*="border-b-[3px]"], [class*="border-b-4"], [class*="border-l-4"], [class*="border-l-["], [class*="border-t-4"], [class*="border-t-["]) { border-radius: 0; }
   input:where(:not([type="checkbox"], [type="radio"], [type="range"])), select, textarea { border-radius: var(--radius-field); }
   :where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--color-brand-500); }
   /* An older panel: a white box with a line all around it */

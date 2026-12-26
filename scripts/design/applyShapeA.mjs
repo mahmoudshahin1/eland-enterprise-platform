@@ -172,6 +172,15 @@ export function moveClasses(text, tag, all = text) {
     .replace(/(\S) $/, (end, last) => (/ $/.test(text) ? end : last));
 }
 
+/** Whether a string is the value of data-testid, title, placeholder and the like, and not of a class attribute. */
+function inPlainAttribute(node) {
+  for (let up = node.parent; up; up = up.parent) {
+    if (ts.isJsxAttribute(up)) return !/class/i.test(up.name.getText()) && /^(data-|aria-|title$|label$|placeholder$|alt$|id$|name$|value$|key$)/.test(up.name.getText());
+    if (ts.isJsxElement(up) || ts.isJsxSelfClosingElement(up) || ts.isBlock(up)) return false;
+  }
+  return false;
+}
+
 /** A whole .tsx source. Class strings are found with the TypeScript parser, so texts and code are never touched. */
 export function moveSource(code, fileName = 'file.tsx') {
   const sf = ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -203,8 +212,9 @@ export function moveSource(code, fileName = 'file.tsx') {
       for (const part of parts) if (!seen.has(part)) { seen.add(part); change(part, tag, all); }
     } else if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && !seen.has(node)) {
       // Outside className only a string of several classes counts: never a plain word, and never another attribute's value.
-      const several = /\S\s+\S/.test(node.text) || node.text.includes('-');
-      if (!ts.isImportDeclaration(node.parent) && !ts.isJsxAttribute(node.parent) && several && isClassText(node.text)) { seen.add(node); change(node, '', node.text); }
+      const words = node.text.trim().split(/\s+/);
+      const several = words.filter((w) => /[-[]/.test(w)).length * 2 >= words.length;
+      if (!ts.isImportDeclaration(node.parent) && !inPlainAttribute(node) && several && isClassText(node.text)) { seen.add(node); change(node, '', node.text); }
     }
     ts.forEachChild(node, walk);
   };

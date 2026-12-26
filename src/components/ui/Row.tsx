@@ -28,9 +28,9 @@ export const Row: React.FC<RowProps> = ({ tone = 'info', className = '', childre
 );
 
 /** The number of a quotation, an order or a case: opens the record, and takes the colour of a late or returned row. */
-export const RowNumber: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ className = '', children, type: _type, disabled: _disabled, ...props }) =>
+export const RowNumber: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ className = '', children, type: _type, disabled, ...props }) =>
   props.onClick ? (
-    <button type="button" className={`eq-row-no hover:underline ${className}`.trim()} {...props}>
+    <button type="button" disabled={disabled} className={`eq-row-no hover:underline ${className}`.trim()} {...props}>
       {children}
     </button>
   ) : (
