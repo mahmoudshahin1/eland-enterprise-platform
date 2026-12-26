@@ -62,10 +62,10 @@ describe('Standard quotation flow', { skip: !hasDb && 'DATABASE_URL not set' }, 
   }
   const send = (id: string) => runQuotationFlowAction(id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
 
-  it('Sales sends with files only; with neither a file nor a cable the server refuses', async () => {
+  it('Sales sends with the customer file; without a file the server refuses', async () => {
     const sent = await send(await emptyQuotation('FILES', [{ fileName: 'BOQ.txt' }]));
     assert.equal(sent.stage, 'TECHNICAL_OFFICE');
-    await assert.rejects(send(await emptyQuotation('NOTHING', [])), /Attach the customer's request, or add a cable/);
+    await assert.rejects(send(await emptyQuotation('NOTHING', [])), /Attach the customer's request \(a file or the pasted text\)/);
   });
 
   it('the Technical Office cannot release a quotation that still has no cable', async () => {

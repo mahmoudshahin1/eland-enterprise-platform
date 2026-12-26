@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from '../requestFileTestFixture';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -60,6 +61,7 @@ describe('cable library', { skip: !hasDb && 'DATABASE_URL not set' }, () => {
     const number = `INQ-${stamp}-${seq}`;
     const row = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: opts.customer ?? `Customer ${stamp}`,

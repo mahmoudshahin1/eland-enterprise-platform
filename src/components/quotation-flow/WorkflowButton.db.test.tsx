@@ -13,6 +13,7 @@
  * and DATABASE_URL is set.
  */
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from '../../server/requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
@@ -226,6 +227,7 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
       groups.push(number);
       return prisma.commercialInquiry.create({
         data: {
+          attachments: { create: [REQUEST_FILE] },
           inquiryNumber: number,
           customerId: `C-${stamp}`,
           customerName: `Customer ${stamp}`,

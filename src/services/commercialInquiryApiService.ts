@@ -914,7 +914,7 @@ export async function deleteInquiryAttachment(token: string, inquiryId: string, 
   );
 }
 
-export async function downloadInquiryAttachment(token: string, inquiryId: string, attachment: InquiryAttachmentDto): Promise<void> {
+export async function downloadInquiryAttachment(token: string, inquiryId: string, attachment: Pick<InquiryAttachmentDto, 'id' | 'fileName'>): Promise<void> {
   let blob: Blob;
   try {
     ({ blob } = await httpClient.getBlob(

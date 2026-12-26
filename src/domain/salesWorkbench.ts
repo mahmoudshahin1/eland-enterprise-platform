@@ -96,6 +96,16 @@ export function salesActionsFor(
   };
 }
 
+/**
+ * An ordinary customer's request goes to the Technical Office and gets its offer on the quotation page (SalesQuotationPage), as a
+ * quotation Sales made: here Sales takes or assigns it and opens it. Until it is sent on, Sales may still close it as lost.
+ */
+export function salesActionsOnPath(actions: SalesActionFlags, sentToTechnicalOffice: boolean): SalesActionFlags {
+  return { ...actions, canMarkWon: false, canReturnToCosting: false, canReturnToTechnicalOffice: false, canMarkLost: actions.canMarkLost && !sentToTechnicalOffice };
+}
+
+export const SALES_WORKS_ON_QUOTATION_PAGE = 'Do this on the quotation: open it and follow its next step.';
+
 export type SalesAction = 'assign' | 'take' | 'release' | 'mark_won' | 'mark_lost' | 'return_to_costing' | 'return_to_technical_office';
 
 export const SALES_ACTION_REASON_REQUIRED: readonly SalesAction[] = ['mark_lost', 'return_to_costing', 'return_to_technical_office'];

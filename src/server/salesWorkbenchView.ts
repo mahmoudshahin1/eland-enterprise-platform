@@ -2,7 +2,9 @@
 
 import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
-import { deriveSalesState, salesActionsFor, type SalesActionFlags, type SalesActor, type SalesWorkbenchState } from '../domain/salesWorkbench';
+import { deriveSalesState, salesActionsFor, salesActionsOnPath, type SalesActionFlags, type SalesActor, type SalesWorkbenchState } from '../domain/salesWorkbench';
+import { isCustomerRequestOnPath } from '../domain/customerRequest';
+import { isSentOnTechnicalOfficePath } from '../domain/quotationFlow';
 import type { SalesInquiryRow } from './salesWorkbenchRepository';
 import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
 
@@ -53,6 +55,12 @@ export function stateOf(row: SalesInquiryRow): SalesWorkbenchState {
   });
 }
 
+/** What this Sales user may do on the request here (the server checks the same before each action). */
+export function actionsOf(row: SalesInquiryRow, actor: SalesActor): SalesActionFlags {
+  const actions = salesActionsFor(stateOf(row), row.salesAssigneeUserId, actor, row.technicalOfficeRequests.length > 0);
+  return isCustomerRequestOnPath(row) ? salesActionsOnPath(actions, isSentOnTechnicalOfficePath(row)) : actions;
+}
+
 export function toSalesRequestRow(row: SalesInquiryRow, names: Map<string, string>, actor: SalesActor): SalesRequestRow {
   const quotation = latestQuotation(row);
   const state = stateOf(row);
@@ -77,7 +85,7 @@ export function toSalesRequestRow(row: SalesInquiryRow, names: Map<string, strin
     hasTechnicalOfficeLines: hasTcr,
     receivedAt: (row.salesReceivedAt ?? row.updatedAt).toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    actions: salesActionsFor(state, row.salesAssigneeUserId, actor, hasTcr),
+    actions: actionsOf(row, actor),
   };
 }
 

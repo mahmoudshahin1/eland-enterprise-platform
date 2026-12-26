@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from './db';
@@ -29,6 +30,7 @@ describe('R13-12 Technical Office manager pilot numbers', { skip: !hasDb && 'DAT
     const number = `INQ-${stamp}-${seq}`;
     const inq = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,

@@ -21,7 +21,8 @@ import { RequestMessageTabs } from '../technical-office/RequestMessageTabs';
 import { RequestCommentsPanel } from '../technical-office/RequestCommentsPanel';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from '../custom-cable/customCableButtonStyles';
 import { SalesCancelRequestBanner } from './SalesCancelRequestBanner';
-import { CostingSection, InquiryFacts, LinesTable, OfferReadiness, TimelineView, offerReadiness } from './SalesDrawerSections';
+import { SALES_NO_LINES_YET } from '../../domain/salesLineAccess';
+import { CostingSection, InquiryFacts, LinesTable, OfferReadiness, RequestFiles, TimelineView, offerReadiness } from './SalesDrawerSections';
 
 type ReasonAction = Extract<SalesAction, 'mark_lost' | 'return_to_costing' | 'return_to_technical_office'>;
 
@@ -194,6 +195,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
   };
 
   const inquiryId = detail?.inquiry.id || '';
+  const onPath = Boolean(detail?.onPath);
   const issued = Boolean(quotation?.issuedAt || detail?.inquiry.quotation?.issuedAt);
   const accepted = String(quotation?.status || detail?.inquiry.quotation?.status || '').toUpperCase() === 'ACCEPTED';
   // The customer replaced this version with a new one: the request is closed here and nothing more is done on it.
@@ -215,7 +217,9 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
     readyCustomCables: readyTcrs.length,
     hasQuotation: Boolean(quotation),
     salesOrder: salesOrder ? { id: salesOrder.id, documentApprovedAt: salesOrder.documentApprovedAt } : null,
+    onPath,
   });
+  // An ordinary customer's request on the Technical Office path is sent on, priced and issued on the quotation page.
   const placed = (id: SalesPrimaryStep) =>
     primary === id ? ({ kind: 'primary' } as const) : ({ kind: 'secondary', inMenu: true } as const);
   const actions: ActionBarAction[] = !detail || !a
@@ -252,7 +256,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           label: 'Approve Pricing & Issue Offer',
           ...placed('approve_issue'),
           // With costed custom cables on an existing offer, Sales revises first (V2) and "Notify Customer" issues it.
-          hidden: issued || !working || (readyTcrs.length > 0 && Boolean(quotation)),
+          hidden: onPath || issued || !working || (readyTcrs.length > 0 && Boolean(quotation)),
           onClick: () =>
             step('Offer approved and issued — the customer can open it in the portal now.', () => approveAndIssueQuotation(token!, inquiryId)),
         },
@@ -283,7 +287,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           id: 'confirm_and_send_so',
           label: soConfirmed ? `Approve & send SO document (${salesOrder!.salesOrderNumber})` : `Create Sales Order & send document${salesOrder ? ` (${salesOrder.salesOrderNumber})` : ''}`,
           ...placed('confirm_and_send_so'),
-          hidden: cancelledByCustomer || !accepted || Boolean(salesOrder?.documentApprovedAt),
+          hidden: onPath || cancelledByCustomer || !accepted || Boolean(salesOrder?.documentApprovedAt),
           onClick: () =>
             step(
               soConfirmed
@@ -322,9 +326,8 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
         },
         {
           id: 'open_quotation',
-          label: 'Open full inquiry (Quotations & Inquiries)',
-          kind: 'secondary',
-          inMenu: true,
+          label: onPath ? 'Open the quotation' : 'Open full inquiry (Quotations & Inquiries)',
+          ...placed('open_quotation'),
           hidden: !onOpenQuotation,
           onClick: () => onOpenQuotation!(inquiryId),
         },
@@ -350,7 +353,13 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           testId="sales-action-bar"
         />
       }
-      sections={detail ? ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'End-to-end timeline', 'Messages'] : undefined}
+      sections={
+        detail
+          ? onPath
+            ? ['Inquiry', "Customer's files", 'Cable lines', 'End-to-end timeline', 'Messages']
+            : ['Offer readiness', 'Inquiry', 'Cable lines', 'Costing', 'End-to-end timeline', 'Messages']
+          : undefined
+      }
       main={
         <>
           {detail && detail.customerCancel?.request && detail.customerCancel.request.status !== 'CONFIRMED' && (
@@ -400,25 +409,34 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
           {!detail && !error && <p className="text-xs text-[#3373b5]">Loading request details...</p>}
           {detail && (
             <>
-              <TaskSection title="Offer readiness">
-                <OfferReadiness
-                  items={offerReadiness(detail, {
-                    issued,
-                    accepted,
-                    soStatus: salesOrder?.status ?? null,
-                    soApproved: Boolean(salesOrder?.documentApprovedAt),
-                  })}
-                />
-              </TaskSection>
+              {!onPath && (
+                <TaskSection title="Offer readiness">
+                  <OfferReadiness
+                    items={offerReadiness(detail, {
+                      issued,
+                      accepted,
+                      soStatus: salesOrder?.status ?? null,
+                      soApproved: Boolean(salesOrder?.documentApprovedAt),
+                    })}
+                  />
+                </TaskSection>
+              )}
               <TaskSection title="Inquiry">
                 <InquiryFacts detail={detail} />
               </TaskSection>
+              {onPath && (
+                <TaskSection title="Customer's files">
+                  <RequestFiles inquiryId={detail.inquiry.id} files={detail.requestFiles ?? []} token={token} />
+                </TaskSection>
+              )}
               <TaskSection title="Cable lines">
-                <LinesTable lines={detail.lines} />
+                {onPath && detail.lines.length === 0 ? <p className="text-xs text-slate-600">{SALES_NO_LINES_YET}</p> : <LinesTable lines={detail.lines} />}
               </TaskSection>
-              <TaskSection title="Costing">
-                <CostingSection lines={detail.lines} />
-              </TaskSection>
+              {!onPath && (
+                <TaskSection title="Costing">
+                  <CostingSection lines={detail.lines} />
+                </TaskSection>
+              )}
             </>
           )}
         </>
@@ -507,71 +525,73 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
                 </div>
               </div>
             )}
-            <div data-testid="sales-more-actions">
-              <p className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-[#003d7c]">Other actions</p>
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {!quotation && (
-                  <MoreAction
-                    label="Generate draft quotation"
-                    hint="Builds the offer document for review. The customer does not see it until you issue it."
-                    disabled={busy || !working}
-                    disabledHint="Take the request first."
-                    onClick={() => void quotationStep('generate')}
-                  />
-                )}
-                {working && returnReason === null && (
-                  <MoreAction
-                    label="Return to customer"
-                    hint="Sends the offer back with your message — e.g. to ask for a change of quantity or terms."
-                    disabled={busy}
-                    onClick={() => setReturnReason('')}
-                  />
-                )}
-                {accepted && !soConfirmed && (
-                  <MoreAction
-                    label="Confirm Sales Order only"
-                    hint="Books the order now and sends the order document later (e.g. when the PO details are still open)."
-                    disabled={busy}
-                    onClick={() => void confirmOnly()}
-                  />
-                )}
-                {a.canMarkWon && (
-                  <MoreAction
-                    label="Mark won"
-                    hint="The customer confirmed outside the portal (PO by e-mail or letter)."
-                    disabled={busy}
-                    onClick={() => void run('mark_won')}
-                  />
-                )}
-                {a.canReturnToCosting && (
-                  <MoreAction
-                    label="Send back to Costing"
-                    hint="The cost looks wrong or is missing something. A reason is required."
-                    tone="danger"
-                    disabled={busy}
-                    onClick={() => setReason({ action: 'return_to_costing', text: '' })}
-                  />
-                )}
-                {a.canReturnToTechnicalOffice && (
-                  <MoreAction
-                    label="Send back to Technical Office"
-                    hint="The cable design needs a change. A reason is required."
-                    tone="danger"
-                    disabled={busy}
-                    onClick={() => setReason({ action: 'return_to_technical_office', text: '' })}
-                  />
-                )}
-                {a.canMarkLost && (
-                  <MoreAction
-                    label="Mark lost"
-                    hint="Closes the inquiry (price, delivery, competitor…). A reason is required."
-                    tone="danger"
-                    disabled={busy}
-                    onClick={() => setReason({ action: 'mark_lost', text: '' })}
-                  />
-                )}
+            {(!onPath || a.canMarkLost) && (
+              <div data-testid="sales-more-actions">
+                <p className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-[#003d7c]">Other actions</p>
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {!onPath && !quotation && (
+                    <MoreAction
+                      label="Generate draft quotation"
+                      hint="Builds the offer document for review. The customer does not see it until you issue it."
+                      disabled={busy || !working}
+                      disabledHint="Take the request first."
+                      onClick={() => void quotationStep('generate')}
+                    />
+                  )}
+                  {!onPath && working && returnReason === null && (
+                    <MoreAction
+                      label="Return to customer"
+                      hint="Sends the offer back with your message — e.g. to ask for a change of quantity or terms."
+                      disabled={busy}
+                      onClick={() => setReturnReason('')}
+                    />
+                  )}
+                  {!onPath && accepted && !soConfirmed && (
+                    <MoreAction
+                      label="Confirm Sales Order only"
+                      hint="Books the order now and sends the order document later (e.g. when the PO details are still open)."
+                      disabled={busy}
+                      onClick={() => void confirmOnly()}
+                    />
+                  )}
+                  {a.canMarkWon && (
+                    <MoreAction
+                      label="Mark won"
+                      hint="The customer confirmed outside the portal (PO by e-mail or letter)."
+                      disabled={busy}
+                      onClick={() => void run('mark_won')}
+                    />
+                  )}
+                  {a.canReturnToCosting && (
+                    <MoreAction
+                      label="Send back to Costing"
+                      hint="The cost looks wrong or is missing something. A reason is required."
+                      tone="danger"
+                      disabled={busy}
+                      onClick={() => setReason({ action: 'return_to_costing', text: '' })}
+                    />
+                  )}
+                  {a.canReturnToTechnicalOffice && (
+                    <MoreAction
+                      label="Send back to Technical Office"
+                      hint="The cable design needs a change. A reason is required."
+                      tone="danger"
+                      disabled={busy}
+                      onClick={() => setReason({ action: 'return_to_technical_office', text: '' })}
+                    />
+                  )}
+                  {a.canMarkLost && (
+                    <MoreAction
+                      label="Mark lost"
+                      hint="Closes the inquiry (price, delivery, competitor…). A reason is required."
+                      tone="danger"
+                      disabled={busy}
+                      onClick={() => setReason({ action: 'mark_lost', text: '' })}
+                    />
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         ) : undefined
       }

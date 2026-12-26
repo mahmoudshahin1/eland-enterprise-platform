@@ -38,6 +38,7 @@ import { notifyWorkflowTransition } from './workflowNotificationService';
 import { shouldEmitSalesHandoff, withSalesHandoffMarker } from '../domain/salesHandoff';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { SALES_OUTCOME_CANCELLED_BY_CUSTOMER } from '../domain/salesWorkbench';
+import { isCustomerRequestOnPath } from '../domain/customerRequest';
 import { CREATED_BY_USER_ID_KEY, SALES_OWNER_CHANGE_KEY, latestSalesOwnerChange } from '../domain/quotationSalesOwner';
 import { loadQuotationSalesOwners, type SalesOwnerFamilyRow } from './quotationSalesOwnerRepository';
 import { KEPT_SALES_PRICE_TERMS_KEY } from '../domain/salesPriceTerms';
@@ -670,9 +671,9 @@ export async function copyInquiryToNewVersion(
         },
         include: inquiryInclude(),
       });
-      // A Sales quotation may be the customer's files only, so its files go with it to the new version (the files the
+      // An ordinary quotation or request may be the customer's files only, so its files go with it to the new version (the files the
       // Technical Office kept internal stay on the version they were added to). An Eland (VIP) inquiry copies as before.
-      if (isSalesQuotationRecord(locked.commercialMetadata)) {
+      if (!vipJourney) {
         const files = await tx.commercialInquiryAttachment.findMany({ where: { inquiryId: locked.id, visibility: { not: 'INTERNAL' } }, orderBy: { createdAt: 'asc' } });
         for (const { id: _id, inquiryId: _inquiryId, ...file } of files) {
           await tx.commercialInquiryAttachment.create({ data: { ...file, inquiryId: made.id } });
@@ -680,7 +681,7 @@ export async function copyInquiryToNewVersion(
       }
       // Technical Office path: a new version of a quotation that was sent stays on the path. It starts with
       // Sales (editable, not sent), and it is not submitted or priced until the Technical Office releases it.
-      if (onTechnicalOfficePath) {
+      if (onTechnicalOfficePath || (options.mode === 'STAFF' && isCustomerRequestOnPath(locked))) {
         const lock = { inquiryId: made.id, stage: 'SALES', toStatus: 'NOT_SENT', holderUserId: null, sentOnce: false };
         return tx.commercialInquiry.update({
           where: { id: made.id },

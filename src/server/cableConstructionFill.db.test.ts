@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { repinLinesToLatest } from './cableVersions/cableVersionTestSupport';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
@@ -247,6 +248,7 @@ describe('Cable construction filled from the description', { skip: !hasDb && 'DA
     const number = `INQ-${stamp}-1`;
     const inquiry = await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}`,
         customerName: `Customer ${stamp}`,

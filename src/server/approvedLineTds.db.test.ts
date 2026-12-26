@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from './requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -334,6 +335,7 @@ describe('R13-14.3 approved TDS on a quotation', { skip: !hasDb && 'DATABASE_URL
     const number = `INQ-${stamp}-VIP`;
     const inquiry = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number, inquiryGroupKey: number, customerId: `C-${stamp}`, customerName: `Customer ${stamp}`, currency: 'USD', createdBy: 'Customer',
         commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK' },
         lines: { create: [same, moved].map((materialNumber, i) => ({ lineNumber: i + 1, materialNumber, cableDescription: 'VIP line' })) },

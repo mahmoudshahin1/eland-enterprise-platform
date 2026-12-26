@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REQUEST_FILE } from '../requestFileTestFixture';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from '../db';
@@ -62,6 +63,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     const owner = opts.owner ?? customerId;
     const row = await getPrisma()!.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: number,
         customerId: `C-${stamp}-${owner}`,
         customerName: `Customer ${stamp}`,
@@ -359,10 +361,10 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     assert.deepEqual((kept.configurationPayload as { cableSpec?: unknown }).cableSpec, { cores: 4 });
     assert.equal(builtView.lines[0].newCable?.status, 'PENDING_APPROVAL');
 
-    // Sales of another customer writes a record naming the victim's cable through the line PATCH: it is dropped.
+    // On another customer's quotation a record naming the victim's cable is sent through the line PATCH: it is dropped.
     const other = await takenQuotation({ owner: otherCustomerId, send: false });
     const forged = { toNewCable: { materialNumber: victim, status: 'PENDING_APPROVAL', builtBy: 'x', builtAt: '2026-01-01T00:00:00.000Z' } };
-    await updateInquiryLine(other.id, other.lineId, { configurationPayload: forged } as never, people.sales);
+    await updateInquiryLine(other.id, other.lineId, { configurationPayload: forged } as never, people.eng);
     assert.equal(
       ((await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: other.lineId } })).configurationPayload as { toNewCable?: unknown } | null)?.toNewCable,
       undefined,
@@ -454,6 +456,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     const builtLine = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: c.lineId } });
     await prisma.commercialInquiry.create({
       data: {
+        attachments: { create: [REQUEST_FILE] },
         inquiryNumber: `${c.number}-OLD`,
         customerId: current.customerId,
         customerName: current.customerName,
@@ -558,7 +561,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     const stored = { materialNumber: `NC-${stamp}-V2`, status: 'PENDING_APPROVAL', builtBy: 'eng', builtAt: new Date().toISOString(), approvedBy: null, approvedAt: null };
     await prisma.commercialInquiryLine.update({ where: { id: q.lineId }, data: { configurationPayload: { colour: 'black', toNewCable: stored } } });
     const selections = { toNewCable: { materialNumber: `NC-${stamp}-FORGED`, status: 'APPROVED' } } as never;
-    await persistV2ConfigurationSnapshot(q.id, q.lineId, { selections, catalogSource: 'POSTGRESQL', catalogAuthoritative: true }, people.sales);
+    await persistV2ConfigurationSnapshot(q.id, q.lineId, { selections, catalogSource: 'POSTGRESQL', catalogAuthoritative: true }, people.eng);
     const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: q.lineId } });
     assert.equal(line.materialNumber, null);
     assert.deepEqual((line.configurationPayload as { toNewCable?: unknown }).toNewCable, stored);
