@@ -82,3 +82,11 @@ The built server and worker lose texts and numbers of removed declarations only 
 - Click-through (`docs/handoff/e2e`) with every test account, on both versions side by side: 1,025 checks. 21 fail on both, so they do not come from this step; the ones looked into still expect the screens from before the standard flow. 7 more failed once on this branch while three runs shared the machine; repeated on fresh databases they give the same result as `main`, and Create draft, Price, Approve pricing and Issue pass.
 - Two steps needed today's wording ("Or paste the request", the readiness count) and a wait for the offer button. That was done in a copy, not in this branch.
 - Type check: the same 41 errors as `main`. Build, `check:secrets`, `check:design` and `check:boundaries` pass.
+
+## Merged into `wip/c2-bulk-cables` (26 December)
+
+- No conflict, and nothing the C2 work uses was among the deleted code: nothing had to be brought back.
+- Inventory before and after the merge: 906 API routes, 22 pages, 1,156 addresses, 57,691 screen texts, 46 permissions and 223 tables, none lost.
+- App code 309,570 lines before, 289,495 after.
+- Type check 0 errors. Full suite (794 files): 46 files fail, and the same 46 fail with the same cases on the branch before the merge.
+- `check:boundaries` found two new crossings in the C2 work; both are fixed, and two old ones went with them. 98 are left.
