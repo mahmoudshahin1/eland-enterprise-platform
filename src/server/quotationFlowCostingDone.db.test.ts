@@ -273,7 +273,8 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
       const final = Number(snap.finalSellingPrice);
       assert.ok(final > Number(run.materialCost));
       assert.ok(Math.abs(Number(snap.unitSellingPrice) - final / 0.8) < 0.02, `line ${i + 1}: unit ${snap.unitSellingPrice}, total ${final}`);
-      assert.equal(Number(lines[i].quantity), [2, 1][i], 'the quotation line keeps the drum count the inquiry line has');
+      assert.equal(Number(lines[i].drumQuantity), [2, 1][i], 'the quotation line keeps the drum count the inquiry line has');
+      assert.equal(Number(lines[i].quantity), 0.8, 'its quantity is the km');
       total += final;
     }
     // Same margin on both lines.
@@ -295,7 +296,7 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.ok(Math.abs(Number(offer.productsTotal) - total) < 0.01);
   });
 
-  it('V2 costing preview and calculate on the path cost the drum plan once, as Costing done; off the path the quantity stays', async () => {
+  it('V2 costing preview and calculate on the path cost the drum plan once, as Costing done, on and off the path', async () => {
     const m = masters!;
     const { inquiryId, lineIds } = await quotationWithCosting(
       stamp,
@@ -326,16 +327,16 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.equal(Number(run.quantity), 1);
     assert.equal(Number(run.lengthMeters), 800);
 
-    // A standard V2 version (never on the Technical Office path) keeps costing the line's requested quantity.
+    // A standard V2 version (never on the Technical Office path) costs the plan's metres once too.
     const inquiry = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
     const meta = { ...(inquiry.commercialMetadata as Record<string, unknown>) };
     delete meta[FLOW_LOCK_META_KEY];
     await prisma.commercialInquiry.update({ where: { id: inquiryId }, data: { commercialMetadata: meta as object } });
     const standard = await previewV2CostingRun(inquiryId, lineId, people.costing);
     assert.equal(standard.status, 'READY', standard.blockingReasons.join('; '));
-    assert.ok(standard.materialCost > lockedCost + 0.01, `standard V2 ${standard.materialCost} costs quantity 2, Costing done ${lockedCost}`);
+    assert.ok(Math.abs(standard.materialCost - lockedCost) < 0.01, `standard V2 ${standard.materialCost}, Costing done ${lockedCost}`);
 
-    // A lock left by a Costing question on a version never sent to the Technical Office keeps Sales' quantity too.
+    // A lock left by a Costing question on a version never sent to the Technical Office keeps the same.
     const sentLock = (inquiry.commercialMetadata as Record<string, Record<string, unknown>>)[FLOW_LOCK_META_KEY];
     await prisma.commercialInquiry.update({
       where: { id: inquiryId },

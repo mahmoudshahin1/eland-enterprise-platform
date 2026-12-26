@@ -273,7 +273,7 @@ describe('Increment 13 — Phase E inquiry costing integration', () => {
       {
         materialNumber: cableMat,
         requestedQuantity: 2,
-        requestedLengthMeters: 500,
+        requestedLengthMeters: 800,
         cuttingLengthMeters: 400,
         drumType: 'I13E-DRM',
       },
@@ -281,6 +281,7 @@ describe('Increment 13 — Phase E inquiry costing integration', () => {
     );
     assert.ok(!('error' in request));
     assert.equal(request.lengthMeters, 800);
+    assert.equal(request.quantity, 1, 'the total is costed once, not once per drum');
     assert.equal(request.commercialMetadata?.cuttingLengthMeters, 400);
     assert.equal(request.commercialMetadata?.drumType, 'I13E-DRM');
   });
