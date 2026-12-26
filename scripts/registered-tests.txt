@@ -234,6 +234,7 @@ src/domain/containerStudyShipmentGroupMembership.test.ts
 src/domain/containerStudyShipmentGroupRules.test.ts
 src/domain/costing/costPreview.test.ts
 src/domain/costing/costSheetBomScrap.test.ts
+src/domain/costing/tapeWeight.test.ts
 src/domain/costing/costSheetDrumStandardLength.test.ts
 src/domain/costing/costSheetEstimate.parity.test.ts
 src/domain/costing/costSheetFreightPolicy.test.ts

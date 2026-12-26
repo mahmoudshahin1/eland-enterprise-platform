@@ -7,6 +7,8 @@ import type { RequestActor } from '../auth';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 import { typedAmount } from '../../domain/costing/quotationPrice';
+import { tapeWeightOf, type TapeApproximation } from '../../domain/costing/tapeWeight';
+import { getAdminSetting } from '../platform/settingsRegistry';
 import { appendServerAuditTx } from '../serverAudit';
 
 /** Above this a figure is grams, or a mistake: one m2 of 10 mm copper is about 90 kg. */
@@ -16,6 +18,8 @@ export interface SquareMetreMaterial {
   code: string;
   description: string;
   kgPerM2: number | null;
+  /** What Costing uses while none is entered; null when approximate weights are off. */
+  approximateKgPerM2: number | null;
   /** Cables whose BOM uses it by the m2. */
   cables: number;
 }
@@ -26,6 +30,14 @@ function db() {
   return prisma;
 }
 
+/** Administration's approximate weights, as they are now. */
+export async function loadTapeApproximation(): Promise<TapeApproximation> {
+  const [enabled, thinKg, middleKg, thickKg] = await Promise.all([
+    getAdminSetting<boolean>('costing.approximateTapeWeights'), getAdminSetting<number>('costing.tapeKgPerM2Thin'), getAdminSetting<number>('costing.tapeKgPerM2Middle'), getAdminSetting<number>('costing.tapeKgPerM2Thick'),
+  ]);
+  return { enabled, thinKg, middleKg, thickKg };
+}
+
 export async function listSquareMetreMaterials(): Promise<SquareMetreMaterial[]> {
   const rows = await db().$queryRaw<Array<{ code: string; description: string; kgPerM2: Prisma.Decimal | null; cables: number }>>`
     SELECT m."code", m."description", m."kgPerM2", count(DISTINCT l."cableMaterialNumber")::int AS cables
@@ -34,7 +46,8 @@ export async function listSquareMetreMaterials(): Promise<SquareMetreMaterial[]>
     WHERE l."id" IS NOT NULL OR m."kgPerM2" IS NOT NULL OR lower(btrim(m."uom")) IN ('m2', 'm²', 'sqm')
     GROUP BY m."code", m."description", m."kgPerM2"
     ORDER BY (m."kgPerM2" IS NULL) DESC, cables DESC, m."code"`;
-  return rows.map((r) => ({ ...r, kgPerM2: r.kgPerM2 === null ? null : Number(r.kgPerM2) }));
+  const approximation = await loadTapeApproximation();
+  return rows.map((r) => ({ ...r, kgPerM2: r.kgPerM2 === null ? null : Number(r.kgPerM2), approximateKgPerM2: r.kgPerM2 === null ? tapeWeightOf({ description: r.description }, approximation)?.kgPerM2 ?? null : null }));
 }
 
 /** Sets the weight of one m2; null takes it away. The caller has checked who may. */

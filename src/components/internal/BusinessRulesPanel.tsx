@@ -14,6 +14,8 @@ export interface SquareMetreMaterialRow {
   code: string;
   description: string;
   kgPerM2: number | null;
+  /** What Costing uses while none is entered. */
+  approximateKgPerM2?: number | null;
   cables: number;
 }
 
@@ -66,6 +68,7 @@ export const BusinessRulesPanel: React.FC<{ api: Api; rules: BusinessRuleRow[]; 
     void run(async () => {
       await put(`/settings/${encodeURIComponent(r.key)}`, { value });
       await onRulesChanged();
+      await loadMaterials();
     }, `Saved: ${r.rule!.label}.`);
   const saveFigure = (r: BusinessRuleRow, text: string) => {
     const { min = 0, max = 100, label } = r.rule!;
@@ -114,7 +117,7 @@ export const BusinessRulesPanel: React.FC<{ api: Api; rules: BusinessRuleRow[]; 
       <div className="space-y-2">
         <h3 className="font-bold text-[#002f60]">Weight of one m2 of each tape</h3>
         <p className="text-[13px] text-slate-600">
-          Tapes are used by the m2 and priced by the kg. Without its weight, a tape is left out of the cost.
+          Tapes are used by the m2 and priced by the kg. Until its real weight is entered, a tape is costed with the approximate weight below, if that is on.
           {missing > 0 ? ` ${missing} of ${materials!.length} ${missing === 1 ? 'has' : 'have'} no weight yet.` : ''}
         </p>
         {materials && materials.length === 0 && <p className="text-[13px] text-slate-600">No material is used by the m2.</p>}
@@ -130,7 +133,10 @@ export const BusinessRulesPanel: React.FC<{ api: Api; rules: BusinessRuleRow[]; 
                     <td className="font-semibold">{m.code}</td>
                     <td>{m.description}</td>
                     <td className="eq-num">{m.cables}</td>
-                    <td><FigureField name={`Weight of one m2 of ${m.code}`} value={m.kgPerM2 === null ? '' : String(m.kgPerM2)} unit="kg" busy={busy} testId={`m2-${m.code}`} onSave={(text) => saveWeight(m, text)} /></td>
+                    <td>
+                      <FigureField name={`Weight of one m2 of ${m.code}`} value={m.kgPerM2 === null ? '' : String(m.kgPerM2)} unit="kg" busy={busy} testId={`m2-${m.code}`} onSave={(text) => saveWeight(m, text)} />
+                      {m.kgPerM2 === null && <div className="mt-1 text-[12px] text-[#9a3412]">{m.approximateKgPerM2 ? `Approximate now: ${m.approximateKgPerM2} kg` : 'Left out of the cost'}</div>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

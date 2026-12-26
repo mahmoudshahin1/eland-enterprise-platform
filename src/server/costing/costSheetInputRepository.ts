@@ -11,7 +11,7 @@ import type { FxConversionContext } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
 import { csAutoRule } from '../../domain/costing/costSheetScrap';
-import { bomLineKgPerKm, bomUnitNotKgError, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
+import { bomLineKgPerKm, bomUnitNotKgError, isBomSquareMetreUnit, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
 import { drumScrapZeroWarnings, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import type {
   CostSheetBomLine,
@@ -33,6 +33,8 @@ import {
 } from './costSheetReferenceLoaders';
 import { pinnedBomVersionAlarm, resolveEffectiveBomVersion } from '../bomVersionRepository';
 import { loadPinnedCableVersion } from '../cableVersions/cableVersionService';
+import { approximateTapeText, tapeWeightOf } from '../../domain/costing/tapeWeight';
+import { loadTapeApproximation } from './squareMetreMaterials';
 import { cableFamilyForCosting } from '../cableVersions/cableFamilyForCosting';
 
 export interface CostSheetLoadArgs {
@@ -164,12 +166,16 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   // (OneFlow: such a line is "not in the cost" and the quotation cannot be marked ready).
   const kgByCode = new Map<string, number>();
   const notKg = new Map<string, CostSheetGateError>();
+  const approximation = await loadTapeApproximation();
+  const approximateTapes = new Map<string, string>();
   for (const b of rawBom) {
     const rm = rmByCode.get(b.rawMaterialCode.toUpperCase());
     const consumption = Number(b.consumption);
     // An end cap (or any excluded item) is left out by its code / unit even without a raw material record.
     if (isExcludedFromDirectRawMaterialCost(b.rawMaterialCode, rm?.description, b.uom)) continue;
-    const kg = bomLineKgPerKm({ uom: b.uom, consumption }, rm?.kgPerM2 == null ? null : Number(rm.kgPerM2));
+    const tape = isBomSquareMetreUnit(b.uom) ? tapeWeightOf(rm && { kgPerM2: rm.kgPerM2 == null ? null : Number(rm.kgPerM2), description: rm.description }, approximation) : null;
+    if (tape?.approximate) approximateTapes.set(b.rawMaterialCode, approximateTapeText(b.rawMaterialCode, tape.kgPerM2));
+    const kg = bomLineKgPerKm({ uom: b.uom, consumption }, tape?.kgPerM2);
     if (kg === null) {
       const key = `${b.rawMaterialCode.toUpperCase()}|${String(b.uom || '').toLowerCase()}`;
       if (!notKg.has(key)) notKg.set(key, bomUnitNotKgError(b.rawMaterialCode, rm?.description ?? null, b.uom));
@@ -179,6 +185,7 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     kgByCode.set(b.rawMaterialCode, (kgByCode.get(b.rawMaterialCode) || 0) + kg);
   }
   loadErrors.push(...notKg.values());
+  warnings.push(...approximateTapes.values());
   const materials: CostSheetMaterial[] = [];
   const bom: CostSheetBomLine[] = [];
   const scrapChoices = readBomScrapChoices(meta, args.inquiryLineId);

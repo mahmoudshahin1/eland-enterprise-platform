@@ -27,9 +27,22 @@
 - The reader (`bomFileReader.ts`), `POST /imports/files`, `POST /imports/tds-only`, new materials added on approval, and the many-file screen.
 - Managers and Section Heads decide their own uploads: `cableImportDecisionGate({ roleCodes, isSectionHead })`, `RequestActor.technicalOfficeSectionHead`.
 - `stageCableImport(source, actor)` is the shared staging. Task 4 calls it with the quotation.
+- **Task 3, built** for a cable the engineer builds on a line (`buildQuotationLineCable`): the line takes the number at once, and
+  `linesUsingPendingCable(db, inquiryId, lines)` (`quotationCableUse.ts`) lets this quotation, and its later versions, go on with it.
+  `approveQuotationLineCable` works at any step, for managers and Section Heads, and leaves the price alone. A cable already in an offer or
+  another version is not changed in place. Waiting cables are listed on the Cable import page. Task 4 extends `linesUsingPendingCable` with
+  the import row of an uploaded cable; the `cableImportRowId` column and the `PROPOSED` version of Task 2 are **not** built yet.
+- **Task 6 Step 1, built:** `tapeWeight.ts` (entered weight, else approximate by thickness), `RawMaterial.kgPerM2` (migration `20270101100000_material_kg_per_m2`), `bomLineKgPerKm`, `squareMetreMaterials.ts`.
+- **Business rules, built:** `settingsRegistry.ts` (an entry with `rule` shows on the page), `BusinessRulesPanel.tsx`. A new uncertain rule is
+  added there, never as a constant in the code.
 - Tests: import, matching, screen and reader tests pass; also whole path 10/10, Costing done 24/24, Sales path 6/6, offer 14/14, missing prices 13/13, per-line new cable 11/11.
 - Failing before this work and still failing: `costingPreview.db.test.ts`, "names every line that would stop Costing done" (657.58 against 314.81, the same on `5bf8ce72`). It expects the older rule that an unapproved or incomplete line is not costed: settle it in Task 6.
-- Not run: the full registered suite, and the other database tests.
+- Compared with the original code (`5bf8ce72`), same files, same databases: **no test passes there and fails here.** Run here: 660 files
+  without a database (4,837 pass) and 69 database files (665 pass). Every file with a failure was run on both, with a database: the same
+  failures in each. `increment13.bomScrap.test.ts` never exits on either; its tests pass.
+- Tests that were already failing and state an old rule: `costSheetC1.db.test.ts` and `costSheetBomScrap.test.ts` expect a line that is not
+  in kg to block Costing (since 24 December it warns); `costSheetC1` also expects m2 to be left out. Rewrite them with the owner's rules.
+- Not run: about 50 database files of areas this work does not touch (planning, CRM, logistics and the like).
 
 ## Review Focus
 
@@ -100,7 +113,7 @@ export function readBomGrids(grids: readonly BomGrid[], knownCodes: ReadonlySet<
 
 ### Task 2: Tables
 
-**Files:** Modify `prisma/schema.prisma`. Create `prisma/migrations/20270101100000_quotation_cable_upload/migration.sql` and `src/server/cableLibrary/quotationCableUpload.schema.db.test.ts`.
+**Files:** Modify `prisma/schema.prisma`. Create `prisma/migrations/20270102100000_quotation_cable_upload/migration.sql` and `src/server/cableLibrary/quotationCableUpload.schema.db.test.ts`.
 
 **Interfaces:** Produces:
 
@@ -198,12 +211,11 @@ What `add` writes, in one transaction per upload, under the quotation's row lock
 
 **Files:** Create `src/server/costing/materialPriceRequestService.ts` and `.db.test.ts`. Modify `costSheetInputRepository.ts:166`, `quotationCostingRates.ts`, `src/domain/costing/quotationPrice.ts`, `quotationMissingPriceService.ts`, `costingPreviewService.ts`, `src/domain/costing/costPreview.ts`, `quotationFlowRoutes.ts`, `quotationFlowNotifications.ts`.
 
-**Why m2:** 293 of the 432 official cables have tapes in m2. Measured on 26 December: the same cable costs 314.81 with and without 35 m2/km of tape, and the alarm `BOM_UNIT_NOT_KG` then stops the offer until a Sales manager approves it with a reason. So most quotations would be priced too low and would also wait. **Do this before the trial period.** End caps (pcs) are left out on purpose and stay so.
+**Why m2:** 293 of the 432 official cables have tapes in m2. Measured on 26 December: the same cable costs 314.81 with and without 35 m2/km of tape, and the alarm `BOM_UNIT_NOT_KG` then stops the offer until a Sales manager approves it with a reason. Decided on 26 December: priced by the kg through the weight of one m2 (built). End caps (pcs) are left out on purpose and stay so.
 
 **Interfaces:** Produces:
 
 ```ts
-TypedPriceInput.per: 'kg' | 'tonne' | 'm2'
 CostPreview.freight: { containers: { type: string; count: number; rate: number }[]; total: number; currency: string } | null; freightNote: string | null
 askForPrices(inquiryId, { materialCodes: string[]; note?: string }, actor)
 listPriceRequests(actor, { status?: 'OPEN' })
@@ -211,7 +223,7 @@ answerPriceRequests({ answers: { requestId; price; currency; per; supplier?; val
 declinePriceRequest(requestId, { reason }, actor)
 ```
 
-- [ ] **Step 1:** m2, failing test first: 35 m2/km at 2 USD per m2 adds 70 USD per km and nothing to the weight in kg. With no m2 price the material is listed as missing, never as 0. A per-kg price is not used for an m2 line. Kg-only cables cost the same as before, to the cent.
+- [x] **Step 1 (built):** 35 m2/km at 0.12 kg/m2 is 4.2 kg/km and costs the same as 4.2 kg, to the cent. Without an entered weight the approximate one is used and named; with the approximation off the tape is left out and named.
 - [ ] **Step 2:** Freight, failing test first: a shipment covering two cables shows once as the quotation's freight and is in the quotation total. A single-cable shipment is not counted twice. An unknown rate gives null and a note. The financial offer's own total does not change.
 - [ ] **Step 3:** Requests, failing tests first: only Costing asks, only while it holds the quotation. Only Procurement answers, only for an open request. The answer is saved through `saveTypedPriceTx` as a waiting price of that quotation, so it counts there at once and a Costing manager approves it. A second request for the same code returns the open one. Typing the price at Costing cancels the open request. A declined request shows its reason. Procurement's answer holds no cost, margin or selling price. The quotation's stage never changes.
 - [ ] **Step 4:** Tests pass, together with the existing costing tests. Commit m2, freight and requests as three commits.
@@ -244,6 +256,19 @@ declinePriceRequest(requestId, { reason }, actor)
 - [ ] **Step 3:** Read the owner's real BOM files. Every file read wrong becomes a test in Task 1.
 - [ ] **Step 4:** Run the registered tests in parallel parts, each database part on its own database, and compare failures with the branch's list from before the work. Report what passed, failed and was not run.
 
+### Task 11: The 41 type errors that were there before
+
+`npx tsc --noEmit -p .` gives 41 errors on `5bf8ce72` and on this branch. The app builds and runs with them. They were read one by one on
+26 December: none stops a screen or changes a price. They are worth clearing because they hide a new, real one.
+
+- [ ] **Step 1, seen by a user:** each with a test.
+  - `DrumSelectionSectionV2.tsx:231`: the heading prints `resolvedCable.cableCode`, which does not exist, so the cable's code is blank. Use `materialNumber`.
+  - `MetalClassificationPanel.tsx:136`: the Description column is always empty; carry `description` into the row.
+  - `CostingSectionV2.tsx:130,149` and `DrumSelectionSectionV2.tsx:236`: `Badge` has `tone`, not `variant`, so the state has no colour.
+- [ ] **Step 2, old paths, decide keep or delete first:** `technicalOfficeServiceV2.ts:114,137,156` (it sends `bomLines`, which is never set; `approveAndPublishNewCableToMaster` is used by a test only) and `Sidebar.tsx:237,246,427,445` (a customer mode that can no longer be reached).
+- [ ] **Step 3, types only, no change in behaviour:** the other 29. Correct the type; no `any`, no `@ts-ignore`. `workflowNotificationPlan.ts:655` is safe: `CUSTOMER_APPROVED_TO_SALES` is sent by the custom cable service; give it a case that says so.
+- [ ] **Step 4:** the count is 0. Make `npm run lint` (tsc) a check that must pass, so none comes back.
+
 ## Starting with the new data
 
 The owner will replace all present cables and BOMs. Nothing was deleted. On the day:
@@ -252,20 +277,22 @@ The owner will replace all present cables and BOMs. Nothing was deleted. On the 
 2. Prefer a **new empty database** (migrate, `npx prisma db seed`) and keep the old one read-only: old quotations point at the old cables, and the database refuses to delete a cable version in use. Do not run `import:masters`: it loads the old cables.
 3. Load in this order: users and roles (mark the Section Heads), customers, drums with prices (template, Drums sheet), exchange rates and metal prices, the active Costing Estimate Setting, container and freight rates.
 4. Cables, BOMs and TDS: one bulk upload. It brings the raw materials.
-5. Costing enters the prices of the new materials, m2 ones included.
+5. Administration: the weight of one m2 of each tape. Costing: the prices of the new materials.
+5b. An approved margin rule that covers the new cables (by customer or cable family). Without one, every offer gets the alarm
+   `FALLBACK_0PCT_MARGIN` and waits for a Sales manager.
 6. One quotation through the whole path with one account per department, before anyone else starts.
 
 ## Ready for the trial period when
 
 - Tasks 2 to 6 are done and Task 10 Step 1 passes with real clicks;
-- every material on the first quotations has a price, and no cable has an m2 line at zero;
+- every material on the first quotations has a price, and every tape its real weight per m2 (approximate ones are for testing only);
 - the owner approved the screens (Task 0) and the full registered suite was compared with the list from before.
 
 ## Open with the owner
 
-- m2 materials priced per m2 (spec R6): Task 6 Step 1 waits for the answer.
+- The weights per m2 of the 5 kinds of tape (spec R6): to be entered in Administration.
 - A new drum waits for approval (spec R7): this is how it works today, so no task depends on it.
 
 ## Order
 
-Task 6 Step 1 (m2) and Task 2 first, together. Then 3, 4, 5 in order. The rest of Task 6 needs only 2. Tasks 7 to 9 need Task 0's approval and the server task they show. Task 10 is last.
+Task 2, then 4, then what is left of 5. The rest of Task 6 needs only 2. Tasks 7 to 9 need Task 0's approval and the server task they show. Task 10 is last.

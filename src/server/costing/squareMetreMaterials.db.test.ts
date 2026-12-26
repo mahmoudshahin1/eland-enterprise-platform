@@ -8,6 +8,7 @@ import { getCostingPreview } from '../costingPreviewService';
 import { runQuotationFlowAction } from '../quotationFlowService';
 import { createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from '../v2QuotationRepository';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from '../costingDoneTestFixture';
+import { setAdminSetting } from '../platform/settingsRegistry';
 import { listSquareMetreMaterials, setKgPerSquareMetre } from './squareMetreMaterials';
 
 dotenv.config();
@@ -36,6 +37,7 @@ describe('materials used by the square metre', { skip: !hasDb && 'DATABASE_URL n
 
   after(async () => {
     const prisma = getPrisma()!;
+    await prisma.adminSetting.deleteMany({ where: { key: 'costing.approximateTapeWeights' } });
     await deleteTestInquiries(`INQ-${stamp}`);
     await prisma.auditEvent.deleteMany({ where: { entity: 'RawMaterial', entityId: tape } });
     await cleanupCostableMasters(stamp, masters);
@@ -50,15 +52,32 @@ describe('materials used by the square metre', { skip: !hasDb && 'DATABASE_URL n
   const quotation = async (name: string) =>
     (await quotationWithCosting(stamp, name, [{ materialNumber: masters!.material, drums: [{ drumCode: masters!.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }], { sales: people.sales, engineer: people.engineer })).inquiryId;
 
-  it('without the weight the tape is named; with it, it costs exactly what the same kg cost, and the offer needs no manager', async () => {
+  it('until the weight is entered the tape is costed with an approximate one, said to Costing, and the offer goes on', async () => {
     const prisma = getPrisma()!;
+    const base = (await getCostingPreview(await quotation('ABASE'), people.costing)).total!;
+    const bom = await prisma.cableBomLine.create({ data: { cableMaterialNumber: masters!.material, rawMaterialCode: tape, consumption: 35, uom: 'm2', processStage: 'SCREEN', bomVersion: 1, sourceBatch: stamp } });
+    const id = await quotation('APPROX');
+    const preview = await getCostingPreview(id, people.costing);
+    assert.ok(preview.total! > base);
+    assert.equal(preview.lines[0].bom.find((b) => b.materialCode === tape)?.kgPerKm, 5.6, '35 m2 at 0.16 kg');
+    assert.match(JSON.stringify(preview.lines[0].warnings), /approximate weight of 0\.16 kg per m2/);
+    await runQuotationFlowAction(id, { action: 'costing_complete' }, people.costing);
+    await createV2QuotationDraft(id, people.sales);
+    await persistV2QuotationPricing(id, people.sales);
+    assert.ok((await issueV2Quotation(id, people.sales)).issuedAt);
+    await prisma.cableBomLine.delete({ where: { id: bom.id } });
+  });
+
+  it('with approximate weights off, without the weight the tape is named; with it, it costs exactly what the same kg cost, and the offer needs no manager', async () => {
+    const prisma = getPrisma()!;
+    await setAdminSetting('costing.approximateTapeWeights', false);
     const base = (await getCostingPreview(await quotation('BASE'), people.costing)).total!;
     const bom = await prisma.cableBomLine.create({ data: { cableMaterialNumber: masters!.material, rawMaterialCode: tape, consumption: 35, uom: 'm2', processStage: 'SCREEN', bomVersion: 1, sourceBatch: stamp } });
 
     const missing = await getCostingPreview(await quotation('MISSING'), people.costing);
     assert.equal(missing.total, base, 'left out');
     assert.match(JSON.stringify(missing.lines[0].warnings), /weight of one m2 is not entered/);
-    assert.deepEqual((await listSquareMetreMaterials()).find((m) => m.code === tape), { code: tape, description: 'Water blocking tape', kgPerM2: null, cables: 1 });
+    assert.deepEqual((await listSquareMetreMaterials()).find((m) => m.code === tape), { code: tape, description: 'Water blocking tape', kgPerM2: null, approximateKgPerM2: null, cables: 1 });
 
     await setKgPerSquareMetre(tape, '0.12', people.admin);
     const id = await quotation('WEIGHT');

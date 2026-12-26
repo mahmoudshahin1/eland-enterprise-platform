@@ -29,6 +29,8 @@ Nothing in steps 2 to 5 waits for step 6.
 | D7 | A missing material price is asked from Procurement with one button. The quotation stays at Costing. |
 | D8 | Freight is its own line of the quotation at Costing, not spread on cables. |
 | D9 | Our drum schedule stays; Packing Type and the drum's dimensions are added. The C2 drum schedule PDF is not read. |
+| D11 | Tapes used by the m2 are priced by the kg, with the weight of one m2 of each tape. |
+| D12 | Rules that may still change are changed on the Administration page and work at once on the server. Later they move to each department, where only its manager changes them. |
 | D10 | Existing screens are completed; no duplicate screen is built. All screen text is English. The VIP flow does not change. Sales never sees a BOM. |
 
 ## Rules chosen in planning (the owner may change them)
@@ -41,10 +43,14 @@ Nothing in steps 2 to 5 waits for step 6.
 - R3 The system suggests which Sales item and length a cable belongs to; the engineer confirms. No length found: the engineer types it.
 - R4 **Return to engineer** needs a reason. It does not remove the cable from the quotation.
 - R5 A cable added to the master becomes a shared cable, as the cable import does today.
-- R6 Materials in m2 (tapes) are costed by a price per m2. Today they are left out of the cost: 293 of the 432 official cables have them.
-  **Waiting for the owner's answer.**
+- R6 Until a tape's weight per m2 is entered it is costed with an approximate one, by its thickness: 0.08 kg up to 0.20 mm, 0.10 up to
+  0.35 mm, 0.16 above (owner, 26 December, to test the whole path). Costing sees a warning naming each. The approximation can be changed or
+  turned off in Administration; off, the tape is left out and the offer needs a Sales manager. The figures come from suppliers' published
+  data for similar tapes (0.5 mm about 160 g/m2, 0.25 mm about 100), not from Energya's supplier: **no real offer should rest on them.** 293 of the 432 official cables use 16 tapes
+  by the m2, of 5 kinds by material and thickness (woven 0.15 and 0.24, non-woven 0.11 and 0.5, semi-conductive 0.5). A calculation from
+  the official cable weights was tried and is not reliable: the weights must come from the supplier's data.
 - R7 A new drum still needs approval before it is used, because its load limit is a safety matter. It enters through the existing
-  Drums sheet of the cable import, and D4 applies: a manager or Section Head may approve their own. **Waiting for the owner's answer.**
+  Drums sheet of the cable import, and D4 applies: a manager or Section Head may approve their own. The owner did not object on 26 December; it works this way today.
 
 ## The reader
 
@@ -87,6 +93,14 @@ master, or the template (which also holds drums).
 - Trial on an empty database: 432 BOM files and their TDS in one upload; 392 cables added, all 392 equal to the source, in about 13 seconds.
   The other 40 stopped because their written weight does not agree with their own materials.
 - For the building agent: only the look may still be improved, and a progress count for the Excel files.
+
+### 0b. Business rules: Administration, Platform settings (built)
+
+- Switches: a quotation waits for the Cable Master (off); managers and Section Heads add their own uploads (on).
+- Figures: BOM file weight difference (3%), shortfall with m2 materials (30%).
+- Approximate tape weights: on or off, and one figure for each of three thickness ranges.
+- Weight of one m2 of each tape, with the number of cables using it, those without a weight first. Every change is audited.
+- To do later (D12): the same section in each department, for its manager.
 
 ### 1. Technical Office, quotation, Cables: Add cable
 Existing: `TechQuoteAddCable` (All cables, Specs & Rematch, Upload files).

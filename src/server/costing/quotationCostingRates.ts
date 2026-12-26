@@ -28,6 +28,8 @@ import {
 } from '../../domain/currencyConversion';
 import { readMetalPriceDate, resolveInquiryMetalPricingForCosting } from '../../domain/cableMetalPriceResolution';
 import { buildInquiryMetalPricingFromMetadata } from '../../domain/inquiryMetalPricing';
+import { tapeWeightOf } from '../../domain/costing/tapeWeight';
+import { loadTapeApproximation } from './squareMetreMaterials';
 import { isExcludedFromDirectRawMaterialCost } from '../../domain/rawMaterialClassification';
 import { priceAmountText, priceForQuotation, type QuotationPriceRecord } from '../../domain/costing/quotationPrice';
 import { resolveEffectiveBomVersion } from '../bomVersionRepository';
@@ -157,11 +159,12 @@ export async function loadCableBom(materialNumber: string, lineId: string, costi
   const materials = new Map((await prisma.rawMaterial.findMany({ where: { code: { in: codes } } })).map((m) => [m.code.toUpperCase(), m]));
   const kg = new Map<string, number>();
   const notKg = new Set<string>();
+  const approximation = await loadTapeApproximation();
   for (const r of rows) {
     const material = materials.get(r.rawMaterialCode.toUpperCase());
     const description = material?.description ?? null;
     if (isExcludedFromDirectRawMaterialCost(r.rawMaterialCode, description ?? undefined, r.uom)) continue;
-    const lineKg = bomLineKgPerKm({ uom: r.uom, consumption: Number(r.consumption) }, material?.kgPerM2 == null ? null : Number(material.kgPerM2));
+    const lineKg = bomLineKgPerKm({ uom: r.uom, consumption: Number(r.consumption) }, tapeWeightOf(material && { kgPerM2: material.kgPerM2 == null ? null : Number(material.kgPerM2), description }, approximation)?.kgPerM2);
     if (lineKg === null) notKg.add(bomUnitNotKgError(r.rawMaterialCode, description, r.uom).message);
     else if (lineKg > 0) kg.set(r.rawMaterialCode, (kg.get(r.rawMaterialCode) ?? 0) + lineKg);
   }

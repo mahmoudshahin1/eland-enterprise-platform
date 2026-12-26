@@ -10,7 +10,7 @@ export interface BusinessRuleText {
   max?: number;
 }
 
-const percent = (min: number, max: number) => (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+const between = (min: number, max: number) => (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
 export const ADMIN_SETTING_DEFINITIONS = {
   'security.autoUnlockMinutes': { defaultValue: 0, validate: (v: unknown) => Number.isInteger(v) && (v as number) >= 0 },
@@ -40,14 +40,22 @@ export const ADMIN_SETTING_DEFINITIONS = {
   },
   'cables.bomWeightTolerancePercent': {
     defaultValue: 3,
-    validate: percent(0, 20),
+    validate: between(0, 20),
     rule: { label: 'BOM file: allowed difference between the materials and the cable weight', help: 'A bigger difference is shown to the engineer to check.', unit: '%', min: 0, max: 20 },
   },
   'cables.m2WeightShortfallPercent': {
     defaultValue: 30,
-    validate: percent(0, 60),
+    validate: between(0, 60),
     rule: { label: 'BOM file: allowed shortfall when some materials are in m2', help: 'The weight of m2 materials is not in the file, so the kg add up to less than the cable weight.', unit: '%', min: 0, max: 60 },
   },
+  'costing.approximateTapeWeights': {
+    defaultValue: true,
+    validate: (v: unknown) => typeof v === 'boolean',
+    rule: { label: 'Cost a tape with an approximate weight until its real one is entered', help: 'Costing sees a warning naming each such tape. Off: the tape is left out of the cost, and the offer then needs a Sales manager.' },
+  },
+  'costing.tapeKgPerM2Thin': { defaultValue: 0.08, validate: between(0.01, 5), rule: { label: 'Approximate weight: tape up to 0.20 mm thick', help: 'The thickness is read from the description of the material.', unit: 'kg/m2', min: 0.01, max: 5 } },
+  'costing.tapeKgPerM2Middle': { defaultValue: 0.1, validate: between(0.01, 5), rule: { label: 'Approximate weight: tape from 0.21 to 0.35 mm thick', help: 'As above.', unit: 'kg/m2', min: 0.01, max: 5 } },
+  'costing.tapeKgPerM2Thick': { defaultValue: 0.16, validate: between(0.01, 5), rule: { label: 'Approximate weight: thicker tape, or no thickness in its description', help: 'As above.', unit: 'kg/m2', min: 0.01, max: 5 } },
 } as const satisfies Record<string, { defaultValue: boolean | number; validate: (v: unknown) => boolean; rule?: BusinessRuleText }>;
 
 export type AdminSettingKey = keyof typeof ADMIN_SETTING_DEFINITIONS;
