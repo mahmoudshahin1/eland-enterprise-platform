@@ -509,6 +509,25 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
     await vip.cleanup();
   });
 
+  it('a price worked out again on a changed cost, with the same pins, makes the offer again with the new money', async () => {
+    const prisma = getPrisma()!;
+    const vip = await vipPricedWithPinnedGroup('COST', false);
+    const first = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    const line = await prisma.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId: vip.inquiryId } });
+    const run = await prisma.costingRun.findUniqueOrThrow({ where: { id: line.costingRunId! } });
+    await prisma.costingRun.update({ where: { id: run.id }, data: { manufacturingCost: Number(run.manufacturingCost) * 2 } });
+    await priceQuotation(vip.quotationId, {}, people.sales);
+    const priced = await prisma.commercialPricingSnapshot.findUniqueOrThrow({ where: { id: vip.pins.commercialPricingSnapshotIds[0] } });
+    assert.notEqual(priced.finalSellingPrice.toString(), first.snapshot.productLines[0].lineTotal, 'the price changed under the same id');
+
+    const again = await createFinancialOfferSnapshot(vip.pins, people.sales);
+    assert.equal(again.created, true);
+    assert.equal(again.snapshot.productLines[0].lineTotal, priced.finalSellingPrice.toString());
+    assert.equal(again.snapshot.productLines[0].unitPrice, priced.unitSellingPrice.toString());
+    await prisma.costingRun.update({ where: { id: run.id }, data: { manufacturingCost: run.manufacturingCost } });
+    await vip.cleanup();
+  });
+
   it('a SUBMITTED quotation is refused: its offer is not made again, even without the freight notes', async () => {
     const prisma = getPrisma()!;
     const vip = await vipPricedWithPinnedGroup('SUBM', true);

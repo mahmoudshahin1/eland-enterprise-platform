@@ -691,7 +691,20 @@ export async function createFinancialOfferSnapshot(
         const sameFreight =
           freightInProductGroupIds(current.warningsJson).join('\0') === freightInProductGroupIds(freightInProductPricesNotes(costedGroupIds)).join('\0') &&
           current.shipmentTotal.equals(shipmentTotal);
-        if (pinSetsEqual(storedPinSet(currentView), pinSet) && sameFreight) {
+        // A recalculation rewrites the pricing snapshot in place (same id), so the money of every line is compared too.
+        const sameMoney =
+          current.productLines.length === productLines.length &&
+          productLines.every((line) =>
+            current.productLines.some(
+              (kept) =>
+                kept.inquiryLineId === line.inquiryLineId &&
+                kept.unitPrice.equals(line.unitPrice) &&
+                kept.lineTotal.equals(line.lineTotal) &&
+                kept.quantity.equals(line.quantity) &&
+                kept.lengthMeters.equals(line.lengthMeters)
+            )
+          );
+        if (pinSetsEqual(storedPinSet(currentView), pinSet) && sameFreight && sameMoney) {
           return { snapshot: currentView, created: false };
         }
       }
