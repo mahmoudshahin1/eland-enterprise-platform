@@ -876,11 +876,19 @@ async function drumsByPinnedPricing(view: FinancialOfferSnapshotView): Promise<R
   return drums;
 }
 
+/** An ordinary customer reads the money of an offer once it is issued. A VIP customer prices for themselves, and staff read it as before. */
+async function assertOfferWentOut(inquiryId: string, actor: RequestActor): Promise<void> {
+  if (actor.userType !== 'customer' || actor.vipCustomer === true) return;
+  const issued = await requirePrisma().commercialQuotation.count({ where: { inquiryId, isCurrent: true, issuedAt: { not: null } } });
+  if (issued === 0) fail('OFFER_NOT_FOUND', 'The offer of this request is not issued yet.');
+}
+
 export async function getCustomerFinancialOfferSnapshot(
   id: string,
   actor: RequestActor
 ): Promise<CustomerFinancialOfferProjection> {
   const view = await getFinancialOfferSnapshot(id, actor);
+  await assertOfferWentOut(view.inquiryId, actor);
   return projectCustomerFinancialOffer(view, await drumsByPinnedPricing(view));
 }
 
@@ -889,6 +897,7 @@ export async function getCurrentCustomerFinancialOfferSnapshot(
   actor: RequestActor
 ): Promise<CustomerFinancialOfferProjection> {
   const view = await getCurrentFinancialOfferSnapshot(inquiryId, actor);
+  await assertOfferWentOut(view.inquiryId, actor);
   return projectCustomerFinancialOffer(view, await drumsByPinnedPricing(view));
 }
 

@@ -8,7 +8,7 @@
  *  - Nobody without a session, except the paths of OPEN_PATHS.
  *  - A customer reaches the customer parts only (CUSTOMER_PATHS); any other path is refused, a new one included.
  *  - A member of staff is refused by the first rule of STAFF_RULES that names the path and none of their roles. A path no rule names is left to its route.
- *  - The administrator, and a role made in Administration that this file does not know, are not limited here: their permissions decide.
+ *  - The administrator, and a person who has only roles made in Administration, are not limited here: their permissions decide.
  */
 import { INITIAL_ROLES } from './permissionCatalog';
 import { normalizeRoleCodes } from './internalNavPolicy';
@@ -87,6 +87,8 @@ export const STAFF_RULES: readonly StaffRule[] = [
   { path: /^\/v2\/inquiries\/[^/]+\/lines\/[^/]+\/commercial-pricing\/preview$/, roles: COSTING, message: COST_MESSAGE },
   { path: /^\/v2\/inquiries\/[^/]+\/engineering-status$/, roles: TECHNICAL_OFFICE, message: 'The Technical Office moves a request through its own steps.' },
   { path: /^\/master\/(raw-material-prices(-export)?|raw-material-price-readiness)(\/|$)/, roles: [...COSTING, ...PROCUREMENT], message: COST_MESSAGE },
+  { path: /^\/master\/export\/raw-material-prices$/, roles: [...COSTING, ...PROCUREMENT], message: COST_MESSAGE },
+  { path: /^\/master\/export\/(raw-materials|cable-boms)$/, roles: [...TECHNICAL_OFFICE, ...COSTING, ...PROCUREMENT], message: MATERIALS_MESSAGE },
   { path: /^\/master\/market-metals(\/|$)/, roles: COSTING, message: COST_MESSAGE },
   { path: /^\/master\/raw-materials\/[^/]+\/prices$/, roles: [...COSTING, ...PROCUREMENT], message: COST_MESSAGE },
 
@@ -95,7 +97,7 @@ export const STAFF_RULES: readonly StaffRule[] = [
   { path: /^\/cable-versions(\/|$)/, roles: [...TECHNICAL_OFFICE, ...COSTING, ...PROCUREMENT, ...SALES], message: MATERIALS_MESSAGE },
 
   // Sales' own work. The Finance manager reads offers and orders to release and collect them.
-  { path: /^\/crm\/(settings|quotas|sync)$/, on: 'write', roles: SALES_MANAGER, message: 'A Sales manager changes the CRM settings and targets.' },
+  { path: /^\/crm\/(settings|quotas)$/, on: 'write', roles: SALES_MANAGER, message: 'A Sales manager changes the CRM settings and targets.' },
   { path: /^\/(crm|customer-service|sales-workbench|rfq-intake|commercial\/clarifications)(\/|$)/, roles: SALES, message: SALES_MESSAGE },
   { path: /^\/sales-orders\/(by-inquiry\/[^/]+|[^/]+\/revisions)$/, on: 'read', roles: [...SALES, ...PLANNING, ...FINANCE], message: 'Sales orders are for Sales, Planning and Finance.' },
   // A direct order carries the price it is typed with and no approval step, so it is the Sales manager's.
@@ -143,10 +145,25 @@ export function normalizeApiPath(path: string): string {
 
 const isWrite = (method: string) => !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
 
+/** The administrator, and a person who has only roles made in Administration. Such a role beside a department's own does not open the rest to that department. */
+const isOutsideTheTable = (roles: readonly string[]) => roles.includes('SYSTEM_ADMINISTRATOR') || (roles.length > 0 && !roles.some((r) => KNOWN_STAFF_ROLES.has(r)));
+
+/** Costs and margins: Costing works them out, Sales reads those of its own quotations (salesRecordScope.ts). The other departments work without them. */
+export function maySeeCosts(roleCodes: readonly string[]): boolean {
+  const roles = normalizeRoleCodes(roleCodes);
+  return isOutsideTheTable(roles) || roles.some((r) => ([...COSTING, ...SALES] as string[]).includes(r));
+}
+
+/** What a Sales manager does and a representative does not: the CRM's settings and targets, and a direct order, which sets its own price. */
+export function isSalesManagement(roleCodes: readonly string[]): boolean {
+  const roles = normalizeRoleCodes(roleCodes);
+  return isOutsideTheTable(roles) || roles.includes(SALES_MANAGER[0]);
+}
+
 /** Costing works with the price of a material and Procurement answers it; the Technical Office works with the material without its price. */
 export function maySeeMaterialPrices(roleCodes: readonly string[]): boolean {
   const roles = normalizeRoleCodes(roleCodes);
-  return roles.some((r) => r === 'SYSTEM_ADMINISTRATOR' || !KNOWN_STAFF_ROLES.has(r) || ([...COSTING, ...PROCUREMENT] as string[]).includes(r));
+  return isOutsideTheTable(roles) || roles.some((r) => ([...COSTING, ...PROCUREMENT] as string[]).includes(r));
 }
 
 export function isOpenPath(path: string): boolean {
@@ -164,7 +181,7 @@ export function decideAccess(caller: AccessCaller, method: string, path: string)
     return CUSTOMER_PATHS.some((p) => p.test(clean)) ? ALLOWED : { allowed: false, status: 403, message: 'This page is not part of the customer portal.' };
   }
   const roles = normalizeRoleCodes(caller.roles);
-  if (roles.includes('SYSTEM_ADMINISTRATOR') || roles.some((r) => !KNOWN_STAFF_ROLES.has(r))) return ALLOWED;
+  if (isOutsideTheTable(roles)) return ALLOWED;
   const write = isWrite(method);
   const has = (allowed: readonly string[]) => allowed.some((r) => roles.includes(r));
   const rule = STAFF_RULES.find((r) => (!r.on || (r.on === 'write') === write) && r.path.test(clean));

@@ -60,8 +60,17 @@ async function unownedWhere(): Promise<Where> {
   };
 }
 
+/** One request asks this many times (the gate, the route, each list) with the same actor: the condition is worked out once for it. */
+const worked = new WeakMap<RequestActor, Partial<Record<SalesScopeMode, Promise<Where | null>>>>();
+
 /** The quotations this actor may read or change, as a condition. Null: every quotation (not limited to Sales, or Head of Sales). */
-export async function salesRecordWhere(actor: RequestActor, mode: SalesScopeMode = 'read'): Promise<Where | null> {
+export function salesRecordWhere(actor: RequestActor, mode: SalesScopeMode = 'read'): Promise<Where | null> {
+  const known = worked.get(actor) ?? {};
+  worked.set(actor, known);
+  return (known[mode] ??= workOutWhere(actor, mode));
+}
+
+async function workOutWhere(actor: RequestActor, mode: SalesScopeMode): Promise<Where | null> {
   if (!isLimitedToSales(actor)) return null;
   const prisma = getPrisma();
   if (!prisma) return { id: { in: [] } };
@@ -80,8 +89,10 @@ export async function maySalesUseInquiry(actor: RequestActor, inquiryIdOrNumber:
   const prisma = getPrisma();
   if (!prisma) return false;
   const named = { OR: [{ id: inquiryIdOrNumber }, { inquiryNumber: inquiryIdOrNumber }] };
+  if (await prisma.commercialInquiry.findFirst({ where: { AND: [named, where] }, select: { id: true } })) return true;
   const found = await prisma.commercialInquiry.findFirst({ where: named, select: { id: true } });
-  const id = found?.id ?? (await findInquiryIdByLegacyNumber(prisma, inquiryIdOrNumber));
+  if (found) return false;
+  const id = await findInquiryIdByLegacyNumber(prisma, inquiryIdOrNumber);
   if (!id) return true;
   return (await prisma.commercialInquiry.count({ where: { AND: [{ id }, where] } })) > 0;
 }

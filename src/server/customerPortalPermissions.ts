@@ -50,6 +50,26 @@ export async function resolveCustomerPortalPermissions(actor: RequestActor): Pro
   return [...new Set(links.flatMap((link) => link.permissions.map((permission) => permission.permissionCode)))];
 }
 
+/** What the company's owner has to have given a user for this request, on the paths that do not ask for it themselves. */
+export function customerRightFor(method: string, path: string): CustomerPortalPermissionCode | null {
+  if (/^\/(quotations|commercial-commitments|sales-orders|sales-agreements|agreement-releases|v2\/customer-financial-offers)(\/|$)/.test(path)) return 'CUSTOMER_PORTAL:QUOTATION:VIEW';
+  if (/^\/(v2\/)?inquiries\/[^/]+\/(quotations?|customer-financial-offer)(\/|$)/.test(path)) return 'CUSTOMER_PORTAL:QUOTATION:VIEW';
+  if (!/^\/(v2\/)?inquiries(\/|$)/.test(path)) return null;
+  if (method === 'GET' || method === 'HEAD') return 'CUSTOMER_PORTAL:INQUIRY:VIEW';
+  return /^\/(v2\/)?inquiries(\/[^/]+\/copy)?$/.test(path) ? 'CUSTOMER_PORTAL:INQUIRY:CREATE' : 'CUSTOMER_PORTAL:INQUIRY:UPDATE';
+}
+
+/** A user whose rights nobody has set yet has the usual ones: they are written the first time somebody opens the page of users. */
+export async function customerMay(actor: RequestActor, code: CustomerPortalPermissionCode): Promise<boolean> {
+  const prisma = getPrisma();
+  if (!prisma || !actor.id) return false;
+  const rows = await prisma.customerUserPermission.findMany({
+    where: { customerUser: { userAccountId: actor.id, ...ACTIVE_COMPANY_LINK } },
+    select: { permissionCode: true, active: true },
+  });
+  return rows.length === 0 ? DEFAULT_CUSTOMER_PORTAL_PERMISSION_CODES.includes(code) : rows.some((r) => r.active && r.permissionCode === code);
+}
+
 /** Exact AuditEvent filters written whenever an owner or admin sets customer portal permissions. */
 export const EXPLICIT_PORTAL_PERMISSION_AUDIT_FILTERS = [
   { entity: 'CustomerUser', action: 'UPDATE_PORTAL_PERMISSIONS' },

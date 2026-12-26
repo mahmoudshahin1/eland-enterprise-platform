@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decideAccess, maySeeMaterialPrices, normalizeApiPath } from './accessPolicy';
+import { decideAccess, isSalesManagement, maySeeCosts, maySeeMaterialPrices, normalizeApiPath } from './accessPolicy';
 
 const STAFF = ['SALES_REPRESENTATIVE', 'SALES_MANAGER', 'TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_USER', 'COSTING_MANAGER', 'PROCUREMENT_USER', 'PROCUREMENT_MANAGER', 'PLANNING_USER', 'FINANCE_USER', 'FINANCE_MANAGER', 'REPORT_VIEWER', 'AUDITOR'];
 const may = (role: string, method: string, path: string) => decideAccess({ signedIn: true, userType: 'internal', roles: [role] }, method, path).allowed;
@@ -27,6 +27,8 @@ describe('Who may call which part of the server', () => {
     assert.deepEqual(who('GET', '/master/market-metals/imports'), ['COSTING_USER', 'COSTING_MANAGER']);
     assert.deepEqual(STAFF.filter((role) => maySeeMaterialPrices([role])), ['COSTING_USER', 'COSTING_MANAGER', 'PROCUREMENT_USER', 'PROCUREMENT_MANAGER']);
     assert.equal(maySeeMaterialPrices(['TECHNICAL_OFFICE_MANAGER', 'SYSTEM_ADMINISTRATOR']), true);
+    assert.deepEqual(who('GET', '/master/export/raw-material-prices'), ['COSTING_USER', 'COSTING_MANAGER', 'PROCUREMENT_USER', 'PROCUREMENT_MANAGER']);
+    assert.deepEqual(STAFF.filter((role) => maySeeCosts([role])), ['SALES_REPRESENTATIVE', 'SALES_MANAGER', 'COSTING_USER', 'COSTING_MANAGER']);
   });
 
   it('what a cable is made of: the Technical Office, Costing and Procurement', () => {
@@ -39,6 +41,8 @@ describe('Who may call which part of the server', () => {
     assert.deepEqual(who('GET', '/quotations/1'), ['SALES_REPRESENTATIVE', 'SALES_MANAGER', 'FINANCE_MANAGER']);
     assert.deepEqual(who('POST', '/quotations/1/price'), ['SALES_REPRESENTATIVE', 'SALES_MANAGER']);
     assert.deepEqual(who('PUT', '/crm/quotas'), ['SALES_MANAGER']);
+    assert.deepEqual(who('POST', '/crm/sync'), ['SALES_REPRESENTATIVE', 'SALES_MANAGER']);
+    assert.deepEqual(STAFF.filter((role) => isSalesManagement([role])), ['SALES_MANAGER']);
     assert.deepEqual(who('POST', '/sales-orders/direct-mts'), ['SALES_MANAGER']);
   });
 
@@ -63,7 +67,11 @@ describe('Who may call which part of the server', () => {
     assert.equal(may('FINANCE_USER', 'POST', '/crm/finance'), true);
   });
 
-  it('a role made in Administration is left to its permissions', () => {
+  it('a role made in Administration is left to its permissions, and opens nothing more to a department', () => {
+    const both = ['SALES_REPRESENTATIVE', 'REGIONAL_ADVISOR'];
+    assert.equal(decideAccess({ signedIn: true, userType: 'internal', roles: both }, 'GET', '/costing/1').allowed, false);
+    assert.equal(maySeeMaterialPrices(both), false);
+    assert.equal(maySeeCosts([]), false);
     assert.equal(may('REGIONAL_ADVISOR', 'GET', '/costing/1'), true);
     assert.equal(decideAccess({ signedIn: true, userType: 'internal', roles: ['costing user'] }, 'GET', '/costing/1').allowed, true);
   });

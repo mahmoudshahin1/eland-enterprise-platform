@@ -526,6 +526,19 @@ function projectCaseListItem(row: any) {
   };
 }
 
+/** Sales reads the cases of the quotations it may open, and those that name no quotation. */
+async function staffWhere(actor: RequestActor): Promise<Prisma.CustomerServiceCaseWhereInput> {
+  const open = await salesRecordWhere(actor);
+  if (!open) return {};
+  return {
+    AND: [
+      { OR: [{ inquiryId: null }, { inquiry: { is: open } }] },
+      { OR: [{ quotationId: null }, { quotation: { is: { inquiry: { is: open } } } }] },
+      { OR: [{ salesOrderId: null }, { salesOrder: { is: { quotation: { is: { inquiry: { is: open } } } } } }] },
+    ],
+  };
+}
+
 function customerWhere(scope: CustomerScope): Prisma.CustomerServiceCaseWhereInput {
   if (scope.masterIds.length === 0 && scope.matchKeys.length === 0) {
     return { id: '__none__' };
@@ -573,7 +586,7 @@ export async function listCustomerServiceCases(
   const pageSize = Math.min(50, Math.max(1, query.pageSize || 5));
   const status = query.status && isCustomerServiceCaseStatus(query.status) ? query.status : statusForCaseTab(query.tab);
   const where: Prisma.CustomerServiceCaseWhereInput = {
-    ...(actor.userType === 'customer' ? customerWhere(scope) : {}),
+    ...(actor.userType === 'customer' ? customerWhere(scope) : await staffWhere(actor)),
     ...(status ? { status } : {}),
     ...(query.categoryId ? { categoryId: query.categoryId } : {}),
     ...(query.dateFrom || query.dateTo
@@ -614,7 +627,7 @@ export async function summarizeCustomerServiceCases(actor: RequestActor) {
   assertCanViewServiceCase(actor);
   const scope = await resolveCustomerScope(actor);
   const prisma = requirePrisma();
-  const base = actor.userType === 'customer' ? customerWhere(scope) : {};
+  const base = actor.userType === 'customer' ? customerWhere(scope) : await staffWhere(actor);
   const [open, inProgress, resolved, awaitingCustomer, closed] = await Promise.all([
     prisma.customerServiceCase.count({ where: { ...base, status: 'OPEN' } }),
     prisma.customerServiceCase.count({ where: { ...base, status: 'IN_PROGRESS' } }),

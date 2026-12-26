@@ -35,6 +35,7 @@ import {
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { readInquiryProcessFromMetadata } from '../domain/inquiryProcessResolver';
 import { assertWorkflowHandlerCode, WORKFLOW_APPROVAL_LEVELS, WORKFLOW_HANDLER_CATALOG } from '../domain/workflowHandlerCatalog';
+import { OTHER_SALES_OWNER_MESSAGE, maySalesUseInquiry, type SalesScopeMode } from './salesRecordScope';
 import { notifyWorkflowTransition } from './workflowNotificationService';
 
 function requirePrisma() {
@@ -242,7 +243,7 @@ async function createStepTask(
   return task;
 }
 
-async function assertWorkflowScope(actor: RequestActor, instance: { customerMasterId: string | null; entityType: string; entityId: string }) {
+async function assertWorkflowScope(actor: RequestActor, instance: { customerMasterId: string | null; entityType: string; entityId: string }, mode: SalesScopeMode = 'read') {
   if (instance.entityType === WORKFLOW_ENTITY_COMMERCIAL_INQUIRY) {
     const prisma = requirePrisma();
     const inquiry = await prisma.commercialInquiry.findFirst({
@@ -251,6 +252,7 @@ async function assertWorkflowScope(actor: RequestActor, instance: { customerMast
     });
     if (inquiry) {
       assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
+      if (!(await maySalesUseInquiry(actor, instance.entityId, mode))) throw Object.assign(new Error(OTHER_SALES_OWNER_MESSAGE), { code: 'UNAUTHORIZED', http: 403 });
       return;
     }
   }
@@ -598,6 +600,7 @@ export async function startWorkflow(input: {
   initialTransitionCode?: string;
 }) {
   assertCanStartWorkflow(input.actor);
+  await assertWorkflowScope(input.actor, { customerMasterId: input.customerMasterId ?? null, entityType: input.entityType, entityId: input.entityId }, 'write');
   return startWorkflowCore(input);
 }
 
@@ -770,7 +773,7 @@ export async function assignTask(
     err.code = 'NOT_FOUND';
     throw err;
   }
-  await assertWorkflowScope(actor, task.instance);
+  await assertWorkflowScope(actor, task.instance, 'write');
 
   const assignment = await prisma.$transaction(async (tx) => {
     await tx.workflowAssignment.deleteMany({ where: { taskId } });
@@ -830,7 +833,9 @@ export async function completeTask(
     err.code = 'NOT_FOUND';
     throw err;
   }
-  await assertWorkflowScope(actor, task.instance);
+  // Somebody the step was given to by name finishes it, also on a colleague's quotation.
+  const givenToThem = task.assignments.some((a) => a.assigneeRef === actor.id || a.assigneeRef === actor.email);
+  await assertWorkflowScope(actor, task.instance, givenToThem ? 'read' : 'write');
 
   const templateView = toTemplateView(task.instance.template);
   const customerStep = stepAllowsCustomerAction(templateView, task.stepCode);
@@ -923,7 +928,7 @@ export async function transitionWorkflow(
     throw err;
   }
 
-  await assertWorkflowScope(actor, instance);
+  await assertWorkflowScope(actor, instance, options?.orchestrator ? 'read' : 'write');
 
   const templateView = toTemplateView(instance.template);
   const currentStep = templateView.steps.find((s) => s.stepCode === instance.currentStepCode);
@@ -1051,7 +1056,7 @@ export async function cancelWorkflow(instanceId: string, actor: RequestActor, re
     err.code = 'INVALID_STATE';
     throw err;
   }
-  await assertWorkflowScope(actor, instance);
+  await assertWorkflowScope(actor, instance, 'write');
 
   await prisma.$transaction(async (tx) => {
     await tx.workflowTask.updateMany({

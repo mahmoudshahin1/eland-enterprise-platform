@@ -177,10 +177,11 @@ describe('Every department and every customer stays in its own part of the serve
     const prisma = getPrisma()!;
     const read = async (who: string, company: 'a' | 'vip') => {
       const c = fixture[company];
-      return [(await ask(who, 'GET', `/v2/inquiries/${c.ids.v2Inquiry}/quotation`)).text, (await ask(who, 'GET', `/quotations/${c.ids.v2Quotation}`)).text, (await ask(who, 'GET', `/customer/quotations/${c.ids.v2Quotation}`)).text];
+      const pages = [`/v2/inquiries/${c.ids.v2Inquiry}/quotation`, `/quotations/${c.ids.v2Quotation}`, `/customer/quotations/${c.ids.v2Quotation}`, `/inquiries/${c.ids.v2Inquiry}`, `/customer/inquiries/${c.ids.v2Inquiry}`, `/v2/inquiries/${c.ids.v2Inquiry}/customer-financial-offer`, `/v2/customer-financial-offers/${c.ids.offer}`, '/inquiries', '/quotations', '/customer/inquiries', '/customer/quotations'];
+      return Promise.all(pages.map(async (page) => `${page} ${(await ask(who, 'GET', page)).text}`));
     };
     const price = /11045\.5|5522\.75/;
-    for (const text of await read('customer', 'a')) assert.match(text, price);
+    for (const text of (await read('customer', 'a')).slice(0, 7)) assert.match(text, price);
     await prisma.commercialQuotation.updateMany({ where: { id: { in: [fixture.a.ids.v2Quotation, fixture.vip.ids.v2Quotation] } }, data: { issuedAt: null } });
     for (const text of await read('customer', 'a')) assert.doesNotMatch(text, price);
     assert.match((await read('vip', 'vip'))[0], price);
@@ -190,8 +191,11 @@ describe('Every department and every customer stays in its own part of the serve
   it('what a portal user\'s company took away from them is refused on every page', async () => {
     const link = await getPrisma()!.customerUser.findFirstOrThrow({ where: { userAccountId: fixture.b.userId } });
     await getPrisma()!.customerUserPermission.updateMany({ where: { customerUserId: link.id, permissionCode: 'CUSTOMER_PORTAL:QUOTATION:VIEW' }, data: { active: false } });
-    for (const path of ['/customer/quotations', `/customer/quotations/${fixture.b.ids.v2Quotation}`]) assert.equal((await ask('otherCustomer', 'GET', path)).status, 403, path);
-    assert.equal((await ask('otherCustomer', 'GET', `/customer/inquiries/${fixture.b.ids.v2Inquiry}`)).status, 200);
+    for (const path of ['/customer/quotations', `/customer/quotations/${fixture.b.ids.v2Quotation}`, '/quotations', `/quotations/${fixture.b.ids.v2Quotation}`, `/v2/inquiries/${fixture.b.ids.v2Inquiry}/quotation`, `/v2/inquiries/${fixture.b.ids.v2Inquiry}/customer-financial-offer`, `/sales-orders/${fixture.b.ids.salesOrder}`]) assert.equal((await ask('otherCustomer', 'GET', path)).status, 403, path);
+    for (const path of [`/customer/inquiries/${fixture.b.ids.v2Inquiry}`, `/inquiries/${fixture.b.ids.v2Inquiry}`]) assert.equal((await ask('otherCustomer', 'GET', path)).status, 200, path);
+    await getPrisma()!.customerUserPermission.updateMany({ where: { customerUserId: link.id, permissionCode: { startsWith: 'CUSTOMER_PORTAL:INQUIRY:' } }, data: { active: false } });
+    for (const path of ['/inquiries', `/inquiries/${fixture.b.ids.v2Inquiry}`, `/v2/inquiries/${fixture.b.ids.v2Inquiry}`]) assert.equal((await ask('otherCustomer', 'GET', path)).status, 403, path);
+    assert.equal((await ask('otherCustomer', 'POST', '/inquiries', { projectName: 'x' })).status, 403);
   });
 
   it('what the server writes on a quotation is not taken from the screen when it is made', async () => {

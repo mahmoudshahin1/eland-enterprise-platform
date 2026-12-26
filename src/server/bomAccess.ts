@@ -6,7 +6,7 @@
  *  - The roles of BOM_ALSO_FOR_NOW.
  *  - Nobody else: Sales keeps the cost totals, a customer keeps the status of the calculation.
  */
-import { maySeeMaterialPrices } from '../domain/accessPolicy';
+import { maySeeCosts, maySeeMaterialPrices } from '../domain/accessPolicy';
 import { QUOTATION_FREIGHT_META_KEY, freightAmountOnly } from '../domain/costing/quotationFreight';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { BOM_SCRAP_META_KEY } from '../domain/costing/costSheetBomScrap';
@@ -190,7 +190,26 @@ function withoutScrapChoices(value: unknown): unknown {
 
 /** A commercial record for this reader. Costing's scrap choice is stored in the quotation's own metadata, by material code: Sales does not receive it, at any depth. Of the freight Sales reads the amount, not the rates. */
 export function commercialRecordFor<T>(actor: RequestActor, record: T): T {
-  return bomClosedToSales(actor) ? (withoutScrapChoices(record) as T) : record;
+  const kept = readsCosts(actor) ? record : (withoutCosts(record) as T);
+  return bomClosedToSales(actor) ? (withoutScrapChoices(kept) as T) : kept;
+}
+
+/** Costs and margins are for Costing, and for Sales on its own quotations. */
+export function readsCosts(actor: RequestActor): boolean {
+  return actor.userType === 'internal' && maySeeCosts([...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])]);
+}
+
+const COST_KEY = /cost|margin|mark_?-?up/i;
+/** What the customer pays for the way to them has "cost" in some names too, and belongs to the price. */
+const PRICE_OF_SHIPPING_KEY = /freight|shipping|shipment|delivery/i;
+const isAmount = (value: unknown) =>
+  typeof value === 'number' || (typeof value === 'string' && /^-?[\d.,]+%?$/.test(value.trim())) || (typeof value === 'object' && value !== null && typeof (value as { toFixed?: unknown }).toFixed === 'function');
+
+/** Every amount that is a cost or a margin goes, at any depth. Names, states and ids stay: the pages show how far Costing is. */
+function withoutCosts(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutCosts);
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, COST_KEY.test(key) && !PRICE_OF_SHIPPING_KEY.test(key) && isAmount(item) ? null : withoutCosts(item)]));
 }
 
 /** The header's own metal prices are for whoever fills the header to complete: those messages stay word for word (the page looks for them). */
@@ -219,7 +238,7 @@ export function calculateAnswerFor<T extends CalculateAnswer>(actor: RequestActo
 
 /** An event of an inquiry's activity: Sales reads the reasons a calculation stopped, without the material a reason names. */
 export function activityEventFor<T>(actor: RequestActor, event: T): T {
-  if (!bomClosedToSales(actor)) return event;
+  if (!bomClosedToSales(actor)) return commercialRecordFor(actor, event);
   const row = objectOf(commercialRecordFor(actor, event));
   const stored = objectOf(row?.newValue);
   if (!row || !stored) return row ? (row as T) : event;

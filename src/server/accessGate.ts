@@ -6,10 +6,13 @@
 import type { NextFunction, Request, Response } from 'express';
 import { decideAccess, isOpenPath, normalizeApiPath } from '../domain/accessPolicy';
 import { resolveRequestActor, runWithRequestActor, type RequestActor } from './auth';
+import { customerMay, customerRightFor } from './customerPortalPermissions';
 import { getPrisma } from './db';
 import { OTHER_SALES_OWNER_MESSAGE, isLimitedToSales, maySalesUseInquiry, type SalesScopeMode } from './salesRecordScope';
 
-type NamedRecord = { kind: 'inquiry' | 'quotation' | 'order' | 'agreement' | 'commitment' | 'release' | 'study' | 'group' | 'shipmentCost' | 'financialOffer'; id: string };
+type RecordKind =
+  | 'inquiry' | 'line' | 'quotation' | 'order' | 'agreement' | 'commitment' | 'release' | 'study' | 'studyResult' | 'group' | 'shipmentCost' | 'financialOffer' | 'cableRequest' | 'thread' | 'case';
+type NamedRecord = { kind: RecordKind; id: string };
 
 /** The part of a path that names a quotation, or a record made from one. The group is the id. */
 const RECORD_PATHS: ReadonlyArray<readonly [RegExp, NamedRecord['kind']]> = [
@@ -29,13 +32,36 @@ const RECORD_PATHS: ReadonlyArray<readonly [RegExp, NamedRecord['kind']]> = [
   [/^\/v2\/container-studies\/([^/]+)/i, 'study'],
   [/^\/v2\/shipment-groups\/([^/]+)/i, 'group'],
   [/^\/v2\/shipment-cost-snapshots\/([^/]+)/i, 'shipmentCost'],
-  [/^\/v2\/financial-offer-snapshots\/([^/]+)/i, 'financialOffer'],
+  [/^\/v2\/container-study-results\/([^/]+)/i, 'studyResult'],
+  [/^\/v2\/(?:financial-offer-snapshots|customer-financial-offers)\/([^/]+)/i, 'financialOffer'],
+  [/^\/custom-cable-requests\/([^/]+)/i, 'cableRequest'],
+  [/^\/commercial\/clarifications\/threads\/([^/]+)/i, 'thread'],
+  [/^\/customer-service\/cases\/([^/]+)/i, 'case'],
 ];
+
+/** The names under which a query or a body points at one of these records. */
+const RECORD_FIELDS: ReadonlyArray<readonly [RegExp, RecordKind]> = [
+  [/^(source|supersedes)?inquiryIds?$/i, 'inquiry'],
+  [/^inquiryLineIds?$/i, 'line'],
+  [/^(source|host)?quotation(Revision)?Ids?$/i, 'quotation'],
+  [/^salesOrderIds?$/i, 'order'],
+  [/^(sales)?agreementIds?$/i, 'agreement'],
+  [/^commitmentIds?$/i, 'commitment'],
+  [/^containerStudyIds?$/i, 'study'],
+  [/^containerStudyResultIds?$/i, 'studyResult'],
+  [/^shipmentGroupIds?$/i, 'group'],
+  [/^shipmentCostSnapshotIds?$/i, 'shipmentCost'],
+  [/^technicalOfficeRequestIds?$/i, 'cableRequest'],
+];
+/** One request names a handful of records. A request that names more than this is refused. */
+const MOST_RECORDS = 200;
 
 /** Taking a quotation nobody owns, and naming its owner, have their own rule (region and role) in their service. */
 const OWN_RULE = /^\/quotation-flow\/quotations\/[^/]+\/(take-ownership|sales-owner)$/i;
 /** Requests that send data only to have it worked out: nothing is stored, so the rule for reading decides. */
 const CALCULATES = /\/(preview|candidates|validate|context|check)$/i;
+/** Customer service is teamwork of a region: a colleague answers the case of a quotation that is not their own. */
+const REGION_WORK = /^\/customer-service(\/|$)/i;
 
 function decoded(value: string): string | null {
   try {
@@ -70,27 +96,47 @@ async function inquiryOf(record: NamedRecord): Promise<string | null> {
       return (await prisma.shipmentCostSnapshot.findUnique({ where: { id }, select: { inquiryId: true } }))?.inquiryId ?? null;
     case 'financialOffer':
       return (await prisma.financialOfferSnapshot.findUnique({ where: { id }, select: { inquiryId: true } }))?.inquiryId ?? null;
+    case 'studyResult':
+      return (await prisma.containerStudyResult.findUnique({ where: { id }, select: { study: { select: { inquiryId: true } } } }))?.study.inquiryId ?? null;
+    case 'line':
+      return (await prisma.commercialInquiryLine.findUnique({ where: { id }, select: { inquiryId: true } }))?.inquiryId ?? null;
+    case 'cableRequest':
+      return (await prisma.technicalOfficeRequest.findFirst({ where: { OR: [{ id }, { requestNumber: id }] }, select: { inquiryId: true } }))?.inquiryId ?? null;
+    case 'thread': {
+      const thread = await prisma.technicalClarificationThread.findUnique({ where: { id }, select: { inquiryId: true, quotation: { select: { inquiryId: true } }, inquiryLine: { select: { inquiryId: true } } } });
+      return thread?.inquiryId ?? thread?.quotation?.inquiryId ?? thread?.inquiryLine?.inquiryId ?? null;
+    }
+    case 'case': {
+      const row = await prisma.customerServiceCase.findFirst({ where: { OR: [{ id }, { caseNumber: id }] }, select: { inquiryId: true, quotation: { select: { inquiryId: true } }, salesOrder: { select: { inquiryId: true } } } });
+      return row?.inquiryId ?? row?.quotation?.inquiryId ?? row?.salesOrder?.inquiryId ?? null;
+    }
   }
 }
 
-/** Every quotation a request names: in its path, and as inquiryId / quotationId in its query or body. */
+/** Every quotation a request names: in its path, and under the names of RECORD_FIELDS at the top of its query or body. */
 export function recordsNamedBy(path: string, query: unknown, body: unknown): NamedRecord[] {
-  const out: NamedRecord[] = [];
-  const add = (kind: NamedRecord['kind'], value: unknown) => {
-    if (typeof value === 'string' && value.trim()) out.push({ kind, id: value.trim() });
+  const out = new Map<string, NamedRecord>();
+  const add = (kind: RecordKind, value: unknown) => {
+    for (const one of Array.isArray(value) ? value : [value]) {
+      const id = typeof one === 'string' || typeof one === 'number' ? String(one).trim() : '';
+      if (id) out.set(`${kind}|${id}`, { kind, id });
+    }
   };
-  const hit = RECORD_PATHS.find(([p]) => p.test(path));
-  if (hit) add(hit[1], decoded(hit[0].exec(path)![1]));
+  const clean = path.replace(/\/{2,}/g, '/');
+  const hit = RECORD_PATHS.find(([p]) => p.test(clean));
+  if (hit) add(hit[1], decoded(hit[0].exec(clean)![1]));
   for (const source of [query, body]) {
     if (!source || typeof source !== 'object') continue;
-    const values = source as Record<string, unknown>;
-    add('inquiry', values.inquiryId);
-    add('quotation', values.quotationId);
+    for (const [name, value] of Object.entries(source)) {
+      const field = RECORD_FIELDS.find(([p]) => p.test(name));
+      if (field) add(field[1], value);
+    }
   }
-  return out;
+  return [...out.values()];
 }
 
 async function salesMayUse(actor: RequestActor, records: NamedRecord[], mode: SalesScopeMode): Promise<boolean> {
+  if (records.length > MOST_RECORDS) return false;
   for (const record of records) {
     const inquiryId = await inquiryOf(record);
     if (inquiryId && !(await maySalesUseInquiry(actor, inquiryId, mode))) return false;
@@ -114,8 +160,12 @@ export function createAccessGate(options: AccessGateOptions = {}) {
         return res.status(answer.status).json({ error: answer.message, code: answer.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN' });
       }
       const path = normalizeApiPath(req.path);
+      if (actor.userType === 'customer') {
+        const right = customerRightFor(req.method, path);
+        if (right && !(await customerMay(actor, right))) return res.status(403).json({ error: `Customer portal permission required: ${right}`, code: 'FORBIDDEN' });
+      }
       if (isLimitedToSales(actor) && !OWN_RULE.test(path)) {
-        const reads = req.method === 'GET' || req.method === 'HEAD' || CALCULATES.test(path);
+        const reads = req.method === 'GET' || req.method === 'HEAD' || CALCULATES.test(path) || REGION_WORK.test(path);
         // The id is taken from the path as it was sent: ids and numbers are compared as they are written.
         const records = recordsNamedBy(req.path.replace(/\/+$/, ''), req.query, req.body);
         if (!(await salesMayUse(actor, records, reads ? 'read' : 'write'))) {

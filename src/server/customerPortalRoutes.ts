@@ -9,6 +9,7 @@ import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippi
 import {
   assertCustomerPortalPermission,
   assertCustomerPortalPermissionCode,
+  customerMay,
   ensureDefaultCustomerPortalPermissions,
   resolveCustomerPortalPermissions,
   type CustomerPortalPermissionCode,
@@ -45,9 +46,7 @@ async function requireCustomerActor(authorization: string | undefined, res: Resp
 
 /** The company's owner decides what each of its users may open; a page asks before it reads. */
 async function mayRead(actor: RequestActor, code: CustomerPortalPermissionCode, res: Response): Promise<boolean> {
-  if ((await resolveCustomerPortalPermissions(actor)).includes(code)) return true;
-  // A user whose rights nobody has set yet has the usual ones (they are written the first time somebody opens the page of users).
-  if (!(await getPrisma()?.customerUserPermission.count({ where: { customerUser: { userAccountId: actor.id } } }))) return true;
+  if (await customerMay(actor, code)) return true;
   res.status(403).json({ error: `Customer portal permission required: ${code}`, code: 'FORBIDDEN' });
   return false;
 }

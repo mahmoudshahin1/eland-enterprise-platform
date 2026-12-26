@@ -9,6 +9,7 @@
  *   PATCH /api/crm/activities/:id/complete mark a task done
  */
 import { Router } from 'express';
+import { salesRecordWhere } from './salesRecordScope';
 import { DomainError, issue } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { assertCanManageInquiry } from './rbac';
@@ -102,7 +103,7 @@ crmRouter.get('/accounts', async (req, res) => {
 
 crmRouter.get('/accounts/:customerId', async (req, res) => {
   try {
-    await requireInternal(req);
+    const actor = await requireInternal(req);
     const prisma = requirePrisma();
     const c = await prisma.customer.findUnique({
       where: { id: req.params.customerId },
@@ -115,7 +116,7 @@ crmRouter.get('/accounts/:customerId', async (req, res) => {
     });
     if (!c) throw issue('NOT_FOUND', 'Customer not found.');
     const inquiries = await prisma.commercialInquiry.findMany({
-      where: { customerMasterId: c.id, isCurrent: true },
+      where: { AND: [{ customerMasterId: c.id, isCurrent: true }, (await salesRecordWhere(actor)) ?? {}] },
       orderBy: { createdAt: 'desc' },
       take: 10,
       select: { id: true, inquiryNumber: true, status: true, projectName: true, createdAt: true },
