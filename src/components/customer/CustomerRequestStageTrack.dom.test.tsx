@@ -54,13 +54,13 @@ describe('Where your request is (customer header)', { skip }, () => {
     assert.match(track.textContent || '', /Where your request is/);
     const steps = Array.from(track.querySelectorAll('li')).map((li) => [li.textContent?.trim(), li.getAttribute('data-state')]);
     assert.deepEqual(steps, [
-      ['Received', 'done'],
-      ['Technical review', 'done'],
-      ['Costing', 'current'],
-      ['Preparing your offer', 'upcoming'],
-      ['Offer sent', 'upcoming'],
+      ['Received (done)', 'done'],
+      ['Technical review (done)', 'done'],
+      ['Costing (now)', 'now'],
+      ['Preparing your offer', 'todo'],
+      ['Offer sent', 'todo'],
     ]);
-    assert.equal(track.querySelector('[aria-current="step"]')?.textContent?.trim(), 'Costing');
+    assert.equal(track.querySelector('[aria-current="step"]')?.textContent?.trim(), 'Costing (now)');
     assert.equal(ui.byTestId('customer-request-stage-line').textContent, 'With Costing now.');
     await ui.unmount();
   });
@@ -104,7 +104,7 @@ describe('Where your request is (customer header)', { skip }, () => {
     await ui.click(ui.button('Send to Sales'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="customer-request-stage"]')), 'the stage after the action');
     assert.deepEqual(reads, ['inq1']);
-    assert.equal(ui.host.querySelector('[aria-current="step"]')?.textContent?.trim(), 'Received');
+    assert.equal(ui.byTestId('customer-request-stage').querySelector('[aria-current="step"]')?.textContent?.trim(), 'Received (now)');
     assert.equal(ui.byTestId('customer-request-stage-line').textContent, 'With Sales now.');
     await ui.unmount();
   });

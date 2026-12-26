@@ -1,23 +1,24 @@
 import React from 'react';
 import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
 import type { CounterTone, FlowCounters, QuotationPriority } from '../../services/quotationFlowApiService';
 import { formatWorkingDays } from '../../utils/plainCounts';
 
 /** Urgent stands out in the brand orange; Normal stays quiet. */
 export const PriorityBadge: React.FC<{ priority: QuotationPriority }> = ({ priority }) =>
   priority === 'URGENT' ? (
-    <span className="inline-flex items-center border border-accent-500 bg-accent-500 px-2 py-0.5 text-[11px] font-bold text-white">Urgent</span>
+    <span className="inline-flex items-center rounded-chip bg-accent-500 px-[9px] py-0.5 text-[12px] font-bold text-black">Urgent</span>
   ) : (
-    <span className="inline-flex items-center border border-line px-2 py-0.5 text-[11px] text-slate-600">Normal</span>
+    <Badge>Normal</Badge>
   );
 
 const TONE_CLASS: Record<CounterTone, string> = {
-  ON_TIME: 'border-brand-500 text-brand-500 bg-white',
-  LATE: 'border-red-600 bg-red-600 text-white',
-  DONE: 'border-green-600 bg-green-600 text-white',
-  DONE_LATE: 'border-red-600 bg-white text-red-700',
-  PAUSED: 'border-slate-400 bg-slate-100 text-slate-700',
-  NOT_STARTED: 'border-line bg-white text-slate-500',
+  ON_TIME: 'bg-tint text-brand-500',
+  LATE: 'bg-late text-white',
+  DONE: 'bg-success-50 text-success-500',
+  DONE_LATE: 'bg-late-tint text-late',
+  PAUSED: 'bg-warning-50 text-warning-700',
+  NOT_STARTED: 'bg-brand-50 text-muted',
 };
 
 const TONE_LABEL: Record<CounterTone, string> = {
@@ -34,7 +35,7 @@ const days = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} d`;
 /** The Technical Office round counter: 3 working days, red when late, green when done. */
 export const TechnicalOfficeCounter: React.FC<{ counters: FlowCounters; compact?: boolean }> = ({ counters, compact }) => (
   <span
-    className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${TONE_CLASS[counters.technicalOfficeTone]}`}
+    className={`inline-flex items-center gap-1 rounded-chip px-[9px] py-0.5 text-[12px] font-semibold tabular-nums ${TONE_CLASS[counters.technicalOfficeTone]}`}
     title={`Technical Office: ${formatWorkingDays(counters.technicalOfficeWorkingDays)} of ${counters.technicalOfficeDueDays} working days (${TONE_LABEL[counters.technicalOfficeTone]}). Hold and time with Sales are not counted.`}
   >
     {days(counters.technicalOfficeWorkingDays)} / {counters.technicalOfficeDueDays}
@@ -45,24 +46,24 @@ export const TechnicalOfficeCounter: React.FC<{ counters: FlowCounters; compact?
 /** The big counter (since the first version) and one small counter per department. */
 export const FlowCountersPanel: React.FC<{ counters: FlowCounters }> = ({ counters }) => (
   <div className="flex flex-wrap items-stretch gap-2" data-testid="flow-counters">
-    <div className="border border-brand-500 bg-brand-500 px-3 py-2 text-white">
-      <div className="text-[11px] opacity-80">Since created</div>
+    <div className="rounded-field border border-line-strong bg-tint px-3 py-2 text-brand-500">
+      <div className="text-[12px] text-muted">Since created</div>
       <div className="text-xl font-bold tabular-nums">{days(counters.totalWorkingDays)}</div>
     </div>
-    <div className="border border-line bg-white px-3 py-2">
-      <div className="text-[11px] text-slate-500">Technical Office round</div>
+    <div className="rounded-field border border-line bg-white px-3 py-2">
+      <div className="text-[12px] text-muted">Technical Office round</div>
       <TechnicalOfficeCounter counters={counters} />
     </div>
     {(['SALES', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING'] as const).map((d) => (
-      <div key={d} className="border border-line bg-white px-3 py-2">
-        <div className="text-[11px] text-slate-500">{d === 'TECHNICAL_OFFICE' ? 'Technical Office' : d.charAt(0) + d.slice(1).toLowerCase()}</div>
+      <div key={d} className="rounded-field border border-line bg-white px-3 py-2">
+        <div className="text-[12px] text-muted">{d === 'TECHNICAL_OFFICE' ? 'Technical Office' : d.charAt(0) + d.slice(1).toLowerCase()}</div>
         <div className="font-semibold tabular-nums text-ink">{days(counters.departmentWorkingDays[d])}</div>
       </div>
     ))}
     {counters.holdWorkingDays > 0 && (
-      <div className="border border-line bg-slate-50 px-3 py-2">
-        <div className="text-[11px] text-slate-500">On hold</div>
-        <div className="font-semibold tabular-nums text-slate-700">{days(counters.holdWorkingDays)}</div>
+      <div className="rounded-field border border-line bg-brand-50 px-3 py-2">
+        <div className="text-[12px] text-muted">On hold</div>
+        <div className="font-semibold tabular-nums text-ink">{days(counters.holdWorkingDays)}</div>
       </div>
     )}
   </div>
@@ -96,13 +97,12 @@ export const STATUS_DOT_COLOR: Record<string, string> = {
 };
 
 export const StatusDot: React.FC<{ toStatus: string; label: string }> = ({ toStatus, label }) => (
-  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-slate-800" data-status={toStatus}>
+  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-ink" data-status={toStatus}>
     <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STATUS_DOT_COLOR[toStatus] ?? '#94a3b8' }} aria-hidden />
     {label}
   </span>
 );
 
-/** Simple pager for the server-side paged lists. */
 /**
  * Previous / Next under a list. `maxPage` is the deepest page the server serves (the Assign screen
  * stops at a fixed depth): the pager stops there and asks to narrow the filter for the rest.
@@ -111,15 +111,15 @@ export const Pager: React.FC<{ page: number; pageSize: number; total: number; on
   const all = Math.max(1, Math.ceil(total / pageSize));
   const pages = maxPage ? Math.min(all, maxPage) : all;
   return (
-    <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2 text-[13px] text-slate-600">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-[18px] py-3 text-[13px] text-muted">
       <span className="tabular-nums">
         {total === 0 ? 'No quotations' : `${(page - 1) * pageSize + 1}–${Math.min(total, page * pageSize)} of ${total}`}
         {pages < all && <span className="ml-2 text-[12px] text-warning-700" data-testid="pager-narrow">Showing the first {pages} pages: narrow the filter to see the rest.</span>}
       </span>
       <div className="flex gap-2">
-        <button type="button" className="eq-btn2" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
+        <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
         <span className="self-center tabular-nums">Page {page} of {pages}</span>
-        <button type="button" className="eq-btn2" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</button>
+        <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
       </div>
     </div>
   );

@@ -44,8 +44,8 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
   if (!actions.length) {
     return (
       <div className="rounded-panel border border-slate-200 bg-white p-4">
-        <h3 className="font-bold text-slate-800">Commercial Offer</h3>
-        <p className="mt-1 text-[11px] text-slate-500">
+        <h3 className="font-semibold text-slate-800">Commercial Offer</h3>
+        <p className="mt-1 text-[12px] text-muted">
           PDF download is temporarily unavailable. Technical documents stay in this tab.
         </p>
       </div>
@@ -71,8 +71,8 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
   return (
     <div className="rounded-panel border border-slate-200 bg-white p-4 space-y-3">
       <div>
-        <h3 className="font-bold text-slate-800">Commercial Offer</h3>
-        <p className="mt-0.5 text-[11px] text-slate-500">
+        <h3 className="font-semibold text-slate-800">Commercial Offer</h3>
+        <p className="mt-0.5 text-[12px] text-muted">
           Energya technical and commercial quotation. Generated from the server-side document engine.
         </p>
       </div>
@@ -85,7 +85,7 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
             disabled={!hasOffer || !jwtToken || downloadingId === action.id}
             title={hasOffer ? '' : 'Available once the commercial offer is prepared'}
             onClick={() => void handleDownload(action.id, action.draft)}
-            className="inline-flex items-center gap-1.5 rounded-btn border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            className="eq-btn2 min-h-[34px] px-3 text-[13px]"
           >
             <Download className="h-3.5 w-3.5" />
             {downloadingId === action.id ? 'Preparing...' : action.label}
@@ -93,7 +93,7 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
         ))}
       </div>
       {downloadError && (
-        <p role="alert" className="text-xs text-red-700">
+        <p role="alert" className="text-[13px] text-red-700">
           {downloadError}
         </p>
       )}

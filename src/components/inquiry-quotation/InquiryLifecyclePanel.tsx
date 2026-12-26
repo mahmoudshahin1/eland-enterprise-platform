@@ -1,18 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { InquiryLifecycle, LifecyclePhase } from '../../domain/inquiryLifecycle';
+import { Badge, Steps, type BadgeTone, type StepItem } from '../ui';
 
 /**
  * rc7 "Workflow status & lifecycle" of one inquiry / order: a stage track over the eight phases, who holds it now,
  * and the dated history of every step (from GET /api/inquiry-lifecycle/:id). Opened from the inquiry's Workflow tab
  * and from every sales order / release row ("Workflow").
  */
-const STATE_STYLE: Record<LifecyclePhase['state'], { border: string; bg: string; chip: string; chipFg: string; label: string }> = {
-  done: { border: '#0050a2', bg: '#eef4fa', chip: '#0050a2', chipFg: '#fff', label: 'Done' },
-  current: { border: '#f05335', bg: '#fff', chip: '#fcddd7', chipFg: '#000', label: 'Now' },
-  blocked: { border: '#b93a22', bg: '#fff', chip: '#b93a22', chipFg: '#fff', label: 'Stopped' },
-  pending: { border: '#ccdcec', bg: '#fff', chip: '#eef4fa', chipFg: '#003d7c', label: 'Upcoming' },
-  skipped: { border: '#ccdcec', bg: '#fafcfe', chip: '#ffffff', chipFg: '#3373b5', label: 'Not needed' },
-};
+const STATE_WORD: Record<LifecyclePhase['state'], string> = { done: 'Done', current: 'Now', blocked: 'Stopped', pending: 'Upcoming', skipped: 'Not needed' };
+const STATE_TONE: Record<LifecyclePhase['state'], BadgeTone> = { done: 'success', current: 'info', blocked: 'error', pending: 'neutral', skipped: 'neutral' };
+const STEP_STATE: Record<LifecyclePhase['state'], StepItem['state']> = { done: 'done', current: 'now', blocked: 'now', pending: 'todo', skipped: 'todo' };
 
 const stamp = (v: string | null) =>
   v ? new Date(v).toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -53,7 +50,7 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
     if (data && open == null) setOpen(data.currentPhase);
   }, [data, open]);
 
-  if (error) return <p className="m-4 border border-accent-500 bg-accent-50 px-3 py-2 text-[13px]">{error}</p>;
+  if (error) return <p className="m-4 rounded-field border border-red-200 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600">{error}</p>;
   if (!data) return <p className="eq-muted p-4">Loading workflow status…</p>;
 
   const allEvents = data.phases
@@ -77,61 +74,44 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
           )}
         </div>
         <div className="min-w-[200px]">
-          <div className="flex justify-between text-[12px] text-brand-700">
+          <div className="flex justify-between text-[13px] text-muted">
             <span>Progress</span>
             <strong>{data.progressPercent}%</strong>
           </div>
-          <div className="mt-1 h-2 bg-line">
-            <div className="h-2 bg-brand-500" style={{ width: `${data.progressPercent}%` }} />
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-brand-50">
+            <div className="h-full rounded-full bg-success-500" style={{ width: `${data.progressPercent}%` }} />
           </div>
-          <button type="button" className="mt-2 text-[12px] text-brand-500 underline" onClick={() => void load()}>
+          <button type="button" className="eq-link mt-2 text-[13px]" onClick={() => void load()}>
             Refresh
           </button>
         </div>
       </div>
 
-      <ol className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8" aria-label="Lifecycle phases">
-        {data.phases.map((p, i) => {
-          const st = STATE_STYLE[p.state];
-          const on = open === p.key;
-          return (
-            <li key={p.key}>
-              <button
-                type="button"
-                onClick={() => setOpen(on ? null : p.key)}
-                aria-expanded={on}
-                className="h-full w-full p-2.5 text-left"
-                style={{ border: `${p.state === 'current' || on ? 2 : 1}px solid ${on ? '#0050a2' : st.border}`, background: st.bg }}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] text-muted">{i + 1}</span>
-                  <span className="eq-chip" style={{ background: st.chip, color: st.chipFg, border: p.state === 'skipped' ? '1px dashed #99b9da' : undefined }}>
-                    {st.label}
-                  </span>
-                </div>
-                <strong className="mt-1 block text-[13px] text-brand-700">{p.title}</strong>
-                <span className="mt-0.5 block text-[11px] leading-snug text-ink">{p.summary}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      {/* The eight phases on the shared Steps: press one to read its details below. */}
+      <Steps
+        label="Lifecycle phases"
+        onPick={(i) => setOpen(open === data.phases[i].key ? null : data.phases[i].key)}
+        items={data.phases.map((p) => ({ title: p.title, state: STEP_STATE[p.state], note: STATE_WORD[p.state] }))}
+      />
 
       {open && (() => {
         const p = data.phases.find((x) => x.key === open);
         if (!p) return null;
         const d = duration(p.startedAt, p.finishedAt);
         return (
-          <section className="border border-line p-4" aria-label={`${p.title} details`}>
+          <section className="rounded-panel border border-line p-4" aria-label={`${p.title} details`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-brand-500">{p.title}</h3>
-              <span className="text-[12px] text-muted">
+              <h3 className="eq-h2 flex flex-wrap items-center gap-2">
+                {p.title} <Badge tone={STATE_TONE[p.state]}>{STATE_WORD[p.state]}</Badge>
+              </h3>
+              <span className="text-[13px] text-muted">
                 Owner: <strong className="text-ink">{p.owner}</strong>
                 {p.startedAt ? ` · started ${stamp(p.startedAt)}` : ''}
                 {p.finishedAt ? ` · finished ${stamp(p.finishedAt)}` : ''}
                 {d ? ` · ${p.finishedAt ? 'took' : 'open for'} ${d}` : ''}
               </span>
             </div>
+            {p.summary && <p className="mt-1 break-words text-[14px] text-ink">{p.summary}</p>}
             {p.events.length === 0 ? (
               <p className="mt-2 text-[13px] text-muted">Nothing recorded for this phase yet.</p>
             ) : (
@@ -151,11 +131,11 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
         );
       })()}
 
-      <details className="border border-line">
+      <details className="rounded-panel border border-line">
         <summary className="cursor-pointer px-4 py-2.5 text-[13px] font-semibold text-brand-700">Full history ({allEvents.length} steps)</summary>
         <ul className="divide-y divide-line px-4 pb-3">
           {allEvents.map((e, i) => (
-            <li key={i} className="grid grid-cols-[150px_120px_minmax(0,1fr)] gap-2 py-1.5 text-[12px]">
+            <li key={i} className="grid gap-x-3 py-2 text-[13px] sm:grid-cols-[160px_130px_minmax(0,1fr)]">
               <span className="text-muted">{stamp(e.at)}</span>
               <span className="font-semibold text-brand-700">{e.phase}</span>
               <span>

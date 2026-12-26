@@ -1,6 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 
 interface Props {
   children: ReactNode;
@@ -37,41 +37,23 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="p-6 my-4 rounded-panel bg-rose-50 border border-rose-200 text-rose-950 shadow-sm max-w-3xl mx-auto space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-field bg-rose-100 text-rose-600 flex items-center justify-center font-bold">
-              <AlertTriangle className="w-6 h-6" />
+        <Card
+          role="alert"
+          className="my-4 max-w-3xl"
+          title={this.props.fallbackTitle || 'Something went wrong on this page'}
+          footer={
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => window.location.reload()}>Reload page</Button>
+              <Button variant="secondary" onClick={this.handleReset}>
+                Try again
+              </Button>
             </div>
-            <div>
-              <h3 className="font-bold text-base text-rose-900">
-                {this.props.fallbackTitle || 'Component Encountered an Issue'}
-              </h3>
-              <p className="text-xs text-rose-700 mt-0.5">
-                {this.state.error?.message || 'An unexpected rendering error occurred in this view.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="pt-2 flex items-center gap-3">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={this.handleReset}
-              className="bg-rose-600 hover:bg-rose-700 text-white font-bold"
-            >
-              <RefreshCw className="w-4 h-4 me-1.5" />
-              Reset & Try Again
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => window.location.reload()}
-              className="bg-white border-rose-200 text-rose-800"
-            >
-              Reload Page
-            </Button>
-          </div>
-        </div>
+          }
+        >
+          <p className="break-words text-[14px] text-error-600">
+            {this.state.error?.message || 'An unexpected error occurred on this page.'}
+          </p>
+        </Card>
       );
     }
 

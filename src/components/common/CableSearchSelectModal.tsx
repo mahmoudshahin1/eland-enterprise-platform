@@ -368,15 +368,15 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                     <td className="whitespace-nowrap">{formatCatalogCores(c.display.cores)}</td>
                     <td className="whitespace-nowrap">{c.display.standard || '—'}</td>
                     <td>
-                      <button type="button" className="border border-line-strong px-2 py-1 text-[12px] font-semibold text-brand-500" onClick={() => setTdsOpenFor(c.materialNumber)}>
+                      <button type="button" className="eq-btn2 min-h-[34px] px-3 text-[13px]" onClick={() => setTdsOpenFor(c.materialNumber)}>
                         TDS
                       </button>
                     </td>
                     <td className="whitespace-nowrap">
-                      <button type="button" className="me-1 border border-line-strong px-2.5 py-1 text-[12px] font-semibold text-brand-500" onClick={() => setViewing(c)}>
+                      <button type="button" className="eq-btn2 min-h-[34px] px-3 text-[13px] me-1" onClick={() => setViewing(c)}>
                         View
                       </button>
-                      <button type="button" className="bg-brand-500 px-3 py-1 text-[12px] font-semibold text-white" onClick={() => addProduct(c)}>
+                      <button type="button" className="eq-btn min-h-[34px] px-3 text-[13px]" onClick={() => addProduct(c)}>
                         Add
                       </button>
                     </td>
@@ -418,7 +418,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
               </button>
               <button
                 type="button"
-                className="bg-brand-500 px-4 py-1.5 text-[13px] font-bold text-white disabled:opacity-60"
+                className="eq-btn min-h-[34px] px-3 text-[13px]"
                 onClick={() => void addPicked()}
                 disabled={addingMany}
                 data-testid="cable-select-add"

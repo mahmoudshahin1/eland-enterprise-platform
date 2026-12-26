@@ -109,7 +109,7 @@ export function WorkflowStatusWorkspaceTab({
 
   if (loading && !workflow) {
     return (
-      <div className="p-8 text-center text-slate-500 text-xs">
+      <div className="p-8 text-center text-muted text-[13px]">
         <RefreshCw className="h-5 w-5 animate-spin mx-auto text-brand-500 mb-2" />
         <p>Loading workflow status and stage timings…</p>
       </div>
@@ -118,10 +118,10 @@ export function WorkflowStatusWorkspaceTab({
 
   if (error && !workflow) {
     return (
-      <div className="p-6 m-4 rounded-panel bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-3">
+      <div className="p-6 m-4 rounded-panel bg-amber-50 border border-amber-200 text-amber-900 text-[13px] flex items-start gap-3">
         <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
         <div>
-          <h4 className="font-bold text-amber-800">Workflow Instance Not Found</h4>
+          <h4 className="font-semibold text-amber-800">Workflow Instance Not Found</h4>
           <p className="mt-1 text-amber-700">
             {error || 'No active workflow instance is linked to this inquiry.'}
           </p>
@@ -145,29 +145,29 @@ export function WorkflowStatusWorkspaceTab({
   const startedAt = currentStageTiming?.startedAt || workflow?.startedAt;
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 text-xs text-slate-700 font-sans">
+    <div className="p-4 sm:p-6 space-y-6 text-[13px] text-slate-700 font-sans">
       {/* Top Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <div>
           <div className="flex items-center gap-2">
             <GitBranch className="h-4 w-4 text-brand-600" />
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900">
               Workflow Status & Lifecycle Tracking
             </h2>
-            <span className="px-2 py-0.5 text-[10px] font-mono bg-brand-50 text-brand-700 border border-brand-200">
+            <span className="px-2 py-0.5 text-[12px] tabular-nums bg-brand-50 text-brand-700 border border-brand-200">
               {workflow?.templateCode || 'STANDARD_INQUIRY_V1'}
             </span>
           </div>
-          <p className="text-slate-500 text-[11px] mt-0.5">
+          <p className="text-muted text-[12px] mt-0.5">
             Real-time lifecycle tracking, stage durations, and multi-department governance for{' '}
-            <span className="font-mono font-semibold text-slate-700">{inquiryNumber}</span>
+            <span className="tabular-nums font-semibold text-slate-700">{inquiryNumber}</span>
           </p>
         </div>
         <button
           type="button"
           onClick={() => void loadData()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition-colors shadow-xs"
+          className="eq-btn2 min-h-[34px] px-3 text-[13px]"
           title="Refresh workflow data"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-brand-600' : ''}`} />
@@ -179,26 +179,26 @@ export function WorkflowStatusWorkspaceTab({
       <div className="rounded-panel border border-brand-200 bg-brand-50/70 via-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold text-brand-600">
+            <span className="text-[12px] font-semibold text-brand-600">
               Current Stage
             </span>
             <div className="flex items-center gap-2.5">
-              <span className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+              <span className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
                 {currentStepName}
               </span>
-              <span className="px-2.5 py-0.5 text-[11px] font-bold bg-brand-600 text-white shadow-xs">
+              <span className="px-2.5 py-0.5 text-[12px] font-semibold bg-brand-600 text-white shadow-xs">
                 {workflow?.status || 'ACTIVE'}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-slate-600 pt-1">
               <span className="flex items-center gap-1.5">
-                <User className="h-3.5 w-3.5 text-slate-400" />
+                <User className="h-3.5 w-3.5 text-muted" />
                 <span>Current Owner: </span>
                 <strong className="text-slate-800 font-semibold">{assigneeRole}</strong>
               </span>
               <span>•</span>
               <span className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-slate-400" />
+                <Clock className="h-3.5 w-3.5 text-muted" />
                 <span>Entered Stage: </span>
                 <span className="text-slate-800">{formatDateTime(startedAt)}</span>
               </span>
@@ -207,18 +207,18 @@ export function WorkflowStatusWorkspaceTab({
 
           <div className="flex items-center gap-3">
             <div className="rounded-panel border border-brand-200 bg-white px-4 py-2.5 text-center shadow-xs">
-              <span className="text-[10px] font-bold text-slate-400 block">
+              <span className="text-[12px] font-semibold text-muted block">
                 Elapsed in Stage
               </span>
-              <span className="text-sm font-black font-mono text-brand-700">
+              <span className="text-sm font-semibold tabular-nums text-brand-700">
                 {formatElapsed(elapsedSeconds)}
               </span>
             </div>
             <div className="rounded-panel border border-slate-200 bg-white px-4 py-2.5 text-center shadow-xs">
-              <span className="text-[10px] font-bold text-slate-400 block">
+              <span className="text-[12px] font-semibold text-muted block">
                 Total Elapsed
               </span>
-              <span className="text-sm font-black font-mono text-slate-800">
+              <span className="text-sm font-semibold tabular-nums text-slate-800">
                 {formatElapsed(workflow?.totalDurationSeconds ?? elapsedSeconds)}
               </span>
             </div>
@@ -236,12 +236,12 @@ export function WorkflowStatusWorkspaceTab({
               return (
                 <span
                   key={step.stepCode}
-                  className={`rounded-chip px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  className={`rounded-chip px-2.5 py-1 text-[12px] font-medium transition-colors ${
                     isActive
-                      ? 'border border-brand-600 bg-brand-600 text-white font-bold shadow-xs'
+                      ? 'border border-brand-600 bg-brand-600 text-white font-semibold shadow-xs'
                       : isCompleted
                         ? 'border border-emerald-300 bg-emerald-50 text-emerald-800'
-                        : 'border border-slate-200 bg-white/70 text-slate-400'
+                        : 'border border-slate-200 bg-white/70 text-muted'
                   }`}
                 >
                   {isCompleted ? '✓ ' : ''}
@@ -258,19 +258,19 @@ export function WorkflowStatusWorkspaceTab({
         <div className="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-slate-600" />
-            <h3 className="font-bold text-slate-800 text-xs">
+            <h3 className="font-semibold text-slate-800 text-[13px]">
               Stage History & Durations
             </h3>
           </div>
-          <span className="text-[11px] text-slate-500">
-            Recorded via server-side <code className="font-mono text-slate-700">WorkflowStageTiming</code>
+          <span className="text-[12px] text-muted">
+            Recorded via server-side <code className="tabular-nums text-slate-700">WorkflowStageTiming</code>
           </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-semibold text-slate-600">
+              <tr className="border-b border-slate-200 bg-slate-50/50 text-[12px] font-semibold text-slate-600">
                 <th className="py-2.5 px-4">Stage / Department</th>
                 <th className="py-2.5 px-4">Responsible Actor</th>
                 <th className="py-2.5 px-4">Entry Date & Time</th>
@@ -282,7 +282,7 @@ export function WorkflowStatusWorkspaceTab({
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {(!workflow?.stageTimings || workflow.stageTimings.length === 0) ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-slate-400">
+                  <td colSpan={6} className="py-6 text-center text-muted">
                     No stage timings recorded yet for this inquiry.
                   </td>
                 </tr>
@@ -306,12 +306,12 @@ export function WorkflowStatusWorkspaceTab({
                           ) : (
                             <span className="h-2 w-2 rounded-chip bg-slate-300" />
                           )}
-                          <span className={isCurrent ? 'font-bold text-brand-900' : 'text-slate-800'}>
+                          <span className={isCurrent ? 'font-semibold text-brand-900' : 'text-slate-800'}>
                             {timing.name || timing.stepCode}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-slate-600 font-mono text-[11px]">
+                      <td className="py-3 px-4 text-slate-600 tabular-nums text-[12px]">
                         {timing.owner || (isCurrent ? assigneeRole : '—')}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
@@ -322,20 +322,20 @@ export function WorkflowStatusWorkspaceTab({
                           <span className="italic text-brand-600 font-medium">In Progress…</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold text-slate-800">
+                      <td className="py-3 px-4 text-right tabular-nums font-semibold text-slate-800">
                         {formatElapsed(duration)}
                       </td>
                       <td className="py-3 px-4 text-center">
                         {isCurrent ? (
-                          <span className="inline-block px-2 py-0.5 text-[10px] font-bold bg-brand-100 text-brand-800 border border-brand-200">
+                          <span className="inline-block px-2 py-0.5 text-[12px] font-semibold bg-brand-100 text-brand-800 border border-brand-200">
                             Current
                           </span>
                         ) : timing.completedAt ? (
-                          <span className="inline-block px-2 py-0.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          <span className="inline-block px-2 py-0.5 text-[12px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
                             Completed
                           </span>
                         ) : (
-                          <span className="inline-block px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-600">
+                          <span className="inline-block px-2 py-0.5 text-[12px] font-semibold bg-slate-100 text-slate-600">
                             Pending
                           </span>
                         )}
@@ -349,7 +349,7 @@ export function WorkflowStatusWorkspaceTab({
         </div>
 
         {/* Explicit Operational Notice: First-Opened Limitation */}
-        <div className="p-3.5 bg-amber-50/70 border-t border-amber-200/70 text-amber-900 text-[11px] flex items-start gap-2.5">
+        <div className="p-3.5 bg-amber-50/70 border-t border-amber-200/70 text-amber-900 text-[12px] flex items-start gap-2.5">
           <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
           <p className="leading-relaxed">
             <strong>Operational Notice:</strong> The system precisely records server timestamps for stage entry and stage completion to the second.
@@ -363,12 +363,12 @@ export function WorkflowStatusWorkspaceTab({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <RotateCcw className="h-4 w-4 text-slate-600" />
-            <h3 className="font-bold text-slate-800 text-xs">
+            <h3 className="font-semibold text-slate-800 text-[13px]">
               Change Requests History
             </h3>
           </div>
-          <span className="text-[11px] text-slate-400">
-            Filtered from <code className="font-mono text-slate-600">WorkflowEvent</code> (RETURN_* only)
+          <span className="text-[12px] text-muted">
+            Filtered from <code className="tabular-nums text-slate-600">WorkflowEvent</code> (RETURN_* only)
           </span>
         </div>
 
@@ -376,7 +376,7 @@ export function WorkflowStatusWorkspaceTab({
           <div className="rounded-panel border border-dashed border-slate-200 p-6 text-center">
             <RotateCcw className="h-6 w-6 text-slate-300 mx-auto mb-1.5" />
             <p className="font-semibold text-slate-700">No change requests recorded for this inquiry yet</p>
-            <p className="text-slate-400 text-[11px] mt-0.5">
+            <p className="text-muted text-[12px] mt-0.5">
               When any department returns the inquiry for technical or pricing revisions, reason details and notes will be recorded here.
             </p>
           </div>
@@ -391,10 +391,10 @@ export function WorkflowStatusWorkspaceTab({
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-amber-900">
+                      <span className="font-semibold text-amber-900">
                         {String(payload.transitionCode || 'RETURN')}
                       </span>
-                      <span className="text-slate-400 text-[11px]">
+                      <span className="text-muted text-[12px]">
                         ({cr.fromStepCode} → {cr.toStepCode})
                       </span>
                     </div>
@@ -403,11 +403,11 @@ export function WorkflowStatusWorkspaceTab({
                         Reason: {String(payload.reason)}
                       </p>
                     )}
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-[12px] text-muted mt-0.5">
                       Requested by <strong className="text-slate-700">{cr.actorName || 'User'}</strong>
                     </p>
                   </div>
-                  <div className="text-right text-[11px] text-slate-500">
+                  <div className="text-right text-[12px] text-muted">
                     {formatDateTime(cr.createdAt)}
                   </div>
                 </div>
@@ -419,14 +419,14 @@ export function WorkflowStatusWorkspaceTab({
 
       {/* Section D: Link to Full Audit Trail */}
       {onSelectTab && (
-        <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 text-xs">
-          <span className="text-slate-500">
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 text-[13px]">
+          <span className="text-muted">
             For comprehensive activity logs, audit events, and administrative trail:
           </span>
           <button
             type="button"
             onClick={() => onSelectTab('audit')}
-            className="inline-flex items-center gap-1.5 font-bold text-brand-600 hover:text-brand-800 hover:underline transition-colors"
+            className="inline-flex items-center gap-1.5 font-semibold text-brand-600 hover:text-brand-800 hover:underline transition-colors"
           >
             <span>View full audit trail</span>
             <ArrowRight className="h-3.5 w-3.5" />

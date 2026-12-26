@@ -115,10 +115,10 @@ export function DrumCuttingScheduleTable({
       {!compact && (
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
-          <h4 className="font-bold text-slate-900 text-sm">
+          <h4 className="font-semibold text-slate-900 text-sm">
             Multi-Drum Cutting Schedule Lines
           </h4>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <p className="text-[12px] text-muted mt-0.5">
             Define distinct drum sizes, drum quantities, cutting lengths, and drum tolerances per line.
           </p>
         </div>
@@ -127,7 +127,7 @@ export function DrumCuttingScheduleTable({
           onClick={onAddRow}
           disabled={addRowDisabled || disabled}
           title={addRowDisabled ? 'Complete a valid Drum Plan before adding another line.' : undefined}
-          className="px-4 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow flex items-center gap-1.5 self-start disabled:opacity-40 disabled:pointer-events-none transition-colors"
+          className="eq-btn self-start"
         >
           <Plus className="h-4 w-4" />
           Add Drum Line
@@ -136,7 +136,7 @@ export function DrumCuttingScheduleTable({
       )}
 
       {maxFeasibleAcrossAllDrums && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-field border border-blue-200 bg-blue-50/70 text-xs text-blue-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-field border border-blue-200 bg-blue-50/70 text-[13px] text-blue-900">
           <div className="flex items-center gap-2">
             <Info className="h-4 w-4 text-blue-600 shrink-0" />
             <span>
@@ -147,7 +147,7 @@ export function DrumCuttingScheduleTable({
               (based on Ø {cableDiameterMm} mm and {approxWeightKgKm.toLocaleString()} kg/km).
             </span>
           </div>
-          <span className="text-[11px] text-blue-600 font-medium">
+          <span className="text-[12px] text-blue-600 font-medium">
             Lengths above this will exceed drum payload or volumetric capacity.
           </span>
         </div>
@@ -155,7 +155,7 @@ export function DrumCuttingScheduleTable({
 
       {showCableTolerance && <div className="flex flex-wrap items-end gap-3 rounded-panel border border-slate-200 bg-slate-50 p-3">
         <label className="block space-y-1">
-          <span className="text-[10px] font-bold text-slate-500">
+          <span className="text-[12px] font-semibold text-muted">
             Cable Tolerance <span className="text-red-500">*</span>
           </span>
           <div className="relative w-36">
@@ -168,16 +168,16 @@ export function DrumCuttingScheduleTable({
               value={cableTolerancePercent}
               disabled={disabled}
               onChange={(e) => onCableToleranceChange(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-field pl-3 pr-7 py-2 font-mono font-bold text-sm text-brand-600 shadow-xs focus:ring-2 focus:ring-brand-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              className="w-full bg-white border border-slate-300 rounded-field pl-3 pr-7 py-2 tabular-nums font-semibold text-sm text-brand-600 shadow-xs focus:ring-2 focus:ring-brand-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
-            <span className="absolute right-2.5 top-2.5 text-xs font-bold text-brand-500 pointer-events-none">%</span>
+            <span className="absolute right-2.5 top-2.5 text-[13px] font-semibold text-brand-500 pointer-events-none">%</span>
           </div>
         </label>
         {orderRange && (
-          <div className="text-[11px] text-slate-600">
+          <div className="text-[12px] text-slate-600">
             <span className="font-semibold text-slate-800">Total Length (m):</span>{' '}
             {totalNominalM.toLocaleString()} m
-            <span className="text-slate-500"> (cutting length × number of drums)</span>
+            <span className="text-muted"> (cutting length × number of drums)</span>
             {' · '}
             [{orderRange.minM.toLocaleString()} m – {orderRange.maxM.toLocaleString()} m] with cable
             tolerance
@@ -186,9 +186,9 @@ export function DrumCuttingScheduleTable({
       </div>}
 
       <div className="overflow-x-auto border border-slate-200 rounded-panel shadow-sm">
-        <table className={`${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-xs border-collapse`}>
+        <table className={`${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-[13px] border-collapse`}>
           <thead>
-            <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+            <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
               <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 w-10 text-center align-bottom">#</th>
               {showCableDescription && (
                 <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 min-w-[180px] align-bottom">Cable Description</th>
@@ -213,7 +213,7 @@ export function DrumCuttingScheduleTable({
               <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 text-center w-16 align-bottom">Actions</th>
             </tr>
             {asymmetricDrumTolerance && (
-              <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
                 <th className={`px-3 pb-2 pt-0 text-center ${compact ? 'w-16 min-w-[64px]' : 'w-28 min-w-[108px]'}`}>+</th>
                 <th className={`px-3 pb-2 pt-0 text-center ${compact ? 'w-16 min-w-[64px]' : 'w-28 min-w-[108px]'}`}>−</th>
               </tr>
@@ -305,7 +305,7 @@ export function DrumCuttingScheduleTable({
                   key={row.id}
                   className="hover:bg-slate-50 transition-colors align-top"
                 >
-                  <td className="p-3 font-bold text-blue-600 text-center">{index + 1}</td>
+                  <td className="p-3 font-semibold text-blue-600 text-center">{index + 1}</td>
                   {showCableDescription && (
                     <td className="p-3 text-slate-700 font-semibold">{cableDescription}</td>
                   )}
@@ -329,7 +329,7 @@ export function DrumCuttingScheduleTable({
                     {master && (
                       <div className={compact ? 'mt-1.5 space-y-1' : 'mt-2 overflow-x-auto space-y-1'}>
                         {!compact && (
-                          <p className="text-[11px] font-semibold text-slate-600">
+                          <p className="text-[12px] font-semibold text-slate-600">
                             Material: {drumMaterialLabel(master)}
                           </p>
                         )}
@@ -346,7 +346,7 @@ export function DrumCuttingScheduleTable({
                         disabled={disabled}
                         onChange={(e) => onUpdateRow(row.id, { noOfDrums: e.target.value })}
                         aria-label={`Number of drums for row ${index + 1}`}
-                        className={`w-full bg-white border-slate-400 text-center font-mono font-bold text-slate-900 focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-field px-2 text-[13px]' : 'border-2 rounded-panel px-3 py-2.5 text-base shadow-xs'}`}
+                        className={`w-full bg-white border-slate-400 text-center tabular-nums font-semibold text-slate-900 focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-field px-2 text-[13px]' : 'border-2 rounded-panel px-3 py-2.5 text-base shadow-xs'}`}
                         placeholder="1"
                       />
                     </div>
@@ -359,7 +359,7 @@ export function DrumCuttingScheduleTable({
                         value={row.cuttingLengthM}
                         disabled={disabled}
                         onChange={(e) => onUpdateRow(row.id, { cuttingLengthM: e.target.value })}
-                        className={`w-full bg-white font-mono font-black transition-all focus:outline-none focus:ring-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-field pl-2 pr-7 text-[13px]' : 'border-2 rounded-panel pl-3 pr-8 py-2.5 text-base shadow-xs'} ${
+                        className={`w-full bg-white tabular-nums font-semibold transition-all focus:outline-none focus:ring-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-field pl-2 pr-7 text-[13px]' : 'border-2 rounded-panel pl-3 pr-8 py-2.5 text-base shadow-xs'} ${
                           isCriticalOverload
                             ? 'border-red-500 text-red-600 bg-red-50/40 focus:ring-red-400'
                             : isMildOverload
@@ -368,16 +368,16 @@ export function DrumCuttingScheduleTable({
                         }`}
                         placeholder="e.g. 1000"
                       />
-                      <span className="absolute right-3 top-2.5 text-xs font-bold text-slate-400 pointer-events-none">m</span>
+                      <span className="absolute right-3 top-2.5 text-[13px] font-semibold text-muted pointer-events-none">m</span>
                     </div>
                     {isCriticalOverload && rowMaxM && (
-                      <div className="mt-2 p-2.5 rounded-field bg-red-50 border border-red-200 text-[11px] text-red-700 space-y-1.5 animate-fade-in">
-                        <div className="flex items-start gap-1.5 font-bold leading-tight">
+                      <div className="mt-2 p-2.5 rounded-field bg-red-50 border border-red-200 text-[12px] text-red-700 space-y-1.5 animate-fade-in">
+                        <div className="flex items-start gap-1.5 font-semibold leading-tight">
                           <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600 mt-0.5" />
                           <span>Exceeds max drum capacity ({rowMaxM.toLocaleString()} m).</span>
                         </div>
                         {approxWeightKgKm > 0 && (
-                          <p className="text-[10px] text-red-600/90 leading-tight">
+                          <p className="text-[12px] text-red-600/90 leading-tight">
                             Cable weight ({Math.round((cuttingM * approxWeightKgKm) / 1000).toLocaleString()} kg) exceeds safe drum payload.
                           </p>
                         )}
@@ -390,7 +390,7 @@ export function DrumCuttingScheduleTable({
                                 cuttingLengthM: targetCuttingM,
                               });
                             }}
-                            className="w-full mt-1 px-2.5 py-1.5 rounded-btn bg-red-600 hover:bg-red-700 text-white font-bold text-[10px] flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                            className="eq-btn border-late bg-late hover:bg-red-700 min-h-[34px] px-3 text-[13px] w-full mt-1"
                           >
                             <Calculator className="h-3 w-3" />
                             Auto-split into {targetDrums} drums ({targetCuttingM.toLocaleString()} m each)
@@ -399,7 +399,7 @@ export function DrumCuttingScheduleTable({
                       </div>
                     )}
                     {isMildOverload && rowMaxM && (
-                      <div className="mt-2 p-2 rounded-field bg-amber-50 border border-amber-200 text-[11px] text-amber-800 animate-fade-in">
+                      <div className="mt-2 p-2 rounded-field bg-amber-50 border border-amber-200 text-[12px] text-amber-800 animate-fade-in">
                         <div className="flex items-start gap-1.5 font-semibold leading-tight">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
                           <span>
@@ -424,11 +424,11 @@ export function DrumCuttingScheduleTable({
                           readOnly={drumToleranceLocked}
                           title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                           onChange={(e) => onUpdateRow(row.id, { drumTolerancePercent: e.target.value })}
-                          className="w-full bg-white border border-slate-300 rounded-field pl-3 pr-7 py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          className="w-full bg-white border border-slate-300 rounded-field pl-3 pr-7 py-2 text-sm tabular-nums font-semibold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           placeholder="0"
                         />
                         {!compact && (
-                          <span className="absolute right-2.5 top-2.5 text-xs font-bold text-amber-500 pointer-events-none">%</span>
+                          <span className="absolute right-2.5 top-2.5 text-[13px] font-semibold text-amber-500 pointer-events-none">%</span>
                         )}
                       </div>
                     </td>
@@ -438,7 +438,7 @@ export function DrumCuttingScheduleTable({
                       <td className="p-3">
                         <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
                           {!compact && (
-                            <span className="absolute left-2.5 top-2.5 text-xs font-bold text-amber-600 pointer-events-none">+</span>
+                            <span className="absolute left-2.5 top-2.5 text-[13px] font-semibold text-amber-600 pointer-events-none">+</span>
                           )}
                           <input
                             type="number"
@@ -457,18 +457,18 @@ export function DrumCuttingScheduleTable({
                                 drumTolerancePercent: e.target.value,
                               })
                             }
-                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-field ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-field ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm tabular-nums font-semibold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (
-                            <span className="absolute right-2.5 top-2.5 text-xs font-bold text-amber-500 pointer-events-none">%</span>
+                            <span className="absolute right-2.5 top-2.5 text-[13px] font-semibold text-amber-500 pointer-events-none">%</span>
                           )}
                         </div>
                       </td>
                       <td className="p-3">
                         <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
                           {!compact && (
-                            <span className="absolute left-2.5 top-2.5 text-xs font-bold text-orange-600 pointer-events-none">−</span>
+                            <span className="absolute left-2.5 top-2.5 text-[13px] font-semibold text-orange-600 pointer-events-none">−</span>
                           )}
                           <input
                             type="number"
@@ -482,40 +482,40 @@ export function DrumCuttingScheduleTable({
                             readOnly={drumToleranceLocked}
                             title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                             onChange={(e) => onUpdateRow(row.id, { drumToleranceNegativePercent: e.target.value })}
-                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-field ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-field ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm tabular-nums font-semibold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (
-                            <span className="absolute right-2.5 top-2.5 text-xs font-bold text-orange-500 pointer-events-none">%</span>
+                            <span className="absolute right-2.5 top-2.5 text-[13px] font-semibold text-orange-500 pointer-events-none">%</span>
                           )}
                         </div>
                       </td>
                     </>
                   )}
-                  <td className="p-3 font-bold text-slate-900">
+                  <td className="p-3 font-semibold text-slate-900">
                     {capacity?.maximumUsableLengthMeters != null
                       ? `${capacity.maximumUsableLengthMeters.toLocaleString()} m`
                       : '—'}
                   </td>
                   <td className="p-3">
                     {lengthUtil == null ? (
-                      <span className="text-slate-400">—</span>
+                      <span className="text-muted">—</span>
                     ) : (
-                      <span className="font-bold">{lengthUtil.toFixed(1)}%</span>
+                      <span className="font-semibold">{lengthUtil.toFixed(1)}%</span>
                     )}
                   </td>
                   <td className="p-3">
                     {loadUtil == null ? (
-                      <span className="text-slate-400">—</span>
+                      <span className="text-muted">—</span>
                     ) : (
-                      <span className="font-bold">{loadUtil.toFixed(1)}%</span>
+                      <span className="font-semibold">{loadUtil.toFixed(1)}%</span>
                     )}
                   </td>
-                  <td className="p-3 font-bold text-slate-900">
+                  <td className="p-3 font-semibold text-slate-900">
                     {metrics ? (
                       <>
                         {metrics.nominalLineM.toLocaleString()} m
-                        <span className="block text-[10px] font-normal text-slate-500">
+                        <span className="block text-[12px] font-normal text-muted">
                           [{metrics.minLineM.toLocaleString()} m – {metrics.maxLineM.toLocaleString()} m]
                         </span>
                       </>
@@ -523,11 +523,11 @@ export function DrumCuttingScheduleTable({
                       '—'
                     )}
                   </td>
-                  <td className="p-3 font-bold text-slate-900">
+                  <td className="p-3 font-semibold text-slate-900">
                     {metrics && metrics.totalLineWeightKg > 0 ? (
                       <>
                         {Math.round(metrics.totalLineWeightKg).toLocaleString()} kg
-                        <span className="block text-[10px] text-slate-500">
+                        <span className="block text-[12px] text-muted">
                           ({Math.round(metrics.cableWeightPerDrumKg).toLocaleString()} kg/drum)
                         </span>
                       </>
@@ -542,7 +542,7 @@ export function DrumCuttingScheduleTable({
                       disabled={disabled || index === 0}
                       aria-label={`Delete drum line ${index + 1}`}
                       title={index === 0 ? 'The first drum line is required' : 'Delete drum line'}
-                      className="p-1 text-slate-400 hover:text-red-600 transition-colors disabled:opacity-30"
+                      className="p-1 text-muted hover:text-red-600 transition-colors disabled:opacity-30"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -554,7 +554,7 @@ export function DrumCuttingScheduleTable({
         </table>
       </div>
       {approxWeightKgKm > 0 ? (
-        <p className="text-[10px] text-slate-400">
+        <p className="text-[12px] text-muted">
           Cable weight = cutting length (m) × approx weight ({approxWeightKgKm.toLocaleString()} kg/km) ÷ 1000.
           {customerView
             ? 'Length / load utilization use native drum capacity (geo + MaxLoad), not Excel Capacity UOM.'
@@ -564,7 +564,7 @@ export function DrumCuttingScheduleTable({
             : 'Drum tolerance applies to nominal line length; cable tolerance applies to the full order length.'}
         </p>
       ) : (
-        <p className="text-[10px] text-amber-600">
+        <p className="text-[12px] text-amber-600">
           Approx weight (kg/km) not configured for this cable — weight and utilization cannot be calculated.
         </p>
       )}

@@ -43,13 +43,13 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
     : null;
 
   return (
-    <div className="space-y-3 text-xs">
+    <div className="space-y-3 text-[13px]">
       <div>
-        <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+        <h3 className="font-semibold text-slate-800 text-sm flex items-center gap-2">
           <Package className="h-4 w-4 text-blue-600" />
           Shipment status
         </h3>
-        <p className="text-slate-500 text-[11px] mt-0.5">
+        <p className="text-muted text-[12px] mt-0.5">
           Read-only governed container study status and persisted shipment results for this inquiry.
         </p>
       </div>
@@ -69,7 +69,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
         </p>
       ) : null}
       {view && view.groups.length === 0 && !view.shipmentCalculationRequired ? (
-        <p className="text-slate-500">No shipment groups are configured yet.</p>
+        <p className="text-muted">No shipment groups are configured yet.</p>
       ) : null}
       {view?.groups.map((group) => {
         const shipmentPresentation = formatCustomerShipmentTotalPresentation(group);
@@ -81,11 +81,11 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
                 {group.destination || 'Not Set'} · {group.incoterm || 'Not Set'}
               </p>
               <div className="text-right space-y-0.5">
-                <span className="inline-block bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                <span className="inline-block bg-slate-100 px-2 py-0.5 text-[12px] font-semibold text-slate-700">
                   {group.presentationLabel || group.governedStatus}
                 </span>
                 {group.presentationLabel && group.governedStatus && group.presentationLabel !== group.governedStatus ? (
-                  <p className="text-[10px] text-slate-500 font-medium">Lifecycle {group.governedStatus}</p>
+                  <p className="text-[12px] text-muted font-medium">Lifecycle {group.governedStatus}</p>
                 ) : null}
               </div>
             </div>
@@ -102,7 +102,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
             {group.containers.length === 0 ? (
               group.presentationLabel === CS_PRESENTATION.SHIPMENT_CONFIGURATION_REQUIRED ||
               group.presentationLabel === CS_PRESENTATION.READY_TO_CALCULATE ? null : (
-                <p className="text-slate-500">
+                <p className="text-muted">
                   {group.hasPersistedShipmentSnapshot
                     ? 'No container lines on the pinned shipment snapshot.'
                     : group.information ||
@@ -118,7 +118,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
                     currency: group.currency,
                   });
                   return (
-                    <li key={`${row.containerType}-${index}`} className="flex justify-between font-mono">
+                    <li key={`${row.containerType}-${index}`} className="flex justify-between tabular-nums">
                       <span>
                         {row.containerType} × {row.quantity}
                       </span>
@@ -132,7 +132,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
               <div className="text-right space-y-0.5">
                 <p className="font-semibold">{shipmentPresentation.amountLine}</p>
                 {shipmentPresentation.reason ? (
-                  <p className="text-[10px] font-medium text-amber-800">{shipmentPresentation.reason}</p>
+                  <p className="text-[12px] font-medium text-amber-800">{shipmentPresentation.reason}</p>
                 ) : null}
               </div>
             ) : null}

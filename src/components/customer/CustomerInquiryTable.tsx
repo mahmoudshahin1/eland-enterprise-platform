@@ -1,10 +1,11 @@
 import React from 'react';
 import { InquiryVersionExpander, InquiryVersionRows } from '../inquiry-quotation/InquiryVersionRows';
 import { inquiryHasEarlierVersions } from '../../domain/inquiryVersioning';
-import { VersionLabel } from '../ui';
+import { Table, TBody, Td, Th, THead, Tr, VersionLabel } from '../ui';
 import { shouldOpenOnRowClick } from '../ui/rowClick';
 import { InquiryExpandPanel } from './CustomerInquiryExpandPanel';
 import { InquiryStatusBadge, RowActions } from './CustomerInquiryListParts';
+import { customerRowTone } from './customerInquiryListPresentation';
 import type { CustomerInquiryListState } from './useCustomerInquiryList';
 
 /**
@@ -30,11 +31,10 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
     runAction,
   } = list;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-xs min-w-[860px]">
-        <thead className="bg-slate-50 text-slate-500 font-bold text-[11px]">
+    <Table raised minWidth={900}>
+        <THead>
           <tr>
-            <th className="px-3 py-3 w-10">
+            <Th className="w-10">
               <input
                 type="checkbox"
                 checked={allSelected}
@@ -44,22 +44,23 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
                 }}
                 aria-label="Select all inquiries on this page"
               />
-            </th>
-            <th className="px-3 py-3">Inquiry No.</th>
-            <th className="px-3 py-3">Created Date</th>
-            <th className="px-3 py-3">Project Name / Reference</th>
-            <th className="px-3 py-3">Quantity</th>
-            <th className="px-3 py-3">Status</th>
-            <th className="px-3 py-3">Last Updated</th>
-            <th className="px-3 py-3 text-end">Actions</th>
+            </Th>
+            <Th>Inquiry No.</Th>
+            <Th>Created Date</Th>
+            <Th>Project Name / Reference</Th>
+            <Th numeric>Quantity</Th>
+            <Th>Status</Th>
+            <Th>Last Updated</Th>
+            <Th numeric>Actions</Th>
           </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
+        </THead>
+        <TBody>
           {inquiryRows.map((row) => {
             const inquiry = rows.find((item) => item.id === row.id);
             return (
               <React.Fragment key={row.id}>
-                <tr
+                <Tr
+                  tone={customerRowTone(row.statusTone)}
                   data-testid="customer-inquiry-row"
                   tabIndex={0}
                   // Phase 6: a click anywhere on the row opens the inquiry (its own controls keep their action).
@@ -69,17 +70,17 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
                   onKeyDown={(event) => {
                     if (event.target === event.currentTarget && event.key === 'Enter') openInquiry(row.id);
                   }}
-                  className={`cursor-pointer hover:bg-brand-50/40 ${expandedId === row.id ? 'bg-brand-50/30' : ''}`}
+                  className="cursor-pointer"
                 >
-                  <td className="px-3 py-3">
+                  <Td>
                     <input
                       type="checkbox"
                       checked={selectedIds.has(row.id)}
                       onChange={() => toggleSelected(row.id)}
                       aria-label={`Select ${row.inquiryNumber}`}
                     />
-                  </td>
-                  <td className="px-3 py-3 whitespace-nowrap">
+                  </Td>
+                  <Td className="whitespace-nowrap">
                     <span className="inline-flex items-center gap-1">
                     <InquiryVersionExpander
                       expanded={expandedId === row.id}
@@ -89,7 +90,7 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
                     />
                     <button
                       type="button"
-                      className="font-mono font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                      className="eq-row-no hover:underline"
                       title={`Open ${row.inquiryNumber}`}
                       onClick={() => openInquiry(row.id)}
                     >
@@ -97,17 +98,17 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
                       <VersionLabel version={row.versionRow} className="ms-1" />
                     </button>
                     </span>
-                  </td>
-                  <td className="px-3 py-3 whitespace-nowrap text-slate-600">{row.createdDate}</td>
-                  <td className="px-3 py-3 text-slate-700 max-w-[12rem] truncate" title={row.projectName}>
+                  </Td>
+                  <Td className="whitespace-nowrap">{row.createdDate}</Td>
+                  <Td className="min-w-[10rem] break-words">
                     {row.projectName}
-                  </td>
-                  <td className="px-3 py-3 whitespace-nowrap">{row.quantityLabel}</td>
-                  <td className="px-3 py-3">
+                  </Td>
+                  <Td numeric className="whitespace-nowrap">{row.quantityLabel}</Td>
+                  <Td>
                     <InquiryStatusBadge label={row.statusLabel} tone={row.statusTone} detail={row.statusDetail} />
-                  </td>
-                  <td className="px-3 py-3 whitespace-nowrap text-slate-500">{row.lastUpdated}</td>
-                  <td className="px-3 py-3">
+                  </Td>
+                  <Td className="whitespace-nowrap">{row.lastUpdated}</Td>
+                  <Td>
                     <RowActions
                       actions={row.actions}
                       open={menuId === row.id}
@@ -116,27 +117,28 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
                       onToggleMenu={() => setMenuId((id) => (id === row.id ? null : row.id))}
                       onAction={(action) => runAction(action, row.id)}
                     />
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
                 {expandedId === row.id && inquiry ? (
                   <tr>
-                    <td colSpan={8} className="bg-slate-50/70 p-0">
-                      {inquiryHasEarlierVersions(inquiry) && (
-                        <InquiryVersionRows token={jwtToken} inquiryId={inquiry.id} onOpen={(versionId) => openInquiry(versionId)} />
-                      )}
+                    <td colSpan={8} className="!px-0">
                       <InquiryExpandPanel
                         inquiry={inquiry}
                         onOpen={() => openInquiry(inquiry.id)}
                         onCopy={() => runAction('copy', inquiry.id)}
                       />
+                      {inquiryHasEarlierVersions(inquiry) && (
+                        <div className="eq-panel mb-2 overflow-auto">
+                          <InquiryVersionRows token={jwtToken} inquiryId={inquiry.id} onOpen={(versionId) => openInquiry(versionId)} />
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ) : null}
               </React.Fragment>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+        </TBody>
+    </Table>
   );
 }

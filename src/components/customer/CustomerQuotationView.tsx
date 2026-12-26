@@ -116,8 +116,8 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
           <div className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-brand-600" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Commercial Quotation</h3>
-              <p className="text-xs text-slate-500">Technical and commercial offer — read only</p>
+              <h3 className="text-sm font-semibold text-slate-900">Commercial Quotation</h3>
+              <p className="text-[13px] text-muted">Technical and commercial offer — read only</p>
             </div>
           </div>
           {issued && (
@@ -126,7 +126,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
                 type="button"
                 disabled={downloadBusy}
                 onClick={() => void downloadFinalOffer()}
-                className="inline-flex items-center gap-1 rounded-btn border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50"
+                className="eq-btn2 min-h-[34px] px-3 text-[13px]"
               >
                 <Download className="h-3.5 w-3.5" /> {downloadBusy ? 'Preparing...' : 'Export Final Commercial Offer PDF'}
               </button>
@@ -139,33 +139,33 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
 
         <div className="grid sm:grid-cols-2 gap-3 text-sm">
           <div>
-            <p className="text-xs text-slate-500">Quotation</p>
+            <p className="text-[13px] text-muted">Quotation</p>
             {/* Item 10.3: the version reads from the shared label, not text built here. */}
-            <p className="font-mono font-semibold inline-flex flex-wrap items-center gap-2">
+            <p className="tabular-nums font-semibold inline-flex flex-wrap items-center gap-2">
               {customerOfferNumberLabel(view)}
               <QuotationVersionLabel quotation={view} />
             </p>
           </div>
           <div>
-            <p className="text-xs text-slate-500">Status</p>
+            <p className="text-[13px] text-muted">Status</p>
             <Badge tone="success">{view.commercialOfferStatus || view.status || 'DRAFT'}</Badge>
           </div>
           {view.issuedAt && (
             <div>
-              <p className="text-xs text-slate-500">Issued</p>
+              <p className="text-[13px] text-muted">Issued</p>
               <p>{new Date(view.issuedAt).toLocaleDateString()}</p>
             </div>
           )}
           {view.validUntil && (
             <div>
-              <p className="text-xs text-slate-500">Valid until</p>
+              <p className="text-[13px] text-muted">Valid until</p>
               <p>{new Date(view.validUntil).toLocaleDateString()}</p>
             </div>
           )}
           {(offer?.inquiryTotal != null || view.sellingPrice != null) && (
             <div>
-              <p className="text-xs text-slate-500">Grand Total</p>
-              <p className="font-mono font-bold text-brand-800 whitespace-nowrap">
+              <p className="text-[13px] text-muted">Grand Total</p>
+              <p className="tabular-nums font-semibold text-brand-800 whitespace-nowrap">
                 {(() => {
                   const fromOffer = Number(String(offer?.inquiryTotal ?? '').replace(/,/g, ''));
                   const amount = Number.isFinite(fromOffer) && offer?.inquiryTotal
@@ -188,39 +188,39 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
         ) : null}
 
         <div className="border-t border-slate-100 pt-3 space-y-2">
-          <p className="text-xs font-semibold text-slate-700">Line items</p>
+          <p className="text-[13px] font-semibold text-slate-700">Line items</p>
           {view.lines.map((line) => (
-            <div key={line.id} className="rounded-panel border border-slate-100 p-3 text-xs">
+            <div key={line.id} className="rounded-panel border border-slate-100 p-3 text-[13px]">
               <div className="flex justify-between gap-2">
                 <span className="font-medium text-slate-800">
                   Line {line.lineNumber}: {line.itemDescription}
                 </span>
                 {line.sellingPrice != null && (
-                  <span className="font-mono text-brand-700">
+                  <span className="tabular-nums text-brand-700">
                     {Number(line.sellingPrice).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </span>
                 )}
               </div>
               {line.plannedLengthM != null && (
-                <p className="text-slate-500 mt-1">Planned length: {line.plannedLengthM} m</p>
+                <p className="text-muted mt-1">Planned length: {line.plannedLengthM} m</p>
               )}
             </div>
           ))}
         </div>
 
         {!issued && (
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[12px] text-muted">
             This quotation is prepared internally. You will see the issued commercial offer after Energya issues it.
           </p>
         )}
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[12px] text-muted">
           Internal calculation details (RM, G&amp;A, margin) are not shown in the customer portal.
         </p>
       </Card>
 
       {showDecision && issued && !view.customerDecision && (
         <Card className="p-5 border border-slate-200 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900">Your decision</h3>
+          <h3 className="text-sm font-semibold text-slate-900">Your decision</h3>
           <textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -257,7 +257,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
       )}
 
       {issued && view.customerDecision ? (
-        <p className="text-xs text-slate-600">
+        <p className="text-[13px] text-slate-600">
           Decision: <strong>{view.customerDecision}</strong>
           {view.customerDecisionReason ? ` — ${view.customerDecisionReason}` : ''}
         </p>

@@ -107,10 +107,10 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
               <SlidersHorizontal className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-brand-800">
+              <h3 className="font-semibold text-base text-brand-800">
                 Customize Line Columns
               </h3>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[12px] text-muted">
                 {visibleCount} of {allowedColumns.length} columns visible
               </p>
             </div>
@@ -118,7 +118,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-btn text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            className="p-1.5 rounded-btn text-muted hover:text-slate-700 hover:bg-slate-100 transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -127,29 +127,29 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
         {/* Search & Quick Actions Bar */}
         <div className="p-4 border-b border-slate-100 space-y-3 bg-white">
           <div className="relative">
-            <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search column names..."
-              className="w-full pl-9 pr-3 py-2 rounded-field border border-slate-200 text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              className="w-full pl-9 pr-3 py-2 rounded-field border border-slate-200 text-[13px] text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center justify-between gap-2 text-[13px]">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={selectAll}
-                className="px-2.5 py-1 rounded-btn border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 transition-colors"
+                className="eq-btn2 min-h-[34px] px-3 text-[13px]"
               >
                 Select All
               </button>
               <button
                 type="button"
                 onClick={deselectAll}
-                className="px-2.5 py-1 rounded-btn border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 transition-colors"
+                className="eq-btn2 min-h-[34px] px-3 text-[13px]"
               >
                 Deselect All
               </button>
@@ -157,7 +157,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
             <button
               type="button"
               onClick={resetDefault}
-              className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline text-xs"
+              className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline text-[13px]"
             >
               <RotateCcw className="h-3 w-3" />
               <span>Reset Default</span>
@@ -187,18 +187,18 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
                     className="h-4 w-4 rounded-field border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50"
                   />
                   <div>
-                    <span className="font-semibold text-xs text-slate-800">
+                    <span className="font-semibold text-[13px] text-slate-800">
                       {col.label}
                     </span>
                     {isMandatory && (
-                      <span className="ml-2 px-1.5 py-0.5 rounded-chip text-[10px] font-bold bg-slate-100 text-slate-500">
+                      <span className="ml-2 px-1.5 py-0.5 rounded-chip text-[12px] font-semibold bg-slate-100 text-muted">
                         Locked
                       </span>
                     )}
                   </div>
                 </div>
 
-                <span className="text-[10px] font-mono text-slate-400">
+                <span className="text-[12px] tabular-nums text-muted">
                   {col.dataType}
                 </span>
               </label>
@@ -206,7 +206,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
           })}
 
           {filteredColumns.length === 0 && (
-            <p className="text-center py-6 text-xs text-slate-400">
+            <p className="text-center py-6 text-[13px] text-muted">
               No columns match &ldquo;{search}&rdquo;
             </p>
           )}
@@ -217,7 +217,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
           <button
             type="button"
             onClick={resetDefault}
-            className="px-4 py-2 rounded-btn border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-100 transition-colors"
+            className="eq-btn2"
           >
             Reset Default
           </button>
@@ -225,14 +225,14 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-btn border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-100 transition-colors"
+              className="eq-btn2"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleApply}
-              className="px-5 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors"
+              className="eq-btn"
             >
               Apply & Save
             </button>

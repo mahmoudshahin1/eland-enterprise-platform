@@ -78,13 +78,13 @@ interface InquiryHeaderFormProps {
 }
 
 const inputClass =
-  'w-full bg-white border border-slate-200 rounded-panel px-3 py-2 text-xs text-slate-800 font-medium placeholder-slate-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
+  'eq-input w-full';
 const readOnlyClass =
-  'w-full rounded-panel border border-slate-200 px-3 py-2 bg-slate-50 text-xs font-medium text-slate-700 select-all';
+  'min-h-[42px] w-full break-words rounded-field border border-line bg-brand-surface px-3 py-2.5 text-[14px] font-medium text-ink select-all';
 const metalInputClass =
-  'w-full bg-white border border-slate-200 rounded-panel px-3 py-2.5 text-sm text-slate-900 font-semibold outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
+  'eq-input w-full tabular-nums';
 const uomFixedClass =
-  'shrink-0 rounded-field border border-slate-200 px-2.5 py-2 text-center text-xs font-semibold bg-slate-100 text-slate-600';
+  'shrink-0 rounded-field border border-slate-200 px-2.5 py-2 text-center text-[13px] font-semibold bg-slate-100 text-slate-600';
 
 function isVisible(fields: InquiryFieldDefinition[], id: string): boolean {
   return fields.some((f) => f.id === id);
@@ -96,7 +96,7 @@ const HeaderField: React.FC<{
   className?: string;
 }> = ({ label, children, className = '' }) => (
   <div className={`min-w-0 space-y-1 ${className}`}>
-    <label className="block text-[11px] font-semibold text-slate-600 leading-tight">
+    <label className="block text-[12px] font-semibold text-slate-600 leading-tight">
       {label}
     </label>
     {children}
@@ -297,10 +297,10 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
       <div
         className={
           note.tone === 'warn'
-            ? 'text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-field border border-amber-200'
+            ? 'text-[12px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-field border border-amber-200'
             : note.tone === 'muted'
-              ? 'text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-0.5 rounded-field border border-slate-200'
-              : 'text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-field border border-emerald-200'
+              ? 'text-[12px] font-semibold text-muted bg-slate-50 px-2 py-0.5 rounded-field border border-slate-200'
+              : 'text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-field border border-emerald-200'
         }
       >
         {note.text}
@@ -354,16 +354,16 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
     if (!hasAny) return null;
 
     return (
-      <div className="bg-white border border-slate-200 rounded-panel p-4 flex flex-col justify-between">
+      <div className="flex min-w-0 flex-col rounded-panel border border-line bg-white p-4">
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <Building2 className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold text-brand-800">
+            <h3 className="eq-h2">
               Commercial Details
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
             {show('transactionType') && (
               <HeaderField
                 label={
@@ -424,10 +424,10 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                     type="text"
                     value={form.customerReference}
                     onChange={(e) => onChange({ customerReference: e.target.value })}
-                    className={`${inputClass} font-mono font-bold text-blue-700`}
+                    className={`${inputClass} tabular-nums font-semibold text-blue-700`}
                   />
                 ) : (
-                  <div className={`${readOnlyClass} font-mono font-bold text-blue-700`}>
+                  <div className={`${readOnlyClass} tabular-nums font-semibold text-blue-700`}>
                     {form.customerReference || '—'}
                   </div>
                 )}
@@ -448,16 +448,16 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                       type="text"
                       value={form.customerName}
                       onChange={(e) => onChange({ customerName: e.target.value })}
-                      className={`${inputClass} font-bold`}
+                      className={`${inputClass} font-semibold`}
                     />
                   ) : (
-                    <div className={`${readOnlyClass} font-bold`}>{form.customerName}</div>
+                    <div className={`${readOnlyClass} font-semibold`}>{form.customerName}</div>
                   )}
                   {isEditable && !isCustomer && (
                     <button
                       type="button"
                       title="Add New Customer"
-                      className="p-2 bg-emerald-600 text-white rounded-btn hover:bg-emerald-700 shrink-0"
+                      className="eq-btn2 min-h-[42px] shrink-0 px-3"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -559,16 +559,16 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
 
 
     return (
-      <div className="bg-white border border-slate-200 rounded-panel p-4 flex flex-col justify-between">
+      <div className="flex min-w-0 flex-col rounded-panel border border-line bg-white p-4">
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <Coins className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold text-brand-800">
+            <h3 className="eq-h2">
               Pricing & Currency
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
             {show('currency') && (
               <HeaderField
                 label={
@@ -709,7 +709,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
           </div>
         </div>
 
-        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-start gap-1.5 text-[11px] text-blue-700 bg-blue-50/70 p-2 rounded-field">
+        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-start gap-1.5 text-[12px] text-blue-700 bg-blue-50/70 p-2 rounded-field">
           <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-blue-600" />
           <span>
             {metalRatesEditable
@@ -738,19 +738,19 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
       <div
         id="inquiry-delivery-information"
         data-delivery-information="true"
-        className={`bg-white border rounded-panel p-4 flex flex-col justify-between ${
+        className={`flex min-w-0 flex-col rounded-panel border bg-white p-4 ${
           deliveryFocused ? 'border-amber-400 ring-2 ring-amber-300' : 'border-slate-200'
         }`}
       >
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <Truck className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold text-brand-800">
+            <h3 className="eq-h2">
               Delivery Information
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 text-xs">
+          <div className="grid grid-cols-1 gap-3 text-[13px]">
             {show('incoterms') && (
               <HeaderField
                 label={
@@ -787,14 +787,14 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                   </div>
                 )}
                 {!incotermConfigured ? (
-                  <p className="text-[11px] text-amber-800">
+                  <p className="text-[12px] text-amber-800">
                     {incotermSelect.unresolvedCurrent
                       ? `${incotermSelect.unresolvedCurrent} — Not Configured. Select an approved Incoterm Master record.`
                       : 'Incoterm must be selected from the approved Incoterm Master.'}
                   </p>
                 ) : null}
                 {incotermMasters.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">No approved Incoterm Master records are available.</p>
+                  <p className="text-[12px] text-muted">No approved Incoterm Master records are available.</p>
                 ) : null}
               </HeaderField>
             )}
@@ -896,7 +896,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
             <button
               type="button"
               onClick={onReturnToContainerStudy}
-              className="mt-3 inline-flex items-center px-3 py-1.5 rounded-btn border border-blue-300 bg-blue-50 text-blue-800 font-bold hover:bg-blue-100"
+              className="eq-btn2 min-h-[34px] px-3 text-[13px] mt-3"
               data-return-to-container-study="true"
             >
               Return to Container Study
@@ -911,21 +911,21 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
     if (!hasAny) return null;
 
     return (
-      <div className="bg-white border border-slate-200 rounded-panel p-4 flex flex-col justify-between">
+      <div className="flex min-w-0 flex-col rounded-panel border border-line bg-white p-4">
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <ShieldCheck className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold text-brand-800">
+            <h3 className="eq-h2">
               Status & Ownership
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 text-xs">
+          <div className="grid grid-cols-1 gap-3 text-[13px]">
             {show('status') && (
               <HeaderField label="Status">
                 <div className="py-1">
                   {!isCustomer && statusText ? (
-                    <span className="text-xs font-semibold text-ink" data-testid="header-status-where-now">
+                    <span className="text-[13px] font-semibold text-ink" data-testid="header-status-where-now">
                       {statusText}
                     </span>
                   ) : (
@@ -937,7 +937,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
 
             <HeaderField label="Process">
               <div className="py-1">
-                <span className="inline-flex items-center rounded-chip border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                <span className="inline-flex items-center rounded-chip border border-slate-200 bg-slate-50 px-2.5 py-1 text-[12px] font-semibold text-slate-700">
                   {processLabel}
                 </span>
               </div>
@@ -950,13 +950,13 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                     type="number"
                     readOnly
                     value={form.versionNo}
-                    className={`${readOnlyClass} font-bold`}
+                    className={`${readOnlyClass} font-semibold`}
                   />
                   {canNewVersion && onNewVersion && (
                     <button
                       type="button"
                       onClick={onNewVersion}
-                      className="px-2.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-btn font-bold text-xs shrink-0 shadow flex items-center gap-1"
+                      className="eq-btn shrink-0"
                       title="Create new inquiry version"
                     >
                       <Plus className="h-3 w-3" />
@@ -1003,14 +1003,14 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   };
 
   const customerCardClass =
-    'rounded-panel border border-slate-200/80 bg-white p-4 min-w-0 flex flex-col justify-start';
-  const customerTitleClass = 'flex items-center gap-2 pb-2 mb-3 border-b border-slate-100 font-display text-sm font-bold text-brand-600';
+    'rounded-panel border border-line bg-white p-4 min-w-0 flex flex-col justify-start';
+  const customerTitleClass = 'flex items-center gap-2 pb-2 mb-3 border-b border-slate-100 font-display text-sm font-semibold text-brand-600';
   const customerInputClass =
-    'w-full h-9 bg-white border border-slate-200 rounded-panel px-3 text-[13px] text-slate-800 font-medium placeholder-slate-400 outline-none transition-all focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20';
+    'eq-input w-full';
   const customerReadOnlyClass =
-    'w-full h-9 flex items-center rounded-panel border border-slate-200/80 px-3 bg-brand-surface text-[13px] font-medium text-slate-700 select-all';
+    'flex min-h-[42px] w-full min-w-0 items-center break-words rounded-field border border-line bg-brand-surface px-3 text-[14px] font-medium text-ink select-all';
   const customerMetalInputClass =
-    'w-full h-9 bg-white border border-amber-300 rounded-panel px-3 text-[13px] text-slate-900 font-semibold tabular-nums outline-none transition-all focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20';
+    'eq-input w-full border-amber-300 tabular-nums';
   const paymentTermOptions = Array.from(
     new Set([...PAYMENT_TERM_OPTIONS, form.paymentTerms].filter((value) => String(value || '').trim()))
   );
@@ -1018,28 +1018,27 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   if (isCustomer) {
     return (
       <div className="space-y-4">
-        <div id="inquiry-header" className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <button
-              type="button"
-              onClick={() => setHeaderExpanded((open) => !open)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-brand-700 rounded-btn hover:bg-slate-100 transition-colors"
-              aria-expanded={headerExpanded}
-              aria-label={`Toggle ${headerTitle}`}
-            >
-              <ClipboardList className="h-4 w-4 text-brand-600" />
-              <span>{headerTitle}</span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${headerExpanded ? 'rotate-180' : ''}`}
-              />
-            </button>
-          </div>
+        <div id="inquiry-header" className="eq-panel overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setHeaderExpanded((open) => !open)}
+            className="flex w-full items-center gap-2.5 rounded-panel px-[18px] py-3.5 text-left hover:bg-tint"
+            aria-expanded={headerExpanded}
+            aria-label={`Toggle ${headerTitle}`}
+          >
+            <ClipboardList className="h-5 w-5 shrink-0 text-brand-500" aria-hidden />
+            <span className="min-w-0 flex-1 break-words">
+              <span className="block text-[16px] font-semibold text-ink">{headerTitle}</span>
+              {!headerExpanded && <span className="block text-[13px] text-muted">{collapsedSummary}</span>}
+            </span>
+            <ChevronDown className={`h-5 w-5 shrink-0 text-muted transition-transform duration-200 ${headerExpanded ? 'rotate-180' : ''}`} aria-hidden />
+          </button>
           {headerExpanded && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-4 items-start xl:grid-cols-4">
+            <div className="grid grid-cols-1 border-t border-line p-4 lg:grid-cols-2 gap-4 items-start">
               <section className={customerCardClass}>
                 <div className={customerTitleClass}>
                   <User className="h-4 w-4 text-brand-500" />
-                  <h3 className="text-sm font-bold font-display text-brand-500">Customer Information</h3>
+                  <h3 className="eq-h2">Customer Information</h3>
                 </div>
                 <div className="space-y-2.5">
                   <HeaderField
@@ -1053,11 +1052,11 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                       <div className={`${customerReadOnlyClass} font-semibold pr-8`}>
                         {customerProfile?.companyName || form.customerName || '—'}
                       </div>
-                      <Search className="h-3.5 w-3.5 text-slate-400 absolute end-2.5 top-1/2 -translate-y-1/2" />
+                      <Search className="h-3.5 w-3.5 text-muted absolute end-2.5 top-1/2 -translate-y-1/2" />
                     </div>
                   </HeaderField>
                   <HeaderField label="Customer Code">
-                    <div className={`${customerReadOnlyClass} font-mono`}>{customerProfile?.customerCode || inquiry.customerId || '—'}</div>
+                    <div className={`${customerReadOnlyClass} tabular-nums`}>{customerProfile?.customerCode || inquiry.customerId || '—'}</div>
                   </HeaderField>
                   {show('contactPerson') && (
                     <HeaderField label="Contact Person">
@@ -1105,7 +1104,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
               <section className={customerCardClass}>
                 <div className={customerTitleClass}>
                   <ClipboardList className="h-4 w-4 text-brand-500" />
-                  <h3 className="text-sm font-bold font-display text-brand-500">Project & Inquiry Information</h3>
+                  <h3 className="eq-h2">Project & Inquiry Information</h3>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
                   {show('transactionType') && (
@@ -1128,7 +1127,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                     </HeaderField>
                   )}
                   <HeaderField label="Inquiry No.">
-                    <div className={`${customerReadOnlyClass} font-mono font-bold text-brand-600`}>{inquiry.inquiryNumber}</div>
+                    <div className={`${customerReadOnlyClass} tabular-nums font-semibold text-brand-600`}>{inquiry.inquiryNumber}</div>
                   </HeaderField>
                   {show('inquiryDate') && (
                     <HeaderField
@@ -1234,7 +1233,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
               <section className={customerCardClass} data-customer-pricing-card="true">
                 <div className={customerTitleClass}>
                   <Coins className="h-4 w-4 text-brand-500" />
-                  <h3 className="text-sm font-bold font-display text-brand-500">Pricing & Currency</h3>
+                  <h3 className="eq-h2">Pricing & Currency</h3>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
                   {show('currency') && (
@@ -1336,7 +1335,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
               >
                 <div className={customerTitleClass}>
                   <Truck className="h-4 w-4 text-brand-500" />
-                  <h3 className="text-sm font-bold font-display text-brand-500">Delivery & Commercial</h3>
+                  <h3 className="eq-h2">Delivery & Commercial</h3>
                 </div>
                 <div className="space-y-2.5">
                   <HeaderField
@@ -1495,7 +1494,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                     <button
                       type="button"
                       onClick={onReturnToContainerStudy}
-                      className="inline-flex items-center px-3.5 py-2 rounded-btn border border-brand-200 bg-brand-50 text-brand-800 font-bold hover:bg-brand-100 transition-colors shadow-2xs"
+                      className="eq-btn2"
                       data-return-to-container-study="true"
                     >
                       Return to Container Study
@@ -1507,18 +1506,18 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
           )}
         </div>
 
-        <div className="rounded-panel border border-slate-200 bg-white overflow-hidden">
+        <div className="eq-panel overflow-hidden">
           <button
             type="button"
             onClick={() => setRemarksExpanded((open) => !open)}
-            className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-slate-50/80 transition-colors"
+            className="flex w-full items-center justify-between gap-2.5 rounded-panel px-[18px] py-3.5 text-left hover:bg-tint"
             aria-expanded={remarksExpanded}
           >
-            <span className="text-sm font-bold font-display text-slate-900">Customer Requirements & Special Conditions</span>
-            <ChevronDown className={`h-4 w-4 text-brand-600 transition-transform duration-200 ${remarksExpanded ? 'rotate-180' : ''}`} />
+            <span className="text-[16px] font-semibold text-ink">Customer Requirements & Special Conditions</span>
+            <ChevronDown className={`h-5 w-5 shrink-0 text-muted transition-transform duration-200 ${remarksExpanded ? 'rotate-180' : ''}`} />
           </button>
           {remarksExpanded && show('notes') && (
-            <div className="px-6 pb-5 pt-1">
+            <div className="px-[18px] pb-4 pt-1">
               <HeaderField label="Requirements & Special Instructions">
                 {isEditable ? (
                   <textarea
@@ -1540,35 +1539,23 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-panel overflow-hidden shadow-sm">
+    <div className="eq-panel overflow-hidden">
       <button
         type="button"
         onClick={() => setHeaderExpanded((open) => !open)}
-        className="w-full flex items-center justify-between px-5 py-3.5 text-left bg-slate-50/50 hover:bg-slate-50 border-b border-slate-100 transition-colors"
+        className="flex w-full items-center gap-2.5 rounded-panel px-[18px] py-3.5 text-left hover:bg-tint"
         aria-expanded={headerExpanded}
       >
-        <div className="flex items-center gap-2">
-          <div className="p-1 rounded-field bg-brand-100 text-brand-700">
-            <Building2 className="h-4 w-4" />
-          </div>
-          <span className="text-xs font-bold text-brand-800">
-            {headerTitle}
-          </span>
-          {!headerExpanded && (
-            <span className="ml-2 text-xs font-medium text-slate-500">
-              {collapsedSummary}
-            </span>
-          )}
-        </div>
-        <ChevronDown
-          className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${
-            headerExpanded ? '' : '-rotate-90'
-          }`}
-        />
+        <Building2 className="h-5 w-5 shrink-0 text-brand-500" aria-hidden />
+        <span className="min-w-0 flex-1 break-words">
+          <span className="block text-[16px] font-semibold text-ink">{headerTitle}</span>
+          {!headerExpanded && <span className="block text-[13px] text-muted">{collapsedSummary}</span>}
+        </span>
+        <ChevronDown className={`h-5 w-5 shrink-0 text-muted transition-transform duration-200 ${headerExpanded ? 'rotate-180' : ''}`} aria-hidden />
       </button>
 
       {headerExpanded && (
-        <div className="p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 bg-slate-50/30">
+        <div className="grid grid-cols-1 items-start gap-4 border-t border-line p-4 lg:grid-cols-2">
           {renderCommercialDetails()}
           {renderPricingAndCurrency()}
           {renderDeliveryInformation()}

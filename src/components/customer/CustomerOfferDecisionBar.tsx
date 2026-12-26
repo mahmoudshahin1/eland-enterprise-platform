@@ -9,6 +9,7 @@ import {
   type V2QuotationDto,
 } from '../../services/v2QuotationApiService';
 import type { ActionBarAction } from '../ui/ActionBar';
+import { KeyFacts, type KeyFact } from '../ui/KeyFacts';
 import { DrumScheduleButton } from '../inquiry-quotation/DrumScheduleButton';
 
 type Decision = 'ACCEPT' | 'REJECT' | 'CLARIFICATION';
@@ -124,8 +125,8 @@ export function useCustomerOfferDecision(input: {
 }
 
 /**
- * Item 10.2: the offer decision on the inquiry screen's ActionBar. Accept Offer is the one primary action;
- * Download Offer PDF, the Drum Schedule, Request Clarification and Decline sit on the bar beside it;
+ * Item 10.2: the offer decision's actions, on the price card beside the offer. Accept Offer is the one primary action;
+ * Download Offer PDF, the Drum Schedule, Request Clarification and Decline stand beside it;
  * Request Clarification and Decline ask for their reason first.
  */
 export function customerOfferDecisionActions(
@@ -173,7 +174,7 @@ export function customerOfferDecisionActions(
 
 /**
  * Gives its children the offer decision's state, and shows the success notice once a decision is recorded.
- * The decision buttons themselves go on the inquiry screen's ActionBar (customerOfferDecisionActions).
+ * The decision buttons themselves are customerOfferDecisionActions.
  */
 export function CustomerOfferDecision({
   inquiryId,
@@ -205,7 +206,7 @@ export function CustomerOfferDecision({
 
 /**
  * "Offer ready — action required" strip under the customer inquiry header: offer number, total, validity
- * and the clarification badge. Information only; the decision is on the ActionBar above it.
+ * and the clarification state. Information only; the decision is in the price card beside the offer.
  */
 export const CustomerOfferDecisionBar: React.FC<{
   quotation: V2QuotationDto;
@@ -213,29 +214,22 @@ export const CustomerOfferDecisionBar: React.FC<{
 }> = ({ quotation, grandTotalLabel }) => {
   const clarification = String(quotation.customerDecision || '').toUpperCase() === 'CLARIFICATION';
   const validity = quotation.validUntil ? new Date(quotation.validUntil) : null;
+  const facts: KeyFact[] = [
+    { label: 'Offer', value: customerOfferReference(quotation) },
+    ...(grandTotalLabel ? [{ label: 'Grand total', value: <span className="tabular-nums">{grandTotalLabel}</span> }] : []),
+    { label: 'Valid until', value: validity ? validity.toLocaleDateString() : '—' },
+    ...(clarification ? [{ label: 'Status', value: 'Clarification requested', tone: 'attention' as const }] : []),
+  ];
   return (
-    <section aria-label="Offer ready — action required" data-testid="offer-ready-bar" className="border-2 border-brand-500 bg-white">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-brand-500 px-4 py-3 text-white">
-        <span className="inline-flex items-center gap-2 text-[14px] font-bold">
-          <BadgeCheck className="h-5 w-5 text-white" aria-hidden />
+    <section aria-label="Offer ready — action required" data-testid="offer-ready-bar" className="eq-panel eq-panel-pad space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="eq-h2 inline-flex items-center gap-2">
+          <BadgeCheck className="h-5 w-5 text-brand-500" aria-hidden />
           Offer ready — action required
-        </span>
-        <span className="text-[13px]">
-          {customerOfferReference(quotation)}
-        </span>
-        {grandTotalLabel && (
-          <span className="text-[13px]">
-            Grand total <strong className="text-[16px] tabular-nums">{grandTotalLabel}</strong>
-          </span>
-        )}
-        <span className="text-[13px]">
-          Valid until <strong>{validity ? validity.toLocaleDateString() : '—'}</strong>
-        </span>
-        {clarification && <span className="bg-accent-500 px-2 py-0.5 text-[12px] font-bold text-black">Clarification requested</span>}
+        </h2>
+        <p className="text-[14px] text-muted">Accept the offer, ask for a clarification or decline it in the price card.</p>
       </div>
-      <p className="px-4 py-2 text-[13px] text-brand-700">
-        Accept the offer, or ask for a clarification or decline it, from the inquiry actions above.
-      </p>
+      <KeyFacts facts={facts} label="The offer" />
     </section>
   );
 };

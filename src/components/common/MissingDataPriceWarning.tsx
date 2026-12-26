@@ -13,7 +13,7 @@ export const MissingDataPriceWarning: React.FC<{ warnings?: readonly string[] | 
       data-testid="price-missing-data-warning"
       className={`w-full rounded-panel border-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950 ${className}`}
     >
-      <p className="flex items-center gap-1.5 font-bold">
+      <p className="flex items-center gap-1.5 font-semibold">
         <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
         Warning
       </p>

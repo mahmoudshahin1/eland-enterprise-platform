@@ -51,7 +51,7 @@ export function resolveV2BridgeContextReset(input: {
 
 export function InquiryV2BridgeRefreshing() {
   return (
-    <p data-testid="v2-bridge-refreshing" className="text-xs text-slate-500 flex items-center gap-2">
+    <p data-testid="v2-bridge-refreshing" className="text-[13px] text-muted flex items-center gap-2">
       <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Refreshing V2 workflow data…
     </p>
   );
@@ -155,7 +155,7 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
   if (loadPhase === 'placeholder') {
     if (tab === 'costing') {
       return (
-        <p className="text-xs text-slate-500 flex items-center gap-2 py-2">
+        <p className="text-[13px] text-muted flex items-center gap-2 py-2">
           <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Loading V2 workflow data…
         </p>
       );
@@ -166,7 +166,7 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
   if (loadPhase === 'error') {
     if (tab !== 'costing') return null;
     return (
-      <div className="rounded-panel border border-red-200 bg-red-50 p-3 text-xs text-red-800 flex items-start gap-2">
+      <div className="rounded-panel border border-red-200 bg-red-50 p-3 text-[13px] text-red-800 flex items-start gap-2">
         <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
         <span>{error}</span>
       </div>
@@ -184,26 +184,26 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
   return (
     <div data-testid="v2-bridge-content" className="space-y-3 rounded-panel border border-brand-200 bg-brand-50/30 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-bold text-brand-800">
+        <p className="text-[12px] font-semibold text-brand-800">
           V2 Engine · Line {activeLine.lineNumber}
         </p>
         <button
           type="button"
           onClick={() => void reload()}
-          className="text-[11px] font-semibold text-blue-700 hover:underline inline-flex items-center gap-1"
+          className="text-[12px] font-semibold text-blue-700 hover:underline inline-flex items-center gap-1"
         >
           <RefreshCw className="h-3 w-3" /> Refresh
         </button>
       </div>
 
       {snapshot && (
-        <p className="text-[11px] text-slate-600 font-mono">
+        <p className="text-[12px] text-slate-600 tabular-nums">
           snapshot {snapshot.snapshotId} · {snapshot.flowState} · {snapshot.engineeringStatus}
         </p>
       )}
 
       {conflict && (
-        <div className="rounded-field border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 flex items-start gap-2">
+        <div className="rounded-field border border-amber-300 bg-amber-50 p-2.5 text-[13px] text-amber-900 flex items-start gap-2">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           <span>{conflict} Conflicts are not auto-resolved.</span>
         </div>
@@ -212,30 +212,30 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
       {loading && tab === 'costing' && <InquiryV2BridgeRefreshing />}
 
       {error && (
-        <p className="text-xs text-red-800">{error}</p>
+        <p className="text-[13px] text-red-800">{error}</p>
       )}
 
       {tab === 'costing' && (
-        <div className="space-y-3 text-xs">
+        <div className="space-y-3 text-[13px]">
           {costingRun ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="p-2.5 rounded-field bg-white border border-slate-200">
-                <p className="text-slate-500 text-[10px]">Status</p>
-                <p className="font-bold">{costingRun.status}</p>
+                <p className="text-muted text-[12px]">Status</p>
+                <p className="font-semibold">{costingRun.status}</p>
               </div>
               <div className="p-2.5 rounded-field bg-white border border-slate-200">
-                <p className="text-slate-500 text-[10px]">Material Cost</p>
-                <p className="font-bold text-brand-800">
+                <p className="text-muted text-[12px]">Material Cost</p>
+                <p className="font-semibold text-brand-800">
                   {costingRun.materialCost} {costingRun.currency}
                 </p>
               </div>
               <div className="p-2.5 rounded-field bg-white border border-slate-200">
-                <p className="text-slate-500 text-[10px]">Decision 5</p>
-                <p className="font-bold">{costingRun.decision5Status}</p>
+                <p className="text-muted text-[12px]">Decision 5</p>
+                <p className="font-semibold">{costingRun.decision5Status}</p>
               </div>
               <div className="p-2.5 rounded-field bg-white border border-slate-200">
-                <p className="text-slate-500 text-[10px]">Lineage</p>
-                <p className="font-mono text-[10px] truncate">{costingRun.lineage.configurationSnapshotId}</p>
+                <p className="text-muted text-[12px]">Lineage</p>
+                <p className="tabular-nums text-[12px] truncate">{costingRun.lineage.configurationSnapshotId}</p>
               </div>
             </div>
           ) : (
@@ -255,7 +255,7 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
             type="button"
             disabled={calculating}
             onClick={() => void runV2Costing()}
-            className="px-3 py-1.5 rounded-btn bg-blue-600 text-white font-bold disabled:opacity-50"
+            className="eq-btn min-h-[34px] px-3 text-[13px]"
           >
             {calculating ? 'Calculating…' : 'Run V2 Costing'}
           </button>
@@ -291,7 +291,7 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
       )}
 
       {showDrums && !resolvedCable && (
-        <p className="text-xs text-slate-600">Map a cable material on this line to run V2 drum selection.</p>
+        <p className="text-[13px] text-slate-600">Map a cable material on this line to run V2 drum selection.</p>
       )}
     </div>
   );

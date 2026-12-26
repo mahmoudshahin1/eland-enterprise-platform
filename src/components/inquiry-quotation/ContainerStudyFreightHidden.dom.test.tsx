@@ -66,9 +66,9 @@ describe('Container study page of a customer: freight figures (jsdom)', { skip }
     assert.match(shown, /Offer ready/i);
     assert.doesNotMatch(shown, /grand total|15,?821/i);
     restore?.();
-    assert.match(await open({ ...quoted, freightHidden: true }, 'lines'), /Offer ready.*Grand total \d/is);
+    assert.match(await open({ ...quoted, freightHidden: true }, 'lines'), /Offer ready.*Grand total\s*\d[\d,.]* USDValid until/is);
     restore?.();
-    assert.match(await open(quoted, 'container_study'), /Offer ready.*Grand total \d/is);
+    assert.match(await open(quoted, 'container_study'), /Offer ready.*Grand total\s*\d[\d,.]* USDValid until/is);
   });
 
   it('the other tabs of an ordinary customer are not part of the decision', async () => {
