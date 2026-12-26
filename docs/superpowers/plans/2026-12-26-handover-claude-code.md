@@ -11,9 +11,9 @@ The owner wants one lead with several agents under it, Claude Code on Sonnet, an
 - **The session is the lead.** It splits the work, starts the subagents, joins their work, runs the tests and pushes. **Only the lead pushes.**
 - **Up to 3 subagents at once, on Sonnet.** Each has its own files, with no overlap, and its own git worktree.
   1. Technical Office and Costing screens (section 4, tasks 2 and 3).
-  2. Procurement, Planning, Finance and Order Release screens, and what design left half done (tasks 4 and 5).
+  2. Procurement, Planning, Finance and Order Release screens, what design left half done, and the page of field settings (tasks 4, 5 and 8).
   3. The end-to-end steps and the trial scripts (task 6), then the unused V2 back end (task 7).
-- **After these, by the lead, one after another:** load check, the whole path, the videos, the final report (tasks 9 to 12).
+- **After these, by the lead, one after another:** load check, the whole path, the videos, the final report (tasks 10 to 13).
 - **One review at the end, not one per task** (section 7): a separate reviewer agent on Opus 5.5, at a higher effort than the builders. Fix what it finds, then the same reviewer checks the fixes.
 - **Short briefs.** A subagent gets its task, its file names and the rules of section 2 that touch it, not this whole file. No second reader for the same files.
 - **Checklist first.** Put every item in the to-do list, tick each when it is done.
@@ -55,7 +55,7 @@ The owner wants one lead with several agents under it, Claude Code on Sonnet, an
 
 ## 4. What is left
 
-Do 1 to 8, then 9 to 12 in order.
+Do 1 to 9, then 10 to 13 in order.
 
 1. **Defects of the browser look** (section 3, step 5).
 2. **Technical Office screens in the new look**, with cable upload, cable import, the VIP cable pages and the container study. They have the colours and shared pieces only. Page to component: [E2-SCREENS.md](../../design/E2-SCREENS.md), rows `t_*`, `e_*`, `s_*`.
@@ -73,11 +73,12 @@ Do 1 to 8, then 9 to 12 in order.
    - Seven platform settings are stored and nothing reads them; the page says so.
 6. **End-to-end steps and the trial.** In `docs/handoff/e2e`: `steps/sales.mjs` and `steps/fullPath.mjs` press the removed New Quotation controls, `steps/salesPage.mjs` looks for removed tabs, `steps/roles2.mjs` for "Priced, ready to send". A request now needs a file or pasted text; the cables come in the Technical Office step. The trial with pictures (`docs/handoff/e2e/flowCheck/run.sh`, its README) passed on 24 December and has not run since the rules and screens changed. VIP, Urgent, packing and the customer portal are not in it. It drops and rebuilds its own `_e2e` database and refuses any other.
 7. **Remove the unused V2 back end** (the owner said yes on 26 December): section 5.
-8. **Small faults to look at:** Master Data can reload without end in a test (`reload` writes browser storage, whose event calls `reload`); Readiness shows fixed numbers when the server sends none; `POST /api/technical-office/requests` answers 500 to an empty body.
-9. **Load check:** many users at once, big lists, an upload of 300 cables. Say what was tried, the numbers, and what slows down first. Reading workbooks is the heavy part: a worker with a time limit is the lasting answer.
-10. **The whole path by clicks**, one account for each department: ordinary, then VIP. Then the owner's real BOM files, when he gives them.
-11. **Two videos** on the finished screens, made-up data: one for VIP, one for the ordinary quotation starting from Sales. Clear enough to teach the way of working. No recording script exists yet.
-12. **Final report** for the owner: done, left, what should be added, what the platform needs, load, security, permissions, and the decisions of section 6 so that he can change them. Say there that the flow trial of 24 December, the design reviews and a check of the permissions used a headless browser started from a shell on our cloud computers, on made-up data only.
+8. **A small page in Administration for the inquiry field settings** (the owner said yes on 26 December): one row for each field with its label, shown or hidden, required or not, and Save. Nothing edits them since the V2 screens went. It uses the endpoints that exist (`/api/admin/platform/fields`; reading also through `/api/inquiries/meta/field-definitions`) and the table PlatformFieldDefinition: first see what they already take, add no second store. Administrator only, on the server too. One section of its own beside the other administration tabs, in the new look, with a test that a change shows on the inquiry page. For the second subagent.
+9. **Small faults to look at:** Master Data can reload without end in a test (`reload` writes browser storage, whose event calls `reload`); Readiness shows fixed numbers when the server sends none; `POST /api/technical-office/requests` answers 500 to an empty body.
+10. **Load check:** many users at once, big lists, an upload of 300 cables. Say what was tried, the numbers, and what slows down first. Reading workbooks is the heavy part: a worker with a time limit is the lasting answer.
+11. **The whole path by clicks**, one account for each department: ordinary, then VIP. Then the owner's real BOM files, when he gives them.
+12. **Two videos** on the finished screens, made-up data: one for VIP, one for the ordinary quotation starting from Sales. Clear enough to teach the way of working. No recording script exists yet.
+13. **Final report** for the owner: done, left, what should be added, what the platform needs, load, security, permissions, and the decisions of section 6 so that he can change them. Say there that the flow trial of 24 December, the design reviews and a check of the permissions used a headless browser started from a shell on our cloud computers, on made-up data only.
 
 After the build, each with its own yes: cleanup steps 2 to 10 (https://claude.ai/artifact/TW4vngPquPkpRe7BMDw3Wj; tools `scripts/cleanup/inventory.mjs take|compare` and `npm run check:boundaries`, 93 known crossings), and moving the business rules from Administration to each department.
 
@@ -96,7 +97,7 @@ The V2 Platform screens are gone (86df1947). **Most `/api/v2/...` addresses belo
 
 | Stays | Why |
 | --- | --- |
-| `/api/v2/metadata/fields`, `/api/admin/platform/fields`, PLATFORM:METADATA, table PlatformFieldDefinition | The inquiry register and page read these settings. Waits for the owner's answer (section 9) |
+| `/api/v2/metadata/fields`, `/api/admin/platform/fields`, PLATFORM:METADATA, table PlatformFieldDefinition | The inquiry register and page read these settings. The page of task 8 edits them |
 | Tables NumberSequence, NumberSequenceCounter, NumberSequenceRevision | They number the quotations and orders |
 | Table AuditEvent, permission ADMIN:SECURITY:VIEW | Used by the main project |
 
@@ -165,15 +166,14 @@ Two more end badly without a failed check: `server/increment13.bomScrap` hangs a
 1. Production length limits: 1,500, 2,500, 4,000 and 6,000 m.
 2. Cutting scrap per piece.
 3. Does Sales see a cable's total cost?
-4. The margin rule for new cables.
-5. A small administration page for the inquiry field settings (label, shown, required)? No screen edits them now.
-6. A Sales representative reads the region and changes only the own records; a manager changes the region. Right?
-7. CRM leads, reports and projects, customer-service cases without a quotation, and VIP requests are open to all of Sales. Keep?
-8. Only the Sales manager changes CRM settings and targets, and makes a direct order from stock. Right?
-9. Does the auditor see costs in the audit trail? Does Finance keep Sales Orders on its menu?
-10. An account locks after 5 wrong passwords. Keep?
+4. A Sales representative reads the region and changes only the own records; a manager changes the region. Right?
+5. CRM leads, reports and projects, customer-service cases without a quotation, and VIP requests are open to all of Sales. Keep?
+6. Only the Sales manager changes CRM settings and targets, and makes a direct order from stock. Right?
+7. Does the auditor see costs in the audit trail? Does Finance keep Sales Orders on its menu?
+8. An account locks after 5 wrong passwords. Keep?
 
-**From him:** real tape weights, 5 to 10 real BOM and TDS files, prices for the materials that have none.
+**Later, by his word of 26 December; do not ask again for now:** real tape weights, the margin rule for new cables, 5 to 10 real BOM and TDS files.
+**From him:** prices for the materials that have none.
 **Rules from his partner,** if any come.
 
 **Before release:**
