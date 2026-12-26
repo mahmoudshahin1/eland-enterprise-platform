@@ -6,6 +6,7 @@
  * The VIP customer (VIP_FAST_TRACK) is not touched: it still needs its cable lines and Calculate.
  */
 import { getInquiryProcessCode } from './inquiryProcessCommands';
+import { portalInquiryEditable } from './inquiryPortalLifecycle';
 import { readFlowLockMeta } from './quotationFlow';
 import { isSalesQuotationRecord } from './salesQuotationNumber';
 
@@ -26,6 +27,17 @@ export function customerRequestMissing(request: { lineCount: number; requestFile
   return request.lineCount > 0 || request.requestFileCount > 0 ? null : CUSTOMER_REQUEST_IS_EMPTY;
 }
 
+/** The customer may send this version of their own ordinary request to Sales (the VIP customer sends after Calculate instead). */
+export function customerMaySendRequest(inquiry: { status?: string | null; isCurrent?: boolean | null; commercialMetadata?: unknown }): boolean {
+  return (
+    getInquiryProcessCode(inquiry) !== 'VIP_FAST_TRACK' &&
+    !isSalesQuotationRecord(inquiry.commercialMetadata) &&
+    inquiry.isCurrent !== false &&
+    String(inquiry.status || '').toUpperCase() === 'DRAFT' &&
+    portalInquiryEditable(inquiry)
+  );
+}
+
 /**
  * An ordinary customer's own request on the way to the Technical Office: not a quotation Sales made, and not a VIP inquiry. It
  * carries the path's lock from the moment the customer sent it, so Sales works on it on the same page as its own quotations.
@@ -36,6 +48,14 @@ export function isCustomerRequestOnPath(inquiry: { id?: string | null; commercia
     !isSalesQuotationRecord(inquiry.commercialMetadata) &&
     readFlowLockMeta(inquiry.commercialMetadata, inquiry.id) !== null
   );
+}
+
+/**
+ * An ordinary quotation: made by Sales, or a customer's own request on the Technical Office path. Both keep the same rules on what a
+ * Sales representative reads of the cost and on the totals (the offer's prices and the freight Costing entered, no estimate).
+ */
+export function isOrdinaryQuotation(inquiry: { id?: string | null; commercialMetadata?: unknown } | null | undefined): boolean {
+  return Boolean(inquiry && (isSalesQuotationRecord(inquiry.commercialMetadata) || isCustomerRequestOnPath(inquiry)));
 }
 
 /** The customer sent this version of their own request (the lines on it are theirs, not typed by Sales). */

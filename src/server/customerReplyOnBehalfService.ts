@@ -1,6 +1,6 @@
 /**
- * B2: Sales records the customer's reply to an issued Sales quotation on the customer's behalf (the customer is not
- * on the portal: no active portal user), and closes a rejected one as lost. The decision itself goes through the one decision service
+ * Sales records the answer to an issued offer of an ordinary customer, on the customer's behalf or without waiting for them
+ * (owner decision, 26 Dec: also when the customer has a portal account), and closes a rejected one as lost. The decision itself goes through the one decision service
  * (recordCustomerQuotationDecision) with the actor kind SALES_ON_BEHALF, so it reaches the same readiness and Sales
  * Order path as a portal decision. Rules: src/domain/customerDecisionOnBehalf.ts.
  */
@@ -14,7 +14,7 @@ import { salesOwnersOf } from './quotationFlowService';
 import { getV2CurrentQuotation, recordCustomerQuotationDecision } from './v2QuotationRepository';
 import { flowActorRoles } from '../domain/quotationFlow';
 import { userRoleCodes } from '../domain/salesQuotationPage';
-import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
+import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import {
   cairoToday,
@@ -23,7 +23,7 @@ import {
   customerReplyFileRefusal,
   customerReplyRefusal,
   customerReplyStateRefusal,
-  hasActivePortalUser,
+  isVipCustomerOnPortal,
   lostReasonFor,
   parseCustomerReplyInput,
   readCustomerReplyRecord,
@@ -64,7 +64,8 @@ async function loadContext(inquiryId: string, actor: RequestActor) {
   if (!inquiry) return fail('NOT_FOUND', `Quotation ${inquiryId} was not found.`);
   assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
 
-  const isSalesQuotation = isSalesQuotationRecord(inquiry.commercialMetadata);
+  // A quotation Sales made or an ordinary customer's own request; the VIP inquiry keeps its portal decision.
+  const isSalesQuotation = getInquiryProcessCode(inquiry) !== 'VIP_FAST_TRACK';
   const roles = userRoleCodes(actor);
   const isSalesManager = roles.has('SALES_MANAGER') || roles.has('SYSTEM_ADMINISTRATOR');
   const isSalesOwner = isSalesQuotation ? (await salesOwnersOf(inquiry)).ownerUserIds.includes(actor.id as string) : false;
@@ -74,10 +75,11 @@ async function loadContext(inquiryId: string, actor: RequestActor) {
   const customerMasterId = isSalesQuotation
     ? (await lookupCustomerMasterId(inquiry.customerMasterId)) ?? (await lookupCustomerMasterId(inquiry.customerId))
     : null;
-  // The user's rule (B2): only a customer who is not on the portal. Any active portal user (a customer-type account)
-  // of the quotation's customer, whatever the customer's process, means the customer records their decision on the
-  // portal. An internal account linked to the customer is not a portal user.
-  const activePortalUsers = customerMasterId
+  // A VIP customer with an active portal user (a customer-type account; an internal account linked to the customer is not
+  // one) records their decision on the portal. An ordinary customer never makes Sales wait.
+  const customer = customerMasterId ? await prisma.customer.findUnique({ where: { id: customerMasterId }, select: { defaultInquiryProcessCode: true } }) : null;
+  const isVipCustomer = customer?.defaultInquiryProcessCode === 'VIP_FAST_TRACK';
+  const activePortalUsers = customerMasterId && isVipCustomer
     ? await prisma.customerUser.count({
         where: { customerId: customerMasterId, status: 'ACTIVE', userAccount: { userType: 'customer', isActive: true, status: 'ACTIVE' } },
       })
@@ -91,7 +93,7 @@ async function loadContext(inquiryId: string, actor: RequestActor) {
     customerResolved: customerMasterId !== null,
     isSalesManager,
     isSalesOwner,
-    hasActivePortalUser: hasActivePortalUser({ activePortalUsers }),
+    vipCustomerOnPortal: isVipCustomerOnPortal({ isVipCustomer, activePortalUsers }),
   };
 }
 
@@ -111,13 +113,19 @@ export interface CustomerReplyState {
   salesOutcomeReason: string | null;
 }
 
+/** The answer on the offer. An offer approved with the portal's Approve button before it also wrote the decision counts as accepted. */
+function answerOf(q: ReplyContext['quotation']) {
+  return q?.customerDecision ?? (q?.status === 'ACCEPTED' ? 'ACCEPT' : null);
+}
+
 function stateOf(ctx: ReplyContext): CustomerReplyState {
   const q = ctx.quotation;
+  const answer = answerOf(q);
   const eligibility = customerReplyRefusal(ctx);
   const stateRefusal = customerReplyStateRefusal({
     isCurrent: ctx.inquiry.isCurrent,
     issued: Boolean(q && isQuotationIssued(q)),
-    decision: q?.customerDecision ?? null,
+    decision: answer,
   });
   const recordRefusedReason = eligibility ?? stateRefusal;
   const closeRefusal = closeAsLostRefusal({
@@ -131,9 +139,9 @@ function stateOf(ctx: ReplyContext): CustomerReplyState {
     canRecord: recordRefusedReason === null,
     recordRefusedReason,
     canCloseAsLost: closeRefusal === null && ctx.inquiry.isCurrent,
-    decision: q?.customerDecision
+    decision: q && answer
       ? {
-          decision: q.customerDecision,
+          decision: answer,
           at: q.customerDecisionAt ? q.customerDecisionAt.toISOString() : null,
           by: q.customerDecisionBy ?? null,
           reason: q.customerDecisionReason ?? null,

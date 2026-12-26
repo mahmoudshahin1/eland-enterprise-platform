@@ -102,7 +102,7 @@ export type SalesStep =
   | { kind: 'copy'; label: string; disabledReason: string | null }
   /** B3: disabled, with the server's reason, for a user who is not the Sales owner or a Sales manager. */
   | { kind: 'sales_order'; label: string; disabledReason?: string | null }
-  /** B2: record the customer's reply to the issued offer on their behalf (a customer not on the portal). */
+  /** B2: record the customer's reply to the issued offer on their behalf, or approve without waiting for them. */
   | { kind: 'customer_reply'; label: string }
   /** B2: the customer rejected the offer: close the quotation in Sales as lost. */
   | { kind: 'close_lost'; label: string };

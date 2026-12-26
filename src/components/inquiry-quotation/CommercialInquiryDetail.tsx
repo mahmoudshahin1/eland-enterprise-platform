@@ -236,6 +236,7 @@ import { GenerateQuotationHeaderButton, showHeaderGenerateQuotation } from './Ge
 import { salesSectionShownTabs, salesSectionTab, type SalesPageEmbed } from './salesPageEmbed';
 import { SalesDetailsActions } from './SalesDetailsActions';
 import { SALES_NO_LINES_YET, salesLineChangeRefusal } from '../../domain/salesLineAccess';
+import { customerMaySendRequest, customerRequestMissing, isCustomerRequestFile, isOrdinaryQuotation } from '../../domain/customerRequest';
 
 interface CommercialInquiryDetailProps {
   inquiryId: string;
@@ -1643,7 +1644,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       setInquiry(updated);
       notifyInquiryChanged(updated);
       const fulfillmentLabel = fulfillmentType === 'DIRECT_ORDER' ? 'Direct Sales Order' : 'Sales Agreement';
-      notify(alreadySent ? 'This inquiry is already with Sales.' : `Submitted to Sales as ${fulfillmentLabel}`);
+      notify(alreadySent ? 'This inquiry is already with Sales.' : isVipV2Inquiry ? `Submitted to Sales as ${fulfillmentLabel}` : 'Your request was sent to Sales.');
       await load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to submit request to Sales');
@@ -2355,7 +2356,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     freightCoverage: inquiry.commercialFreightCoverage ?? null,
   });
   // A quotation Sales made charges what its offer says, also on the customer's page: never the estimate.
-  const commercialTotals = salesPage || isSalesQuotationRecord(inquiry.commercialMetadata) ? salesQuotationTotals(estimatedTotals, inquiry.commercialMetadata, inquiry.currency) : estimatedTotals;
+  const commercialTotals = salesPage || isOrdinaryQuotation(inquiry) ? salesQuotationTotals(estimatedTotals, inquiry.commercialMetadata, inquiry.currency) : estimatedTotals;
   const releasedSalesOrderId =
     typeof inquiry.commercialMetadata?.releasedSalesOrderId === 'string'
       ? inquiry.commercialMetadata.releasedSalesOrderId
@@ -2388,6 +2389,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     total: commercialTotals.grandTotal == null ? null : Number(commercialTotals.grandTotal),
     quotationIssued: Boolean(v2Quotation?.issuedAt),
   });
+  // An ordinary customer sends the request itself: a file, or cable lines, with nothing to calculate first (customerRequest.ts).
+  const sendsOwnRequest = isCustomer && customerMaySendRequest(inquiry);
+  const ownRequestBlockedReason = headerIsDirty
+    ? 'Save your changes first.'
+    : customerRequestMissing({ lineCount: (inquiry.lines || []).length, requestFileCount: (inquiry.attachments || []).filter(isCustomerRequestFile).length });
   const canSendToSales =
     isCustomer &&
     isVipV2Inquiry &&
@@ -2631,7 +2637,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     canSave={Boolean(isEditable && headerIsDirty)}
                     canCalculate={Boolean(inquiry && portalInquiryEditable(inquiry) && canCalculate)}
                     canApprove={canApproveInquiry}
-                    canSendToSales={canSendToSales}
+                    canSendToSales={canSendToSales || sendsOwnRequest}
+                    sendToSalesLabel={sendsOwnRequest ? 'Send to Sales' : undefined}
+                    sendToSalesBlockedReason={sendsOwnRequest ? ownRequestBlockedReason : null}
                     canCancel={Boolean(canCancel)}
                     canCopy={Boolean(inquiry)}
                     canCreateRevision={canCreateRevision}
@@ -2649,7 +2657,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     onSave={() => void saveHeader()}
                     onCalculate={() => void runCalculateInquiry()}
                     onApprove={() => openContractStep()}
-                    onSendToSales={() => openContractStep()}
+                    onSendToSales={() => (sendsOwnRequest ? void handleSubmitToSales('DIRECT_ORDER').catch(() => undefined) : openContractStep())}
                     onCancel={() => setConfirmCancelOpen(true)}
                     onCopy={() => void handleCopyInquiry()}
                   />
@@ -3482,7 +3490,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             <div>
                               <p className="font-bold text-slate-800 text-sm">No cables added yet</p>
                               <p className="text-slate-400 text-xs mt-0.5">
-                                {salesReadsLines ? SALES_NO_LINES_YET : 'Add your first cable to get started'}
+                                {salesReadsLines ? SALES_NO_LINES_YET : sendsOwnRequest ? 'Add your first cable, or attach a file with what you need' : 'Add your first cable to get started'}
                               </p>
                             </div>
                             {canEditLines && (
@@ -3492,6 +3500,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 className="px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors"
                               >
                                 Add Cable
+                              </button>
+                            )}
+                            {sendsOwnRequest && (
+                              <button type="button" className="eq-btn2" data-testid="customer-attach-request" onClick={() => setTab('documents')}>
+                                Attach a file
                               </button>
                             )}
                           </div>

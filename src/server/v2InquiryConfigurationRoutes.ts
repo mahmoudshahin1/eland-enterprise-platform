@@ -767,7 +767,7 @@ v2InquiryConfigurationRouter.get('/:id/quotation/customer-reply', async (req, re
   }
 });
 
-/** B2: Sales records the customer's reply on the customer's behalf (a customer not on the portal). */
+/** B2: Sales records the customer's reply on the customer's behalf (an ordinary customer, on the portal or not). */
 v2InquiryConfigurationRouter.post('/:id/quotation/customer-reply', async (req, res) => {
   const actor = await requireV2InquiryAuth(req, res);
   if (!actor) return;

@@ -8,7 +8,7 @@ import type { SalesActor } from '../domain/salesWorkbench';
 import type { SalesInquiryRow } from './salesWorkbenchRepository';
 import { costingSnapshotsFor, engineerAssignedAt, userNames } from './salesWorkbenchRepository';
 import { actionsOf, inquiryHeader, isVipInquiry, stateOf } from './salesWorkbenchView';
-import { isCustomerRequestFile, isCustomerRequestOnPath } from '../domain/customerRequest';
+import { isCustomerRequestFile, isCustomerRequestOnPath, isOrdinaryQuotation } from '../domain/customerRequest';
 import { readCancelNote, readCancelRequest } from '../domain/inquiryCancelRequest';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { lineCostingRuleApplies } from './lineCostingAccess';
@@ -27,7 +27,7 @@ export async function buildSalesRequestDetail(row: SalesInquiryRow, sales: Sales
   // The line cost breakdown (materials, layers, cost sheet) is not for a Sales representative on a quotation Sales
   // made (the Costing workbench rule, src/domain/lineCostingAccess.ts): the line keeps its costing label and the two
   // drum facts offer readiness needs (standard drum assumed, drum codes with no price), with no cost figure.
-  const breakdownWithheld = lineCostingRuleApplies(actor) && isSalesQuotationRecord(row.commercialMetadata);
+  const breakdownWithheld = lineCostingRuleApplies(actor) && isOrdinaryQuotation(row);
   const lines = row.lines.map((line) => {
     const tcr = tcrByLine.get(line.id) ?? null;
     const snapshot = line.costingCalculationId ? snapshots.get(line.costingCalculationId) ?? null : null;
