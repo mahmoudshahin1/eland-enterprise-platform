@@ -30,8 +30,8 @@ export const KeyFacts: React.FC<{ facts: KeyFact[]; label?: string; testId?: str
     <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
       {facts.map((fact) => (
         <div key={fact.label} className="min-w-0" data-testid={fact.testId}>
-          <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{fact.label}</dt>
-          <dd className="mt-0.5 break-words text-[14px] font-semibold text-slate-900">{fact.value}</dd>
+          <dt className="text-[12px] font-medium text-muted">{fact.label}</dt>
+          <dd className="mt-0.5 break-words text-[14px] font-semibold text-ink">{fact.value}</dd>
           {fact.hint && <dd className={`text-[12px] ${HINT_TONE[fact.tone ?? 'normal']}`}>{fact.hint}</dd>}
         </div>
       ))}

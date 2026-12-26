@@ -50,7 +50,7 @@ export const EstimateSettingsTab: React.FC<{ token: string | null }> = ({ token 
   return (
     <div className="space-y-3">
       <Feedback error={table.error} notice={table.notice} />
-      <div className="grid max-w-3xl grid-cols-1 items-start gap-x-4 gap-y-3 rounded-none border border-slate-200 bg-white p-4 md:grid-cols-3">
+      <div className="grid max-w-3xl grid-cols-1 items-start gap-x-4 gap-y-3 rounded-panel border border-slate-200 bg-white p-4 md:grid-cols-3">
         <Field label="Manufacturing overhead (%)" hint="On material cost">
           <input className={`${CONTROL} text-right`} inputMode="decimal" value={d.mohPct} onChange={(e) => set({ mohPct: e.target.value })} />
         </Field>

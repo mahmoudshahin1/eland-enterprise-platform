@@ -42,7 +42,7 @@ export function CustomerInquiryJourneySummary({
   return (
     <div
       data-testid="inquiry-journey-summary"
-      className="flex w-full flex-col items-stretch border border-[#3373b5] bg-[#003d7c] text-white sm:w-auto sm:flex-row"
+      className="flex w-full flex-col items-stretch border border-brand-400 bg-brand-700 text-white sm:w-auto sm:flex-row"
     >
       <div className="flex flex-col justify-center gap-2 px-4 py-3">
         <InquiryLifecycleStepper steps={lifecycleSteps} />
@@ -65,7 +65,7 @@ export function CustomerInquiryJourneySummary({
           data-testid="total-contract-value"
           className="flex flex-col justify-center border-t border-white/15 px-5 py-3 sm:min-w-[240px] sm:border-l sm:border-t-0"
         >
-          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-white/70">Total contract value</p>
+          <p className="text-[11px] font-bold text-white/70">Total contract value</p>
           <p className="mt-0.5 whitespace-nowrap text-xl font-black tabular-nums tracking-tight sm:text-2xl">
             {totalContractValue.amount}
           </p>

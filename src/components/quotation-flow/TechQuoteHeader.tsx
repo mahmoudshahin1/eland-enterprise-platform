@@ -40,7 +40,7 @@ export const TechQuoteHeader: React.FC<{
           <>
             <button
               type="button"
-              className="inline-flex items-center gap-1 border border-[#ccdcec] px-2 py-0.5 text-[12px] text-[#002f60] hover:border-[#0050a2]"
+              className="inline-flex items-center gap-1 border border-line px-2 py-0.5 text-[12px] text-ink hover:border-brand-500"
               onClick={onOpenAttachments}
               title="Open the attachments"
               data-testid="techquote-attachment-count"
@@ -58,13 +58,13 @@ export const TechQuoteHeader: React.FC<{
         <TechQuoteStageStrip stage={detail.stage} toStatus={detail.toStatus} />
         <KeyFacts facts={rows} label="Quotation from Sales" testId="techquote-key-facts" />
         {facts.salesNotes && (
-          <div className="border-l-4 border-[#0050a2] bg-[#f2f6fb] px-3 py-2 text-[13px] text-slate-700" data-testid="techquote-sales-notes">
+          <div className="border-l-4 border-brand-500 bg-brand-surface px-3 py-2 text-[13px] text-slate-700" data-testid="techquote-sales-notes">
             <span className="font-semibold">Notes from Sales: </span>
             <span className="whitespace-pre-line">{facts.salesNotes}</span>
           </div>
         )}
         {detail.lastComment && (
-          <div className="border-l-4 border-[#f05335] bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
+          <div className="border-l-4 border-accent-500 bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
             <span className="font-semibold">Last comment: </span>
             {detail.lastComment}
           </div>

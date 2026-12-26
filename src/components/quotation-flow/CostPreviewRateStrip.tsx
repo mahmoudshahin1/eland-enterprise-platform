@@ -3,9 +3,9 @@ import type { CostPreview } from '../../services/quotationFlowApiService';
 import { EXCHANGE_RATES_HREF, METAL_PRICES_HREF, dayText, money, rateNumber } from './CostPreviewModel';
 
 const Cell: React.FC<{ testId: string; title: string; missing?: boolean; value: React.ReactNode; detail: React.ReactNode }> = ({ testId, title, missing, value, detail }) => (
-  <div className={`border px-3 py-2 ${missing ? 'border-[#f05335] bg-[#fff6f3]' : 'border-[#ccdcec] bg-white'}`} data-testid={testId}>
-    <div className="text-[11px] uppercase text-slate-500">{title}</div>
-    <div className={`tabular-nums ${missing ? 'text-[13px] font-semibold text-[#9a3412]' : 'text-[16px] font-bold text-[#002f60]'}`}>{value}</div>
+  <div className={`border px-3 py-2 ${missing ? 'border-accent-500 bg-accent-50' : 'border-line bg-white'}`} data-testid={testId}>
+    <div className="text-[11px] text-slate-500">{title}</div>
+    <div className={`tabular-nums ${missing ? 'text-[13px] font-semibold text-accent-700' : 'text-[16px] font-bold text-ink'}`}>{value}</div>
     <div className="text-[12px] text-slate-600">{detail}</div>
   </div>
 );
@@ -31,7 +31,7 @@ export const CostPreviewRateStrip: React.FC<{ rates: NonNullable<CostPreview['ra
           title={m.metal}
           missing={m.used}
           value={m.note ?? 'No published price'}
-          detail={<>{unused ?? <a className="font-semibold text-[#0050a2] underline" href={METAL_PRICES_HREF}>Enter it in Market Metals (LME)</a>}</>}
+          detail={<>{unused ?? <a className="font-semibold text-brand-500 underline" href={METAL_PRICES_HREF}>Enter it in Market Metals (LME)</a>}</>}
         />
       ) : (
         <Cell
@@ -51,7 +51,7 @@ export const CostPreviewRateStrip: React.FC<{ rates: NonNullable<CostPreview['ra
           title={`${r.currency} to ${r.toCurrency}`}
           missing
           value="No exchange rate"
-          detail={<a className="font-semibold text-[#0050a2] underline" href={EXCHANGE_RATES_HREF}>Enter it in Exchange Rates</a>}
+          detail={<a className="font-semibold text-brand-500 underline" href={EXCHANGE_RATES_HREF}>Enter it in Exchange Rates</a>}
         />
       ) : (
         <Cell

@@ -85,9 +85,9 @@ function overallBadge(status: string) {
 }
 
 function gateDot(status: 'PASS' | 'BLOCKED' | 'WARN') {
-  if (status === 'PASS') return <span className="inline-block h-2.5 w-2.5 rounded-none bg-emerald-500" title="Pass" />;
-  if (status === 'BLOCKED') return <span className="inline-block h-2.5 w-2.5 rounded-none bg-red-500" title="Blocked" />;
-  return <span className="inline-block h-2.5 w-2.5 rounded-none bg-amber-400" title="Warning" />;
+  if (status === 'PASS') return <span className="inline-block h-2.5 w-2.5 rounded-chip bg-emerald-500" title="Pass" />;
+  if (status === 'BLOCKED') return <span className="inline-block h-2.5 w-2.5 rounded-chip bg-red-500" title="Blocked" />;
+  return <span className="inline-block h-2.5 w-2.5 rounded-chip bg-amber-400" title="Warning" />;
 }
 
 const CableReadinessDetailPanel: React.FC<{
@@ -108,7 +108,7 @@ const CableReadinessDetailPanel: React.FC<{
             <h2 className="text-lg font-bold text-slate-900 font-mono">{detail?.cable.materialNumber || '…'}</h2>
             <p className="text-xs text-slate-500 mt-0.5">{detail?.cable.cableDescription}</p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-none hover:bg-slate-100" aria-label="Close">
+          <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100" aria-label="Close">
             <X className="h-5 w-5 text-slate-500" />
           </button>
         </div>
@@ -122,7 +122,7 @@ const CableReadinessDetailPanel: React.FC<{
                   {detail.gates.map((g) => (
                     <div key={g.gate} className="flex items-start justify-between gap-3 py-2 border-b border-slate-100 last:border-0">
                       <div className="flex items-start gap-3 min-w-0">
-                        <span className="h-6 w-6 rounded-none bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center justify-center shrink-0">
+                        <span className="h-6 w-6 rounded-chip bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center justify-center shrink-0">
                           {g.gate}
                         </span>
                         <div className="min-w-0">
@@ -315,7 +315,7 @@ export const ReadinessWorkbenchPanel: React.FC<CostingPanelProps> = ({ token, se
                   key={f.id}
                   type="button"
                   onClick={() => { setStatusFilter(f.id); setPage(1); }}
-                  className={`px-2.5 py-1 rounded-none text-xs font-semibold border ${
+                  className={`px-2.5 py-1 rounded-btn text-xs font-semibold border ${
                     statusFilter === f.id ? 'bg-brand-800 text-white border-brand-800' : 'bg-white text-slate-600 border-slate-200'
                   }`}
                 >
@@ -334,7 +334,7 @@ export const ReadinessWorkbenchPanel: React.FC<CostingPanelProps> = ({ token, se
           <select
             value={gateFilter}
             onChange={(e) => { setGateFilter(e.target.value); setPage(1); }}
-            className="border border-slate-200 rounded-none px-2 py-1.5 text-sm"
+            className="border border-slate-200 rounded-field px-2 py-1.5 text-sm"
           >
             <option value="">All gates</option>
             <option value="1">Gate 1 failing</option>
@@ -392,7 +392,7 @@ export const ReadinessWorkbenchPanel: React.FC<CostingPanelProps> = ({ token, se
         <p className="text-xs text-slate-600 mb-3">
           Use governed bulk import for prices, BOM, scrap, currencies and FX. Apply runs through existing Costing Configuration workflows — nothing is auto-approved. After apply, return here and refresh to recalculate readiness (step 7 in bulk wizard).
         </p>
-        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-none px-3 py-2 mb-3">
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-panel px-3 py-2 mb-3">
           Impact preview: bulk apply cannot estimate cable-level READY counts before commit. Refresh readiness after apply to see live gate changes.
         </p>
         <div className="flex flex-wrap gap-2 mb-3">
@@ -401,7 +401,7 @@ export const ReadinessWorkbenchPanel: React.FC<CostingPanelProps> = ({ token, se
               key={opt.id}
               type="button"
               onClick={() => setBulkKind(opt.id)}
-              className={`px-2.5 py-1 rounded-none text-xs font-semibold border ${
+              className={`px-2.5 py-1 rounded-btn text-xs font-semibold border ${
                 bulkKind === opt.id ? 'bg-brand-800 text-white border-brand-800' : 'bg-white border-slate-200 text-slate-600'
               }`}
             >

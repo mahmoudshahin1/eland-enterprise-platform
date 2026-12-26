@@ -111,7 +111,7 @@ const EnterPriceForm: React.FC<{ b: CostPreviewBomLine; pricing: CostPreviewPric
   };
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`Enter a price for ${b.materialCode}`} data-testid={`price-form-${b.materialCode}`}>
-      <span className="font-semibold text-[#002f60]">{b.materialCode}</span>
+      <span className="font-semibold text-ink">{b.materialCode}</span>
       <PriceFields code={b.materialCode} draft={draft} entry={entry} disabled={saving} onChange={setDraft} />
       <SmallButton label="Save" testId={`price-save-${b.materialCode}`} disabled={saving} onClick={() => void save(false)} />
       {entry.canApprove && <SmallButton label="Save and approve" testId={`price-save-approve-${b.materialCode}`} disabled={saving} onClick={() => void save(true)} />}
@@ -161,14 +161,14 @@ export const BomPriceActions: React.FC<{ b: CostPreviewBomLine; pricing: CostPre
   if (!state || state === 'LME') return null;
   if (b.price?.metal) {
     return (
-      <a className="block text-[11px] font-semibold text-[#0050a2] underline" href={METAL_PRICES_HREF} aria-label={`Enter the LME price of ${b.materialCode}`}>
+      <a className="block text-[11px] font-semibold text-brand-500 underline" href={METAL_PRICES_HREF} aria-label={`Enter the LME price of ${b.materialCode}`}>
         Metal prices
       </a>
     );
   }
   if (!canEnterPrice(state)) {
     return (
-      <a className="block text-[11px] font-semibold text-[#0050a2] underline" href={RAW_MATERIAL_PRICES_HREF} aria-label={`Change the price of ${b.materialCode} in Raw Material Prices`}>
+      <a className="block text-[11px] font-semibold text-brand-500 underline" href={RAW_MATERIAL_PRICES_HREF} aria-label={`Change the price of ${b.materialCode} in Raw Material Prices`}>
         Raw Material Prices
       </a>
     );
@@ -200,7 +200,7 @@ const RequestState: React.FC<{ request: CostPreviewPriceRequest | undefined }> =
     return (
       <span className="inline-flex flex-wrap items-center gap-1">
         <Badge tone="error">No price from Procurement</Badge>
-        <span className="text-[#9a3412]">{request.reason} ({request.answeredBy}, {dayText(request.answeredAt)})</span>
+        <span className="text-accent-700">{request.reason} ({request.answeredBy}, {dayText(request.answeredAt)})</span>
       </span>
     );
   }
@@ -255,9 +255,9 @@ const MissingMaterials: React.FC<{ materials: Array<{ materialCode: string; desc
     if (await pricing.onType(filled, approve)) setDrafts({});
   };
   return (
-    <div className="space-y-2 border border-[#ccdcec] bg-white px-3 py-2" data-testid="missing-prices">
+    <div className="space-y-2 border border-line bg-white px-3 py-2" data-testid="missing-prices">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="font-semibold text-[#002f60]">Missing prices ({materials.length})</h4>
+        <h4 className="font-semibold text-ink">Missing prices ({materials.length})</h4>
         <span className="text-[12px] text-slate-600">
           {appliesFrom(entry)} {entry.canApprove ? '' : 'A price you save counts in this quotation at once, until a Costing manager approves or rejects it.'}
         </span>
@@ -275,7 +275,7 @@ const MissingMaterials: React.FC<{ materials: Array<{ materialCode: string; desc
               />
             )}
             <span className="min-w-[14rem]">
-              <span className="font-semibold text-[#002f60]">{m.materialCode}</span>
+              <span className="font-semibold text-ink">{m.materialCode}</span>
               {m.description && <span className="ml-1 text-slate-500">{m.description}</span>}
             </span>
             <PriceFields code={`${m.materialCode} (list)`} draft={draftOf(m.materialCode)} entry={entry} disabled={saving} onChange={(d) => setDrafts((prev) => ({ ...prev, [m.materialCode]: d }))} />
@@ -310,7 +310,7 @@ const MissingDrum: React.FC<{ drum: PriceEntry['drums'][number]; pricing: CostPr
   return (
     <li className="flex flex-wrap items-center gap-2 text-[12px]" data-testid={`missing-drum-${drum.drumCode}`}>
       <span className="min-w-[14rem]">
-        <span className="font-semibold text-[#002f60]">Drum {drum.drumCode} has no price.</span>
+        <span className="font-semibold text-ink">Drum {drum.drumCode} has no price.</span>
         <span className="ml-1 text-slate-500">{drum.lineNumbers.length === 1 ? `Line ${drum.lineNumbers[0]}` : `Lines ${drum.lineNumbers.join(', ')}`}</span>
       </span>
       {entry.canPriceDrums && (
@@ -333,7 +333,7 @@ export const MissingPricesPanel: React.FC<{ preview: CostPreview; pricing: CostP
     <>
       {materials.length > 0 && <MissingMaterials materials={materials} pricing={pricing} />}
       {drums.length > 0 && (
-        <ul className="space-y-1 border border-[#ccdcec] bg-white px-3 py-2" aria-label="Drums with no price" data-testid="missing-drums">
+        <ul className="space-y-1 border border-line bg-white px-3 py-2" aria-label="Drums with no price" data-testid="missing-drums">
           {drums.map((d) => (
             <MissingDrum key={d.drumCode} drum={d} pricing={pricing} />
           ))}

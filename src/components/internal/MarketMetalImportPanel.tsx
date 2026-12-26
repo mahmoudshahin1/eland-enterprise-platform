@@ -146,10 +146,10 @@ export function MarketMetalImportPanel() {
         value={tableText}
         onChange={(e) => setTableText(e.target.value)}
         placeholder="Optional extracted table text. Leave blank to review an empty grid."
-        className="w-full h-24 rounded-none border border-slate-200 p-2"
+        className="w-full h-24 rounded-field border border-slate-200 p-2"
       />
       <div className="flex gap-2">
-        <label className="px-3 py-2 rounded-none border border-slate-200 cursor-pointer">
+        <label className="px-3 py-2 rounded-field border border-slate-200 cursor-pointer">
           Choose image
           <input
             type="file"
@@ -162,13 +162,13 @@ export function MarketMetalImportPanel() {
             }}
           />
         </label>
-        <button type="button" className="px-3 py-2 rounded-none bg-brand-600 text-white font-semibold" onClick={() => void createImport()}>
+        <button type="button" className="px-3 py-2 rounded-btn bg-brand-600 text-white font-semibold" onClick={() => void createImport()}>
           Start review
         </button>
       </div>
       {batch ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="rounded-none border border-slate-200 p-3 bg-slate-50 min-h-[240px]">
+          <div className="rounded-panel border border-slate-200 p-3 bg-slate-50 min-h-[240px]">
             <p className="font-semibold text-slate-600 mb-2">Source image</p>
             {imageUrl ? (
               <img alt="LME source" className="max-w-full" src={imageUrl} />
@@ -176,7 +176,7 @@ export function MarketMetalImportPanel() {
               <p className="text-slate-400">No image stored for this import.</p>
             )}
           </div>
-          <div className="rounded-none border border-slate-200 overflow-hidden">
+          <div className="rounded-panel border border-slate-200 overflow-hidden">
             <div className="px-3 py-2 bg-slate-50 flex items-center justify-between">
               <span className="font-semibold">Extracted rows · {batch.status} · {batch.confidence}</span>
               <span className="flex gap-2">
@@ -219,10 +219,10 @@ const ReviewRow: React.FC<{
         {row.instrument.costingUsage === 'NONE' ? ' · not used in cable cost' : ''}
       </td>
       <td className="p-2">
-        <input className="w-24 border border-slate-200 rounded-none px-1 py-0.5" value={cash} onChange={(e) => setCash(e.target.value)} onBlur={() => onSave(row, cash, three)} />
+        <input className="w-24 border border-slate-200 rounded-field px-1 py-0.5" value={cash} onChange={(e) => setCash(e.target.value)} onBlur={() => onSave(row, cash, three)} />
       </td>
       <td className="p-2">
-        <input className="w-24 border border-slate-200 rounded-none px-1 py-0.5" value={three} onChange={(e) => setThree(e.target.value)} onBlur={() => onSave(row, cash, three)} />
+        <input className="w-24 border border-slate-200 rounded-field px-1 py-0.5" value={three} onChange={(e) => setThree(e.target.value)} onBlur={() => onSave(row, cash, three)} />
       </td>
     </tr>
   );

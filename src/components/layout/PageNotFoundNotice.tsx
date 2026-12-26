@@ -38,7 +38,7 @@ export const PageNotFoundNotice: React.FC<{ className?: string }> = ({ className
 
   if (!notice) return null;
   return (
-    <div role="status" className={`border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#002f60] ${className}`} data-testid="page-not-found-notice">
+    <div role="status" className={`border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-ink ${className}`} data-testid="page-not-found-notice">
       That page doesn't exist (<span className="font-mono text-[12px]">{notice}</span>). You're on the overview.
     </div>
   );

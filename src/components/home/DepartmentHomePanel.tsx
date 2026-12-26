@@ -78,11 +78,11 @@ const WaitingList: React.FC<{ department: BoxDepartment; page: FlowPage; nowMs: 
   return (
     <section className="eq-panel p-4" aria-label={text.title} data-testid="home-waiting">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[14px] font-semibold text-[#002f60]">
+        <h2 className="text-[14px] font-semibold text-ink">
           {text.title} <span className="font-normal text-slate-600">({page.total})</span>
         </h2>
         {page.total > page.rows.length && (
-          <button type="button" className="text-[13px] text-[#0050a2] hover:underline" onClick={onOpenAll}>
+          <button type="button" className="text-[13px] text-brand-500 hover:underline" onClick={onOpenAll}>
             Show all {page.total}
           </button>
         )}
@@ -90,10 +90,10 @@ const WaitingList: React.FC<{ department: BoxDepartment; page: FlowPage; nowMs: 
       {page.rows.length === 0 ? (
         <p className="text-[13px] text-slate-700">{text.empty}</p>
       ) : (
-        <ul className="divide-y divide-[#ccdcec] text-[13px]">
+        <ul className="divide-y divide-line text-[13px]">
           {page.rows.map((row) => (
             <li key={row.inquiryId} className={`flex flex-wrap items-center gap-2 py-1.5 ${department !== 'planning' ? lateRowClass(row) : ''}`} data-testid="home-waiting-row" data-late={department !== 'planning' && row.late ? 'true' : undefined}>
-              <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpen(row.inquiryId)}>
+              <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpen(row.inquiryId)}>
                 {row.inquiryNumber}
               </button>
               {/* The same Late word as the box (the server decides); Planning has no late rule, so it shows none. */}

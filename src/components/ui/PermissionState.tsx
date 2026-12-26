@@ -20,9 +20,9 @@ export const PermissionState: React.FC<PermissionStateProps> = ({
 }) => (
   <div
     role="status"
-    className={`rounded-none border border-error-100 bg-error-50 px-4 py-5 text-sm text-slate-800 ${className}`.trim()}
+    className={`rounded-panel border border-error-100 bg-error-50 px-4 py-5 text-sm text-slate-800 ${className}`.trim()}
   >
-    <p className="text-xs font-semibold uppercase tracking-wide text-error-600">Access denied</p>
+    <p className="text-xs font-semibold text-error-600">Access denied</p>
     <h2 className="mt-1 font-display text-lg font-bold text-slate-900">You cannot open {moduleName}</h2>
     <p className="mt-2 text-xs text-slate-600">
       {userLabel ? `${userLabel} does not have permission for this surface.` : 'This account does not have permission for this surface.'}

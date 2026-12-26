@@ -18,7 +18,7 @@ export function canEditRouting(
   return detail.isCurrent && detail.stage === 'SALES' && detail.toStatus === 'NOT_SENT' && (isSales || detail.availableActions.includes('send_to_technical_office'));
 }
 
-const fieldCls = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px]';
+const fieldCls = 'border border-line bg-white px-2 py-1.5 text-[13px]';
 
 /**
  * Region (needed to send) and priority of a version not sent yet. Shown only while canEditRouting allows it; the
@@ -62,7 +62,7 @@ export const SalesRoutingPanel: React.FC<{
   return (
     <div className="eq-card flex flex-wrap items-end gap-3 p-3" data-testid="sales-path-routing">
       <label className="text-[12px] text-slate-600">
-        <span className="mb-1 block font-semibold text-[#002f60]">Region (needed to send)</span>
+        <span className="mb-1 block font-semibold text-ink">Region (needed to send)</span>
         <select className={fieldCls} value={region} onChange={(e) => setRegion(e.target.value as MarketRegion | '')}>
           <option value="">Choose…</option>
           {MARKET_REGIONS.map((r) => (
@@ -71,7 +71,7 @@ export const SalesRoutingPanel: React.FC<{
         </select>
       </label>
       <label className="text-[12px] text-slate-600">
-        <span className="mb-1 block font-semibold text-[#002f60]">Priority</span>
+        <span className="mb-1 block font-semibold text-ink">Priority</span>
         <select className={fieldCls} value={priority} onChange={(e) => setPriority(e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL')}>
           <option value="NORMAL">Normal</option>
           <option value="URGENT">Urgent</option>

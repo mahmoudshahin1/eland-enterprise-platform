@@ -5,7 +5,7 @@ import { BTN_PRIMARY } from './customCableButtonStyles';
 
 type Inputs = NonNullable<CustomCableDetailDto['costingInputs']>;
 
-const field = 'h-9 w-full rounded-none border border-slate-300 bg-white px-2 text-[13px] tabular-nums disabled:bg-slate-50';
+const field = 'h-9 w-full rounded-field border border-slate-300 bg-white px-2 text-[13px] tabular-nums disabled:bg-slate-50';
 const label = 'mb-1 block text-[11px] font-medium text-slate-600';
 
 /** Currency, LME copper / aluminium (USD per MT) and costing date of one run, prefilled from the inquiry. */

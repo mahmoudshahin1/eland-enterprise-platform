@@ -53,12 +53,12 @@ export const TechnicalOfficeRowMenu: React.FC<{ label: string; items: RowMenuIte
         aria-label={label}
         title="More actions"
         onClick={() => (open ? close() : setOpen(true))}
-        className="inline-flex h-8 w-8 items-center justify-center border border-[#ccdcec] bg-white text-[#0050a2] hover:bg-[#eef4fa]"
+        className="inline-flex h-8 w-8 items-center justify-center border border-line bg-white text-brand-500 hover:bg-brand-50"
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
       </button>
       {open && (
-        <div role="menu" aria-label={label} className="absolute right-0 z-20 mt-1 w-64 border border-[#99b9da] bg-white py-1 shadow-[var(--panel-shadow)]">
+        <div role="menu" aria-label={label} className="absolute right-0 z-20 mt-1 w-64 border border-line-strong bg-white py-1 shadow-[var(--panel-shadow)]">
           {!reasonFor &&
             visible.map((item) => (
               <button
@@ -66,7 +66,7 @@ export const TechnicalOfficeRowMenu: React.FC<{ label: string; items: RowMenuIte
                 type="button"
                 role="menuitem"
                 data-action={item.id}
-                className="block w-full px-3 py-2 text-left text-[13px] font-semibold text-[#0050a2] hover:bg-[#eef4fa]"
+                className="block w-full px-3 py-2 text-left text-[13px] font-semibold text-brand-500 hover:bg-brand-50"
                 onClick={() => {
                   if (item.reason) {
                     setReasonFor(item);
@@ -82,14 +82,14 @@ export const TechnicalOfficeRowMenu: React.FC<{ label: string; items: RowMenuIte
             ))}
           {reasonFor?.reason && (
             <div className="p-2">
-              <label className="block text-[12px] font-semibold text-[#003d7c]">
+              <label className="block text-[12px] font-semibold text-brand-700">
                 {reasonFor.reason.label}
                 <textarea
                   autoFocus
                   rows={2}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  className="mt-1 w-full border border-[#99b9da] p-2 text-[13px]"
+                  className="mt-1 w-full border border-line-strong p-2 text-[13px]"
                 />
               </label>
               <div className="mt-1.5 flex gap-1.5">

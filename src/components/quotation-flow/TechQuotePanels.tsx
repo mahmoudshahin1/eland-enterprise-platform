@@ -14,9 +14,9 @@ import { cairoDateTime } from '../../domain/cairoDateTime';
 import { flowStageSteps, type StageStep } from './TechQuoteHelpers';
 
 const STEP_CLASS: Record<StageStep['state'], { dot: string; text: string }> = {
-  done: { dot: 'border-[#0050a2] bg-[#0050a2]', text: 'text-[#0050a2]' },
-  current: { dot: 'border-[#f05335] bg-[#f05335] ring-2 ring-[#f05335]/30', text: 'font-bold text-[#002f60]' },
-  todo: { dot: 'border-[#ccdcec] bg-white', text: 'text-slate-400' },
+  done: { dot: 'border-brand-500 bg-brand-500', text: 'text-brand-500' },
+  current: { dot: 'border-accent-500 bg-accent-500 ring-2 ring-accent-500/30', text: 'font-bold text-ink' },
+  todo: { dot: 'border-line bg-white', text: 'text-slate-400' },
   stopped: { dot: 'border-red-700 bg-red-700', text: 'font-bold text-red-700' },
 };
 
@@ -27,7 +27,7 @@ export const TechQuoteStageStrip: React.FC<{ stage: string; toStatus: string }> 
     <ol className="flex flex-wrap items-center gap-1 text-[12px]" aria-label="Where the quotation is" data-testid="techquote-stage-strip">
       {steps.map((s, i) => (
         <li key={s.key} className="flex items-center gap-1" aria-current={s.state === 'current' ? 'step' : undefined} data-state={s.state}>
-          {i > 0 && <span className={`mx-1 h-px w-6 ${s.state === 'todo' ? 'bg-[#ccdcec]' : 'bg-[#0050a2]'}`} aria-hidden />}
+          {i > 0 && <span className={`mx-1 h-px w-6 ${s.state === 'todo' ? 'bg-line' : 'bg-brand-500'}`} aria-hidden />}
           <span className={`inline-block h-2.5 w-2.5 rounded-full border ${STEP_CLASS[s.state].dot}`} aria-hidden />
           <span className={STEP_CLASS[s.state].text}>
             {s.label}
@@ -47,9 +47,9 @@ const fileSize = (bytes?: number | null) => {
 };
 
 const FileRow: React.FC<{ name: string; size?: number | null; note?: string; onDownload: () => void }> = ({ name, size, note, onDownload }) => (
-  <li className="flex items-center justify-between gap-2 border border-[#ccdcec] px-2 py-1.5 text-[12px]">
+  <li className="flex items-center justify-between gap-2 border border-line px-2 py-1.5 text-[12px]">
     <span className="min-w-0 truncate" title={name}>
-      {note && <span className="mr-1 font-semibold text-[#002f60]">{note}</span>}
+      {note && <span className="mr-1 font-semibold text-ink">{note}</span>}
       {name}
       {size ? <span className="ml-1 text-slate-500">{fileSize(size)}</span> : null}
     </span>
@@ -74,7 +74,7 @@ export const TechQuoteAttachments: React.FC<{
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" data-testid="techquote-attachments">
       <div className="eq-card space-y-2 p-4" data-testid="techquote-sales-files">
-        <h3 className="font-bold text-[#002f60]">Files from Sales</h3>
+        <h3 className="font-bold text-ink">Files from Sales</h3>
         {filesError ? (
           <p className="text-[12px] text-red-700">{filesError}</p>
         ) : files === null ? (
@@ -90,7 +90,7 @@ export const TechQuoteAttachments: React.FC<{
         )}
       </div>
       <div className="eq-card space-y-2 p-4" data-testid="techquote-technical-files">
-        <h3 className="font-bold text-[#002f60]">Technical files</h3>
+        <h3 className="font-bold text-ink">Technical files</h3>
         {technical.length === 0 ? (
           <p className="text-[12px] text-slate-500">No TDS or design file yet.</p>
         ) : (
@@ -181,13 +181,13 @@ export const TechQuoteActivity: React.FC<{ token: string; inquiryId: string; eve
   const rows = activityRows(events, items ?? []);
   return (
     <div className="eq-card space-y-2 p-4" data-testid="techquote-activity">
-      <h3 className="font-bold text-[#002f60]">Activity</h3>
+      <h3 className="font-bold text-ink">Activity</h3>
       {error && <p className="text-[12px] text-red-700">{error}</p>}
       {items === null && !error && <p className="text-[12px] text-slate-500">Loading…</p>}
       {rows.length === 0 && items !== null ? (
         <p className="text-[12px] text-slate-500">Nothing yet.</p>
       ) : (
-        <div className="overflow-x-auto border border-[#ccdcec]">
+        <div className="overflow-x-auto border border-line">
           <table className="eq-table w-full text-[12px]">
             <thead>
               <tr>
@@ -204,7 +204,7 @@ export const TechQuoteActivity: React.FC<{ token: string; inquiryId: string; eve
                   <td className="whitespace-nowrap tabular-nums">{when(r.at)}</td>
                   <td>{r.versionNo ? `V${r.versionNo}` : '—'}</td>
                   <td className="whitespace-nowrap">{r.who ?? '—'}</td>
-                  <td className={`whitespace-nowrap font-semibold ${r.kind === 'flow' ? 'text-[#0050a2]' : 'text-[#002f60]'}`}>{r.what}</td>
+                  <td className={`whitespace-nowrap font-semibold ${r.kind === 'flow' ? 'text-brand-500' : 'text-ink'}`}>{r.what}</td>
                   <td className="min-w-[240px] text-slate-700">{r.detail ?? ''}</td>
                 </tr>
               ))}

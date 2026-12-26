@@ -147,14 +147,14 @@ export const TechnicalOfficeCableImport: React.FC = () => {
       {(queue?.quotationCables ?? []).length > 0 && <CablesFromQuotations cables={queue!.quotationCables!} canAdd={queue!.canAddToMaster === true} />}
 
       <div className="space-y-3">
-        <h3 className="font-bold text-[#002f60]">Approval queue</h3>
+        <h3 className="font-bold text-ink">Approval queue</h3>
         {queue && queue.batches.length === 0 && <p className="text-[12px] text-slate-600">No import has been uploaded yet.</p>}
         {queue?.batches.map((b) => <CableImportBatch key={b.id} token={token} b={b} busy={busy || uploads.running} queueLoad={queueLoad} onDecide={decide} tdsActions={tdsActions} uploads={uploads} />)}
       </div>
 
       {queue && queue.notAppliedChanges.length > 0 && (
-        <section className="border border-[#ccdcec] bg-white p-3 space-y-2" data-testid="cable-import-not-applied">
-          <h3 className="font-bold text-[#002f60]">Approved changes still waiting to be applied</h3>
+        <section className="border border-line bg-white p-3 space-y-2" data-testid="cable-import-not-applied">
+          <h3 className="font-bold text-ink">Approved changes still waiting to be applied</h3>
           <p className="text-[12px] text-slate-600">An existing cable is never overwritten: an approved change becomes a new version of the cable. These were approved before versions existed and are applied by the cable versions script.</p>
           <ul className="m-0 list-disc pl-5 text-[12px]">
             {queue.notAppliedChanges.map((r) => (

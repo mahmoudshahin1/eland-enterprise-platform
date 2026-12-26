@@ -74,13 +74,13 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
     <div className="space-y-4" data-testid="to-incoming-page">
       {stepError && <ErrorState title="That step did not go through" message={stepError} next="The list was refreshed." />}
       {notice && !stepError && (
-        <div role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
+        <div role="status" className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">
           {notice}
         </div>
       )}
 
       <section className="eq-panel p-0" aria-label="Incoming quotations and requests">
-        <div className="space-y-2 border-b border-[#ccdcec] px-4 py-3">
+        <div className="space-y-2 border-b border-line px-4 py-3">
           <h2 className="eq-h2" data-testid="incoming-title">
             {received ? RECEIVED_TITLE[received] : ASSIGN_VIEW_TITLE[view]}
             {dueLabel}
@@ -107,31 +107,31 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
           />
         </div>
         {holder && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-holder-filter">
+          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-4 py-2 text-[13px] text-ink" data-testid="assign-holder-filter">
             <span>Held by {holder === 'any' ? 'an engineer' : `the ${REGION_LABEL[holder.slice(5) as keyof typeof REGION_LABEL]} team`}</span>
-            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setHolder(null)}>
+            <button type="button" className="text-brand-500 hover:underline" onClick={() => setHolder(null)}>
               Clear
             </button>
           </p>
         )}
         {sentBefore && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="assign-sent-before-filter">
+          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-4 py-2 text-[13px] text-ink" data-testid="assign-sent-before-filter">
             <span>Sent to the office before {sentBefore === cairoYmd(new Date()) ? 'today' : sentBefore}</span>
-            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setSentBefore(null)}>
+            <button type="button" className="text-brand-500 hover:underline" onClick={() => setSentBefore(null)}>
               Clear
             </button>
           </p>
         )}
         {received && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-4 py-2 text-[13px] text-[#002f60]" data-testid="incoming-received-filter">
+          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-4 py-2 text-[13px] text-ink" data-testid="incoming-received-filter">
             <span>{RECEIVED_TITLE[received]}: Sales quotations sent to the office today</span>
-            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setReceived('')}>
+            <button type="button" className="text-brand-500 hover:underline" onClick={() => setReceived('')}>
               Clear
             </button>
           </p>
         )}
         {page.data?.vipLimited && (
-          <p className="border-b border-[#ccdcec] bg-amber-50 px-4 py-2 text-[12px] text-amber-900" data-testid="incoming-vip-limited">
+          <p className="border-b border-line bg-amber-50 px-4 py-2 text-[12px] text-amber-900" data-testid="incoming-vip-limited">
             More VIP requests were sent on in this period than the list shows; the oldest are left out. The card's count is complete.
           </p>
         )}

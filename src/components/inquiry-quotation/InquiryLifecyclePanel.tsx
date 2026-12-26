@@ -53,7 +53,7 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
     if (data && open == null) setOpen(data.currentPhase);
   }, [data, open]);
 
-  if (error) return <p className="m-4 border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-[13px]">{error}</p>;
+  if (error) return <p className="m-4 border border-accent-500 bg-accent-50 px-3 py-2 text-[13px]">{error}</p>;
   if (!data) return <p className="eq-muted p-4">Loading workflow status…</p>;
 
   const allEvents = data.phases
@@ -71,20 +71,20 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
             {data.references.salesOrder ? ` · ${data.references.salesOrder}` : ''}
           </p>
           {data.currentOwner && (
-            <p className="text-[13px] text-[#3373b5]">
-              Now with <strong className="text-black">{data.currentOwner}</strong>
+            <p className="text-[13px] text-muted">
+              Now with <strong className="text-ink">{data.currentOwner}</strong>
             </p>
           )}
         </div>
         <div className="min-w-[200px]">
-          <div className="flex justify-between text-[12px] text-[#003d7c]">
+          <div className="flex justify-between text-[12px] text-brand-700">
             <span>Progress</span>
             <strong>{data.progressPercent}%</strong>
           </div>
-          <div className="mt-1 h-2 bg-[#ccdcec]">
-            <div className="h-2 bg-[#0050a2]" style={{ width: `${data.progressPercent}%` }} />
+          <div className="mt-1 h-2 bg-line">
+            <div className="h-2 bg-brand-500" style={{ width: `${data.progressPercent}%` }} />
           </div>
-          <button type="button" className="mt-2 text-[12px] text-[#0050a2] underline" onClick={() => void load()}>
+          <button type="button" className="mt-2 text-[12px] text-brand-500 underline" onClick={() => void load()}>
             Refresh
           </button>
         </div>
@@ -104,13 +104,13 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
                 style={{ border: `${p.state === 'current' || on ? 2 : 1}px solid ${on ? '#0050a2' : st.border}`, background: st.bg }}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] text-[#3373b5]">{i + 1}</span>
+                  <span className="text-[11px] text-muted">{i + 1}</span>
                   <span className="eq-chip" style={{ background: st.chip, color: st.chipFg, border: p.state === 'skipped' ? '1px dashed #99b9da' : undefined }}>
                     {st.label}
                   </span>
                 </div>
-                <strong className="mt-1 block text-[13px] text-[#003d7c]">{p.title}</strong>
-                <span className="mt-0.5 block text-[11px] leading-snug text-black">{p.summary}</span>
+                <strong className="mt-1 block text-[13px] text-brand-700">{p.title}</strong>
+                <span className="mt-0.5 block text-[11px] leading-snug text-ink">{p.summary}</span>
               </button>
             </li>
           );
@@ -122,24 +122,24 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
         if (!p) return null;
         const d = duration(p.startedAt, p.finishedAt);
         return (
-          <section className="border border-[#ccdcec] p-4" aria-label={`${p.title} details`}>
+          <section className="border border-line p-4" aria-label={`${p.title} details`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-[#0050a2]">{p.title}</h3>
-              <span className="text-[12px] text-[#3373b5]">
-                Owner: <strong className="text-black">{p.owner}</strong>
+              <h3 className="text-[16px] font-semibold text-brand-500">{p.title}</h3>
+              <span className="text-[12px] text-muted">
+                Owner: <strong className="text-ink">{p.owner}</strong>
                 {p.startedAt ? ` · started ${stamp(p.startedAt)}` : ''}
                 {p.finishedAt ? ` · finished ${stamp(p.finishedAt)}` : ''}
                 {d ? ` · ${p.finishedAt ? 'took' : 'open for'} ${d}` : ''}
               </span>
             </div>
             {p.events.length === 0 ? (
-              <p className="mt-2 text-[13px] text-[#3373b5]">Nothing recorded for this phase yet.</p>
+              <p className="mt-2 text-[13px] text-muted">Nothing recorded for this phase yet.</p>
             ) : (
-              <ul className="mt-2 divide-y divide-[#ccdcec]">
+              <ul className="mt-2 divide-y divide-line">
                 {p.events.map((e, i) => (
                   <li key={i} className="flex flex-wrap justify-between gap-2 py-1.5 text-[13px]">
                     <span>{e.title}</span>
-                    <span className="text-[#3373b5]">
+                    <span className="text-muted">
                       {e.by ? `${e.by} · ` : ''}
                       {stamp(e.at)}
                     </span>
@@ -151,16 +151,16 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
         );
       })()}
 
-      <details className="border border-[#ccdcec]">
-        <summary className="cursor-pointer px-4 py-2.5 text-[13px] font-semibold text-[#003d7c]">Full history ({allEvents.length} steps)</summary>
-        <ul className="divide-y divide-[#ccdcec] px-4 pb-3">
+      <details className="border border-line">
+        <summary className="cursor-pointer px-4 py-2.5 text-[13px] font-semibold text-brand-700">Full history ({allEvents.length} steps)</summary>
+        <ul className="divide-y divide-line px-4 pb-3">
           {allEvents.map((e, i) => (
             <li key={i} className="grid grid-cols-[150px_120px_minmax(0,1fr)] gap-2 py-1.5 text-[12px]">
-              <span className="text-[#3373b5]">{stamp(e.at)}</span>
-              <span className="font-semibold text-[#003d7c]">{e.phase}</span>
+              <span className="text-muted">{stamp(e.at)}</span>
+              <span className="font-semibold text-brand-700">{e.phase}</span>
               <span>
                 {e.title}
-                {e.by ? <span className="text-[#3373b5]"> · {e.by}</span> : null}
+                {e.by ? <span className="text-muted"> · {e.by}</span> : null}
               </span>
             </li>
           ))}

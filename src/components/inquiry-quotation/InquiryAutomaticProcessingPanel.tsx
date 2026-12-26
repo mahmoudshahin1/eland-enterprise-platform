@@ -130,7 +130,7 @@ export function InquiryAutomaticProcessingPanel(props: {
     : stages;
 
   return (
-    <section className="rounded-none border border-slate-200 bg-white p-5 space-y-3" aria-label="Inquiry processing">
+    <section className="rounded-panel border border-slate-200 bg-white p-5 space-y-3" aria-label="Inquiry processing">
       <h3 className="font-display text-base font-bold text-slate-900">Processing inquiry</h3>
       <ul className="space-y-2">
         {customerStages.map((stage) => (
@@ -156,7 +156,7 @@ export function InquiryAutomaticProcessingPanel(props: {
         <button
           type="button"
           onClick={props.onViewQuotation}
-          className="mt-2 inline-flex items-center rounded-none bg-brand-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-700"
+          className="mt-2 inline-flex items-center rounded-btn bg-brand-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-700"
         >
           View quotation
         </button>

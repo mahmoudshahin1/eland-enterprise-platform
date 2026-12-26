@@ -44,7 +44,7 @@ interface Props {
   onCancel: () => void;
 }
 
-const FIELD = 'mt-1 w-full rounded-none border border-slate-300 p-1.5 text-xs';
+const FIELD = 'mt-1 w-full rounded-field border border-slate-300 p-1.5 text-xs';
 const GRID = 'grid grid-cols-[1fr_6rem_5rem_7rem_auto] gap-1.5';
 const LABEL = 'text-[11px] font-semibold text-slate-700';
 const parameterRows = (parameters: Record<string, string>): ParameterRow[] =>
@@ -259,7 +259,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
   );
 
   return (
-    <div className="space-y-3 rounded-none border border-slate-200 bg-white p-3">
+    <div className="space-y-3 rounded-panel border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <input
           ref={fileInput}
@@ -306,7 +306,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
         </label>
       )}
       {warnings.length > 0 && (
-        <ul aria-label="Import warnings" className="list-disc rounded-none border border-amber-200 bg-amber-50 py-1.5 pl-6 pr-2 text-[11px] text-amber-900">
+        <ul aria-label="Import warnings" className="list-disc rounded-field border border-amber-200 bg-amber-50 py-1.5 pl-6 pr-2 text-[11px] text-amber-900">
           {warnings.map((w, i) => (
             <li key={i}>{w}</li>
           ))}
@@ -340,8 +340,8 @@ export const CustomCableBomForm: React.FC<Props> = ({
         </div>
         {parameters.map((row, index) => (
           <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
-            <input aria-label={`Parameter ${index + 1} name`} value={row.label} onChange={(e) => patchParameter(index, { label: e.target.value })} className="h-9 rounded-none border border-slate-300 px-2 text-xs" />
-            <input aria-label={`Parameter ${index + 1} value`} value={row.value} onChange={(e) => patchParameter(index, { value: e.target.value })} className="h-9 rounded-none border border-slate-300 px-2 text-xs" />
+            <input aria-label={`Parameter ${index + 1} name`} value={row.label} onChange={(e) => patchParameter(index, { label: e.target.value })} className="h-9 rounded-field border border-slate-300 px-2 text-xs" />
+            <input aria-label={`Parameter ${index + 1} value`} value={row.value} onChange={(e) => patchParameter(index, { value: e.target.value })} className="h-9 rounded-field border border-slate-300 px-2 text-xs" />
             <button type="button" aria-label={`Remove parameter ${index + 1}`} className={BTN_DANGER} onClick={() => setParameters((rows) => rows.filter((_, i) => i !== index))}>
               <Trash2 className="h-3 w-3" />
             </button>
@@ -356,7 +356,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
       <div className="space-y-1.5">
         <p className="text-[11px] font-bold text-slate-700">Bill of materials ({bom.length})</p>
         {rawMaterialsError && <p className="text-[11px] text-amber-700">{rawMaterialsError}</p>}
-        <div className={`${GRID} text-[10px] font-bold uppercase tracking-wide text-slate-500`}>
+        <div className={`${GRID} text-[10px] font-bold text-slate-500`}>
           <span>Raw material</span>
           <span>Quantity</span>
           <span>Unit</span>
@@ -379,9 +379,9 @@ export const CustomCableBomForm: React.FC<Props> = ({
               aria-label={`BOM line ${index + 1} quantity`}
               value={row.consumption}
               onChange={(e) => patch(index, { consumption: e.target.value })}
-              className="h-9 rounded-none border border-slate-300 px-2 text-xs tabular-nums"
+              className="h-9 rounded-field border border-slate-300 px-2 text-xs tabular-nums"
             />
-            <select aria-label={`BOM line ${index + 1} unit`} value={row.uom} onChange={(e) => patch(index, { uom: e.target.value })} className="h-9 rounded-none border border-slate-300 px-1.5 text-xs">
+            <select aria-label={`BOM line ${index + 1} unit`} value={row.uom} onChange={(e) => patch(index, { uom: e.target.value })} className="h-9 rounded-field border border-slate-300 px-1.5 text-xs">
               {!(CUSTOM_CABLE_BOM_UOMS as readonly string[]).includes(row.uom) && <option value={row.uom}>{row.uom || 'Select'}</option>}
               {CUSTOM_CABLE_BOM_UOMS.map((unit) => (
                 <option key={unit} value={unit}>
@@ -389,7 +389,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
                 </option>
               ))}
             </select>
-            <select aria-label={`BOM line ${index + 1} process stage`} value={row.stage} onChange={(e) => patch(index, { stage: e.target.value })} className="h-9 rounded-none border border-slate-300 px-1.5 text-xs">
+            <select aria-label={`BOM line ${index + 1} process stage`} value={row.stage} onChange={(e) => patch(index, { stage: e.target.value })} className="h-9 rounded-field border border-slate-300 px-1.5 text-xs">
               {CUSTOM_CABLE_BOM_STAGES.map((st) => (
                 <option key={st} value={st}>
                   {st.charAt(0) + st.slice(1).toLowerCase()}
@@ -414,7 +414,7 @@ export const CustomCableBomForm: React.FC<Props> = ({
       </div>
 
       {problems.length > 0 && (
-        <ul role="alert" className="list-disc rounded-none border border-red-200 bg-red-50 py-1.5 pl-6 pr-2 text-[11px] text-red-800">
+        <ul role="alert" className="list-disc rounded-field border border-red-200 bg-red-50 py-1.5 pl-6 pr-2 text-[11px] text-red-800">
           {problems.map((p, i) => (
             <li key={i}>{p}</li>
           ))}

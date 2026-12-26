@@ -116,9 +116,9 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
   const adverseNotConnected = !adverseConnected;
 
   return (
-    <div className="eq-panel space-y-3 border border-[#ccdcec] bg-white p-3" data-testid="techquote-add-cable">
+    <div className="eq-panel space-y-3 border border-line bg-white p-3" data-testid="techquote-add-cable">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-[#002f60]">Add or build a cable</h3>
+        <h3 className="font-bold text-ink">Add or build a cable</h3>
         <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>Close</button>
       </div>
       <Tabs
@@ -135,12 +135,12 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
       {tab === 'c2' && <QuotationCableUpload token={token} inquiryId={inquiryId} onAdded={onAdded} />}
       {tab !== 'c2' && <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
-          <span className="block text-[11px] uppercase text-slate-500">Required length (m)</span>
-          <input type="number" min={1} aria-label="Required length" className="w-32 border border-[#ccdcec] px-2 py-1 text-right tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
+          <span className="block text-[11px] text-slate-500">Required length (m)</span>
+          <input type="number" min={1} aria-label="Required length" className="w-32 border border-line px-2 py-1 text-right tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
         </label>
         <label>
-          <span className="block text-[11px] uppercase text-slate-500">Tolerance (%)</span>
-          <input type="number" min={0} max={100} aria-label="Length tolerance" className="w-24 border border-[#ccdcec] px-2 py-1 text-right tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
+          <span className="block text-[11px] text-slate-500">Tolerance (%)</span>
+          <input type="number" min={0} max={100} aria-label="Length tolerance" className="w-24 border border-line px-2 py-1 text-right tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
         </label>
         {tab === 'file' && <span className="text-[12px] text-slate-500">Uploaded cables use the length and tolerance read from the file.</span>}
       </div>}
@@ -149,8 +149,8 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         <>
           <CableMasterBrowser token={token} inquiryId={inquiryId} chosen={picked?.materialNumber ?? null} onChoose={(c) => setPicked(c ? { materialNumber: c.materialNumber, description: c.description } : null)} />
           {picked && (
-            <div className="flex flex-wrap items-center gap-3 border-t border-[#ccdcec] pt-3 text-[13px]">
-              <span className="font-semibold text-[#002f60]">{picked.materialNumber} · {picked.description}</span>
+            <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3 text-[13px]">
+              <span className="font-semibold text-ink">{picked.materialNumber} · {picked.description}</span>
               <button type="button" className="eq-btn" disabled={!lengthOk || adding} onClick={() => void addPicked()} data-testid="techquote-add-cable-confirm">
                 {adding ? 'Adding…' : 'Add cable'}
               </button>
@@ -163,8 +163,8 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         <div className="space-y-2" data-testid="techquote-custom-cable">
           <div className="flex flex-wrap items-end gap-3 text-[13px]">
             <label className="min-w-[280px] flex-1">
-              <span className="block text-[11px] uppercase text-slate-500">Description (optional)</span>
-              <input type="text" maxLength={500} aria-label="Custom cable description" className="w-full border border-[#ccdcec] px-2 py-1" value={description} onChange={(e) => setDescription(e.target.value)} />
+              <span className="block text-[11px] text-slate-500">Description (optional)</span>
+              <input type="text" maxLength={500} aria-label="Custom cable description" className="w-full border border-line px-2 py-1" value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
             <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
               <Upload className="h-3.5 w-3.5" aria-hidden /> {designFile ? designFile.name : 'Attach design file (optional)'}
@@ -227,7 +227,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
           </Suspense>
         </Modal>
       )}
-      {notice && <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[12px] text-[#0050a2]" role="status">{notice}</p>}
+      {notice && <p className="border border-line bg-brand-surface px-3 py-2 text-[12px] text-brand-500" role="status">{notice}</p>}
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">{error}</p>}
     </div>
   );

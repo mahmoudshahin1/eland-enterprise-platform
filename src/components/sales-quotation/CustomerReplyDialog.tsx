@@ -99,17 +99,17 @@ export const CustomerReplyDialog: React.FC<{
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-[13px]">
             PO / reference number
-            <input className="mt-1 w-full border border-[#ccdcec] px-2 py-1.5" value={form.customerReference} maxLength={100} onChange={(e) => set({ customerReference: e.target.value })} data-testid="customer-reply-reference" />
+            <input className="mt-1 w-full border border-line px-2 py-1.5" value={form.customerReference} maxLength={100} onChange={(e) => set({ customerReference: e.target.value })} data-testid="customer-reply-reference" />
           </label>
           <label className="block text-[13px]">
             Date
-            <input type="date" className="mt-1 w-full border border-[#ccdcec] px-2 py-1.5" value={form.customerDecisionDate} max={cairoToday()} onChange={(e) => set({ customerDecisionDate: e.target.value })} data-testid="customer-reply-date" />
+            <input type="date" className="mt-1 w-full border border-line px-2 py-1.5" value={form.customerDecisionDate} max={cairoToday()} onChange={(e) => set({ customerDecisionDate: e.target.value })} data-testid="customer-reply-date" />
           </label>
         </div>
       )}
       <label className="block text-[13px]">
         {form.decision === 'ACCEPT' ? 'Note (optional)' : form.decision === 'REJECT' ? 'Reason' : 'What the customer asks'}
-        <textarea className="mt-1 w-full border border-[#ccdcec] px-2 py-1.5" rows={3} maxLength={2000} value={form.reason} onChange={(e) => set({ reason: e.target.value })} data-testid="customer-reply-reason" />
+        <textarea className="mt-1 w-full border border-line px-2 py-1.5" rows={3} maxLength={2000} value={form.reason} onChange={(e) => set({ reason: e.target.value })} data-testid="customer-reply-reason" />
       </label>
       <label className="block text-[13px]">
         {isAccept ? "Customer's written acceptance (optional)" : "Customer's letter (optional)"}

@@ -10,12 +10,12 @@ function ListEditor({ label, values, onChange }: { label: string; values: string
   const [add, setAdd] = useState('');
   return (
     <div className="space-y-2">
-      <h3 className="text-[13px] font-bold tracking-[0.1em] text-[#0050a2]">{label.toUpperCase()}</h3>
+      <h3 className="text-[13px] font-bold text-brand-500">{label.toUpperCase()}</h3>
       <div className="flex flex-wrap gap-2">
         {values.map((v) => (
-          <span key={v} className="inline-flex items-center gap-1 bg-[#eef4fa] px-2 py-1 text-sm text-[#003d7c]">
+          <span key={v} className="inline-flex items-center gap-1 bg-brand-50 px-2 py-1 text-sm text-brand-700">
             {v}
-            <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="text-[#b93a22]">×</button>
+            <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="text-accent-700">×</button>
           </span>
         ))}
       </div>
@@ -69,7 +69,7 @@ export function CrmSettingsView() {
   return (
     <div className="space-y-4">
       <ErrorLine error={error} />
-      {msg ? <p className="border border-[#ccdcec] bg-[#eef4fa] p-2 text-sm">{msg}</p> : null}
+      {msg ? <p className="border border-line bg-brand-50 p-2 text-sm">{msg}</p> : null}
       <Card title="Stages" actions={<Btn onClick={() => void save()}>Save settings</Btn>}>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">
@@ -98,7 +98,7 @@ export function CrmSettingsView() {
         <Card title="Automation">
           <div className="space-y-2 p-4 text-sm">
             {rules.map((r) => (
-              <label key={r.key} className="flex items-start gap-2 border-t border-[#eef4fa] pt-2">
+              <label key={r.key} className="flex items-start gap-2 border-t border-brand-50 pt-2">
                 <input type="checkbox" checked={s.automation[r.key] !== false} onChange={(e) => setS({ ...s, automation: { ...s.automation, [r.key]: e.target.checked } })} />
                 <span><strong>When</strong> {r.when} <strong>then</strong> {r.then}</span>
               </label>

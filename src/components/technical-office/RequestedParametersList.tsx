@@ -8,7 +8,7 @@ export const RequestedParametersList: React.FC<{ params: Array<[string, string]>
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[14px]">
       {params.map(([k, v], i) => (
         <React.Fragment key={`${k}-${i}`}>
-          <dt className="text-[#3373b5]">{k}</dt>
+          <dt className="text-muted">{k}</dt>
           <dd className="m-0 break-words">{v}</dd>
         </React.Fragment>
       ))}

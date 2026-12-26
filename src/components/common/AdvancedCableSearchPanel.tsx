@@ -185,7 +185,7 @@ export function AdvancedCableSearchPanel(props: {
         </span>
       </div>
       {error && <p className="text-warning-700 font-semibold">{error}</p>}
-      <div className="overflow-x-auto border border-slate-200 rounded-none">
+      <div className="overflow-x-auto border border-slate-200 rounded-panel">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
@@ -225,7 +225,7 @@ export function AdvancedCableSearchPanel(props: {
                   <button
                     type="button"
                     onClick={() => props.onSelect(hit)}
-                    className="px-3 py-1 bg-brand-500 hover:bg-brand-600 text-white rounded-none font-bold"
+                    className="px-3 py-1 bg-brand-500 hover:bg-brand-600 text-white rounded-btn font-bold"
                   >
                     Select Cable
                   </button>

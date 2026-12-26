@@ -111,7 +111,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
   return (
     <div className="space-y-5">
       {error && <ErrorState title="The manager view could not be loaded or updated" message={error} next="Reload the page to try again." />}
-      {notice && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice}</div>}
+      {notice && <div className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">{notice}</div>}
 
       {/* Aggregate-only cross-department KPIs (zero Costing prices/margins, zero Assign controls) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -133,9 +133,9 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
       </div>
 
       <section className="eq-card p-0 overflow-hidden">
-        <header className="border-b border-[#ccdcec] px-4 py-3 flex items-center justify-between">
+        <header className="border-b border-line px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-[#f05335]" aria-hidden />
+            <ShieldAlert className="h-4 w-4 text-accent-700" aria-hidden />
             <h2 className="eq-h2">Open Escalations</h2>
           </div>
           <button type="button" className="eq-btn2" onClick={() => void load()}>
@@ -144,7 +144,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
         </header>
         <div className="overflow-x-auto">
           <table className="w-full text-[13px] text-left">
-            <thead className="bg-[#f4f8fc] border-b border-[#ccdcec]">
+            <thead className="bg-brand-surface border-b border-line">
               <tr>
                 <th className="px-3 py-2">Request</th>
                 <th className="px-3 py-2">Customer</th>
@@ -154,13 +154,13 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
                 <th className="px-3 py-2">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#e6eef7]">
+            <tbody className="divide-y divide-line">
               {(data?.openEscalations || []).map((esc: any) => (
                 <tr key={esc.id}>
                   <td className="px-3 py-2.5 font-semibold">
                     <button
                       type="button"
-                      className="text-[#0050a2] hover:underline"
+                      className="text-brand-500 hover:underline"
                       onClick={() => navigate(`/internal/technical-office/requests/${encodeURIComponent(esc.id)}`)}
                     >
                       {esc.requestNumber}
@@ -191,7 +191,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
 
       <section className="eq-card eq-panel-pad space-y-4">
         <div className="flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4 text-[#0050a2]" aria-hidden />
+          <AlertTriangle className="h-4 w-4 text-brand-500" aria-hidden />
           <h2 className="eq-h2">All-Owner Delegations (B1 Policy)</h2>
         </div>
         <form onSubmit={handleCreateAllOwnerDelegation} className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -199,7 +199,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
             required
             value={workOwnerUserId}
             onChange={(e) => setWorkOwnerUserId(e.target.value)}
-            className="border border-[#ccdcec] px-3 py-1.5 text-[13px]"
+            className="border border-line px-3 py-1.5 text-[13px]"
           >
             <option value="">Work owner...</option>
             {engineers.map((eng) => <option key={eng.id} value={eng.id}>{eng.fullName}</option>)}
@@ -208,7 +208,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
             required
             value={delegateUserId}
             onChange={(e) => setDelegateUserId(e.target.value)}
-            className="border border-[#ccdcec] px-3 py-1.5 text-[13px]"
+            className="border border-line px-3 py-1.5 text-[13px]"
           >
             <option value="">Delegate to...</option>
             {engineers.filter((eng) => eng.id !== workOwnerUserId).map((eng) => <option key={eng.id} value={eng.id}>{eng.fullName}</option>)}
@@ -219,14 +219,14 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Delegation reason (English)"
-            className="border border-[#ccdcec] px-3 py-1.5 text-[13px]"
+            className="border border-line px-3 py-1.5 text-[13px]"
           />
           <button type="submit" className="eq-btn">Create All-Owner Delegation</button>
         </form>
 
         <div className="overflow-x-auto">
           <table className="w-full text-[13px] text-left">
-            <thead className="bg-[#f4f8fc] border-b border-[#ccdcec]">
+            <thead className="bg-brand-surface border-b border-line">
               <tr>
                 <th className="px-3 py-2">Work Owner</th>
                 <th className="px-3 py-2">Delegate</th>
@@ -236,7 +236,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
                 <th className="px-3 py-2">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#e6eef7]">
+            <tbody className="divide-y divide-line">
               {delegations.map((d) => (
                 <tr key={d.id}>
                   <td className="px-3 py-2">{d.workOwnerNameSnapshot}</td>

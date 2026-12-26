@@ -58,7 +58,7 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
 
   return (
     <div className="eq-card space-y-3 p-4" data-testid="techquote-decisions">
-      <h3 className="font-bold text-[#002f60]">Decisions</h3>
+      <h3 className="font-bold text-ink">Decisions</h3>
       {nothing ? (
         <p className="text-[13px] text-slate-500">No step is open to you on this quotation right now.</p>
       ) : (
@@ -66,7 +66,7 @@ export const TechQuoteDecisions: React.FC<TechQuoteDecisionsProps> = ({ token, d
           {groups.primary && button(groups.primary, true)}
           {groups.secondary.map((a) => button(a, false))}
           {(groups.primary === 'release' || groups.secondary.includes('release')) && releaseBlocked && (
-            <p className="text-[12px] text-[#f05335]">{releaseBlocked}</p>
+            <p className="text-[12px] text-accent-700">{releaseBlocked}</p>
           )}
           {tdsNote && (groups.primary === 'release' || groups.secondary.includes('release')) && (
             <p className="text-[12px] text-slate-700" data-testid="techquote-missing-tds-note">

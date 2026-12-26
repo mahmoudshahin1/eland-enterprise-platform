@@ -21,7 +21,7 @@ function statusBadge(status: string) {
     NOT_IMPLEMENTED: 'bg-slate-100 text-slate-500',
   };
   return (
-    <span className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-none ${colors[status] || 'bg-slate-100 text-slate-700'}`}>
+    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-chip ${colors[status] || 'bg-slate-100 text-slate-700'}`}>
       {status}
     </span>
   );
@@ -77,8 +77,8 @@ function KpiTile({ kpi, token }: { kpi: WorkspaceKpiSpec; token: string | null }
 
   return (
     <div className="border border-slate-200 bg-white p-3 min-w-[8rem]">
-      <div className="text-[10px] uppercase tracking-wide text-slate-500">{kpi.label}</div>
-      <div className="mt-1 text-xl font-semibold text-[#002f60] tabular-nums">{value}</div>
+      <div className="text-[10px] text-slate-500">{kpi.label}</div>
+      <div className="mt-1 text-xl font-semibold text-ink tabular-nums">{value}</div>
       {kpi.availability !== 'LIVE' && (
         <div className="mt-1 text-[10px] text-slate-500 flex items-center gap-1">
           <Lock className="h-3 w-3" />
@@ -104,11 +104,11 @@ export function ModuleWorkspaceView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: VERMILION }}>
+          <p className="text-xs font-semibold" style={{ color: VERMILION }}>
             {contract.header.subtitle}
           </p>
           <div className="mt-1 flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-[#002f60]">{contract.header.title}</h1>
+            <h1 className="text-2xl font-semibold text-ink">{contract.header.title}</h1>
             {statusBadge(contract.header.status)}
           </div>
           <p className="mt-2 text-sm text-slate-600 max-w-3xl">{contract.summary}</p>
@@ -140,7 +140,7 @@ export function ModuleWorkspaceView({
 
       {contract.kpis.length > 0 && (
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          <div className="text-[10px] font-semibold text-slate-500 mb-2">
             KPIs (live sources only)
           </div>
           <div className="flex flex-wrap gap-3">
@@ -155,7 +155,7 @@ export function ModuleWorkspaceView({
 
       {contract.surfaces.length > 0 && (
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          <div className="text-[10px] font-semibold text-slate-500 mb-2">
             Module surfaces
           </div>
           <div className="flex flex-wrap gap-2">
@@ -163,7 +163,7 @@ export function ModuleWorkspaceView({
               <Link
                 key={s.surface}
                 to={s.path}
-                className="px-3 py-1.5 text-sm border border-slate-200 hover:border-[#002f60]/40 bg-white"
+                className="px-3 py-1.5 text-sm border border-slate-200 hover:border-brand-900/40 bg-white"
               >
                 {s.label}
                 <span className="ml-2 text-[10px] text-slate-400">{s.availability}</span>
@@ -175,7 +175,7 @@ export function ModuleWorkspaceView({
 
       {contract.masterEntities.length > 0 && (
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          <div className="text-[10px] font-semibold text-slate-500 mb-2">
             Master data (owned)
           </div>
           <ul className="grid gap-2 sm:grid-cols-2">
@@ -183,9 +183,9 @@ export function ModuleWorkspaceView({
               <li key={e.entityCode}>
                 <Link
                   to={e.path}
-                  className="block border border-slate-200 bg-white px-3 py-2 hover:border-[#002f60]/40"
+                  className="block border border-slate-200 bg-white px-3 py-2 hover:border-brand-900/40"
                 >
-                  <div className="font-medium text-[#002f60] text-sm">{e.label}</div>
+                  <div className="font-medium text-ink text-sm">{e.label}</div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     Owner {e.ownerModuleId} · {e.scope}
                     {e.permissions[0] ? ` · ${e.permissions[0]}` : ''}
@@ -198,8 +198,8 @@ export function ModuleWorkspaceView({
       )}
 
       {contract.invariants.length > 0 && (
-        <div className="border border-slate-200 bg-[#F7F8FA] px-3 py-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+        <div className="border border-slate-200 bg-brand-surface px-3 py-2">
+          <div className="text-[10px] font-semibold text-slate-500 mb-1">
             Invariants
           </div>
           <ul className="text-xs text-slate-600 list-disc pl-4 space-y-0.5">

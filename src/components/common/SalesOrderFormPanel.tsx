@@ -63,7 +63,7 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
   const stage = (
     <div
       data-testid="sales-order-document-stage"
-      className={`flex items-center gap-2 rounded-none border px-3 py-2 text-xs font-semibold ${
+      className={`flex items-center gap-2 rounded-panel border px-3 py-2 text-xs font-semibold ${
         approved
           ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
           : 'border-amber-200 bg-amber-50 text-amber-800'
@@ -117,11 +117,11 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
 
   return (
     <div data-testid="sales-order-form-panel" className="space-y-3">
-      <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">Sales Order Form</h3>
+      <h3 className="text-xs font-extrabold text-slate-900">Sales Order Form</h3>
       {stage}
       {sections.map(({ section, fields }) => (
         <div key={section}>
-          <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">{SECTION_TITLES[section]}</div>
+          <div className="mb-1.5 text-[10px] font-bold text-slate-500">{SECTION_TITLES[section]}</div>
           <div className={`grid gap-2 ${section === 'remarks' ? 'grid-cols-1' : 'grid-cols-2 md:grid-cols-4'}`}>
             {fields.map((field) => {
               const common = {
@@ -131,7 +131,7 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
                 onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
                   setValues((prev) => ({ ...prev, [field.key]: e.target.value })),
                 className:
-                  'w-full rounded-none border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 disabled:text-slate-500',
+                  'w-full rounded-field border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 disabled:text-slate-500',
               };
               return (
                 <label key={field.key} htmlFor={common.id} className="block">
@@ -166,7 +166,7 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
                 type="button"
                 onClick={() => setConfirmApprove(false)}
                 disabled={busy !== null}
-                className="rounded-none border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
+                className="rounded-btn border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
               >
                 Cancel
               </button>
@@ -175,7 +175,7 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
                 data-testid="sales-order-approve-confirm"
                 onClick={() => void approve()}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-none bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-btn bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
                 {busy === 'approve' ? 'Sending…' : 'Confirm & Send'}
@@ -188,7 +188,7 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
                 data-testid="sales-order-form-save"
                 onClick={() => void save()}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-none border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-btn border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
               >
                 <Save className="h-3.5 w-3.5" />
                 {busy === 'save' ? 'Saving…' : 'Save Form'}
@@ -199,7 +199,7 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
                 onClick={() => setConfirmApprove(true)}
                 disabled={busy !== null || !confirmed}
                 title={confirmed ? undefined : 'Create (confirm) the Sales Order first.'}
-                className="inline-flex items-center gap-1.5 rounded-none bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-btn bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
                 Approve & Send to Customer

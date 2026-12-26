@@ -23,16 +23,16 @@ export const WorkflowPanel: React.FC<{
     <div className="space-y-4" data-testid="workflow-panel">
       <div className="eq-card grid gap-4 p-4 md:grid-cols-3">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Came from</div>
-          <div className="font-semibold text-[#002f60]" data-testid="workflow-origin">
+          <div className="text-[11px] font-semibold text-slate-500">Came from</div>
+          <div className="font-semibold text-ink" data-testid="workflow-origin">
             {view.origin.label}
             {view.origin.byName ? ` · ${view.origin.byName}` : ''}
           </div>
           <div className="text-[12px] text-slate-500">{when(view.origin.at)}</div>
         </div>
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{view.now.closed ? 'Finished at' : 'Who has it now'}</div>
-          <div className="font-semibold text-[#002f60]" data-testid="workflow-now">
+          <div className="text-[11px] font-semibold text-slate-500">{view.now.closed ? 'Finished at' : 'Who has it now'}</div>
+          <div className="font-semibold text-ink" data-testid="workflow-now">
             {view.now.department}
             {view.now.holderName ? ` · ${view.now.holderName}` : ''}
           </div>
@@ -44,8 +44,8 @@ export const WorkflowPanel: React.FC<{
           )}
         </div>
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total</div>
-          <div className="font-semibold tabular-nums text-[#002f60]">
+          <div className="text-[11px] font-semibold text-slate-500">Total</div>
+          <div className="font-semibold tabular-nums text-ink">
             {formatWorkingDays(view.totalWorkingDays)}
           </div>
           <div className="text-[12px] text-slate-500">{view.steps.length} steps · Sunday to Thursday</div>
@@ -56,7 +56,7 @@ export const WorkflowPanel: React.FC<{
               <li key={`${stop.department}-${i}`} className="flex items-center gap-1">
                 {i > 0 && <span aria-hidden className="text-slate-400">→</span>}
                 <span
-                  className={`border px-2 py-0.5 text-[12px] ${stop.current ? 'border-[#f05335] font-semibold text-[#002f60]' : 'border-[#ccdcec] text-slate-700'}`}
+                  className={`border px-2 py-0.5 text-[12px] ${stop.current ? 'border-accent-500 font-semibold text-ink' : 'border-line text-slate-700'}`}
                   aria-current={stop.current ? 'step' : undefined}
                 >
                   {stop.department}

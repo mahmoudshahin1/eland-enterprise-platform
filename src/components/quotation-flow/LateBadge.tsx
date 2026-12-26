@@ -35,7 +35,7 @@ export const LateBadge: React.FC<LateFields & { bare?: boolean }> = ({ late, lat
   ) : (
     <span
       data-testid="late-badge"
-      className="ml-1.5 inline-flex items-center border border-red-300 bg-red-50 px-1.5 py-px text-[11px] font-bold uppercase text-red-700"
+      className="ml-1.5 inline-flex items-center border border-red-300 bg-red-50 px-1.5 py-px text-[11px] font-bold text-red-700"
       title={lateTitle(lateDepartment)}
     >
       Late

@@ -78,55 +78,55 @@ export function AdministrationCustomersPanel({
       <div className="flex flex-wrap gap-2">
         <button
           onClick={() => setSub('customers')}
-          className={`px-3 py-1.5 rounded-none text-xs font-extrabold ${sub === 'customers' ? 'bg-brand-500 text-white' : 'border'}`}
+          className={`px-3 py-1.5 rounded-btn text-xs font-extrabold ${sub === 'customers' ? 'bg-brand-500 text-white' : 'border'}`}
         >
           Customers
         </button>
         <button
           onClick={() => setSub('users')}
-          className={`px-3 py-1.5 rounded-none text-xs font-extrabold ${sub === 'users' ? 'bg-brand-500 text-white' : 'border'}`}
+          className={`px-3 py-1.5 rounded-btn text-xs font-extrabold ${sub === 'users' ? 'bg-brand-500 text-white' : 'border'}`}
         >
           Customer users
         </button>
       </div>
 
-      {error && <div className="rounded-none border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm">{error}</div>}
+      {error && <div className="rounded-panel border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm">{error}</div>}
 
       {sub === 'customers' && <CustomerMasterAdminPanel api={api} jwtToken={jwtToken} onError={setError} />}
 
       {sub === 'users' && (
         <div className="space-y-4">
-          <div className="bg-white rounded-none border p-4 flex flex-wrap gap-2 items-center">
+          <div className="bg-white rounded-panel border p-4 flex flex-wrap gap-2 items-center">
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search code or name"
-                className="bg-slate-50 border rounded-none pl-9 pr-3 py-1.5 text-xs w-56"
+                className="bg-slate-50 border rounded-field pl-9 pr-3 py-1.5 text-xs w-56"
               />
             </div>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-none border px-3 py-1.5 text-xs font-bold">
+            <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-field border px-3 py-1.5 text-xs font-bold">
               <option value="all">All statuses</option>
               <option value="ACTIVE">Active</option>
               <option value="INACTIVE">Inactive</option>
             </select>
           </div>
-          <div className="bg-white rounded-none border p-4 flex flex-wrap gap-2 items-end">
+          <div className="bg-white rounded-panel border p-4 flex flex-wrap gap-2 items-end">
             <input
               value={assignForm.customerId}
               onChange={(e) => setAssignForm({ ...assignForm, customerId: e.target.value })}
               placeholder="Customer id or code"
-              className="rounded-none border px-3 py-1.5 text-xs w-48"
+              className="rounded-field border px-3 py-1.5 text-xs w-48"
             />
             <input
               value={assignForm.userAccountId}
               onChange={(e) => setAssignForm({ ...assignForm, userAccountId: e.target.value })}
               placeholder="User account id"
-              className="rounded-none border px-3 py-1.5 text-xs w-48"
+              className="rounded-field border px-3 py-1.5 text-xs w-48"
             />
             <button
-              className="px-3 py-2 rounded-none bg-brand-500 text-white text-xs font-extrabold"
+              className="px-3 py-2 rounded-btn bg-brand-500 text-white text-xs font-extrabold"
               onClick={() =>
                 run(async () => {
                   await api('/api/admin/customer-users', { method: 'POST', body: JSON.stringify(assignForm) });
@@ -137,7 +137,7 @@ export function AdministrationCustomersPanel({
               Assign customer
             </button>
           </div>
-          <div className="overflow-x-auto bg-white rounded-none border">
+          <div className="overflow-x-auto bg-white rounded-panel border">
             <table className="min-w-full text-xs">
               <thead className="bg-slate-50">
                 <tr>

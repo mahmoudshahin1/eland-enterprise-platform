@@ -195,28 +195,28 @@ export const DepartmentQuotationBox: React.FC<{
   return (
     <div className="space-y-4" data-testid={`dept-box-${department}`}>
       {notice && (
-        <div role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
+        <div role="status" className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">
           {notice}
         </div>
       )}
       {department === 'procurement' && <PriceRequestsPanel token={token} />}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section className="eq-panel p-0" aria-label={text.title}>
-          <header className="space-y-3 border-b border-[#ccdcec] px-4 py-3">
+          <header className="space-y-3 border-b border-line px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="eq-h2">{text.title}</h2>
-                <p className="text-[12px] text-[#3373b5]">{text.subtitle}</p>
+                <p className="text-[12px] text-muted">{text.subtitle}</p>
               </div>
               {department === 'costing' && (
-                <div role="group" aria-label="Which quotations" className="inline-flex border border-[#ccdcec]">
+                <div role="group" aria-label="Which quotations" className="inline-flex border border-line">
                   {(['released', 'questions', 'all'] as CostingScope[]).map((s) => (
                     <button
                       key={s}
                       type="button"
                       aria-pressed={scope === s}
                       onClick={() => setScope(s)}
-                      className={`px-3 py-1.5 text-[12px] font-semibold ${scope === s ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
+                      className={`px-3 py-1.5 text-[12px] font-semibold ${scope === s ? 'bg-brand-500 text-white' : 'bg-white text-brand-500'}`}
                     >
                       {s === 'released' ? 'Released' : s === 'questions' ? 'Questions from Sales' : 'All'}
                     </button>
@@ -317,7 +317,7 @@ export const DepartmentQuotationBox: React.FC<{
               <OlderVersionBanner detail={detail} onOpenVersion={(id) => onSelect(id)} />
               <FlowTracker flow={detail} onOpenVersion={(id) => onSelect(id)} />
               <div className="eq-panel space-y-2 px-4 py-3">
-                <h3 className="font-bold text-[#002f60]">History</h3>
+                <h3 className="font-bold text-ink">History</h3>
                 <FlowHistory events={detail.events} />
               </div>
             </>

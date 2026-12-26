@@ -80,7 +80,7 @@ export const LineToleranceCell: React.FC<LineToleranceCellProps> = ({ line, edit
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         }}
-        className={`w-12 rounded-none border px-1.5 py-1 text-xs font-semibold tabular-nums text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${
+        className={`w-12 rounded-field border px-1.5 py-1 text-xs font-semibold tabular-nums text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${
           value !== '' && parsePercent(value) == null ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'
         }`}
       />

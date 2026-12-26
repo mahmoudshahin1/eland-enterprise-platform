@@ -88,7 +88,7 @@ export const TdsMultiDocumentPanel: React.FC<{ lines: ReadonlyArray<TdsDocumentL
   };
 
   return (
-    <section data-testid="tds-documents-panel" className="vip-tds-panel overflow-hidden rounded-none border border-slate-200 bg-white shadow-sm">
+    <section data-testid="tds-documents-panel" className="vip-tds-panel overflow-hidden rounded-panel border border-slate-200 bg-white shadow-sm">
       <TdsViewerModal isOpen={previewMaterial !== null} materialNumber={previewMaterial} onClose={() => setPreviewMaterial(null)} />
       <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
         <button
@@ -111,7 +111,7 @@ export const TdsMultiDocumentPanel: React.FC<{ lines: ReadonlyArray<TdsDocumentL
           onClick={() => void downloadAll()}
           disabled={items.length === 0 || busy !== null}
           title={items.length === 0 ? 'Select a cable on the inquiry line first' : undefined}
-          className="inline-flex items-center gap-1.5 rounded-none bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-all disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-btn bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-all disabled:opacity-50"
         >
           {busy === 'ALL' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
           <span>{busy === 'ALL' ? 'Downloading…' : items.length > 1 ? `Download All TDS (${items.length})` : 'Download TDS (PDF)'}</span>
@@ -137,7 +137,7 @@ export const TdsMultiDocumentPanel: React.FC<{ lines: ReadonlyArray<TdsDocumentL
                 <button
                   type="button"
                   onClick={() => setPreviewMaterial(item.materialNumber)}
-                  className="inline-flex items-center gap-1 rounded-none border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-btn border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   View
@@ -146,7 +146,7 @@ export const TdsMultiDocumentPanel: React.FC<{ lines: ReadonlyArray<TdsDocumentL
                   type="button"
                   onClick={() => void downloadOne(item.materialNumber)}
                   disabled={busy !== null}
-                  className="inline-flex items-center gap-1 rounded-none border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-btn border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
                   {busy === item.materialNumber ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                   Download PDF

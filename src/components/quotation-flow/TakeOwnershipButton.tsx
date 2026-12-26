@@ -29,7 +29,7 @@ export const TakeOwnershipButton: React.FC<{
   return (
     <button
       type="button"
-      className={compact ? 'border border-[#0050a2] bg-white px-2 py-0.5 text-[12px] font-semibold text-[#0050a2] hover:bg-[#f2f6fb] disabled:opacity-50' : 'eq-btn2'}
+      className={compact ? 'border border-brand-500 bg-white px-2 py-0.5 text-[12px] font-semibold text-brand-500 hover:bg-brand-surface disabled:opacity-50' : 'eq-btn2'}
       disabled={busy}
       aria-label={`Take ${label}`}
       title="Make yourself the Sales owner of this quotation"

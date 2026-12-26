@@ -29,7 +29,7 @@ const render = (node: React.ReactElement) =>
 
 /** ActionBar's primary button and the ui Button's primary variant. */
 const countPrimaries = (html: string) =>
-  (html.match(/border-\[#0050a2\] bg-\[#0050a2\] text-white/g) || []).length + (html.match(/bg-brand-500 hover:bg-brand-400/g) || []).length;
+  (html.match(/border-brand-500 bg-brand-500 text-white/g) || []).length + (html.match(/bg-brand-500 hover:bg-brand-700/g) || []).length;
 
 const C = 'src/components/customer';
 const V = 'src/components/v2/customer';
@@ -270,7 +270,7 @@ describe('item 10.2: one primary action per customer screen, in the shared Actio
         <CustomerInquiryPrimaryActions {...primaryActionProps} {...state} offerDecisionPending offerActions={offerActions} />
       );
       assert.equal(countPrimaries(html), 1, JSON.stringify(state));
-      assert.match(html, /class="[^"]*bg-\[#0050a2\] text-white[^"]*"[^>]*data-action="accept-offer"/);
+      assert.match(html, /class="[^"]*bg-brand-500 text-white[^"]*"[^>]*data-action="accept-offer"/);
       assert.match(html, /data-action="download-offer"/);
       // Request Clarification and Decline sit on the bar too, with no "More actions" menu.
       assert.doesNotMatch(html, /data-action="more-actions"/);

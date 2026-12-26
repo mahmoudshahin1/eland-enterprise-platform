@@ -42,7 +42,7 @@ export const TechQuoteContainerCards: React.FC<{ options: StudyOptionView[]; sel
           role="radio"
           aria-checked={isSelected}
           onClick={() => onSelect(o.key)}
-          className={`relative space-y-2 border-2 p-3 text-start ${isSelected ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-[#ccdcec] bg-white hover:border-[#0050a2]'}`}
+          className={`relative space-y-2 border-2 p-3 text-start ${isSelected ? 'border-brand-500 bg-brand-50' : 'border-line bg-white hover:border-brand-500'}`}
           data-testid={`techquote-container-type-${optionTypeKey(o)}`}
         >
           {o.recommended && (
@@ -52,10 +52,10 @@ export const TechQuoteContainerCards: React.FC<{ options: StudyOptionView[]; sel
           )}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Package className={`h-4 w-4 ${isSelected ? 'text-[#0050a2]' : 'text-slate-500'}`} />
-              <p className="text-[12px] font-bold text-[#002f60]">{o.mixed ? 'Mixed container types' : `All ${optionTypeKey(o)}`}</p>
+              <Package className={`h-4 w-4 ${isSelected ? 'text-brand-500' : 'text-slate-500'}`} />
+              <p className="text-[12px] font-bold text-ink">{o.mixed ? 'Mixed container types' : `All ${optionTypeKey(o)}`}</p>
             </div>
-            {isSelected && <CheckCircle2 className="h-4 w-4 text-[#0050a2]" />}
+            {isSelected && <CheckCircle2 className="h-4 w-4 text-brand-500" />}
           </div>
           <div className="flex items-center justify-between bg-slate-50 px-2 py-1 text-[12px]">
             <span>Containers</span>
@@ -63,7 +63,7 @@ export const TechQuoteContainerCards: React.FC<{ options: StudyOptionView[]; sel
               {o.plan.mix}
             </span>
           </div>
-          <dl className="grid grid-cols-2 gap-1 border-t border-[#e3ebf4] pt-1 text-[11px]">
+          <dl className="grid grid-cols-2 gap-1 border-t border-line pt-1 text-[11px]">
             <dt className="text-slate-500">Weight load</dt>
             <dd className="text-right font-semibold tabular-nums">{weight === null ? '—' : `${weight}%`}</dd>
             <dt className="text-slate-500">Length load</dt>
@@ -92,9 +92,9 @@ export const TechQuoteContainerTotals: React.FC<{ plan: StudyPlanView; units: St
   return (
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="techquote-container-totals">
       {items.map(([label, value]) => (
-        <div key={label} className="border border-[#ccdcec] bg-white px-3 py-2">
-          <dt className="text-[10px] font-semibold uppercase text-slate-500">{label}</dt>
-          <dd className="text-[14px] font-bold tabular-nums text-[#002f60]">{value}</dd>
+        <div key={label} className="border border-line bg-white px-3 py-2">
+          <dt className="text-[10px] font-semibold text-slate-500">{label}</dt>
+          <dd className="text-[14px] font-bold tabular-nums text-ink">{value}</dd>
         </div>
       ))}
     </dl>

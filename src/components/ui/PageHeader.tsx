@@ -28,16 +28,16 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   align = 'end',
 }) => (
   <div
-    className={`eq-panel eq-panel-in px-[22px] py-[18px] flex flex-wrap ${align === 'center' ? 'items-center' : 'items-end'} justify-between gap-3 ${/\bmb-/.test(className) ? '' : 'mb-4'} ${className}`}
+    className={`flex flex-wrap ${align === 'center' ? 'items-center' : 'items-end'} justify-between gap-3 ${/\bmb-/.test(className) ? '' : 'mb-4'} ${className}`}
   >
     <div className="min-w-0">
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav className="flex items-center gap-1 text-[12px] text-[#3373b5]" aria-label="Breadcrumb">
+        <nav className="eq-crumbs" aria-label="Breadcrumb">
           {breadcrumbs.map((crumb, i) => (
             <span key={crumb.label} className="flex items-center gap-1">
               {i > 0 && <span aria-hidden>/</span>}
               {crumb.onClick ? (
-                <button type="button" onClick={crumb.onClick} className="text-[#0050a2] hover:text-[#3373b5]">
+                <button type="button" onClick={crumb.onClick}>
                   {crumb.label}
                 </button>
               ) : (
@@ -47,8 +47,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           ))}
         </nav>
       )}
-      <h1 className="eq-h1 mt-1">{title}</h1>
-      {description && <p className="text-[15px] text-black mt-1.5">{description}</p>}
+      <h1 className="eq-h1">{title}</h1>
+      {description && <p className="mt-1 text-[15px] text-muted">{description}</p>}
     </div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>

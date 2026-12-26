@@ -39,7 +39,7 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
                     checked={selectedIds.has(row.id)}
                     onChange={() => toggleSelected(row.id)}
                     aria-label={`Select ${row.inquiryNumber}`}
-                    className="rounded-none border-slate-300 text-brand-600 focus:ring-brand-500"
+                    className="rounded-field border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
                   <button
                     type="button"
@@ -71,7 +71,7 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
                 <button
                   type="button"
                   onClick={() => openInquiry(row.id)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-none text-xs font-semibold bg-brand-50 text-brand-700 hover:bg-brand-100 transition-colors"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-btn text-xs font-semibold bg-brand-50 text-brand-700 hover:bg-brand-100 transition-colors"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>View</span>
@@ -80,7 +80,7 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
                   <button
                     type="button"
                     onClick={() => openInquiry(row.id)}
-                    className="inline-flex items-center px-2.5 py-1.5 rounded-none text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+                    className="inline-flex items-center px-2.5 py-1.5 rounded-btn text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
                   >
                     Continue
                   </button>
@@ -89,7 +89,7 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
                   <button
                     type="button"
                     onClick={() => openInquiry(row.id, 'quotation')}
-                    className="inline-flex items-center px-2.5 py-1.5 rounded-none text-xs font-semibold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors"
+                    className="inline-flex items-center px-2.5 py-1.5 rounded-btn text-xs font-semibold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors"
                   >
                     Quotation
                   </button>

@@ -82,14 +82,14 @@ export const DrumSafetyPanel: React.FC = () => {
       {!canEdit && <Notice>You can read this data. Technical Office managers (the Section Heads included) and the administrator change it.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="grid gap-3 md:grid-cols-[18rem_1fr]">
-        <section className="space-y-1 border border-[#ccdcec] bg-white p-2" aria-label="Drums">
+        <section className="space-y-1 border border-line bg-white p-2" aria-label="Drums">
           <input className={inputClass} aria-label="Filter the drums" placeholder="Filter drums" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <ul className="max-h-80 overflow-auto text-[12px]" data-testid="drum-safety-list">
             {drums.map((d) => {
               const verified = d.versions.filter((v) => v.status === 'VERIFIED').length;
               return (
                 <li key={d.drumCode}>
-                  <button type="button" className={`w-full px-2 py-1 text-left ${d.drumCode === code ? 'bg-[#e8f1fb] font-bold' : ''}`} onClick={() => { setCode(d.drumCode); setForm(null); }} aria-label={`Drum ${d.drumCode}`}>
+                  <button type="button" className={`w-full px-2 py-1 text-left ${d.drumCode === code ? 'bg-brand-50 font-bold' : ''}`} onClick={() => { setCode(d.drumCode); setForm(null); }} aria-label={`Drum ${d.drumCode}`}>
                     {d.drumCode} <span className="font-normal text-slate-500">{verified ? `${verified} verified` : 'no verified data'}</span>
                   </button>
                 </li>
@@ -97,19 +97,19 @@ export const DrumSafetyPanel: React.FC = () => {
             })}
           </ul>
         </section>
-        <section className="space-y-2 border border-[#ccdcec] bg-white p-3" aria-label="Safety versions">
+        <section className="space-y-2 border border-line bg-white p-3" aria-label="Safety versions">
           {!drum ? (
             <Notice>Choose a drum.</Notice>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[13px] font-bold text-[#0050a2]">Drum {drum.drumCode}{drum.drumType ? ` (${drum.drumType})` : ''}</h3>
+                <h3 className="text-[13px] font-bold text-brand-500">Drum {drum.drumCode}{drum.drumType ? ` (${drum.drumType})` : ''}</h3>
                 {canEdit && !form && <button type="button" className="eq-btn2" onClick={() => setForm({ versionNo: null, f: blank })} data-testid="drum-safety-add">Add a version</button>}
               </div>
               {drum.versions.length === 0 && <Notice>No safety data for this drum yet.</Notice>}
               <ul className="space-y-2" data-testid="drum-safety-versions">
                 {drum.versions.map((v) => (
-                  <li key={v.versionNo} className="border border-[#e2ebf5] p-2 text-[12px]" data-testid="drum-safety-version">
+                  <li key={v.versionNo} className="border border-line p-2 text-[12px]" data-testid="drum-safety-version">
                     <div className="mb-1 flex flex-wrap items-center gap-2">
                       <strong>Version {v.versionNo}</strong>
                       <SafetyVersionActions label={`drum ${drum.drumCode}`} versionNo={v.versionNo} status={v.status} verifiedBy={v.verifiedByName} verifiedAt={v.verifiedAt} canEdit={canEdit} busy={busy}
@@ -124,7 +124,7 @@ export const DrumSafetyPanel: React.FC = () => {
                 ))}
               </ul>
               {form && canEdit && (
-                <div className="grid grid-cols-1 gap-2 border-t border-[#e2ebf5] pt-2 md:grid-cols-3" data-testid="drum-safety-form">
+                <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 md:grid-cols-3" data-testid="drum-safety-form">
                   <TextInput label="Manufacturer" value={form.f.manufacturer} onChange={set('manufacturer')} />
                   <TextInput label="Model" value={form.f.manufacturerModel} onChange={set('manufacturerModel')} />
                   <TextInput label="Stacking instruction (document and revision)" value={form.f.stackingInstructionRef} onChange={set('stackingInstructionRef')} />

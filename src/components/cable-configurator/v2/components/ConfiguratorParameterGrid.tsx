@@ -13,7 +13,7 @@ import type { CableConfiguratorState } from '../hooks/useCableConfigurator';
 /** The 28 governed parameters in their 7 legacy sections, with per-field errors and warnings. */
 
 const selectBase =
-  'w-full h-9 px-2.5 text-[13px] rounded-none border bg-white text-slate-900 outline-none ' +
+  'w-full h-9 px-2.5 text-[13px] rounded-field border bg-white text-slate-900 outline-none ' +
   'focus:ring-2 focus:ring-brand-200 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed';
 
 const borderFor = (error?: string, warning?: string) =>
@@ -123,7 +123,7 @@ export const ConfiguratorParameterGrid: React.FC<{ state: CableConfiguratorState
         <section
           key={section.id}
           id={`cfg-section-${section.id}`}
-          className="p-4 rounded-none border border-slate-200/80 bg-white"
+          className="p-4 rounded-panel border border-slate-200/80 bg-white"
         >
           <header className="flex items-start justify-between gap-3 mb-3">
             <div className="min-w-0">

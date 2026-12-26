@@ -55,7 +55,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
       </div>
       {error ? <p className="text-red-700">{error}</p> : null}
       {banner ? (
-        <p className="rounded-none border border-slate-200 bg-slate-50 px-3 py-2 text-slate-800">
+        <p className="rounded-panel border border-slate-200 bg-slate-50 px-3 py-2 text-slate-800">
           <span className="font-semibold">{banner.title}</span>
           {banner.message ? <span className="block text-slate-600 mt-0.5">{banner.message}</span> : null}
         </p>
@@ -75,7 +75,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
         const shipmentPresentation = formatCustomerShipmentTotalPresentation(group);
         const showChargeColumn = group.containers.some((row) => row.rate != null || row.total != null);
         return (
-          <div key={group.shipmentGroupId} className="rounded-none border border-slate-200 p-3 space-y-2">
+          <div key={group.shipmentGroupId} className="rounded-panel border border-slate-200 p-3 space-y-2">
             <div className="flex justify-between gap-2 items-start">
               <p className="font-semibold text-slate-800">
                 {group.destination || 'Not Set'} · {group.incoterm || 'Not Set'}
@@ -90,12 +90,12 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
               </div>
             </div>
             {group.presentationLabel === CS_PRESENTATION.SHIPMENT_CONFIGURATION_REQUIRED ? (
-              <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded-none px-2 py-1">
+              <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded-field px-2 py-1">
                 <span className="font-semibold">{CS_REQUIRED_TITLE}. </span>
                 {group.information}
               </p>
             ) : group.information ? (
-              <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-none px-2 py-1">
+              <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-field px-2 py-1">
                 {group.information}
               </p>
             ) : null}

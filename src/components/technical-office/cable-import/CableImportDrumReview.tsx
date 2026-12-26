@@ -2,7 +2,7 @@
 import React from 'react';
 import type { ImportCableDrumLine, ImportCableDrumReview, ImportDrumReview, ImportDrumReviewField } from '../../../services/cableImportApiService';
 
-const HEAD = 'bg-[#eef4fa] text-left uppercase tracking-wide text-[#003d7c]';
+const HEAD = 'bg-brand-50 text-left text-brand-700';
 const LINE_STATE: Record<ImportCableDrumLine['state'], string> = { ADDED: 'Added', SAME: 'Same', CHANGED: 'Changed', REMOVED: 'Removed' };
 
 function fieldState(f: ImportDrumReviewField, isNew: boolean): string {
@@ -21,7 +21,7 @@ const Blockers: React.FC<{ blockers: string[] }> = ({ blockers }) =>
 export const CableImportDrumReview: React.FC<{ review: ImportDrumReview }> = ({ review }) => (
   <div className="space-y-2" data-testid="cable-import-drum-review" data-drum={review.drumCode}>
     <Blockers blockers={review.blockers} />
-    {review.notes.map((n) => <p key={n} className="text-[12px] font-semibold text-[#003d7c]">{n}</p>)}
+    {review.notes.map((n) => <p key={n} className="text-[12px] font-semibold text-brand-700">{n}</p>)}
     {!review.live && <p className="text-[12px] text-slate-600">This row is decided: it is shown as it was when the file was uploaded.</p>}
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[12px]" aria-label={`All fields of drum ${review.drumCode}`}>
@@ -35,7 +35,7 @@ export const CableImportDrumReview: React.FC<{ review: ImportDrumReview }> = ({ 
         </thead>
         <tbody>
           {review.fields.map((f) => (
-            <tr key={f.label} className="border-t border-[#ccdcec] align-top" data-field={f.label} data-state={f.state}>
+            <tr key={f.label} className="border-t border-line align-top" data-field={f.label} data-state={f.state}>
               <td className="p-1 font-semibold">{f.label}</td>
               <td className="p-1">{f.file || '—'}</td>
               <td className="p-1">{f.current || '—'}</td>
@@ -53,7 +53,7 @@ const mark = (isDefault: boolean | null) => (isDefault === null ? '—' : isDefa
 export const CableImportCableDrumReview: React.FC<{ review: ImportCableDrumReview }> = ({ review }) => (
   <div className="space-y-2" data-testid="cable-import-cable-drum-review" data-material={review.materialNumber}>
     <Blockers blockers={review.blockers} />
-    {review.notes.map((n) => <p key={n} className="text-[12px] text-[#003d7c]">{n}</p>)}
+    {review.notes.map((n) => <p key={n} className="text-[12px] text-brand-700">{n}</p>)}
     {!review.live && <p className="text-[12px] text-slate-600">This list is decided: it is shown against the list at the time of the upload.</p>}
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[12px]" aria-label={`Drum list of ${review.materialNumber}`}>
@@ -68,7 +68,7 @@ export const CableImportCableDrumReview: React.FC<{ review: ImportCableDrumRevie
         </thead>
         <tbody>
           {review.lines.map((l) => (
-            <tr key={`${l.drumCode}|${l.lengthM}|${l.state}`} className="border-t border-[#ccdcec] align-top" data-drum={l.drumCode} data-state={l.state}>
+            <tr key={`${l.drumCode}|${l.lengthM}|${l.state}`} className="border-t border-line align-top" data-drum={l.drumCode} data-state={l.state}>
               <td className="p-1 font-semibold">{l.drumCode}</td>
               <td className="p-1">
                 {l.lengthM}

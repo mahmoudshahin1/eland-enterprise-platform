@@ -58,7 +58,7 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange, className
       ref={barRef}
       role="tablist"
       aria-label={label}
-      className={`relative flex items-center gap-1 border-b border-[#ccdcec] overflow-x-auto no-scrollbar ${className}`}
+      className={`relative flex items-center gap-1 border-b border-line overflow-x-auto no-scrollbar ${className}`}
     >
       {items.map((item) => {
         const active = item.id === activeId;
@@ -80,7 +80,8 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange, className
               'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500',
               'disabled:opacity-40 disabled:pointer-events-none',
               active && !box ? 'border-brand-500' : 'border-transparent',
-              active ? 'text-brand-500 font-bold' : 'text-black hover:text-brand-500',
+              'rounded-field font-semibold',
+              active ? 'text-brand-500' : 'text-muted hover:text-ink',
             ].join(' ')}
           >
             {Icon ? <Icon className="h-4 w-4" /> : null}

@@ -76,10 +76,10 @@ export const PriceRequestsPanel: React.FC<{ token: string }> = ({ token }) => {
     <section id="price-requests" className="eq-panel space-y-3 p-4" aria-label="Prices Costing asked for" data-testid="price-requests">
       <div>
         <h2 className="eq-h2">Prices Costing asked for{requests.length ? ` (${requests.length})` : ''}</h2>
-        <p className="text-[12px] text-[#3373b5]">A price you save goes to its quotation at once. A Costing manager then approves it.</p>
+        <p className="text-[12px] text-muted">A price you save goes to its quotation at once. A Costing manager then approves it.</p>
       </div>
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="price-requests-error">{error}</p>}
-      {notice && <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#0050a2]" role="status" data-testid="price-requests-notice">{notice}</p>}
+      {notice && <p className="border border-line bg-brand-surface px-3 py-2 text-[13px] text-brand-500" role="status" data-testid="price-requests-notice">{notice}</p>}
       {list && requests.length === 0 && <p className="text-[13px] text-slate-500">No price is asked for now.</p>}
       {requests.length > 0 && (
         <>
@@ -91,8 +91,8 @@ export const PriceRequestsPanel: React.FC<{ token: string }> = ({ token }) => {
                   const d = draftOf(r.id);
                   return (
                     <tr key={r.id} data-testid={`price-request-${r.materialCode}`}>
-                      <td><div className="font-semibold text-[#002f60]">{r.materialCode}</div><div className="text-slate-500">{r.description || '—'}</div></td>
-                      <td className="min-w-[170px]"><div>{r.quotation}</div><div className="text-slate-500">{r.askedBy}, {dayText(r.askedAt)}</div>{r.note && <div className="text-[#002f60]">{r.note}</div>}</td>
+                      <td><div className="font-semibold text-ink">{r.materialCode}</div><div className="text-slate-500">{r.description || '—'}</div></td>
+                      <td className="min-w-[170px]"><div>{r.quotation}</div><div className="text-slate-500">{r.askedBy}, {dayText(r.askedAt)}</div>{r.note && <div className="text-ink">{r.note}</div>}</td>
                       <td>
                         <div className="flex items-center gap-1">
                           <input className={`${input} w-24 text-right`} inputMode="decimal" aria-label={`Price of ${r.materialCode} for ${r.quotation}`} value={d.price} disabled={saving} onChange={(e) => change(r.id, { price: e.target.value })} />

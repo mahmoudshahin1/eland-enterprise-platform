@@ -484,7 +484,7 @@ function SalesOrderDetailView({
       {(order.inquiryId || order.quotation?.inquiryId) && (
         <section className="eq-card" aria-label="Workflow status and lifecycle">
           <InquiryLifecyclePanel inquiryId={(order.inquiryId || order.quotation?.inquiryId) as string} token={token} />
-          <div className="flex flex-wrap gap-2 border-t border-[#ccdcec] px-4 py-3">
+          <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
             <a className="eq-btn2" href={`/internal/order-release?order=${encodeURIComponent(order.id)}`}>
               Open order release (PO · Finance · Production)
             </a>
@@ -762,21 +762,21 @@ function SalesAgreementDetailView({
 
       <Card title={agreement.agreementNumber} subtitle={agreement.customerName}>
         <div className="grid grid-cols-3 gap-3 text-center">
-          <div className="rounded-none bg-slate-50 border border-slate-100 p-3">
-            <p className="text-[10px] uppercase tracking-wide text-slate-500">Committed</p>
+          <div className="rounded-panel bg-slate-50 border border-slate-100 p-3">
+            <p className="text-[10px] text-slate-500">Committed</p>
             <p className="text-lg font-bold font-mono text-slate-900">
               <QtyCell value={agreement.totalCommittedQuantity} />
             </p>
             <p className="text-[10px] text-slate-400">{agreement.quantityUom}</p>
           </div>
-          <div className="rounded-none bg-slate-50 border border-slate-100 p-3">
-            <p className="text-[10px] uppercase tracking-wide text-slate-500">Released</p>
+          <div className="rounded-panel bg-slate-50 border border-slate-100 p-3">
+            <p className="text-[10px] text-slate-500">Released</p>
             <p className="text-lg font-bold font-mono text-slate-900">
               <QtyCell value={agreement.totalReleasedQuantity} />
             </p>
           </div>
-          <div className="rounded-none bg-brand-50 border border-brand-100 p-3">
-            <p className="text-[10px] uppercase tracking-wide text-brand-600">Remaining</p>
+          <div className="rounded-panel bg-brand-50 border border-brand-100 p-3">
+            <p className="text-[10px] text-brand-600">Remaining</p>
             <p className="text-lg font-bold font-mono text-brand-800">
               <QtyCell value={agreement.remainingQuantity} />
             </p>
@@ -787,7 +787,7 @@ function SalesAgreementDetailView({
       <TraceabilityRail steps={steps} title="Inquiry → commitment → releases → SOs" />
 
       {error && <FulfillmentExceptionAlert title={error.title} message={error.message} kind={error.kind as never} />}
-      {lastOk && <p className="text-xs text-success-600 bg-success-50 border border-success-100 rounded-none px-3 py-2">{lastOk}</p>}
+      {lastOk && <p className="text-xs text-success-600 bg-success-50 border border-success-100 rounded-panel px-3 py-2">{lastOk}</p>}
 
       <Card flushBody title="Commitment lines">
         <Table>
@@ -1050,7 +1050,7 @@ function DirectMtsPane({
         title="Direct MTS sales order"
         subtitle="No quotation or commercial commitment. Cable must be MTS or MTO_MTS (server-enforced)."
       >
-        <div className="flex items-start gap-2 mb-4 rounded-none border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <div className="flex items-start gap-2 mb-4 rounded-panel border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <Package className="h-4 w-4 shrink-0 mt-0.5" />
           <p>
             MTO-only cables are rejected with a clear error — use Quotation → commercial approval → sales order
@@ -1144,7 +1144,7 @@ function DirectMtsPane({
       </Card>
 
       {error && <FulfillmentExceptionAlert title={error.title} message={error.message} kind={error.kind as never} />}
-      {lastOk && <p className="text-xs text-success-600 bg-success-50 border border-success-100 rounded-none px-3 py-2">{lastOk}</p>}
+      {lastOk && <p className="text-xs text-success-600 bg-success-50 border border-success-100 rounded-panel px-3 py-2">{lastOk}</p>}
 
       <ConfirmCreateDialog
         open={confirmOpen}

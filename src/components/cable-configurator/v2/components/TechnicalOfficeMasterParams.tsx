@@ -97,9 +97,9 @@ export const TechnicalOfficeMasterParams: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="p-6 bg-white rounded-none border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 bg-white rounded-panel border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-none bg-brand-100 text-brand-700 border border-brand-200">
+          <span className="text-[10px] font-black px-2.5 py-1 rounded-chip bg-brand-100 text-brand-700 border border-brand-200">
             Section 10: Master Parameter Management
           </span>
           <h2 className="text-xl font-black text-slate-900 mt-1">
@@ -114,8 +114,8 @@ export const TechnicalOfficeMasterParams: React.FC = () => {
       {/* Main Container */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Category List */}
-        <div className="lg:col-span-4 space-y-1.5 bg-white p-4 rounded-none border border-slate-200">
-          <span className="text-xs font-black text-slate-500 uppercase tracking-wider block px-2 mb-2">
+        <div className="lg:col-span-4 space-y-1.5 bg-white p-4 rounded-panel border border-slate-200">
+          <span className="text-xs font-black text-slate-500 block px-2 mb-2">
             Parameter Category
           </span>
           {CATEGORIES.map((cat) => {
@@ -124,7 +124,7 @@ export const TechnicalOfficeMasterParams: React.FC = () => {
               <button
                 key={cat.key}
                 onClick={() => setActiveCategoryKey(cat.key)}
-                className={`w-full px-3.5 py-2.5 rounded-none text-xs font-bold text-left transition-all flex items-center justify-between ${
+                className={`w-full px-3.5 py-2.5 rounded-field text-xs font-bold text-left transition-all flex items-center justify-between ${
                   isSelected
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-700 hover:bg-slate-50'
@@ -144,7 +144,7 @@ export const TechnicalOfficeMasterParams: React.FC = () => {
         </div>
 
         {/* Right Category Options & Add Form */}
-        <div className="lg:col-span-8 bg-white p-6 rounded-none border border-slate-200 space-y-6">
+        <div className="lg:col-span-8 bg-white p-6 rounded-panel border border-slate-200 space-y-6">
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div>
               <h3 className="text-base font-black text-slate-900">
@@ -163,11 +163,11 @@ export const TechnicalOfficeMasterParams: React.FC = () => {
               placeholder={`Add new ${activeCategory.name.toLowerCase()} option (e.g. custom standard)...`}
               value={newOptionValue}
               onChange={(e) => setNewOptionValue(e.target.value)}
-              className="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-none text-xs text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+              className="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-field text-xs text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
             />
             <button
               type="submit"
-              className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-none transition-all flex items-center space-x-1.5"
+              className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-btn transition-all flex items-center space-x-1.5"
             >
               <Plus className="h-4 w-4" />
               <span>Add Option</span>
@@ -181,16 +181,16 @@ export const TechnicalOfficeMasterParams: React.FC = () => {
               return (
                 <div
                   key={opt}
-                  className="p-3 rounded-none bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
+                  className="p-3 rounded-panel bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
                 >
                   <div className="flex items-center space-x-2">
                     <span className="font-bold text-slate-800">{opt}</span>
                     {isCustom ? (
-                      <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded-none bg-brand-100 text-brand-700">
+                      <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded-chip bg-brand-100 text-brand-700">
                         Custom
                       </span>
                     ) : (
-                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-none bg-slate-200 text-slate-600">
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-chip bg-slate-200 text-slate-600">
                         Standard
                       </span>
                     )}

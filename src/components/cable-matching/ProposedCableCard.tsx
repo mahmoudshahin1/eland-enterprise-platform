@@ -27,22 +27,22 @@ export const ProposedCableCard: React.FC<{
   onUse?: () => void;
   onClear?: () => void;
 }> = ({ c, forLabel, chosen = false, disabled = false, onUse, onClear }) => (
-  <div className={`border p-2 ${chosen ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-[#ccdcec]'}`} data-testid="proposed-cable" data-material={c.materialNumber ?? ''}>
+  <div className={`border p-2 ${chosen ? 'border-brand-500 bg-brand-50' : 'border-line'}`} data-testid="proposed-cable" data-material={c.materialNumber ?? ''}>
     <div className="font-semibold">
       {c.materialNumber ?? c.reference ?? c.id}
       <span className="ml-2 font-normal text-slate-700">{c.description}</span>
     </div>
     <div className="mt-1 flex flex-wrap gap-1 text-[11px] tabular-nums">
-      {c.exactMaterialNumber && <span className="bg-[#0050a2] px-1.5 py-0.5 font-semibold text-white" data-testid="proposed-exact">Material number match 100%</span>}
-      <span className="bg-[#eef4fa] px-1.5 py-0.5" title="The share of the stated parameters this cable meets (the library weights)" data-testid="proposed-parameters">
+      {c.exactMaterialNumber && <span className="bg-brand-500 px-1.5 py-0.5 font-semibold text-white" data-testid="proposed-exact">Material number match 100%</span>}
+      <span className="bg-brand-50 px-1.5 py-0.5" title="The share of the stated parameters this cable meets (the library weights)" data-testid="proposed-parameters">
         Parameters {c.parameterScore}%
       </span>
-      <span className="bg-[#eef4fa] px-1.5 py-0.5" title="How alike the two descriptions read; not part of the parameter score" data-testid="proposed-text">
+      <span className="bg-brand-50 px-1.5 py-0.5" title="How alike the two descriptions read; not part of the parameter score" data-testid="proposed-text">
         Text {c.textSimilarity}%
       </span>
     </div>
-    {c.materialNumberConflict && <div className="mt-1 text-xs text-[#b3361f]">The material number is named, but the description states something else for the core. Check it.</div>}
-    {c.differences.length > 0 && <div className="mt-1 text-xs text-[#b3361f]">Differs: {c.differences.map((d) => `${d.label} ${d.requested} vs ${d.candidate}`).join('; ')}</div>}
+    {c.materialNumberConflict && <div className="mt-1 text-xs text-accent-700">The material number is named, but the description states something else for the core. Check it.</div>}
+    {c.differences.length > 0 && <div className="mt-1 text-xs text-accent-700">Differs: {c.differences.map((d) => `${d.label} ${d.requested} vs ${d.candidate}`).join('; ')}</div>}
     {c.unknown.length > 0 && <div className="mt-0.5 text-xs text-slate-600">Not stated by this cable: {c.unknown.join(', ')}</div>}
     {(onUse || onClear) && (
       <div className="mt-1.5 flex gap-2">

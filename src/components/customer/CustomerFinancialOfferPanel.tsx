@@ -14,9 +14,9 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
     <div className="space-y-4 text-xs">
       <div>
         <h4 className="text-sm font-bold text-slate-900">Cable pricing</h4>
-        <div className="mt-2 overflow-x-auto rounded-none border border-slate-200">
+        <div className="mt-2 overflow-x-auto rounded-panel border border-slate-200">
           <table className="min-w-full text-left">
-            <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+            <thead className="bg-slate-50 text-[11px] text-slate-500">
               <tr>
                 <th className="px-3 py-2 font-semibold">Cable</th>
                 <th className="px-3 py-2 font-semibold">Cutting length</th>
@@ -50,9 +50,9 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
         {offer.shipping.length === 0 ? (
           <p className="mt-2 text-slate-500">No customer shipment lines on this offer.</p>
         ) : (
-          <div className="mt-2 overflow-x-auto rounded-none border border-slate-200">
+          <div className="mt-2 overflow-x-auto rounded-panel border border-slate-200">
             <table className="min-w-full text-left">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-50 text-[11px] text-slate-500">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Destination</th>
                   <th className="px-3 py-2 font-semibold">Incoterm</th>
@@ -81,8 +81,8 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
         )}
       </div>
 
-      <div className="rounded-none border border-slate-200 bg-slate-50 p-3 space-y-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Summary</p>
+      <div className="rounded-panel border border-slate-200 bg-slate-50 p-3 space-y-1">
+        <p className="text-[11px] font-semibold text-slate-500">Summary</p>
         <div className="flex justify-between">
           <span>Products total</span>
           <span className="font-mono font-semibold">{money(offer.productsTotal, offer.currency)}</span>

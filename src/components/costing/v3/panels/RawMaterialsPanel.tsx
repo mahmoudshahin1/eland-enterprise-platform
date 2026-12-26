@@ -251,7 +251,7 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
                         <CostingTd>{String(r.status) === 'ACTIVE' ? 'Yes' : 'No'}</CostingTd>
                         <CostingTd>
                           <div className="flex items-center gap-1">
-                            <button type="button" className="p-1 text-blue-700 rounded-none hover:bg-blue-50" onClick={() => openEdit(r)}>
+                            <button type="button" className="p-1 text-blue-700 rounded-btn hover:bg-blue-50" onClick={() => openEdit(r)}>
                               <Pencil className="h-4 w-4" />
                             </button>
                             <CostingRowMenu
@@ -346,7 +346,7 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
           </CostingField>
           <CostingField label="Notes">
             <textarea
-              className="w-full border border-slate-200 rounded-none px-3 py-2 text-sm min-h-[72px]"
+              className="w-full border border-slate-200 rounded-field px-3 py-2 text-sm min-h-[72px]"
               value={draft.notes}
               onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
             />

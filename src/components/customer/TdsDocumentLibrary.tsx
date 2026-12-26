@@ -21,7 +21,7 @@ export const TdsDocumentLibrary: React.FC = () => {
         subtitle="Open the Technical Data Sheet of a cable and save it as PDF."
       />
 
-      <div className="space-y-4 rounded-none border border-slate-200 bg-white p-6">
+      <div className="space-y-4 rounded-panel border border-slate-200 bg-white p-6">
         <form
           className="flex flex-col gap-3 sm:flex-row sm:items-end"
           onSubmit={(event) => {
@@ -37,13 +37,13 @@ export const TdsDocumentLibrary: React.FC = () => {
               value={code}
               onChange={(event) => setCode(event.target.value)}
               placeholder="e.g. 10009491"
-              className="mt-1 w-full rounded-none border border-slate-300 bg-slate-50 py-2 pl-9 pr-4 font-mono text-xs text-slate-900 outline-none"
+              className="mt-1 w-full rounded-field border border-slate-300 bg-slate-50 py-2 pl-9 pr-4 font-mono text-xs text-slate-900 outline-none"
             />
           </label>
           <button
             type="submit"
             disabled={!trimmed}
-            className="inline-flex items-center justify-center gap-1.5 rounded-none bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow transition-all hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 rounded-btn bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow transition-all hover:bg-blue-700 disabled:opacity-50"
           >
             <FileText className="h-4 w-4" />
             View / Download TDS (PDF)

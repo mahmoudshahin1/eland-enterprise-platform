@@ -17,10 +17,10 @@ export const VipCableDesignFiles: React.FC<VipCableDesignFilesProps> = ({ design
     {designs.length === 0 ? (
       <p className="text-slate-500">No design file uploaded for this cable yet.</p>
     ) : (
-      <ul className="divide-y divide-[#e3ebf4] border border-[#ccdcec]">
+      <ul className="divide-y divide-line border border-line">
         {designs.map((d) => (
           <li key={d.designBomId} className="flex flex-wrap items-center gap-3 px-3 py-2">
-            <span className="font-semibold text-[#002f60]">{d.materialNumber}</span>
+            <span className="font-semibold text-ink">{d.materialNumber}</span>
             <span className="flex-1 text-slate-600">
               {d.designation || ''} · {d.itemCount} BOM item{d.itemCount === 1 ? '' : 's'}
               {d.fileName ? ` · ${d.fileName}` : ''} · {formatDate(d.uploadedAt)}

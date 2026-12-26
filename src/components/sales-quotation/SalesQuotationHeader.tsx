@@ -76,12 +76,12 @@ export const SalesQuotationHeader: React.FC<{
         ]}
       />
       {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
-        <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-1.5 text-[13px] text-[#002f60]" role="note" data-testid="sales-path-send-owner-only">
+        <p className="border border-line bg-brand-surface px-3 py-1.5 text-[13px] text-ink" role="note" data-testid="sales-path-send-owner-only">
           {flow.sendToTechnicalOfficeBlockedReason}
         </p>
       )}
       {steps.offerNote && (
-        <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-1.5 text-[13px] text-[#002f60]" role="note" data-testid="sales-offer-note">
+        <p className="border border-line bg-brand-surface px-3 py-1.5 text-[13px] text-ink" role="note" data-testid="sales-offer-note">
           {steps.offerNote}
         </p>
       )}

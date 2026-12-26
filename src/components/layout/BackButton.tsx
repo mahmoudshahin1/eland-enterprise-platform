@@ -43,7 +43,7 @@ export const BackButton: React.FC<BackButtonProps> = ({ platformMode, className 
         type="button"
         aria-label="Back"
         onClick={handleBack}
-        className="inline-flex items-center gap-1.5 rounded-none border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+        className="inline-flex items-center gap-1.5 rounded-btn border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
       >
         <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>Back</span>

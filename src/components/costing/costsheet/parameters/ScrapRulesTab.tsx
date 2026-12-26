@@ -41,7 +41,7 @@ const RuleCard: React.FC<{
   const valid = ruleName.trim() !== '' && name.trim() !== '' && parts.every((p) => isNumber(p.value) && Number(p.value) >= 0);
 
   return (
-    <div className="space-y-2 rounded-none border border-slate-200 bg-white p-3">
+    <div className="space-y-2 rounded-panel border border-slate-200 bg-white p-3">
       <div className="grid grid-cols-1 items-end gap-x-3 gap-y-2 md:grid-cols-[180px_1fr_auto_auto]">
         <label className="block">
           <span className="mb-1 block text-[11px] font-medium text-slate-600">Rule name</span>

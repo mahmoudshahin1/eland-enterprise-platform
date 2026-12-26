@@ -23,7 +23,7 @@ export const LineCableVersion: React.FC<{
   if (info.proposed) {
     return (
       <p className="text-slate-600" data-testid="line-cable-version-proposed">
-        <span className="font-semibold text-[#002f60]">Design uploaded on this quotation.</span> The Cable Master keeps its own until a manager or Section Head adds this one.
+        <span className="font-semibold text-ink">Design uploaded on this quotation.</span> The Cable Master keeps its own until a manager or Section Head adds this one.
       </p>
     );
   }
@@ -52,7 +52,7 @@ export const LineCableVersion: React.FC<{
   return (
     <div className="space-y-1" data-testid="line-cable-version" data-line-number={line.lineNumber}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-[#002f60]" data-testid="line-cable-version-label">
+        <span className="font-semibold text-ink" data-testid="line-cable-version-label">
           Cable version {info.versionNo}
         </span>
         <span className="text-slate-500">valid from {formatVersionDate(info.validFrom)}{info.validTo ? ` to ${formatVersionDate(info.validTo)}` : ''}</span>
@@ -70,7 +70,7 @@ export const LineCableVersion: React.FC<{
         )}
       </div>
       {preview && (
-        <div className="border border-[#ccdcec] bg-white p-2 space-y-2" data-testid="line-cable-version-preview">
+        <div className="border border-line bg-white p-2 space-y-2" data-testid="line-cable-version-preview">
           <p className="font-semibold">What changes if line {line.lineNumber} uses version {preview.latest?.versionNo}:</p>
           <CableVersionDifferences differences={preview.differences} bomChanged={preview.bomChanged} />
           <div className="flex gap-2">

@@ -27,7 +27,7 @@ export const InlineEdit: React.FC<{
       type={type}
       aria-label={label}
       title={label}
-      className={`w-full border border-[#ccdcec] bg-white px-1.5 py-1 text-[12px] focus:border-[#0050a2] focus:outline-none disabled:bg-slate-50 ${className ?? ''}`}
+      className={`w-full border border-line bg-white px-1.5 py-1 text-[12px] focus:border-brand-500 focus:outline-none disabled:bg-slate-50 ${className ?? ''}`}
       value={draft}
       disabled={disabled}
       min={type === 'number' ? 0 : undefined}

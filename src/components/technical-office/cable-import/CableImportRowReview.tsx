@@ -6,7 +6,7 @@ const FIELD_STATE: Record<ImportReviewField['state'], string> = { NEW: 'New', SA
 const BOM_STATE: Record<ImportReviewBomLine['state'], string> = { ADDED: 'Added', REMOVED: 'Removed', CHANGED: 'Changed', SAME: 'Same' };
 const NUMBER_FIELDS = new Set<ImportReviewField['label']>(['Outer Diameter mm', 'Weight kg/km']);
 
-const HEAD = 'bg-[#eef4fa] text-left uppercase tracking-wide text-[#003d7c]';
+const HEAD = 'bg-brand-50 text-left text-brand-700';
 
 function fieldState(f: ImportReviewField, existing: boolean): string {
   if (f.keptByRule) return 'Stays as now (an import does not change it)';
@@ -39,7 +39,7 @@ export const CableImportRowReview: React.FC<{ review: ImportRowReview; material:
         </thead>
         <tbody>
           {review.fields.map((f) => (
-            <tr key={f.label} className="border-t border-[#ccdcec] align-top" data-field={f.label} data-state={f.state}>
+            <tr key={f.label} className="border-t border-line align-top" data-field={f.label} data-state={f.state}>
               <td className="p-1 font-semibold">{f.label}</td>
               <td className="p-1">{f.file || (NUMBER_FIELDS.has(f.label) && !existing ? 'Not given' : '—')}</td>
               <td className="p-1">{f.current || '—'}</td>
@@ -69,7 +69,7 @@ export const CableImportRowReview: React.FC<{ review: ImportRowReview; material:
           </thead>
           <tbody>
             {review.bom.map((l, i) => (
-              <tr key={`${l.rawMaterialCode}|${l.processStage}|${i}`} className="border-t border-[#ccdcec] align-top" data-raw={l.rawMaterialCode} data-state={l.state}>
+              <tr key={`${l.rawMaterialCode}|${l.processStage}|${i}`} className="border-t border-line align-top" data-raw={l.rawMaterialCode} data-state={l.state}>
                 <td className="p-1 font-semibold">{l.rawMaterialCode}</td>
                 <td className="p-1">{l.description ?? '—'}</td>
                 <td className="p-1">{l.processStage.toLowerCase()}</td>

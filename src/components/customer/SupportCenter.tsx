@@ -331,7 +331,7 @@ export const SupportCenter: React.FC = () => {
       <SupportHero />
 
       {error && (
-        <div className="flex items-center gap-2 rounded-none border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <div className="flex items-center gap-2 rounded-panel border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
         </div>
@@ -355,7 +355,7 @@ export const SupportCenter: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className={`inline-flex h-10 w-10 items-center justify-center rounded-none shrink-0 ${card.wrap}`}>
+                    <span className={`inline-flex h-10 w-10 items-center justify-center rounded-chip shrink-0 ${card.wrap}`}>
                       <Icon className="h-5 w-5" strokeWidth={1.75} />
                     </span>
                     <span className="text-[13px] font-medium text-slate-500 leading-tight">{card.label}</span>
@@ -369,7 +369,7 @@ export const SupportCenter: React.FC = () => {
             <button
               type="button"
               onClick={() => openNew(false)}
-              className="col-span-2 xl:col-span-1 min-h-[5.25rem] rounded-none bg-[#0050a2] hover:bg-[#0050a2] text-white px-4 py-4 flex items-center justify-center gap-2 text-[13px] font-semibold"
+              className="col-span-2 xl:col-span-1 min-h-[5.25rem] rounded-btn bg-brand-500 hover:bg-brand-500 text-white px-4 py-4 flex items-center justify-center gap-2 text-[13px] font-semibold"
             >
               <Plus className="h-4 w-4" />
               New Complaint / Support Request
@@ -509,14 +509,14 @@ export const SupportCenter: React.FC = () => {
                                   </button>
                                   <button
                                     type="button"
-                                    className="p-1 rounded-none text-slate-400 hover:bg-slate-100"
+                                    className="p-1 rounded-btn text-slate-400 hover:bg-slate-100"
                                     onClick={() => setMenuId(menuId === row.id ? null : row.id)}
                                     aria-label="More actions"
                                   >
                                     <MoreHorizontal className="h-4 w-4" />
                                   </button>
                                   {menuId === row.id && (
-                                    <div className="absolute mt-8 right-0 z-10 rounded-none border border-slate-200 bg-white shadow-lg py-1 text-xs">
+                                    <div className="absolute mt-8 right-0 z-10 rounded-panel border border-slate-200 bg-white shadow-lg py-1 text-xs">
                                       <button type="button" className="block w-full text-start px-3 py-1.5 hover:bg-slate-50" onClick={() => openCase(row.id)}>
                                         Open case
                                       </button>
@@ -685,7 +685,7 @@ export const SupportCenter: React.FC = () => {
                 <input type="file" className="block text-xs" onChange={(e) => setFormFile(e.target.files?.[0] || null)} />
               </label>
               {related && (
-                <div className="md:col-span-2 rounded-none bg-slate-50 border border-slate-100 p-3 text-xs text-slate-600 grid sm:grid-cols-2 gap-1">
+                <div className="md:col-span-2 rounded-panel bg-slate-50 border border-slate-100 p-3 text-xs text-slate-600 grid sm:grid-cols-2 gap-1">
                   <p>Cable: {relatedCable?.materialNumber || relatedCable?.description || 'Not resolved yet'}</p>
                   <p>Quotation: {relatedQuotation?.quotationNumber || 'None yet'}</p>
                   <p>Sales order: {relatedOrder?.salesOrderNumber || 'None yet'}</p>
@@ -745,32 +745,32 @@ export const SupportCenter: React.FC = () => {
                   <h3 className="text-sm font-bold text-slate-800">Related transactions</h3>
                   <div className="grid sm:grid-cols-2 gap-2 text-sm">
                     {detail.inquiry && (
-                      <Link className="rounded-none border border-slate-100 px-3 py-2 hover:bg-slate-50" to={customerInquiryDetailPath(detail.inquiry.id)}>
+                      <Link className="rounded-btn border border-slate-100 px-3 py-2 hover:bg-slate-50" to={customerInquiryDetailPath(detail.inquiry.id)}>
                         Inquiry {detail.inquiry.inquiryNumber}
                       </Link>
                     )}
                     {detail.inquiryLine && (
-                      <div className="rounded-none border border-slate-100 px-3 py-2 text-slate-600">
+                      <div className="rounded-panel border border-slate-100 px-3 py-2 text-slate-600">
                         Line {detail.inquiryLine.lineNumber} · {detail.inquiryLine.materialNumber || detail.inquiryLine.cableDescription}
                       </div>
                     )}
                     {detail.cable && (
-                      <div className="rounded-none border border-slate-100 px-3 py-2 text-slate-600">
+                      <div className="rounded-panel border border-slate-100 px-3 py-2 text-slate-600">
                         Cable {detail.cable.materialNumber}
                       </div>
                     )}
                     {detail.quotation && detail.inquiry && (
-                      <Link className="rounded-none border border-slate-100 px-3 py-2 hover:bg-slate-50" to={customerInquiryDetailPath(detail.inquiry.id)}>
+                      <Link className="rounded-btn border border-slate-100 px-3 py-2 hover:bg-slate-50" to={customerInquiryDetailPath(detail.inquiry.id)}>
                         Quotation {quotationRef(detail.quotation as never)}
                       </Link>
                     )}
                     {detail.shipment && (
-                      <Link className="rounded-none border border-slate-100 px-3 py-2 hover:bg-slate-50" to={customerPathForTab('shipment_tracking')}>
+                      <Link className="rounded-btn border border-slate-100 px-3 py-2 hover:bg-slate-50" to={customerPathForTab('shipment_tracking')}>
                         Shipment {detail.shipment.groupCode}
                       </Link>
                     )}
                     {(detail.drum || detail.drumType) && (
-                      <div className="rounded-none border border-slate-100 px-3 py-2 text-slate-600">
+                      <div className="rounded-panel border border-slate-100 px-3 py-2 text-slate-600">
                         Drum {detail.drum?.drumCode || detail.drumType}
                       </div>
                     )}
@@ -895,7 +895,7 @@ export const SupportCenter: React.FC = () => {
 
       <button
         type="button"
-        className="xl:hidden fixed bottom-20 right-4 z-30 h-12 w-12 rounded-none bg-brand-500 text-white shadow-lg inline-flex items-center justify-center"
+        className="xl:hidden fixed bottom-20 right-4 z-30 h-12 w-12 rounded-btn bg-brand-500 text-white shadow-lg inline-flex items-center justify-center"
         aria-label="Open support chat"
         onClick={() => setChatOpen(true)}
       >

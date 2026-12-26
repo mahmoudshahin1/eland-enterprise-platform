@@ -17,16 +17,16 @@ const when = (iso: string | null | undefined) => cairoDateTime(iso);
 const RESULT_TONE: Record<string, string> = {
   released: 'text-green-800',
   done: 'text-green-800',
-  returned: 'text-[#f05335]',
+  returned: 'text-accent-700',
   rejected: 'text-red-700',
 };
 
 /** One result line: the state in words, who took the step and when (shown with or without a comment). */
 const ResultRow: React.FC<{ title: string; result: SalesPathResult<string>; testId: string }> = ({ title, result, testId }) => (
   <div className="py-2" data-testid={testId} data-state={result.state}>
-    <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#3373b5]">{title}</dt>
+    <dt className="text-[12px] font-semibold text-muted">{title}</dt>
     <dd className="text-[13px]">
-      <span className={`font-bold ${RESULT_TONE[result.state] ?? 'text-[#002f60]'}`}>{result.label}</span>
+      <span className={`font-bold ${RESULT_TONE[result.state] ?? 'text-ink'}`}>{result.label}</span>
       {result.by && (
         <span className="text-slate-600">
           {' · '}
@@ -67,15 +67,15 @@ export const SalesTechnicalCostingSection: React.FC<{
     <div className="space-y-4" data-testid="sales-technical-section">
       <ReadOnlyBanner text={flow.readOnlyBanner} />
       {flow.isCurrent && flow.toStatus === 'RETURNED_TO_SALES' && (
-        <div className="border-l-4 border-[#f05335] bg-[#fdf0ed] px-3 py-2 text-[13px]" role="note">
-          <span className="font-bold text-[#f05335]">Returned by the Technical Office. </span>
+        <div className="border-l-4 border-accent-500 bg-accent-50 px-3 py-2 text-[13px]" role="note">
+          <span className="font-bold text-accent-700">Returned by the Technical Office. </span>
           {flow.lastComment ?? 'No comment was given.'}
           <span className="mt-1 block text-slate-600">Send it again, or copy it to a new version to change its lines.</span>
         </div>
       )}
       <section className="eq-card p-4" aria-labelledby="sales-results-title" data-testid="sales-path-results">
-        <h3 id="sales-results-title" className="mb-1 font-bold text-[#002f60]">Results · V{flow.versionNo}</h3>
-        <dl className="grid gap-x-6 divide-y divide-[#ccdcec] sm:grid-cols-2 sm:divide-y-0">
+        <h3 id="sales-results-title" className="mb-1 font-bold text-ink">Results · V{flow.versionNo}</h3>
+        <dl className="grid gap-x-6 divide-y divide-line sm:grid-cols-2 sm:divide-y-0">
           <ResultRow title="Technical Office" result={results.technicalOffice} testId="sales-result-technical-office" />
           <ResultRow title="Costing" result={results.costing} testId="sales-result-costing" />
         </dl>
@@ -83,16 +83,16 @@ export const SalesTechnicalCostingSection: React.FC<{
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <section className="eq-card p-4" aria-labelledby="sales-answers-title">
-            <h3 id="sales-answers-title" className="mb-2 font-bold text-[#002f60]">Answers</h3>
+            <h3 id="sales-answers-title" className="mb-2 font-bold text-ink">Answers</h3>
             {answers.length === 0 ? (
               <p className="text-[13px] text-slate-500">No answer from the Technical Office or Costing yet.</p>
             ) : (
-              <ul className="divide-y divide-[#ccdcec] text-[13px]" data-testid="sales-answers">
+              <ul className="divide-y divide-line text-[13px]" data-testid="sales-answers">
                 {answers.map((a) => (
                   <li key={a.id} className="py-2">
                     <div className="flex flex-wrap items-center gap-x-2 text-[12px] text-slate-600">
-                      <span className="font-semibold uppercase tracking-wide text-[#3373b5]">{DEPARTMENT_LABEL[a.department] ?? a.department}</span>
-                      <span className="font-semibold text-[#002f60]">{a.actionLabel}</span>
+                      <span className="font-semibold text-muted">{DEPARTMENT_LABEL[a.department] ?? a.department}</span>
+                      <span className="font-semibold text-ink">{a.actionLabel}</span>
                       <span>V{a.versionNo}</span>
                       <span>{a.actorName ?? 'System'}</span>
                       <span className="ml-auto whitespace-nowrap">{when(a.createdAt)}</span>
@@ -106,12 +106,12 @@ export const SalesTechnicalCostingSection: React.FC<{
           </section>
 
           <section className="eq-card p-4" aria-labelledby="sales-files-title">
-            <h3 id="sales-files-title" className="mb-2 font-bold text-[#002f60]">Files</h3>
+            <h3 id="sales-files-title" className="mb-2 font-bold text-ink">Files</h3>
             {filesError && <p className="text-[13px] text-red-700" role="alert">{filesError}</p>}
             {downloadError && <p className="text-[13px] text-red-700" role="alert">{downloadError}</p>}
             {files && files.length === 0 && <p className="text-[13px] text-slate-500">No files are saved on this quotation.</p>}
             {files && files.length > 0 && (
-              <ul className="divide-y divide-[#ccdcec] text-[13px]">
+              <ul className="divide-y divide-line text-[13px]">
                 {files.map((f) => (
                   <li key={f.id} className="flex items-center gap-3 py-1.5" data-testid="sales-file-row">
                     <span className="flex-1 break-all">{f.fileName}</span>
@@ -131,7 +131,7 @@ export const SalesTechnicalCostingSection: React.FC<{
       </div>
       <FlowTracker flow={flow} onOpenVersion={onOpenVersion} />
       <section className="eq-card space-y-2 p-4" aria-label="History" data-testid="sales-flow-history">
-        <h3 className="font-bold text-[#002f60]">History</h3>
+        <h3 className="font-bold text-ink">History</h3>
         <FlowHistory events={flow.events} />
       </section>
     </div>

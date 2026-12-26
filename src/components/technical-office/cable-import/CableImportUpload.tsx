@@ -53,7 +53,7 @@ export const CableImportUpload: React.FC<Props> = ({ busy, canAddToMaster, onTem
 
   return (
     <section
-      className="border border-[#ccdcec] bg-white p-3 space-y-3"
+      className="border border-line bg-white p-3 space-y-3"
       data-testid="cable-import-drop"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -61,7 +61,7 @@ export const CableImportUpload: React.FC<Props> = ({ busy, canAddToMaster, onTem
         setFiles(Array.from(e.dataTransfer.files));
       }}
     >
-      <h2 className="font-bold text-[#002f60]">Cable import</h2>
+      <h2 className="font-bold text-ink">Cable import</h2>
       <p className="text-[12px] text-slate-600">
         Choose all the files together, or drop them here: the BOM Excel files from C2 and the TDS PDFs, each PDF named by its Material No. or C2 No. TDS PDFs alone are added to cables that are already in the Cable Master. The filled template also works.{' '}
         {canAddToMaster ? 'Upload keeps them in the queue below; Upload and add to master adds the new cables at once.' : 'They wait in the queue below until a Technical Office manager or Section Head adds them.'}
@@ -89,7 +89,7 @@ export const CableImportUpload: React.FC<Props> = ({ busy, canAddToMaster, onTem
       {tooLarge && <p className="text-[12px] text-red-700" role="alert">The Excel files are more than 45 MB together. Upload them in two parts.</p>}
       {others.length > 0 && <p className="text-[12px] text-slate-600">Not taken (not Excel or PDF): {others.map((f) => f.name).join(', ')}</p>}
       {error && <p className="text-[12px] text-red-700" role="alert" data-testid="cable-import-error">{error}</p>}
-      {notice && <p className="text-[12px] text-[#003d7c]" role="status" data-testid="cable-import-notice">{notice}</p>}
+      {notice && <p className="text-[12px] text-brand-700" role="status" data-testid="cable-import-notice">{notice}</p>}
       {weightOnly > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
           <button type="button" className="eq-btn2" disabled={busy} data-testid="cable-import-accept-weight" onClick={onAcceptWeight}>
@@ -99,9 +99,9 @@ export const CableImportUpload: React.FC<Props> = ({ busy, canAddToMaster, onTem
         </div>
       )}
       {notTaken.length > 0 && (
-        <div className="max-h-64 overflow-auto border border-[#ccdcec]" data-testid="cable-import-not-taken">
+        <div className="max-h-64 overflow-auto border border-line" data-testid="cable-import-not-taken">
           <table className="eq-table text-[12px]">
-            <caption className="px-3 py-2 text-left font-semibold text-[#002f60]">Not taken ({notTaken.length}): check these files and upload them again</caption>
+            <caption className="px-3 py-2 text-left font-semibold text-ink">Not taken ({notTaken.length}): check these files and upload them again</caption>
             <thead>
               <tr><th>File</th><th>Cable</th><th>Why</th></tr>
             </thead>

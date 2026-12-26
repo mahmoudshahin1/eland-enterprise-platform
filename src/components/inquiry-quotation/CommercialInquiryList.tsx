@@ -318,7 +318,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
         {canCreate && (
           <button
             onClick={onNew}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-none bg-[#0050a2] hover:bg-[#3373b5] text-white font-bold text-xs shadow-sm transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-btn bg-brand-500 hover:bg-brand-400 text-white font-bold text-xs shadow-sm transition-colors"
           >
             <Plus className="h-4 w-4" />
             <span>{wording.newLabel}</span>
@@ -375,7 +375,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 setFilters((prev) => ({ ...prev, q: e.target.value }));
               }}
               placeholder={wording.searchPlaceholder}
-              className="w-full pl-9 pr-3 py-2 rounded-none border border-slate-200 text-xs placeholder-slate-400 focus:outline-none focus:border-[#0050a2] focus:ring-1 focus:ring-[#0050a2] transition-colors"
+              className="w-full pl-9 pr-3 py-2 rounded-field border border-slate-200 text-xs placeholder-slate-400 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-colors"
             />
           </div>
 
@@ -387,7 +387,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 setPage(1);
                 setFilters((prev) => ({ ...prev, status: e.target.value }));
               }}
-              className="w-full py-2 px-3 rounded-none border border-slate-200 text-xs text-slate-700 font-medium focus:outline-none focus:border-[#0050a2] focus:ring-1 focus:ring-[#0050a2]"
+              className="w-full py-2 px-3 rounded-field border border-slate-200 text-xs text-slate-700 font-medium focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
             >
               <option value="">All Statuses</option>
               <option value="DRAFT">Open</option>
@@ -407,7 +407,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 setPage(1);
                 setFilters((prev) => ({ ...prev, dateFrom: e.target.value }));
               }}
-              className="py-2 px-2.5 rounded-none border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#0050a2]"
+              className="py-2 px-2.5 rounded-field border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-brand-500"
               title="From date"
             />
             <span className="text-slate-400 text-xs">to</span>
@@ -418,7 +418,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 setPage(1);
                 setFilters((prev) => ({ ...prev, dateTo: e.target.value }));
               }}
-              className="py-2 px-2.5 rounded-none border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#0050a2]"
+              className="py-2 px-2.5 rounded-field border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-brand-500"
               title="To date"
             />
           </div>
@@ -429,7 +429,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
               <button
                 type="button"
                 onClick={exportCsv}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-none border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-btn border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
               >
                 <Download className="h-3.5 w-3.5 text-slate-500" />
                 <span>Export</span>
@@ -438,9 +438,9 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
             <button
               type="button"
               onClick={() => setShowColumns((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-none border text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-btn border text-xs font-semibold transition-colors ${
                 showColumns
-                  ? 'border-[#0050a2] text-[#0050a2] bg-[#eef4fa]'
+                  ? 'border-brand-500 text-brand-500 bg-brand-50'
                   : 'border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -452,7 +452,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
 
         {/* Column Customization Drawer */}
         {showColumns && (
-          <div className="bg-slate-50 rounded-none p-3.5 border border-slate-200 text-xs space-y-3">
+          <div className="bg-slate-50 rounded-field p-3.5 border border-slate-200 text-xs space-y-3">
             <div className="flex items-center justify-between">
               <p className="font-bold text-slate-800">Column visibility (personal view)</p>
               <button
@@ -464,7 +464,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                   setColumnPref(next);
                   saveListColumnPreference(next, prefUserId);
                 }}
-                className="px-2.5 py-1 rounded-none bg-white border border-slate-200 font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+                className="px-2.5 py-1 rounded-btn bg-white border border-slate-200 font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
               >
                 Reset to Default
               </button>
@@ -490,7 +490,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                         return next;
                       });
                     }}
-                    className="rounded-none border-slate-300 text-[#0050a2] focus:ring-[#0050a2]"
+                    className="rounded-field border-slate-300 text-brand-500 focus:ring-brand-500"
                   />
                   <span>{columnLabel(col)}</span>
                 </label>
@@ -501,7 +501,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-none border border-red-200 bg-red-50 text-red-800 text-xs flex items-center gap-2">
+        <div className="p-3.5 rounded-field border border-red-200 bg-red-50 text-red-800 text-xs flex items-center gap-2">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
           <span>{error}</span>
         </div>
@@ -528,7 +528,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 <tr>
                   <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-slate-400">
                     <div className="inline-flex items-center gap-2">
-                      <RefreshCw className="h-4 w-4 animate-spin text-[#0050a2]" />
+                      <RefreshCw className="h-4 w-4 animate-spin text-brand-500" />
                       <span>Loading inquiries…</span>
                     </div>
                   </td>
@@ -556,8 +556,8 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                     onKeyDown={(event) => {
                       if (event.target === event.currentTarget && event.key === 'Enter') onOpen(row.id);
                     }}
-                    className={`cursor-pointer hover:bg-[#eef4fa] ${
-                      selectedId === row.id ? 'bg-[#eef4fa]' : ''
+                    className={`cursor-pointer hover:bg-brand-50 ${
+                      selectedId === row.id ? 'bg-brand-50' : ''
                     }`}
                   >
                     {visibleColumns.map((col) => (
@@ -585,7 +585,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                               event.stopPropagation();
                               onOpen(row.id);
                             }}
-                            className="font-mono font-bold text-[#0050a2] hover:text-[#3373b5] hover:underline"
+                            className="font-mono font-bold text-brand-500 hover:text-muted hover:underline"
                             title={`Open ${row.inquiryNumber}`}
                           >
                             {row.inquiryNumber}
@@ -607,7 +607,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                           e.stopPropagation();
                           onOpen(row.id);
                         }}
-                        className="p-1.5 rounded-none text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                        className="p-1.5 rounded-btn text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                         title="View Details"
                       >
                         <MoreHorizontal className="h-4 w-4" />
@@ -641,7 +641,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-2.5 py-1.5 rounded-none border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium transition-colors"
+                className="px-2.5 py-1.5 rounded-btn border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium transition-colors"
               >
                 ‹
               </button>
@@ -652,7 +652,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                 type="button"
                 disabled={page >= pageCount}
                 onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                className="px-2.5 py-1.5 rounded-none border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium transition-colors"
+                className="px-2.5 py-1.5 rounded-btn border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none font-medium transition-colors"
               >
                 ›
               </button>
@@ -665,7 +665,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
                   setPage(1);
                   setPageSize(Number(e.target.value));
                 }}
-                className="py-1 px-2 rounded-none border border-slate-200 bg-white text-xs font-medium focus:outline-none"
+                className="py-1 px-2 rounded-field border border-slate-200 bg-white text-xs font-medium focus:outline-none"
               >
                 <option value="10">10 / page</option>
                 <option value="25">25 / page</option>

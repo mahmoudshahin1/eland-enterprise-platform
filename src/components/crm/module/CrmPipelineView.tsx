@@ -83,7 +83,7 @@ export function CrmPipelineView({ nav }: { nav: CrmNav }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-2 border border-[#ccdcec] bg-white p-3">
+      <div className="flex flex-wrap items-end gap-2 border border-line bg-white p-3">
         <label className={lbl}>Pipeline
           <select className={field} value={pipeline} onChange={(e) => setPipeline(e.target.value)}>
             {CRM_PIPELINES.map((p) => <option key={p} value={p}>{CRM_PIPELINE_LABELS[p]}</option>)}
@@ -148,26 +148,26 @@ export function CrmPipelineView({ nav }: { nav: CrmNav }) {
           const list = shown.filter((o) => o.stage === s);
           const total = list.reduce((a, o) => a + (o.estimatedValue ?? 0), 0);
           return (
-            <section key={s} aria-label={CRM_STAGE_LABELS[s]} className="flex min-h-[420px] flex-col gap-2 border border-[#ccdcec] bg-[#f8fbfe] p-2" style={{ borderTop: `4px solid ${STAGE_COLOR[s]}` }}>
+            <section key={s} aria-label={CRM_STAGE_LABELS[s]} className="flex min-h-[420px] flex-col gap-2 border border-line bg-brand-surface p-2" style={{ borderTop: `4px solid ${STAGE_COLOR[s]}` }}>
               <div>
                 <strong className="text-sm">{CRM_STAGE_LABELS[s]}</strong>
                 <div className="text-xs">{list.length} · {moneyK(total)}</div>
               </div>
               {list.map((o) => (
-                <article key={o.id} className="flex flex-col gap-1 border border-[#ccdcec] bg-white p-2 text-xs" style={{ borderLeft: `4px solid ${o.idle ? '#b93a22' : '#ccdcec'}` }}>
-                  <button type="button" onClick={() => nav.openOpportunity(o.id)} className="text-left text-[13px] font-bold text-[#0050a2] hover:underline">{o.name}</button>
+                <article key={o.id} className="flex flex-col gap-1 border border-line bg-white p-2 text-xs" style={{ borderLeft: `4px solid ${o.idle ? '#b93a22' : '#ccdcec'}` }}>
+                  <button type="button" onClick={() => nav.openOpportunity(o.id)} className="text-left text-[13px] font-bold text-brand-500 hover:underline">{o.name}</button>
                   <span>{o.customer?.name} · {o.number}</span>
                   <span className="flex justify-between"><strong>{moneyK(o.estimatedValue)}</strong><span className="text-slate-500">{o.effectiveProbability}% · {day(o.expectedCloseDate)}</span></span>
                   {o.quotationNumber ? <span className="text-slate-600">{quotationRef(o as never)}</span> : null}
                   <span className="flex justify-between gap-1">
-                    <span className="bg-[#eef4fa] px-1.5 text-[#003d7c]">{o.ownerName || 'Unassigned'}</span>
+                    <span className="bg-brand-50 px-1.5 text-brand-700">{o.ownerName || 'Unassigned'}</span>
                     <span style={{ color: o.idle ? '#b93a22' : '#003d7c' }}>{o.nextActivity ? o.nextActivity.subject.slice(0, 24) : o.idle ? 'Idle' : 'No next step'}</span>
                   </span>
                   {si < 4 ? (
                     <span className="flex gap-1">
-                      {si > 0 ? <button type="button" aria-label="Move back a stage" onClick={() => void move(o, STAGES[si - 1])} className="border border-[#99b9da] px-1.5">◀</button> : null}
-                      <button type="button" onClick={() => void move(o, STAGES[si + 1])} className="flex-1 border border-[#0050a2] px-1.5 text-[#0050a2]">{CRM_STAGE_LABELS[STAGES[si + 1]]} ▶</button>
-                      <button type="button" onClick={() => void move(o, 'LOST')} className="border border-[#b93a22] px-1.5 text-[#b93a22]">Lost</button>
+                      {si > 0 ? <button type="button" aria-label="Move back a stage" onClick={() => void move(o, STAGES[si - 1])} className="border border-line-strong px-1.5">◀</button> : null}
+                      <button type="button" onClick={() => void move(o, STAGES[si + 1])} className="flex-1 border border-brand-500 px-1.5 text-brand-500">{CRM_STAGE_LABELS[STAGES[si + 1]]} ▶</button>
+                      <button type="button" onClick={() => void move(o, 'LOST')} className="border border-accent-700 px-1.5 text-accent-700">Lost</button>
                     </span>
                   ) : null}
                 </article>

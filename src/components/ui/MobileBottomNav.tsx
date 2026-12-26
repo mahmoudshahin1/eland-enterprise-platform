@@ -28,7 +28,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 }) => (
   <nav
     aria-label="Primary"
-    className={`fixed inset-x-0 bottom-0 z-40 md:hidden bg-white border-t border-slate-200 shadow-[0_-2px_12px_rgba(10,31,66,0.08)] ${className}`}
+    className={`fixed inset-x-0 bottom-0 z-40 md:hidden bg-white border-t border-line shadow-overlay ${className}`}
   >
     <ul className="flex items-stretch justify-around">
       {items.map((item) => {
@@ -41,8 +41,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               onClick={item.onClick}
               aria-current={active ? 'page' : undefined}
               className={[
-                'w-full flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-semibold transition-colors',
-                active ? 'text-brand-600' : 'text-slate-400 hover:text-slate-600',
+                'w-full flex flex-col items-center justify-center gap-0.5 rounded-btn py-2 text-[11px] font-semibold transition-colors',
+                active ? 'text-brand-500' : 'text-muted hover:text-ink',
               ].join(' ')}
             >
               <Icon className="h-5 w-5" />

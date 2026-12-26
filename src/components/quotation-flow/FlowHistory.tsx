@@ -20,8 +20,8 @@ export const FlowHistory: React.FC<{ events: FlowEvent[] }> = ({ events }) => {
   return (
     <ol className="space-y-2" data-testid="flow-history">
       {events.map((e) => (
-        <li key={e.id} className="border-l-2 border-[#ccdcec] pl-3 text-[13px]" data-testid="flow-history-item">
-          <div className="font-semibold text-[#002f60]">{historyLine(e)}</div>
+        <li key={e.id} className="border-l-2 border-line pl-3 text-[13px]" data-testid="flow-history-item">
+          <div className="font-semibold text-ink">{historyLine(e)}</div>
           <div className="text-slate-600">
             {e.actorName ?? 'System'} · {new Date(e.createdAt).toLocaleString('en-GB')} · V{e.versionNo}
           </div>

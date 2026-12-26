@@ -118,7 +118,7 @@ export function WorkflowStatusWorkspaceTab({
 
   if (error && !workflow) {
     return (
-      <div className="p-6 m-4 rounded-none bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-3">
+      <div className="p-6 m-4 rounded-panel bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-3">
         <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
         <div>
           <h4 className="font-bold text-amber-800">Workflow Instance Not Found</h4>
@@ -128,7 +128,7 @@ export function WorkflowStatusWorkspaceTab({
           <button
             type="button"
             onClick={() => void loadData()}
-            className="mt-3 px-3 py-1.5 rounded-none bg-amber-600 text-white font-semibold hover:bg-amber-700 transition-colors"
+            className="mt-3 px-3 py-1.5 rounded-btn bg-amber-600 text-white font-semibold hover:bg-amber-700 transition-colors"
           >
             Retry
           </button>
@@ -167,7 +167,7 @@ export function WorkflowStatusWorkspaceTab({
           type="button"
           onClick={() => void loadData()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition-colors shadow-xs"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition-colors shadow-xs"
           title="Refresh workflow data"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-brand-600' : ''}`} />
@@ -176,10 +176,10 @@ export function WorkflowStatusWorkspaceTab({
       </div>
 
       {/* Section A: Current Status Card */}
-      <div className="rounded-none border border-brand-200 bg-brand-50/70 via-white p-5 shadow-xs">
+      <div className="rounded-panel border border-brand-200 bg-brand-50/70 via-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-brand-600">
+            <span className="text-[11px] font-bold text-brand-600">
               Current Stage
             </span>
             <div className="flex items-center gap-2.5">
@@ -206,16 +206,16 @@ export function WorkflowStatusWorkspaceTab({
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="rounded-none border border-brand-200 bg-white px-4 py-2.5 text-center shadow-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">
+            <div className="rounded-panel border border-brand-200 bg-white px-4 py-2.5 text-center shadow-xs">
+              <span className="text-[10px] font-bold text-slate-400 block">
                 Elapsed in Stage
               </span>
               <span className="text-sm font-black font-mono text-brand-700">
                 {formatElapsed(elapsedSeconds)}
               </span>
             </div>
-            <div className="rounded-none border border-slate-200 bg-white px-4 py-2.5 text-center shadow-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">
+            <div className="rounded-panel border border-slate-200 bg-white px-4 py-2.5 text-center shadow-xs">
+              <span className="text-[10px] font-bold text-slate-400 block">
                 Total Elapsed
               </span>
               <span className="text-sm font-black font-mono text-slate-800">
@@ -236,7 +236,7 @@ export function WorkflowStatusWorkspaceTab({
               return (
                 <span
                   key={step.stepCode}
-                  className={`rounded-none px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  className={`rounded-chip px-2.5 py-1 text-[11px] font-medium transition-colors ${
                     isActive
                       ? 'border border-brand-600 bg-brand-600 text-white font-bold shadow-xs'
                       : isCompleted
@@ -254,7 +254,7 @@ export function WorkflowStatusWorkspaceTab({
       </div>
 
       {/* Section B: Stage Timings History Table */}
-      <div className="rounded-none border border-slate-200 bg-white overflow-hidden shadow-xs">
+      <div className="rounded-panel border border-slate-200 bg-white overflow-hidden shadow-xs">
         <div className="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-slate-600" />
@@ -300,11 +300,11 @@ export function WorkflowStatusWorkspaceTab({
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
                           {isCurrent ? (
-                            <span className="h-2 w-2 rounded-none bg-brand-600 animate-pulse" />
+                            <span className="h-2 w-2 rounded-chip bg-brand-600 animate-pulse" />
                           ) : timing.completedAt ? (
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                           ) : (
-                            <span className="h-2 w-2 rounded-none bg-slate-300" />
+                            <span className="h-2 w-2 rounded-chip bg-slate-300" />
                           )}
                           <span className={isCurrent ? 'font-bold text-brand-900' : 'text-slate-800'}>
                             {timing.name || timing.stepCode}
@@ -359,7 +359,7 @@ export function WorkflowStatusWorkspaceTab({
       </div>
 
       {/* Section C: Change Requests History */}
-      <div className="rounded-none border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+      <div className="rounded-panel border border-slate-200 bg-white p-5 shadow-xs space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <RotateCcw className="h-4 w-4 text-slate-600" />
@@ -373,7 +373,7 @@ export function WorkflowStatusWorkspaceTab({
         </div>
 
         {changeRequests.length === 0 ? (
-          <div className="rounded-none border border-dashed border-slate-200 p-6 text-center">
+          <div className="rounded-panel border border-dashed border-slate-200 p-6 text-center">
             <RotateCcw className="h-6 w-6 text-slate-300 mx-auto mb-1.5" />
             <p className="font-semibold text-slate-700">No change requests recorded for this inquiry yet</p>
             <p className="text-slate-400 text-[11px] mt-0.5">
@@ -387,7 +387,7 @@ export function WorkflowStatusWorkspaceTab({
               return (
                 <div
                   key={cr.id}
-                  className="rounded-none border border-amber-200 bg-amber-50/50 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                  className="rounded-field border border-amber-200 bg-amber-50/50 p-3.5 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div>
                     <div className="flex items-center gap-2">

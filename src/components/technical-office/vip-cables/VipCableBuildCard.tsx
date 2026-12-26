@@ -51,12 +51,12 @@ export const VipCableBuildCard: React.FC<VipCableBuildCardProps> = (props) => {
   return (
     <section className="eq-card space-y-3 p-3" data-testid="vip-cable-card" aria-label={`Cable ${r.requestNumber}`}>
       <header className="flex flex-wrap items-center gap-3">
-        <h3 className="text-[15px] font-bold text-[#002f60]">{r.requestNumber}</h3>
+        <h3 className="text-[15px] font-bold text-ink">{r.requestNumber}</h3>
         <WorkStatusDot tone={status.tone} label={status.label} />
         {r.lineNumber != null && <span className="text-[12px] text-slate-500">Line {r.lineNumber}</span>}
         {r.requestedLengthMeters != null && <span className="text-[12px] text-slate-500">{r.requestedLengthMeters.toLocaleString()} m</span>}
         <span className="text-[12px] text-slate-500">{r.holderName ? `Engineer: ${r.holderName}` : 'Not assigned'}</span>
-        {r.createdMaterialNumber && <span className="text-[12px] font-semibold text-[#002f60]">Cable {r.createdMaterialNumber}</span>}
+        {r.createdMaterialNumber && <span className="text-[12px] font-semibold text-ink">Cable {r.createdMaterialNumber}</span>}
       </header>
       <div className="text-[13px]">
         <div className="font-semibold text-slate-800">{cable.requestedDescription}</div>
@@ -84,7 +84,7 @@ export const VipCableBuildCard: React.FC<VipCableBuildCardProps> = (props) => {
       </div>
 
       {editor && (
-        <div className="border border-[#ccdcec] p-2" data-testid="vip-cable-editor">
+        <div className="border border-line p-2" data-testid="vip-cable-editor">
           {editor.basedOn && <p className="mb-2 text-[12px] text-slate-600">Started from {editor.basedOn}.</p>}
           <CustomCableBomForm
             key={`${r.id}-${editor.basedOn ?? 'own'}`}

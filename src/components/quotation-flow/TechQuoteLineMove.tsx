@@ -88,7 +88,7 @@ export const TechQuoteMoveHandle = React.forwardRef<
   <button
     ref={ref}
     type="button"
-    className="cursor-grab p-1 text-slate-500 hover:bg-[#eef4fa] hover:text-[#0050a2] focus:outline-none focus:ring-2 focus:ring-[#0050a2]/40 disabled:cursor-not-allowed disabled:opacity-40"
+    className="cursor-grab p-1 text-slate-500 hover:bg-brand-50 hover:text-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-40"
     aria-label={`Move line ${line.lineNumber}, position ${index + 1} of ${count}. Use the up and down arrow keys.`}
     title="Drag to move this cable, or use the arrow keys"
     disabled={disabled}

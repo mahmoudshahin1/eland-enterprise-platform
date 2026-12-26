@@ -348,10 +348,10 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
                 </div>
               </div>
               <ul className="text-xs space-y-1.5 text-slate-600">
-                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-none bg-emerald-500" /> Ready ({readinessSummary.counts.ready})</li>
-                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-none bg-amber-500" /> Warning ({readinessSummary.counts.warning})</li>
-                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-none bg-red-500" /> Blocked ({readinessSummary.counts.blocked})</li>
-                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-none bg-slate-400" /> Not Checked ({readinessSummary.counts.unchecked})</li>
+                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-chip bg-emerald-500" /> Ready ({readinessSummary.counts.ready})</li>
+                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-chip bg-amber-500" /> Warning ({readinessSummary.counts.warning})</li>
+                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-chip bg-red-500" /> Blocked ({readinessSummary.counts.blocked})</li>
+                <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-chip bg-slate-400" /> Not Checked ({readinessSummary.counts.unchecked})</li>
               </ul>
             </div>
           )}
@@ -393,9 +393,9 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
                   key={item.label}
                   type="button"
                   onClick={() => onNavigate(item.page, item.intent)}
-                  className="flex flex-col items-center gap-2 text-center text-[11px] font-semibold text-slate-700 border border-slate-200 rounded-none px-2 py-3 hover:bg-slate-50 hover:border-brand-300 transition-colors"
+                  className="flex flex-col items-center gap-2 text-center text-[11px] font-semibold text-slate-700 border border-slate-200 rounded-btn px-2 py-3 hover:bg-slate-50 hover:border-brand-300 transition-colors"
                 >
-                  <span className="h-9 w-9 rounded-none bg-brand-50 text-brand-700 flex items-center justify-center">
+                  <span className="h-9 w-9 rounded-chip bg-brand-50 text-brand-700 flex items-center justify-center">
                     <Icon className="h-4 w-4" />
                   </span>
                   {item.label}

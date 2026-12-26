@@ -20,7 +20,7 @@ export function IconButton({
       title={label}
       aria-label={label}
       onClick={onClick}
-      className="h-8 w-8 inline-flex items-center justify-center rounded-none text-slate-500 hover:bg-brand-50 hover:text-brand-700"
+      className="h-8 w-8 inline-flex items-center justify-center rounded-btn text-slate-500 hover:bg-brand-50 hover:text-brand-700"
     >
       {children}
     </button>
@@ -54,7 +54,7 @@ export function RowActions({
             <MoreHorizontal className="h-4 w-4" />
           </IconButton>
           {open && (
-            <div data-row-click="ignore" className="absolute end-0 top-9 z-20 min-w-[11rem] rounded-none border border-slate-200 bg-white py-1 shadow-lg">
+            <div data-row-click="ignore" className="absolute end-0 top-9 z-20 min-w-[11rem] rounded-panel border border-slate-200 bg-white py-1 shadow-lg">
               {extra.includes('edit') && (
                 <button type="button" className="w-full text-start px-3 py-2 text-xs hover:bg-slate-50" onClick={() => onAction('edit')}>
                   Edit

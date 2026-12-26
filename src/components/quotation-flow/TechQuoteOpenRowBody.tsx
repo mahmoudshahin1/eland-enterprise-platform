@@ -41,7 +41,7 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
   <>
     {/* One block as wide as the visible grid: a wide drum table scrolls inside it, and the row's Save and Cancel stay in view. */}
     <div className="space-y-3 overflow-x-auto" style={{ width: 'calc(100cqw - 8rem)' }} data-testid="techquote-open-row-body">
-      <div className="grid grid-cols-1 gap-3 border border-[#e2ebf5] bg-[#f8fbff] p-2.5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 border border-line bg-brand-surface p-2.5 md:grid-cols-2">
         <label className="block text-[11px] font-semibold text-slate-600">
           Description 2
           <div className="mt-1">

@@ -24,9 +24,9 @@ export const CableReviewBom: React.FC<{ d: CableDraft; onChange: (next: CableDra
   const editable = isEditable(d);
   const setLine = (i: number, patch: Partial<CableDraft['lines'][number]>) => onChange({ ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
   return (
-    <div className="space-y-3 bg-[#f8fbfe] p-3 text-[12px]" data-testid={`cable-review-open-${cable.materialNumber}`}>
+    <div className="space-y-3 bg-brand-surface p-3 text-[12px]" data-testid={`cable-review-open-${cable.materialNumber}`}>
       {cable.reasons.length > 0 && (
-        <div className="border-l-4 border-[#d4a017] bg-[#fffbeb] px-3 py-2">
+        <div className="border-l-4 border-warning-500 bg-warning-50 px-3 py-2">
           <ul className="m-0 list-disc pl-5">{cable.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
           {cable.state === 'CHECK' && (
             <label className="mt-2 inline-flex items-center gap-2 font-semibold">
@@ -68,12 +68,12 @@ export const CableReviewBom: React.FC<{ d: CableDraft; onChange: (next: CableDra
               <td>{l.description ?? '—'}</td>
               <td className="eq-num">{editable ? <input className={`${FIELD} w-24 text-right`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Quantity ${i + 1} of ${cable.materialNumber}`} /> : l.quantity}</td>
               <td>{editable ? <select className={FIELD} value={l.uom} onChange={(e) => setLine(i, { uom: e.target.value })} aria-label={`Unit ${i + 1} of ${cable.materialNumber}`}>{['kg', 'm2', 'pcs'].map((u) => <option key={u}>{u}</option>)}</select> : l.uom}</td>
-              {editable && <td><button type="button" className="text-[#0050a2] underline" onClick={() => onChange({ ...d, lines: d.lines.filter((_, j) => j !== i) })} aria-label={`Remove material ${i + 1} of ${cable.materialNumber}`}>Remove</button></td>}
+              {editable && <td><button type="button" className="text-brand-500 underline" onClick={() => onChange({ ...d, lines: d.lines.filter((_, j) => j !== i) })} aria-label={`Remove material ${i + 1} of ${cable.materialNumber}`}>Remove</button></td>}
             </tr>
           ))}
         </tbody>
       </table>
-      {editable && <button type="button" className="text-[#0050a2] underline" onClick={() => onChange({ ...d, lines: [...d.lines, { code: '', description: null, quantity: '', uom: 'kg', isNew: false }] })}>Add a material</button>}
+      {editable && <button type="button" className="text-brand-500 underline" onClick={() => onChange({ ...d, lines: [...d.lines, { code: '', description: null, quantity: '', uom: 'kg', isNew: false }] })}>Add a material</button>}
     </div>
   );
 };

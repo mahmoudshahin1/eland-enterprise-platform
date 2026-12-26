@@ -154,7 +154,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
       <MissingDataPriceWarning warnings={quotation?.priceWarnings} />
 
       {/* Commercial Offer document controls and collapsible content */}
-      <section className="vip-commercial-offer-panel overflow-hidden rounded-none border border-slate-200 bg-white shadow-sm">
+      <section className="vip-commercial-offer-panel overflow-hidden rounded-panel border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
           <button
             type="button"
@@ -178,7 +178,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               disabled={!quotation || !jwtToken || offerDownloadBusy}
               title={quotation ? '' : 'Available after Calculate'}
               onClick={() => void downloadCommercialOffer()}
-              className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-btn border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
               {offerDownloadBusy ? 'Preparing...' : 'Download PDF'}
@@ -192,7 +192,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
         )}
         <div className={`vip-document-panel-content ${expandedDocuments.commercialOffer ? 'is-expanded' : 'is-collapsed'}`} aria-hidden={!expandedDocuments.commercialOffer} inert={!expandedDocuments.commercialOffer}>
 
-        <div className="bg-white border-2 border-slate-200 p-6 sm:p-8 space-y-6 text-[#122033] font-sans">
+        <div className="bg-white border-2 border-slate-200 p-6 sm:p-8 space-y-6 text-ink font-sans">
           {/* Top Document Header */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-5 border-slate-200">
             <div className="flex items-start gap-4">
@@ -205,7 +205,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                 }}
               />
               <div className="space-y-0.5 text-xs text-slate-600">
-                <h2 className="text-sm font-black text-[#003d7c] uppercase tracking-wide">
+                <h2 className="text-sm font-black text-brand-700">
                   {offerDoc.company.legalName}
                 </h2>
                 {offerDoc.company.addressLines.map((addr) => (
@@ -216,8 +216,8 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               </div>
             </div>
 
-            <div className="relative overflow-hidden rounded-none bg-brand-500 from-[#072A4C] to-[#003d7c] px-4 py-3 text-white text-right max-w-xs shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-200">
+            <div className="relative overflow-hidden rounded-panel bg-brand-500 from-brand-900 to-brand-700 px-4 py-3 text-white text-right max-w-xs shadow-sm">
+              <p className="text-xs font-bold text-blue-200">
                 {ENERGYA_COMMERCIAL_OFFER_TEMPLATE.hero.lines.join(' · ')}
               </p>
               <p className="text-[10px] text-slate-300 font-semibold tracking-tight mt-0.5">
@@ -229,32 +229,32 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
           {/* Document Title & Metadata Box */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
             <div>
-              <h1 className="text-2xl font-black text-[#003d7c] tracking-tight uppercase">
+              <h1 className="text-2xl font-black text-brand-700 tracking-tight">
                 {offerDoc.draft ? 'Draft Commercial Offer' : 'Commercial Offer'}
               </h1>
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-0.5">
+              <p className="text-xs font-bold text-slate-500 mt-0.5">
                 Technical &amp; Commercial Quotation
               </p>
               {offerDoc.draft && (
-                <p data-testid="offer-draft-marking" className="mt-1 text-xs font-black uppercase tracking-wide text-red-700">
+                <p data-testid="offer-draft-marking" className="mt-1 text-xs font-black text-red-700">
                   {draftOfferMarking()} The quotation number is given when Sales issues the offer.
                 </p>
               )}
             </div>
 
-            <div className="flex border border-slate-300 rounded-none overflow-hidden divide-x divide-slate-300 text-xs bg-slate-50/60 shadow-sm">
+            <div className="flex border border-slate-300 rounded-panel overflow-hidden divide-x divide-slate-300 text-xs bg-slate-50/60 shadow-sm">
               <div className="px-3.5 py-2 text-center">
-                <p className="text-[10px] uppercase font-bold text-slate-400">Quotation No.</p>
-                <p className="font-mono font-black text-[#003d7c] text-xs mt-0.5">
+                <p className="text-[10px] font-bold text-slate-400">Quotation No.</p>
+                <p className="font-mono font-black text-brand-700 text-xs mt-0.5">
                   {quoteNumberText}
                 </p>
               </div>
               <div className="px-3.5 py-2 text-center">
-                <p className="text-[10px] uppercase font-bold text-slate-400">Date</p>
+                <p className="text-[10px] font-bold text-slate-400">Date</p>
                 <p className="font-bold text-slate-800 text-xs mt-0.5">{quoteDate}</p>
               </div>
               <div className="px-3.5 py-2 text-center">
-                <p className="text-[10px] uppercase font-bold text-slate-400">Validity</p>
+                <p className="text-[10px] font-bold text-slate-400">Validity</p>
                 <p className="font-bold text-emerald-700 text-xs mt-0.5">{presentText(offerDoc.validityLabel)}</p>
               </div>
             </div>
@@ -262,10 +262,10 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
 
           {/* To / From Parties Grid & Greeting Box */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <div className="rounded-none border border-slate-200 bg-slate-50/40 p-4 space-y-1">
-              <p className="font-bold text-[11px] uppercase tracking-wider text-slate-400">To</p>
-              <p className="font-bold text-sm text-[#003d7c]">{presentText(offerDoc.customer.customerName)}</p>
-              <p className="font-bold text-xs text-slate-700 uppercase tracking-wide">{destinationDisplay}</p>
+            <div className="rounded-panel border border-slate-200 bg-slate-50/40 p-4 space-y-1">
+              <p className="font-bold text-[11px] text-slate-400">To</p>
+              <p className="font-bold text-sm text-brand-700">{presentText(offerDoc.customer.customerName)}</p>
+              <p className="font-bold text-xs text-slate-700">{destinationDisplay}</p>
               <p className="text-slate-600 font-medium">{presentText(offerDoc.customer.country)}</p>
               <p className="text-slate-700 pt-1">
                 <span className="font-semibold">Attn:</span> {presentText(offerDoc.customer.contactPerson)}
@@ -275,9 +275,9 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               </p>
             </div>
 
-            <div className="rounded-none border border-slate-200 bg-slate-50/40 p-4 space-y-1">
-              <p className="font-bold text-[11px] uppercase tracking-wider text-slate-400">From</p>
-              <p className="font-bold text-sm text-[#003d7c]">{offerDoc.from.companyName}</p>
+            <div className="rounded-panel border border-slate-200 bg-slate-50/40 p-4 space-y-1">
+              <p className="font-bold text-[11px] text-slate-400">From</p>
+              <p className="font-bold text-sm text-brand-700">{offerDoc.from.companyName}</p>
               <p className="font-semibold text-slate-800">{presentText(offerDoc.customer.quotationOwner || offerDoc.from.name)}</p>
               <p className="text-slate-500 text-[11px]">{presentText(offerDoc.from.title)}</p>
               <div className="pt-1 text-[11px] text-slate-600 space-y-0.5">
@@ -287,7 +287,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               </div>
             </div>
 
-            <div className="rounded-none border border-blue-100 bg-blue-50/30 p-4 text-slate-700 text-[11.5px] leading-relaxed flex flex-col justify-between">
+            <div className="rounded-panel border border-blue-100 bg-blue-50/30 p-4 text-slate-700 text-[11.5px] leading-relaxed flex flex-col justify-between">
               <div>
                 <p className="font-bold text-slate-900 mb-1">{offerDoc.greeting.salutation}</p>
                 <p className="whitespace-pre-line">{offerDoc.greeting.body}</p>
@@ -303,14 +303,14 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
 
           {/* Section 1: COMMERCIAL OFFER Table */}
           <div className="space-y-2 pt-2">
-            <h3 className="text-sm font-black text-[#003d7c] uppercase tracking-wide flex items-center gap-2">
+            <h3 className="text-sm font-black text-brand-700 flex items-center gap-2">
               <span>1. Commercial Offer</span>
             </h3>
 
-            <div className="overflow-x-auto rounded-none border border-slate-200 shadow-sm">
+            <div className="overflow-x-auto rounded-panel border border-slate-200 shadow-sm">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#003d7c] text-white text-[11px] font-bold uppercase tracking-wider">
+                  <tr className="bg-brand-700 text-white text-[11px] font-bold">
                     <th className="py-2.5 px-3 w-10 text-center">#</th>
                     <th className="py-2.5 px-3">Description</th>
                     <th className="py-2.5 px-3 text-center">MOQ ({offerDoc.lines[0]?.quantityUom || 'Km'})</th>
@@ -359,7 +359,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                     );
                   })}
                 </tbody>
-                <tfoot className="border-t-2 border-[#003d7c] bg-slate-50 font-sans text-xs">
+                <tfoot className="border-t-2 border-brand-700 bg-slate-50 font-sans text-xs">
                   <tr>
                     <td colSpan={5} className="py-2.5 px-3 font-semibold text-slate-700 text-right">
                       {offerDoc.productsTotalLabel}
@@ -378,8 +378,8 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                         : `${currency} ${freightCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                     </td>
                   </tr>
-                  <tr className="bg-[#003d7c] text-white font-bold">
-                    <td colSpan={5} className="py-3 px-3 font-black text-right uppercase tracking-wider text-xs text-white">
+                  <tr className="bg-brand-700 text-white font-bold">
+                    <td colSpan={5} className="py-3 px-3 font-black text-right text-xs text-white">
                       {offerDoc.grandTotalLabel}
                     </td>
                     <td colSpan={2} className="py-3 px-3 text-right font-mono font-black text-white text-sm">
@@ -401,7 +401,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
 
           {/* Section 2: TERMS & CONDITIONS (from canonical snapshot/draft document) */}
           <div className="space-y-3 pt-3 border-t border-slate-200">
-            <h3 className="text-sm font-black text-[#003d7c] uppercase tracking-wide">
+            <h3 className="text-sm font-black text-brand-700">
               2. Terms &amp; Conditions
             </h3>
 
@@ -409,12 +409,12 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               {offerDoc.terms.map((term, idx) => (
                 <div
                   key={term.code}
-                  className={`p-3 rounded-none border border-slate-200 bg-slate-50/40 space-y-1.5 ${
+                  className={`p-3 rounded-panel border border-slate-200 bg-slate-50/40 space-y-1.5 ${
                     idx === 0 || idx === offerDoc.terms.length - 1 ? 'md:col-span-2' : ''
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-none bg-[#003d7c] text-white text-[10px] font-black">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-chip bg-brand-700 text-white text-[10px] font-black">
                       {idx + 1}
                     </span>
                     <span className="font-bold text-slate-900 text-xs">
@@ -423,7 +423,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                   </div>
                   <p className="text-[11px] text-slate-600 leading-relaxed">{term.text}</p>
                   {term.code === 'PRICE_ADJUSTMENT' && (
-                    <div className="p-2 rounded-none bg-white border border-slate-200 font-mono font-bold text-blue-900 text-center text-xs">
+                    <div className="p-2 rounded-field bg-white border border-slate-200 font-mono font-bold text-blue-900 text-center text-xs">
                       {offerDoc.priceAdjustment.formula}
                     </div>
                   )}
@@ -456,7 +456,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
 
       <TdsMultiDocumentPanel lines={lines} />
 
-      <section className="vip-drum-schedule-panel rounded-none border border-slate-200 bg-white shadow-sm">
+      <section className="vip-drum-schedule-panel rounded-panel border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
           <div className="flex min-h-10 flex-1 items-center gap-2 text-sm font-bold text-slate-800">
             <FileText className="h-4 w-4 text-brand-600" />
@@ -467,7 +467,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
             onClick={() => void downloadDrumSchedule()}
             disabled={!quotation || !jwtToken || drumScheduleBusy}
             title={quotation ? '' : 'Available once the quotation exists'}
-            className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-btn border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
             {drumScheduleBusy ? 'Preparing…' : 'Download Drum Schedule (PDF)'}

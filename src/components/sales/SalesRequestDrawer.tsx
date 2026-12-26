@@ -74,10 +74,10 @@ const MoreAction: React.FC<{
     onClick={onClick}
     disabled={disabled}
     className={`flex flex-col items-start gap-0.5 border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-      tone === 'danger' ? 'border-[#f6b6a8] bg-white hover:bg-[#fff4f1]' : 'border-[#99b9da] bg-white hover:bg-[#eef4fa]'
+      tone === 'danger' ? 'border-accent-200 bg-white hover:bg-accent-50' : 'border-line-strong bg-white hover:bg-brand-50'
     }`}
   >
-    <span className={`text-[13px] font-bold ${tone === 'danger' ? 'text-[#9e2e19]' : 'text-[#0050a2]'}`}>{label}</span>
+    <span className={`text-[13px] font-bold ${tone === 'danger' ? 'text-accent-700' : 'text-brand-500'}`}>{label}</span>
     <span className="text-[12px] leading-snug text-slate-700">{disabled && disabledHint ? disabledHint : hint}</span>
   </button>
 );
@@ -230,7 +230,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
             <select
               key="assign"
               aria-label="Assign to Sales user"
-              className="min-h-[36px] border border-[#0050a2] bg-white px-2 text-[13px] font-semibold text-[#0050a2]"
+              className="min-h-[36px] border border-brand-500 bg-white px-2 text-[13px] font-semibold text-brand-500"
               value=""
               disabled={busy}
               onChange={(e) => {
@@ -367,7 +367,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
             <div
               role="status"
               data-testid="sales-request-cancelled-by-customer"
-              className="flex items-start gap-2 border border-[#f05335] bg-[#fcddd7] px-4 py-3 text-[13px] text-[#7a1f0f]"
+              className="flex items-start gap-2 border border-accent-500 bg-accent-50 px-4 py-3 text-[13px] text-accent-700"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
@@ -386,18 +386,18 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
             </div>
           )}
           {detail && quotation && (
-            <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-4 py-2.5 text-[13px]">
-              <span className="font-semibold text-[#003d7c]">Offer documents</span>
+            <div className="flex flex-wrap items-center gap-2 border border-line bg-white px-4 py-2.5 text-[13px]">
+              <span className="font-semibold text-brand-700">Offer documents</span>
               <DrumScheduleButton inquiryId={detail.inquiry.id} fileStem={offerFileStem(quotation, detail.inquiry.inquiryNumber)} />
             </div>
           )}
           {error && !detail && (
-            <p role="alert" className="flex items-start gap-1.5 border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-xs">
+            <p role="alert" className="flex items-start gap-1.5 border border-accent-500 bg-accent-50 px-3 py-2 text-xs">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {error}
             </p>
           )}
-          {!detail && !error && <p className="text-xs text-[#3373b5]">Loading request details...</p>}
+          {!detail && !error && <p className="text-xs text-muted">Loading request details...</p>}
           {detail && (
             <>
               <TaskSection title="Offer readiness">
@@ -433,7 +433,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               {threadId ? (
                 <div className="space-y-2">
                   {detail.tcrs.length > 1 && (
-                    <label className="flex items-center gap-1.5 text-[12px] font-semibold text-[#003d7c]">
+                    <label className="flex items-center gap-1.5 text-[12px] font-semibold text-brand-700">
                       Custom cable request
                       <select value={threadId} onChange={(e) => setThreadId(e.target.value)} className="eq-input">
                         {detail.tcrs.map((t) => (
@@ -449,7 +449,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
                   </RequestMessageTabs>
                 </div>
               ) : (
-                <p className="text-xs text-[#3373b5]">Message threads exist for custom cable requests only. This inquiry has none.</p>
+                <p className="text-xs text-muted">Message threads exist for custom cable requests only. This inquiry has none.</p>
               )}
             </TaskSection>
           </>
@@ -466,7 +466,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
                     value={reason.text}
                     onChange={(e) => setReason({ ...reason, text: e.target.value })}
                     rows={2}
-                    className="mt-1 w-full rounded-none border border-slate-300 p-1.5 text-xs"
+                    className="mt-1 w-full rounded-field border border-slate-300 p-1.5 text-xs"
                   />
                 </label>
                 <div className="flex gap-1.5">
@@ -480,7 +480,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               </div>
             )}
             {returnReason !== null && (
-              <div className="space-y-1.5 rounded-none border border-amber-200 bg-amber-50 p-3">
+              <div className="space-y-1.5 rounded-panel border border-amber-200 bg-amber-50 p-3">
                 <p className="text-[11px] font-bold text-amber-800">Return quotation to customer</p>
                 <label className="block text-[11px] font-semibold text-slate-700">
                   Message / reason for customer (required)
@@ -489,7 +489,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
                     onChange={(e) => setReturnReason(e.target.value)}
                     rows={3}
                     placeholder="Explain what the customer should review or update…"
-                    className="mt-1 w-full rounded-none border border-slate-300 p-1.5 text-xs"
+                    className="mt-1 w-full rounded-field border border-slate-300 p-1.5 text-xs"
                   />
                 </label>
                 <div className="flex gap-1.5">
@@ -508,7 +508,7 @@ export const SalesRequestDrawer: React.FC<Props> = ({ requestId, token, onClose,
               </div>
             )}
             <div data-testid="sales-more-actions">
-              <p className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-[#003d7c]">Other actions</p>
+              <p className="mb-1.5 text-[12px] font-bold text-brand-700">Other actions</p>
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {!quotation && (
                   <MoreAction

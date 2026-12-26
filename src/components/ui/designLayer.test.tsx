@@ -10,7 +10,8 @@ import { Table, TBody, Td, Th, THead, Tr } from './Table';
 import { Tabs } from './Tabs';
 import { DashboardStatCard, countUpTarget } from '../common/DashboardStatCard';
 
-const css = readFileSync('src/index.css', 'utf8');
+// The shared classes of the approved look live in styles/shape-a.css, imported by index.css.
+const css = readFileSync('src/index.css', 'utf8') + readFileSync('src/styles/shape-a.css', 'utf8');
 const read = (path: string) => readFileSync(path, 'utf8');
 // The customer register was split into files in one folder (item 10.6); checks read all of them.
 const CUSTOMER_REGISTER_FILES = [
@@ -173,13 +174,11 @@ describe('item 9.2: stage colour on the card, the dot and the chart', () => {
 });
 
 describe('item 9.5: calmer tables', () => {
-  it('defines one calm table: 36px rows, 11px uppercase labels, tabular right-aligned figures', () => {
+  it('defines one calm table: 44px rows, 13px sentence-case labels, tabular right-aligned figures', () => {
     const th = block('.eq-table th');
-    assert.match(th, /height: 36px/);
-    assert.match(th, /font-size: 11px/);
-    assert.match(th, /text-transform: uppercase/);
-    assert.match(th, /letter-spacing: 0\.06em/);
-    assert.match(block('.eq-table td'), /height: 36px/);
+    assert.match(th, /font-size: 13px/);
+    assert.doesNotMatch(th, /text-transform: uppercase/);
+    assert.match(block('.eq-table td'), /height: 44px/);
     assert.match(css, /\.eq-table \.eq-num \{ text-align: right; font-variant-numeric: tabular-nums; \}/);
   });
 
@@ -192,7 +191,7 @@ describe('item 9.5: calmer tables', () => {
     );
     assert.match(html, /<table class="eq-table min-w-full"/);
     assert.match(html, /<th scope="col" class="eq-num">Value<\/th>/);
-    assert.match(html, /<td class="eq-num text-slate-800">1,000<\/td>/);
+    assert.match(html, /<td class="eq-num text-ink">1,000<\/td>/);
   });
 
   it('the three registers use it without styling a table of their own', () => {

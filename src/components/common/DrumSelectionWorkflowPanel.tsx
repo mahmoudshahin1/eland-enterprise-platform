@@ -1066,7 +1066,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           placeholder="e.g. 4"
           onChange={(e) => setEqualDrumsInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && equalDrumsCanGenerate) handleGenerateEqualDrums(); }}
-          className="mt-1 w-24 rounded-none border border-slate-300 bg-white px-3 h-9 text-[13px] font-semibold tabular-nums text-slate-900"
+          className="mt-1 w-24 rounded-field border border-slate-300 bg-white px-3 h-9 text-[13px] font-semibold tabular-nums text-slate-900"
         />
       </label>
       <Button
@@ -1096,7 +1096,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         onKeyDown={(e) => {
           if (e.key === 'Enter' && parsePositiveLengthM(targetTotalInput) != null) startAutomatic();
         }}
-        className={`mt-1 w-full rounded-none border border-slate-300 bg-white px-3 font-semibold tabular-nums text-slate-900 ${compact ? 'h-9 text-[13px]' : 'py-2 text-sm'}`}
+        className={`mt-1 w-full rounded-field border border-slate-300 bg-white px-3 font-semibold tabular-nums text-slate-900 ${compact ? 'h-9 text-[13px]' : 'py-2 text-sm'}`}
       />
     </label>
   );
@@ -1144,9 +1144,9 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
     <div className="space-y-4">
       {compact ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-none border border-blue-100 bg-blue-50 to-white px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-field border border-blue-100 bg-blue-50 to-white px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span className="shrink-0 rounded-none bg-blue-600 px-2 py-1 font-mono text-[11px] font-bold text-white shadow-sm">{cableCode || '—'}</span>
+              <span className="shrink-0 rounded-chip bg-blue-600 px-2 py-1 font-mono text-[11px] font-bold text-white shadow-sm">{cableCode || '—'}</span>
               <span className="min-w-0 truncate text-xs font-medium text-slate-700" title={cableDescription || undefined}>
                 {cableDescription || ''}
               </span>
@@ -1162,7 +1162,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                 type="button"
                 onClick={addDrumLine}
                 disabled={readOnly}
-                className="inline-flex items-center gap-1.5 rounded-none bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:pointer-events-none disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-btn bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:pointer-events-none disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Drum Line
@@ -1190,10 +1190,10 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                 { label: 'Net Wt', value: scheduleSummary.netWeightKg != null && scheduleSummary.scheduledM > 0 ? `${fmt(scheduleSummary.netWeightKg, 0)} kg` : '—', icon: Scale, tone: 'border-teal-100 bg-teal-50 text-teal-900', accent: 'text-teal-600', hint: undefined },
               ] as const
             ).map(({ label, value, icon: Icon, tone, accent, hint }) => (
-              <div key={label} className={`flex min-w-0 flex-col justify-center rounded-none border px-3 py-2.5 ${tone}`} title={hint}>
+              <div key={label} className={`flex min-w-0 flex-col justify-center rounded-panel border px-3 py-2.5 ${tone}`} title={hint}>
                 <div className="flex items-center gap-1.5">
                   <Icon className={`h-3.5 w-3.5 shrink-0 ${accent}`} aria-hidden />
-                  <span className="truncate text-[10px] font-semibold uppercase tracking-wider opacity-70">{label}</span>
+                  <span className="truncate text-[10px] font-semibold opacity-70">{label}</span>
                 </div>
                 <div className={`mt-1 text-[15px] font-bold tabular-nums ${hint ? 'cursor-help text-slate-400 underline decoration-dotted underline-offset-2' : ''}`}>{value}</div>
               </div>
@@ -1208,12 +1208,12 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                   : 'border-emerald-200 bg-emerald-50 text-emerald-900';
               return (
                 <div
-                  className={`col-span-2 flex min-w-0 flex-col justify-center rounded-none border px-3 py-2.5 sm:col-span-1 ${tone}`}
+                  className={`col-span-2 flex min-w-0 flex-col justify-center rounded-panel border px-3 py-2.5 sm:col-span-1 ${tone}`}
                   title={none ? undefined : outside ? 'Outside the line tolerance' : 'Within the line tolerance'}
                 >
                   <div className="flex items-center gap-1.5">
                     <Activity className={`h-3.5 w-3.5 shrink-0 ${none ? 'text-slate-500' : outside ? 'text-amber-600' : 'text-emerald-600'}`} aria-hidden />
-                    <span className="truncate text-[10px] font-semibold uppercase tracking-wider opacity-70">Qty Variance</span>
+                    <span className="truncate text-[10px] font-semibold opacity-70">Qty Variance</span>
                   </div>
                   <div className="mt-1 text-[15px] font-bold tabular-nums">
                     {none
@@ -1226,8 +1226,8 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           </div>
         </div>
       ) : (
-        <div className="rounded-none border border-slate-200 bg-slate-50 p-4 space-y-2">
-          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Order Length</div>
+        <div className="rounded-panel border border-slate-200 bg-slate-50 p-4 space-y-2">
+          <div className="text-[10px] font-bold text-slate-500">Order Length</div>
           <div className="grid gap-3 sm:grid-cols-2 text-xs">
             {totalLengthInput}
             <div>
@@ -1248,7 +1248,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
 
       {!compact && (
         <div>
-          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-2">Drum Selection</div>
+          <div className="text-[10px] font-bold text-slate-500 mb-2">Drum Selection</div>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -1339,9 +1339,9 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
 
       {mode === 'MANUAL' && !compact && (
         <div className="space-y-2">
-          <div className="rounded-none border border-slate-200 p-3 space-y-2">
+          <div className="rounded-panel border border-slate-200 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Filter by Drum Dimensions (mm)</span>
+              <span className="text-[10px] font-bold text-slate-500">Filter by Drum Dimensions (mm)</span>
               {!isDrumDimensionFilterEmpty(dimensionFilter) && (
                 <button
                   type="button"
@@ -1370,7 +1370,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                     value={dimensionFilter[key] ?? ''}
                     disabled={readOnly}
                     onChange={(e) => setDimensionFilter((f) => ({ ...f, [key]: e.target.value }))}
-                    className="mt-0.5 w-full rounded-none border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900"
+                    className="mt-0.5 w-full rounded-field border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900"
                   />
                 </label>
               ))}
@@ -1422,7 +1422,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                 return (
                   <li
                     key={c.drum.drumCode}
-                    className="rounded-none border border-emerald-200 bg-white p-3"
+                    className="rounded-panel border border-emerald-200 bg-white p-3"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <button
@@ -1578,7 +1578,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           {showIncomplete && (
             <div className="space-y-2">
               {engineeringGap && engineeringGap.rootCause === 'MASTER_DATA_COMPLETENESS' && (
-                <div className="rounded-none border border-amber-200 bg-amber-50/80 p-3 text-[11px] space-y-1">
+                <div className="rounded-panel border border-amber-200 bg-amber-50/80 p-3 text-[11px] space-y-1">
                   <div className="font-semibold text-amber-900">
                     Technical Office — master data gap
                   </div>
@@ -1605,7 +1605,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                 {incomplete.map((c) => (
                   <li
                     key={c.drum.drumCode}
-                    className="rounded-none border border-amber-200 p-3 text-[11px]"
+                    className="rounded-panel border border-amber-200 p-3 text-[11px]"
                   >
                     <div className="font-bold text-slate-800 flex items-center gap-1">
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
@@ -1632,7 +1632,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           {showUnsuitable && (
             <div className="space-y-2">
               {unsuitableSummary.length > 0 && (
-                <ul className="rounded-none border border-slate-200 bg-slate-50 p-3 text-[11px] space-y-1">
+                <ul className="rounded-panel border border-slate-200 bg-slate-50 p-3 text-[11px] space-y-1">
                   <li className="font-semibold text-slate-700">
                     Why isn’t my drum available? (summary)
                   </li>
@@ -1647,7 +1647,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
                 {unsuitable.map((c) => (
                   <li
                     key={c.drum.drumCode}
-                    className="rounded-none border border-slate-200 p-3 text-[11px]"
+                    className="rounded-panel border border-slate-200 p-3 text-[11px]"
                   >
                     <div className="font-bold text-slate-800 flex items-center gap-1">
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
@@ -1685,7 +1685,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       )}
 
       {mode === 'AUTOMATIC' && (
-        <div className={`rounded-none border border-brand-200 bg-brand-50/40 space-y-3 ${compact ? 'p-2.5' : 'p-4'}`}>
+        <div className={`rounded-field border border-brand-200 bg-brand-50/40 space-y-3 ${compact ? 'p-2.5' : 'p-4'}`}>
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-sm font-bold text-slate-900">Recommended Drum Plan</h4>
             <Button
@@ -1708,7 +1708,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
               {autoPlan.lines.map((line) => (
                 <li
                   key={`${line.drumCode}-${line.cuttingLengthM}-${line.numberOfDrums}`}
-                  className="rounded-none bg-white border border-slate-200 p-3 text-xs"
+                  className="rounded-panel bg-white border border-slate-200 p-3 text-xs"
                 >
                   <div className="font-bold text-slate-900">
                     {line.numberOfDrums} × {line.drumCode} · {line.cuttingLengthM.toLocaleString()} m per drum
@@ -1765,7 +1765,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         confirmError ? <p className="text-error-600 font-semibold text-xs">{confirmError}</p> : null
       ) : (
       <div
-        className="rounded-none border border-slate-200 bg-white p-4 space-y-2"
+        className="rounded-panel border border-slate-200 bg-white p-4 space-y-2"
         data-drum-plan-status={displayConfirmed ? 'CONFIRMED' : 'NOT_CONFIRMED'}
       >
         {displayConfirmed ? (

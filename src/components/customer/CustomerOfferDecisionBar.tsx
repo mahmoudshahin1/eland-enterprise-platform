@@ -214,10 +214,10 @@ export const CustomerOfferDecisionBar: React.FC<{
   const clarification = String(quotation.customerDecision || '').toUpperCase() === 'CLARIFICATION';
   const validity = quotation.validUntil ? new Date(quotation.validUntil) : null;
   return (
-    <section aria-label="Offer ready — action required" data-testid="offer-ready-bar" className="border-2 border-[#0050a2] bg-white">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-[#0050a2] px-4 py-3 text-white">
-        <span className="inline-flex items-center gap-2 text-[14px] font-bold uppercase tracking-[0.08em]">
-          <BadgeCheck className="h-5 w-5 text-[#f05335]" aria-hidden />
+    <section aria-label="Offer ready — action required" data-testid="offer-ready-bar" className="border-2 border-brand-500 bg-white">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-brand-500 px-4 py-3 text-white">
+        <span className="inline-flex items-center gap-2 text-[14px] font-bold">
+          <BadgeCheck className="h-5 w-5 text-accent-700" aria-hidden />
           Offer ready — action required
         </span>
         <span className="text-[13px]">
@@ -231,9 +231,9 @@ export const CustomerOfferDecisionBar: React.FC<{
         <span className="text-[13px]">
           Valid until <strong>{validity ? validity.toLocaleDateString() : '—'}</strong>
         </span>
-        {clarification && <span className="bg-[#f05335] px-2 py-0.5 text-[12px] font-bold text-black">Clarification requested</span>}
+        {clarification && <span className="bg-accent-500 px-2 py-0.5 text-[12px] font-bold text-black">Clarification requested</span>}
       </div>
-      <p className="px-4 py-2 text-[13px] text-[#003d7c]">
+      <p className="px-4 py-2 text-[13px] text-brand-700">
         Accept the offer, or ask for a clarification or decline it, from the inquiry actions above.
       </p>
     </section>

@@ -632,7 +632,7 @@ export function CustomerProductsPage() {
         <aside className="hidden lg:block customer-home-card p-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="eq-h2">Filters</h2>
-            <button type="button" onClick={clearFilters} className="text-[13px] text-[#0050a2] hover:text-[#3373b5]">
+            <button type="button" onClick={clearFilters} className="text-[13px] text-brand-500 hover:text-muted">
               Clear all
             </button>
           </div>
@@ -654,7 +654,7 @@ export function CustomerProductsPage() {
 
           <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-[14px] font-semibold text-black tabular-nums">{total.toLocaleString()} cables</p>
+              <p className="text-[14px] font-semibold text-ink tabular-nums">{total.toLocaleString()} cables</p>
               <p className="eq-muted">{catalogShowingLabel(page, pageSize, total)}</p>
             </div>
             <div className="flex items-center gap-2">
@@ -678,13 +678,13 @@ export function CustomerProductsPage() {
           </div>
 
           {error ? (
-            <div className="mx-4 mb-3 rounded-none border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{error}</div>
+            <div className="mx-4 mb-3 rounded-panel border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{error}</div>
           ) : null}
 
           {selected.size > 0 ? (
             <div
               data-testid="products-selection-bar"
-              className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-none border border-blue-200 bg-blue-50 px-3 py-2"
+              className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-panel border border-blue-200 bg-blue-50 px-3 py-2"
             >
               <p className="text-[13px] font-semibold text-slate-800">
                 {selected.size} cable{selected.size === 1 ? '' : 's'} selected
@@ -693,7 +693,7 @@ export function CustomerProductsPage() {
                 <button
                   type="button"
                   onClick={() => setSelected(new Map())}
-                  className="px-3 py-1.5 rounded-none border border-slate-300 bg-white text-[12px] font-semibold text-slate-600"
+                  className="px-3 py-1.5 rounded-btn border border-slate-300 bg-white text-[12px] font-semibold text-slate-600"
                 >
                   Clear Selection
                 </button>
@@ -701,7 +701,7 @@ export function CustomerProductsPage() {
                   type="button"
                   data-testid="products-add-selected-cart"
                   onClick={addSelectedToCart}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-none bg-[#0050a2] hover:bg-[#0050a2] text-white text-[12px] font-semibold"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-btn bg-brand-500 hover:bg-brand-500 text-white text-[12px] font-semibold"
                 >
                   <ShoppingCart className="h-3.5 w-3.5" />
                   Add Selected to Cart ({selected.size})
@@ -711,7 +711,7 @@ export function CustomerProductsPage() {
           ) : null}
 
           {cart.length > 0 ? (
-            <div className="mx-4 mb-3 rounded-none border border-slate-200 bg-slate-50 p-3">
+            <div className="mx-4 mb-3 rounded-panel border border-slate-200 bg-slate-50 p-3">
               <div className="flex items-center justify-between gap-3 mb-2">
                 <p className="text-sm font-semibold text-slate-800">Cable cart ({cart.length})</p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -721,7 +721,7 @@ export function CustomerProductsPage() {
                         aria-label="Open inquiry"
                         value={selectedInquiryId}
                         onChange={(e) => setSelectedInquiryId(e.target.value)}
-                        className="rounded-none border border-slate-200 bg-white px-2 py-1.5 text-[12px]"
+                        className="rounded-field border border-slate-200 bg-white px-2 py-1.5 text-[12px]"
                       >
                         {openInquiries.map((inq) => (
                           <option key={inq.id} value={inq.id}>
@@ -733,7 +733,7 @@ export function CustomerProductsPage() {
                         type="button"
                         disabled={creatingCart || !selectedInquiryId}
                         onClick={() => void addCartToExistingInquiry()}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-none border border-[#0050a2] text-[#0050a2] text-[12px] font-semibold disabled:opacity-60"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-btn border border-brand-500 text-brand-500 text-[12px] font-semibold disabled:opacity-60"
                       >
                         Add to open inquiry
                       </button>
@@ -743,7 +743,7 @@ export function CustomerProductsPage() {
                     type="button"
                     disabled={creatingCart}
                     onClick={() => void createInquiryFromCart()}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-none bg-[#0050a2] hover:bg-[#0050a2] text-white text-[12px] font-semibold disabled:opacity-60"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-btn bg-brand-500 hover:bg-brand-500 text-white text-[12px] font-semibold disabled:opacity-60"
                   >
                     {creatingCart ? 'Working…' : 'Create inquiry from cart'}
                   </button>
@@ -756,10 +756,10 @@ export function CustomerProductsPage() {
                       {index + 1}. {item.materialNumber} · {item.description}
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
-                      <button type="button" aria-label="Move up" disabled={index === 0} onClick={() => moveInCart(index, -1)} className="px-2 py-1 rounded-none border border-slate-200 text-[12px] disabled:opacity-40">↑</button>
-                      <button type="button" aria-label="Move down" disabled={index === cart.length - 1} onClick={() => moveInCart(index, 1)} className="px-2 py-1 rounded-none border border-slate-200 text-[12px] disabled:opacity-40">↓</button>
-                      <button type="button" onClick={() => cloneInCart(index)} className="px-2 py-1 rounded-none border border-slate-200 text-[12px]">Clone</button>
-                      <button type="button" onClick={() => removeFromCart(index)} className="px-2 py-1 rounded-none border border-slate-200 text-[12px] text-red-600">Remove</button>
+                      <button type="button" aria-label="Move up" disabled={index === 0} onClick={() => moveInCart(index, -1)} className="px-2 py-1 rounded-btn border border-slate-200 text-[12px] disabled:opacity-40">↑</button>
+                      <button type="button" aria-label="Move down" disabled={index === cart.length - 1} onClick={() => moveInCart(index, 1)} className="px-2 py-1 rounded-btn border border-slate-200 text-[12px] disabled:opacity-40">↓</button>
+                      <button type="button" onClick={() => cloneInCart(index)} className="px-2 py-1 rounded-btn border border-slate-200 text-[12px]">Clone</button>
+                      <button type="button" onClick={() => removeFromCart(index)} className="px-2 py-1 rounded-btn border border-slate-200 text-[12px] text-red-600">Remove</button>
                     </span>
                   </li>
                 ))}
@@ -776,7 +776,7 @@ export function CustomerProductsPage() {
             <div className="overflow-x-auto">
               <table className="min-w-full text-[13px]">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wide">
+                  <tr className="bg-slate-50 text-slate-500 text-[11px]">
                     <th className="px-3 py-2.5 w-10">
                       <input
                         type="checkbox"
@@ -810,7 +810,7 @@ export function CustomerProductsPage() {
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <button
                           type="button"
-                          className="font-semibold text-[#0050a2] hover:underline"
+                          className="font-semibold text-brand-500 hover:underline"
                           onClick={() => setViewing(cable)}
                         >
                           {cable.materialNumber}
@@ -818,7 +818,7 @@ export function CustomerProductsPage() {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-2.5 min-w-[16rem]">
-                          <span className="h-10 w-10 rounded-none bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0">
+                          <span className="h-10 w-10 rounded-chip bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0">
                             {productThumb(thumbSrc, cable.description)}
                           </span>
                           <span className="text-slate-700 leading-snug">{cable.description}</span>
@@ -836,7 +836,7 @@ export function CustomerProductsPage() {
                           type="button"
                           onClick={() => setTdsMaterial(cable.materialNumber)}
                           aria-label={`Technical Data Sheet for ${cable.materialNumber}`}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-none border border-slate-200 text-[12px] font-semibold text-slate-600 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-btn border border-slate-200 text-[12px] font-semibold text-slate-600 hover:bg-slate-50"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           TDS
@@ -847,7 +847,7 @@ export function CustomerProductsPage() {
                           <button
                             type="button"
                             onClick={() => setViewing(cable)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-none border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[12px] font-semibold"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-btn border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[12px] font-semibold"
                           >
                             <Eye className="h-3.5 w-3.5" />
                             View
@@ -856,7 +856,7 @@ export function CustomerProductsPage() {
                             type="button"
                             data-tour="products-add-cart"
                             onClick={() => addToCart(cable)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-none bg-[#0050a2] hover:bg-[#0050a2] text-white text-[12px] font-semibold"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-btn bg-brand-500 hover:bg-brand-500 text-white text-[12px] font-semibold"
                           >
                             <ShoppingCart className="h-3.5 w-3.5" />
                             {justAddedId === cable.materialNumber ? 'Added' : 'Add to Cart'}
@@ -874,7 +874,7 @@ export function CustomerProductsPage() {
           ) : (
             <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {cables.map((cable) => (
-                <article key={cable.materialNumber} className="rounded-none border border-slate-200 p-3 flex flex-col gap-3">
+                <article key={cable.materialNumber} className="rounded-panel border border-slate-200 p-3 flex flex-col gap-3">
                   <div className="flex items-start gap-3">
                     <input
                       type="checkbox"
@@ -883,13 +883,13 @@ export function CustomerProductsPage() {
                       onChange={(e) => toggleSelected(cable, e.target.checked)}
                       aria-label={`Select ${cable.materialNumber}`}
                     />
-                    <span className="h-14 w-14 rounded-none bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0">
+                    <span className="h-14 w-14 rounded-chip bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0">
                       {productThumb(thumbSrc, cable.description)}
                     </span>
                     <div className="min-w-0">
                       <button
                         type="button"
-                        className="font-semibold text-[#0050a2] hover:underline"
+                        className="font-semibold text-brand-500 hover:underline"
                         onClick={() => setViewing(cable)}
                       >
                         {cable.materialNumber}
@@ -923,14 +923,14 @@ export function CustomerProductsPage() {
                     <button
                       type="button"
                       onClick={() => setViewing(cable)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-none border border-slate-200 text-[12px] font-semibold text-slate-600"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-btn border border-slate-200 text-[12px] font-semibold text-slate-600"
                     >
                       View
                     </button>
                     <button
                       type="button"
                       onClick={() => setTdsMaterial(cable.materialNumber)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-none border border-slate-200 text-[12px] font-semibold text-slate-600"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-btn border border-slate-200 text-[12px] font-semibold text-slate-600"
                     >
                       <FileText className="h-3.5 w-3.5" />
                       TDS
@@ -938,7 +938,7 @@ export function CustomerProductsPage() {
                     <button
                       type="button"
                       onClick={() => addToCart(cable)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-none bg-[#0050a2] hover:bg-[#0050a2] text-white text-[12px] font-semibold"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-btn bg-brand-500 hover:bg-brand-500 text-white text-[12px] font-semibold"
                     >
                       <ShoppingCart className="h-3.5 w-3.5" />
                       {justAddedId === cable.materialNumber ? 'Added' : 'Add to Cart'}
@@ -975,7 +975,7 @@ export function CustomerProductsPage() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="h-8 w-8 rounded-none border border-slate-200 flex items-center justify-center disabled:opacity-40"
+                className="h-8 w-8 rounded-btn border border-slate-200 flex items-center justify-center disabled:opacity-40"
                 aria-label="Previous page"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -990,8 +990,8 @@ export function CustomerProductsPage() {
                     key={item}
                     type="button"
                     onClick={() => setPage(item)}
-                    className={`min-w-8 h-8 px-2 rounded-none text-[12px] font-semibold ${
-                      item === page ? 'bg-[#0050a2] text-white' : 'text-slate-600 hover:bg-slate-50'
+                    className={`min-w-8 h-8 px-2 rounded-btn text-[12px] font-semibold ${
+                      item === page ? 'bg-brand-500 text-white' : 'text-slate-600 hover:bg-slate-50'
                     }`}
                   >
                     {item}
@@ -1002,7 +1002,7 @@ export function CustomerProductsPage() {
                 type="button"
                 disabled={page >= pageCount}
                 onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                className="h-8 w-8 rounded-none border border-slate-200 flex items-center justify-center disabled:opacity-40"
+                className="h-8 w-8 rounded-btn border border-slate-200 flex items-center justify-center disabled:opacity-40"
                 aria-label="Next page"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -1027,13 +1027,13 @@ export function CustomerProductsPage() {
 
       {advancedOpen ? (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-brand-900/80 p-3">
-          <div className="bg-slate-50 rounded-none border border-brand-500/30 w-full max-w-6xl overflow-hidden flex flex-col max-h-[94vh]">
+          <div className="bg-slate-50 rounded-panel border border-brand-500/30 w-full max-w-6xl overflow-hidden flex flex-col max-h-[94vh]">
             <div className="bg-brand-500 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="font-bold text-sm font-display">Advanced Search</h3>
                 <p className="text-[11px] text-brand-100">Existing Cable Master search. Not a compatibility engine.</p>
               </div>
-              <button type="button" onClick={() => setAdvancedOpen(false)} className="p-1.5 rounded-none hover:bg-white/10" aria-label="Close">
+              <button type="button" onClick={() => setAdvancedOpen(false)} className="p-1.5 rounded-btn hover:bg-white/10" aria-label="Close">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -1076,7 +1076,7 @@ export function CustomerProductsPage() {
         {viewing ? (
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <span className="h-16 w-16 rounded-none bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden">
+              <span className="h-16 w-16 rounded-chip bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden">
                 {productThumb(thumbSrc, viewing.description)}
               </span>
               <p className="text-sm text-slate-700 leading-relaxed">{viewing.description}</p>
@@ -1143,7 +1143,7 @@ function FieldSelect({
 function Detail({ label, value }: { label: string; value?: string | null }) {
   return (
     <div>
-      <dt className="text-[11px] uppercase tracking-wide text-slate-400">{label}</dt>
+      <dt className="text-[11px] text-slate-400">{label}</dt>
       <dd className="text-slate-800 mt-0.5">{value || '—'}</dd>
     </div>
   );
@@ -1175,14 +1175,14 @@ function CatalogCategoryCards({
             type="button"
             aria-pressed={on}
             onClick={() => onPick(card.id)}
-            className={`flex flex-col items-center gap-1.5 bg-white p-2 text-center transition-colors hover:bg-[#eef4fa] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0050a2] ${
-              on ? 'border-2 border-[#0050a2]' : 'border border-[#ccdcec]'
+            className={`flex flex-col items-center gap-1.5 bg-white p-2 text-center transition-colors hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+              on ? 'border-2 border-brand-500' : 'border border-line'
             }`}
           >
             <span className="flex w-full aspect-[4/3] max-h-[110px] items-center justify-center overflow-hidden bg-white">
               {card.img ? <img src={card.img} alt="" className="h-full w-full object-cover" /> : null}
             </span>
-            <span className={`text-[13px] ${on ? 'font-bold text-[#0050a2]' : 'text-black'}`}>{card.title}</span>
+            <span className={`text-[13px] ${on ? 'font-bold text-brand-500' : 'text-ink'}`}>{card.title}</span>
             {on ? <span className="eq-muted tabular-nums">{total.toLocaleString()} cables</span> : null}
           </button>
         );

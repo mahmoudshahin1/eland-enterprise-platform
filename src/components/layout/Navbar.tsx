@@ -74,20 +74,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [showUserMenu]);
 
   return (
-    <header
-      style={isCustomer && customerBranding ? { borderBottomColor: customerBranding.primary } : undefined}
-      className={
-        'sticky top-0 z-30 border-b border-[#ccdcec] bg-white text-black'
-      }
-    >
-      {/* Main Bar with Brand Logo & Platform Selector */}
-      <div className="max-w-full px-4 sm:px-5 lg:px-7 py-3">
+    <header className="eq-top">
+      <div className="max-w-full py-2 pl-3 pr-2 sm:pl-5 sm:pr-3.5">
         <div className="relative flex items-center justify-between gap-3">
           {/* Mobile Sidebar Toggle & Logo */}
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <button
               onClick={onToggleMobileSidebar}
-              className="lg:hidden h-11 w-11 inline-flex items-center justify-center border border-[#ccdcec] bg-white text-[#0050a2] hover:bg-[#eef4fa] transition-colors"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500 lg:hidden"
               title="Open Navigation Menu"
             >
               <Menu className="h-5 w-5" />
@@ -106,7 +100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               />
             </Link>
 
-            <div className="hidden sm:block border-s border-[#ccdcec] ps-3.5 min-w-0">
+            <div className="hidden sm:block border-s border-line ps-3.5 min-w-0">
               <p className="font-bold text-[15px] leading-tight truncate" style={isCustomer && customerBranding ? { color: customerBranding.primary } : undefined}>{isCustomer && currentUser?.companyName ? currentUser.companyName : PRODUCT_NAME}</p>
               <p className="text-[12px] leading-tight truncate" style={isCustomer && customerBranding ? { color: customerBranding.secondary } : undefined}>{isCustomer && customerBranding?.tagline ? customerBranding.tagline : PLATFORM_NAME}</p>
             </div>
@@ -124,9 +118,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   const page = resolveTourPageKey(location.pathname) || 'home';
                   if (currentUser?.id) replayCustomerTourForPage(page, currentUser.id);
                 }}
-                className="inline-flex h-11 items-center gap-1.5 border border-[#ccdcec] bg-white px-3 text-[13px] font-semibold text-[#0050a2] hover:bg-[#eef4fa]"
+                className="eq-btn2"
               >
-                <Compass className="h-4 w-4 text-[#0050a2]" />
+                <Compass className="h-4 w-4 text-brand-500" />
                 Guide
               </button>
             )}
@@ -143,13 +137,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <label className="relative block">
                   <span className="sr-only">Search inquiries</span>
-                  <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#3373b5]" />
+                  <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                   <input
                     type="search"
                     value={headerSearch}
                     onChange={(event) => setHeaderSearch(event.target.value)}
                     placeholder="Search inquiries, quotations, cables"
-                    className="w-56 lg:w-[22rem] h-11 border border-[#99b9da] bg-white ps-9 pe-3 text-[14px] text-black placeholder:text-[#3373b5] focus:border-[#0050a2] focus:outline-none"
+                    className="eq-input h-11 w-56 !rounded-btn !border-transparent !bg-brand-50 ps-10 pe-4 lg:w-[22rem]"
                   />
                 </label>
               </form>
@@ -165,7 +159,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {isCustomer && (
               <Link
                 to={customerPathForTab('support')}
-                className="h-11 w-11 inline-flex items-center justify-center border border-[#ccdcec] bg-white text-[#0050a2] hover:bg-[#eef4fa] transition-colors"
+                className="grid h-11 w-11 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500"
                 title="Help & support"
                 aria-label="Help & support"
               >
@@ -182,50 +176,50 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => {
                       setShowUserMenu((open) => !open);
                     }}
-                    className="flex h-11 items-center gap-2 px-2 transition-colors hover:bg-[#eef4fa]"
+                    className="flex h-11 items-center gap-2 rounded-btn px-2 transition-colors hover:bg-tint"
                     title="Account menu"
                     aria-expanded={showUserMenu}
                     aria-haspopup="menu"
                   >
                     <div
-                        className="w-8 h-8 flex items-center justify-center text-[12px] font-bold text-white"
-                        style={isCustomer && customerBranding ? { backgroundColor: customerBranding.primary } : { backgroundColor: '#0050a2' }}
+                        className="grid h-8 w-8 place-items-center rounded-full bg-tint text-[12.5px] font-semibold text-brand-500"
+                        style={isCustomer && customerBranding ? { backgroundColor: customerBranding.primary, color: '#ffffff' } : undefined}
                     >
                       {currentUser.userType === 'customer'
                         ? customerInitials(currentUser.fullName)
                         : currentUser.fullName.charAt(0)}
                     </div>
-                    <div className="text-left text-xs leading-tight max-w-[180px] truncate hidden sm:block">
+                    <div className="text-start text-xs leading-tight max-w-[180px] truncate hidden sm:block">
                       <UserIdentityText
                         fullName={isCustomer ? customerHeaderName(currentUser.fullName) : currentUser.fullName}
                         jobTitle={currentUser.jobTitle}
                         role={currentUser.role}
                         roles={currentUser.roles}
-                        nameClassName="text-[13px] font-semibold text-black"
-                        titleClassName="text-[11px] font-medium text-[#3373b5]"
+                        nameClassName="text-[13px] font-semibold text-ink"
+                        titleClassName="text-[12px] text-muted"
                       />
                     </div>
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#3373b5]" />
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
                   </button>
 
                   {showUserMenu && (
                     <div
                       role="menu"
-                      className="absolute end-0 top-full mt-2 w-72 bg-white rounded-none shadow-[0_12px_32px_rgba(10,31,66,0.18)] border border-slate-200 p-3 z-50 text-xs"
+                      className="absolute end-0 top-full z-50 mt-2 w-72 rounded-panel border border-line bg-white p-1.5 text-[14px] shadow-overlay"
                     >
-                      <div className="px-2 py-2 border-b border-slate-100 mb-2">
+                      <div className="mb-1.5 border-b border-line px-2.5 pb-2.5 pt-2">
                         <UserIdentityText
                           fullName={currentUser.fullName}
                           jobTitle={currentUser.jobTitle}
                           role={currentUser.role}
                           roles={currentUser.roles}
                           className="w-full"
-                          nameClassName="font-extrabold text-slate-900 text-xs"
-                          titleClassName="text-[11px] font-medium text-slate-600 mt-0.5"
+                          nameClassName="text-[14px] font-semibold text-ink"
+                          titleClassName="mt-0.5 text-[12px] text-muted"
                         />
-                        <p className="text-[11px] text-slate-500 truncate mt-1">{currentUser.email}</p>
+                        <p className="mt-1 truncate text-[12px] text-muted">{currentUser.email}</p>
                         {currentUser.companyName || currentUser.department ? (
-                          <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
+                          <p className="mt-0.5 text-[12px] text-muted">
                             {currentUser.userType === 'customer'
                               ? currentUser.companyName
                               : currentUser.department}
@@ -236,7 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         to={profilePathForUser(currentUser)}
                         role="menuitem"
                         onClick={() => setShowUserMenu(false)}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-none hover:bg-slate-50 text-slate-700 font-bold"
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-field px-2.5 text-start font-medium text-ink hover:bg-tint"
                       >
                         <UserRound className="h-4 w-4" />
                         <span>Profile</span>
@@ -248,7 +242,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           setShowUserMenu(false);
                           void logout();
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-none hover:bg-accent-50 hover:text-accent-600 text-slate-700 font-bold"
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-field px-2.5 text-start font-medium text-ink hover:bg-tint"
                       >
                         <LogOut className="h-4 w-4" />
                         <span>Logout</span>
@@ -259,7 +253,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               ) : (
                 <button
                   onClick={() => openLoginModal('login')}
-                  className="px-3 py-1.5 rounded-none bg-accent-500 hover:bg-accent-600 text-white text-xs font-extrabold transition-all flex items-center gap-1.5"
+                  className="eq-btn"
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                   <span>Login / Auth</span>

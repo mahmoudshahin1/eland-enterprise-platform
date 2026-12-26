@@ -86,7 +86,7 @@ async function mountCostingPage(url: string) {
     const selected = host.querySelector('[role="tablist"][aria-label="Costing sections"] [aria-selected="true"]');
     return selected?.textContent?.trim();
   };
-  const sideActive = (label: string) => sideButton(label).className.includes('border-[#f05335]');
+  const sideActive = (label: string) => sideButton(label).getAttribute('aria-current') === 'page';
   let mounted = true;
   const unmount = async () => {
     if (!mounted) return;

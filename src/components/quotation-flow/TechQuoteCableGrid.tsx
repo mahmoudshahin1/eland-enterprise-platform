@@ -86,7 +86,7 @@ export interface TechQuoteCableGridProps {
 /** What the cable or the BOM uploaded on this quotation waits for in the Cable Master. The quotation goes on with it. */
 const LineMasterMark: React.FC<{ state: NonNullable<TechnicalLine['masterState']> }> = ({ state }) =>
   state.state === 'RETURNED' ? (
-    <span className="inline-flex flex-wrap items-center gap-1"><Badge tone="error">Returned</Badge>{state.reason && <span className="text-[11px] font-normal text-[#9a3412]">{state.reason}</span>}</span>
+    <span className="inline-flex flex-wrap items-center gap-1"><Badge tone="error">Returned</Badge>{state.reason && <span className="text-[11px] font-normal text-accent-700">{state.reason}</span>}</span>
   ) : (
     <Badge tone="warning">{state.state === 'NEW_BOM_WAITING' ? 'New BOM, not in master yet' : 'Not in master yet'}</Badge>
   );
@@ -139,7 +139,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
 
   if (lines.length === 0) {
     return (
-      <p className="border border-dashed border-[#ccdcec] px-4 py-6 text-center text-[13px] text-slate-500" data-testid="techquote-no-cables">
+      <p className="border border-dashed border-line px-4 py-6 text-center text-[13px] text-slate-500" data-testid="techquote-no-cables">
         No cables on this quotation yet.
       </p>
     );
@@ -149,7 +149,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
     <>
     {/* The wrapper is the size container the open rows measure their width against (cqw); the discard question below sits outside it. */}
     <div className="[container-type:inline-size]">
-    <div className="overflow-x-auto border border-[#ccdcec]">
+    <div className="overflow-x-auto border border-line">
       <p className="sr-only" aria-live="polite" data-testid="techquote-move-announcement">
         {mover.announcement}
       </p>
@@ -175,7 +175,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
             return (
               <React.Fragment key={line.id}>
                 <tr
-                  className={`${open ? 'bg-[#f2f6fb]' : ''} ${dropHere ? 'outline outline-2 -outline-offset-2 outline-[#0050a2]' : ''} ${dragging ? 'opacity-50' : ''}`}
+                  className={`${open ? 'bg-brand-surface' : ''} ${dropHere ? 'outline outline-2 -outline-offset-2 outline-brand-500' : ''} ${dragging ? 'opacity-50' : ''}`}
                   data-testid="techquote-cable-row"
                   data-line-id={line.id}
                   {...rowProps}
@@ -188,7 +188,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   <td>
                     <button
                       type="button"
-                      className="p-1 text-[#0050a2] hover:bg-[#eef4fa]"
+                      className="p-1 text-brand-500 hover:bg-brand-50"
                       aria-expanded={open}
                       aria-label={open ? `Hide drums of line ${line.lineNumber}` : `Show drums of line ${line.lineNumber}`}
                       title={open ? 'Hide drums' : 'Show drums'}
@@ -198,9 +198,9 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     </button>
                   </td>
                   <td className="min-w-[180px]">
-                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#002f60]">
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
                       {line.isCustom ? (
-                        <span className="inline-flex border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]" title="Not in the Cable Master">
+                        <span className="inline-flex border border-accent-500 px-1.5 py-0.5 text-[11px] font-semibold text-accent-700" title="Not in the Cable Master">
                           Custom
                         </span>
                       ) : (
@@ -213,7 +213,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.masterState && <LineMasterMark state={line.masterState} />}
                       {line.cableVersion && (
                         <span
-                          className="inline-flex border border-[#ccdcec] px-1.5 py-0.5 text-[11px] font-normal text-slate-700"
+                          className="inline-flex border border-line px-1.5 py-0.5 text-[11px] font-normal text-slate-700"
                           title={line.cableVersion.isLatest ? 'The line is made with the latest version of this cable.' : `Version ${line.cableVersion.latestVersionNo} of this cable is available.`}
                           data-testid={`line-cable-version-chip-${line.lineNumber}`}
                         >
@@ -223,7 +223,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.designFile && onDownloadDesign && (
                         <button
                           type="button"
-                          className="inline-flex items-center gap-1 text-[11px] font-normal text-[#0050a2] underline"
+                          className="inline-flex items-center gap-1 text-[11px] font-normal text-brand-500 underline"
                           onClick={() => onDownloadDesign(line)}
                           title={`Download the design file ${line.designFile.fileName}`}
                         >
@@ -258,7 +258,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   </td>
                   <td className="whitespace-nowrap">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-semibold tabular-nums text-[#002f60]" data-testid="techquote-drum-count">
+                      <span className="font-semibold tabular-nums text-ink" data-testid="techquote-drum-count">
                         {rows.length ? `${lineDrumCount(line)} drum${lineDrumCount(line) === 1 ? '' : 's'}` : '—'}
                       </span>
                       <span className={`text-[11px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
@@ -272,7 +272,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       <TechQuoteTdsStatus line={line} onOpenApproved={onOpenApprovedTds} />
                       {line.technicalSheet && (
                         <div className="space-y-0.5 border-t border-slate-200 pt-1">
-                          <span className="inline-flex items-center border border-[#0050a2] bg-[#eef5fc] px-1.5 py-0.5 text-[11px] font-semibold text-[#0050a2]" title="Visible to Technical Office and Costing only (hidden from Sales)">
+                          <span className="inline-flex items-center border border-brand-500 bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-500" title="Visible to Technical Office and Costing only (hidden from Sales)">
                             Tech Sheet (Costing)
                           </span>
                           <div className="max-w-[140px] truncate text-[11px] text-slate-600" title={line.technicalSheet.fileName}>
@@ -317,7 +317,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   </td>
                 </tr>
                 {rows.length > 0 && (
-                  <tr className="bg-[#f8fafc]" {...rowProps}>
+                  <tr className="bg-brand-surface" {...rowProps}>
                     {mover.active && <td />}
                     <td />
                     <td colSpan={COLUMNS.length} className="px-2 py-1">
@@ -367,7 +367,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
     </div>
     </div>
       {lagging.error && (
-        <p className="mt-1 text-[12px] font-semibold text-[#f05335]" role="alert" data-testid="techquote-lagging-grid-error">
+        <p className="mt-1 text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-lagging-grid-error">
           {lagging.error}
         </p>
       )}

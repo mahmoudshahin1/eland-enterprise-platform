@@ -100,16 +100,16 @@ export function VipContractStep(props: VipContractStepProps) {
                   style={{ border: on ? '2px solid #0050a2' : '1px solid #ccdcec', background: on ? '#eef4fa' : '#fff' }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <strong className="text-[15px] text-[#003d7c]">{c.title}</strong>
+                    <strong className="text-[15px] text-brand-700">{c.title}</strong>
                     <span className="flex h-4 w-4 items-center justify-center border" style={{ borderColor: on ? '#0050a2' : '#99b9da', background: on ? '#0050a2' : '#fff' }}>
                       {on && <span className="h-1.5 w-1.5 bg-white" />}
                     </span>
                   </div>
                   <p className="mt-1.5 text-[13px]">{c.text(q)}</p>
                   {on && (
-                    <p className="mt-2 text-[20px] font-semibold text-[#0050a2] tabular-nums">
+                    <p className="mt-2 text-[20px] font-semibold text-brand-500 tabular-nums">
                       {money(props.grandTotal, props.currency)}
-                      <span className="block text-[12px] font-normal text-[#3373b5]">
+                      <span className="block text-[12px] font-normal text-muted">
                         products {money(props.productsTotal, props.currency)} · freight{' '}
                         {props.freightIncludedInPrices && props.freightTotal != null ? CUSTOMER_FREIGHT_IN_CABLE_PRICES : money(props.freightTotal, props.currency)}
                       </span>
@@ -120,7 +120,7 @@ export function VipContractStep(props: VipContractStepProps) {
             })}
           </div>
         </section>
-        <section className="border-l-4 border-[#f05335] bg-[#fcddd7]/40 px-4 py-3 text-[13px]" aria-label="Before you submit">
+        <section className="border-l-4 border-accent-500 bg-accent-50/40 px-4 py-3 text-[13px]" aria-label="Before you submit">
           <strong>Before you submit</strong>
           <p className="mt-1">
             Prices follow the metal basis of {day(props.metalBasisDate) || 'your last calculation'}
@@ -131,7 +131,7 @@ export function VipContractStep(props: VipContractStepProps) {
           Your PO / reference (optional)
           <input className="eq-input" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="e.g. PO-4500012345" />
         </label>
-        {error && <p className="border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-[13px]">{error}</p>}
+        {error && <p className="border border-accent-500 bg-accent-50 px-3 py-2 text-[13px]">{error}</p>}
         {!props.canSubmit && (
           <p className="eq-muted">Calculate the inquiry and review the commercial offer first; submit becomes available when the offer has a total.</p>
         )}
@@ -172,15 +172,15 @@ export function VipContractStep(props: VipContractStepProps) {
       <h2 className="eq-h1 text-[24px]">Order &amp; production</h2>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-4">
-          <section className="border border-[#ccdcec] p-4">
-            <span className={`eq-chip ${confirmed ? 'bg-[#0050a2] text-white' : 'bg-[#fcddd7] text-black'}`}>
+          <section className="border border-line p-4">
+            <span className={`eq-chip ${confirmed ? 'bg-brand-500 text-white' : 'bg-accent-50 text-ink'}`}>
               {confirmed ? `Sales order ${order?.salesOrderNumber} confirmed` : 'Awaiting sales sign-off'}
             </span>
-            <p className="mt-2 text-[12px] text-[#3373b5]">
+            <p className="mt-2 text-[12px] text-muted">
               {props.inquiryNumber} · {q}
               {order ? ` · ${order.salesOrderNumber}` : ''}
             </p>
-            <h3 className="mt-1 text-[18px] font-semibold text-[#003d7c]">
+            <h3 className="mt-1 text-[18px] font-semibold text-brand-700">
               {confirmed ? 'Your order is confirmed' : 'Order & contract request received by Sales'}
             </h3>
             <p className="mt-1 text-[14px]">
@@ -190,12 +190,12 @@ export function VipContractStep(props: VipContractStepProps) {
             </p>
             <div className="mt-3 flex flex-wrap items-end gap-6">
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-[#3373b5]">Total contract value</div>
-                <div className="text-[24px] font-semibold text-[#0050a2] tabular-nums">{money(props.grandTotal, props.currency)}</div>
+                <div className="text-[11px] text-muted">Total contract value</div>
+                <div className="text-[24px] font-semibold text-brand-500 tabular-nums">{money(props.grandTotal, props.currency)}</div>
               </div>
               <div className="text-[13px]">
                 Fulfilment: <strong>{typeTitle.toLowerCase()}</strong>
-                {props.initialReference ? <span className="block text-[#3373b5]">Your PO / reference: {props.initialReference}</span> : null}
+                {props.initialReference ? <span className="block text-muted">Your PO / reference: {props.initialReference}</span> : null}
               </div>
             </div>
           </section>
@@ -203,7 +203,7 @@ export function VipContractStep(props: VipContractStepProps) {
           <section aria-label="Live order and production journey">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 className="eq-h2">Live order &amp; production journey</h3>
-              <Link to="/customer/sales-orders" className="text-[13px] text-[#0050a2] underline">
+              <Link to="/customer/sales-orders" className="text-[13px] text-brand-500 underline">
                 Open in Orders →
               </Link>
             </div>
@@ -219,7 +219,7 @@ export function VipContractStep(props: VipContractStepProps) {
                 >
                   <div>
                     <strong className="text-[14px]">{j.title}</strong>
-                    <p className="text-[13px] text-[#3373b5]">{j.text}</p>
+                    <p className="text-[13px] text-muted">{j.text}</p>
                   </div>
                   <span
                     className="eq-chip shrink-0"
@@ -238,22 +238,22 @@ export function VipContractStep(props: VipContractStepProps) {
         </div>
 
         <aside className="space-y-3">
-          <div className="border border-[#ccdcec] p-4">
-            <strong className="text-[14px] text-[#003d7c]">Explore more cables</strong>
+          <div className="border border-line p-4">
+            <strong className="text-[14px] text-brand-700">Explore more cables</strong>
             <p className="mt-1 text-[13px]">Another project or more cross-sections? Browse the catalogue and configure other cables while this order is prepared.</p>
             <Link to="/customer/products" className="eq-btn2 mt-2 w-full">
               Browse the product catalog
             </Link>
           </div>
-          <div className="border border-[#ccdcec] p-4">
-            <strong className="text-[14px] text-[#003d7c]">Dedicated account manager</strong>
+          <div className="border border-line p-4">
+            <strong className="text-[14px] text-brand-700">Dedicated account manager</strong>
             <p className="mt-1 text-[13px]">Contract sign-off, payment schedule or faster delivery? Contact your commercial account manager.</p>
             <Link to="/customer/support" className="eq-btn2 mt-2 w-full">
               Open a support case
             </Link>
           </div>
-          <div className="border border-[#ccdcec] p-4">
-            <strong className="text-[14px] text-[#003d7c]">
+          <div className="border border-line p-4">
+            <strong className="text-[14px] text-brand-700">
               {props.quotationLabel ? `Official commercial offer ${props.quotationLabel}` : 'Draft commercial offer (not yet issued)'}
             </strong>
             <p className="mt-1 text-[13px]">Review and print the offer with unit rates, delivery terms and metal pricing indices.</p>

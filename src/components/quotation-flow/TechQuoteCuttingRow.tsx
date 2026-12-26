@@ -333,13 +333,13 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   const frozen = !canEdit || busy || lineBusy;
 
   return (
-    <section className="space-y-3 border border-[#ccdcec] bg-white p-3 text-xs" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
+    <section className="space-y-3 border border-line bg-white p-3 text-xs" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-display text-[13px] font-bold text-[#002f60]">
+        <h4 className="font-display text-[13px] font-bold text-ink">
           {CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE} <span className="font-normal text-slate-500">· line {line.lineNumber}</span>
         </h4>
         {dirty && (
-          <span className="border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]" role="status" data-testid="techquote-cutting-unsaved">
+          <span className="border border-accent-500 px-1.5 py-0.5 text-[11px] font-semibold text-accent-700" role="status" data-testid="techquote-cutting-unsaved">
             Unsaved changes
           </span>
         )}
@@ -351,7 +351,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       </div>
 
       {!canEdit && (
-        <p className="border border-[#ccdcec] bg-[#f3f7fb] px-3 py-2 text-[12px] font-semibold text-[#002f60]" role="status" data-testid="techquote-cutting-readonly">
+        <p className="border border-line bg-brand-surface px-3 py-2 text-[12px] font-semibold text-ink" role="status" data-testid="techquote-cutting-readonly">
           {readOnlyReason ?? 'Read only: you cannot change the cutting lengths of this quotation.'}
         </p>
       )}
@@ -382,20 +382,20 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
           Ø {engineering.diameterMm ? `${engineering.diameterMm} mm` : '—'} · {engineering.weightKgPerKm ? `${engineering.weightKgPerKm} kg/km` : '—'}
         </p>
         {engineering.note && (
-          <p className="pb-2 text-[12px] text-[#f05335]" role="note" data-testid="techquote-cutting-engineering-note">
+          <p className="pb-2 text-[12px] text-accent-700" role="note" data-testid="techquote-cutting-engineering-note">
             {engineering.note}
           </p>
         )}
       </div>
 
       {misfit && (
-        <p className="border border-[#f05335] bg-white px-3 py-2 text-[12px] font-semibold text-[#f05335]" role="alert" data-testid="techquote-cutting-approved-drum-misfit">
+        <p className="border border-accent-500 bg-white px-3 py-2 text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-cutting-approved-drum-misfit">
           {misfit}
         </p>
       )}
 
       {suggested !== null && !misfit && line.approvedDrum && drumRowsSignature(rows) === suggested && (
-        <p className="border border-[#ccdcec] bg-[#f3f7fb] px-3 py-2 text-[12px] font-semibold text-[#003d7c]" role="note" data-testid="techquote-cutting-approved-drum">
+        <p className="border border-line bg-brand-surface px-3 py-2 text-[12px] font-semibold text-brand-700" role="note" data-testid="techquote-cutting-approved-drum">
           Suggested {APPROVED_DRUM_SOURCE_WORDS}: {line.approvedDrum.drumCode}, {formatMetres(line.approvedDrum.lengthM)} per drum. Change it freely.
         </p>
       )}

@@ -41,9 +41,9 @@ export const InquiryFacts: React.FC<{ detail: SalesDetailDto }> = ({ detail }) =
 };
 
 export const LinesTable: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) => (
-  <div className="overflow-x-auto rounded-none border border-slate-200">
+  <div className="overflow-x-auto rounded-panel border border-slate-200">
     <table className="w-full min-w-[460px] border-collapse text-xs">
-      <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+      <thead className="bg-slate-50 text-[10px] font-bold text-slate-500">
         <tr>
           <th className="px-2 py-1.5 text-left">Line</th>
           <th className="px-2 py-1.5 text-left">Cable</th>
@@ -84,7 +84,7 @@ export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) =
             <p className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
               Line {l.lineNumber}
               {l.costing?.label && (
-                <span className="rounded-none border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+                <span className="rounded-chip border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
                   {l.costing.label}
                 </span>
               )}
@@ -105,7 +105,7 @@ export const CostingSection: React.FC<{ lines: SalesLineDto[] }> = ({ lines }) =
 
 export const TimelineView: React.FC<{ detail: SalesDetailDto }> = ({ detail }) => (
   <div className="space-y-1">
-    <ol className="divide-y divide-slate-100 rounded-none border border-slate-200">
+    <ol className="divide-y divide-slate-100 rounded-field border border-slate-200">
       {detail.timeline.steps.map((s) => (
         <li key={s.key} className="grid grid-cols-[1fr_auto] gap-x-3 px-2 py-1.5 text-xs">
           <div className="min-w-0">
@@ -134,10 +134,10 @@ interface ReadinessItem {
 }
 
 const CHECK_STYLE: Record<CheckState, { mark: string; cls: string; label: string }> = {
-  done: { mark: '✓', cls: 'bg-[#e6f4ea] text-[#0f5a24] border-[#c6e6c6]', label: 'Done' },
-  todo: { mark: '!', cls: 'bg-[#fcddd7] text-[#9e2e19] border-[#f6b6a8]', label: 'Sales to do' },
-  wait: { mark: '…', cls: 'bg-[#eef4fa] text-[#0050a2] border-[#ccdcec]', label: 'Waiting' },
-  warn: { mark: '!', cls: 'bg-[#fff4d6] text-[#7a4b00] border-[#f2d48a]', label: 'Check' },
+  done: { mark: '✓', cls: 'bg-success-50 text-success-700 border-success-100', label: 'Done' },
+  todo: { mark: '!', cls: 'bg-accent-50 text-accent-700 border-accent-200', label: 'Sales to do' },
+  wait: { mark: '…', cls: 'bg-brand-50 text-brand-500 border-line', label: 'Waiting' },
+  warn: { mark: '!', cls: 'bg-warning-50 text-warning-700 border-warning-500', label: 'Check' },
 };
 
 /** Drum facts of a line: the server's flags where it withholds the breakdown, otherwise read from the breakdown. */
@@ -235,7 +235,7 @@ export const OfferReadiness: React.FC<{ items: ReadinessItem[] }> = ({ items }) 
     <div data-testid="offer-readiness">
       <p className="mb-2 text-[13px] text-slate-700">
         {open.length === 0 ? (
-          <b className="text-[#0f5a24]">Everything is complete.</b>
+          <b className="text-success-700">Everything is complete.</b>
         ) : (
           <>
             <b>{open.length}</b> item{open.length === 1 ? '' : 's'} left before the offer / order is complete.
@@ -251,7 +251,7 @@ export const OfferReadiness: React.FC<{ items: ReadinessItem[] }> = ({ items }) 
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold text-slate-900">{i.label}</p>
                 <p className="text-[12.5px] text-slate-700">{i.detail}</p>
-                {i.state !== 'done' && <p className="text-[12px] text-[#0050a2]">Where: {i.where}</p>}
+                {i.state !== 'done' && <p className="text-[12px] text-brand-500">Where: {i.where}</p>}
               </div>
               <span className={`border px-1.5 py-0.5 text-[11px] font-bold ${st.cls}`}>{st.label}</span>
             </li>

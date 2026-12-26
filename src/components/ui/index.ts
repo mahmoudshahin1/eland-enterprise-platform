@@ -1,11 +1,7 @@
 /**
  * Energya Connect shared UI / design-system layer (Phase 2 foundation).
  *
- * Existing primitives (Button, Badge, Form, Table, Modal, MobileBottomNav, …)
- * are already consumed by some V1 screens — do not restyle them in P1.5-02A.
- * P1.5-02A adds unwired Stepper /
- * PermissionState / EmptyState / ErrorState only. CostingUiPrimitives stay
- * costing-owned. BrandLogo remains the logo renderer.
+ * The look is shape A (docs/design/SHAPE_A.md): which component to use for what, with examples.
  *
  * Usage:
  *   import { Button, Card, StatCard, Stepper } from '../ui';
@@ -21,6 +17,18 @@ export type { StatCardProps, StatCardIcon } from './StatCard';
 
 export { Badge, StageDot, StatusBadge, statusToTone } from './Badge';
 export type { BadgeProps, BadgeTone, StatusBadgeProps } from './Badge';
+
+export { Row, RowList, RowNumber } from './Row';
+export type { RowProps, RowListProps } from './Row';
+export { rowTone } from './rowTone';
+export type { RowTone, RowState } from './rowTone';
+export { Picture, PICTURES } from './Picture';
+export type { PictureName } from './Picture';
+export { Steps } from './Steps';
+export type { StepItem } from './Steps';
+export { OrderJourneyBar } from './OrderJourneyBar';
+export { KeyFacts } from './KeyFacts';
+export type { KeyFact } from './KeyFacts';
 
 export { Table, THead, TBody, Tr, Th, Td } from './Table';
 

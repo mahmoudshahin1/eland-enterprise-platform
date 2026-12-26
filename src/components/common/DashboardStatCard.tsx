@@ -1,9 +1,16 @@
 import React from 'react';
+import { Picture, type PictureName } from '../ui/Picture';
 
 export type DashboardStatIcon = React.ComponentType<{ className?: string }>;
 
 export interface DashboardStatCardProps {
   icon?: DashboardStatIcon;
+  /** A realistic picture in place of the icon, on a manager's dashboard only (ui/Picture.tsx). */
+  picture?: PictureName;
+  /** What the figure says: late in red, returned in teal, near the limit in amber, done in green. */
+  tone?: 'info' | 'late' | 'returned' | 'near' | 'done' | 'copper' | 'honey';
+  /** Its place in a row of cards with no state of their own (0, 1, 2, 3...): the icon boxes take the light colours in turn. */
+  turn?: number;
   label: string;
   value: React.ReactNode;
   onViewAll?: () => void;
@@ -39,8 +46,14 @@ const StatValue: React.FC<{ value: React.ReactNode }> = ({ value }) => {
   );
 };
 
+/** The light colours of the icon boxes in a row of cards: blue, green, honey, copper, and again. */
+const ICON_TURN = ['info', 'done', 'honey', 'copper'] as const;
+
 export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
   icon: Icon,
+  picture,
+  tone,
+  turn,
   label,
   value,
   onViewAll,
@@ -51,66 +64,46 @@ export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
   size = 'default',
 }) => {
   const compact = size === 'compact';
-
+  const figure = <StatValue value={value} />;
+  const valueClass = `eq-stat-value ${compact ? '!text-[20px]' : ''}`;
   return (
     <div
-      className={`eq-panel eq-panel-in border-t-4 border-t-[#0050a2] flex flex-col h-full w-full min-w-0 ${
-        compact ? 'px-3 py-2 min-h-[120px]' : 'px-4 py-3 min-h-[112px]'
-      } ${selected ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-[#ccdcec]'} ${className}`}
+      className={`eq-panel eq-panel-in flex h-full w-full min-w-0 flex-col ${selected ? '!border-brand-500 !bg-tint' : ''} ${className}`}
+      data-selected={selected || undefined}
     >
-      <div
-        className={`flex items-center gap-1.5 min-w-0 ${compact ? 'h-4' : 'min-h-[1.125rem]'}`}
-      >
-        {Icon ? (
-          <Icon
-            className={`${compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} text-[#3373b5] stroke-[1.5] shrink-0`}
-            aria-hidden
-          />
+      <div className={`eq-stat ${compact ? '!p-3.5' : ''}`} data-tone={tone ?? (turn === undefined ? 'info' : ICON_TURN[turn % ICON_TURN.length])}>
+        {picture ? (
+          <span className="row-span-2">
+            <Picture name={picture} size={compact ? 34 : 46} />
+          </span>
+        ) : Icon ? (
+          <span className="eq-stat-icon" aria-hidden>
+            <Icon />
+          </span>
         ) : null}
-        <h3
-          className={`${compact ? 'text-[12px] truncate' : 'text-[12px]'} font-normal text-[#3373b5] leading-tight`}
-          title={label}
-        >
+        <h3 className={`eq-stat-label ${picture || Icon ? '' : 'col-span-2'}`} title={label}>
           {label}
         </h3>
+        {/* Spaces between the label, the number and the subtitle keep them apart when the card is read as text
+            ("Done today 6 6 Sales · 0 VIP", not "Done today66 Sales"); the grid does not show them. */}
+        {' '}
+        {onViewAll ? (
+          <button type="button" onClick={onViewAll} className={`${valueClass} rounded-field text-start hover:text-brand-500`}>
+            {figure}
+          </button>
+        ) : (
+          <p className={valueClass}>{figure}</p>
+        )}
+        {' '}
+        {subtitle ? <div className="eq-stat-note space-y-0.5">{subtitle}</div> : null}
       </div>
-      {/* Spaces between the label, the number and the subtitle keep them apart when the card is read as text
-          ("Done today 6 6 Sales · 0 VIP", not "Done today66 Sales"); the flex column does not show them. */}
-      {' '}
       {onViewAll ? (
-        <button
-          type="button"
-          onClick={onViewAll}
-          className={`${compact ? 'text-[20px] mt-1' : 'text-[30px] mt-1'} leading-tight font-normal text-black text-left break-words tabular-nums hover:text-[#0050a2]`}
-        >
-          <StatValue value={value} />
-        </button>
-      ) : (
-        <p
-          className={`${compact ? 'text-[20px] mt-1' : 'text-[30px] mt-1'} leading-tight font-normal text-black break-words tabular-nums`}
-        >
-          <StatValue value={value} />
-        </p>
-      )}
-      {' '}
-      {subtitle ? (
-        <div className={`${compact ? 'text-[11px] mt-1 space-y-0' : 'text-[12px] mt-1.5 space-y-0.5'} text-black`}>
-          {subtitle}
-        </div>
-      ) : null}
-      {onViewAll ? (
-        <div className={`${compact ? 'mt-auto pt-1.5' : 'mt-auto pt-2'} flex justify-end`}>
-          <button
-            type="button"
-            onClick={onViewAll}
-            className={`${compact ? 'text-[11px]' : 'text-[12px]'} font-medium text-[#0050a2] hover:underline`}
-          >
+        <div className={`mt-auto flex justify-end ${compact ? 'px-3.5 pb-3' : 'px-[18px] pb-3.5'}`}>
+          <button type="button" onClick={onViewAll} className="eq-link text-[13px]">
             {viewAllLabel}
           </button>
         </div>
-      ) : (
-        <div className="mt-auto" />
-      )}
+      ) : null}
     </div>
   );
 };

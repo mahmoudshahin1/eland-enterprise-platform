@@ -71,7 +71,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
 
   if (!offer.signedIn) {
     return (
-      <div className="rounded-none border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      <div className="rounded-panel border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         Sign in to manage V2 quotations.
       </div>
     );
@@ -92,12 +92,12 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
   const technical = quotation ? technicalOfferLabel(quotation.technicalOfferStatus) : null;
 
   const primaryClass =
-    'rounded-none bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50';
+    'rounded-panel bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50';
   const secondaryClass =
-    'inline-flex items-center gap-1 rounded-none border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-50';
+    'inline-flex items-center gap-1 rounded-panel border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50 disabled:opacity-50';
 
   return (
-    <div className="rounded-none border border-slate-200 bg-white p-4 shadow-sm" data-testid="v2-quotation-section">
+    <div className="rounded-panel border border-slate-200 bg-white p-4 shadow-sm" data-testid="v2-quotation-section">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <FileText className="h-5 w-5 text-slate-600" />
@@ -108,7 +108,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
             type="button"
             onClick={() => void offer.reload()}
             disabled={loading}
-            className="inline-flex items-center gap-1 rounded-none border border-slate-200 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 rounded-btn border border-slate-200 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -123,13 +123,13 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
       ) : (
         <>
           {error && (
-            <div className="mb-3 flex items-start gap-2 rounded-none border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div className="mb-3 flex items-start gap-2 rounded-panel border border-red-200 bg-red-50 p-3 text-sm text-red-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
           {message && (
-            <div role="status" className="mb-3 flex items-start gap-2 rounded-none border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+            <div role="status" className="mb-3 flex items-start gap-2 rounded-panel border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{message}</span>
             </div>
@@ -154,7 +154,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
           )}
 
           {quotation ? (
-            <div className="mb-4 rounded-none border border-slate-100 bg-slate-50 p-3 text-sm">
+            <div className="mb-4 rounded-panel border border-slate-100 bg-slate-50 p-3 text-sm">
               <div className="font-medium text-slate-900">{internalOfferReference(quotation)}</div>
               <div className="mt-1 text-xs text-slate-600" data-testid="v2-quotation-status">
                 {quotationStatusLabel(quotation, pricingApproval)}
@@ -212,7 +212,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
 
           {/* D12: this quotation's pricing alarms (none for an Eland VIP inquiry). Shown on the Sales page too: its header approves with the reason typed here. */}
           {pricingAlarm && step !== 'DONE' && (pricingAlarm.hardBlockedLines.length > 0 || pricingAlarm.approvalRequiredLines.length > 0) && (
-            <div className="mb-3 rounded-none border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" data-testid="v2-quotation-pricing-alarms">
+            <div className="mb-3 rounded-panel border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" data-testid="v2-quotation-pricing-alarms">
               {pricingAlarm.hardBlockedLines.length > 0 && (
                 <div className="mb-1">
                   <span className="font-medium">Cannot be approved or issued until fixed: </span>
@@ -240,7 +240,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
                     value={offer.alarmReason}
                     onChange={(e) => offer.setAlarmReason(e.target.value)}
                     rows={2}
-                    className="w-full rounded-none border border-amber-300 p-2 text-xs"
+                    className="w-full rounded-field border border-amber-300 p-2 text-xs"
                   />
                 </div>
               )}
@@ -304,7 +304,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
                 disabled={loading || !readiness?.ready || Boolean(ownerBlocked) || offer.priceTermsChanged}
                 title={ownerBlocked ?? undefined}
                 onClick={() => void act(() => offer.runStep('ISSUE'))}
-                className="rounded-none bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                className="rounded-btn bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 Issue
               </button>
@@ -321,7 +321,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
                 data-testid="v2-quotation-more"
                 aria-expanded={moreOpen}
                 onClick={() => setMoreOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-none border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-btn border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
               >
                 <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
                 More

@@ -67,10 +67,10 @@ export const TechQuoteItemProposals: React.FC<{
   };
 
   return (
-    <section className="border border-[#ccdcec] bg-white p-3 space-y-3" aria-label="Cable proposals for the item list" data-testid="techquote-item-proposals">
+    <section className="border border-line bg-white p-3 space-y-3" aria-label="Cable proposals for the item list" data-testid="techquote-item-proposals">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="font-bold text-[#002f60]">Proposals for the item list</h3>
+          <h3 className="font-bold text-ink">Proposals for the item list</h3>
           <p className="text-[12px] text-slate-600">
             From the list Sales attached. Up to three cables for each item, with the parameter score and the text similarity apart. Nothing is chosen until you press Use this.
           </p>
@@ -116,9 +116,9 @@ export const TechQuoteItemProposals: React.FC<{
       </div>
 
       {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
-      {notice && <p className="text-[12px] text-[#003d7c]" role="status" data-testid="proposals-notice">{notice}</p>}
+      {notice && <p className="text-[12px] text-brand-700" role="status" data-testid="proposals-notice">{notice}</p>}
       {changed.length > 0 && (
-        <p className="text-[12px] font-semibold text-[#b3361f]" data-testid="proposals-changed">
+        <p className="text-[12px] font-semibold text-accent-700" data-testid="proposals-changed">
           {changed.length} item{changed.length === 1 ? ' has' : 's have'} new proposals after the library changed.
         </p>
       )}
@@ -150,7 +150,7 @@ export const TechQuoteItemProposals: React.FC<{
         {data.proposals.map((p) => {
           const length = lengthFor(p);
           return (
-            <div key={p.id} className="border-t border-[#e3ebf4] pt-2" data-testid="item-proposal" data-item={p.itemNo} data-status={p.status}>
+            <div key={p.id} className="border-t border-line pt-2" data-testid="item-proposal" data-item={p.itemNo} data-status={p.status}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="font-semibold">
                   {p.itemNo}. {p.text}
@@ -161,7 +161,7 @@ export const TechQuoteItemProposals: React.FC<{
                   {p.materialNumber ? ` · Material No. ${p.materialNumber}` : ''}
                 </div>
               </div>
-              {p.changedAt && <div className="mt-0.5 text-[12px] font-semibold text-[#b3361f]">{p.changeNote ?? 'The proposals changed.'}</div>}
+              {p.changedAt && <div className="mt-0.5 text-[12px] font-semibold text-accent-700">{p.changeNote ?? 'The proposals changed.'}</div>}
               {p.status === 'BOUND' ? (
                 <p className="mt-1 text-[12px] font-semibold text-green-700">A cable was chosen for this item and it is on the quotation.</p>
               ) : p.candidates.length === 0 ? (
@@ -172,7 +172,7 @@ export const TechQuoteItemProposals: React.FC<{
                     <label className="flex items-center gap-2 text-[12px]">
                       <span>{p.quantity ? `Length in metres (the list gives ${p.quantity} with no unit)` : 'Length in metres (the list has none)'}</span>
                       <input
-                        className="w-28 border border-[#99b9da] px-2 py-1"
+                        className="w-28 border border-line-strong px-2 py-1"
                         inputMode="decimal"
                         aria-label={`Length in metres for item ${p.itemNo}`}
                         value={lengths[p.id] ?? ''}

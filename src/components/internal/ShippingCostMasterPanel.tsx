@@ -23,7 +23,7 @@ type RateRow = {
 };
 
 const inputClass =
-  'w-full rounded-none border border-slate-200 bg-white px-3 py-2 text-xs';
+  'w-full rounded-panel border border-slate-200 bg-white px-3 py-2 text-xs';
 
 export function ShippingCostMasterPanel() {
   const { jwtToken } = useAuth();
@@ -115,7 +115,7 @@ export function ShippingCostMasterPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-none border border-slate-200 p-4 space-y-3">
+      <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
         <h3 className="text-sm font-bold">Shipping Cost Master</h3>
         <p className="text-[11px] text-slate-500">
           Save New Rate creates the next version. Historical amounts stay unchanged.
@@ -193,14 +193,14 @@ export function ShippingCostMasterPanel() {
           type="button"
           onClick={() => void save()}
           disabled={saving}
-          className="px-4 py-2 rounded-none bg-blue-600 text-white text-xs font-bold disabled:opacity-50"
+          className="px-4 py-2 rounded-btn bg-blue-600 text-white text-xs font-bold disabled:opacity-50"
         >
           Save New Rate
         </button>
         {message ? <p className="text-xs font-semibold text-slate-700">{message}</p> : null}
       </div>
 
-      <div className="bg-white rounded-none border border-slate-200 overflow-x-auto">
+      <div className="bg-white rounded-panel border border-slate-200 overflow-x-auto">
         <table className="min-w-full text-xs">
           <thead className="bg-slate-50 text-left">
             <tr>
@@ -242,7 +242,7 @@ export function ShippingCostMasterPanel() {
       </div>
 
       {history ? (
-        <div className="bg-white rounded-none border border-slate-200 p-4 space-y-2">
+        <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold">History</h3>
             <button type="button" className="text-xs font-bold" onClick={() => setHistory(null)}>

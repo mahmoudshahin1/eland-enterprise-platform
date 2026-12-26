@@ -48,14 +48,14 @@ export const ManagerCards: React.FC<{ summary: AssignSummary | null; onOpen: (li
 );
 
 export const PeriodSwitch: React.FC<{ value: OverviewPeriod; onChange: (p: OverviewPeriod) => void }> = ({ value, onChange }) => (
-  <div className="inline-flex border border-[#ccdcec]" role="group" aria-label="Period">
+  <div className="inline-flex border border-line" role="group" aria-label="Period">
     {OVERVIEW_PERIODS.map((p) => (
       <button
         key={p.value}
         type="button"
         aria-pressed={value === p.value}
         onClick={() => onChange(p.value)}
-        className={`px-3 py-1 text-[12px] font-semibold ${value === p.value ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
+        className={`px-3 py-1 text-[12px] font-semibold ${value === p.value ? 'bg-brand-500 text-white' : 'bg-white text-brand-500'}`}
       >
         {p.label}
       </button>
@@ -73,8 +73,8 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
       <section className="eq-panel p-0" aria-label="Regions" data-testid="manager-regions">
-        <header className="border-b border-[#ccdcec] px-4 py-2.5">
-          <h3 className="text-[14px] font-semibold text-[#002f60]">Regions: Sales quotations {words}</h3>
+        <header className="border-b border-line px-4 py-2.5">
+          <h3 className="text-[14px] font-semibold text-ink">Regions: Sales quotations {words}</h3>
         </header>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">
@@ -92,14 +92,14 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
             </thead>
             <tbody>
               {rows.map(({ key, row, indent, sum, link }) => (
-                <tr key={key} className={`border-t border-[#ccdcec] ${sum ? 'bg-[#f4f8fc] font-semibold' : ''}`} data-testid="manager-region-row">
+                <tr key={key} className={`border-t border-line ${sum ? 'bg-brand-surface font-semibold' : ''}`} data-testid="manager-region-row">
                   <td className={`py-1.5 ${indent ? 'pl-8 pr-4' : 'px-4'}`}>
                     {link ? (
-                      <button type="button" className="text-left text-[#002f60] hover:underline" onClick={() => onOpen(link)} title={`Open work of ${row.label}`}>
+                      <button type="button" className="text-left text-ink hover:underline" onClick={() => onOpen(link)} title={`Open work of ${row.label}`}>
                         {row.label}
                       </button>
                     ) : (
-                      <span className="text-[#002f60]">{row.label}</span>
+                      <span className="text-ink">{row.label}</span>
                     )}
                   </td>
                   <td className={NUM}>{row.received}</td>

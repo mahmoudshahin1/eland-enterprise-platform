@@ -88,7 +88,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
-      <div className="w-full max-w-lg rounded-none border border-slate-200 bg-white p-4">
+      <div className="w-full max-w-lg rounded-panel border border-slate-200 bg-white p-4">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>
             <p className="text-sm font-bold text-slate-800">
@@ -98,7 +98,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
               Defaults copy to inquiry lines when this cable is selected. Technical team only.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-none hover:bg-slate-100">
+          <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -131,7 +131,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
           {attachments.map((att) => (
             <div
               key={att.id}
-              className="flex items-center justify-between gap-2 rounded-none border border-slate-200 p-2"
+              className="flex items-center justify-between gap-2 rounded-field border border-slate-200 p-2"
             >
               <div className="min-w-0">
                 <p className="text-xs font-bold truncate">{att.fileName}</p>
@@ -143,7 +143,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
                 {jwtToken && (
                   <button
                     type="button"
-                    className="p-1 rounded-none text-blue-600 hover:bg-blue-50"
+                    className="p-1 rounded-btn text-blue-600 hover:bg-blue-50"
                     onClick={() => void downloadCableMasterAttachment(jwtToken, materialNumber, att)}
                   >
                     <Download className="h-4 w-4" />
@@ -152,7 +152,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
                 {canEdit && jwtToken && (
                   <button
                     type="button"
-                    className="p-1 rounded-none text-red-600 hover:bg-red-50"
+                    className="p-1 rounded-btn text-red-600 hover:bg-red-50"
                     onClick={() => void handleDelete(att.id)}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -191,7 +191,7 @@ export const CableMasterAttachmentsButton: React.FC<CableMasterAttachmentsButton
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-none px-2 py-1 text-[10px] font-bold border border-slate-300 hover:bg-slate-50"
+        className="inline-flex items-center gap-1 rounded-btn px-2 py-1 text-[10px] font-bold border border-slate-300 hover:bg-slate-50"
         title="Cable master attachments"
       >
         <Paperclip className="h-3 w-3" />

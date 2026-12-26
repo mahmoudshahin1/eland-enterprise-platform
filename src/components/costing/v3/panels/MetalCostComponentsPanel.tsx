@@ -269,7 +269,7 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
         Maintain Premium, Shipping and Clearance values for future landed-cost calculation.
       </p>
 
-      <div className="mb-4 rounded-none border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 rounded-panel border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-amber-900">Current Costing Mode: Option B — LME/Base Only</p>
           <p className="text-sm text-amber-800">
@@ -382,10 +382,10 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
                   </CostingTd>
                   <CostingTd>
                     <div className="flex items-center gap-1">
-                      <button type="button" className="text-slate-600 p-1 rounded-none hover:bg-slate-100" onClick={() => fillFromRow(row, 'view')}>
+                      <button type="button" className="text-slate-600 p-1 rounded-btn hover:bg-slate-100" onClick={() => fillFromRow(row, 'view')}>
                         <Eye className="h-4 w-4" />
                       </button>
-                      <button type="button" className="text-blue-700 p-1 rounded-none hover:bg-blue-50" onClick={() => fillFromRow(row, 'edit')}>
+                      <button type="button" className="text-blue-700 p-1 rounded-btn hover:bg-blue-50" onClick={() => fillFromRow(row, 'edit')}>
                         <Pencil className="h-4 w-4" />
                       </button>
                       <CostingRowMenu
@@ -413,12 +413,12 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
           <p className="text-sm font-semibold text-slate-800 mb-2">Current Direct RM Cost = Base/LME Metal Cost + Standard RM Cost</p>
           <div className="flex flex-wrap gap-2 mb-3">
             {['Premium', 'Shipping', 'Clearance'].map((label) => (
-              <span key={label} className="text-xs font-semibold px-2 py-1 rounded-none border border-slate-200 bg-slate-50 text-slate-600">
+              <span key={label} className="text-xs font-semibold px-2 py-1 rounded-chip border border-slate-200 bg-slate-50 text-slate-600">
                 {label}: Not included — Option B
               </span>
             ))}
           </div>
-          <div className="rounded-none border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+          <div className="rounded-panel border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
             <p className="font-semibold">Future (When Option A is selected)</p>
             <p>Landed Metal Price = Base/LME + Premium + Shipping + Clearance</p>
             <p className="text-xs mt-1">This formula is not wired into the costing engine yet.</p>
@@ -437,7 +437,7 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
           <div className="flex flex-wrap gap-2 mb-3 text-[11px] font-semibold text-slate-500">
             {['Template', 'Upload', 'Validate', 'Preview', 'Apply'].map((step, i) => (
               <span key={step} className="inline-flex items-center gap-1">
-                <span className="h-5 w-5 rounded-none bg-slate-100 text-slate-700 inline-flex items-center justify-center">{i + 1}</span>
+                <span className="h-5 w-5 rounded-chip bg-slate-100 text-slate-700 inline-flex items-center justify-center">{i + 1}</span>
                 {step}
               </span>
             ))}
@@ -454,7 +454,7 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
             >
               Download Template
             </CostingBtn>
-            <label className="inline-flex items-center gap-2 px-3 py-2 border border-slate-200 rounded-none text-sm font-semibold cursor-pointer hover:bg-slate-50">
+            <label className="inline-flex items-center gap-2 px-3 py-2 border border-slate-200 rounded-field text-sm font-semibold cursor-pointer hover:bg-slate-50">
               <Upload className="h-4 w-4" />
               Choose File
               <input
@@ -586,7 +586,7 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
         <CostingField label="Notes">
           <textarea
             disabled={readOnly}
-            className="w-full border border-slate-200 rounded-none px-3 py-2 text-sm"
+            className="w-full border border-slate-200 rounded-field px-3 py-2 text-sm"
             rows={3}
             value={draft.notes}
             onChange={(e) => setDraft({ ...draft, notes: e.target.value })}

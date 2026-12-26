@@ -24,7 +24,7 @@ const money = (r: SalesRequestDto) =>
   r.value == null ? '—' : `${r.value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${r.currency ?? ''}`.trim();
 
 const Th: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`px-2 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
+  <th className={`px-2 py-2 text-[10px] font-bold text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
 );
 
 /** Sales workbench: every inquiry sent to Sales (catalog and custom cable) with the assignment lock and a detail drawer. */
@@ -72,7 +72,7 @@ export const SalesWorkbench: React.FC<{
   );
 
   return (
-    <section className="space-y-3 rounded-none border border-slate-200 bg-white p-4 shadow-sm" aria-label="Sales requests">
+    <section className="space-y-3 rounded-panel border border-slate-200 bg-white p-4 shadow-sm" aria-label="Sales requests">
       <SalesFilterBar
         counts={wb.counts}
         pill={pill}
@@ -88,13 +88,13 @@ export const SalesWorkbench: React.FC<{
         loading={wb.loading}
       />
       {wb.error && (
-        <p role="alert" className="flex items-start gap-1.5 rounded-none border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+        <p role="alert" className="flex items-start gap-1.5 rounded-panel border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {wb.error}
         </p>
       )}
       {wb.notice && (
-        <p role="status" className="flex items-start gap-1.5 rounded-none border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <p role="status" className="flex items-start gap-1.5 rounded-panel border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {wb.notice}
         </p>
@@ -103,7 +103,7 @@ export const SalesWorkbench: React.FC<{
       {!wb.loading && visible.length === 0 && <p className="py-6 text-center text-xs text-slate-500">No requests match the current filters.</p>}
 
       {visible.length > 0 && view === 'table' && (
-        <div className="overflow-x-auto rounded-none border border-slate-200">
+        <div className="overflow-x-auto rounded-panel border border-slate-200">
           <table className="w-full min-w-[960px] border-collapse text-xs">
             <thead className="bg-slate-50">
               <tr>
@@ -148,7 +148,7 @@ export const SalesWorkbench: React.FC<{
                   <td className="px-2 py-2">
                     {r.state === 'CANCELLED_BY_CUSTOMER' ? (
                       <span className="block max-w-[220px]" data-testid="sales-row-cancelled-by-customer">
-                        <span className="border border-[#f05335] bg-[#fcddd7] px-2 py-0.5 text-[10px] font-bold text-[#7a1f0f]">
+                        <span className="border border-accent-500 bg-accent-50 px-2 py-0.5 text-[10px] font-bold text-accent-700">
                           {SALES_WORKBENCH_STATE_LABEL[r.state]}
                         </span>
                         {r.customerCancelReason ? (

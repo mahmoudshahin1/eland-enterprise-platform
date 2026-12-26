@@ -111,7 +111,7 @@ export const SendToTechnicalOfficeDialog: React.FC<SendToTechnicalOfficeDialogPr
           <dt className="text-slate-500">Inquiry line</dt>
           <dd className="tabular-nums text-slate-900">Line {sent.lineNumber}</dd>
         </dl>
-        <p className="text-xs font-mono p-2.5 rounded-none bg-slate-50 border border-slate-200 text-slate-800">{sent.construction}</p>
+        <p className="text-xs font-mono p-2.5 rounded-field bg-slate-50 border border-slate-200 text-slate-800">{sent.construction}</p>
       </Modal>
     );
   }
@@ -134,8 +134,8 @@ export const SendToTechnicalOfficeDialog: React.FC<SendToTechnicalOfficeDialogPr
       }
     >
       <div>
-        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Technical construction</p>
-        <p className="text-xs font-mono p-2.5 rounded-none bg-slate-50 border border-slate-200 text-slate-800">{construction}</p>
+        <p className="mb-1 text-[11px] font-semibold text-slate-500">Technical construction</p>
+        <p className="text-xs font-mono p-2.5 rounded-field bg-slate-50 border border-slate-200 text-slate-800">{construction}</p>
         {requestAnyway && (
           <p className="mt-1.5 text-[11px] text-warning-700">
             An approved catalog cable matches this configuration; this sends a custom cable request anyway.

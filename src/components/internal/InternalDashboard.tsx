@@ -52,7 +52,7 @@ export const InternalDashboard: React.FC<{ note?: string }> = ({ note = 'Read-on
             <div className="grid gap-4 xl:grid-cols-2">
               {data.sections.map((section) => (
                 <section key={section.key} className="space-y-2" aria-label={section.label} data-testid={`overview-${section.key}`}>
-                  <h2 className="text-[15px] font-semibold text-[#002f60]">{section.label}</h2>
+                  <h2 className="text-[15px] font-semibold text-ink">{section.label}</h2>
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                     {section.cards.map((card) => {
                       const link = overviewCardLink(section.key, card.key, can);

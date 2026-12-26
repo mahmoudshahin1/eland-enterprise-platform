@@ -90,11 +90,11 @@ const NewCableSection: React.FC<{
       onChanged(next, `Cable ${nc?.materialNumber ?? ''} added to the Cable Master.`);
     }, 'The cable was not added to the master.');
   return (
-    <div className="space-y-2 border border-[#ccdcec] bg-[#f8fbfe] p-2" data-testid="techquote-new-cable">
+    <div className="space-y-2 border border-line bg-brand-surface p-2" data-testid="techquote-new-cable">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-[#002f60]">New cable</span>
+        <span className="font-semibold text-ink">New cable</span>
         {pending ? (
-          <span className="text-[#a35200]" data-testid="techquote-new-cable-status">
+          <span className="text-warning-700" data-testid="techquote-new-cable-status">
             {nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}.{' '}
             {nc!.cable ? 'Not in the Cable Master yet: a manager or Section Head adds it. The quotation goes on.' : 'Its Cable Master record is not available here: save the new cable again.'}
           </span>
@@ -185,10 +185,10 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
     }, 'The specs were not saved.');
 
   return (
-    <div className="space-y-3 border-t border-[#e3ebf4] pt-2 text-[12px]" data-testid="techquote-line-cable-panel">
+    <div className="space-y-3 border-t border-line pt-2 text-[12px]" data-testid="techquote-line-cable-panel">
       {editSpecs ? (
         <div className="space-y-2">
-          <div className="font-semibold text-[#002f60]">
+          <div className="font-semibold text-ink">
             Cable specs{spec?.fileName ? ` · read from ${spec.fileName}` : ''}
             {spec?.matchedFrom?.reference ? ` · from ${spec.matchedFrom.reference}` : ''}
           </div>
@@ -228,7 +228,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
             }
           />
           <div>
-            <h4 className="mb-1 font-semibold uppercase text-slate-500">Cable history</h4>
+            <h4 className="mb-1 font-semibold text-slate-500">Cable history</h4>
             <CableHistoryPanel history={match.history} />
           </div>
         </>

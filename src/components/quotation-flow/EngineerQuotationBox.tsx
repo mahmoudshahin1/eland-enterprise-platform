@@ -91,7 +91,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
       )}
 
       <section className="eq-panel p-0" aria-label={view.label}>
-        <div className="space-y-2 border-b border-[#ccdcec] px-4 py-3">
+        <div className="space-y-2 border-b border-line px-4 py-3">
           <h2 className="eq-h2" data-testid="to-box-title">
             {view.label}
             {list.data && <span className="ml-2 text-[13px] font-normal text-slate-600">({list.data.total})</span>}
@@ -109,7 +109,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
         </div>
         {list.error && <ErrorState className="m-3" title="The list could not be loaded" message={list.error} next="Press Refresh to try again." />}
         {list.data?.lateScanLimited && (
-          <p className="border-b border-[#ccdcec] bg-amber-50 px-4 py-2 text-[12px] text-amber-900">Many quotations matched. Add a date or region filter to be sure every one is listed.</p>
+          <p className="border-b border-line bg-amber-50 px-4 py-2 text-[12px] text-amber-900">Many quotations matched. Add a date or region filter to be sure every one is listed.</p>
         )}
         <ToFlowTable
           testId={`to-${card}-table`}

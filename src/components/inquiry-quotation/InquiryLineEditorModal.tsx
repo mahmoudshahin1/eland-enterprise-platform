@@ -175,7 +175,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/50 p-4 animate-in fade-in">
-      <div className="bg-white rounded-none max-w-3xl w-full max-h-[90vh] overflow-hidden border border-slate-200 flex flex-col">
+      <div className="bg-white rounded-panel max-w-3xl w-full max-h-[90vh] overflow-hidden border border-slate-200 flex flex-col">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
           <div>
             <h3 className="font-bold text-base text-brand-800">Edit Cable Line #{line.lineNumber}</h3>
@@ -184,7 +184,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-none text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            className="p-1.5 rounded-btn text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
             <X className="h-4 w-4" />
           </button>
@@ -207,7 +207,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                     }
                     setStep(s.id);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-[11px] font-bold border transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn text-[11px] font-bold border transition-colors ${
                     active
                       ? 'border-blue-600 bg-blue-50 text-blue-700'
                       : done
@@ -229,7 +229,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
               <p className="text-slate-600">
                 Select or confirm the governed cable material for this inquiry line.
               </p>
-              <div className="rounded-none border border-slate-200 bg-slate-50/60 p-3 space-y-1">
+              <div className="rounded-panel border border-slate-200 bg-slate-50/60 p-3 space-y-1">
                 <p className="font-mono font-bold text-slate-800">{line.materialNumber || '—'}</p>
                 <p className="text-slate-700">{line.cableDescription}</p>
               </div>
@@ -238,7 +238,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                   <button
                     type="button"
                     onClick={onOpenCableSearch}
-                    className="px-3 py-2 rounded-none border border-blue-200 bg-blue-50 text-blue-700 font-bold hover:bg-blue-100"
+                    className="px-3 py-2 rounded-btn border border-blue-200 bg-blue-50 text-blue-700 font-bold hover:bg-blue-100"
                   >
                     {line.materialNumber ? REPLACE_CABLE_LABEL : OPEN_CABLE_SEARCH_LABEL}
                   </button>
@@ -246,7 +246,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                     <button
                       type="button"
                       onClick={onOpenCableSearch}
-                      className="px-3 py-2 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50"
+                      className="px-3 py-2 rounded-btn border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50"
                     >
                       {OPEN_CABLE_SEARCH_LABEL}
                     </button>
@@ -255,7 +255,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                     <button
                       type="button"
                       onClick={onClearCable}
-                      className="px-3 py-2 rounded-none border border-amber-200 bg-amber-50 text-amber-800 font-bold hover:bg-amber-100"
+                      className="px-3 py-2 rounded-btn border border-amber-200 bg-amber-50 text-amber-800 font-bold hover:bg-amber-100"
                     >
                       {CLEAR_SELECTED_CABLE_LABEL}
                     </button>
@@ -275,7 +275,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                 V2 configuration validation runs inside the inquiry line workflow — not as a separate app journey.
               </p>
               {isV2Inquiry ? (
-                <div className="rounded-none border border-slate-200 overflow-hidden">
+                <div className="rounded-panel border border-slate-200 overflow-hidden">
                   <CableConfiguratorV2
                     v2InquiryId={inquiry.id}
                     v2InquiryCommercialMetadata={inquiry.commercialMetadata}
@@ -284,7 +284,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                   />
                 </div>
               ) : (
-                <div className="rounded-none border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                <div className="rounded-panel border border-amber-200 bg-amber-50 p-3 text-amber-900">
                   Legacy inquiry line — technical parameters are inherited from Cable Master mapping.
                   Status: <span className="font-bold">{line.cableAuthorityStatus || '—'}</span>
                 </div>
@@ -302,7 +302,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                   disabled={!isEditable}
                   value={form.requestedQuantity}
                   onChange={(e) => onChange({ requestedQuantity: e.target.value })}
-                  className="w-full max-w-xs bg-white border border-slate-200 rounded-none px-3 py-2 text-slate-800 outline-none focus:border-blue-500 disabled:bg-slate-50"
+                  className="w-full max-w-xs bg-white border border-slate-200 rounded-field px-3 py-2 text-slate-800 outline-none focus:border-blue-500 disabled:bg-slate-50"
                 />
               </div>
               <div>
@@ -315,7 +315,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                   disabled={!isEditable}
                   value={totalLengthValue}
                   onChange={(e) => onChange({ requestedLengthMeters: e.target.value })}
-                  className={`w-full border border-slate-200 rounded-none px-3 py-2 text-slate-800 outline-none ${
+                  className={`w-full border border-slate-200 rounded-field px-3 py-2 text-slate-800 outline-none ${
                     isTotalDerived ? 'bg-slate-50 font-bold' : 'bg-white focus:border-blue-500'
                   }`}
                 />
@@ -333,13 +333,13 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                 <button
                   type="button"
                   onClick={openCuttingDrumSelection}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-blue-200 bg-blue-50/70 text-blue-700 font-bold hover:bg-blue-100"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-blue-200 bg-blue-50/70 text-blue-700 font-bold hover:bg-blue-100"
                 >
                   <Ruler className="h-3.5 w-3.5" />
                   {OPEN_CUTTING_DRUM_SELECTION_LABEL}
                 </button>
               ) : (
-                <div className="rounded-none border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                <div className="rounded-panel border border-slate-200 bg-slate-50 p-3 text-slate-700">
                   Cutting length: {form.cuttingLengthMeters || '—'} m
                 </div>
               )}
@@ -355,14 +355,14 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                   value={form.drumType}
                   onChange={(e) => onChange({ drumType: e.target.value })}
                   placeholder="Drum code (e.g. EWD1800-23)"
-                  className="flex-1 bg-white border border-slate-200 rounded-none px-3 py-2 text-slate-800 outline-none focus:border-blue-500 disabled:bg-slate-50 font-mono font-bold"
+                  className="flex-1 bg-white border border-slate-200 rounded-field px-3 py-2 text-slate-800 outline-none focus:border-blue-500 disabled:bg-slate-50 font-mono font-bold"
                 />
                 {isEditable && (
                   <button
                     type="button"
                     disabled={optimizingDrum}
                     onClick={() => void handleAutoOptimizeDrum()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-none bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm disabled:opacity-50 transition-colors shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-btn bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm disabled:opacity-50 transition-colors shrink-0"
                     title="Auto-calculate optimal drum based on cable diameter, weight, and cutting length"
                   >
                     {optimizingDrum ? (
@@ -375,7 +375,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                 )}
               </div>
               {optimizeFeedback && (
-                <div className="p-2 rounded-none bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-1.5">
+                <div className="p-2 rounded-field bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                   <span>{optimizeFeedback}</span>
                 </div>
@@ -385,7 +385,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                   <button
                     type="button"
                     onClick={openCuttingDrumSelection}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-blue-200 bg-blue-50/70 text-blue-700 font-bold hover:bg-blue-100"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-blue-200 bg-blue-50/70 text-blue-700 font-bold hover:bg-blue-100"
                   >
                     <Ruler className="h-3.5 w-3.5" />
                     {OPEN_CUTTING_DRUM_SELECTION_LABEL}
@@ -406,7 +406,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                 disabled={!isEditable}
                 value={form.cableDescription}
                 onChange={(e) => onChange({ cableDescription: e.target.value })}
-                className="w-full bg-white border border-slate-200 rounded-none px-3 py-2 text-slate-800 outline-none focus:border-blue-500 disabled:bg-slate-50"
+                className="w-full bg-white border border-slate-200 rounded-field px-3 py-2 text-slate-800 outline-none focus:border-blue-500 disabled:bg-slate-50"
               />
               <p className="text-[11px] text-slate-500 mt-2">
                 Inquiry currency: <span className="font-bold">{inquiry.currency}</span>
@@ -415,7 +415,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
           )}
 
           {(cuttingError || localCuttingCheck) && (
-            <div className="p-2.5 rounded-none bg-red-50 text-red-700 border border-red-200 text-xs">
+            <div className="p-2.5 rounded-field bg-red-50 text-red-700 border border-red-200 text-xs">
               {cuttingError || localCuttingCheck}
             </div>
           )}
@@ -426,7 +426,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
             type="button"
             onClick={goPrev}
             disabled={stepIndex <= 0}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-none border border-slate-200 text-slate-600 font-semibold disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-btn border border-slate-200 text-slate-600 font-semibold disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" /> Back
           </button>
@@ -434,7 +434,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-none border border-slate-200 text-slate-600 font-semibold hover:bg-white"
+              className="px-4 py-2 rounded-btn border border-slate-200 text-slate-600 font-semibold hover:bg-white"
             >
               Cancel
             </button>
@@ -442,7 +442,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
               <button
                 type="button"
                 onClick={goNext}
-                className="inline-flex items-center gap-1 px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                className="inline-flex items-center gap-1 px-4 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold"
               >
                 Next <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -452,7 +452,7 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
                   type="button"
                   onClick={onSave}
                   disabled={Boolean(localCuttingCheck)}
-                  className="px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold disabled:opacity-50"
+                  className="px-4 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold disabled:opacity-50"
                 >
                   Save Line
                 </button>
