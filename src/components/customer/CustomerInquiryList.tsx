@@ -66,11 +66,18 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = (props) =
                 disabled: creating,
                 onClick: () => void list.handleCreate(),
               },
+              { id: 'register-filters', label: 'Filters', onClick: () => list.setFilterDrawerOpen(true) },
               {
                 id: 'inquiries-export-csv',
                 label: 'Export CSV',
                 hidden: !(tab === 'inquiries' && inquiryRows.length > 0),
                 onClick: list.handleExportCsv,
+              },
+              {
+                id: 'inquiries-export-excel',
+                label: 'Export Excel',
+                hidden: !(tab === 'inquiries' && inquiryRows.length > 0),
+                onClick: list.handleExportInquiriesExcel,
               },
               {
                 id: 'quotations-export-excel',
@@ -113,11 +120,9 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = (props) =
           {filterControls}
           <div className="mt-3 flex items-center justify-between gap-3">
             <QueueViewToggle value={viewMode} onChange={setViewMode} label="Inquiries view" />
-            {filtersActive ? (
-              <Button variant="tertiary" size="sm" onClick={list.clearFilters}>
-                Clear filters
-              </Button>
-            ) : null}
+            <Button variant="secondary" size="sm" onClick={list.clearFilters} disabled={!filtersActive}>
+              Clear filters
+            </Button>
           </div>
         </div>
 

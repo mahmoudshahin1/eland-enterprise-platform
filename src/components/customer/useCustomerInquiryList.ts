@@ -260,6 +260,19 @@ export function useCustomerInquiryList({
     URL.revokeObjectURL(url);
   };
 
+  const handleExportInquiriesExcel = () => {
+    void exportRowsToExcel('inquiries', 'Inquiries', inquiryRows, [
+      { header: 'Inquiry No.', value: (row) => row.inquiryNumber, width: 22 },
+      { header: 'Created Date', value: (row) => row.createdDate, width: 14 },
+      { header: 'Project Name/Reference', value: (row) => row.projectName, width: 30 },
+      { header: 'Cable Type', value: (row) => row.cableType, width: 18 },
+      { header: 'Application', value: (row) => row.application, width: 18 },
+      { header: 'Quantity', value: (row) => row.quantityLabel, width: 14 },
+      { header: 'Status', value: (row) => row.statusLabel, width: 16 },
+      { header: 'Last Updated', value: (row) => row.lastUpdated, width: 14 },
+    ]).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Export failed'));
+  };
+
   const handleExportQuotationsExcel = () => {
     void exportRowsToExcel('quotations', 'Quotations', quotationRows, [
       { header: 'Quotation #', value: (row) => row.quotationNumber, width: 22 },
@@ -362,6 +375,7 @@ export function useCustomerInquiryList({
     handleKpi,
     clearFilters,
     handleExportCsv,
+    handleExportInquiriesExcel,
     handleExportQuotationsExcel,
     toggleSelected,
     visibleIds,
