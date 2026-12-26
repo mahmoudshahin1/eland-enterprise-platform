@@ -384,6 +384,13 @@ describe('V2 Advanced Cable Search', () => {
     assert.equal(res.body.cables[0].itemCode, `${suffix}-ITEM-A`);
   });
 
+  it('a Technical Office request that states nothing is refused with words, not a server error', async () => {
+    for (const init of [{ headers: auth(internalToken) }, { headers: { ...auth(internalToken), 'Content-Type': 'application/json' }, body: '{}' }]) {
+      const res = await json(base, '/api/technical-office/requests', { method: 'POST', ...init });
+      assert.equal(res.status, 400, JSON.stringify(res.body));
+    }
+  });
+
   it('customer can request Technical Office review and cannot list TO queues', async () => {
     const created = await json(base, '/api/technical-office/requests', {
       method: 'POST',

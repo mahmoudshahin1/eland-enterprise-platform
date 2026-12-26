@@ -134,6 +134,10 @@ technicalOfficeRouter.post('/requests', async (req, res) => {
     const denied = await customerCompanyGateDenial(actor);
     if (denied) return res.status(403).json({ error: denied.message, code: denied.code });
     const body = req.body || {};
+    // A request says what is wanted: words, a number or a configuration. An empty one is nothing to work on.
+    const says = [body.reason, body.freeTextSpecification, body.codedMaterialNumber, body.advarisReference, body.inquiryLineId].some((v) => typeof v === 'string' && v.trim())
+      || Boolean(body.configuration && typeof body.configuration === 'object' && Object.keys(body.configuration).length);
+    if (!says) return res.status(400).json({ error: 'Say which cable is needed.', code: 'VALIDATION_FAILED' });
     const { customerId, inquiryId, inquiryLineId, assignedToUserId } = await resolveTechnicalOfficeRequestScope(
       actor,
       body,

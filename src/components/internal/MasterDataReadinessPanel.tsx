@@ -67,10 +67,11 @@ export const MasterDataReadinessPanel: React.FC = () => {
   const em = data?.engineeringMapping;
   const bom = data?.bom;
   const rm = data?.rawMaterials;
-  const facts = (rows: Array<[string, number]>): KeyFact[] => rows.map(([label, value]) => ({ label, value: figure(value) }));
-  const conflicts = bom?.conflictGroups ?? 81;
-  const unresolved = bom?.unresolvedConflicts ?? 81;
-  const unpriced = rm?.priceNotConfigured ?? 0;
+  const facts = (rows: Array<[string, number | undefined]>): KeyFact[] => rows.map(([label, value]) => ({ label, value: value === undefined || value === null ? '—' : figure(value) }));
+  // A figure the server did not send is a dash, never a made-up number.
+  const conflicts = bom?.conflictGroups;
+  const unresolved = bom?.unresolvedConflicts;
+  const unpriced = rm?.priceNotConfigured;
 
   return (
     <div className="space-y-4">
@@ -79,22 +80,22 @@ export const MasterDataReadinessPanel: React.FC = () => {
         <p className="eq-muted mt-0.5">Read from the database. A value read out of a description is only a suggestion. A raw material without a price stays marked as such.</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
-        <DashboardStatCard icon={Cable} label="Cable Master total" value={data?.cableMaster?.total ?? 0} />
-        <DashboardStatCard icon={CheckCircle2} tone="done" label="Approved mapping" value={em?.approved ?? 0} />
-        <DashboardStatCard icon={CheckCircle2} tone="done" label="Engineering complete" value={em?.complete ?? 0} />
-        <DashboardStatCard icon={AlertTriangle} tone={conflicts ? 'near' : 'done'} label="BOM conflict groups" value={conflicts} />
-        <DashboardStatCard icon={Clock} tone={unresolved ? 'near' : 'done'} label="BOM conflicts waiting for a decision" value={unresolved} />
-        <DashboardStatCard icon={Coins} tone={unpriced ? 'near' : 'done'} label="Raw materials without price" value={unpriced} />
+        <DashboardStatCard icon={Cable} label="Cable Master total" value={data?.cableMaster?.total ?? '—'} />
+        <DashboardStatCard icon={CheckCircle2} tone="done" label="Approved mapping" value={em?.approved ?? '—'} />
+        <DashboardStatCard icon={CheckCircle2} tone="done" label="Engineering complete" value={em?.complete ?? '—'} />
+        <DashboardStatCard icon={AlertTriangle} tone={conflicts ? 'near' : 'done'} label="BOM conflict groups" value={conflicts ?? '—'} />
+        <DashboardStatCard icon={Clock} tone={unresolved ? 'near' : 'done'} label="BOM conflicts waiting for a decision" value={unresolved ?? '—'} />
+        <DashboardStatCard icon={Coins} tone={unpriced ? 'near' : 'done'} label="Raw materials without price" value={unpriced ?? '—'} />
       </div>
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
         <Card title="Engineering mapping">
-          <KeyFacts label="Engineering mapping" className={TWO_COLUMNS} facts={facts([['Draft', em?.draft ?? 0], ['Under review', em?.underReview ?? 0], ['Rejected', em?.rejected ?? 0], ['Engineering partial', em?.partial ?? 0]])} />
+          <KeyFacts label="Engineering mapping" className={TWO_COLUMNS} facts={facts([['Draft', em?.draft], ['Under review', em?.underReview], ['Rejected', em?.rejected], ['Engineering partial', em?.partial]])} />
         </Card>
         <Card title="Cable BOM">
-          <KeyFacts label="Cable BOM" className={TWO_COLUMNS} facts={facts([['Lines in the source files', bom?.totalSourceRows ?? 4986], ['Unique lines', bom?.validLines ?? 4822], ['Approved lines', bom?.approved ?? 0]])} />
+          <KeyFacts label="Cable BOM" className={TWO_COLUMNS} facts={facts([['Lines in the source files', bom?.totalSourceRows], ['Unique lines', bom?.validLines], ['Approved lines', bom?.approved]])} />
         </Card>
         <Card title="Raw materials">
-          <KeyFacts label="Raw materials" className={TWO_COLUMNS} facts={facts([['Total', rm?.total ?? 0], ['With a price', rm?.priceConfigured ?? 0]])} />
+          <KeyFacts label="Raw materials" className={TWO_COLUMNS} facts={facts([['Total', rm?.total], ['With a price', rm?.priceConfigured]])} />
         </Card>
       </div>
       <p className="eq-muted">

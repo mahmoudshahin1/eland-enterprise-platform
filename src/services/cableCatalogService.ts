@@ -144,7 +144,10 @@ export function saveCableCatalog(
   }
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    const next = JSON.stringify(items);
+    // The same rows again say nothing: a page that reloads on this event would reload without end.
+    if (localStorage.getItem(STORAGE_KEY) === next) return;
+    localStorage.setItem(STORAGE_KEY, next);
     window.dispatchEvent(new CustomEvent('cableCatalogUpdated', { detail: items }));
   } catch (e) {
     console.error('Error saving cable catalog to localStorage:', e);

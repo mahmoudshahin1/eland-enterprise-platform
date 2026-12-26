@@ -314,7 +314,10 @@ export function saveDrumMaster(
     );
   }
   if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  const next = JSON.stringify(records);
+  // The same rows again say nothing: a page that reloads on this event would reload without end.
+  if (localStorage.getItem(STORAGE_KEY) === next) return;
+  localStorage.setItem(STORAGE_KEY, next);
   window.dispatchEvent(new CustomEvent('drumMasterUpdated', { detail: records }));
 }
 
