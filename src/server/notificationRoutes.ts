@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { resolveRequestActor } from './auth';
+import { resolveRequestActor, type RequestActor } from './auth';
+import { isSystemAdministrator } from '../domain/internalNavPolicy';
 import { listUserNotifications, markAllNotificationsRead, markNotificationRead } from './userNotificationService';
 import { drainEmailOutbox, listEmailOutbox, retryFailedEmail } from './emailOutboxService';
 import { DomainError } from '../platform/errors/domainError';
@@ -88,12 +89,22 @@ notificationRouter.post('/read-all', async (req, res) => {
   }
 });
 
+/** The outgoing mail holds every department's and every customer's messages: only the administrator reads it, sends it again or empties its queue. */
+export function mayUseOutgoingMail(actor: { id?: string; userType?: string; roles?: string[]; role?: string }): boolean {
+  return Boolean(actor.id) && actor.userType === 'internal' && isSystemAdministrator([...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])]);
+}
+
+function refusedOutgoingMail(actor: RequestActor, res: { status: (n: number) => { json: (b: unknown) => unknown } }): boolean {
+  if (mayUseOutgoingMail(actor)) return false;
+  if (!actor.id) res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+  else res.status(403).json({ error: 'The outgoing mail is for the administrator.', code: 'UNAUTHORIZED' });
+  return true;
+}
+
 notificationRouter.get('/emails', async (req, res) => {
   try {
     const actor = await actorFromRequest(req);
-    if (actor.userType === 'customer') {
-      return res.status(403).json({ error: 'Email outbox is internal-only.', code: 'UNAUTHORIZED' });
-    }
+    if (refusedOutgoingMail(actor, res)) return;
     const rows = await listEmailOutbox({
       entityId: typeof req.query.entityId === 'string' ? req.query.entityId : undefined,
       status: typeof req.query.status === 'string' ? req.query.status : undefined,
@@ -107,9 +118,7 @@ notificationRouter.get('/emails', async (req, res) => {
 notificationRouter.post('/emails/drain', async (req, res) => {
   try {
     const actor = await actorFromRequest(req);
-    if (actor.userType === 'customer') {
-      return res.status(403).json({ error: 'Email delivery is internal-only.', code: 'UNAUTHORIZED' });
-    }
+    if (refusedOutgoingMail(actor, res)) return;
     res.json(await drainEmailOutbox());
   } catch (err) {
     handleErr(err, res);
@@ -119,9 +128,7 @@ notificationRouter.post('/emails/drain', async (req, res) => {
 notificationRouter.post('/emails/:id/retry', async (req, res) => {
   try {
     const actor = await actorFromRequest(req);
-    if (actor.userType === 'customer') {
-      return res.status(403).json({ error: 'Email retry is internal-only.', code: 'UNAUTHORIZED' });
-    }
+    if (refusedOutgoingMail(actor, res)) return;
     const row = await retryFailedEmail(req.params.id);
     res.json({ email: row });
   } catch (err) {
