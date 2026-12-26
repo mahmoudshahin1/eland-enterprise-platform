@@ -126,6 +126,11 @@ describe('A forgotten password, by e-mail', { skip: !process.env.DATABASE_URL &&
     const issued = await issueAdminPasswordReset(userId, { id: 'admin', roles: ['SYSTEM_ADMINISTRATOR'], userType: 'internal', permissionCodes: ['ADMIN:USER:RESET_PASSWORD'] });
     process.env.NODE_ENV = env.NODE_ENV;
     assert.equal(issued.emailed, false);
+    // Whoever reads a code can sign in as that person: a role with this one right does not get it.
+    process.env.NODE_ENV = 'production';
+    const helper = await issueAdminPasswordReset(userId, { id: 'helper', roles: ['HELP_DESK'], userType: 'internal', permissionCodes: ['ADMIN:USER:RESET_PASSWORD'] });
+    process.env.NODE_ENV = env.NODE_ENV;
+    assert.equal(helper.resetToken, undefined);
     assert.equal((await post('/reset-password', { token: issued.resetToken, newPassword: second })).status, 200);
   });
 
@@ -147,6 +152,17 @@ describe('A forgotten password, by e-mail', { skip: !process.env.DATABASE_URL &&
       await close();
       assert.equal((await post('/reset-password', { token: code, newPassword: second })).status, 400);
       await assert.rejects(loginWithPassword(email, second));
+      await setUserLocked(userId, false, admin);
+    }
+  });
+
+  it('a lock in the same moment as a new password ends locked', async () => {
+    const admin = { id: 'admin', roles: ['SYSTEM_ADMINISTRATOR'], userType: 'internal' as const, permissionCodes: ['ADMIN:USER:RESET_PASSWORD', 'ADMIN:USER:LOCK'] };
+    for (const wait of [0, 40, 80, 120]) {
+      await issueAdminPasswordReset(userId, admin);
+      const code = codeIn((await mails())[0].bodyText);
+      await Promise.all([post('/reset-password', { token: code, newPassword: second }), new Promise((r) => setTimeout(r, wait)).then(() => setUserLocked(userId, true, admin))]);
+      assert.equal((await getPrisma()!.userAccount.findUniqueOrThrow({ where: { id: userId } })).isLocked, true, `${wait} ms`);
       await setUserLocked(userId, false, admin);
     }
   });

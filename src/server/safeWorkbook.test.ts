@@ -106,6 +106,30 @@ describe('Reading a workbook somebody sent', () => {
     assert.equal(refusal(otherStart), 'ZIP_SIZE_MISMATCH');
   });
 
+  it('short files that take the reader minutes, or fill the memory, are refused before it starts', () => {
+    const edited = (change: (sheet: string) => string) => workbookBytes([['Cable', 'Km'], ['NYY 4x70', 2]], (path, text) => (/sheet1/.test(path) ? change(text) : text));
+    const started = Date.now();
+    // Two counts of its parts, of which the reader takes the other one.
+    const twoCounts = Buffer.from(workbookBytes([['a']]));
+    twoCounts.writeUInt16LE(1, twoCounts.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 10);
+    assert.equal(refusal(twoCounts), 'INVALID_ZIP');
+    assert.equal(refusal(edited((x) => x.replace('<sheetData>', '<cols><col min="1" max="20000000" width="9"/></cols><sheetData>'))), 'UNSAFE_WORKBOOK');
+    assert.equal(refusal(edited((x) => x + '<sheetData>'.repeat(20_000))), 'UNSAFE_WORKBOOK');
+    assert.equal(refusal(Buffer.from(`<?xml version="1.0"?><Workbook>${'<!--'.repeat(50_000)}`)), 'UNSAFE_WORKBOOK');
+    assert.equal(refusal(Buffer.from('<?xml version="1.0"?><Workbook xmlns:ss="urn:x"><Worksheet ss:Name="a"><Table><Column ss:Span="5000000"/></Table></Worksheet></Workbook>')), 'UNSAFE_WORKBOOK');
+    const ods = XLSX.write(XLSX.read(workbookBytes([['a']]), { type: 'buffer' }), { type: 'buffer', bookType: 'ods' }) as Buffer;
+    assert.equal(refusal(ods), 'NOT_EXCEL');
+    assert.ok(Date.now() - started < 3_000);
+    // What programs do write is read: whole columns with a width, a format on an empty far cell, and a file that others save as .xls.
+    assert.equal(refusal(edited((x) => x.replace('<sheetData>', '<cols><col min="3" max="16384" width="9"/></cols><sheetData>'))), null);
+    assert.equal(refusal(edited((x) => x.replace('</sheetData>', '<row r="400"><c r="XFD400" s="0"/></row></sheetData>'))), null);
+    for (const bookType of ['xls', 'xlml', 'csv', 'xlsb'] as const) assert.equal(refusal(XLSX.write(XLSX.read(workbookBytes([['a', 1]]), { type: 'buffer' }), { type: 'buffer', bookType }) as Buffer), null, bookType);
+    // Several files of one request share one limit.
+    const left = { places: 5 };
+    readUploadedWorkbook(workbookBytes([['a', 'b'], [1, 2]]), { type: 'buffer' }, undefined, left);
+    assert.throws(() => readUploadedWorkbook(workbookBytes([['a', 'b'], [1, 2]]), { type: 'buffer' }, undefined, left), /too wide/);
+  });
+
   it('a sheet with a stray cell in the last column is refused with its place, not walked cell by cell', () => {
     const stray = (cell: string, ref: string) => workbookBytes([['Cable', 'Km'], ['NYY 4x70', 2]], (path, text) =>
       /sheet1/.test(path) ? text.replace(/<dimension[^>]*>/, `<dimension ref="${ref}"/>`).replace('</sheetData>', `<row r="${cell.replace(/\D/g, '')}"><c r="${cell}"><v>1</v></c></row></sheetData>`) : text);

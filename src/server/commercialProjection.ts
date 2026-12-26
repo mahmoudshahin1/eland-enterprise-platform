@@ -411,14 +411,14 @@ function customerInquiryLine(line: Row): Row {
 /** Whoever is not internal reads files as a customer does. */
 const CUSTOMER_READER: RequestActor = { userType: 'customer' };
 
-/** The offer of this request went out. A record that came without its quotations does not say so. */
-const offerWentOut = (inquiry: Row) => Array.isArray(inquiry.quotations) && inquiry.quotations.some((q) => isRow(q) && q.isCurrent !== false && isOfferIssued(q));
+/** An offer is being worked on inside for this request and has not gone out yet. */
+const offerIsNotOut = (inquiry: Row) => Array.isArray(inquiry.quotations) && inquiry.quotations.length > 0 && !inquiry.quotations.some((q) => isRow(q) && q.isCurrent !== false && isOfferIssued(q));
 
 function customerInquiry(inquiry: Row): Row {
   const out = pick(inquiry, CUSTOMER_INQUIRY_FIELDS);
-  const priced = offerWentOut(inquiry);
-  // The price of a request is worked out inside until its offer is issued: the customer reads it from then on.
-  if (!priced) for (const field of ['commercialProductsTotal', 'commercialOfferShipmentTotal'] as const) if (field in out) out[field] = null;
+  const notOut = offerIsNotOut(inquiry);
+  // The price of an offer is worked out inside until it is issued: the customer reads it from then on.
+  if (notOut) for (const field of ['commercialProductsTotal', 'commercialOfferShipmentTotal'] as const) if (field in out) out[field] = null;
   // The container study page shows no freight figure to this reader (3F question 8).
   out.freightHidden = true;
   if ('commercialMetadata' in inquiry) out.commercialMetadata = customerCommercialMetadata(
@@ -428,7 +428,7 @@ function customerInquiry(inquiry: Row): Row {
   projectNested(out, inquiry, 'attachments', (file) => pick(file, CUSTOMER_INQUIRY_FILE_FIELDS));
   projectNested(out, inquiry, 'lines', (line) => {
     const row = customerInquiryLine(line);
-    if (!priced) for (const field of ['commercialUnitPrice', 'commercialLineTotal']) if (field in row) row[field] = null;
+    if (notOut) for (const field of ['commercialUnitPrice', 'commercialLineTotal']) if (field in row) row[field] = null;
     return row;
   });
   projectNested(out, inquiry, 'quotations', (quotation) => {

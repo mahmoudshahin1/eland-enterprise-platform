@@ -57,6 +57,8 @@ function refusePartsLargerThanTheySay(bytes: Uint8Array): void {
   const end = file.lastIndexOf(END);
   if (end < 0 || end + 22 > file.length) throw unsafe();
   let cursor = file.readUInt32LE(end + 16);
+  const names: string[] = [];
+  const parts: Buffer[] = [];
   try {
     for (let left = file.readUInt16LE(end + 10); left > 0; left -= 1) {
       const method = file.readUInt16LE(cursor + 10);
@@ -70,58 +72,99 @@ function refusePartsLargerThanTheySay(bytes: Uint8Array): void {
       const sizesLater = (file.readUInt16LE(local + 6) & 8) !== 0 && localPacked === 0 && localSize === 0;
       if (file.readUInt16LE(local + 8) !== method || (!sizesLater && (localPacked !== packed || localSize !== size))) throw unsafe();
       if (method === 8) {
-        if (inflateRawSync(file.subarray(start), { maxOutputLength: Math.max(size, 1) }).length !== size) throw unsafe();
+        const part = inflateRawSync(file.subarray(start), { maxOutputLength: Math.max(size, 1) });
+        if (part.length !== size) throw unsafe();
+        parts.push(part);
       } else if (method !== 0 || packed !== size || start + size > file.length) {
         throw unsafe();
+      } else {
+        parts.push(file.subarray(start, start + size));
       }
+      names.push(file.toString('latin1', cursor + 46, cursor + 46 + file.readUInt16LE(cursor + 28)));
       cursor += 46 + file.readUInt16LE(cursor + 28) + file.readUInt16LE(cursor + 30) + file.readUInt16LE(cursor + 32);
     }
   } catch {
     // Larger than it says, damaged, or pointing outside the file.
     throw unsafe();
   }
+  if (!names.includes('[Content_Types].xml')) throw new ImportFileSecurityError('NOT_EXCEL', 'This is not an Excel file. Open it, save it as .xlsx and upload that one.');
+  names.forEach((name, i) => {
+    if (/\.xml$/i.test(name)) refuseSlowText(parts[i]);
+  });
+}
+
+/** The last column of Excel, and the last row. */
+const MAX_COLUMNS = 16_384;
+const MAX_ROWS = 1_048_576;
+
+/** Text the reader needs minutes for, or fills the memory with, though it is short: no program writes any of it. */
+function refuseSlowText(part: Buffer): void {
+  const refuse = () => new ImportFileSecurityError('UNSAFE_WORKBOOK', SAVE_AGAIN);
+  const count = (mark: string, most: number) => {
+    let seen = 0;
+    for (let at = part.indexOf(mark); at >= 0; at = part.indexOf(mark, at + mark.length)) if ((seen += 1) > most) throw refuse();
+    return seen;
+  };
+  // A sheet has its cells in one place; a second beginning makes the reader look through the rest again for each.
+  count('<sheetData', 1);
+  if (count('<!--', 1000) > count('-->', 1_000_000)) throw refuse();
+  // How far something reaches: columns, repeats, spans. Larger than a sheet is never meant.
+  for (const [mark, most] of [['<col ', MAX_COLUMNS], ['ss:Span=', MAX_ROWS], ['ss:Index=', MAX_ROWS], ['ss:Merge', MAX_ROWS], ['colspan=', MAX_COLUMNS], ['rowspan=', MAX_ROWS]] as const) {
+    for (let at = part.indexOf(mark); at >= 0; at = part.indexOf(mark, at + mark.length)) {
+      const numbers = part.toString('latin1', at, Math.min(part.length, at + 200)).split('>')[0].match(/\d{5,}(?=["'\s])/g) ?? [];
+      if (numbers.some((n) => Number(n) > most)) throw refuse();
+    }
+  }
 }
 
 /** Walking a sheet costs time for every empty place too, and one stray cell in the last column makes millions of them. */
-export const MAX_SHEET_PLACES = 5_000_000;
+export const MAX_SHEET_PLACES = 1_000_000;
+/** A Master Data import may be a long list. */
+const MAX_IMPORT_PLACES = 5_000_000;
 
-/** Sheets are walked from their first cell to their last: the range is brought back to the cells that are there, and a sheet that is still too wide is refused. */
-function holdRangesToTheirCells(book: XLSX.WorkBook): void {
-  let places = 0;
+/** What is left of the places one request may have walked, over all its files. */
+export interface PlacesLeft { places: number }
+
+/** Sheets are walked from their first cell to their last: the range is brought back to the cells that hold something, and a sheet that is still too wide is refused. */
+function holdRangesToTheirCells(book: XLSX.WorkBook, left: PlacesLeft): void {
   for (const [name, sheet] of Object.entries(book.Sheets ?? {})) {
-    if (!sheet?.['!ref']) continue;
-    const range = XLSX.utils.decode_range(sheet['!ref']);
-    const area = () => (range.e.r - range.s.r + 1) * (range.e.c - range.s.c + 1);
+    if (!sheet) continue;
+    const used = { r: 0, c: 0 };
     let last = '';
-    if (area() > 100_000) {
-      const used = { r: range.s.r, c: range.s.c };
-      for (const key of Object.keys(sheet)) {
-        if (key[0] === '!') continue;
-        const at = XLSX.utils.decode_cell(key);
-        if (at.c > used.c) last = key;
-        used.r = Math.max(used.r, at.r);
-        used.c = Math.max(used.c, at.c);
-      }
-      range.e = { r: Math.min(range.e.r, used.r), c: Math.min(range.e.c, used.c) };
-      sheet['!ref'] = XLSX.utils.encode_range(range);
+    for (const key of Object.keys(sheet)) {
+      const cell = sheet[key] as XLSX.CellObject;
+      // An empty place that only has a format (read when formulas are asked for) is not something written.
+      if (key[0] === '!' || (cell?.t === 'z' && !cell.f)) continue;
+      const at = XLSX.utils.decode_cell(key);
+      if (at.c > used.c) last = key;
+      used.r = Math.max(used.r, at.r);
+      used.c = Math.max(used.c, at.c);
     }
-    places += area();
-    if (places > MAX_SHEET_PLACES) {
-      throw new ImportFileSecurityError('SHEET_TOO_WIDE', `Sheet "${name.slice(0, 60)}" is too wide to read${last ? `: something is written far from the list, in cell ${last}` : ''}. Delete it, save the file and upload it again.`);
+    left.places -= (used.r + 1) * (used.c + 1);
+    if (left.places < 0 || used.c >= MAX_COLUMNS) {
+      throw new ImportFileSecurityError('SHEET_TOO_WIDE', `Sheet "${name.slice(0, 60)}" is too wide to read${last ? `: something is written far from the list, in cell ${last.slice(0, 12)}` : ''}. Delete it, save the file and upload it again.`);
     }
+    if (!sheet['!ref']) continue;
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    if ((range.e.r - range.s.r + 1) * (range.e.c - range.s.c + 1) <= 100_000) continue;
+    range.e = { r: Math.max(range.s.r, Math.min(range.e.r, used.r)), c: Math.max(range.s.c, Math.min(range.e.c, used.c)) };
+    sheet['!ref'] = XLSX.utils.encode_range(range);
   }
 }
 
 /** XLSX.read for a file from outside. Throws ImportFileSecurityError for a dangerous one; the reader's own error for one it cannot read. */
-export function readUploadedWorkbook(bytes: Uint8Array, options: XLSX.ParsingOptions, limits: ZipScanLimits = UPLOADED_WORKBOOK_LIMITS): XLSX.WorkBook {
+export function readUploadedWorkbook(bytes: Uint8Array, options: XLSX.ParsingOptions, limits: ZipScanLimits = UPLOADED_WORKBOOK_LIMITS, left: PlacesLeft = { places: MAX_SHEET_PLACES }): XLSX.WorkBook {
   if (opensAsZip(bytes)) {
     scanZipWithLimits(bytes, limits);
     refusePartsLargerThanTheySay(bytes);
+  } else if (bytes[0] !== 0xd0) {
+    // Not a zip and not an old .xls: CSV, or the web page and XML some programs save as .xls.
+    refuseSlowText(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   }
   const { result, error, touched } = keepingSharedObjects(() => XLSX.read(bytes, options));
   if (touched) throw new ImportFileSecurityError('UNSAFE_WORKBOOK', SAVE_AGAIN);
   if (error) throw error;
-  holdRangesToTheirCells(result!);
+  holdRangesToTheirCells(result!, left);
   return result!;
 }
 
@@ -129,7 +172,7 @@ export function readUploadedWorkbook(bytes: Uint8Array, options: XLSX.ParsingOpt
 export function openImportFile(bytes: Buffer, fileName: string): XLSX.WorkBook {
   try {
     validateImportFile(bytes, fileName);
-    return readUploadedWorkbook(bytes, { type: 'buffer' }, IMPORT_FILE_LIMITS);
+    return readUploadedWorkbook(bytes, { type: 'buffer' }, IMPORT_FILE_LIMITS, { places: MAX_IMPORT_PLACES });
   } catch (err) {
     throw err instanceof ImportFileSecurityError ? Object.assign(err, { http: 400 }) : err;
   }

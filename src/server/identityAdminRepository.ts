@@ -1,4 +1,4 @@
-import { IdentityStatus, IdentityUserType } from '@prisma/client';
+import { IdentityStatus, IdentityUserType, type Prisma } from '@prisma/client';
 import { lastRegionManagerRefusal } from './salesRegionCoverage';
 import { hashPassword, hashOpaqueToken, randomOpaqueToken } from '../domain/passwordService';
 import { requirePermission } from '../domain/rbacEngine';
@@ -315,12 +315,10 @@ export async function setUserActive(id: string, active: boolean, actor: RequestA
         status: active ? (prev.isLocked ? IdentityStatus.LOCKED : IdentityStatus.ACTIVE) : IdentityStatus.INACTIVE,
       },
     });
+    if (!active) await endOpenResetCodes(tx, id);
     return prev;
   });
-  if (!active) {
-    await revokeAllSessionsForUser(id);
-    await endOpenResetCodes(id);
-  }
+  if (!active) await revokeAllSessionsForUser(id);
   await writeAudit({
     actor,
     entity: 'UserAccount',
@@ -333,8 +331,8 @@ export async function setUserActive(id: string, active: boolean, actor: RequestA
 }
 
 /** A code that was sent before the administrator locked or closed the account does not open it again. */
-async function endOpenResetCodes(userId: string) {
-  await requirePrisma().passwordResetTicket.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
+async function endOpenResetCodes(tx: Prisma.TransactionClient, userId: string) {
+  await tx.passwordResetTicket.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
 }
 
 export async function setUserLocked(id: string, locked: boolean, actor: RequestActor) {
@@ -346,19 +344,20 @@ export async function setUserLocked(id: string, locked: boolean, actor: RequestA
   const prisma = requirePrisma();
   const previous = await prisma.userAccount.findUnique({ where: { id } });
   if (!previous) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
-  await prisma.userAccount.update({
-    where: { id },
-    data: {
-      isLocked: locked,
-      status: locked ? IdentityStatus.LOCKED : previous.isActive ? IdentityStatus.ACTIVE : IdentityStatus.INACTIVE,
-      // Also when it is locked here: an account locked by wrong passwords can be opened by its own reset, one the administrator locked cannot.
-      failedLoginAttempts: 0,
-    },
+  await prisma.$transaction(async (tx) => {
+    await lockUsersOrderedTx(tx, [id]);
+    if (locked) await endOpenResetCodes(tx, id);
+    await tx.userAccount.update({
+      where: { id },
+      data: {
+        isLocked: locked,
+        status: locked ? IdentityStatus.LOCKED : previous.isActive ? IdentityStatus.ACTIVE : IdentityStatus.INACTIVE,
+        // Also when it is locked here: an account locked by wrong passwords can be opened by its own reset, one the administrator locked cannot.
+        failedLoginAttempts: 0,
+      },
+    });
   });
-  if (locked) {
-    await revokeAllSessionsForUser(id);
-    await endOpenResetCodes(id);
-  }
+  if (locked) await revokeAllSessionsForUser(id);
   await writeAudit({
     actor,
     entity: 'UserAccount',
@@ -395,7 +394,8 @@ export async function issueAdminPasswordReset(id: string, actor: RequestActor) {
     message: emailed ? 'Password reset code e-mailed to the user.' : 'Password reset code shown to the administrator, to hand to the user (the code is not kept in the audit).',
   });
   // Without a mail service the code reaches the person only through the administrator, who sees it this once (owner decision 9, 26 December 2026).
-  const includeToken = !isResetMailReady() || includeAdminResetTokenInResponse();
+  // Only the system administrator: whoever reads the code can sign in as that person.
+  const includeToken = (!isResetMailReady() && actorHasRole(actor, SYSTEM_ADMIN_ROLE_CODE)) || includeAdminResetTokenInResponse();
   return {
     resetIssued: true,
     expiresInMinutes: 60,
@@ -419,6 +419,8 @@ export async function consumePasswordReset(token: string, newPassword: string) {
   }
   const passwordHash = await hashPassword(newPassword);
   await prisma.$transaction(async (tx) => {
+    // One after the other with a lock by the administrator, which ends the codes in its own step.
+    await lockUsersOrderedTx(tx, [ticket.userId]);
     // Taken first, and only while it is still open: the same code sent several times at once works for one of them.
     const taken = await tx.passwordResetTicket.updateMany({ where: { id: ticket.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
     if (taken.count !== 1) throw Object.assign(new Error('Invalid or expired password reset token.'), { code: 'VALIDATION_FAILED', http: 400 });

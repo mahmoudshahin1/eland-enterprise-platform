@@ -19,6 +19,7 @@
  */
 import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { Router } from 'express';
+import { rowsInSalesScope } from './salesRecordScope';
 import { DRAFT_QUOTATION_NUMBER_PREFIX, internalOfferNumberLabel } from '../domain/quotationDraftNumber';
 import type { PrismaClient } from '@prisma/client';
 import { DomainError, issue } from '../platform/errors/domainError';
@@ -218,7 +219,7 @@ async function opportunitiesWithActivity(prisma: Db, where: Record<string, unkno
 
 crmModuleRouter.get('/opportunities', async (req, res) => {
   try {
-    await requireInternal(req);
+    const actor = await requireInternal(req);
     const prisma = requirePrisma();
     const settings = await loadCrmSettings(prisma);
     const where: Record<string, unknown> = {};
@@ -230,7 +231,7 @@ crmModuleRouter.get('/opportunities', async (req, res) => {
     if (stage) where.stage = stage;
     const q = qs(req.query.q);
     if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { number: { contains: q, mode: 'insensitive' } }, { quotationNumber: { contains: q, mode: 'insensitive' } }, { customer: { name: { contains: q, mode: 'insensitive' } } }];
-    const rows = await opportunitiesWithActivity(prisma, where);
+    const rows = await rowsInSalesScope(actor, await opportunitiesWithActivity(prisma, where), (o) => o.inquiryId);
     const idle = new Set(idleOpportunities(rows, new Date(), settings).map((o) => o.id));
     res.json({
       opportunities: rows.map((o) => ({ ...o, effectiveProbability: stageProbability(o.stage, o.probability, settings), idle: idle.has(o.id) })),

@@ -9,7 +9,7 @@
  *   PATCH /api/crm/activities/:id/complete mark a task done
  */
 import { Router } from 'express';
-import { salesRecordWhere } from './salesRecordScope';
+import { rowsInSalesScope, salesRecordWhere } from './salesRecordScope';
 import { DomainError, issue } from '../platform/errors/domainError';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { assertCanManageInquiry } from './rbac';
@@ -121,7 +121,9 @@ crmRouter.get('/accounts/:customerId', async (req, res) => {
       take: 10,
       select: { id: true, inquiryNumber: true, status: true, projectName: true, createdAt: true },
     });
-    const opportunities = c.crmOpportunities.map((o) => ({ ...o, estimatedValue: toNum(o.estimatedValue) }));
+    const open = await rowsInSalesScope(actor, c.crmOpportunities, (o) => o.inquiryId);
+    const hidden = new Set(c.crmOpportunities.filter((o) => !open.includes(o)).map((o) => o.id));
+    const opportunities = open.map((o) => ({ ...o, estimatedValue: toNum(o.estimatedValue) }));
     res.json({
       account: {
         id: c.id,
@@ -134,7 +136,7 @@ crmRouter.get('/accounts/:customerId', async (req, res) => {
       },
       contacts: c.contacts.map((p) => ({ id: p.id, name: p.name, isPrimary: p.isPrimary, email: p.email ?? null, phone: p.phone ?? null })),
       opportunities,
-      activities: c.crmActivities,
+      activities: c.crmActivities.filter((a) => !a.opportunityId || !hidden.has(a.opportunityId)),
       inquiries,
       summary: summariseOpportunities(opportunities),
     });

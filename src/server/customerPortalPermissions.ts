@@ -54,6 +54,7 @@ export async function resolveCustomerPortalPermissions(actor: RequestActor): Pro
 export function customerRightFor(method: string, path: string): CustomerPortalPermissionCode | null {
   if (/^\/(quotations|commercial-commitments|sales-orders|sales-agreements|agreement-releases|v2\/customer-financial-offers)(\/|$)/.test(path)) return 'CUSTOMER_PORTAL:QUOTATION:VIEW';
   if (/^\/(v2\/)?inquiries\/[^/]+\/(quotations?|customer-financial-offer)(\/|$)/.test(path)) return 'CUSTOMER_PORTAL:QUOTATION:VIEW';
+  if (/^\/(inquiry-lifecycle|custom-cable-requests\/inquiry)\//.test(path)) return 'CUSTOMER_PORTAL:INQUIRY:VIEW';
   if (!/^\/(v2\/)?inquiries(\/|$)/.test(path)) return null;
   if (method === 'GET' || method === 'HEAD') return 'CUSTOMER_PORTAL:INQUIRY:VIEW';
   return /^\/(v2\/)?inquiries(\/[^/]+\/copy)?$/.test(path) ? 'CUSTOMER_PORTAL:INQUIRY:CREATE' : 'CUSTOMER_PORTAL:INQUIRY:UPDATE';

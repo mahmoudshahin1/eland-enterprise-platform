@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { ImportFileSecurityError } from '../../services/importFileSecurity';
-import { readUploadedWorkbook } from '../safeWorkbook';
+import { readUploadedWorkbook, type PlacesLeft } from '../safeWorkbook';
 import type { RequestActor } from '../auth';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
@@ -104,6 +104,7 @@ export async function storedMaterialCodes(): Promise<Map<string, string>> {
 
 /** Reads the Excel files C2 makes: each cable once, and the files that gave none with the reason. Nothing is written. */
 export async function readCableFiles(files: unknown, storedCode: ReadonlyMap<string, string>): Promise<{ cables: ReadCableFile[]; notRead: NotTakenCable[]; hash: string; count: number; template: { fileName?: unknown; contentBase64?: unknown } | null }> {
+  const left: PlacesLeft = { places: 5_000_000 };
   const sent = (Array.isArray(files) ? files : []) as Array<{ fileName?: unknown; contentBase64?: unknown }>;
   if (sent.length === 0) throw issue('VALIDATION_FAILED', 'Choose the Excel files.');
   if (sent.length > BOM_FILES_MAX) throw issue('VALIDATION_FAILED', `At most ${BOM_FILES_MAX} files are uploaded at once; ${sent.length} were sent.`);
@@ -125,7 +126,9 @@ export async function readCableFiles(files: unknown, storedCode: ReadonlyMap<str
     hash.update(bytes);
     let workbook: XLSX.WorkBook;
     try {
-      workbook = readUploadedWorkbook(bytes, { type: 'buffer' });
+      // Many files in one request: the server answers others between them, and all of them together have one limit.
+      await new Promise((resolve) => setImmediate(resolve));
+      workbook = readUploadedWorkbook(bytes, { type: 'buffer' }, undefined, left);
     } catch (err) {
       leaveOut(err instanceof ImportFileSecurityError ? err.message : 'It could not be read as an Excel workbook.');
       continue;

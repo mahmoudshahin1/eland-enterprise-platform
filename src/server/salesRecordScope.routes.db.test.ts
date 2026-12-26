@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { createCostFixture, type CostFixture } from '../testSupport/customerCostFixture';
 import { signTestToken, type RequestActor } from './auth';
+import { recordsNamedBy } from './accessGate';
 import { deleteSalesTeams, joinSalesTeam, testPerson } from './costingDoneTestFixture';
 import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
@@ -61,7 +62,8 @@ describe('A quotation\'s records are closed to Sales of another region', { skip:
     const template = (await prisma.workflowTemplate.findFirst()) ?? (await prisma.workflowTemplate.create({ data: { code: stamp, name: stamp, version: 1 } as never }));
     const instance = await prisma.workflowInstance.create({ data: { templateId: template.id, templateCode: template.code, templateVersion: template.version, entityType: 'CommercialInquiry', entityId: v2.id, currentStepCode: 'SALES_REVIEW' } });
     const task = await prisma.workflowTask.create({ data: { instanceId: instance.id, stepCode: 'SALES_REVIEW', title: stamp } as never });
-    Object.assign(id, ids, { group: group.id, study: study.id, cableRequest: cableRequest.id, case: serviceCase.id, instance: instance.id, task: task.id, number: v2.inquiryNumber });
+    const opportunity = await prisma.crmOpportunity.create({ data: { number: `OPP-${stamp}`, name: stamp, customerId: v2.customerMasterId!, inquiryId: v2.id } as never });
+    Object.assign(id, ids, { opportunity: opportunity.id, group: group.id, study: study.id, cableRequest: cableRequest.id, case: serviceCase.id, instance: instance.id, task: task.id, number: v2.inquiryNumber });
 
     const { app } = await import('../../server');
     server = app.listen(0, '127.0.0.1');
@@ -81,7 +83,7 @@ describe('A quotation\'s records are closed to Sales of another region', { skip:
     ['/inquiries', id.v2Inquiry], ['/inquiries', id.number], ['/v2/inquiries', id.v2Inquiry], ['/quotation-flow/quotations', id.v2Inquiry],
     ['/quotations', id.v2Quotation], ['/commercial-commitments', id.commitment], ['/sales-orders', id.salesOrder], ['/order-release', id.salesOrder],
     ['/sales-agreements', id.agreement], ['/agreement-releases', id.release], ['/v2/customer-financial-offers', id.offer], ['/v2/financial-offer-snapshots', id.offer],
-    ['/v2/shipment-groups', id.group], ['/v2/container-studies', id.study], ['/custom-cable-requests', id.cableRequest], ['/customer-service/cases', id.case],
+    ['/v2/shipment-groups', id.group], ['/v2/container-studies', id.study], ['/custom-cable-requests', id.cableRequest], ['/customer-service/cases', id.case], ['/crm/opportunities', id.opportunity], ['/crm/opportunities', `OPP-${stamp}`],
     ['/v2/workflows/instances', id.instance], ['/v2/workflows/by-entity/CommercialInquiry', id.v2Inquiry], ['/inquiry-lifecycle', id.v2Inquiry], ['/customer-service/references/inquiries', `${id.v2Inquiry}/lines`],
   ];
 
@@ -111,7 +113,8 @@ describe('A quotation\'s records are closed to Sales of another region', { skip:
       ['POST', '/commercial-commitments', { quotationId: id.v2Quotation }], ['POST', '/commercial-commitments', { quotationRevisionId: id.v2Quotation }],
       ['POST', '/v2/container-studies', { inquiryId: id.v2Inquiry }], ['POST', '/v2/shipment-cost-snapshots', { shipmentGroupId: id.group }],
       ['POST', '/v2/financial-offer-snapshots', { inquiryId: [id.v2Inquiry] }], ['POST', '/customer-service/cases', { inquiryLineId: id.v2Line }],
-      ['POST', `/customer-service/cases/${id.case}/comments`, { body: 'x' }], ['POST', `/custom-cable-requests/${id.cableRequest}/comments`, { body: 'x' }],
+      ['POST', `/customer-service/cases/${id.case}/comments`, { body: 'x' }], ['PATCH', `/crm/opportunities/${id.opportunity}`, { stage: 'LOST' }], ['POST', `/crm/opportunities/${id.opportunity}/create-inquiry`, {}],
+      ['POST', `/custom-cable-requests/${id.cableRequest}/comments`, { body: 'x' }],
       ['POST', `/commercial/clarifications/threads/${id.thread}/messages`, { body: 'x' }],
       ['POST', `/v2/workflows/tasks/${id.task}/complete`, {}], ['POST', `/v2/workflows/instances/${id.instance}/cancel`, {}],
       ['POST', '/v2/workflows/start', { templateCode: 'STANDARD', entityType: 'CommercialInquiry', entityId: id.v2Inquiry }],
@@ -134,7 +137,8 @@ describe('A quotation\'s records are closed to Sales of another region', { skip:
     const lists: Array<[string, () => string]> = [
       ['/quotations', () => id.v2Quotation], ['/commercial-commitments', () => id.commitment], ['/sales-orders', () => id.salesOrder], ['/sales-agreements', () => id.agreement],
       ['/order-release', () => id.salesOrder], ['/customer-service/cases?pageSize=50', () => id.case], ['/customer-service/cases?pageSize=50', () => `CS2-${stamp}`],
-      [`/customer-service/references/inquiries?q=${encodeURIComponent(id.number)}`, () => id.v2Inquiry], [`/crm/accounts/${fixture.a.customerId}`, () => id.number], ['/v2/workflows/my-tasks', () => id.task],
+      [`/customer-service/references/inquiries?q=${encodeURIComponent(id.number)}`, () => id.v2Inquiry], [`/crm/accounts/${fixture.a.customerId}`, () => id.number], ['/v2/workflows/my-tasks', () => id.task], ['/crm/opportunities', () => id.opportunity], [`/crm/accounts/${fixture.a.customerId}`, () => id.opportunity],
+      [`/customer-service/cases?pageSize=50&q=${stamp}`, () => id.case],
     ];
     const wrong: string[] = [];
     for (const [path, mark] of lists) {
@@ -161,7 +165,26 @@ describe('A quotation\'s records are closed to Sales of another region', { skip:
     }
     assert.deepEqual(wrong, []);
     assert.deepEqual(await costsIn('engineer', pages[0]), []);
+    // The margin under its other names: a percentage, the price before it, the reasons written beside it.
+    for (const path of pages) assert.doesNotMatch((await ask('finance', 'GET', path)).text, /"(percentageValue|baseSellingPrice|resolutionReason|approvalReason|freightAtCost)":(?!null)/, path);
     for (const who of ['rep', 'admin']) assert.ok((await Promise.all(pages.slice(0, 7).map((path) => costsIn(who, path)))).flat().length > 0, who);
+  });
+
+  it('a customer who searches the service cases finds only their own company\'s', async () => {
+    tokens.owner = fixture.a.token;
+    tokens.stranger = fixture.b.token;
+    tokens.vip = fixture.vip.token;
+    const total = async (who: string) => (JSON.parse((await ask(who, 'GET', `/customer-service/cases?q=${stamp}`)).text) as { total: number }).total;
+    assert.deepEqual([await total('owner'), await total('stranger'), await total('vip')], [2, 0, 0]);
+  });
+
+  it('every name and every kind of page is one the gate knows', () => {
+    const kinds = (path: string, body: object = {}) => recordsNamedBy(path, {}, body).map((r) => r.kind);
+    for (const [name, kind] of Object.entries({ inquiryId: 'inquiry', sourceInquiryId: 'inquiry', inquiryLineIds: 'line', quotationId: 'quotation', quotationRevisionId: 'quotation', hostQuotationId: 'quotation', salesOrderId: 'order', agreementId: 'agreement', salesAgreementId: 'agreement', commitmentId: 'commitment', containerStudyId: 'study', containerStudyResultId: 'studyResult', shipmentGroupId: 'group', shipmentCostSnapshotIds: 'shipmentCost', technicalOfficeRequestId: 'cableRequest' })) {
+      assert.deepEqual(kinds('/x', { [name]: 'a' }), [kind], name);
+      assert.deepEqual(kinds('/x', { [name]: ['a', 'b'] }), [kind, kind], name);
+    }
+    for (const [path, kind] of Object.entries({ '/sales-orders/by-inquiry/a': 'inquiry', '/rfq-intake/inquiries/a/commit': 'inquiry', '/custom-cable-requests/inquiry/a/status': 'inquiry', '/sales-orders/from-quotation/a': 'quotation', '/sales-agreements/from-quotation/a': 'quotation', '/v2/shipment-cost-snapshots/a': 'shipmentCost', '/v2/container-study-results/a/shipment-cost-snapshot': 'studyResult', '/commercial/clarifications/threads/a/messages': 'thread' })) assert.deepEqual(kinds(path), [kind], path);
   });
 
   it('the file of material prices is for Costing and Procurement, a role made in Administration opens nothing more to a department', async () => {

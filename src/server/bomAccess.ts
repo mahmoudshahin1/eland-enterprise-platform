@@ -190,7 +190,7 @@ function withoutScrapChoices(value: unknown): unknown {
 
 /** A commercial record for this reader. Costing's scrap choice is stored in the quotation's own metadata, by material code: Sales does not receive it, at any depth. Of the freight Sales reads the amount, not the rates. */
 export function commercialRecordFor<T>(actor: RequestActor, record: T): T {
-  const kept = readsCosts(actor) ? record : (withoutCosts(record) as T);
+  const kept = actor.userType !== 'internal' || readsCosts(actor) ? record : (withoutCosts(record) as T);
   return bomClosedToSales(actor) ? (withoutScrapChoices(kept) as T) : kept;
 }
 
@@ -205,11 +205,14 @@ const PRICE_OF_SHIPPING_KEY = /freight|shipping|shipment|delivery/i;
 const isAmount = (value: unknown) =>
   typeof value === 'number' || (typeof value === 'string' && /^-?[\d.,]+%?$/.test(value.trim())) || (typeof value === 'object' && value !== null && typeof (value as { toFixed?: unknown }).toFixed === 'function');
 
+/** Beside a selling price these give the margin away under other names. */
+const MARGIN_BY_ANOTHER_NAME: ReadonlySet<string> = new Set(['percentageValue', 'baseSellingPrice', 'resolutionReason', 'approvalReason', 'freightAtCost', 'pricingRuleType']);
+
 /** Every amount that is a cost or a margin goes, at any depth. Names, states and ids stay: the pages show how far Costing is. */
 function withoutCosts(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutCosts);
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, COST_KEY.test(key) && !PRICE_OF_SHIPPING_KEY.test(key) && isAmount(item) ? null : withoutCosts(item)]));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, MARGIN_BY_ANOTHER_NAME.has(key) ? null : COST_KEY.test(key) && !PRICE_OF_SHIPPING_KEY.test(key) && isAmount(item) ? null : withoutCosts(item)]));
 }
 
 /** The header's own metal prices are for whoever fills the header to complete: those messages stay word for word (the page looks for them). */

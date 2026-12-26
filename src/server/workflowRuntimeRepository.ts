@@ -1127,11 +1127,13 @@ export async function listMyWorkflowTasks(actor: RequestActor) {
       },
     },
     orderBy: { createdAt: 'asc' },
-    take: 50,
+    // Looked through for the ones this person may open; the page shows 50.
+    take: 200,
   });
 
   const scoped = [];
   for (const task of tasks) {
+    if (scoped.length === 50) break;
     try {
       await assertWorkflowScope(actor, task.instance);
       scoped.push(task);

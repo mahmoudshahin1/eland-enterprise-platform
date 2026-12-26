@@ -63,7 +63,9 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
     hasSalesQuotations: hasPermission('salesQuotations'),
   });
 
-  const view = parseFulfillmentWorkspaceView(searchParams.get('view'));
+  const mayOrderDirect = isSalesManagement(currentUser?.roles ?? []);
+  const asked = parseFulfillmentWorkspaceView(searchParams.get('view'));
+  const view = asked === 'direct-mts' && !mayOrderDirect ? 'orders' : asked;
   const selectedId = searchParams.get('id');
 
   const setView = (next: FulfillmentWorkspaceView) => {
@@ -103,7 +105,6 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
     );
   }
 
-  const mayOrderDirect = isSalesManagement(currentUser?.roles ?? []);
   const detail: DetailMode = selectedId
     ? { kind: view === 'agreements' ? 'agreement' : 'order', id: selectedId }
     : null;

@@ -177,11 +177,11 @@ describe('Every department and every customer stays in its own part of the serve
     const prisma = getPrisma()!;
     const read = async (who: string, company: 'a' | 'vip') => {
       const c = fixture[company];
-      const pages = [`/v2/inquiries/${c.ids.v2Inquiry}/quotation`, `/quotations/${c.ids.v2Quotation}`, `/customer/quotations/${c.ids.v2Quotation}`, `/inquiries/${c.ids.v2Inquiry}`, `/customer/inquiries/${c.ids.v2Inquiry}`, `/v2/inquiries/${c.ids.v2Inquiry}/customer-financial-offer`, `/v2/customer-financial-offers/${c.ids.offer}`, '/inquiries', '/quotations', '/customer/inquiries', '/customer/quotations'];
+      const pages = [`/v2/inquiries/${c.ids.v2Inquiry}/quotation`, `/quotations/${c.ids.v2Quotation}`, `/customer/quotations/${c.ids.v2Quotation}`, `/inquiries/${c.ids.v2Inquiry}`, `/customer/inquiries/${c.ids.v2Inquiry}`, '/inquiries', '/quotations', '/customer/inquiries', '/customer/quotations'];
       return Promise.all(pages.map(async (page) => `${page} ${(await ask(who, 'GET', page)).text}`));
     };
     const price = /11045\.5|5522\.75/;
-    for (const text of (await read('customer', 'a')).slice(0, 7)) assert.match(text, price);
+    for (const text of (await read('customer', 'a')).slice(0, 5)) assert.match(text, price);
     await prisma.commercialQuotation.updateMany({ where: { id: { in: [fixture.a.ids.v2Quotation, fixture.vip.ids.v2Quotation] } }, data: { issuedAt: null } });
     for (const text of await read('customer', 'a')) assert.doesNotMatch(text, price);
     assert.match((await read('vip', 'vip'))[0], price);

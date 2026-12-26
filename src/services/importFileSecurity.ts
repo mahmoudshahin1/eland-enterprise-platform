@@ -61,6 +61,10 @@ export function scanZipWithLimits(bytes: Uint8Array, limits: ZipScanLimits): Zip
   }
   if (eocd < 0) throw new ImportFileSecurityError('INVALID_ZIP', 'The Excel file has no valid ZIP end record.');
   const entries = readU16(bytes, eocd + 10);
+  // A file in one piece says the same count twice and has no other disk. Another reader may go by the other count.
+  if (readU16(bytes, eocd + 8) !== entries || readU32(bytes, eocd + 4) !== 0) {
+    throw new ImportFileSecurityError('INVALID_ZIP', 'The workbook ZIP directory is invalid.');
+  }
   const centralSize = readU32(bytes, eocd + 12);
   const centralOffset = readU32(bytes, eocd + 16);
   if (entries > limits.maxZipEntries) {

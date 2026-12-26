@@ -534,7 +534,7 @@ async function staffWhere(actor: RequestActor): Promise<Prisma.CustomerServiceCa
     AND: [
       { OR: [{ inquiryId: null }, { inquiry: { is: open } }] },
       { OR: [{ quotationId: null }, { quotation: { is: { inquiry: { is: open } } } }] },
-      { OR: [{ salesOrderId: null }, { salesOrder: { is: { quotation: { is: { inquiry: { is: open } } } } } }] },
+      { OR: [{ salesOrderId: null }, { salesOrder: { is: { OR: [{ quotationId: null }, { quotation: { is: { inquiry: { is: open } } } }] } } }] },
     ],
   };
 }
@@ -586,7 +586,8 @@ export async function listCustomerServiceCases(
   const pageSize = Math.min(50, Math.max(1, query.pageSize || 5));
   const status = query.status && isCustomerServiceCaseStatus(query.status) ? query.status : statusForCaseTab(query.tab);
   const where: Prisma.CustomerServiceCaseWhereInput = {
-    ...(actor.userType === 'customer' ? customerWhere(scope) : await staffWhere(actor)),
+    // Beside the search and never spread into it: both are written with OR, and the second would take the place of the first.
+    AND: [actor.userType === 'customer' ? customerWhere(scope) : await staffWhere(actor)],
     ...(status ? { status } : {}),
     ...(query.categoryId ? { categoryId: query.categoryId } : {}),
     ...(query.dateFrom || query.dateTo

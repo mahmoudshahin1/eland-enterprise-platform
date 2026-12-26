@@ -151,7 +151,7 @@ const isOutsideTheTable = (roles: readonly string[]) => roles.includes('SYSTEM_A
 /** Costs and margins: Costing works them out, Sales reads those of its own quotations (salesRecordScope.ts). The other departments work without them. */
 export function maySeeCosts(roleCodes: readonly string[]): boolean {
   const roles = normalizeRoleCodes(roleCodes);
-  return isOutsideTheTable(roles) || roles.some((r) => ([...COSTING, ...SALES] as string[]).includes(r));
+  return !roles.some((r) => KNOWN_STAFF_ROLES.has(r)) || isOutsideTheTable(roles) || roles.some((r) => ([...COSTING, ...SALES] as string[]).includes(r));
 }
 
 /** What a Sales manager does and a representative does not: the CRM's settings and targets, and a direct order, which sets its own price. */

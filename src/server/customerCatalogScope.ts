@@ -1,3 +1,4 @@
+import { likeLiteral } from './likeLiteral';
 import { issue } from '../platform/errors/domainError';
 import { cableVisibleTo } from '../domain/cableVisibility';
 import { getPrisma } from './db';
@@ -45,7 +46,7 @@ export async function assertCableOpenToCustomer(actor: { userType?: string; cust
   const number = materialNumber?.trim();
   if (actor.userType === 'internal' || !number) return;
   const cable = await getPrisma()?.cableMaster.findFirst({
-    where: { materialNumber: { equals: number, mode: 'insensitive' } },
+    where: { materialNumber: { equals: likeLiteral(number), mode: 'insensitive' } },
     select: { visibilityScope: true, ownerCustomerId: true },
   });
   if (cable && !cableVisibleTo(cable, actor.customerMasterIds ?? [])) throw issue('UNAUTHORIZED', 'This cable is not in your catalog.');

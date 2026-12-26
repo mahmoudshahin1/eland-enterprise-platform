@@ -1,3 +1,4 @@
+import { likeLiteral } from './likeLiteral';
 import jwt from 'jsonwebtoken';
 import { getPrisma } from './db';
 import { isDemoFallbackAllowed } from './demoMode';
@@ -469,10 +470,6 @@ function samePassword(expected: string | undefined, given: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** A search that ignores letter case reads _ and % as "any letter": written this way they mean themselves, so a_b@… never finds axb@…. */
-export function likeLiteral(text: string): string {
-  return text.replace(/[\\%_]/g, '\\$&');
-}
 
 export async function loginWithPassword(emailOrUsername: string, password: string, ip?: string) {
   const prisma = getPrisma();

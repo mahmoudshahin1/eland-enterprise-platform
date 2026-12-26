@@ -71,7 +71,7 @@ describe('Who may call which part of the server', () => {
     const both = ['SALES_REPRESENTATIVE', 'REGIONAL_ADVISOR'];
     assert.equal(decideAccess({ signedIn: true, userType: 'internal', roles: both }, 'GET', '/costing/1').allowed, false);
     assert.equal(maySeeMaterialPrices(both), false);
-    assert.equal(maySeeCosts([]), false);
+    assert.equal(maySeeCosts(['FINANCE_MANAGER', 'REGIONAL_ADVISOR']), false);
     assert.equal(may('REGIONAL_ADVISOR', 'GET', '/costing/1'), true);
     assert.equal(decideAccess({ signedIn: true, userType: 'internal', roles: ['costing user'] }, 'GET', '/costing/1').allowed, true);
   });

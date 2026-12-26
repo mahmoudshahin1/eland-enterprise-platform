@@ -10,7 +10,8 @@ import { getPrisma } from './db';
 import { enqueueEmail } from './emailOutboxService';
 import { readMailConfig } from './email/mailConfig';
 import { PASSWORD_MAIL_EVENT } from './email/passwordMail';
-import { LOGIN_LOCK_THRESHOLD, likeLiteral, writeAudit } from './identityService';
+import { LOGIN_LOCK_THRESHOLD, writeAudit } from './identityService';
+import { likeLiteral } from './likeLiteral';
 
 export const RESET_CODE_MINUTES = 30;
 /** One mail per person in this time, however often the button is pressed. */

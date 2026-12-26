@@ -11,7 +11,7 @@ import { getPrisma } from './db';
 import { OTHER_SALES_OWNER_MESSAGE, isLimitedToSales, maySalesUseInquiry, type SalesScopeMode } from './salesRecordScope';
 
 type RecordKind =
-  | 'inquiry' | 'line' | 'quotation' | 'order' | 'agreement' | 'commitment' | 'release' | 'study' | 'studyResult' | 'group' | 'shipmentCost' | 'financialOffer' | 'cableRequest' | 'thread' | 'case';
+  | 'inquiry' | 'line' | 'quotation' | 'order' | 'agreement' | 'commitment' | 'release' | 'study' | 'studyResult' | 'group' | 'shipmentCost' | 'financialOffer' | 'cableRequest' | 'thread' | 'case' | 'opportunity';
 type NamedRecord = { kind: RecordKind; id: string };
 
 /** The part of a path that names a quotation, or a record made from one. The group is the id. */
@@ -37,6 +37,7 @@ const RECORD_PATHS: ReadonlyArray<readonly [RegExp, NamedRecord['kind']]> = [
   [/^\/custom-cable-requests\/([^/]+)/i, 'cableRequest'],
   [/^\/commercial\/clarifications\/threads\/([^/]+)/i, 'thread'],
   [/^\/customer-service\/cases\/([^/]+)/i, 'case'],
+  [/^\/crm\/opportunities\/([^/]+)/i, 'opportunity'],
 ];
 
 /** The names under which a query or a body points at one of these records. */
@@ -60,8 +61,8 @@ const MOST_RECORDS = 200;
 const OWN_RULE = /^\/quotation-flow\/quotations\/[^/]+\/(take-ownership|sales-owner)$/i;
 /** Requests that send data only to have it worked out: nothing is stored, so the rule for reading decides. */
 const CALCULATES = /\/(preview|candidates|validate|context|check)$/i;
-/** Customer service is teamwork of a region: a colleague answers the case of a quotation that is not their own. */
-const REGION_WORK = /^\/customer-service(\/|$)/i;
+/** Customer service and the CRM are teamwork of a region: a colleague answers the case, or moves the opportunity, of a quotation that is not their own. */
+const REGION_WORK = /^\/(customer-service|crm)(\/|$)/i;
 
 function decoded(value: string): string | null {
   try {
@@ -106,6 +107,8 @@ async function inquiryOf(record: NamedRecord): Promise<string | null> {
       const thread = await prisma.technicalClarificationThread.findUnique({ where: { id }, select: { inquiryId: true, quotation: { select: { inquiryId: true } }, inquiryLine: { select: { inquiryId: true } } } });
       return thread?.inquiryId ?? thread?.quotation?.inquiryId ?? thread?.inquiryLine?.inquiryId ?? null;
     }
+    case 'opportunity':
+      return (await prisma.crmOpportunity.findFirst({ where: { OR: [{ id }, { number: id }] }, select: { inquiryId: true } }))?.inquiryId ?? null;
     case 'case': {
       const row = await prisma.customerServiceCase.findFirst({ where: { OR: [{ id }, { caseNumber: id }] }, select: { inquiryId: true, quotation: { select: { inquiryId: true } }, salesOrder: { select: { inquiryId: true } } } });
       return row?.inquiryId ?? row?.quotation?.inquiryId ?? row?.salesOrder?.inquiryId ?? null;
