@@ -25,15 +25,18 @@ interface Props {
   paged: boolean;
   /** The import has drum rows or cable drum lists waiting: the buttons then say what they take. */
   hasDrums: boolean;
+  /** Uploaded on a quotation: the buttons say Add to master and Return to engineer. */
+  ofQuotation?: boolean;
   onApprove: () => void;
   onReject: (reason: string) => Promise<void>;
   children?: React.ReactNode;
 }
 
-export const CableImportDecide: React.FC<Props> = ({ busy, reviewed, reviewFailed, waiting, picked, anyPicked, opened, openAllUpTo, paged, hasDrums, onApprove, onReject, children }) => {
+export const CableImportDecide: React.FC<Props> = ({ busy, reviewed, reviewFailed, waiting, picked, anyPicked, opened, openAllUpTo, paged, hasDrums, ofQuotation, onApprove, onReject, children }) => {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const label = (verb: 'Approve' | 'Reject') => {
+    if (ofQuotation) return `${verb === 'Approve' ? 'Add to master' : 'Return to engineer'} (${anyPicked ? total(picked) : `all ${total(waiting)}`})`;
     if (!hasDrums) return anyPicked ? `${verb} the ${total(picked)} picked` : `${verb} all ${total(waiting)}`;
     const amount = anyPicked ? picked : waiting;
     return `${verb} ${anyPicked ? 'the picked' : 'all'}: ${importCounts(amount.cables, amount.drums, amount.lists) || 'none waiting'}`;
@@ -73,12 +76,12 @@ export const CableImportDecide: React.FC<Props> = ({ busy, reviewed, reviewFaile
       {rejecting && (
         <div className="space-y-1" data-testid="cable-import-reject-form">
           <label className="block text-[12px] font-semibold">
-            Why do you reject it? (needed, in English)
+            {ofQuotation ? 'Why do you return it?' : 'Why do you reject it?'} (needed, in English)
             <textarea className="eq-input mt-1" rows={2} aria-label="Reason for rejecting" value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <div className="flex gap-2">
             <button type="button" className="eq-btn2" disabled={busy || !reason.trim()} data-testid="cable-import-reject-confirm" onClick={() => void onReject(reason.trim()).then(close)}>
-              Reject
+              {ofQuotation ? 'Return to engineer' : 'Reject'}
             </button>
             <button type="button" className="eq-btn3" onClick={close}>
               Cancel

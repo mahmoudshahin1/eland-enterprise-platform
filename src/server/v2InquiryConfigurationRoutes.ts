@@ -917,6 +917,7 @@ v2InquiryConfigurationRouter.get('/:id/drum-schedule/pdf', async (req, res) => {
     }
     const inquiryRow = await prisma.commercialInquiry.findUnique({ where: { id: req.params.id }, select: { inquiryNumber: true } });
     const pdf = await renderDrumSchedulePdf({
+      packing: !isVipFastTrackOffer({ commercialMetadata: header?.commercialMetadata }),
       // The number appears once the offer is issued; a draft offer's schedule reads "Draft".
       quotationNumber: issuedOfferNumber(quotation) ?? '',
       versionNo: quotation.versionNo,

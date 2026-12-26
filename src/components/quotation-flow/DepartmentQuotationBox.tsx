@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CableMarks } from './CableMarks';
 import { PriceRequestsPanel } from './PriceRequestsPanel';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { ChevronRight, RefreshCw } from 'lucide-react';
@@ -336,6 +337,7 @@ export const DepartmentQuotationBox: React.FC<{
           }}
         />
       )}
+      {detail && <CableMarks token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} onPriceAgain={afterPreview.length > 0 ? () => setReloadKey((k) => k + 1) : undefined} />}
       {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
       {detail && afterPreview.length > 0 && (
         <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} changeKey={liveChange} actions={afterPreview} onAction={setAction} />

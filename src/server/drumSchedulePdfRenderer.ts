@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { NOT_ENTERED, drumSizeText, packingTypeOf } from '../domain/packingType';
 import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { drumTypeLabelFromCode, type DrumScheduleDocument, type DrumScheduleSection } from '../domain/drumScheduleDocument';
@@ -36,6 +37,8 @@ export interface DrumSchedulePdfInput {
   inquiryNumber?: string | null;
   /** Cable facts per line number (for weights and drum fill). */
   cables?: Record<number, DrumScheduleCableFacts>;
+  /** Shows each drum's Packing Type and flange x barrel x width. Off for a VIP (Eland) quotation, whose schedule stays as it is. */
+  packing?: boolean;
 }
 
 const NAVY = '#003D7C';
@@ -307,7 +310,8 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
 
     const columns: Column[] = [
       { key: 'code', label: 'Drum code', w: 62, align: 'left' },
-      { key: 'type', label: 'Type', w: 52, align: 'left' },
+      { key: 'type', label: input.packing ? 'Packing type' : 'Type', w: input.packing ? 66 : 52, align: 'left' },
+      ...(input.packing ? [{ key: 'size', label: 'F x B x W (mm)', w: 72, align: 'left' as const }] : []),
       { key: 'drums', label: 'Drums', w: 32, align: 'right' },
       { key: 'cut', label: 'Cutting (m)', w: 52, align: 'right' },
       { key: 'total', label: 'Total (m)', w: 50, align: 'right' },
@@ -522,7 +526,8 @@ export function renderDrumSchedulePdf(input: DrumSchedulePdfInput): Promise<Buff
         if (idx % 2 === 1) doc.rect(tableLeft, y - 3, tableWidth, ROW_H).fill('#F8FAFD');
         const values: Record<string, string> = {
           code: row.lagged ? `${row.drumCode}*` : row.drumCode,
-          type: spec ? drumTypeLabelFromCode(row.drumCode, spec.drumType) || 'n/a' : 'not in drum master',
+          type: !spec ? 'not in drum master' : input.packing ? packingTypeOf(spec) ?? NOT_ENTERED : drumTypeLabelFromCode(row.drumCode, spec.drumType) || 'n/a',
+          size: spec ? drumSizeText({ flange: spec.flange, barrel: spec.barrel, width: spec.outerWidth }) : NOT_ENTERED,
           drums: String(row.noOfDrums),
           cut: fmtNum(row.cuttingLengthM),
           total: fmtNum(row.totalLengthM),

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CableMarks } from '../quotation-flow/CableMarks';
 import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
 import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevisionMarks';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
@@ -229,6 +230,8 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
               onReturn={(reason) => run('Returned to PO review.', () => returnStage(token, id, reason))}
             />
           ) : detail.release.stage === 'TECHNICAL_RELEASE' ? (
+            <>
+            {detail.salesOrder.inquiryId && <CableMarks token={token} inquiryId={detail.salesOrder.inquiryId} />}
             <ProductionReleasePanel
               detail={detail}
               canAct={!!caps?.technical}
@@ -236,6 +239,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
               onRelease={(body) => run('Released to production.', () => releaseTechnical(token, id, body))}
               onReturn={(reason) => run('Returned to Finance.', () => returnStage(token, id, reason))}
             />
+            </>
           ) : (
             <section className="eq-card p-4 flex flex-col gap-2">
               <h3 className="eq-h2">Released to production{detail.release.releasedAt ? ` on ${new Date(detail.release.releasedAt).toLocaleDateString()}` : ''}</h3>

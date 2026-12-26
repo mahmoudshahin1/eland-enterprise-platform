@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { CableBomEdit } from '../../../services/cableImportApiService';
 import { useAuth } from '../../../context/AuthContext';
 import { HttpError } from '../../../api/httpClient';
 import { cableImportApi, type CableImportBatchView, type CableImportRowView, type NotTakenCable, type QuotationCableWaiting } from '../../../services/cableImportApiService';
@@ -76,9 +77,9 @@ export const TechnicalOfficeCableImport: React.FC = () => {
     match: (batchId, tdsId, rowId) => changeTds(() => cableImportApi.matchTds(token, batchId, tdsId, rowId), 'The file was not matched.'),
   };
 
-  const decide = (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) =>
+  const decide = (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string, edits?: CableBomEdit[]) =>
     run(async () => {
-      const input = { decision, ...(reason ? { reason } : {}), ...(rowIds.length ? { rowIds } : {}) };
+      const input = { decision, ...(reason ? { reason } : {}), ...(rowIds.length ? { rowIds } : {}), ...(edits?.length ? { edits } : {}) };
       const r = await cableImportApi.decide(token, b.id, input, fingerprint).catch(async (e: unknown) => {
         // Something changed under the screen: it is read again, and the server's words say why.
         if (e instanceof HttpError && e.status === 409) await load();

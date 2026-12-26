@@ -2,6 +2,7 @@
  * Client for /api/quotation-flow: the Technical Office path for Sales quotations.
  * Every screen of the path (Sales, Technical Office, Procurement, Costing, Planning) uses this file.
  */
+import type { CableMark } from '../domain/cableLibrary/cableMark';
 import type { ApprovedDrumSuggestion } from '../domain/approvedCableDrum';
 import type { ContainerStudyView } from '../domain/containerStudy/containerStudyView';
 import { HttpError, httpClient } from '../api/httpClient';
@@ -548,6 +549,7 @@ export interface TechnicalDrumInfo {
   description: string | null;
   emptyWeightKg: number | null;
   flangeMm?: number | null;
+  barrelMm?: number | null;
   widthMm?: number | null;
 }
 
@@ -1038,6 +1040,10 @@ export const quotationFlowApi = {
     httpClient.post<{ answered: string[] }>(`${BASE}/price-requests/answers`, { answers }, { token }),
   declinePriceRequest: (token: string, requestId: string, reason: string) =>
     httpClient.post<unknown>(`${BASE}/price-requests/${id(requestId)}/decline`, { reason }, { token }),
+  /** The cables that are not in the Cable Master yet, or changed after pricing (no material is named). */
+  cableMarks: (token: string, inquiryId: string) => httpClient.get<{ marks: CableMark[] }>(`${BASE}/quotations/${id(inquiryId)}/cable-marks`, { token }),
+  /** Costing: price the cables corrected at Add to master with their new design. */
+  priceCorrectedDesign: (token: string, inquiryId: string) => httpClient.post<{ lines: number[] }>(`${BASE}/quotations/${id(inquiryId)}/corrected-design`, {}, { token }),
   /** Costing, after Costing done: typed prices rejected since. */
   rejectedPrices: (token: string, inquiryId: string) => httpClient.get<{ notices: string[] }>(`${BASE}/quotations/${id(inquiryId)}/rejected-prices`, { token }),
   /** Costing: the standard production length of one drum row of a cable line (null clears it). */

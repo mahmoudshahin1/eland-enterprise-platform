@@ -1,6 +1,7 @@
 /** One uploaded file in the approval queue: its rows, what each would do, and (for who may) Approve and Reject. R13-9, R13-14.1. */
+import { CableImportBomEdit, draftOf, type BomDraft } from './CableImportBomEdit';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { cableImportApi, type CableImportBatchView, type ImportCableDrumReview, type ImportDrumReview, type ImportRowReview } from '../../../services/cableImportApiService';
+import { cableImportApi, type CableBomEdit, type CableImportBatchView, type ImportCableDrumReview, type ImportDrumReview, type ImportRowReview } from '../../../services/cableImportApiService';
 import { flowErrorMessage, quotationFlowLinks } from '../../../services/quotationFlowApiService';
 import { cairoDateTime } from '../../../domain/cairoDateTime';
 import { CableImportApproveTds } from './CableImportApproveTds';
@@ -25,7 +26,7 @@ interface Props {
   queueLoad: number;
   tdsActions: TdsActions;
   uploads: TdsUploads;
-  onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string) => Promise<boolean>;
+  onDecide: (b: CableImportBatchView, decision: 'APPROVE' | 'REJECT', reason: string, rowIds: string[], fingerprint?: string, edits?: CableBomEdit[]) => Promise<boolean>;
 }
 
 export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, tdsActions, uploads, onDecide }) => {
@@ -93,8 +94,14 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
   };
   const showDrums = (opened: string[], closed: string[]) => show(new Set([...[...open].filter((x) => !closed.includes(x)), ...opened]));
   const hasDrums = drums.length > 0 || lists.length > 0;
-  const decide = (decision: 'APPROVE' | 'REJECT', reason: string) =>
-    onDecide(b, decision, reason, rowIds, decision === 'APPROVE' ? review?.fingerprint : undefined);
+  /** The BOMs being corrected, by row. */
+  const [drafts, setDrafts] = useState<Readonly<Record<string, BomDraft>>>({});
+  const setDraft = (id: string, draft: BomDraft | null) => setDrafts((was) => { const { [id]: _gone, ...rest } = was; return draft ? { ...rest, [id]: draft } : rest; });
+  const decide = (decision: 'APPROVE' | 'REJECT', reason: string) => {
+    if (decision === 'REJECT') return onDecide(b, decision, reason, rowIds);
+    const taken = pendingRows.filter((r) => drafts[r.id] && (!rowIds.length || rowIds.includes(r.id)));
+    return onDecide(b, decision, reason, rowIds, review?.fingerprint, taken.map((r) => ({ rowId: r.id, weightKgKm: drafts[r.id].weight.trim(), lines: drafts[r.id].lines })));
+  };
   const columns = b.canDecide ? 7 : 6;
   // A waiting row shows the files read with the review (what Approve takes), not those of the older queue list.
   const tdsOf = (r: CableImportBatchView['rows'][number]) => {
@@ -192,6 +199,13 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
                 <tr>
                   <td className="p-2" colSpan={columns}>
                     <CableImportRowReview review={review.rows.get(r.id)!} material={r.materialNumber} existing={r.existingMaterial} />
+                    {b.canDecide && r.status === 'PENDING_APPROVAL' && review.rows.get(r.id)!.bom.length > 0 && (
+                      drafts[r.id] ? (
+                        <div className="mt-2"><CableImportBomEdit material={r.materialNumber} draft={drafts[r.id]} disabled={busy} onChange={(d) => setDraft(r.id, d)} onCancel={() => setDraft(r.id, null)} /></div>
+                      ) : (
+                        <button type="button" className="eq-btn3 mt-2" disabled={busy} data-testid={`bom-edit-open-${r.materialNumber}`} onClick={() => setDraft(r.id, draftOf(review.rows.get(r.id)!))}>Correct the BOM</button>
+                      )
+                    )}
                   </td>
                 </tr>
               )}
@@ -213,7 +227,8 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
           openAllUpTo={OPEN_ALL_UP_TO}
           paged={pages > 1 || drums.length > ROWS_PER_PAGE || lists.length > ROWS_PER_PAGE}
           hasDrums={hasDrums}
-          onApprove={() => void decide('APPROVE', '').then((done) => { if (done) setPicked(new Set()); })}
+          ofQuotation={Boolean(b.quotation)}
+          onApprove={() => void decide('APPROVE', '').then((done) => { if (done) { setPicked(new Set()); setDrafts({}); } })}
           onReject={(reason) => decide('REJECT', reason).then(() => setPicked(new Set()))}
         >
           {review && <CableImportApproveTds rows={rowIds.length ? pendingRows.filter((r) => rowIds.includes(r.id)) : pendingRows} review={review.rows} />}

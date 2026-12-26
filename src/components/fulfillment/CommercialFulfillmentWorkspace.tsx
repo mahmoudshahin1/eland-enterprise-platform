@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CableMarks } from '../quotation-flow/CableMarks';
 import { MY_ORDERS_LABEL, isSalesStaff } from '../../domain/salesQuotationPage';
 import { canChangeSalesOwner } from '../../domain/quotationSalesOwner';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
@@ -499,6 +500,8 @@ function SalesOrderDetailView({
           Open related agreement
         </Button>
       )}
+
+      {token && (order.inquiryId || order.quotation?.inquiryId) && <CableMarks token={token} inquiryId={(order.inquiryId || order.quotation?.inquiryId) as string} />}
 
       <Card flushBody title="Lines — cable, drum & cutting">
         <Table>

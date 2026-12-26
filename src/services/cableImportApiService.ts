@@ -68,8 +68,17 @@ export interface CableImportDecisionResult {
   cableDrumLists?: string[];
   rejectedDrumRows?: number;
   rejectedCableDrumLists?: number;
+  /** Cables whose BOM the approver corrected, with the version the correction became. */
+  corrected?: Array<{ materialNumber: string; versionNo: number }>;
   /** Materials added without a price with the approved cables. */
   newMaterials?: string[];
+}
+
+/** A BOM the approver corrected (its cable's next version). */
+export interface CableBomEdit {
+  rowId: string;
+  weightKgKm: string;
+  lines: Array<{ code: string; description: string; quantity: string; uom: string }>;
 }
 
 const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURIComponent(batchId)}/tds${tdsId ? `/${encodeURIComponent(tdsId)}` : ''}`;
@@ -82,7 +91,7 @@ export const cableImportApi = {
   openTdsImport: (token: string, fileNames: string[]) => httpClient.post<UploadedCableFiles>(`${BASE}/imports/tds-only`, { fileNames }, { token }),
   review: (token: string, batchId: string) => httpClient.get<{ batchId: string; fingerprint: string; rows: ImportRowReview[]; drums?: ImportDrumReview[]; cableDrums?: ImportCableDrumReview[] }>(`${BASE}/imports/${encodeURIComponent(batchId)}/review`, { token }),
   /** `fingerprint`: that of the review on the screen; the server approves only what it showed. */
-  decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[] }, fingerprint?: string) =>
+  decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[]; edits?: CableBomEdit[] }, fingerprint?: string) =>
     httpClient.post<CableImportDecisionResult>(`${BASE}/imports/${encodeURIComponent(batchId)}/decision`, input, { token, ...(fingerprint ? { headers: { 'If-Match': fingerprint } } : {}) }),
   addTds: (token: string, batchId: string, file: { fileName: string; contentBase64: string }) => httpClient.post<{ id: string; unchanged: boolean }>(tdsUrl(batchId), file, { token }),
   matchTds: (token: string, batchId: string, tdsId: string, rowId: string) => httpClient.post<{ id: string }>(`${tdsUrl(batchId, tdsId)}/match`, { rowId }, { token }),

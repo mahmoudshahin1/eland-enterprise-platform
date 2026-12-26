@@ -295,12 +295,12 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
   const drumRows = drumCodes.length
     ? await prisma.drumMaster.findMany({
         where: { drumCode: { in: drumCodes } },
-        select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true, flange: true, outerWidth: true, laggedEmptyDrumNetWeightKg: true, laggedOuterDiameterMm: true, laggedOuterWidthMm: true },
+        select: { drumCode: true, drumType: true, description: true, emptyDrumNetWeightKg: true, flange: true, barrel: true, outerWidth: true, laggedEmptyDrumNetWeightKg: true, laggedOuterDiameterMm: true, laggedOuterWidthMm: true },
       })
     : [];
   const drums: Record<
     string,
-    { drumType: string | null; description: string | null; emptyWeightKg: number | null; flangeMm: number | null; widthMm: number | null }
+    { drumType: string | null; description: string | null; emptyWeightKg: number | null; flangeMm: number | null; barrelMm: number | null; widthMm: number | null }
   > = {};
   for (const d of drumRows) {
     drums[d.drumCode] = {
@@ -308,6 +308,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       description: d.description,
       emptyWeightKg: num(d.emptyDrumNetWeightKg),
       flangeMm: num(d.flange),
+      barrelMm: num(d.barrel),
       widthMm: num(d.outerWidth),
     };
   }

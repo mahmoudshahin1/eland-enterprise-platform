@@ -14,6 +14,8 @@
  * the next VERSION of that cable (R13-10A, cableImportApply). Rows approved before versions existed (APPROVED_NOT_APPLIED) are applied by
  * applyHeldCableImportRows. The Import Center's own C2 staging is untouched.
  */
+import { readBomEdits } from '../../domain/cableLibrary/bomEdit';
+import { applyBomEdits, tellDesignChanged } from './cableImportBomEdits';
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { Prisma } from '@prisma/client';
@@ -419,6 +421,8 @@ export interface CableImportDecision {
   cableDrumLists?: string[];
   rejectedDrumRows?: number;
   rejectedCableDrumLists?: number;
+  /** Cables whose BOM the approver corrected, with the version the correction became. */
+  corrected?: Array<{ materialNumber: string; versionNo: number }>;
   /** Materials that came with the BOM files and were added without a price. */
   newMaterials?: string[];
 }
@@ -428,7 +432,7 @@ export interface CableImportDecision {
  * needs a reason. Approving a new material creates the cable and its BOM; approving a change to an existing material writes the next
  * version of that cable (the earlier version is kept, closed, with its BOM).
  */
-export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown }, actor: RequestActor, opts: { rematchInquiryIds?: readonly string[]; /** The review the approver read (the screen's approval always says). */ fingerprint?: string } = {}): Promise<CableImportDecision> {
+export async function decideCableImport(batchId: string, body: { decision?: unknown; reason?: unknown; rowIds?: unknown; /** BOMs corrected by the approver (bomEdit.ts). */ edits?: unknown }, actor: RequestActor, opts: { rematchInquiryIds?: readonly string[]; /** The review the approver read (the screen's approval always says). */ fingerprint?: string } = {}): Promise<CableImportDecision> {
   assertSignedIn(actor);
   const prisma = db();
   const batch = await prisma.cableImportBatch.findUnique({ where: { id: batchId }, select: { id: true, uploadedByUserId: true, uploadedByName: true, fileName: true } });
@@ -440,6 +444,8 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
   const reason = decision === 'REJECT' ? reasonText(body.reason) : body.reason ? reasonText(body.reason) : '';
   if (decision === 'REJECT' && !reason) throw issue('VALIDATION_FAILED', 'Say why you reject it: a reason is needed.');
   const wanted = Array.isArray(body.rowIds) ? new Set((body.rowIds as unknown[]).map(String)) : null;
+  const edited = decision === 'APPROVE' ? readBomEdits(body.edits) : { ok: true as const, edits: [] };
+  if (edited.ok === false) throw issue('VALIDATION_FAILED', edited.error);
 
   /** The drums written, for the in-memory audit trail once the transaction has gone through. */
   let drumRecords: Array<{ action: 'CREATE' | 'UPDATE'; drum: unknown; drumCode: string }> = [];
@@ -533,6 +539,8 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       out.tdsFiles += freshFiles.length;
       out.createdCables = fresh.map((r) => r.materialNumber);
       out.approved = rows.length;
+      // After the TDS, which is of the design as it was uploaded.
+      if (edited.edits.length) out.corrected = await applyBomEdits(tx, edited.edits, rows.map((r) => ({ ...r, materialNumber: masters.get(r.materialNumber.toUpperCase()) ?? r.materialNumber })), approver, actor, batch.fileName);
       // After the cables: a list may name a cable or a drum this same decision brings.
       if (drumRows.length) {
         const written = await approveDrumRows(tx, drumRows, batch, approver);
@@ -561,7 +569,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       entityId: batchId,
       action: decision === 'APPROVE' ? 'CABLE_IMPORT_APPROVED' : 'CABLE_IMPORT_REJECTED',
       newValue: {
-        fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, newVersions: out.versioned, tdsFiles: out.tdsFiles,
+        fileName: batch.fileName, rows: rows.map((r) => r.materialNumber), reason: reason || null, createdCables: out.createdCables, newVersions: out.versioned, ...(out.corrected?.length ? { corrected: out.corrected } : {}), tdsFiles: out.tdsFiles,
         ...(drumRows.length ? { drums: drumRows.map((r) => r.drumCode), drumsCreated: out.drumsCreated, drumsUpdated: out.drumsUpdated } : {}),
         ...(listRows.length ? { cableDrumLists: [...groupByCable(listRows).values()].map((l) => ({ materialNumber: l[0].materialNumber, drums: l.map((r) => ({ drumCode: r.drumCode, lengthM: Number(r.lengthM), isDefault: r.isDefault })) })) } : {}),
       },
@@ -570,6 +578,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
   }, CABLE_IMPORT_APPROVAL_TRANSACTION);
 
   for (const r of drumRecords) appendAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'DrumMaster', entityId: r.drumCode, action: r.action, newValue: r.drum });
+  if (result.corrected?.length) await tellDesignChanged(edited.edits.map((e) => e.rowId), result.corrected.map((c) => c.materialNumber), actor);
   const drumCount = result.drumRows ?? result.rejectedDrumRows ?? 0;
   const listsDecided = result.cableDrumLists?.length ?? result.rejectedCableDrumLists ?? 0;
   const drumWords = `${drumCount ? `, ${drumCount} drum${drumCount === 1 ? '' : 's'}` : ''}${listsDecided ? `, ${listsDecided} cable drum list${listsDecided === 1 ? '' : 's'}` : ''}`;

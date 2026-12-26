@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { cableMarksOf, priceWithCorrectedDesign, readCableMarks } from './quotationCableMarks';
 import { after, before, describe, it } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -239,6 +240,46 @@ describe('cables uploaded on a quotation', { skip: !hasDb && 'DATABASE_URL not s
     assert.match(JSON.stringify(batch.readNotes), /add up to 84, the cable weight is 200\. Taken by/);
     await assert.rejects(reviewCableFiles(id, { files: [file(6)] }, people.other), /./, 'another engineer');
     await assert.rejects(add(id, [good]).then(() => addReviewedCables(id, { cables: [good] }, people.sales)), /Technical Office/i);
+  });
+
+  it('a BOM corrected at Add to master: the uploaded one is added as it was priced, the correction is the next version, and Costing decides', async () => {
+    const prisma = getPrisma()!;
+    const id = await quotation();
+    const { added } = await add(id, [ready(await readOne(id, file(40)))]);
+    const lineId = added[0].lineId;
+    await addCableTds(id, lineId, { fileName: `TDS ${no(40)}.pdf`, contentBase64: pdf }, people.engineer);
+    await prisma.commercialInquiryLine.update({ where: { id: lineId }, data: { drumSchedule: { rows: [{ drumCode: drum, noOfDrums: 1, cuttingLengthM: 1000 }], source: 'MANUAL' }, cableTolerancePercent: 1 } });
+    await runQuotationFlowAction(id, { action: 'release' }, people.engineer);
+    assert.deepEqual((await readCableMarks(id, people.sales)).marks, [{ lineId, lineNumber: 1, materialNumber: no(40), state: 'NOT_IN_MASTER' }], 'Sales reads the number and the state only');
+    await runQuotationFlowAction(id, { action: 'costing_complete' }, people.costing);
+    const priced = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineId } });
+
+    const { batchId, id: rowId } = await batchOf(lineId);
+    const approve = async (edits: unknown) => decideCableImport(batchId, { decision: 'APPROVE', edits }, people.manager, { rematchInquiryIds: [], fingerprint: (await reviewCableImport(batchId, people.manager)).fingerprint });
+    const lines = [{ code: code(1), quantity: 70, uom: 'kg' }, { code: code(2), quantity: 23, uom: 'kg' }, { code: `${code(9)}`, quantity: 2, uom: 'kg', description: '' }];
+    await assert.rejects(approve([{ rowId, lines }]), /needs a description/);
+    await assert.rejects(approve([{ rowId: 'other', lines: lines.slice(0, 2) }]), /not being added now/);
+    assert.equal((await master(40)).approvalStatus, 'PENDING_TO_APPROVAL', 'nothing half added');
+    lines[2].description = 'New tape';
+    const done = await approve([{ rowId, lines, weightKgKm: '95' }]);
+    assert.equal(done.corrected!.length, 1);
+    assert.equal(done.tdsFiles, 1);
+    const cable = await master(40);
+    assert.deepEqual([cable.approvalStatus, Number(cable.weight)], ['APPROVED', 95]);
+    assert.equal((await prisma.rawMaterial.findUniqueOrThrow({ where: { code: code(9) } })).description, 'New tape');
+    const after1 = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineId } });
+    assert.deepEqual([after1.cableVersionId, String(after1.materialCost), after1.costingCalculationId], [priced.cableVersionId, String(priced.materialCost), priced.costingCalculationId], 'the priced line did not move');
+    assert.deepEqual(await bomOfLine(lineId, 40), { [code(1)]: 60, [code(2)]: 23, [code(4)]: 1 });
+    assert.deepEqual((await cableMarksOf(id)).map((m) => m.state), ['DESIGN_CHANGED']);
+    for (const who of [people.costing, people.sales]) assert.equal(await prisma.userNotification.count({ where: { userAccountId: who.id, eventCode: 'CABLE_DESIGN_CHANGED_AFTER_PRICING', entityId: id } }), 1);
+
+    await assert.rejects(priceWithCorrectedDesign(id, people.costing), /./, 'only while Costing holds it');
+    await runQuotationFlowAction(id, { action: 'return_to_costing', comment: 'Price it again' }, people.sales);
+    await assert.rejects(priceWithCorrectedDesign(id, people.sales), /Costing/);
+    assert.deepEqual(await priceWithCorrectedDesign(id, people.costing), { lines: [1] });
+    assert.deepEqual(await bomOfLine(lineId, 40), { [code(1)]: 70, [code(2)]: 23, [code(9)]: 2 });
+    assert.deepEqual(await cableMarksOf(id), []);
+    await assert.rejects(priceWithCorrectedDesign(id, people.costing), /No cable/);
   });
 
   it('numbers pasted from a sheet; a number that is not there is said', async () => {

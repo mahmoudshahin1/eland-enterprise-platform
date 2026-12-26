@@ -1,4 +1,5 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { CableMarks } from '../quotation-flow/CableMarks';
 import { isSalesRepresentativeOnly } from '../../domain/lineCostingAccess';
 import { buildInquiryVersionView } from './inquiryVersionPresentation';
 import { InquiryVersionBanner } from './InquiryVersionBanner';
@@ -3282,6 +3283,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             </div>
           </div>
         )}
+
+        {/* Cables not in the Cable Master yet, or changed after pricing: Sales reads it on every tab. */}
+        {salesQuotationStaff && jwtToken && <CableMarks token={jwtToken} inquiryId={inquiry.id} reloadKey={refreshGeneration} />}
 
         {/* Tab: Workflow status & lifecycle (rc7: every inquiry; stage timings below for the standard workflow) */}
         {shows('workflow_status') && <InquiryLifecyclePanel inquiryId={inquiry.id} token={jwtToken} refreshKey={refreshGeneration} />}

@@ -80,7 +80,7 @@ describe('the freight of a quotation at Costing', { skip: !hasDb && 'DATABASE_UR
     const offer = (await buildCurrentCommercialOfferDocument(quotation.id, people.sales))!;
     assert.deepEqual([offer.shipmentTotal, offer.productsTotal, offer.grandTotal], [3000, Number(quotation.sellingPrice), Math.round((Number(quotation.sellingPrice) + 3000) * 100) / 100]);
 
-    const order = await attachSalesOrderTraceRefs(prisma, { inquiryId: id, currency: 'USD', salesOrderNumber: 'SO-1', status: 'DRAFT', customerName: 'C', createdAt: new Date(), lines: [{ lineNumber: 1, itemDescription: 'Cable', quantity: 1, unitPrice: 1000, lineAmount: 1000 }] } as { inquiryId: string; currency: string; lines: never[] });
+    const order = await attachSalesOrderTraceRefs(prisma, { inquiryId: id, currency: 'USD', salesOrderNumber: 'SO-1', status: 'DRAFT', customerName: 'C', createdAt: new Date(), lines: [{ lineNumber: 1, itemDescription: 'Cable', quantity: 1, unitPrice: 1000, lineAmount: 1000 }] } as { inquiryId: string; currency: string });
     const doc = buildSalesOrderDocument(order as never, { printedBy: 'x', printedAt: new Date() });
     assert.deepEqual(doc.commercial.filter((f) => /Total|Freight/.test(f.label)).map((f) => f.value), ['1,000.00', '3,000.00', '4,000.00']);
   });

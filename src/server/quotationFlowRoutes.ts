@@ -3,6 +3,7 @@
  * Every route needs a signed-in internal user; each service function checks the role itself.
  */
 
+import { priceWithCorrectedDesign, readCableMarks } from './cableLibrary/quotationCableMarks';
 import { answerPriceRequests, askForPrices, declinePriceRequest, listPriceRequests } from './costing/materialPriceRequestService';
 import { setQuotationFreight } from './costing/quotationFreightService';
 import { Router, type Request, type Response } from 'express';
@@ -197,6 +198,9 @@ quotationFlowRouter.post('/price-requests/:requestId/decline', route((req, actor
 quotationFlowRouter.post('/quotations/:id/drum-prices', route((req, actor) => typeQuotationDrumPrice(req.params.id, req.body || {}, actor)));
 // The freight of the whole quotation, entered by Costing as a line of its own.
 quotationFlowRouter.put('/quotations/:id/freight', route((req, actor) => setQuotationFreight(req.params.id, req.body || {}, actor)));
+// Which cables are not in the Cable Master yet, or changed after pricing: every department of the path reads it.
+quotationFlowRouter.get('/quotations/:id/cable-marks', route((req, actor) => readCableMarks(req.params.id, actor)));
+quotationFlowRouter.post('/quotations/:id/corrected-design', route((req, actor) => priceWithCorrectedDesign(req.params.id, actor)));
 quotationFlowRouter.get('/quotations/:id/rejected-prices', route((req, actor) => rejectedPriceNotices(req.params.id, actor)));
 quotationFlowRouter.patch('/quotations/:id/routing', route((req, actor) => setQuotationRouting(req.params.id, req.body || {}, actor)));
 quotationFlowRouter.post('/quotations/:id/sales-owner', route((req, actor) => changeQuotationSalesOwner(req.params.id, req.body || {}, actor)));
