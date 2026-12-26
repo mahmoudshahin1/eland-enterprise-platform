@@ -14,6 +14,7 @@ import { disconnectPrisma, getPrisma } from './db';
 import { ensureIdentitySeed } from './identityService';
 import { calculateInquiry, projectCalculateResultForActor } from './vipCalculateService';
 import { sendInquiryToSales } from './commercialRepository';
+import { attachInquiryCommercialPricing } from './commercialLinePricingAttach';
 import {
   approveV2Quotation,
   createV2QuotationDraft,
@@ -293,6 +294,19 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     assert.equal('priceWarnings' in (await read('sales', inquiryId)).quotation, false, 'a Sales quotation keeps its alarm list, not the VIP warning');
   });
 
+  it('a price worked out once per drum waits for a new Calculate, which costs the line once', async () => {
+    const prisma = getPrisma()!;
+    const id = await vipInquiry('OLD', { requestedQuantity: 4, requestedLengthMeters: 1000, cuttingLengthMeters: 250 });
+    await calculateInquiry(id, customer);
+    const runOf = async () => prisma.costingRun.findUniqueOrThrow({ where: { id: (await prisma.commercialInquiryLine.findFirstOrThrow({ where: { inquiryId: id } })).costingRunId! } });
+    // As stored before the fix.
+    await prisma.costingRun.update({ where: { id: (await runOf()).id }, data: { quantity: 4 } });
+    await assert.rejects(sendInquiryToSales(id, { fulfillmentType: 'DIRECT_ORDER' }, customer), /Press Calculate again/);
+    await calculateInquiry(id, customer);
+    assert.equal(Number((await runOf()).quantity), 1);
+    await sendInquiryToSales(id, { fulfillmentType: 'DIRECT_ORDER' }, customer);
+  });
+
   it('a line on several drums is costed and priced over its total metres once, and the offer and order quantity is km', async () => {
     const onDrums = (count: number, metres: number) => ({
       requestedQuantity: count,
@@ -305,6 +319,9 @@ describe('VIP price worked out with missing data: the warning, on a real databas
       const result = await calculateInquiry(id, customer);
       assert.equal(result.status, 'COMPLETED', JSON.stringify(result.blockingReasons));
       const line = (await quotationOf(id)).lines[0];
+      // The inquiry page keeps the price: drums on the request never read against km on the offer.
+      const shown = await attachInquiryCommercialPricing(await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id }, include: { lines: true } }) as never) as unknown as { commercialValueState: string };
+      assert.equal(shown.commercialValueState, 'PRICED', suffix);
       const snapshot = await getPrisma()!.commercialPricingSnapshot.findUniqueOrThrow({ where: { quotationLineId: line.id } });
       return {
         materialCost: Number(line.materialCost), sellingPrice: Number(line.sellingPrice), perKm: Number(snapshot.unitSellingPrice),
@@ -316,5 +333,6 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     const half = await figures('HALF', { requestedQuantity: 1, requestedLengthMeters: 500, cuttingLengthMeters: 500 });
     assert.equal(half.quantity, 0.5, '500 m is half a km');
     assert.deepEqual(await figures('HALF2', onDrums(2, 250)), { ...half, drums: 2 });
+    assert.equal((await figures('FOURKM', { requestedQuantity: 1, requestedLengthMeters: 4000, cuttingLengthMeters: 4000 })).quantity, 4);
   });
 });

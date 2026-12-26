@@ -2,6 +2,7 @@
  * Sales order release service: PO review -> finance release -> production release -> released.
  * Rules and checks live in domain/salesOrderRelease; this file reads the data, stores decisions and audits them.
  */
+import { soLineLengthKm } from '../domain/salesOrderLineLength';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { issue } from '../platform/errors/domainError';
@@ -84,10 +85,10 @@ export function orderFigures(order: Pick<OrderWithRelease, 'currency' | 'payment
       value += amount;
       valueKnown = true;
     }
-    const q = num(l.quantity);
-    if (q != null) {
-      const uom = (l.quantityUom || 'KM').toUpperCase();
-      km += uom === 'M' ? q / 1000 : q;
+    // The line's metres first: an older order states its drum count as the quantity.
+    const lineKm = soLineLengthKm(l);
+    if (lineKm != null) {
+      km += lineKm;
       kmKnown = true;
     }
   }
@@ -140,7 +141,7 @@ async function technicalChecksFor(order: OrderWithRelease): Promise<ReleaseCheck
         lineNumber: l.lineNumber,
         description: l.itemDescription,
         materialNumber: mat || null,
-        quantityKm: num(l.quantity),
+        quantityKm: soLineLengthKm(l),
         inCableMaster: known.has(mat),
         bomLineCount: bomCounts.get(mat) ?? 0,
       };
@@ -169,8 +170,8 @@ function presentRelease(order: OrderWithRelease, extra: { poChecks: ReleaseCheck
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num(l.quantity),
-        quantityUom: l.quantityUom,
+        quantity: soLineLengthKm(l),
+        quantityUom: 'KM',
         lineAmount: num(l.lineAmount),
         drumType: l.drumType,
         drumQuantity: num(l.drumQuantity),
@@ -534,8 +535,8 @@ export async function technicalRelease(actor: RequestActor, salesOrderId: string
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: num(l.quantity),
-        quantityUom: l.quantityUom,
+        quantity: soLineLengthKm(l),
+        quantityUom: 'KM',
         drums: l.drumType ? `${num(l.drumQuantity) ?? ''} × ${l.drumType}`.trim() : null,
         plannedFinish: planned.get(l.lineNumber) || null,
       })) as unknown as Prisma.InputJsonValue,

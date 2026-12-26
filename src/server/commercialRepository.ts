@@ -1,3 +1,4 @@
+import { assertNotCostedPerDrum } from './multipliedCosting';
 import { assertCableOpenToCustomer } from './customerCatalogScope';
 import { offerLineDrumCount, offerLineQuantity } from '../domain/orderLengthPlan';
 import { resolveInquiryProcess } from './inquiryProcessRepository';
@@ -975,6 +976,7 @@ export async function sendInquiryToSales(
   if (existingMeta.submittedToSales === true) {
     return { inquiry: await getInquiryById(found.id, inquiryFileViewerOf(actor)), alreadySent: true };
   }
+  await assertNotCostedPerDrum(prisma, found);
   const isVip = getInquiryProcessCode(found) === 'VIP_FAST_TRACK';
   // An ordinary customer's own request: a file alone is enough, and the Technical Office adds the cables from it.
   const ordinaryRequest = !isVip && !isSalesQuotationRecord(found.commercialMetadata);

@@ -140,7 +140,8 @@ export async function commitIntake(idOrNumber: string, body: Record<string, unkn
       {
         materialNumber: useCatalogue ? materialNumber : undefined,
         cableDescription: String(l.text || '').slice(0, 500),
-        requestedQuantity: Number(l.quantity),
+        // The line counts drums (1 until planned); the length asked for is requestedLengthMeters.
+        requestedQuantity: 1,
         quantityUom: uom,
         // The required length the Technical Office cuts drums for: 2 km is 2000 m, not the 1000 m default.
         requestedLengthMeters: intakeLineLengthMeters(Number(l.quantity), uom),

@@ -13,10 +13,8 @@ export interface CommercialLinePricingView {
 }
 
 export interface CommercialLinePricingInput {
-  inquiryQuantity: number;
   inquiryLengthMeters: number;
   inquiryMaterialNumber?: string | null;
-  quotationQuantity?: number | null;
   quotationLengthMeters?: number | null;
   quotationMaterialNumber?: string | null;
   unitPrice?: number | null;
@@ -46,15 +44,14 @@ export function resolveCommercialLinePricing(input: CommercialLinePricingInput):
   const total = num(input.lineTotal);
   if (unit == null || total == null) return empty;
 
-  const quotedQty = num(input.quotationQuantity);
   const quotedLength = num(input.quotationLengthMeters);
-  const qtyMismatch = quotedQty != null && !close(quotedQty, input.inquiryQuantity);
+  // Metres and material only: an inquiry line counts drums and a quotation line states km, so their counts never compare.
   const lengthMismatch = quotedLength != null && !close(quotedLength, input.inquiryLengthMeters);
   const inquiryMaterial = (input.inquiryMaterialNumber || '').trim();
   const quotedMaterial = (input.quotationMaterialNumber || '').trim();
   const materialMismatch = Boolean(inquiryMaterial && quotedMaterial && inquiryMaterial !== quotedMaterial);
 
-  if (qtyMismatch || lengthMismatch || materialMismatch) {
+  if (lengthMismatch || materialMismatch) {
     return {
       commercialPricingState: 'RECALCULATION_REQUIRED',
       commercialUnitPrice: null,

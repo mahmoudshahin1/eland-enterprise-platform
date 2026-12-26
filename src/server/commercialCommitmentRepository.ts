@@ -4,6 +4,7 @@
  * Commercial approval is separate from Increment 12 pricing approval.
  */
 
+import { quotationLineMoney } from '../domain/quotationLineMoney';
 import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { freightCarryingOrders } from './salesOrderFreightCarrier';
 import { loadFreightCoverage } from './freightCoverageLoader';
@@ -175,6 +176,7 @@ export function mapQuotationLineToSoLine(
     quantity: unknown;
     quantityUom: string;
     sellingPrice: unknown;
+    pricingSnapshot?: { unitSellingPrice?: unknown; finalSellingPrice?: unknown } | null;
     configurationId: string | null;
     engineeringRevision: string | null;
     bomVersion: string | null;
@@ -201,8 +203,7 @@ export function mapQuotationLineToSoLine(
   },
   quantity: number
 ) {
-  const unitPrice = line.sellingPrice != null ? toNum(line.sellingPrice) : null;
-  const lineAmount = unitPrice != null ? unitPrice * quantity : null;
+  const { unitPrice, amount: lineAmount, share } = quotationLineMoney(line, quantity);
   const lineageSnapshot = buildLineageSnapshotFromQuotationLine(line);
   return {
     lineNumber: line.lineNumber,
@@ -220,12 +221,12 @@ export function mapQuotationLineToSoLine(
     engineeringRevision: line.engineeringRevision,
     bomVersion: line.bomVersion,
     technicalSpecificationId: line.technicalSpecificationId,
-    lengthMeters: line.lengthMeters != null ? toNum(line.lengthMeters) : null,
+    lengthMeters: line.lengthMeters != null ? toNum(line.lengthMeters) * share : null,
     cuttingLengthMeters: line.cuttingLengthMeters != null ? toNum(line.cuttingLengthMeters) : null,
     numberOfCuts: line.numberOfCuts,
     drumType: line.drumType,
     drumSize: line.drumSize,
-    drumQuantity: line.drumQuantity != null ? toNum(line.drumQuantity) : null,
+    drumQuantity: line.drumQuantity != null && share === 1 ? toNum(line.drumQuantity) : null,
     drumLengthMeters: line.drumLengthMeters != null ? toNum(line.drumLengthMeters) : null,
     drumWeightKg: line.drumWeightKg != null ? toNum(line.drumWeightKg) : null,
     costingRunId: line.costingRunId,
@@ -461,7 +462,7 @@ export async function createCommitmentFromQuotation(
       OR: [{ id: quotationId }, { quotationNumber: quotationId, isCurrent: true, supersededByQuotationId: null }],
     },
     orderBy: { versionNo: 'desc' },
-    include: { lines: { orderBy: { lineNumber: 'asc' } } },
+    include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
   });
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
 
@@ -493,8 +494,7 @@ export async function createCommitmentFromQuotation(
 
   const totalQty = quotation.lines.reduce((sum, l) => sum + toNum(l.quantity), 0);
   const totalAmount = quotation.lines.reduce((sum, l) => {
-    const price = l.sellingPrice != null ? toNum(l.sellingPrice) : 0;
-    return sum + price * toNum(l.quantity);
+    return sum + (quotationLineMoney(l).amount ?? 0);
   }, 0);
   const uom = quotation.lines[0]?.quantityUom || 'KM';
   const commitmentNumber = (await allocateNextNumber('COMMERCIAL_COMMITMENT', actor)).value;
@@ -552,7 +552,7 @@ export async function getCommitmentById(idOrNumber: string, actor: RequestActor)
   const commitment = await prisma.commercialCommitment.findFirst({
     where: { OR: [{ id: idOrNumber }, { commitmentNumber: idOrNumber }] },
     include: {
-      quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } },
+      quotation: { include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } } },
       salesOrders: { include: { lines: { orderBy: { lineNumber: 'asc' } } }, orderBy: { createdAt: 'desc' } },
       salesAgreements: { include: { lines: { orderBy: { lineNumber: 'asc' } }, releases: true }, orderBy: { createdAt: 'desc' } },
     },
@@ -605,7 +605,7 @@ export async function createSalesOrderFromCommitment(
   const prisma = requirePrisma();
   const commitment = await prisma.commercialCommitment.findFirst({
     where: { OR: [{ id: commitmentId }, { commitmentNumber: commitmentId }] },
-    include: { quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } } },
+    include: { quotation: { include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } } } },
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
@@ -1035,7 +1035,7 @@ export async function createSalesAgreementFromCommitment(
   const prisma = requirePrisma();
   const commitment = await prisma.commercialCommitment.findFirst({
     where: { OR: [{ id: commitmentId }, { commitmentNumber: commitmentId }] },
-    include: { quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } }, salesAgreements: true },
+    include: { quotation: { include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } } }, salesAgreements: true },
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
@@ -1088,7 +1088,7 @@ export async function createSalesAgreementFromCommitment(
             releasedQuantity: 0,
             remainingQuantity: qty,
             quantityUom: l.quantityUom,
-            unitPrice: l.sellingPrice != null ? toNum(l.sellingPrice) : null,
+            unitPrice: quotationLineMoney(l).unitPrice,
             configurationId: l.configurationId,
             engineeringRevision: l.engineeringRevision,
             bomVersion: l.bomVersion,
@@ -1186,7 +1186,7 @@ export async function createAgreementRelease(
     where: { OR: [{ id: agreementId }, { agreementNumber: agreementId }] },
     include: {
       lines: { orderBy: { lineNumber: 'asc' } },
-      commitment: { include: { quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } } } },
+      commitment: { include: { quotation: { include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } } } } },
     },
   });
   if (!agreement) throw issue('NOT_FOUND', `Sales agreement ${agreementId} not found.`);

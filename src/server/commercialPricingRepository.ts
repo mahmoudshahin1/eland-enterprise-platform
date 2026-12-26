@@ -1,3 +1,4 @@
+import { offerLineQuantity } from '../domain/orderLengthPlan';
 import {
   Prisma,
   PricingRuleScope,
@@ -735,7 +736,8 @@ export async function priceQuotation(
         customerGroupId: context.customerGroupId,
         cableFamily: context.cableFamily,
         pricingDate: pDate,
-        quantity: Number(line.quantity),
+        // The length is the line's total: the price per km is over those metres.
+        quantity: 1,
         lengthMeters: Number(line.lengthMeters),
         requestedDiscountPercentage: options.requestedDiscountPercentage ?? saved.discountPercent ?? 0,
         enteredMarginPercentage: saved.marginPercent,
@@ -835,6 +837,7 @@ export async function priceQuotation(
         where: { id: line.id },
         data: {
           sellingPrice: calcResult.finalSellingPrice,
+          ...offerLineQuantity(line.lengthMeters),
           pricingSnapshotId: snapshot.id,
           commercialStatus: calcResult.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
           ...alarmData,

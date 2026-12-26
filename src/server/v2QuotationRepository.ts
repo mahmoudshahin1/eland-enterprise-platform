@@ -2,6 +2,7 @@
  * V2 quotation persistence — create, price, approve, issue, revise (Task 05F).
  */
 
+import { assertNotCostedPerDrum } from './multipliedCosting';
 import { withRejectedPriceWarning } from './costing/rejectedPriceNotices';
 import { costingEngineOf, freightForPrice, priceWithFreightOnTop, salesPriceCostBase } from '../domain/costing/salesPriceCostBase';
 import { pricingSnapshotFreightAtCostData } from './v2QuotationFreightAtCost';
@@ -953,6 +954,7 @@ export async function persistV2QuotationPricing(
         costingCalculationId: readinessLine?.costingCalculation?.id || line.costingCalculationId,
         sellingPrice: result.finalSellingPrice,
         commercialStatus: result.approvalRequired ? 'PRICING_APPROVAL_REQUIRED' : 'PRICING_CALCULATED',
+        ...offerLineQuantity(line.plannedLengthM ?? line.lengthMeters),
         alarmCodes: lineAlarmCodes as unknown as Prisma.InputJsonValue,
         ...(options?.terms !== undefined && salesPrice ? { salesMarginPercent: ownTerms.marginPercent, salesDiscountPercent: ownTerms.discountPercent } : {}),
         ...(inqLine?.drumType ? { drumType: inqLine.drumType } : {}),
@@ -1084,6 +1086,7 @@ export async function approveV2Quotation(
   const quotation = await getV2CurrentQuotation(inquiryId, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Issued quotations are immutable.', 'BUSINESS_RULE_REQUIRED');
+  await assertNotCostedPerDrum(requirePrisma(), scoped);
   // Sales quotation above the limits: never the owner or whoever priced it; a Sales manager approves. Eland (VIP) keeps its approval.
   if (roleRefusal && (await salesPricingApprovalFor(scoped.id, quotation, actor)).managerNeeded !== false) throw roleRefusal;
   const pricingRule = await assertCanApproveSalesPricing(scoped.id, quotation, actor);
@@ -1539,6 +1542,7 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
   const quotation = await getV2CurrentQuotation(inquiry.id, actor);
   if (!quotation) throwCode('No V2 quotation found.', 'NOT_FOUND');
   if (isQuotationIssued(quotation)) throwCode('Quotation already issued.', 'CONFLICT');
+  await assertNotCostedPerDrum(requirePrisma(), inquiry);
   // Safety net: a VIP draft gets its real number at "Approve & Send to Sales"; never issue the placeholder.
   if (isDraftQuotationPlaceholder(quotation.quotationNumber)) {
     throwCode(
@@ -1907,8 +1911,8 @@ export async function reviseV2Quotation(
             inquiryLineId: l.inquiryLineId,
             materialNumber: l.materialNumber,
             itemDescription: l.itemDescription,
-            quantity: l.quantity,
-            quantityUom: l.quantityUom,
+            ...offerLineQuantity(l.plannedLengthM ?? l.lengthMeters),
+            drumQuantity: l.drumQuantity,
             lengthMeters: l.lengthMeters,
             plannedLengthM: l.plannedLengthM,
             customerCableCode: l.customerCableCode,

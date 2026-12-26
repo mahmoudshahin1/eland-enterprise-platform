@@ -1,3 +1,4 @@
+import { quotationLineMoney } from '../domain/quotationLineMoney';
 import { Router, type Response } from 'express';
 import { customerOfferNumberLabel, isOfferIssued } from '../domain/quotationDraftNumber';
 import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
@@ -457,7 +458,7 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
                 status: true,
                 quotationLines: {
                   where: { quotationId: req.params.id },
-                  select: { sellingPrice: true, quantity: true },
+                  select: { sellingPrice: true, quantity: true, pricingSnapshot: { select: { unitSellingPrice: true, finalSellingPrice: true } } },
                   take: 1,
                 },
               },
@@ -499,10 +500,9 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
           cableDescription: l.cableDescription,
           requiredQtyM: Number(l.requestedLengthMeters),
           status: l.status,
-          unitPriceUsd: showPrice && l.quotationLines[0]?.sellingPrice != null ? Number(l.quotationLines[0].sellingPrice) : null,
-          totalPriceUsd: (showPrice && l.quotationLines[0]?.sellingPrice != null && l.quotationLines[0]?.quantity != null)
-            ? Number(l.quotationLines[0].sellingPrice) * Number(l.quotationLines[0].quantity)
-            : null,
+          // The line's total is its own figure; the unit price is per km.
+          unitPriceUsd: showPrice && l.quotationLines[0] ? quotationLineMoney(l.quotationLines[0]).unitPrice : null,
+          totalPriceUsd: showPrice && l.quotationLines[0]?.sellingPrice != null ? Number(l.quotationLines[0].sellingPrice) : null,
         })),
       },
     });

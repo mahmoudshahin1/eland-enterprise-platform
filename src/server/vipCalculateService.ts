@@ -3,6 +3,7 @@
  * Gates → V2 costing → commercial pricing → quotation DRAFT (no approve/issue).
  */
 
+import { costedPerDrumLineIds } from './multipliedCosting';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
@@ -376,11 +377,12 @@ async function calculateInquiryOnTarget(
   let anyCostingFailed = false;
   const prisma = requirePrisma();
 
+  const costedPerDrum = await costedPerDrumLineIds(prisma, inquiry.lines);
   for (const line of inquiry.lines) {
     const readinessLine = readinessLines.find((l) => l.lineId === line.id);
     if (!readinessLine) continue;
 
-    const skipCosting = shouldSkipVipLineCosting(options?.recalculate, line);
+    const skipCosting = shouldSkipVipLineCosting(options?.recalculate || costedPerDrum.has(line.id), line);
 
     if (skipCosting) {
       lineOutcomes.push({

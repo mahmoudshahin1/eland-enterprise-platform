@@ -60,7 +60,6 @@ describe('inquiry line column registry', () => {
 describe('commercial line pricing display', () => {
   it('shows a dash before pricing and never a zero placeholder', () => {
     const view = resolveCommercialLinePricing({
-      inquiryQuantity: 1,
       inquiryLengthMeters: 1000,
       hasSnapshot: false,
       unitPrice: 0,
@@ -72,9 +71,7 @@ describe('commercial line pricing display', () => {
 
   it('uses the server snapshot after pricing and dashes when inputs change', () => {
     const priced = resolveCommercialLinePricing({
-      inquiryQuantity: 2,
       inquiryLengthMeters: 500,
-      quotationQuantity: 2,
       quotationLengthMeters: 500,
       hasSnapshot: true,
       unitPrice: 10.5,
@@ -83,9 +80,7 @@ describe('commercial line pricing display', () => {
     assert.equal(priced.commercialPricingState, 'PRICED');
     assert.equal(priced.commercialUnitPrice, 10.5);
     const stale = resolveCommercialLinePricing({
-      inquiryQuantity: 3,
-      inquiryLengthMeters: 500,
-      quotationQuantity: 2,
+      inquiryLengthMeters: 750,
       quotationLengthMeters: 500,
       hasSnapshot: true,
       unitPrice: 10.5,

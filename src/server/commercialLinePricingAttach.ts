@@ -108,10 +108,8 @@ export function applyCommercialPricing<T extends { id: string; lines?: InquiryLi
     const unit = product?.unitPrice ?? snapshot?.unitSellingPrice;
     const total = product?.lineTotal ?? snapshot?.finalSellingPrice;
     const view = resolveCommercialLinePricing({
-      inquiryQuantity: num(line.requestedQuantity) ?? 0,
       inquiryLengthMeters: num(line.requestedLengthMeters) ?? 0,
       inquiryMaterialNumber: line.materialNumber,
-      quotationQuantity: quote ? num(quote.quantity) : product ? num(product.quantity) : null,
       quotationLengthMeters: quote
         ? num(quote.plannedLengthM ?? quote.lengthMeters)
         : product
