@@ -9,6 +9,7 @@ import { LoadSection, NowSection, OutputSection, TeamsSection, TimeQualitySectio
 import { useTeamFollowUp } from './useDashboardData';
 import { followNowLink, type FollowNowCard } from './dashboardLinks';
 import { followUpAttention } from './attentionModels';
+import { flowRolesOf } from '../quotation-flow/ToFlowModel';
 
 export interface TeamFollowUpPageProps {
   scope: FollowUpScope;
@@ -21,7 +22,7 @@ export interface TeamFollowUpPageProps {
 /**
  * Team follow-up (item 32): one engineer, one team (Local, Export Europe, Export Africa) or the whole
  * office. The manager moves between them on the page (office → team → engineer); an engineer sees
- * only their own page. Every "Now" number opens its list.
+ * only their own page. A Section Head moves between the own team and its engineers. Every "Now" number opens its list.
  */
 export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: startScope, id: startId = null, onBack }) => {
   const { currentUser } = useAuth();
@@ -46,7 +47,9 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
     } else onBack?.();
   };
   const data = page.data;
-  const nowLink = (card: FollowNowCard) => followNowLink(card, at.scope, at.id, ownPage, currentUser?.id);
+  // Only the manager moves over the whole office; a Section Head keeps to the regions the server names.
+  const ownRegions = flowRolesOf(currentUser).technicalOfficeManager ? undefined : data?.ownRegions ?? [];
+  const nowLink = (card: FollowNowCard) => followNowLink(card, at.scope, at.id, ownPage, currentUser?.id, Boolean(ownRegions));
 
   return (
     <div className="space-y-4" data-testid="team-follow-up">
@@ -61,14 +64,14 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
         </h2>
         {!ownPage && (
           <nav className="ml-auto flex flex-wrap gap-1" aria-label="Follow-up of">
-            <button type="button" className={`px-2 py-1 text-[12px] ${at.scope === 'office' ? 'bg-[#0050a2] text-white' : 'border border-[#ccdcec] text-[#0050a2]'}`} onClick={() => go('office', null)}>
+            {!ownRegions && <button type="button" className={`px-2 py-1 text-[12px] ${at.scope === 'office' ? 'bg-[#0050a2] text-white' : 'border border-[#ccdcec] text-[#0050a2]'}`} onClick={() => go('office', null)}>
               Whole office
-            </button>
-            {MARKET_REGIONS.map((r) => (
+            </button>}
+            {MARKET_REGIONS.filter((r) => !ownRegions || ownRegions.includes(r.value)).map((r) => (
               <button
                 key={r.value}
                 type="button"
-                className={`px-2 py-1 text-[12px] ${at.scope === 'team' && at.id === r.value ? 'bg-[#0050a2] text-white' : 'border border-[#ccdcec] text-[#0050a2]'}`}
+                className={`px-2 py-1 text-[12px] ${at.scope === 'team' && (at.id ?? data?.id) === r.value ? 'bg-[#0050a2] text-white' : 'border border-[#ccdcec] text-[#0050a2]'}`}
                 onClick={() => go('team', r.value)}
               >
                 {r.label}

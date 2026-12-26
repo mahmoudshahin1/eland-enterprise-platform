@@ -31,9 +31,19 @@ export interface QuotationCableWaiting {
   inquiryId: string;
   inquiryNumber: string;
   customerName: string;
+  lineId: string;
   lineNumber: number;
   builtBy: string | null;
   builtAt: string | null;
+  /** Sent back with the decision: a cable saved again since is not decided unseen. */
+  cableUpdatedAt: string;
+  diameterMm: number;
+  weightKgKm: number;
+  attributes: Record<string, string>;
+  bomLines: Array<{ rawMaterialCode: string; description: string | null; consumption: number; uom: string; stage: string }>;
+  /** Whether the reader decides it; when not, why. */
+  canDecide: boolean;
+  cannotDecide: string | null;
 }
 
 /** A cable or a file that was left out, with the reasons. */

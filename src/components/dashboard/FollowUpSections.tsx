@@ -36,10 +36,10 @@ export const NowSection: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) 
         {card('open', 'Open now', n.open, `${n.inProgress} in progress`)}
         {card('onHold', 'On hold', n.onHold)}
         {card('atProcurement', 'At Procurement', n.atProcurement)}
-        {page.scope !== 'engineer' ? card('inBox', 'In the box', n.inBox, 'Nobody took it yet') : card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
+        {page.scope !== 'engineer' ? card('inBox', 'In the box', n.inBox, 'Nobody took it yet') : !page.ownRegions && card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
         {card('late', 'Late', n.late, 'Over 3 working days')}
         {card('nearLimit', 'Close to the limit', n.nearLimit, 'Within a working day')}
-        {page.scope !== 'engineer' && card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
+        {page.scope !== 'engineer' && !page.ownRegions && card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
       </Grid>
       {n.oldest.length > 0 && (
         <div className="eq-panel p-3">

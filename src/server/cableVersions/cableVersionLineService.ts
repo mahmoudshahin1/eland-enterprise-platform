@@ -75,8 +75,9 @@ export async function useLatestCableVersionOnLine(inquiryId: string, lineId: str
       data: { cableVersionId: latest.id, costingReadinessStatus: 'STALE', materialCost: null, costingCalculationId: null, costingRunId: null },
     });
     const removedTds = await removeTdsOfPreviousCable(tx, lineId);
-    // The quotation line made from this inquiry line moves with it (a revision of the quotation copies the line, so it must not copy the old version).
-    await tx.commercialQuotationLine.updateMany({ where: { inquiryLineId: lineId, materialNumber: fresh.materialNumber }, data: { cableVersionId: latest.id } });
+    // The line of the current offer moves with it (a revision of the offer copies the line, so it must not copy the old version). The offers
+    // before it keep the version they were made with.
+    await tx.commercialQuotationLine.updateMany({ where: { inquiryLineId: lineId, materialNumber: fresh.materialNumber, quotation: { isCurrent: true } }, data: { cableVersionId: latest.id } });
     return { fromNo: from?.versionNo ?? null, toNo: latest.versionNo, removedTds, differences: diffCableSnapshots(from?.snapshot ?? {}, latest.snapshot) };
   });
   const changes = outcome.differences.map(describeDifference).join('; ');

@@ -36,14 +36,16 @@ export function followUpAttention(page: Pick<FollowUpPage, 'scope' | 'now'>): At
 }
 
 /** Where an engineer box item goes: one of the box's cards (with the engineer's own filter), or a page. */
-export type EngineerAttentionTarget = { card: 'late' | 'nearLimit'; mine: boolean } | { page: 'vip' };
+export type EngineerAttentionTarget = { card: 'late' | 'nearLimit'; mine: boolean } | { page: 'vip' | 'cables' };
 
 /** The engineer's box: mine late, mine close to the limit, and the VIP requests with me. */
-export function engineerBoxAttention(s: Pick<EngineerDashboard, 'mineLate' | 'mineNearLimit' | 'myVipRequests'>): AttentionModelItem<EngineerAttentionTarget>[] {
+export function engineerBoxAttention(s: Pick<EngineerDashboard, 'mineLate' | 'mineNearLimit' | 'myVipRequests' | 'sectionHead'>): AttentionModelItem<EngineerAttentionTarget>[] {
   const items: AttentionModelItem<EngineerAttentionTarget>[] = [
     { key: 'mineLate', label: 'Mine late', detail: 'Over 3 working days', count: s.mineLate, tone: 'critical', target: { card: 'late', mine: true } },
     { key: 'mineNearLimit', label: 'Mine close to the limit', detail: 'Within a working day of 3 days', count: s.mineNearLimit, tone: 'warning', target: { card: 'nearLimit', mine: false } },
     { key: 'myVip', label: 'VIP requests with me', detail: 'Custom cables to build', count: s.myVipRequests, tone: 'info', target: { page: 'vip' } },
+    // A Section Head decides the cables the own team brought.
+    { key: 'cables', label: 'Cables waiting for approval', detail: 'Of your team, to be added to the Cable Master', count: s.sectionHead?.cablesWaiting ?? 0, tone: 'warning', target: { page: 'cables' } },
   ];
   return items.filter((i) => i.count > 0);
 }

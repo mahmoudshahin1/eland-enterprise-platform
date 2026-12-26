@@ -859,7 +859,7 @@ function EditUserForm({
       </label>
       <label className="flex items-center gap-2 py-1 font-semibold">
         <input type="checkbox" checked={isSectionHead} onChange={(e) => setIsSectionHead(e.target.checked)} data-testid="section-head-checkbox" />
-        Technical Office Section Head (a label only; import approval comes from the Technical Office Manager role)
+        Technical Office Section Head (assigns quotations and decides new cables, for the own team only; set the team in Organization)
       </label>
       <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
       <UserRolesList roles={user.roles || []} onRemove={onRemoveRole} />

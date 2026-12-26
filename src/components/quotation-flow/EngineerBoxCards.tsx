@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle, Users } from 'lucide-react';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import type { EngineerDashboard } from '../../services/quotationFlowApiService';
@@ -9,7 +9,7 @@ type CardProps = { selected?: boolean; onViewAll?: () => void; viewAllLabel?: st
 
 /**
  * The engineer's six cards (items 15, 17): in the box, my work, on hold, mine close to the limit, late, done today.
- * In the box they are the filter of the list; on the home page (R5) each opens the box on its card.
+ * In the box they are the filter of the list; on the home page (R5) each opens the box on its card. A Section Head has a seventh: the own team.
  */
 export const EngineerBoxCards: React.FC<{ stats: EngineerDashboard | null; cardProps: (card: EngineerCard) => CardProps }> = ({ stats: s, cardProps: pick }) => (
   <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" data-testid="to-box-counters">
@@ -33,6 +33,9 @@ export const EngineerBoxCards: React.FC<{ stats: EngineerDashboard | null; cardP
       subtitle={s ? <span>{s.releasedToday} released · {s.returnedToday} returned · {s.rejectedToday} rejected</span> : undefined}
       {...pick('doneToday')}
     />
+    {s?.sectionHead && (
+      <DashboardStatCard size="compact" icon={Users} label="My team" value={s.sectionHead.teamOpen} subtitle={<span>{s.sectionHead.note ? 'No team set' : 'Open quotations, to assign'}</span>} {...pick('team')} />
+    )}
   </div>
 );
 
@@ -44,7 +47,9 @@ export const EngineerAtAGlance: React.FC<{
   onOpenOldest: (inquiryId: string) => void;
   onOpenVip: () => void;
   onOpenFollowUp?: () => void;
-}> = ({ stats: s, oldestAge, onOpenOldest, onOpenVip, onOpenFollowUp }) => (
+  /** A Section Head's follow-up of the own team. */
+  onOpenTeam?: () => void;
+}> = ({ stats: s, oldestAge, onOpenOldest, onOpenVip, onOpenFollowUp, onOpenTeam }) => (
   <p className="flex flex-wrap items-center gap-x-5 gap-y-1 border border-[#ccdcec] bg-[#f8fafd] px-4 py-2 text-[13px] text-slate-800" data-testid="to-at-a-glance">
     <span>
       Done this week: <strong className="tabular-nums">{s.doneThisWeek}</strong>
@@ -70,5 +75,11 @@ export const EngineerAtAGlance: React.FC<{
         My follow-up
       </button>
     )}
+    {onOpenTeam && s.sectionHead && !s.sectionHead.note && (
+      <button type="button" className={`${onOpenFollowUp ? '' : 'ml-auto '}text-[#0050a2] hover:underline`} onClick={onOpenTeam} data-testid="to-team-follow-up">
+        Team follow-up
+      </button>
+    )}
+    {s.sectionHead?.note && <span className="basis-full text-[#9a3412]" role="note" data-testid="to-section-head-note">{s.sectionHead.note}</span>}
   </p>
 );

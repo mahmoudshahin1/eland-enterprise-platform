@@ -9,6 +9,7 @@ import { useEngineerDashboard } from '../dashboard/useDashboardData';
 import { EngineerAtAGlance, EngineerBoxCards } from './EngineerBoxCards';
 import { NeedsAttentionStrip } from '../dashboard/DashboardShell';
 import { engineerBoxAttention, type EngineerAttentionTarget } from '../dashboard/attentionModels';
+import { CABLE_QUEUE_LINK } from '../dashboard/dashboardLinks';
 import { FlowActionDialog } from './FlowActionDialog';
 import { ToFlowTable, ToRowActions, useFlowPage, type ToFlowColumn } from './ToFlowParts';
 import { liveTopics } from '../../domain/liveTopics';
@@ -45,7 +46,7 @@ export function boxColumns(card: EngineerCard): ToFlowColumn[] {
  * server-paged list. `?card=` opens a card from a link (`?status=` and `?engineer=` preset its filter).
  * Refreshes when the work changes (live), and every 30 seconds while the live channel is down.
  */
-export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = ({ onOpenFollowUp }) => {
+export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void; onOpenTeam?: () => void }> = ({ onOpenFollowUp, onOpenTeam }) => {
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -53,7 +54,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
   const asked = searchParams.get('card');
   const [card, setCard] = useState<EngineerCard>(isEngineerCard(asked) ? asked : 'inBox');
   // A follow-up page's link may preset the status (My work on hold / at Procurement) or the engineer (my late ones).
-  const [filter, setFilter] = useState<FlowFilterValue>(() => ({ ...EMPTY_FILTER, status: searchParams.get('status') || '', engineerId: searchParams.get('engineer') || '' }));
+  const [filter, setFilter] = useState<FlowFilterValue>(() => ({ ...EMPTY_FILTER, status: searchParams.get('status') || '', engineerId: searchParams.get('engineer') || '', lateOnly: searchParams.get('due') === 'late', nearOnly: searchParams.get('due') === 'near' }));
   const stats = useEngineerDashboard();
   const people = useTechnicalOfficeFilterOptions(token);
   const view = engineerCardView(card);
@@ -68,7 +69,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
   const s: EngineerDashboard | null = stats.data;
   const pick = (next: EngineerCard) => ({ selected: card === next, onViewAll: () => setCard(next), viewAllLabel: 'Show' });
   const openAttention = (target: EngineerAttentionTarget) => {
-    if ('page' in target) return navigate(VIP_CABLES_PATH);
+    if ('page' in target) return navigate(target.page === 'cables' ? CABLE_QUEUE_LINK : VIP_CABLES_PATH);
     setCard(target.card);
     if (target.mine) setFilter((f) => ({ ...f, engineerId: currentUser?.id ?? '' }));
   };
@@ -87,6 +88,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void }> = (
           onOpenOldest={(inquiryId) => navigate(quotationFlowLinks.technicalOffice(inquiryId))}
           onOpenVip={() => navigate(VIP_CABLES_PATH)}
           onOpenFollowUp={onOpenFollowUp}
+          onOpenTeam={onOpenTeam}
         />
       )}
 

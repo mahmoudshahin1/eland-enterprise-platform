@@ -981,6 +981,9 @@ export async function persistCableBomExcelCommit(args: {
         list.push({ rawMaterialCode: line.rawMaterial, consumption: line.weight, uom: line.unitKm || 'kg' });
         byCable.set(line.cableMaterialNumber, list);
       }
+      // This upload writes BOM version 1. A cable that is made with a later version would keep its BOM and the file would be lost in silence.
+      const later = await tx.cableVersion.findFirst({ where: { cableMaterialNumber: { in: [...new Set([...replaceSet, ...byCable.keys()])] }, validTo: null, bomVersion: { versionNo: { gt: 1 } } }, select: { cableMaterialNumber: true, bomVersion: { select: { versionNo: true } } } });
+      if (later) throw Object.assign(new Error(`Cable ${later.cableMaterialNumber} is made with version ${later.bomVersion!.versionNo} of its BOM, so this upload does not change it. Load the changed BOM through the cable import.`), { code: 'VALIDATION_ERROR' });
       for (const material of new Set([...replaceSet, ...byCable.keys()])) {
         // Replacing deletes what the file does not list; adding to a cable without replacing it changes only the lines it names.
         if (replaceSet.includes(material)) await assertUsedBomUnchanged(tx, material, 1, byCable.get(material) ?? null);
@@ -1265,6 +1268,8 @@ export async function updateCable(
   const prisma = requirePrisma();
   const existing = await prisma.cableMaster.findUnique({ where: { materialNumber } });
   if (!existing) return null;
+  const changedMeanwhile = () => Object.assign(new Error(`Cable ${materialNumber} changed after you opened it (for example an approved import). Nothing was saved. Reload it and edit again.`), { code: 'CONFLICT' });
+  if (input.updatedAt && Date.parse(input.updatedAt) !== existing.updatedAt.getTime()) throw changedMeanwhile();
   const merged: MasterCableCatalogItem = {
     ...cableFromRow(existing),
     ...input,
@@ -1276,16 +1281,19 @@ export async function updateCable(
   const previous = await readCableDerivedRecord(prisma, materialNumber);
   const { values, record } = rederiveCableConstruction(sheet, previous, sentConstructionKeys(input));
   // R13-10A: a change of the design or weight opens the next cable version (the database does it); who and why are handed to it here.
-  const updated = await withCableVersionContext(prisma, { by: actor.name || actor.id || null, reason: 'Edited in the Cable Master' }, (tx) =>
-    tx.cableMaster.update({
+  const updated = await withCableVersionContext(prisma, { by: actor.name || actor.id || null, reason: 'Edited in the Cable Master' }, async (tx) => {
+    // An edit writes every column, so it is written only over the cable it was worked out from.
+    await tx.$queryRaw`SELECT "materialNumber" FROM "CableMaster" WHERE "materialNumber" = ${materialNumber} FOR UPDATE`;
+    if ((await tx.cableMaster.count({ where: { materialNumber, updatedAt: existing.updatedAt } })) !== 1) throw changedMeanwhile();
+    return tx.cableMaster.update({
       where: { materialNumber },
       data: {
         ...sheet,
         ...values,
         status: input.status === 'INACTIVE' ? 'INACTIVE' : input.status === 'ACTIVE' ? 'ACTIVE' : existing.status,
       },
-    })
-  );
+    });
+  });
   await writeCableDerivedRecord(prisma, materialNumber, record, previous);
   const action =
     existing.status !== updated.status

@@ -95,8 +95,10 @@ const NewCableSection: React.FC<{
         <span className="font-semibold text-[#002f60]">New cable</span>
         {pending ? (
           <span className="text-[#a35200]" data-testid="techquote-new-cable-status">
-            {nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}.{' '}
-            {nc!.cable ? 'Not in the Cable Master yet: a manager or Section Head adds it. The quotation goes on.' : 'Its Cable Master record is not available here: save the new cable again.'}
+            {nc!.returned
+              ? `${nc!.materialNumber} was returned${nc!.returned.by ? ` by ${nc!.returned.by}` : ''}: ${nc!.returned.reason}. Correct it and save it again. The quotation goes on.`
+              : <>{nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}.{' '}
+            {nc!.cable ? 'Not in the Cable Master yet: a manager or Section Head adds it. The quotation goes on.' : 'Its Cable Master record is not available here: save the new cable again.'}</>}
           </span>
         ) : (
           <span className="text-slate-600">Not in the Cable Master yet. Give it a material number, its construction and BOM.</span>
@@ -106,7 +108,7 @@ const NewCableSection: React.FC<{
             {pending ? 'Edit new cable' : 'Save as a new cable'}
           </button>
         )}
-        {pending && canApprove && nc!.cable && (
+        {pending && canApprove && nc!.canApprove !== false && !nc!.returned && nc!.cable && (
           <button type="button" className="eq-btn" disabled={busy} onClick={() => void approve()} data-testid="techquote-new-cable-approve">
             {busy ? 'Adding…' : 'Add to master'}
           </button>

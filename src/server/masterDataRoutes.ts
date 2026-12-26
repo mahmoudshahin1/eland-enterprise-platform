@@ -239,7 +239,7 @@ function pgError(res: { status: (n: number) => { json: (b: unknown) => unknown }
   if (code === 'VALIDATION_ERROR') {
     return res.status(400).json({ error: message, code });
   }
-  return res.status(code === 'DUPLICATE_MATERIAL_NUMBER' ? 409 : 500).json({ error: message, code });
+  return res.status(code === 'DUPLICATE_MATERIAL_NUMBER' || code === 'CONFLICT' ? 409 : 500).json({ error: message, code });
 }
 
 export const masterDataRouter = Router();

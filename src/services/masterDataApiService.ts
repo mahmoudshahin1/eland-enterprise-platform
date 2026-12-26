@@ -330,6 +330,7 @@ function drumApiPayload(item: Partial<DrumMasterRecord> & { drumCode: string }):
     laggedOuterDiameterMm: item.laggedOuterDiameterMm,
     laggedOuterWidthMm: item.laggedOuterWidthMm,
     status: item.status || 'ACTIVE',
+    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
   };
 }
 

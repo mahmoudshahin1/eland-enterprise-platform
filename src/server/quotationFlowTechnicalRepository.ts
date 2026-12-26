@@ -71,7 +71,8 @@ import {
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
 import { lineMasterStates, quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
-import { mayAddCablesToMaster } from './cableLibrary/cableMasterRights';
+import { cableMasterRightsOf, type CableMasterRights } from './cableLibrary/cableMasterRights';
+import { buildersOf } from './cableLibrary/quotationCablesWaiting';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { pendingCableFor } from './bomAccess';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
@@ -287,6 +288,9 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     return { id: l.id, materialNumber: l.materialNumber, engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
   }));
   const masterStates = await lineMasterStates(prisma, inquiry.id);
+  const rights = await cableMasterRightsOf(actor);
+  const builtRecords = inquiry.lines.flatMap((l) => readLineNewCable(l.configurationPayload) ?? []);
+  const builders = rights.any.allowed && builtRecords.length ? await buildersOf(prisma, builtRecords) : new Map<string, string | null>();
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
   const drumCodes = [
     ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean)),
@@ -367,7 +371,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     /** Rematch and the cable history name other customers' quotations: the Technical Office only. */
     canUseCableLibrary: canUseCableLibrary(actor),
     /** A new cable an engineer built on a line is approved by a Technical Office manager. */
-    canApproveNewCables: mayAddCablesToMaster(actor),
+    canApproveNewCables: rights.any.allowed,
     /** Administration's rule: Release waits until the new cables are in the Cable Master (off by default). */
     quotationWaitsForMaster: await quotationWaitsForMaster(),
     lines: inquiry.lines.map((l) => {
@@ -413,7 +417,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         notes: l.notes,
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
-        newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables, actor),
+        newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables, actor, rights, builders),
         /** A cable or a BOM uploaded on this quotation that waits for the Cable Master, or was returned; null when nothing waits. */
         masterState: masterStates.get(l.id) ?? null,
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
@@ -494,10 +498,13 @@ async function loadPendingNewCables(
   );
 }
 
-function lineNewCableView(lineId: string, record: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>, actor: RequestActor) {
-  if (!record) return null;
+function lineNewCableView(lineId: string, stored: ReturnType<typeof readLineNewCable>, pending: Map<string, PendingNewCable>, actor: RequestActor, rights: CableMasterRights, builders: Map<string, string | null>) {
+  if (!stored) return null;
+  const { builtByUserId: _id, ...record } = stored;
   const cable = record.status === 'PENDING_APPROVAL' ? pending.get(lineId) : undefined;
-  return { ...record, cable: cable ? pendingCableFor(actor, cable) : null };
+  // The button on the line is the queue's own decision: only for who decides this cable, and not while it is returned.
+  const gate = rights.any.allowed && cable && !record.returned ? rights.of(builders.get(record.materialNumber) ?? null) : null;
+  return { ...record, cable: cable ? pendingCableFor(actor, cable) : null, canApprove: gate?.allowed ?? false };
 }
 
 export async function assertLineOfInquiry(inquiryId: string, lineId: string) {
