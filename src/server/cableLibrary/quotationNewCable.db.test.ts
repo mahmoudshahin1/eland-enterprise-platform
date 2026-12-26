@@ -19,7 +19,7 @@ import { updateInquiryLine } from '../commercialRepository';
 import { addTechnicalOfficeLine, deleteTechnicalOfficeLine } from '../quotationFlowTechnicalRepository';
 import { copyInquiryAsNew, copyInquiryToNewVersion } from '../inquiryPortalLifecycleRepository';
 import { persistV2ConfigurationSnapshot } from '../v2InquiryConfigurationRepository';
-import { deleteTestInquiries, ensureCostingReferenceData, removeCostingReferenceData } from '../costingDoneTestFixture';
+import { deleteTechnicalOfficeTeams, deleteTestInquiries, ensureCostingReferenceData, removeCostingReferenceData, technicalOfficeTeam } from '../costingDoneTestFixture';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -172,6 +172,7 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
+    await deleteTechnicalOfficeTeams(stamp);
     await disconnectPrisma();
   });
 
@@ -230,6 +231,8 @@ describe('new cable built on a Technical Office quotation', { skip: !hasDb && 'D
     const view = reviewed(await getTechnicalOfficeQuotation(q.id, people.manager), q.lineId);
     await assert.rejects(approveQuotationLineCable(q.id, q.lineId, view, people.eng), /manager or Section Head/);
     const head = { ...people.eng, technicalOfficeSectionHead: true };
+    // A Section Head acts for the own team (decision 5), so this one has a team.
+    await technicalOfficeTeam(stamp, 'LOCAL', head);
     const added = await approveQuotationLineCable(q.id, q.lineId, view, head);
     assert.equal(added.lines.find((l) => l.id === q.lineId)?.newCable?.status, 'APPROVED');
     assert.equal((await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: material } })).approvalStatus, 'APPROVED');

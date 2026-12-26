@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import * as XLSX from 'xlsx';
 import { disconnectPrisma, getPrisma } from '../db';
 import { ensureIdentitySeed } from '../identityService';
+import { deleteTechnicalOfficeTeams, technicalOfficeTeam } from '../costingDoneTestFixture';
 import { hydrateActorFromDatabase, type RequestActor } from '../auth';
 import { runQuotationFlowAction } from '../quotationFlowService';
 import { addInquiryAttachment } from '../commercialRepository';
@@ -647,7 +648,12 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       // An engineer without the mark is refused; with it, adds the cable (owner decision, 26 Dec 2026).
       const batch = await upload([row(`LBL-${stamp}`)], people.eng1);
       assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, { ...target, roles: ['TECHNICAL_OFFICE_ENGINEER'] }))).message, /Only a Technical Office manager/);
-      assert.equal((await decide(batch.batchId, { decision: 'APPROVE' }, { ...target, roles: ['TECHNICAL_OFFICE_ENGINEER'], technicalOfficeSectionHead: true })).approved, 1);
+      // For the own team only (decision 5): without a team it is refused.
+      const marked = { ...target, roles: ['TECHNICAL_OFFICE_ENGINEER'], technicalOfficeSectionHead: true };
+      assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, marked))).message, /An administrator has to set your team/);
+      await technicalOfficeTeam(stamp, 'LOCAL', marked, people.eng1);
+      assert.equal((await decide(batch.batchId, { decision: 'APPROVE' }, marked)).approved, 1);
+      await deleteTechnicalOfficeTeams(stamp);
       materials.lbl = `LBL-${stamp}`;
     });
   });

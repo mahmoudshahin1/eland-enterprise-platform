@@ -8,6 +8,7 @@ import * as XLSX from 'xlsx';
 import { disconnectPrisma, getPrisma } from '../db';
 import { hydrateActorFromDatabase, type RequestActor } from '../auth';
 import { ensureIdentitySeed } from '../identityService';
+import { deleteTechnicalOfficeTeams, technicalOfficeTeam } from '../costingDoneTestFixture';
 import { openTdsImport, uploadCableFiles } from './cableImportFiles';
 import { decideCableImport, listCableImports, reviewCableImport } from './cableImportService';
 import { addImportTds } from './cableImportTdsService';
@@ -59,8 +60,7 @@ describe('cable import from C2 files', { skip: !hasDb && 'DATABASE_URL not set' 
     people.manager = await person('mgr', 'TECHNICAL_OFFICE_MANAGER');
     people.head = { ...(await person('head', 'TECHNICAL_OFFICE_ENGINEER', { isTechnicalOfficeSectionHead: true })), technicalOfficeSectionHead: true };
     // A Section Head acts for the own team (decision 5), so this one has a team.
-    const department = await getPrisma()!.orgDepartment.upsert({ where: { code: 'TECHNICAL_OFFICE' }, create: { code: 'TECHNICAL_OFFICE', name: 'Technical Office' }, update: {} });
-    await getPrisma()!.orgTeam.create({ data: { code: `C2F-${stamp}`, name: `Team ${stamp}`, departmentId: department.id, marketRegion: 'LOCAL', members: { create: { userId: people.head.id!, position: 'MANAGER' } } } });
+    await technicalOfficeTeam(stamp, 'LOCAL', people.head);
     people.sales = await person('sales', 'SALES_REPRESENTATIVE');
   });
 
@@ -78,7 +78,7 @@ describe('cable import from C2 files', { skip: !hasDb && 'DATABASE_URL not set' 
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { ...mine, notIn: kept } } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: { ...mine, notIn: kept } } });
     await prisma.rawMaterial.deleteMany({ where: { code: { startsWith: `ZQ${stamp}` }, bomLines: { none: {} } } });
-    await prisma.orgTeam.deleteMany({ where: { code: `C2F-${stamp}` } });
+    await deleteTechnicalOfficeTeams(stamp);
     await prisma.userSession.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.userRole.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: userIds } } });
