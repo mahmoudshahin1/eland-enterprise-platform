@@ -153,7 +153,8 @@ describe('Quotation revision lookup', () => {
     await addInquiryLine(
       inquiry.id,
       { materialNumber: `REV-LOOKUP-${label}`, cableDescription: label, requestedQuantity: 1, requestedLengthMeters: 100 },
-      actor
+      // Sales adds no cable (owner decision, 26 Dec): the Technical Office does.
+      { ...actor, roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { technicalOffice: true } }
     );
     const quotation = await createQuotationFromInquiry({ inquiryId: inquiry.id }, actor);
     const line = quotation.lines[0];
