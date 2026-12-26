@@ -70,6 +70,7 @@ import { asAlarmCodeArray, pricingAlarmLabel } from '../domain/pricingAlarms';
 import { KEPT_SALES_PRICE_TERMS_KEY, keepSalesPriceTerms, type KeptSalesPriceTerms } from '../domain/salesPriceTerms';
 import { technicalDrumRows } from '../domain/costingDonePlan';
 import { linesNotReadyForCosting } from '../domain/linesReadyForCosting';
+import { loadProductionLimits } from './productionLimits';
 import { salesOfferOwnerRefusalFor } from './salesOfferOwnerGuard';
 import { resolveRejectReason } from './rejectReasonService';
 import { getQuotationTechnicalSummary } from './quotationFlowReleaseSummary';
@@ -393,7 +394,7 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
  */
 async function removeDraftOfferForNewCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<RemovedDraftOffer | null> {
   await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE "inquiryId" = ${inquiryId} ORDER BY id FOR UPDATE`;
-  const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, include: { lines: true } });
+  const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, include: { lines: { orderBy: { lineNumber: 'asc' } } } });
   // Also an offer issued earlier and then revised: the customer has it, and the revised draft points to it.
   const issued = await tx.commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } });
   const ids = offers.map((o) => o.id);
@@ -428,13 +429,19 @@ async function missingCostDataText(inquiryId: string): Promise<string | null> {
   return named.length ? named.join(' ') : null;
 }
 
-/** Release needs at least one cable, and a chosen cable and saved drums on every line (Costing done refuses a line without them). */
+/** Release needs at least one cable, and on every line a chosen cable and saved drums no longer than production makes (Costing done refuses the rest). */
 async function assertLinesReadyForCosting(db: Prisma.TransactionClient, version: { id: string; commercialMetadata: unknown }): Promise<void> {
-  const lines = await db.commercialInquiryLine.findMany({ where: { inquiryId: version.id }, orderBy: { lineNumber: 'asc' }, select: { lineNumber: true, materialNumber: true, drumSchedule: true } });
+  const lines = await db.commercialInquiryLine.findMany({ where: { inquiryId: version.id }, orderBy: { lineNumber: 'asc' }, select: { id: true, lineNumber: true, materialNumber: true, drumSchedule: true, configurationPayload: true, cableDescription: true } });
   if (lines.length === 0) throw new QuotationFlowError('Add at least one cable before you release.', 'VALIDATION_FAILED');
   // Only a V2 configuration quotation is costed from the drums (as Costing done).
   if (!isV2InquiryMetadata(version.commercialMetadata)) return;
-  const missing = linesNotReadyForCosting(lines.map((l) => ({ ...l, drumRows: technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 }).rows.length })));
+  const limits = await loadProductionLimits(db, lines);
+  const missing = linesNotReadyForCosting(
+    lines.map((l) => {
+      const { rows } = technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 });
+      return { lineNumber: l.lineNumber, materialNumber: l.materialNumber, drumRows: rows.length, cuttingLengthsM: rows.map((r) => r.cuttingLengthM), productionLimitM: limits.get(l.id) ?? null };
+    })
+  );
   if (missing) throw new QuotationFlowError(missing, 'VALIDATION_FAILED');
 }
 
@@ -470,6 +477,7 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
           // Ids only: the file bytes are read just for the lines that match.
           attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: 'MANUAL_UPLOAD' }, select: { id: true } },
         },
+        orderBy: { lineNumber: 'asc' },
       },
     },
   });
@@ -477,6 +485,7 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
   const lines = await tx.commercialInquiryLine.findMany({
     where: { inquiryId: version.id },
     select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true } } },
+    orderBy: { lineNumber: 'asc' },
   });
   // Only the same Cable Master cable keeps its file: same line first, then (after a reorder) the first
   // unused earlier line with that material. A free-text cable has no material number to prove it is the

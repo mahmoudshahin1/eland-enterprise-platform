@@ -7,6 +7,7 @@ import { CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE } from '../inquiry-quotation/In
 import { NoticeDialog } from '../ui/NoticeDialog';
 import { flowErrorMessage, quotationFlowApi, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { formatMetres, lineTolerance } from './TechQuoteHelpers';
+import { piecesOverProductionLimit } from '../../domain/linesReadyForCosting';
 import { APPROVED_DRUM_SOURCE_WORDS, approvedDrumMisfit } from '../../domain/approvedCableDrum';
 import {
   approvedPanelRows,
@@ -164,6 +165,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   const tolerance = useMemo(() => lineTolerance(line), [line]);
   const engineering = panelEngineering(line);
   const requiredM = positive(required);
+  const tooLong = piecesOverProductionLimit(rows.map((r) => Number(r.cuttingLengthM)), line.productionLimitM);
 
   const changeRows = (next: DrumScheduleRow[]) => {
     rowsRef.current = next;
@@ -380,6 +382,9 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         </label>
         <p className="pb-2 text-[12px] text-slate-600">
           Ø {engineering.diameterMm ? `${engineering.diameterMm} mm` : '—'} · {engineering.weightKgPerKm ? `${engineering.weightKgPerKm} kg/km` : '—'}
+          {line.productionLimitM != null && (
+            <span data-testid="techquote-cutting-production-limit"> · longest piece made: {formatMetres(line.productionLimitM)}</span>
+          )}
         </p>
         {engineering.note && (
           <p className="pb-2 text-[12px] text-accent-700" role="note" data-testid="techquote-cutting-engineering-note">
@@ -387,6 +392,12 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
           </p>
         )}
       </div>
+
+      {tooLong.length > 0 && (
+        <p className="border border-accent-500 bg-white px-3 py-2 text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-cutting-too-long">
+          {tooLong.map(formatMetres).join(', ')}: longer than production makes of this cable in one piece ({formatMetres(line.productionLimitM)}). Split it on more drums before you release.
+        </p>
+      )}
 
       {misfit && (
         <p className="border border-accent-500 bg-white px-3 py-2 text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-cutting-approved-drum-misfit">
@@ -426,6 +437,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         compact={!allChoices}
         controlRef={controlRef}
         initialTotalRequiredM={positive(committedRequired)}
+        maxPieceM={line.productionLimitM ?? null}
         onTotalRequiredCommit={(totalM) => changeRequired(String(totalM), true)}
         tolerance={tolerance}
         automaticTolerancePercent={tolerance.plusPercent}

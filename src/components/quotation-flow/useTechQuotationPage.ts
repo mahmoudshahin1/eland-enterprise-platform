@@ -22,6 +22,12 @@ import { linesNotReadyForCosting } from '../../domain/linesReadyForCosting';
 import { newCablesAwaitingApproval, tdsProgress, type TdsProgress } from './TechQuoteHelpers';
 import { useLagging, type LaggingControl } from './useLagging';
 
+/** What Release asks of a line (the server asks the same). */
+function lineForCosting(l: TechnicalLine) {
+  const { rows } = technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 });
+  return { lineNumber: l.lineNumber, materialNumber: l.materialNumber, drumRows: rows.length, cuttingLengthsM: rows.map((r) => r.cuttingLengthM), productionLimitM: l.productionLimitM };
+}
+
 /** Asked before a tab, a page or a workflow step would drop cutting changes nobody saved. */
 export const DISCARD_CUTTING_QUESTION = 'Discard the unsaved cutting changes?';
 
@@ -362,7 +368,7 @@ export function useTechQuotationPage(inquiryId: string): TechQuotationPageState 
       filesError,
       canEdit,
       tds,
-      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines, technical.quotationWaitsForMaster === true) ?? (technical.costedFromDrums === false ? null : linesNotReadyForCosting(technical.lines.map((l) => ({ ...l, drumRows: technicalDrumRows(l.drumSchedule, { plusPercent: 0, minusPercent: 0 }).rows.length })))),
+      cablesAwaitingApproval: newCablesAwaitingApproval(technical.lines, technical.quotationWaitsForMaster === true) ?? (technical.costedFromDrums === false ? null : linesNotReadyForCosting(technical.lines.map(lineForCosting))),
       chatTitle,
       attachments,
       drumMaster,

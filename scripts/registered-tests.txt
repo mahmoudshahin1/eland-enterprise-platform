@@ -798,3 +798,11 @@ src/testSupport/masterImportFixture.test.ts
 src/utils/formatNotificationTime.test.ts
 src/utils/isolatedPrint.test.ts
 src/utils/plainCounts.test.ts
+src/server/currencyTwoCodes.db.test.ts
+src/server/offerLinesInOrder.db.test.ts
+src/components/inquiry-quotation/StaffApprovePricing.dom.test.tsx
+src/components/costing/v3/panels/ExchangeRatesPanel.dom.test.tsx
+src/server/scrapRulesOverlap.db.test.ts
+src/components/inquiry-quotation/container3d/SceneLabel.dom.test.tsx
+src/server/productionLengthLimit.db.test.ts
+src/server/costsAndSheetsClosed.routes.db.test.ts

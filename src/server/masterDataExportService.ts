@@ -1,6 +1,7 @@
 import { bomLinesCostingReads } from './bomVersionRepository';
 import { writeAudit } from './identityService';
 import type { RequestActor } from './auth';
+import { materialPricesFor } from './bomAccess';
 import { requirePrisma } from './identityService';
 import { listCustomersMatching } from './customerAdminRepository';
 import { listDestinationPorts, listIncoterms } from './shippingCostRepository';
@@ -341,7 +342,8 @@ export async function exportMasterDataExcel(
     );
     rowCounts = { rawMaterials: rms.length };
   } else if (entity === 'raw-material-prices') {
-    const prices = (
+    const prices = materialPricesFor(
+      actor,
       await prisma.rawMaterialPrice.findMany({ orderBy: [{ rawMaterialCode: 'asc' }, { createdAt: 'desc' }] })
     ).filter((row) => matches(`${row.rawMaterialCode} ${row.currency || ''}`));
     appendFrozenSheet(

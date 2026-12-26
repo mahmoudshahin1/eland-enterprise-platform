@@ -1,4 +1,4 @@
-import { BOM_REFUSED_MESSAGE, canReadBom, costingRunFor } from './bomAccess';
+import { BOM_REFUSED_MESSAGE, assertMayReadCosts, canReadBom, costingRunFor } from './bomAccess';
 import { Router } from 'express';
 import { CostingRunStatus } from '@prisma/client';
 import { DomainError } from '../platform/errors/domainError';
@@ -35,7 +35,7 @@ async function requireCostingAuth(req: { headers: { authorization?: string } }, 
   return actor;
 }
 
-/** Customers must not list or fetch internal CostingRun records. */
+/** Customers, and departments that read no costs, must not list or fetch CostingRun records. */
 async function requireInternalCostingReadAuth(
   req: { headers: { authorization?: string } },
   res: { status: (n: number) => { json: (b: unknown) => unknown } }
@@ -47,6 +47,7 @@ async function requireInternalCostingReadAuth(
   }
   try {
     assertCanRunV2Costing(actor);
+    assertMayReadCosts(actor);
   } catch (err) {
     if (err instanceof DomainError) {
       res.status(403).json({ error: err.message, code: err.code });

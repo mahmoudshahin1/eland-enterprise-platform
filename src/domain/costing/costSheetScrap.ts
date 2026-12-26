@@ -38,6 +38,17 @@ export function csScrap(
 }
 
 /**
+ * Two active rules of one name give the materials of that name two scraps, and only one is used: said for each name a
+ * BOM line really takes. Rules of different names are for different materials and never overlap.
+ */
+export function scrapRuleOverlapAlarms(rules: ReadonlyArray<{ code: string; ruleName: string | null }>, usedNames: Iterable<string>): string[] {
+  return Array.from(new Set(usedNames)).flatMap((name) => {
+    const codes = rules.filter((r) => r.ruleName === name).map((r) => r.code).sort();
+    return codes.length > 1 ? [`ALARM: Overlapping ACTIVE scrap rules (${codes.join(', ')}) for the same materials (${name}). Keep one of them active.`] : [];
+  });
+}
+
+/**
  * Which scrap rule applies to a BOM line, from the material description / code and metal flag.
  * Same regex cascade as CostSheet.html autoRule(); falls back to OTHER, then to no rule.
  */

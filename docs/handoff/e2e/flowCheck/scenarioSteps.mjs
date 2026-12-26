@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { as, go, main, mainText, MAILS, number, state } from './lib.mjs';
 import * as F from './flow.mjs';
 import { checkContainers, checkCost, checkDrums, checkTyped, shownFreight } from './figures.mjs';
-import { cableOf, linePrice, round2 } from './expected.mjs';
+import { cableOf, freightOf, linePrice, productionLimit, round2 } from './expected.mjs';
 import { LATE_BOM, NEW_CABLE, PRICING_RULE } from './data.mjs';
 import { bomFile, cableFile } from './workbooks.mjs';
 
@@ -39,11 +39,9 @@ async function checkPdf(sc, p, total, lines) {
     const shown = new RegExp(`Code: ${cable.materialNumber} · ((?:[\\d,]+ Drums? x [\\d,.]+ m[\\s,+&]*)+)`).exec(pdf.text)?.[1].trim() ?? 'none';
     const stated = [...shown.matchAll(/([\d,]+) Drums? x ([\d,.]+) m/g)].reduce((a, m) => a + number(m[1]) * number(m[2]), 0);
     const metres = drums.reduce((a, d) => a + d.count * d.metres, 0);
-    const count = drums.reduce((a, d) => a + d.count, 0);
-    // Finding F11: every drum is written with the length of the first one.
-    sc.check(`أمتار الكابل ${i + 1} على الدرامات في الـ PDF`, stated === metres, { expected: `${metres.toLocaleString('en-US')} m`, shown: `${shown} = ${stated.toLocaleString('en-US')} m`, known: shown === `${count} Drums x ${drums[0].metres} m` ? 'F11' : null });
+    sc.check(`أمتار الكابل ${i + 1} على الدرامات في الـ PDF`, stated === metres, { expected: `${metres.toLocaleString('en-US')} m`, shown: `${shown} = ${stated.toLocaleString('en-US')} m` });
   }
-  if (lines.length > 1) sc.check('ترتيب الكابلات في الـ PDF زي الطلب', codes.join() === lines.map((l) => l.cable.materialNumber).join(), { expected: lines.map((l) => l.cable.materialNumber).join(' , '), shown: codes.join(' , '), known: codes.join() === lines.map((l) => l.cable.materialNumber).reverse().join() ? 'F12' : null });
+  if (lines.length > 1) sc.check('ترتيب الكابلات في الـ PDF زي الطلب', codes.join() === lines.map((l) => l.cable.materialNumber).join(), { expected: lines.map((l) => l.cable.materialNumber).join(' , '), shown: codes.join(' , ') });
   return pdf;
 }
 /** Sales, after Costing done: draft, margin and discount, the total against the hand calculation, Issue. */
@@ -78,7 +76,7 @@ async function s1(sc) {
   await F.openCablesTab(e);
   const broke = e.failures.filter((f) => /^page error: .*removeChild/.test(f));
   e.failures = e.failures.filter((f) => !broke.includes(f));
-  sc.check('مفيش غلطة في المتصفح بعد قفل الـ 3D', !broke.length, { expected: 'none', shown: broke[0] ?? 'none', known: 'F7' });
+  sc.check('مفيش غلطة في المتصفح بعد قفل الـ 3D', !broke.length, { expected: 'none', shown: broke[0] ?? 'none' });
   await F.release(e);
   await sc.step('مهندس المكتب الفني', 'بعته للكوستنج، والـ TDS مش إجباري', main(e));
 
@@ -86,7 +84,7 @@ async function s1(sc) {
   await sc.step('التسعير', 'اللي الكوستنج بيشوفه: الكابلات والدرامات وعدد الـ containers', c.getByTestId('costing-technical-view'));
   await sc.step('التسعير', 'التكلفة: كل كابل بالـ BOM وسعر الكيلو والهالك والدرامات والمصاريف', c.getByTestId('cost-preview'), { wide: true });
   const alarm = /Overlapping ACTIVE scrap rules/.test(await mainText(c));
-  sc.check('مفيش تنبيه غلط عن الهالك', !alarm, { expected: 'none', shown: alarm ? 'Overlapping ACTIVE scrap rules' : 'none', known: 'F4' });
+  sc.check('مفيش تنبيه غلط عن الهالك', !alarm, { expected: 'none', shown: alarm ? 'Overlapping ACTIVE scrap rules' : 'none' });
   const c1 = await checkCost(sc, c, 1, LV, d1);
   const c2 = await checkCost(sc, c, 2, ARMOURED, d2);
   await F.costingDone(c);
@@ -104,9 +102,7 @@ async function s1(sc) {
   await F.price(p, { discount: 5 });
   const byRule = priceOf([c1, c2], PRICING_RULE.marginPct, 5);
   await sc.step('السيلز', 'التسعير بمارجن القاعدة (20%) وخصم 5%', F.offerPanel(p));
-  const atZero = priceOf([c1, c2], 0, 5);
-  const firstTotal = await offerTotal(p);
-  sc.figure('إجمالي العرض بمارجن القاعدة (جنيه)', byRule, firstTotal, 0.03, Math.abs(atZero - firstTotal) < 0.03 ? 'F1' : null);
+  sc.figure('إجمالي العرض بمارجن القاعدة (جنيه)', byRule, await offerTotal(p), 0.03);
   await F.price(p, { margin: 20, discount: 5 });
   await sc.step('السيلز', 'السيلز كتب المارجن 20% والخصم 5% بنفسه: جوه الحد، من غير مدير', F.offerPanel(p));
   const total = byRule;
@@ -249,14 +245,8 @@ async function s3(sc) {
   await notIssuable(sc, p, 'السيلز مايقدرش يصدر خصم 18% لوحده');
   const eu = await F.openOffer(q, 'sales.europe.manager');
   await sc.step('مدير سيلز أوروبا', 'مدير منطقة تانية مايقدرش يوافق على كوتيشن محلي', main(eu));
-  const euButton = eu.getByRole('button', { name: /^Approve pricing$/i });
-  const offered = await euButton.count();
-  const old = await eu.getByTestId('approve-pricing-button').count(); // the old button of finding F9, not the one of the price step
-  sc.check('مفيش زرار موافقة لمدير منطقة تانية', offered === 0, { expected: 'no button', shown: offered ? 'Approve Pricing' : 'no button', known: offered === 1 && old === 1 ? 'F9' : null });
-  if (offered) { await euButton.last().click(); await eu.waitForTimeout(3000); sc.check('السيرفر قال لأ', eu.failures.some((f) => /^POST 403 .*\/approve-pricing /.test(f)), { expected: '403', shown: eu.failures.filter((f) => /approve/.test(f)).at(-1)?.slice(0, 90) }); }
-  const still = await F.offerStatus(await F.openOffer(q));
-  await sc.step('السيلز', `${offered ? 'بعد ما مدير المنطقة التانية ضغط الزرار: ' : ''}العرض لسه مستني مدير المنطقة`, F.offerPanel(p));
-  sc.check('العرض ماتغيرش بعد محاولة مدير منطقة تانية', /waiting for approval/.test(still), { expected: 'waiting', shown: still });
+  const offered = await eu.getByRole('button', { name: /^Approve pricing$/i }).count();
+  sc.check('مفيش زرار موافقة لمدير منطقة تانية', offered === 0, { expected: 'no button', shown: offered ? 'Approve Pricing' : 'no button' });
   let m = await as(F.SALES_MANAGER);
   await go(m, '/internal/quotations?tab=technical_path&approval=1&scope=all', 4500);
   await sc.step('مدير السيلز', 'قايمة اللي مستني موافقته', main(m));
@@ -313,24 +303,31 @@ async function s4(sc) {
   await F.saveContainerPlan(e);
   await F.release(e);
   const c = await F.openCosting(q);
-  await sc.step('التسعير', 'تكلفة طلب التصدير باليورو، وفيها خانة الشحن والتأمين', c.getByTestId('cost-preview'), { wide: true });
+  await sc.step('التسعير', 'تكلفة طلب التصدير باليورو. الشحن سطر لوحده، ولسه مش معروف', c.getByTestId('cost-preview'), { wide: true });
+  await has(sc, c, 'الشحن الناقص متقال عليه، مش صفر', /The freight is not known yet/);
   const c1 = await checkCost(sc, c, 1, ARMOURED, d1, { currency: 'EUR' });
   const c2 = await checkCost(sc, c, 2, LV, d2, { currency: 'EUR' });
-  const freight = await shownFreight(c, 1);
+  const freight = freightOf(study.boxes, 'EUR');
+  const entered = await F.enterFreight(c, freight.rates);
+  await sc.step('التسعير', 'الكوستنج كتب سعر الشحن لكل container', c.getByTestId('cost-preview-freight'));
+  sc.figure('الشحن (يورو)', freight.total, entered.freight, 0.01);
+  sc.figure('تكلفة الكوتيشن بالشحن (يورو)', round2(c1.hand + c2.hand + freight.total), entered.total, 0.05);
+  const inCables = (await shownFreight(c, 1)) || 0;
+  sc.check('الشحن مش متحسوب مرة تانية جوه الكابلات', inCables === 0, { expected: '0', shown: inCables });
   await F.costingDone(c);
   const p = await F.openOffer(q, EUROPE);
   await F.createDraft(p);
   await F.price(p, { discount: 5 });
   await sc.step('السيلز', 'عرض التصدير باليورو: مارجن القاعدة 20% اتطبق لوحده، وخصم 5%', F.offerPanel(p));
-  sc.figure('إجمالي عرض التصدير (يورو)', priceOf([c1, c2], PRICING_RULE.marginPct, 5), await offerTotal(p), 0.03);
+  // The margin and the discount are on the cables only; the freight is added once, as it is.
+  const total = round2(priceOf([c1, c2], PRICING_RULE.marginPct, 5) + freight.total);
+  sc.figure('إجمالي عرض التصدير بالشحن (يورو)', total, await offerTotal(p), 0.03);
   await F.issue(p);
   await sc.step('السيلز', 'عرض التصدير اتصدر', main(p));
   await has(sc, p, 'العرض صدر', /Issued on|Quotation issued/);
-  const pdf = await checkPdf(sc, p, priceOf([c1, c2], PRICING_RULE.marginPct, 5), [{ cable: ARMOURED, drums: d1 }, { cable: LV, drums: d2 }]);
-  // The customer's term is DAP: Energya pays the freight, so it has to be in the cables' cost or a figure of its own on the offer.
+  const pdf = await checkPdf(sc, p, total, [{ cable: ARMOURED, drums: d1 }, { cable: LV, drums: d2 }]);
   const line = /Shipping \(DAP[^)]*\)\s+\S+\s+([\d,]+\.\d\d)/.exec(pdf.text);
-  const onOffer = number(line?.[1]) || 0;
-  sc.check('الشحن داخل في التكلفة أو مكتوب في العرض (العميل DAP)', freight > 0 || onOffer > 0, { expected: 'freight', shown: `cost ${freight}, PDF ${line?.[0] ?? 'none'}`, known: freight === 0 && line && onOffer === 0 ? 'F10' : null });
+  sc.figure('الشحن في الـ PDF (يورو)', freight.total, number(line?.[1]), 0.01);
 }
 
 async function s5(sc) {
@@ -414,13 +411,20 @@ async function s7(sc) {
   const { q, e } = await toCosting('Flow check 7', [[LV, 5000], [ARMOURED, 3000]]);
   const drums = [await checkDrums(sc, e, 1, LV, 5000), await checkDrums(sc, e, 2, ARMOURED, 3000)];
   await sc.step('مهندس المكتب الفني', `الاختيار التلقائي قطّع الكابلات: ${drums.flat().map((d) => `${d.count} × ${d.metres.toLocaleString('en-US')} متر`).join('، ')}`, main(e));
-  await F.release(e); // once F2 is fixed the drums screen should refuse the long cut before this
+  const longest = Math.max(...drums[0].map((d) => d.metres));
+  const limit = productionLimit(LV);
+  sc.check('الاختيار التلقائي مابيعديش أطول قطعة الإنتاج بيعملها', longest <= limit, { expected: `<= ${limit} m`, shown: `${longest} m` });
+  await F.drums(e, 1, { schedule: [['FC-D24', 1, 3030], ['FC-D24', 1, 1970]], picture: (row) => sc.step('مهندس المكتب الفني', 'المهندس كتب قطعة 3,030 متر بإيده: السطر بيقول إن الحد 2,500', row) });
+  const told = await F.releaseRefused(e);
+  await sc.step('مهندس المكتب الفني', 'مايتبعتش للكوستنج بقطعة أطول من الحد', main(e));
+  sc.check('المكتب الفني يعرف حد الطول قبل ما يبعت', /split the 3,030 m piece of line 1/.test(told), { expected: 'split the 3,030 m piece of line 1', shown: told });
+  await F.drums(e, 1, { schedule: [['FC-D24', 2, 2500]] });
+  await F.release(e);
   let c = await F.openCosting(q);
   const refusal = /(\d+) m exceeds maximum continuous run (\d+) m/.exec(await mainText(c));
-  await sc.step('التسعير', refusal ? `الكوستنج رفض قطعة ${refusal[1]} متر: الحد ${refusal[2]}` : 'الكوستنج قبل الأطوال', c.getByTestId('cost-preview'), { wide: true });
-  sc.check('المكتب الفني يعرف حد الطول قبل ما يبعت', !refusal, { expected: 'no refusal', shown: refusal?.[0], known: refusal?.[1] === '3030' && refusal[2] === '2500' ? 'F2' : null });
+  sc.check('الكوستنج قبل الأطوال', !refusal, { expected: 'no refusal', shown: refusal?.[0] });
   await c.getByRole('button', { name: 'Return to Technical Office' }).click();
-  await F.confirm(c, 'Please split the long cuts.');
+  await F.confirm(c, 'The customer asks for shorter drums of the second cable.');
   await sc.step('التسعير', 'رجّعه للمكتب الفني بالسبب', main(c));
   await F.assign(q);
   await F.openTechnical(q);
@@ -474,7 +478,7 @@ async function s8(sc) {
 export const SCENARIOS = {
   s1: { title: 'الطلب الكامل من السيلز للسيلز', end: 'لحد الـ Sales Order', run: s1 },
   s2: { title: 'كابلات ناقصة: من غير BOM، وخامة من غير سعر، وBOM بوزنين، ودرام من غير سعر', end: 'لحد إصدار العرض', run: s2, refused: [/^POST 409 .*\/quotation\/approve .*material cost must be greater than zero/] },
-  s3: { title: 'الخصم والموافقات: تحت التكلفة، وفوق الحد، وعرض مرفوض ونسخة جديدة', end: 'لحد موافقة العميل على V2', run: s3, refused: [/^POST 403 .*\/approve-pricing /, /^GET 403 \/api\/quotation-flow\/quotations\/[^/]+\/urgent .*belongs to another Sales owner/] },
+  s3: { title: 'الخصم والموافقات: تحت التكلفة، وفوق الحد، وعرض مرفوض ونسخة جديدة', end: 'لحد موافقة العميل على V2', run: s3, refused: [/^GET 403 \/api\/quotation-flow\/quotations\/[^/]+\/urgent .*belongs to another Sales owner/] },
   s4: { title: 'تصدير كمية كبيرة: أكتر من container', end: 'لحد إصدار العرض', run: s4 },
   s5: { title: 'كابل جديد مش موجود في الـ Cable Master، وسعر تحت التكلفة بموافقة المدير', end: 'لحد إصدار العرض', run: s5 },
   s6: { title: 'كابل اتغيّر بعد الـ TDS', end: 'لحد إصدار العرض', run: s6 },

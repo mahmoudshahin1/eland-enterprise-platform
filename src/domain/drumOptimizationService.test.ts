@@ -53,6 +53,19 @@ describe('drumOptimizationService', () => {
     assert.equal(band.maximumAllowedLengthM, 909);
   });
 
+  it('the automatic choice never gives a piece longer than production makes, and gives the same plan without a limit', () => {
+    const drums = [drum({ drumCode: 'BIG', id: 'big', flange: 2400, barrel: 1200, innerWidth: 1250, clearanceMm: 50, maxWeight: 11000, emptyDrumNetWeightKg: 640 }), drum({ drumCode: 'MID', id: 'mid', flange: 2000, barrel: 1000, innerWidth: 1150, clearanceMm: 50, maxWeight: 7500, emptyDrumNetWeightKg: 380 })];
+    const cable = { cableDiameterMm: 34, approxWeightKgKm: 3250 };
+    const plan = (maxPieceM?: number | null) => optimizeDrumPlan({ drums, cable, totalOrderLengthM: 5600, cableTolerancePercent: 1, maxPieceM });
+    const pieces = (p: AuthoritativeDrumPlan) => p.lines.map((l) => [l.drumCode, l.numberOfDrums, l.cuttingLengthM]);
+    assert.deepEqual(plan(2500).lines.map((l) => [l.numberOfDrums, l.cuttingLengthM]), [[2, 2500], [1, 600]]);
+    assert.ok(plan(2500).isValid);
+    assert.ok(Math.max(...plan().lines.map((l) => l.cuttingLengthM)) > 2500, 'the drum alone would take more');
+    assert.deepEqual(pieces(plan(null)), pieces(plan()));
+    // A length one drum holds, but production does not make in one piece.
+    assert.deepEqual(optimizeDrumPlan({ drums, cable, totalOrderLengthM: 3000, cableTolerancePercent: 1, maxPieceM: 2500 }).lines.map((l) => l.cuttingLengthM), [2500, 500]);
+  });
+
   it('manual selection marks valid drum', () => {
     const plan = validateManualDrumPlan({
       drums: [drum()],

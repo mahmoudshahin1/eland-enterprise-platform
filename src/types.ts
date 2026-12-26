@@ -506,6 +506,8 @@ export interface RawMaterialMasterRecord {
   price: number | null;
   currency?: string;
   priceStatus: 'CONFIGURED' | 'PRICE_NOT_CONFIGURED';
+  /** The reader is not Costing: the price was left out. */
+  priceHidden?: true;
   /** DATA_REQUIRED when a numeric price has no source effective dates. */
   priceTemporalStatus?: 'EFFECTIVE' | 'DATA_REQUIRED' | 'PRICE_NOT_CONFIGURED';
   priceEffectiveFrom?: string | null;

@@ -647,6 +647,8 @@ function RawGrid({
   const rows = rms.filter((r) =>
     `${r.rawMaterialCode} ${r.description}`.toLowerCase().includes(q.toLowerCase())
   );
+  // The server leaves the prices out for everyone but Costing.
+  const priced = !rms.some((r) => r.priceHidden);
   return (
     <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -670,7 +672,7 @@ function RawGrid({
               <th className="p-2 text-left">Description</th>
               <th className="p-2 text-left">UOM</th>
               <th className="p-2 text-left">Currency</th>
-              <th className="p-2 text-left">Price</th>
+              {priced && <th className="p-2 text-left">Price</th>}
               <th className="p-2 text-left">Status</th>
               <th className="p-2"></th>
             </tr>
@@ -682,13 +684,15 @@ function RawGrid({
                 <td className="p-2">{r.description}</td>
                 <td className="p-2">{r.uom}</td>
                 <td className="p-2">{r.currency || '—'}</td>
-                <td className="p-2">
-                  {r.priceStatus === 'PRICE_NOT_CONFIGURED' ? (
-                    <span className="text-amber-700 font-bold">PRICE_NOT_CONFIGURED</span>
-                  ) : (
-                    r.price
-                  )}
-                </td>
+                {priced && (
+                  <td className="p-2">
+                    {r.priceStatus === 'PRICE_NOT_CONFIGURED' ? (
+                      <span className="text-amber-700 font-bold">PRICE_NOT_CONFIGURED</span>
+                    ) : (
+                      r.price
+                    )}
+                  </td>
+                )}
                 <td className="p-2">{r.status}</td>
                 <td className="p-2">
                   {r.status === 'ACTIVE' && (

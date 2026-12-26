@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
-import { as, go, main, mainText, OUT } from './lib.mjs';
+import { as, go, main, mainText, number, OUT } from './lib.mjs';
 import { boqFile, pdfFile } from './workbooks.mjs';
 
 export const SALES = 'sales.local.1';
@@ -133,12 +133,27 @@ export async function release(e, comment = 'The cables and their drums are ready
   await confirm(e, comment);
 }
 
+/** The reason beside a Release that cannot be pressed ('' when it can). */
+export async function releaseRefused(e) {
+  const button = e.getByRole('button', { name: /^Release/ }).first();
+  return (await button.isDisabled()) ? /Before you release:[^\n]*/.exec(await main(e).innerText())?.[0] ?? 'disabled, no reason' : '';
+}
+
 export async function openCosting(q, user = COSTING) {
   const p = await as(user);
   await go(p, `/internal/costing?tab=quotation_box&inquiry=${q.id}`, 1500);
   await p.getByTestId('cost-preview').filter({ hasNotText: 'Working out the cost' }).waitFor({ timeout: 90000 });
   await settle(p);
   return p;
+}
+/** Costing: the rate of each container type ({ '40HQ': 2545.45 }), then Save freight. Returns the freight and the quotation's total as the page shows them. */
+export async function enterFreight(p, rates) {
+  const line = p.getByTestId('cost-preview-freight');
+  for (const [type, rate] of Object.entries(rates)) await line.getByLabel(`Rate of one ${type}`).fill(String(rate));
+  await line.getByTestId('freight-save').click();
+  await line.getByText('Entered by').waitFor({ timeout: 40000 });
+  await settle(p, 1500);
+  return { freight: number(await line.getByTestId('freight-total').innerText()), total: number(await line.getByTestId('quotation-total').innerText()) };
 }
 export async function costingDone(p, comment = 'Costing is ready.') {
   await p.getByRole('button', { name: 'Costing done' }).click();

@@ -23,6 +23,7 @@ import {
 import { pendingApprovalIds, summarizeBulkApprove, usePagedRows } from '../costingUiUtils';
 import { costingApi, downloadCostingFile } from '../costingV3Api';
 import { CostingPanelProps } from './types';
+import { canSubmitExchangeRate } from '../../../../domain/currencyConversion';
 import { MarketPriceRefreshBar } from '../../../market/MarketPriceRefreshBar';
 
 export const ExchangeRatesPanel: React.FC<CostingPanelProps> = ({
@@ -116,6 +117,20 @@ export const ExchangeRatesPanel: React.FC<CostingPanelProps> = ({
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (id: string) => {
+    if (!token || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await costingApi(token, `/api/admin/costing/exchange-rates/${id}/submit`, { method: 'POST' });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Submit failed');
     } finally {
       setBusy(false);
     }
@@ -231,7 +246,12 @@ export const ExchangeRatesPanel: React.FC<CostingPanelProps> = ({
                             <button type="button" className="p-1 text-blue-700 rounded-btn hover:bg-blue-50" onClick={() => openEdit(r)}>
                               <Pencil className="h-4 w-4" />
                             </button>
-                            <CostingRowMenu items={[{ label: 'Edit', onClick: () => openEdit(r) }]} />
+                            <CostingRowMenu
+                              items={[
+                                { label: 'Edit', onClick: () => openEdit(r) },
+                                ...(canSubmitExchangeRate(String(r.workflowStatus)) ? [{ label: 'Submit for approval', onClick: () => void submit(String(r.id)) }] : []),
+                              ]}
+                            />
                           </div>
                         </CostingTd>
                       </tr>

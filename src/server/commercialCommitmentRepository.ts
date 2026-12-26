@@ -277,7 +277,7 @@ export async function approveCommercialQuotation(
       OR: [{ id: quotationId }, { quotationNumber: quotationId, isCurrent: true, supersededByQuotationId: null }],
     },
     orderBy: { versionNo: 'desc' },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
   if (!current) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
 
@@ -372,7 +372,7 @@ export async function approveCommercialQuotation(
           : locked.requestedDeliveryDate,
         // Keep QuotationStatus OPEN/ACCEPTED semantics intact for Increment 11 — do not overload ACCEPTED.
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
   }, { timeout: 20_000 });
 
@@ -461,7 +461,7 @@ export async function createCommitmentFromQuotation(
       OR: [{ id: quotationId }, { quotationNumber: quotationId, isCurrent: true, supersededByQuotationId: null }],
     },
     orderBy: { versionNo: 'desc' },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationId} not found.`);
 
@@ -552,9 +552,9 @@ export async function getCommitmentById(idOrNumber: string, actor: RequestActor)
   const commitment = await prisma.commercialCommitment.findFirst({
     where: { OR: [{ id: idOrNumber }, { commitmentNumber: idOrNumber }] },
     include: {
-      quotation: { include: { lines: true } },
-      salesOrders: { include: { lines: true }, orderBy: { createdAt: 'desc' } },
-      salesAgreements: { include: { lines: true, releases: true }, orderBy: { createdAt: 'desc' } },
+      quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } },
+      salesOrders: { include: { lines: { orderBy: { lineNumber: 'asc' } } }, orderBy: { createdAt: 'desc' } },
+      salesAgreements: { include: { lines: { orderBy: { lineNumber: 'asc' } }, releases: true }, orderBy: { createdAt: 'desc' } },
     },
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${idOrNumber} not found.`);
@@ -605,7 +605,7 @@ export async function createSalesOrderFromCommitment(
   const prisma = requirePrisma();
   const commitment = await prisma.commercialCommitment.findFirst({
     where: { OR: [{ id: commitmentId }, { commitmentNumber: commitmentId }] },
-    include: { quotation: { include: { lines: true } } },
+    include: { quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } } },
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
@@ -633,7 +633,7 @@ export async function createSalesOrderFromCommitment(
   if (remaining <= 1e-9 && (!input.lines || input.lines.length === 0)) {
     const existing = await prisma.epcSalesOrder.findFirst({
       where: { commitmentId: commitment.id, agreementReleaseId: null },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
       orderBy: { createdAt: 'asc' },
     });
     if (existing) return existing;
@@ -665,7 +665,7 @@ export async function createSalesOrderFromCommitment(
     if (input.lines?.length) {
       const candidates = await prisma.epcSalesOrder.findMany({
         where: { commitmentId: commitment.id, agreementReleaseId: null },
-        include: { lines: true },
+        include: { lines: { orderBy: { lineNumber: 'asc' } } },
         orderBy: { createdAt: 'desc' },
       });
       const match = candidates.find((so) => {
@@ -717,7 +717,7 @@ export async function createSalesOrderFromCommitment(
         createdBy: actorLabel(actor),
         lines: { create: soLineCreates },
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
 
     const newOrdered = toNum(commitment.orderedQuantity) + orderQty;
@@ -752,7 +752,7 @@ export async function getSalesOrderById(idOrNumber: string, actor: RequestActor)
   const so = await prisma.epcSalesOrder.findFirst({
     where: { OR: [{ id: idOrNumber }, { salesOrderNumber: idOrNumber }] },
     include: {
-      lines: true,
+      lines: { orderBy: { lineNumber: 'asc' } },
       commitment: true,
       quotation: true,
       agreementRelease: { include: { agreement: true } },
@@ -807,10 +807,10 @@ export async function attachSalesOrderTraceRefs<
           .catch(() => null)
       : Promise.resolve(null),
     runIds.length
-      ? db.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costingRunNumber: true } }).catch(() => [])
+      ? db.costingRun.findMany({ where: { id: { in: runIds } }, select: { id: true, costingRunNumber: true } }).catch((): Array<{ id: string; costingRunNumber: string }> => [])
       : Promise.resolve([]),
     calcIds.length
-      ? db.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch(() => [])
+      ? db.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch((): Array<{ id: string; calculationNumber: string }> => [])
       : Promise.resolve([]),
   ]);
   // Only a quotation with freight asks which of its orders carries it.
@@ -861,7 +861,7 @@ export async function listSalesOrders(
   const orders = await prisma.epcSalesOrder.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
   return decorateSalesOrdersForDisplay(orders);
 }
@@ -1013,7 +1013,7 @@ async function decorateSalesOrdersForDisplay<
 async function assertSalesQuotationPriced(quotationId: string): Promise<void> {
   const q = await requirePrisma().commercialQuotation.findUnique({
     where: { id: quotationId },
-    select: { issuedAt: true, workflowChannel: true, pricingAlarmApprovedCodes: true, inquiry: { select: { id: true, commercialMetadata: true } }, lines: { select: { id: true, lineNumber: true, alarmCodes: true } } },
+    select: { issuedAt: true, workflowChannel: true, pricingAlarmApprovedCodes: true, inquiry: { select: { id: true, commercialMetadata: true } }, lines: { select: { id: true, lineNumber: true, alarmCodes: true }, orderBy: { lineNumber: 'asc' } } },
   });
   if (!q || q.issuedAt || !q.inquiry || !salesPricingApprovalApplies(q.inquiry)) return;
   const blocked = q.lines.filter((l) => hasHardBlockAlarm(asAlarmCodeArray(l.alarmCodes)));
@@ -1035,7 +1035,7 @@ export async function createSalesAgreementFromCommitment(
   const prisma = requirePrisma();
   const commitment = await prisma.commercialCommitment.findFirst({
     where: { OR: [{ id: commitmentId }, { commitmentNumber: commitmentId }] },
-    include: { quotation: { include: { lines: true } }, salesAgreements: true },
+    include: { quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } }, salesAgreements: true },
   });
   if (!commitment) throw issue('NOT_FOUND', `Commitment ${commitmentId} not found.`);
   assertCanAccessInquiryOwnership(actor, commitment.customerId, commitment.customerMasterId);
@@ -1104,7 +1104,7 @@ export async function createSalesAgreementFromCommitment(
         }),
       },
     },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   await writeAudit({
@@ -1125,10 +1125,10 @@ export async function getSalesAgreementById(idOrNumber: string, actor: RequestAc
   const agreement = await prisma.salesAgreement.findFirst({
     where: { OR: [{ id: idOrNumber }, { agreementNumber: idOrNumber }] },
     include: {
-      lines: true,
+      lines: { orderBy: { lineNumber: 'asc' } },
       releases: {
         orderBy: { createdAt: 'desc' },
-        include: { lines: true, salesOrder: true },
+        include: { lines: { orderBy: { lineNumber: 'asc' } }, salesOrder: true },
       },
       commitment: true,
       quotation: true,
@@ -1159,7 +1159,7 @@ export async function listSalesAgreements(
   return prisma.salesAgreement.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    include: { lines: true, releases: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, releases: true },
   });
 }
 
@@ -1185,8 +1185,8 @@ export async function createAgreementRelease(
   const agreement = await prisma.salesAgreement.findFirst({
     where: { OR: [{ id: agreementId }, { agreementNumber: agreementId }] },
     include: {
-      lines: true,
-      commitment: { include: { quotation: { include: { lines: true } } } },
+      lines: { orderBy: { lineNumber: 'asc' } },
+      commitment: { include: { quotation: { include: { lines: { orderBy: { lineNumber: 'asc' } } } } } },
     },
   });
   if (!agreement) throw issue('NOT_FOUND', `Sales agreement ${agreementId} not found.`);
@@ -1290,7 +1290,7 @@ export async function createAgreementRelease(
     // Idempotency: identical release already posted → return it.
     const prior = await prisma.agreementRelease.findMany({
       where: { agreementId: agreement.id },
-      include: { lines: true, salesOrder: { include: { lines: true } } },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, salesOrder: { include: { lines: { orderBy: { lineNumber: 'asc' } } } } },
       orderBy: { createdAt: 'desc' },
     });
     const match = prior.find((rel) => {
@@ -1347,7 +1347,7 @@ export async function createAgreementRelease(
         createdBy: actorLabel(actor),
         lines: { create: releaseLineCreates },
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
 
     const so = await tx.epcSalesOrder.create({
@@ -1376,7 +1376,7 @@ export async function createAgreementRelease(
         createdBy: actorLabel(actor),
         lines: { create: soLineCreates },
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
 
     for (const u of lineUpdates) {
@@ -1459,7 +1459,7 @@ export async function createSalesOrderFromApprovedQuotation(
       OR: [{ id: quotationRevisionId }, { quotationNumber: quotationRevisionId, isCurrent: true, supersededByQuotationId: null }],
     },
     orderBy: { versionNo: 'desc' },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
   if (!quotation) throw issue('NOT_FOUND', `Quotation ${quotationRevisionId} not found.`);
   assertCanAccessInquiryOwnership(actor, quotation.customerId, quotation.customerMasterId);
@@ -1490,7 +1490,7 @@ export async function createSalesOrderFromApprovedQuotation(
   if (!familyOrder) {
     // The order of this very version (an amendment approved earlier, or a second release): the idempotent answer, never a second order.
     const own = await findFamilyLiveOrder(prisma, quotation.inquiryId);
-    if (own && own.quotationId === quotation.id) return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: own.id }, include: { lines: true } });
+    if (own && own.quotationId === quotation.id) return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: own.id }, include: { lines: { orderBy: { lineNumber: 'asc' } } } });
   }
   if (familyOrder) {
     const { prepareSalesOrderAmendment, notifyOwnersOfAmendment, applyRevisedVersionDirectly, notifyPlanningOfRevision, revisedVersionUpdatesOrderDirectly } = await import('./salesOrderRevisions/salesOrderAmendmentService');
@@ -1499,11 +1499,11 @@ export async function createSalesOrderFromApprovedQuotation(
       // VIP (owner answer O52): the existing order follows the released revised offer directly; no approval step, no second number.
       const done = await prisma.$transaction((tx) => applyRevisedVersionDirectly(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
       if (done) await notifyPlanningOfRevision(done);
-      return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
+      return prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: { orderBy: { lineNumber: 'asc' } } } });
     }
     const prepared = await prisma.$transaction((tx) => prepareSalesOrderAmendment(tx, { orderId: familyOrder.id, toQuotationId: quotation.id, path: 'B', actor }));
     if (prepared) await notifyOwnersOfAmendment(prepared, quotation.inquiryId);
-    const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: true } });
+    const order = await prisma.epcSalesOrder.findUniqueOrThrow({ where: { id: familyOrder.id }, include: { lines: { orderBy: { lineNumber: 'asc' } } } });
     return { ...order, amendment: prepared ? { id: prepared.amendmentId, alreadyPending: prepared.alreadyPending } : null };
   }
 
@@ -1642,7 +1642,7 @@ export async function createSalesAgreementFromApprovedQuotation(
 
   const existingAgreement = await prisma.salesAgreement.findFirst({
     where: { commitmentId: commitment.id, status: { in: ['ACTIVE', 'DRAFT', 'COMPLETED'] } },
-    include: { lines: true, releases: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, releases: true },
   });
   if (existingAgreement) return existingAgreement;
 
@@ -1822,7 +1822,7 @@ export async function createDirectMtsSalesOrder(
   if (idempotencyKey) {
     const existing = await prisma.epcSalesOrder.findUnique({
       where: { idempotencyKey },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
     if (existing) {
       if (existing.orderOrigin !== 'DIRECT_MTS') {
@@ -1943,7 +1943,7 @@ export async function createDirectMtsSalesOrder(
         customerId: input.customerId,
         customerReference: input.customerReference.trim(),
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
       orderBy: { createdAt: 'desc' },
       take: 20,
     });
@@ -1990,7 +1990,7 @@ export async function createDirectMtsSalesOrder(
         createdBy: actorLabel(actor),
         lines: { create: soLineCreates },
       },
-      include: { lines: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } } },
     });
   });
 
@@ -2019,8 +2019,8 @@ export async function getAgreementReleaseById(idOrNumber: string, actor: Request
   const release = await prisma.agreementRelease.findFirst({
     where: { OR: [{ id: idOrNumber }, { releaseNumber: idOrNumber }] },
     include: {
-      lines: true,
-      salesOrder: { include: { lines: true } },
+      lines: { orderBy: { lineNumber: 'asc' } },
+      salesOrder: { include: { lines: { orderBy: { lineNumber: 'asc' } } } },
       agreement: true,
     },
   });
@@ -2037,7 +2037,7 @@ export async function listAgreementReleases(
   const prisma = requirePrisma();
   return prisma.agreementRelease.findMany({
     where: { agreementId: agreement.id },
-    include: { lines: true, salesOrder: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, salesOrder: true },
     orderBy: { createdAt: 'desc' },
   });
 }

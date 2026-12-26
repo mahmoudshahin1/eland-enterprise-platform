@@ -274,6 +274,29 @@ describe('Commercial Pricing Engine Domain Service Tests', () => {
     assert.equal(res.code, 'PRICING_CURRENCY_MISMATCH');
   });
 
+  describe('LE and EGP are one currency', () => {
+    const rule = (id: string, currency: string, percentageValue: number): StoredPricingRule => ({ ...sampleApprovedRules[0], id, ruleCode: id, currency, percentageValue });
+    const price = (currency: string, rules: StoredPricingRule[], extra: { requestedDiscountPercentage?: number; exactCurrency?: boolean } = {}) =>
+      calculateCommercialSellingPrice({ materialCost: 800, currency, pricingDate: new Date('2026-08-20'), ...extra }, { approvedPricingRules: rules });
+
+    it('a 20% rule in LE prices an EGP quotation at 20%, in EGP, with its own limits, and the other way round', () => {
+      const egp = price('EGP', [rule('R-LE', 'LE', 20)]);
+      assert.deepEqual([egp.finalSellingPrice, egp.currency, egp.pricingRuleCode, egp.alarms], [1000, 'EGP', 'R-LE', []]);
+      assert.deepEqual([price('LE', [rule('R-EGP', 'EGP', 20)]).finalSellingPrice, price('LE', [rule('R-EGP', 'EGP', 20)]).currency], [1000, 'LE']);
+      // The rule allows 10% and keeps at least 15%.
+      assert.deepEqual(price('EGP', [rule('R-LE', 'LE', 20)], { requestedDiscountPercentage: 11 }).alarms, ['DISCOUNT_ABOVE_LIMIT', 'MARGIN_BELOW_MINIMUM']);
+    });
+
+    it("a rule in the quotation's own code wins, so nothing changes where both exist", () => {
+      assert.equal(price('EGP', [rule('R-LE', 'LE', 20), rule('R-EGP', 'EGP', 36)]).pricingRuleCode, 'R-EGP');
+    });
+
+    it('VIP reads the very code of the rule, as before; other currencies never match', () => {
+      assert.deepEqual([price('EGP', [rule('R-LE', 'LE', 20)], { exactCurrency: true }).finalSellingPrice, price('EGP', [rule('R-LE', 'LE', 20)], { exactCurrency: true }).pricingRuleCode], [800, 'FALLBACK_ALARM_0PCT']);
+      assert.equal(price('EUR', [rule('R-LE', 'LE', 20)]).finalSellingPrice, 800);
+    });
+  });
+
   it("a price under the rule's own minimum margin carries its alarm, and one above it does not", () => {
     const price = (requestedDiscountPercentage: number) =>
       calculateCommercialSellingPrice({ materialCost: 1000, currency: 'USD', customerId: 'someone', pricingDate: new Date('2026-08-20'), requestedDiscountPercentage }, { approvedPricingRules: sampleApprovedRules });

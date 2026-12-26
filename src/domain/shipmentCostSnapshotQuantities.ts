@@ -1,4 +1,5 @@
 /** Prisma-free B4-C quantity aggregation and currency homogeneity. */
+import { oneCurrencyOf } from './currencyConversion';
 
 export type SnapshotQuantityLine = {
   containerTypeCode: string;
@@ -44,8 +45,7 @@ export function aggregateResultContainerQuantities(
   return { ok: true, lines };
 }
 
-export function assertHomogeneousCurrency(currencyCodes: string[]): { ok: true; currencyCode: string } | { ok: false } {
-  const unique = [...new Set(currencyCodes.map((code) => String(code ?? '').trim()).filter(Boolean))];
-  if (unique.length !== 1) return { ok: false };
-  return { ok: true, currencyCode: unique[0] };
+/** The one currency of the rates. LE and EGP are one, except for VIP. */
+export function assertHomogeneousCurrency(currencyCodes: string[], options?: { exact?: boolean }) {
+  return oneCurrencyOf(currencyCodes, options);
 }

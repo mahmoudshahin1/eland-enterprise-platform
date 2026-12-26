@@ -3,6 +3,7 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CONTAINER_VIEW_PRESETS, type ContainerViewPreset } from '../inquiry-quotation/container3d/CameraPresets';
 import { ContainerScene, type ContainerZoomRequest } from '../inquiry-quotation/container3d/ContainerScene';
+import { SceneLabelLayer, useSceneLabelLayer } from '../inquiry-quotation/container3d/SceneLabel';
 import { footprintOf, rectOf, rectsOverlap } from '../../domain/containerStudy/arrangementGeometry';
 import { buildSceneContainer, dragCentre, insideFloor, type PalletBox } from '../../domain/containerStudy/arrangementScene';
 import type { ContainerStudyView } from '../../services/quotationFlowApiService';
@@ -80,6 +81,7 @@ function PalletMesh({ pallet, selected, onDown }: { pallet: PalletBox; selected:
 
 export default function TechQuoteArrangeScene({ control, floor, canEdit }: { control: ContainerArrangeControl; floor: Floor | undefined; canEdit: boolean }) {
   const [preset, setPreset] = useState<ContainerViewPreset>('top');
+  const labels = useSceneLabelLayer();
   const [zoom] = useState<ContainerZoomRequest>({ id: 0, direction: 0 });
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -157,6 +159,7 @@ export default function TechQuoteArrangeScene({ control, floor, canEdit }: { con
     }}>
       <div className="relative bg-[radial-gradient(circle_at_center,#1e293b_0%,#0f172a_72%)]" style={{ touchAction: 'none' }}>
         <Canvas className="!h-[460px] w-full" dpr={[1, 2]} frameloop="demand" shadows="soft" camera={{ position: [6, 4, -4], fov: 40, near: 0.1, far: 200 }} gl={{ antialias: true, alpha: false }}>
+          <SceneLabelLayer layer={labels.layer}>
           <ContainerScene
             container={scene.container}
             heightM={heightM}
@@ -180,8 +183,10 @@ export default function TechQuoteArrangeScene({ control, floor, canEdit }: { con
               </mesh>
             )}
           </ContainerScene>
+          </SceneLabelLayer>
           <DragWatcher active={Boolean(drag)} onMove={(p) => setDrag((d) => (d ? { ...d, pointer: p } : d))} onDrop={drop} onCancel={() => setDrag(null)} />
         </Canvas>
+        {labels.element}
         <p className="pointer-events-none absolute left-3 top-3 z-10 border border-white/10 bg-brand-900/70 px-2 py-1 text-[10px] font-semibold text-slate-300">
           Drag a drum or pallet over the floor. Let go on another drum to stand it on top. Esc cancels.
         </p>

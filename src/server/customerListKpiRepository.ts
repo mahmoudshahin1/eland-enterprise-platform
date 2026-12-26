@@ -31,7 +31,7 @@ export async function listInquiryKpiRows(filter: InquiryListFilter): Promise<Inq
       commercialMetadata: true,
       projectName: true,
       notes: true,
-      lines: { select: { cableDescription: true, itemCode: true, materialNumber: true } },
+      lines: { select: { cableDescription: true, itemCode: true, materialNumber: true }, orderBy: { lineNumber: 'asc' } },
     },
     orderBy: { [sortBy]: sortDir },
   });

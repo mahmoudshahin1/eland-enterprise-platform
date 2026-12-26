@@ -115,6 +115,17 @@ function adapterCableFromSnapshot(snapshot: V2CuttingLengthValidationInput['snap
   } as ResolvedCableStructure;
 }
 
+/** The longest piece of a cable production makes in one run (m), from the cable's own voltage, diameter and weight. */
+export function productionLengthLimitM(cable: { voltage?: string | null; diameterMm?: number | null; weightKgPerKm?: number | null }): number | null {
+  const diameter = Math.round(Number(cable.diameterMm) * 1000) / 1000;
+  const weight = Math.round(Number(cable.weightKgPerKm) * 1000) / 1000;
+  if (!(diameter > 0) || !(weight > 0)) return null;
+  return getMaximumContinuousLength({ voltage: String(cable.voltage ?? ''), cableDiameter: diameter, totalCableWeight: weight } as ResolvedCableStructure);
+}
+
+/** A piece longer than production makes. The Technical Office's drums, its Release and Costing done all ask this. */
+export const exceedsProductionLength = (lengthM: number, limitM: number | null | undefined): boolean => limitM != null && lengthM > limitM;
+
 export function validateV2CuttingLength(
   input: V2CuttingLengthValidationInput
 ): V2CuttingLengthValidationResult {
@@ -194,7 +205,7 @@ export function validateV2CuttingLength(
     });
   }
 
-  if (input.nominalLengthM > maxContinuous) {
+  if (exceedsProductionLength(input.nominalLengthM, maxContinuous)) {
     messages.push({
       code: 'EXCEEDS_MAX_CONTINUOUS',
       message: `Nominal length ${input.nominalLengthM} m exceeds maximum continuous run ${maxContinuous} m.`,

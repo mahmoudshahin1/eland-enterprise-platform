@@ -1,4 +1,5 @@
 import { PriceBasis, PriceWorkflowStatus } from '@prisma/client';
+import { sameCurrency } from '../domain/currencyConversion';
 import { canonicalizePriceUom, priceUomsAreCompatible, priceBasisFromPriceUom } from '../domain/priceUom';
 
 export const ALLOWED_PRICE_BASIS: PriceBasis[] = [
@@ -16,13 +17,6 @@ export const ALLOWED_PRICE_UOMS = ['kg', 'KG', 'MT', 'mt', 'ton', 'm', 'PCS', 'm
 /** Map BOM consumption UOM to the governed price basis. Do not invent conversions. */
 export function priceBasisForConsumptionUom(uom?: string | null): PriceBasis {
   return priceBasisFromPriceUom(uom);
-}
-
-function normalizePriceCurrency(currency?: string | null): string {
-  const c = (currency || '').trim().toUpperCase();
-  if (c === 'EGP') return 'LE';
-  if (c === 'EURO') return 'EUR';
-  return c;
 }
 
 export type PriceValidationResultCode =
@@ -171,7 +165,6 @@ export function detectPricePeriodOverlap(
   existingApprovedPrices: StoredPriceRecord[]
 ): { overlap: boolean; conflictingPrice?: StoredPriceRecord } {
   const code = candidate.rawMaterialCode.toUpperCase();
-  const cur = candidate.currency.toUpperCase();
   const uom = (candidate.uom || 'kg').toLowerCase();
   const basis = candidate.priceBasis || 'PER_KG';
 
@@ -183,7 +176,7 @@ export function detectPricePeriodOverlap(
       p.id !== candidate.id &&
       p.workflowStatus === 'APPROVED' &&
       p.rawMaterialCode.toUpperCase() === code &&
-      (p.currency || '').toUpperCase() === cur &&
+      sameCurrency(p.currency, candidate.currency) &&
       (p.uom || 'kg').toLowerCase() === uom &&
       (p.priceBasis || 'PER_KG') === basis
   );
@@ -249,8 +242,7 @@ export function getValidRawMaterialPrice(
   // Filter matching currency if requested; fall back to any currency when cross-currency costing is enabled
   let currencyMatched = preferredCurrency
     ? matchingPrices.filter(
-        (p) =>
-          normalizePriceCurrency(p.currency) === normalizePriceCurrency(preferredCurrency)
+        (p) => sameCurrency(p.currency, preferredCurrency)
       )
     : matchingPrices;
 

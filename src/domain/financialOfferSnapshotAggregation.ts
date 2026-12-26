@@ -1,4 +1,5 @@
 /** Prisma-free B4-D pin-set, currency, and VIP-warning helpers. */
+import { oneCurrencyOf } from './currencyConversion';
 
 export const VIP_SHIPMENT_NOT_CONFIGURED = 'VIP_SHIPMENT_NOT_CONFIGURED';
 export const SHIPPING_CHARGES_NOT_AVAILABLE = 'SHIPPING_CHARGES_NOT_AVAILABLE';
@@ -62,10 +63,9 @@ export function pinSetsEqual(a: FinancialOfferPinSet, b: FinancialOfferPinSet): 
   );
 }
 
-export function assertHomogeneousOfferCurrency(currencyCodes: string[]): { ok: true; currencyCode: string } | { ok: false } {
-  const unique = [...new Set(currencyCodes.map((code) => String(code ?? '').trim()).filter(Boolean))];
-  if (unique.length !== 1) return { ok: false };
-  return { ok: true, currencyCode: unique[0] };
+/** The offer's one currency, in the quotation's own code. LE and EGP are one, except for VIP. */
+export function assertHomogeneousOfferCurrency(currencyCodes: string[], options?: { exact?: boolean }) {
+  return oneCurrencyOf(currencyCodes, options);
 }
 
 export function isVipFastTrack(processCode: string | null | undefined): boolean {

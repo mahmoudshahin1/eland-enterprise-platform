@@ -16,6 +16,7 @@ import {
   type FreightContainers,
   type QuotationFreight,
 } from '../../domain/costing/quotationFreight';
+import { sameCurrency } from '../../domain/currencyConversion';
 import { loadVersionWithCosting } from '../costingPreviewService';
 import { CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, assertStillWithCosting, isConcurrentChangeAbort } from '../quotationFlowService';
 import { resolveShippingCostRateOn } from '../shippingCostRepository';
@@ -53,7 +54,7 @@ async function knownRatesOf(
   const out: Record<string, number> = {};
   for (const c of containers) {
     const found = await resolveShippingCostRateOn(prisma, { destinationPortCode: ports[0].code, incotermCode, containerTypeCode: c.type, asOfDate: header.inquiryDate.toISOString().slice(0, 10) });
-    if (found.rate && found.rate.currencyCode.toUpperCase() === header.currency.toUpperCase()) out[c.type] = Number(found.rate.rateAmount);
+    if (found.rate && sameCurrency(found.rate.currencyCode, header.currency)) out[c.type] = Number(found.rate.rateAmount);
   }
   return out;
 }

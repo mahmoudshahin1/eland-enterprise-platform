@@ -10,7 +10,7 @@ import { isExcludedFromDirectRawMaterialCost } from '../../domain/rawMaterialCla
 import type { FxConversionContext } from '../../domain/currencyConversion';
 import type { InquiryMetalPricing } from '../../domain/inquiryMetalPricing';
 import type { StructuredCostingRequest } from '../../services/costingRequestService';
-import { csAutoRule } from '../../domain/costing/costSheetScrap';
+import { csAutoRule, scrapRuleOverlapAlarms } from '../../domain/costing/costSheetScrap';
 import { bomLineKgPerKm, bomUnitNotKgError, isBomSquareMetreUnit, readBomScrapChoices, resolveBomLineScrap } from '../../domain/costing/costSheetBomScrap';
 import { drumScrapZeroWarnings, type CostSheetPlanDrumRow } from '../../domain/costing/costSheetDrumStandardLength';
 import type {
@@ -155,7 +155,8 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
   }));
 
   const rules: Record<string, CostSheetScrapRules[string]> = {};
-  for (const r of ruleRows.filter((x) => effectiveOn(x, costingDate))) {
+  const effectiveRules = ruleRows.filter((x) => effectiveOn(x, costingDate));
+  for (const r of effectiveRules) {
     rules[r.ruleName as string] = r.parts.map((p) => ({
       kind: p.kind.toLowerCase() as 'percent', value: Number(p.value), group: p.materialGroup,
     }));
@@ -238,6 +239,7 @@ export async function loadCostSheetInput(args: CostSheetLoadArgs): Promise<CostS
     const scrap = resolveBomLineScrap(code, csAutoRule({ description: rm.description, metal }, code, rules), scrapChoices);
     bom.push({ materialCode: code, kg, rule: scrap.rule, drum: scrap.drum });
   }
+  warnings.push(...scrapRuleOverlapAlarms(effectiveRules, bom.map((b) => b.rule)));
 
   const orderMeters = Number(request.lengthMeters) * Number(request.quantity);
   const line = args.inquiryLineId

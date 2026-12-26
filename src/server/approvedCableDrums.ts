@@ -13,6 +13,8 @@ export interface ApprovedDrumLine {
   materialNumber: string | null;
   /** The diameter and weight of the line's cable as the drum plan takes them. */
   engineering: { diameterMm?: number | null; weightKgPerKm?: number | null };
+  /** The longest piece production makes of the cable: the approved length is offered up to it. */
+  productionLimitM?: number | null;
 }
 
 /** The drum figures the capacity rule reads. No price is selected. */
@@ -60,7 +62,10 @@ export async function approvedDrumsOfLines(
     const drum = approved ? drums.get(approved.drumCode) : undefined;
     if (!approved || !drum) continue;
     const allowed = await allowedDrumCodesForLine(db, line.id);
-    if (!allowed || allowed.includes(approved.drumCode)) out.set(line.id, { ...approved, capacity: capacityOf(drum, line.engineering, approved.lengthM) });
+    if (!allowed || allowed.includes(approved.drumCode)) {
+      const lengthM = Math.min(approved.lengthM, line.productionLimitM ?? Infinity);
+      out.set(line.id, { ...approved, lengthM, capacity: capacityOf(drum, line.engineering, lengthM) });
+    }
   }
   return out;
 }

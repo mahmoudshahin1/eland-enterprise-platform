@@ -1,6 +1,6 @@
 // The hand calculation: every figure the flow check compares, worked out from data.mjs with plain arithmetic.
 // It imports nothing from the application on purpose, so a change of the application's formulas shows as a difference.
-import { CABLES, DRUMS, FX, LME, MATERIALS, PARAMETERS, RULE_OF, SCRAP, SETTINGS } from './data.mjs';
+import { CABLES, DRUMS, FREIGHT, FX, LME, MATERIALS, PARAMETERS, RULE_OF, SCRAP, SETTINGS } from './data.mjs';
 
 export const round2 = (x) => Math.round(x * 100 + 1e-6) / 100; // half up; 1e-6 undoes the binary error of a figure like 1452205.875
 export const cableOf = (materialNumber) => CABLES.find((c) => c.materialNumber === materialNumber);
@@ -18,19 +18,27 @@ export function drumHolds(drum, cable) {
   return Math.floor(Math.min(bySize, byLoad) / 10) * 10;
 }
 
-/** The drums the automatic choice should give: a full drum of the one that takes most, then the rest. [{ code, metres, count }] */
+/** The longest piece production makes of a cable in one run, metres (the owner's figures, by size, weight and voltage). */
+export const productionLimit = ({ diameter, weight, voltage = '' }) => {
+  const kv = Math.max(0, ...[...voltage.matchAll(/[\d.]+/g)].map((m) => Number(m[0])));
+  if (diameter > 50 || weight > 4000) return 1500;
+  if (kv > 1 || diameter > 30 || weight > 2000) return 2500;
+  return diameter > 18 || weight > 800 ? 4000 : 6000;
+};
+/** The drums the automatic choice should give, no piece longer than production makes: a full drum of the one that takes most, then the rest. [{ code, metres, count }] */
 export function chooseDrums(cable, metres, tolerancePct = 1) {
   const withTolerance = (m) => Math.round(m * (1 + tolerancePct / 100));
+  const limit = productionLimit(cable);
   const holds = DRUMS.map((drum) => ({ drum, max: drumHolds(drum, cable) })).filter((x) => x.max > 0);
   /** How badly a drum is filled: empty length counts most, then empty load, then a smaller flange wins. */
   const waste = (x, m) => (100 - (m / x.max) * 100) * 1e5 + (100 - ((m * cable.weight) / 1000 / x.drum.maxLoad) * 100) * 1e3 + x.drum.flange + x.drum.empty / 1e5;
   const out = [];
   let left = metres;
   while (left > 0) {
-    const whole = holds.filter((x) => x.max >= withTolerance(left)).sort((a, b) => waste(a, left) - waste(b, left))[0];
+    const whole = left <= limit && holds.filter((x) => x.max >= withTolerance(left)).sort((a, b) => waste(a, left) - waste(b, left))[0];
     if (whole) { out.push({ code: whole.drum.code, metres: left, count: 1 }); break; }
     const longest = (x) => { let m = Math.floor(x.max / (1 + tolerancePct / 100)) + 2; while (withTolerance(m) > x.max) m -= 1; return m; };
-    const best = holds.map((x) => ({ ...x, cut: Math.min(left, longest(x)) })).sort((a, b) => b.cut - a.cut || waste(a, a.cut) - waste(b, b.cut))[0];
+    const best = holds.map((x) => ({ ...x, cut: Math.min(left, limit, longest(x)) })).sort((a, b) => b.cut - a.cut || waste(a, a.cut) - waste(b, b.cut))[0];
     const count = Math.max(1, Math.floor(left / best.cut));
     out.push({ code: best.drum.code, metres: best.cut, count });
     left -= best.cut * count;
@@ -67,6 +75,13 @@ export function packContainers(units, length = 12000) {
     const tallest = Math.max(...b.rows.flatMap((r) => r.drums.map((d) => d.flange)));
     return { type: tallest >= 2300 ? '40HQ' : used <= 5900 ? '20STD' : '40STD', drums: b.rows.reduce((a, r) => a + r.drums.length, 0), kg: b.kg, usedMm: used };
   });
+}
+
+/** What Costing types for the freight, in the quotation's currency: a rate per container type, and the total of all containers. boxes: packContainers' answer. */
+export function freightOf(boxes, currency) {
+  const rates = {};
+  for (const { type } of boxes) rates[type] = round2((FREIGHT.rates.find(([, , types]) => types.includes(type))[1] * FX.USD) / FX[currency]);
+  return { rates, total: round2(boxes.reduce((a, b) => a + rates[b.type], 0)) };
 }
 
 const rate = (currency) => (currency === 'LE' ? 1 : FX[currency]);

@@ -28,6 +28,7 @@ import { approvalClearedOnReprice, pricingStartsWaitingForApproval, readSalesPri
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { assertVersionPriceable } from './inquiryVersionGuard';
 import { NO_TERMS, storedTerms, termsForLine } from '../domain/salesPriceTerms';
+import { currencyCodesOf } from '../domain/currencyConversion';
 import { asAlarmCodeArray, mergeAlarmCodes } from '../domain/pricingAlarms';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { freightForPrice, priceWithFreightOnTop, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
@@ -502,7 +503,7 @@ export async function listCommercialPricingRules(filter?: {
   if (filter?.workflowStatus && filter.workflowStatus !== 'ALL') {
     andList.push({ workflowStatus: filter.workflowStatus as PriceWorkflowStatus });
   }
-  if (filter?.currency && filter.currency !== 'ALL') andList.push({ currency: filter.currency.toUpperCase() });
+  if (filter?.currency && filter.currency !== 'ALL') andList.push({ currency: { in: currencyCodesOf(filter.currency) } });
   if (filter?.q) {
     andList.push({
       OR: [
@@ -638,7 +639,7 @@ export async function priceQuotation(
     ? await prisma.commercialQuotation.findUnique({
         where: { id: resolvedQuotationId },
         include: {
-          lines: { include: { inquiryLine: true } },
+          lines: { include: { inquiryLine: true }, orderBy: { lineNumber: 'asc' } },
           inquiry: true,
         },
       })
@@ -738,6 +739,7 @@ export async function priceQuotation(
         lengthMeters: Number(line.lengthMeters),
         requestedDiscountPercentage: options.requestedDiscountPercentage ?? saved.discountPercent ?? 0,
         enteredMarginPercentage: saved.marginPercent,
+        exactCurrency: !salesPrice,
       },
       { approvedPricingRules: storedRules }
     );
@@ -862,7 +864,7 @@ export async function priceQuotation(
         ...(pricedBySnapshot ? { commercialOfferSnapshot: pricedBySnapshot as Prisma.InputJsonValue } : {}),
       },
       include: {
-        lines: { include: { pricingSnapshot: true } },
+        lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } },
         inquiry: true,
       },
     });
@@ -962,7 +964,7 @@ export async function approveQuotationPricing(
   const current = resolvedApproveId
     ? await prisma.commercialQuotation.findUnique({
         where: { id: resolvedApproveId },
-        include: { lines: { include: { pricingSnapshot: true } } },
+        include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
       })
     : null;
   if (!current) throw Object.assign(new Error('Quotation not found'), { code: 'NOT_FOUND' });
@@ -999,7 +1001,7 @@ export async function approveQuotationPricing(
     return tx.commercialQuotation.update({
       where: { id: locked.id },
       data: { commercialPricingStatus: 'PRICING_APPROVED' },
-      include: { lines: { include: { pricingSnapshot: true } } },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
     });
   }, { timeout: 20_000 });
 

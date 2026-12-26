@@ -155,6 +155,8 @@ type ScrapRuleRow = {
   scopeType: CostingScrapScopeType;
   scopeValue: string | null;
   materialClass: string | null;
+  /** Set on a rule of the cost sheet (CONDUCTOR, XLPE, ...): it is for its own materials, whatever its scope says. */
+  ruleName?: string | null;
   scrapRate: { toString(): string } | null;
   workflowStatus: string;
   priority: number;
@@ -226,6 +228,8 @@ export function resolveScrapRate(
 
   const matches = rules.filter(
     (rule) =>
+      // The cost sheet reads its own named rules, one per kind of material (and says when two share a name).
+      !rule.ruleName &&
       isEffective(rule, costingDate) &&
       scrapRuleMatchesLine(rule, bomLine, cableFamily, materialNumber, materialCategory)
   );

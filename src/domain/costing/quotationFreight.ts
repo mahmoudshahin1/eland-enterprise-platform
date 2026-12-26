@@ -4,6 +4,7 @@
  * It is kept in the quotation's commercialMetadata; the offer, its PDF, the Sales page and the Sales Order all read
  * it with quotationFreightTotal, so it is charged exactly once. Not entered is never read as 0 by Costing. Pure domain.
  */
+import { sameCurrency } from '../currencyConversion';
 import { typedAmount } from './quotationPrice';
 
 export const QUOTATION_FREIGHT_META_KEY = 'quotationFreight';
@@ -63,7 +64,7 @@ export function readQuotationFreight(metadata: unknown): QuotationFreight | null
 /** The freight a quotation charges; null when none was entered, or it was entered in another currency than the quotation now has. */
 export function quotationFreightTotal(metadata: unknown, currency?: string | null): number | null {
   const freight = readQuotationFreight(metadata);
-  if (!freight || (currency && upper(freight.currency) !== upper(currency))) return null;
+  if (!freight || (currency && !sameCurrency(freight.currency, currency))) return null;
   return freight.total;
 }
 

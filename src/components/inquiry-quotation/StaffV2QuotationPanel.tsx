@@ -2,11 +2,12 @@ import React from 'react';
 import { QuotationSectionV2 } from '../cable-configurator/v2/components/QuotationSectionV2';
 import type { V2QuotationOffer } from '../cable-configurator/v2/components/useV2QuotationOffer';
 import { StaffApprovePricingControl } from './StaffApprovePricingControl';
+import { salesPricingApprovalApplies } from '../../domain/salesPricingApproval';
 
 /**
  * Staff-only V2 quotation actions on CommercialInquiryDetail.
  * - Sales (salesQuotations): full QuotationSectionV2 (Price / Approve / Issue).
- * - Costing (costingPricing without salesQuotations): Approve Pricing only — never mounts
+ * - Costing (costingPricing without salesQuotations), on VIP and a customer's own inquiry: Approve Pricing only — never mounts
  *   QuotationSectionV2 (its GET /api/v2/inquiries/:id/quotation returns 401 for COSTING_MANAGER).
  */
 export function StaffV2QuotationPanel(props: {
@@ -42,6 +43,8 @@ export function StaffV2QuotationPanel(props: {
   } = props;
 
   if (isCustomer || !isV2Inquiry) return null;
+  // A Sales quotation is approved in its offer above, by whom the server allows. The older button is for the others.
+  const approvedInOffer = salesPricingApprovalApplies({ id: inquiryId, commercialMetadata });
 
   return (
     <div className="space-y-3">
@@ -65,7 +68,7 @@ export function StaffV2QuotationPanel(props: {
           />
         </div>
       ) : null}
-      {canApprovePricing ? (
+      {canApprovePricing && !approvedInOffer ? (
         <StaffApprovePricingControl
           jwtToken={jwtToken}
           quotationId={quotationId}
