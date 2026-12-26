@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { CustomerMasterAdminPanel } from './CustomerMasterAdminPanel';
 import { REGION_LABEL, type MarketRegion } from '../../services/quotationFlowApiService';
+import { Button, Card, Input, Select, Table, TBody, Td, Th, THead, Tr } from '../ui';
+import { Failure, Initials, InputField, ListSwitch, StateBadge, stateRowTone } from './admin/AdminParts';
 
 type CustomerRow = {
   id: string;
@@ -26,10 +28,13 @@ export function AdministrationCustomersPanel({
   api,
   jwtToken,
   initialSub = 'customers',
+  onSubChange,
 }: {
   api: (path: string, init?: RequestInit) => Promise<any>;
   jwtToken?: string | null;
   initialSub?: 'customers' | 'users';
+  /** Tells the page which of the two lists is open, so its own tab follows. */
+  onSubChange?: (sub: 'customers' | 'users') => void;
 }) {
   const [sub, setSub] = useState<'customers' | 'users'>(initialSub);
   const [q, setQ] = useState('');
@@ -73,109 +78,108 @@ export function AdministrationCustomersPanel({
     }
   };
 
+  const switcher = (
+    <ListSwitch
+      label="Customers or customer users"
+      items={[
+        { id: 'customers', label: 'Customers' },
+        { id: 'users', label: 'Customer users' },
+      ]}
+      value={sub}
+      onChange={(next) => {
+        setSub(next);
+        onSubChange?.(next);
+      }}
+    />
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <button
-          onClick={() => setSub('customers')}
-          className={`px-3 py-1.5 rounded-btn text-xs font-extrabold ${sub === 'customers' ? 'bg-brand-500 text-white' : 'border'}`}
-        >
-          Customers
-        </button>
-        <button
-          onClick={() => setSub('users')}
-          className={`px-3 py-1.5 rounded-btn text-xs font-extrabold ${sub === 'users' ? 'bg-brand-500 text-white' : 'border'}`}
-        >
-          Customer users
-        </button>
-      </div>
+      <Failure message={error} />
 
-      {error && <div className="rounded-panel border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm">{error}</div>}
-
-      {sub === 'customers' && <CustomerMasterAdminPanel api={api} jwtToken={jwtToken} onError={setError} />}
+      {sub === 'customers' && <CustomerMasterAdminPanel api={api} jwtToken={jwtToken} onError={setError} switcher={switcher} />}
 
       {sub === 'users' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-panel border p-4 flex flex-wrap gap-2 items-center">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search code or name"
-                className="bg-slate-50 border rounded-field pl-9 pr-3 py-1.5 text-xs w-56"
-              />
+        <>
+          <Card>
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
+              <InputField label="Customer id or code" value={assignForm.customerId} onChange={(e) => setAssignForm({ ...assignForm, customerId: e.target.value })} />
+              <InputField label="User account id" value={assignForm.userAccountId} onChange={(e) => setAssignForm({ ...assignForm, userAccountId: e.target.value })} />
+              <Button
+                leadingIcon={Plus}
+                className="justify-self-start"
+                onClick={() =>
+                  run(async () => {
+                    await api('/api/admin/customer-users', { method: 'POST', body: JSON.stringify(assignForm) });
+                    setAssignForm({ customerId: '', userAccountId: '' });
+                  })
+                }
+              >
+                Assign customer
+              </Button>
             </div>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-field border px-3 py-1.5 text-xs font-bold">
-              <option value="all">All statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
-          </div>
-          <div className="bg-white rounded-panel border p-4 flex flex-wrap gap-2 items-end">
-            <input
-              value={assignForm.customerId}
-              onChange={(e) => setAssignForm({ ...assignForm, customerId: e.target.value })}
-              placeholder="Customer id or code"
-              className="rounded-field border px-3 py-1.5 text-xs w-48"
-            />
-            <input
-              value={assignForm.userAccountId}
-              onChange={(e) => setAssignForm({ ...assignForm, userAccountId: e.target.value })}
-              placeholder="User account id"
-              className="rounded-field border px-3 py-1.5 text-xs w-48"
-            />
-            <button
-              className="px-3 py-2 rounded-btn bg-brand-500 text-white text-xs font-extrabold"
-              onClick={() =>
-                run(async () => {
-                  await api('/api/admin/customer-users', { method: 'POST', body: JSON.stringify(assignForm) });
-                  setAssignForm({ customerId: '', userAccountId: '' });
-                })
-              }
-            >
-              Assign customer
-            </button>
-          </div>
-          <div className="overflow-x-auto bg-white rounded-panel border">
-            <table className="min-w-full text-xs">
-              <thead className="bg-slate-50">
+          </Card>
+          <Card flushBody>
+            <div className="flex flex-wrap items-center gap-2 px-[18px] pt-4">
+              <span className="w-full sm:w-64">
+                <Input type="search" aria-label="Search code or name" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search code or name" />
+              </span>
+              <span className="w-full sm:w-44">
+                <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="all">All statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="INACTIVE">Inactive</option>
+                </Select>
+              </span>
+              {switcher}
+            </div>
+            <Table raised minWidth={1080} className="mt-1 border-0 shadow-none">
+              <THead>
                 <tr>
                   {['User', 'Email', 'Customer', 'Region', 'Roles', 'User status', 'Assignment', 'Actions'].map((h) => (
-                    <th key={h} className="px-3 py-2 text-left font-extrabold">{h}</th>
+                    <Th key={h}>{h}</Th>
                   ))}
                 </tr>
-              </thead>
-              <tbody>
+              </THead>
+              <TBody>
                 {assignments.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
+                    <Td colSpan={8} className="py-8 text-center">
                       {busy ? 'Loading assignments…' : 'No customer-user assignments.'}
-                    </td>
+                    </Td>
                   </tr>
                 )}
                 {assignments.map((a) => (
-                  <tr key={a.id} className="border-t">
-                    <td className="px-3 py-2 font-semibold">{a.user.fullName}</td>
-                    <td className="px-3 py-2">{a.user.email}</td>
-                    <td className="px-3 py-2">{a.customer.code} — {a.customer.name}</td>
-                    <td className="px-3 py-2">{a.customer.defaultMarketRegion ? REGION_LABEL[a.customer.defaultMarketRegion] : '—'}</td>
-                    <td className="px-3 py-2">{(a.user.roles || []).join(', ') || '—'}</td>
-                    <td className="px-3 py-2">{a.user.status}</td>
-                    <td className="px-3 py-2">{a.status}</td>
-                    <td className="px-3 py-2">
+                  <Tr key={a.id} tone={stateRowTone(a.user.status)}>
+                    <Td>
+                      <span className="flex items-center gap-2.5 font-semibold">
+                        <Initials name={a.user.fullName} />
+                        {a.user.fullName}
+                      </span>
+                    </Td>
+                    <Td>{a.user.email}</Td>
+                    <Td>{a.customer.code} — {a.customer.name}</Td>
+                    <Td>{a.customer.defaultMarketRegion ? REGION_LABEL[a.customer.defaultMarketRegion] : '—'}</Td>
+                    <Td className="text-[13px]">{(a.user.roles || []).join(', ') || '—'}</Td>
+                    <Td>
+                      <StateBadge state={a.user.status} />
+                    </Td>
+                    <Td>
+                      <StateBadge state={a.status} />
+                    </Td>
+                    <Td>
                       {a.status === 'ACTIVE' && (
-                        <button className="underline" onClick={() => run(async () => { await api(`/api/admin/customer-users/${a.id}/unassign`, { method: 'POST' }); })}>
+                        <Button size="sm" variant="secondary" leadingIcon={X} className="whitespace-nowrap" onClick={() => run(async () => { await api(`/api/admin/customer-users/${a.id}/unassign`, { method: 'POST' }); })}>
                           Remove assignment
-                        </button>
+                        </Button>
                       )}
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </TBody>
+            </Table>
+          </Card>
+        </>
       )}
     </div>
   );

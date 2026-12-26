@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { flowErrorMessage, quotationFlowApi, type AdminRejectReason } from '../../services/quotationFlowApiService';
+import { Pencil, Plus } from 'lucide-react';
+import { Badge, Button, Card, Input, Table, TBody, Td, Th, THead } from '../ui';
+import { CheckField, Failure, InputField, Saved } from './admin/AdminParts';
 
 /**
  * Administration > Workflows: the controlled list of reasons a Technical Office manager picks when rejecting a
@@ -52,100 +55,99 @@ export const WorkflowRejectReasonsAdmin: React.FC<{ token: string | null }> = ({
   const nextOrder = reasons.reduce((max, r) => Math.max(max, r.sortOrder), 0) + 10;
 
   return (
-    <section className="bg-white border border-slate-200 p-4 space-y-3" data-testid="reject-reasons-admin">
-      <div>
-        <h2 className="font-extrabold text-sm">Reject reasons</h2>
-        <p className="text-[11px] text-slate-500">The Technical Office manager picks one of these when rejecting a quotation. Reasons are never deleted: switch one off to stop offering it.</p>
-      </div>
-      {error && <div role="alert" className="border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-xs font-semibold">{error}</div>}
-      {notice && <div role="status" className="border border-green-200 bg-green-50 text-green-800 px-3 py-2 text-xs font-semibold">{notice}</div>}
-      <table className="w-full text-left text-[13px]">
-        <thead>
-          <tr className="text-[11px] text-slate-500">
-            <th className="py-1">Reason</th>
-            <th>Needs a comment</th>
-            <th>Offered</th>
-            <th aria-label="Actions" />
-          </tr>
-        </thead>
-        <tbody>
-          {reasons.map((r) => (
-            <tr key={r.code} className="border-t border-slate-100" data-testid={`reject-reason-${r.code}`}>
-              <td className="py-1.5">
-                {editing === r.code ? (
-                  <input className="eq-input w-full" aria-label={`New name for ${r.label}`} value={editLabel} onChange={(e) => setEditLabel(e.target.value)} />
-                ) : (
-                  <span className={r.isActive ? '' : 'text-slate-400 line-through'}>{r.label}</span>
-                )}
-                <span className="ml-2 text-[10px] text-slate-400">{r.code}</span>
-              </td>
-              <td>
-                <input
-                  type="checkbox"
-                  aria-label={`${r.label} needs a comment`}
-                  checked={r.requiresComment}
-                  disabled={busy}
-                  onChange={(e) => void save({ code: r.code, label: r.label, requiresComment: e.target.checked }, `${r.label}: saved.`)}
-                />
-              </td>
-              <td>{r.isActive ? 'Yes' : 'No'}</td>
-              <td className="space-x-2 text-right">
-                {editing === r.code ? (
-                  <>
-                    <button type="button" className="eq-btn" disabled={busy || !editLabel.trim()} onClick={() => void save({ code: r.code, label: editLabel.trim() }, 'Renamed.').then(() => setEditing(null))}>
-                      Save name
-                    </button>
-                    <button type="button" className="eq-btn2" onClick={() => setEditing(null)}>
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className="eq-btn2" disabled={busy} onClick={() => { setEditing(r.code); setEditLabel(r.label); }}>
-                      Rename
-                    </button>
-                    <button type="button" className="eq-btn2" disabled={busy} onClick={() => void save({ code: r.code, label: r.label, isActive: !r.isActive }, r.isActive ? `${r.label} is switched off.` : `${r.label} is offered again.`)}>
-                      {r.isActive ? 'Deactivate' : 'Reactivate'}
-                    </button>
-                  </>
-                )}
-              </td>
-            </tr>
-          ))}
-          {reasons.length === 0 && (
+    <div className="space-y-4" data-testid="reject-reasons-admin">
+      <Failure message={error} />
+      <Saved message={notice} />
+      <Card title="Reject reasons" subtitle="The Technical Office manager picks one of these when rejecting a quotation. Reasons are never deleted: switch one off to stop offering it." flushBody>
+        <Table minWidth={720} className="mt-3 border-0 shadow-none">
+          <THead>
             <tr>
-              <td colSpan={4} className="py-2 text-slate-500">{busy ? 'Loading…' : 'No reasons yet.'}</td>
+              <Th>Reason</Th>
+              <Th>Needs a comment</Th>
+              <Th>Offered</Th>
+              <Th aria-label="Actions" />
             </tr>
-          )}
-        </tbody>
-      </table>
-      <form
-        className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!newCode.trim() || !newLabel.trim()) return;
-          void save({ code: newCode, label: newLabel.trim(), requiresComment: newNeedsComment, sortOrder: nextOrder }, `${newLabel.trim()} added.`).then(() => {
-            setNewCode('');
-            setNewLabel('');
-            setNewNeedsComment(false);
-          });
-        }}
-      >
-        <label className="text-[12px]">
-          Code
-          <input className="eq-input block" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="CUSTOMER_WITHDREW" data-testid="reject-reason-new-code" />
-        </label>
-        <label className="text-[12px]">
-          Reason
-          <input className="eq-input block" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Customer withdrew" data-testid="reject-reason-new-label" />
-        </label>
-        <label className="flex items-center gap-1 text-[12px]">
-          <input type="checkbox" checked={newNeedsComment} onChange={(e) => setNewNeedsComment(e.target.checked)} /> Needs a comment
-        </label>
-        <button type="submit" className="eq-btn" disabled={busy || !newCode.trim() || !newLabel.trim()} data-testid="reject-reason-add">
-          Add reason
-        </button>
-      </form>
-    </section>
+          </THead>
+          <TBody>
+            {reasons.map((r) => (
+              <tr key={r.code} data-testid={`reject-reason-${r.code}`}>
+                <Td>
+                  {editing === r.code ? (
+                    <Input aria-label={`New name for ${r.label}`} value={editLabel} onChange={(e) => setEditLabel(e.target.value)} />
+                  ) : (
+                    <span className={`block font-semibold ${r.isActive ? '' : 'text-muted line-through'}`}>{r.label}</span>
+                  )}
+                  <span className="block text-[12px] text-muted">{r.code}</span>
+                </Td>
+                <Td>
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    aria-label={`${r.label} needs a comment`}
+                    checked={r.requiresComment}
+                    disabled={busy}
+                    onChange={(e) => void save({ code: r.code, label: r.label, requiresComment: e.target.checked }, `${r.label}: saved.`)}
+                  />
+                </Td>
+                <Td>
+                  <Badge tone={r.isActive ? 'success' : 'neutral'}>{r.isActive ? 'Yes' : 'No'}</Badge>
+                </Td>
+                <Td>
+                  <span className="flex justify-end gap-2">
+                    {editing === r.code ? (
+                      <>
+                        <Button size="sm" disabled={busy || !editLabel.trim()} onClick={() => void save({ code: r.code, label: editLabel.trim() }, 'Renamed.').then(() => setEditing(null))}>
+                          Save name
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => setEditing(null)}>
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button size="sm" variant="secondary" leadingIcon={Pencil} disabled={busy} onClick={() => { setEditing(r.code); setEditLabel(r.label); }}>
+                          Rename
+                        </Button>
+                        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save({ code: r.code, label: r.label, isActive: !r.isActive }, r.isActive ? `${r.label} is switched off.` : `${r.label} is offered again.`)}>
+                          {r.isActive ? 'Deactivate' : 'Reactivate'}
+                        </Button>
+                      </>
+                    )}
+                  </span>
+                </Td>
+              </tr>
+            ))}
+            {reasons.length === 0 && (
+              <tr>
+                <Td colSpan={4} className="text-muted">{busy ? 'Loading…' : 'No reasons yet.'}</Td>
+              </tr>
+            )}
+          </TBody>
+        </Table>
+      </Card>
+      <Card title="Add reason">
+        <form
+          className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1.4fr_auto_auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newCode.trim() || !newLabel.trim()) return;
+            void save({ code: newCode, label: newLabel.trim(), requiresComment: newNeedsComment, sortOrder: nextOrder }, `${newLabel.trim()} added.`).then(() => {
+              setNewCode('');
+              setNewLabel('');
+              setNewNeedsComment(false);
+            });
+          }}
+        >
+          <InputField label="Code" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="CUSTOMER_WITHDREW" data-testid="reject-reason-new-code" />
+          <InputField label="Reason" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Customer withdrew" data-testid="reject-reason-new-label" />
+          <CheckField className="min-h-[42px] items-center" checked={newNeedsComment} onChange={(e) => setNewNeedsComment(e.target.checked)}>
+            Needs a comment
+          </CheckField>
+          <Button type="submit" leadingIcon={Plus} className="justify-self-start" disabled={busy || !newCode.trim() || !newLabel.trim()} data-testid="reject-reason-add">
+            Add reason
+          </Button>
+        </form>
+      </Card>
+    </div>
   );
 };

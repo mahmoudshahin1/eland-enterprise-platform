@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Check, RefreshCw, Upload } from 'lucide-react';
+import { Button, Card, Field, Modal, Table, TBody, Tabs, Td, Textarea, Th, THead } from '../ui';
+import { Failure, Note, SelectField, StateBadge } from './admin/AdminParts';
 import { WorkflowRejectReasonsAdmin } from './WorkflowRejectReasonsAdmin';
 import { WorkflowNotificationSwitches } from './WorkflowNotificationSwitches';
 
@@ -36,12 +39,30 @@ type WorkflowTemplate = {
   transitions: WorkflowTransition[];
 };
 
+const SECTIONS = [
+  { id: 'versions', label: 'Workflow versions' },
+  { id: 'reasons', label: 'Reject reasons' },
+  { id: 'notifications', label: 'Workflow notifications' },
+];
+
+/** The steps that ask for a comment first, with the words they ask in. */
+const DECISIONS = {
+  approve: { title: 'Approve', label: 'Approval comment (optional)', required: 0 },
+  reject: { title: 'Reject', label: 'Rejection comment (required)', required: 1 },
+  emergency: { title: 'Emergency publish', label: 'Emergency reason (minimum 20 characters)', required: 20 },
+  retrospective: { title: 'Retrospective approve', label: 'Retrospective approval comment (optional)', required: 0 },
+} as const;
+type Decision = keyof typeof DECISIONS;
+
 export const WorkflowAdministrationPanel: React.FC<{ token: string | null }> = ({ token }) => {
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [simulatorStep, setSimulatorStep] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [section, setSection] = useState('versions');
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [comment, setComment] = useState('');
 
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const res = await fetch(path, {
@@ -86,79 +107,212 @@ export const WorkflowAdministrationPanel: React.FC<{ token: string | null }> = (
     try { await fn(); await load(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
   };
 
-  const review = (decision: 'APPROVED' | 'REJECTED') => {
-    if (!selected) return;
-    const comment = window.prompt(decision === 'REJECTED' ? 'Rejection comment (required):' : 'Approval comment (optional):', '') ?? '';
-    if (decision === 'REJECTED' && !comment.trim()) return;
+  const post = (step: string, body?: unknown) =>
     void action(async () => {
-      await api(`/api/v2/workflows/templates/${selected.id}/review`, { method: 'POST', body: JSON.stringify({ decision, comment }) });
+      if (selected) await api(`/api/v2/workflows/templates/${selected.id}/${step}`, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     });
+  const open = (next: Decision) => {
+    setComment('');
+    setDecision(next);
+  };
+  const enough = decision !== null && comment.trim().length >= DECISIONS[decision].required;
+  const confirm = () => {
+    if (!decision || !enough) return;
+    if (decision === 'approve') post('review', { decision: 'APPROVED', comment });
+    if (decision === 'reject') post('review', { decision: 'REJECTED', comment });
+    if (decision === 'emergency') post('publish', { emergency: true, reason: comment });
+    if (decision === 'retrospective') post('retrospective-approve', { comment });
+    setDecision(null);
   };
 
-  const publish = (emergency: boolean) => {
-    if (!selected) return;
-    const reason = emergency ? window.prompt('Emergency reason (minimum 20 characters):', '') ?? '' : undefined;
-    if (emergency && reason.trim().length < 20) return;
-    void action(async () => {
-      await api(`/api/v2/workflows/templates/${selected.id}/publish`, { method: 'POST', body: JSON.stringify({ emergency, reason }) });
-    });
-  };
+  if (!token) return <Note>Sign in to manage workflow templates.</Note>;
 
-  const retrospectiveApprove = () => {
-    if (!selected) return;
-    const comment = window.prompt('Retrospective approval comment (optional):', '') ?? '';
-    void action(async () => {
-      await api(`/api/v2/workflows/templates/${selected.id}/retrospective-approve`, { method: 'POST', body: JSON.stringify({ comment }) });
-    });
-  };
-
-  if (!token) return <div className="bg-white border border-slate-200 p-4 text-sm text-slate-600">Sign in to manage workflow templates.</div>;
+  const mayPropose = selected?.status === 'DRAFT' || selected?.status === 'REJECTED';
+  const inReview = selected?.status === 'IN_REVIEW';
+  const approved = selected?.status === 'APPROVED';
+  const identity = selected ? `${selected.code} · version ${selected.version}` : '';
 
   return (
     <div className="space-y-4">
-    <div className="grid lg:grid-cols-3 gap-4">
-      <section className="bg-white border border-slate-200 p-4 lg:col-span-1">
-        <div className="flex items-center justify-between mb-3">
-          <div><h2 className="font-extrabold text-sm">Workflow versions</h2><p className="text-[11px] text-slate-500">Only published versions are executable.</p></div>
-          <button type="button" className="text-xs underline" onClick={() => void load()} disabled={busy}>Refresh</button>
-        </div>
-        {templates.length === 0 && <p className="text-xs text-slate-500">{busy ? 'Loading…' : 'No templates found.'}</p>}
-        <div className="space-y-2">
-          {templates.map((template) => (
-            <button type="button" key={template.id} onClick={() => setSelectedId(template.id)} className={`w-full text-left border p-3 ${selectedId === template.id ? 'border-blue-500 bg-blue-50' : 'border-slate-200'}`}>
-              <div className="flex justify-between gap-2"><span className="font-bold text-xs">{template.code} · v{template.version}</span><span className="text-[10px] font-bold">{template.status}</span></div>
-              <p className="text-xs mt-1">{template.name}</p>
-              <p className="text-[10px] text-slate-500 mt-1">{template.steps.length} steps · {template.transitions.length} transitions</p>
-            </button>
-          ))}
-        </div>
-      </section>
+      <Tabs label="Workflow sections" items={SECTIONS} activeId={section} onChange={setSection} />
 
-      <section className="bg-white border border-slate-200 p-4 lg:col-span-2 space-y-4">
-        {error && <div className="border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-xs font-semibold">{error}</div>}
-        {!selected && <p className="text-sm text-slate-500">Select a workflow version to inspect it.</p>}
-        {selected && <>
-          {selected.retrospectiveApprovalRequired ? <div className="border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-xs font-semibold">Emergency publication is active. Normal publication is blocked until a second administrator records retrospective approval.</div> : null}
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><h2 className="font-extrabold">{selected.name}</h2><p className="text-xs text-slate-500">{selected.code} · version {selected.version} · {selected.status}</p><p className="text-[10px] text-slate-400 break-all">Hash: {selected.contentHash || '—'}</p></div>
-            <div className="flex flex-wrap gap-2 text-xs">
-              {selected.status === 'DRAFT' || selected.status === 'REJECTED' ? <button className="eq-btn2" disabled={busy} onClick={() => void action(async () => { await api(`/api/v2/workflows/templates/${selected.id}/propose`, { method: 'POST' }); })}>Propose</button> : null}
-              {selected.status === 'IN_REVIEW' ? <><button className="eq-btn2" disabled={busy} onClick={() => review('APPROVED')}>Approve</button><button className="eq-btn2" disabled={busy} onClick={() => review('REJECTED')}>Reject</button></> : null}
-              {selected.status === 'APPROVED' ? <button className="eq-btn" disabled={busy} onClick={() => publish(false)}>Publish</button> : null}
-              {selected.status === 'IN_REVIEW' || selected.status === 'APPROVED' ? <button className="eq-btn2" disabled={busy} onClick={() => publish(true)}>Emergency publish</button> : null}
-              {selected.retrospectiveApprovalRequired ? <button className="eq-btn" disabled={busy} onClick={retrospectiveApprove}>Retrospective approve</button> : null}
+      {/* All three stay on the page, so what a reader typed or picked in one is still there when they come back to it. */}
+      <div hidden={section !== 'versions'}>
+        <div className="space-y-4">
+          <Failure message={error} />
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <div className="min-w-0 space-y-4">
+              <Card
+                title="Workflow versions"
+                subtitle="Only published versions are executable."
+                action={
+                  <Button size="sm" variant="secondary" leadingIcon={RefreshCw} onClick={() => void load()} disabled={busy}>
+                    Refresh
+                  </Button>
+                }
+              >
+                {templates.length === 0 && <p className="eq-muted">{busy ? 'Loading…' : 'No templates found.'}</p>}
+                <ul className="divide-y divide-line">
+                  {templates.map((template) => (
+                    <li key={template.id} className="py-1">
+                      <button
+                        type="button"
+                        aria-pressed={selectedId === template.id}
+                        onClick={() => setSelectedId(template.id)}
+                        className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-field px-3 py-2 text-left ${selectedId === template.id ? 'bg-tint' : 'hover:bg-brand-50'}`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block break-words text-[14px] font-semibold text-ink">
+                            {template.code} · v{template.version}
+                          </span>
+                          <span className="eq-muted block">
+                            {template.name} · {template.steps.length} steps · {template.transitions.length} transitions
+                          </span>
+                        </span>
+                        <StateBadge state={template.status} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+
+              {selected && (
+                <Card title="Transition simulator">
+                  <div className="space-y-3">
+                    <SelectField label="Step" value={simulatorStep} onChange={(e) => setSimulatorStep(e.target.value)}>
+                      {selected.steps.map((step) => (
+                        <option key={step.stepCode} value={step.stepCode}>
+                          {step.stepCode}
+                        </option>
+                      ))}
+                    </SelectField>
+                    {outgoing.length === 0 && <p className="eq-muted">No outgoing transitions.</p>}
+                    <ul className="divide-y divide-line text-[14px]">
+                      {outgoing.map((transition) => (
+                        <li key={transition.transitionCode} className="flex flex-wrap items-center gap-2 py-2">
+                          <span className="font-semibold text-ink">{transition.transitionCode}</span>
+                          <ArrowRight className="h-4 w-4 text-muted" aria-label="leads to" />
+                          <span className="text-muted">{transition.toStepCode}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </Card>
+              )}
+            </div>
+
+            <div className="min-w-0 space-y-4">
+              {!selected && <p className="eq-muted">Select a workflow version to inspect it.</p>}
+              {selected && (
+                <>
+                  {selected.retrospectiveApprovalRequired ? (
+                    <Note tone="check">Emergency publication is active. Normal publication is blocked until a second administrator records retrospective approval.</Note>
+                  ) : null}
+                  <Card title={selected.name} subtitle={identity} action={<StateBadge state={selected.status} />}>
+                    <div className="space-y-4">
+                      <p className="eq-muted break-all">
+                        Hash: <span className="font-semibold text-ink">{selected.contentHash || '—'}</span>
+                      </p>
+                      <div className="flex flex-wrap gap-2 empty:hidden">
+                        {mayPropose && (
+                          <Button leadingIcon={Check} disabled={busy} onClick={() => post('propose')}>
+                            Propose
+                          </Button>
+                        )}
+                        {inReview && (
+                          <>
+                            <Button leadingIcon={Check} disabled={busy} onClick={() => open('approve')}>
+                              Approve
+                            </Button>
+                            <Button variant="secondary" disabled={busy} onClick={() => open('reject')}>
+                              Reject
+                            </Button>
+                          </>
+                        )}
+                        {approved && (
+                          <Button leadingIcon={Upload} disabled={busy} onClick={() => post('publish', { emergency: false })}>
+                            Publish
+                          </Button>
+                        )}
+                        {(inReview || approved) && (
+                          <Button variant="secondary" disabled={busy} onClick={() => open('emergency')}>
+                            Emergency publish
+                          </Button>
+                        )}
+                        {selected.retrospectiveApprovalRequired ? (
+                          <Button leadingIcon={Check} disabled={busy} onClick={() => open('retrospective')}>
+                            Retrospective approve
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </Card>
+                  <Card title="Steps and handlers" flushBody>
+                    <Table className="mt-3 border-0 shadow-none">
+                      <THead>
+                        <tr>
+                          <Th>Step</Th>
+                          <Th>Handler</Th>
+                        </tr>
+                      </THead>
+                      <TBody>
+                        {selected.steps.map((step) => (
+                          <tr key={step.stepCode}>
+                            <Td>
+                              <span className="block font-semibold">
+                                {step.sortOrder}. {step.name}
+                              </span>
+                              <span className="block text-[12px] text-muted">{step.stepCode}</span>
+                            </Td>
+                            <Td className="text-[13px]">
+                              {step.handlerCode || 'LEGACY_ORCHESTRATOR'}
+                              {step.isTerminal ? ' · END' : ''}
+                            </Td>
+                          </tr>
+                        ))}
+                      </TBody>
+                    </Table>
+                  </Card>
+                </>
+              )}
             </div>
           </div>
+        </div>
+      </div>
+      <div hidden={section !== 'reasons'}>
+        <WorkflowRejectReasonsAdmin token={token} />
+      </div>
+      <div hidden={section !== 'notifications'}>
+        <WorkflowNotificationSwitches token={token} />
+      </div>
 
-          <div className="grid md:grid-cols-2 gap-3">
-            <div className="border border-slate-200 p-3"><h3 className="text-xs font-extrabold mb-2">Steps and handlers</h3><div className="space-y-1">{selected.steps.map((step) => <div key={step.stepCode} className="flex justify-between gap-2 text-[11px] border-b border-slate-100 py-1"><span className="font-semibold">{step.sortOrder}. {step.name} <span className="text-slate-400">({step.stepCode})</span></span><span className="text-slate-500">{step.handlerCode || 'LEGACY_ORCHESTRATOR'}{step.isTerminal ? ' · END' : ''}</span></div>)}</div></div>
-            <div className="border border-slate-200 p-3"><h3 className="text-xs font-extrabold mb-2">Transition simulator</h3><select value={simulatorStep} onChange={(e) => setSimulatorStep(e.target.value)} className="w-full border border-slate-300 px-2 py-1 text-xs mb-2">{selected.steps.map((step) => <option key={step.stepCode} value={step.stepCode}>{step.stepCode}</option>)}</select>{outgoing.length ? outgoing.map((transition) => <div key={transition.transitionCode} className="flex justify-between text-[11px] py-1"><span className="font-semibold">{transition.transitionCode}</span><span className="text-slate-600">→ {transition.toStepCode}</span></div>) : <p className="text-[11px] text-slate-500">No outgoing transitions.</p>}</div>
-          </div>
-        </>}
-      </section>
-    </div>
-    <WorkflowRejectReasonsAdmin token={token} />
-    <WorkflowNotificationSwitches token={token} />
+      <Modal
+        open={decision !== null}
+        onClose={() => setDecision(null)}
+        title={decision && DECISIONS[decision].title}
+        widthClassName="max-w-md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDecision(null)}>
+              Cancel
+            </Button>
+            <Button leadingIcon={Check} disabled={busy || !enough} onClick={confirm}>
+              {decision && DECISIONS[decision].title}
+            </Button>
+          </>
+        }
+      >
+        {decision && selected && (
+          <>
+            <p className="eq-muted">
+              {selected.name} · {identity}
+            </p>
+            <Field label={DECISIONS[decision].label} htmlFor="workflow-decision-comment">
+              <Textarea id="workflow-decision-comment" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} />
+            </Field>
+          </>
+        )}
+      </Modal>
     </div>
   );
 };

@@ -3,6 +3,8 @@
  * to the server, which checks it, uses it from the next action on and keeps it in the audit trail (26 Dec 2026).
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { Button, Card, Input, LoadingState, Table, TBody, Td, Th, THead } from '../ui';
+import { Failure, Saved } from './admin/AdminParts';
 
 export interface BusinessRuleRow {
   key: string;
@@ -27,12 +29,14 @@ const FigureField: React.FC<{ name: string; value: string; unit: string; busy: b
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return (
-    <span className="inline-flex items-center gap-2 text-[13px]">
-      <input type="text" inputMode="decimal" className="eq-input h-9 w-28 py-0 text-right tabular-nums" aria-label={name} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid={testId} />
-      <span className="text-slate-600">{unit}</span>
-      <button type="button" className="eq-btn2 h-9 min-h-0 px-3 py-0 text-[13px]" disabled={busy || draft.trim() === value} onClick={() => onSave(draft.trim())} data-testid={`${testId}-save`}>
+    <span className="flex flex-wrap items-center gap-2 text-[14px]">
+      <span className="w-28">
+        <Input type="text" inputMode="decimal" className="text-right tabular-nums" aria-label={name} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid={testId} />
+      </span>
+      <span className="text-muted">{unit}</span>
+      <Button size="sm" variant="secondary" disabled={busy || draft.trim() === value} onClick={() => onSave(draft.trim())} data-testid={`${testId}-save`}>
         Save
-      </button>
+      </Button>
     </span>
   );
 };
@@ -88,62 +92,72 @@ export const BusinessRulesPanel: React.FC<{ api: Api; rules: BusinessRuleRow[]; 
   const missing = (materials ?? []).filter((m) => m.kgPerM2 === null).length;
 
   return (
-    <section className="eq-panel space-y-4 p-4" aria-label="Business rules" data-testid="business-rules">
-      <div>
-        <h2 className="eq-h2">Business rules</h2>
-        <p className="mt-1 text-[13px] text-slate-600">A change works from the next action on. Quotations already costed keep their cost.</p>
-      </div>
-      {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="business-rules-error">{error}</p>}
-      {notice && <p className="border border-line bg-brand-surface px-3 py-2 text-[13px] text-brand-500" role="status" data-testid="business-rules-notice">{notice}</p>}
-      <ul className="divide-y divide-line border border-line">
-        {rules.map((r) => (
-          <li key={r.key} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
-            <div className="min-w-[260px] flex-1">
-              <p className="text-[14px] font-semibold text-ink">{r.rule!.label}</p>
-              <p className="text-[13px] text-slate-600">{r.rule!.help}</p>
-            </div>
-            {typeof r.valueJson === 'boolean' ? (
-              <label className="inline-flex items-center gap-2 text-[13px] font-semibold">
-                <input type="checkbox" className="h-4 w-4" aria-label={r.rule!.label} checked={r.valueJson} disabled={busy} onChange={(e) => saveRule(r, e.target.checked)} data-testid={`rule-${r.key}`} />
-                {r.valueJson ? 'On' : 'Off'}
-              </label>
-            ) : (
-              <FigureField name={r.rule!.label} value={String(r.valueJson)} unit={r.rule!.unit ?? ''} busy={busy} testId={`rule-${r.key}`} onSave={(text) => saveFigure(r, text)} />
-            )}
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-4" role="region" aria-label="Business rules" data-testid="business-rules">
+      <Card title="Business rules" subtitle="A change works from the next action on. Quotations already costed keep their cost.">
+        <div className="space-y-3">
+          <Failure message={error} testId="business-rules-error" />
+          <Saved message={notice} testId="business-rules-notice" />
+          <ul className="divide-y divide-line">
+            {rules.map((r) => (
+              <li key={r.key} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-[min(260px,100%)] flex-1">
+                  <p className="text-[14px] font-semibold text-ink">{r.rule!.label}</p>
+                  <p className="eq-muted">{r.rule!.help}</p>
+                </div>
+                {typeof r.valueJson === 'boolean' ? (
+                  <label className="inline-flex items-center gap-2 text-[14px] font-semibold text-ink">
+                    <input type="checkbox" className="h-4 w-4" aria-label={r.rule!.label} checked={r.valueJson} disabled={busy} onChange={(e) => saveRule(r, e.target.checked)} data-testid={`rule-${r.key}`} />
+                    {r.valueJson ? 'On' : 'Off'}
+                  </label>
+                ) : (
+                  <FigureField name={r.rule!.label} value={String(r.valueJson)} unit={r.rule!.unit ?? ''} busy={busy} testId={`rule-${r.key}`} onSave={(text) => saveFigure(r, text)} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Card>
 
-      <div className="space-y-2">
-        <h3 className="font-bold text-ink">Weight of one m2 of each tape</h3>
-        <p className="text-[13px] text-slate-600">
-          Tapes are used by the m2 and priced by the kg. Until its real weight is entered, a tape is costed with the approximate weight below, if that is on.
-          {missing > 0 ? ` ${missing} of ${materials!.length} ${missing === 1 ? 'has' : 'have'} no weight yet.` : ''}
-        </p>
-        {materials && materials.length === 0 && <p className="text-[13px] text-slate-600">No material is used by the m2.</p>}
+      <Card
+        title="Weight of one m2 of each tape"
+        subtitle={
+          <>
+            Tapes are used by the m2 and priced by the kg. Until its real weight is entered, a tape is costed with the approximate weight below, if that is on.
+            {missing > 0 ? ` ${missing} of ${materials!.length} ${missing === 1 ? 'has' : 'have'} no weight yet.` : ''}
+          </>
+        }
+        flushBody
+      >
+        {!materials && !error && <LoadingState inline text="Loading the tapes…" className="px-[18px] py-4" />}
+        {materials && materials.length === 0 && <p className="eq-muted px-[18px] py-4">No material is used by the m2.</p>}
         {materials && materials.length > 0 && (
-          <div className="overflow-x-auto border border-line">
-            <table className="eq-table" data-testid="square-metre-materials">
-              <thead>
-                <tr><th>Code</th><th>Description</th><th className="eq-num">Cables</th><th>Weight of one m2</th></tr>
-              </thead>
-              <tbody>
+          <div data-testid="square-metre-materials">
+            <Table minWidth={760} className="mt-3 border-0 shadow-none">
+              <THead>
+                <tr>
+                  <Th>Code</Th>
+                  <Th>Description</Th>
+                  <Th numeric>Cables</Th>
+                  <Th>Weight of one m2</Th>
+                </tr>
+              </THead>
+              <TBody>
                 {materials.map((m) => (
                   <tr key={m.code}>
-                    <td className="font-semibold">{m.code}</td>
-                    <td>{m.description}</td>
-                    <td className="eq-num">{m.cables}</td>
-                    <td>
+                    <Td className="font-semibold">{m.code}</Td>
+                    <Td>{m.description}</Td>
+                    <Td numeric>{m.cables}</Td>
+                    <Td>
                       <FigureField name={`Weight of one m2 of ${m.code}`} value={m.kgPerM2 === null ? '' : String(m.kgPerM2)} unit="kg" busy={busy} testId={`m2-${m.code}`} onSave={(text) => saveWeight(m, text)} />
-                      {m.kgPerM2 === null && <div className="mt-1 text-[12px] text-accent-700">{m.approximateKgPerM2 ? `Approximate now: ${m.approximateKgPerM2} kg` : 'Left out of the cost'}</div>}
-                    </td>
+                      {m.kgPerM2 === null && <p className="mt-1 text-[12px] text-near">{m.approximateKgPerM2 ? `Approximate now: ${m.approximateKgPerM2} kg` : 'Left out of the cost'}</p>}
+                    </Td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
+              </TBody>
+            </Table>
           </div>
         )}
-      </div>
-    </section>
+      </Card>
+    </div>
   );
 };
