@@ -57,6 +57,8 @@ interface DrumCuttingScheduleTableProps {
   /** Disable Add Drum Line until a valid Drum Plan exists. */
   addRowDisabled?: boolean;
   /** Narrow inputs and drop repeated helper text for the inquiry modal. */
+  /** The longest piece production makes of the cable: 'Max usable' never reads longer than it. */
+  maxPieceM?: number | null;
   compact?: boolean;
   disabled?: boolean;
   onUpdateRow: (id: string, patch: Partial<DrumScheduleRow>) => void;
@@ -83,6 +85,7 @@ export function DrumCuttingScheduleTable({
   orphanDrumSuffix,
   addRowDisabled = false,
   compact = false,
+  maxPieceM = null,
   disabled = false,
   onUpdateRow,
   onAddRow,
@@ -140,15 +143,19 @@ export function DrumCuttingScheduleTable({
           <div className="flex items-center gap-2">
             <Info className="h-4 w-4 text-blue-600 shrink-0" />
             <span>
-              <strong>Cable Engineering Limit:</strong> Maximum feasible single-drum cutting length is{' '}
+              <strong>Cable Engineering Limit:</strong> Maximum single-drum cutting length is{' '}
               <span className="font-extrabold text-blue-700">
-                {maxFeasibleAcrossAllDrums.maxLen.toLocaleString()} m
+                {Math.min(maxFeasibleAcrossAllDrums.maxLen, maxPieceM || Infinity).toLocaleString()} m
               </span>{' '}
-              (based on Ø {cableDiameterMm} mm and {approxWeightKgKm.toLocaleString()} kg/km).
+              {maxPieceM && maxPieceM < maxFeasibleAcrossAllDrums.maxLen
+                ? '(the longest piece production makes of this cable).'
+                : `(based on Ø ${cableDiameterMm} mm and ${approxWeightKgKm.toLocaleString()} kg/km).`}
             </span>
           </div>
           <span className="text-[12px] text-blue-600 font-medium">
-            Lengths above this will exceed drum payload or volumetric capacity.
+            {maxPieceM && maxPieceM < maxFeasibleAcrossAllDrums.maxLen
+              ? 'Longer lengths are split on more drums.'
+              : 'Lengths above this will exceed drum payload or volumetric capacity.'}
           </span>
         </div>
       )}
@@ -494,7 +501,7 @@ export function DrumCuttingScheduleTable({
                   )}
                   <td className="p-3 font-semibold text-slate-900">
                     {capacity?.maximumUsableLengthMeters != null
-                      ? `${capacity.maximumUsableLengthMeters.toLocaleString()} m`
+                      ? `${Math.min(capacity.maximumUsableLengthMeters, maxPieceM || Infinity).toLocaleString()} m`
                       : '—'}
                   </td>
                   <td className="p-3">

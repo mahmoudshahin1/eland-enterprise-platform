@@ -335,7 +335,12 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   const frozen = !canEdit || busy || lineBusy;
 
   return (
-    <section className="space-y-3 border border-line bg-white p-3 text-xs" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
+    <section
+      onKeyDown={(e) => {
+        // Escape leaves as Cancel does: the grid asks first when something is unsaved.
+        if (e.key === 'Escape' && !e.defaultPrevented) onRequestClose();
+      }}
+      className="space-y-3 border border-line bg-white p-3 text-xs" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-display text-[13px] font-bold text-ink">
           {CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE} <span className="font-normal text-slate-500">· line {line.lineNumber}</span>

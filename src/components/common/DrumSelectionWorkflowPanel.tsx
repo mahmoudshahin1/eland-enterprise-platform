@@ -1297,6 +1297,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         </div>
       )}
       <DrumCuttingScheduleTable
+        maxPieceM={maxPieceM}
         rows={rows}
         drums={drums}
         approxWeightKgKm={approxWeightKgKm}

@@ -109,11 +109,18 @@ export const InquiryCuttingDrumSelectionModal: React.FC<InquiryCuttingDrumSelect
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line.id, line.materialNumber, jwtToken]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-brand-900/70 p-4 animate-fade-in">
-      <div className="bg-white rounded-panel border border-slate-200 w-full max-w-[1440px] text-[13px] max-h-[92vh] overflow-y-auto">
+      <div role="dialog" aria-modal="true" aria-label={CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE} className="bg-white rounded-panel border border-slate-200 w-full max-w-[1440px] text-[13px] max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-1.5 rounded-field bg-brand-500 text-white shrink-0">
