@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { as, go, main, mainText, number, OUT } from './lib.mjs';
 import { boqFile, pdfFile } from './workbooks.mjs';
 
@@ -196,7 +197,7 @@ export async function offerPdf(p, name) {
   const [download] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.getByRole('button', { name: 'Export Final Commercial Offer PDF' }).first().click()]);
   const file = path.join(OUT, `${name}.pdf`);
   await download.saveAs(file);
-  const { getDocument } = await import(createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.mjs'));
+  const { getDocument } = await import(pathToFileURL(createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.mjs')).href);
   const doc = await getDocument({ data: new Uint8Array(fs.readFileSync(file)), verbosity: 0 }).promise;
   let text = '';
   for (let i = 1; i <= doc.numPages; i += 1) text += ` ${(await (await doc.getPage(i)).getTextContent()).items.map((x) => x.str).join(' ')}`;

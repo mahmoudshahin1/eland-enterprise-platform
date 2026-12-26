@@ -179,13 +179,13 @@ async function s2(sc) {
   c = await F.openCosting(q);
   await c.getByTestId('missing-prices').waitFor();
   const row = c.getByTestId('missing-price-FC-LSHF');
-  await row.locator('input').first().fill('2.4');
+  await row.getByLabel(/^Price of /).fill('2.4');
   for (const [i, v] of ['USD', 'kg'].entries()) await row.locator('select').nth(i).selectOption(v);
   const drum = c.getByTestId('missing-drum-FC-D12');
   await sc.step('التسعير', 'الكوستنج بيكتب السعر الناقص بالكيلو من نفس الشاشة', c.getByTestId('missing-prices'));
   await c.getByTestId('missing-prices-save').click();
   await c.waitForTimeout(4000);
-  await drum.locator('input').first().fill('2800');
+  await drum.locator('input:not([type=checkbox])').first().fill('2800');
   await drum.locator('select').first().selectOption('LE');
   await drum.getByRole('button', { name: 'Save' }).click();
   await c.waitForTimeout(4000);
@@ -342,13 +342,13 @@ async function s5(sc) {
   await sc.step('مهندس المكتب الفني', 'سجّل الكابل الجديد بالـ BOM بتاعه', form);
   await form.getByRole('button', { name: 'Save cable & BOM' }).click();
   await e.waitForTimeout(3500);
-  await has(sc, e, 'مستني اعتماد مدير المكتب الفني', /Waiting for the Technical Office manager's approval/i);
+  await has(sc, e, 'الكابل لسه مش في الـ Cable Master، والكوتيشن ماشي', /Not in the Cable Master yet/i);
   await F.openTechnical(q);
   await F.drums(e, 1);
-  sc.check('مايتبعتش للكوستنج قبل الاعتماد', await e.getByRole('button', { name: /^Release/ }).isDisabled(), { expected: 'disabled' });
+  sc.check('الإرسال للكوستنج مفتوح قبل إضافة الكابل للـ master', await e.getByRole('button', { name: /^Release/ }).isEnabled(), { expected: 'enabled' });
   const m = await F.openTechnical(q, F.TO_MANAGER);
   await F.openDrums(m, 1);
-  await sc.step('مدير المكتب الفني', 'يعتمد الكابل الجديد', main(m));
+  await sc.step('مدير المكتب الفني', 'يضيف الكابل الجديد للـ Cable Master', main(m));
   await m.getByTestId('techquote-new-cable-approve').click();
   await m.waitForTimeout(3500);
   const cable = { materialNumber: NEW_CABLE.material, ...NEW_CABLE };
@@ -478,7 +478,7 @@ async function s8(sc) {
 export const SCENARIOS = {
   s1: { title: 'الطلب الكامل من السيلز للسيلز', end: 'لحد الـ Sales Order', run: s1 },
   s2: { title: 'كابلات ناقصة: من غير BOM، وخامة من غير سعر، وBOM بوزنين، ودرام من غير سعر', end: 'لحد إصدار العرض', run: s2, refused: [/^POST 409 .*\/quotation\/approve .*material cost must be greater than zero/] },
-  s3: { title: 'الخصم والموافقات: تحت التكلفة، وفوق الحد، وعرض مرفوض ونسخة جديدة', end: 'لحد موافقة العميل على V2', run: s3, refused: [/^GET 403 \/api\/quotation-flow\/quotations\/[^/]+\/urgent .*belongs to another Sales owner/] },
+  s3: { title: 'الخصم والموافقات: تحت التكلفة، وفوق الحد، وعرض مرفوض ونسخة جديدة', end: 'لحد موافقة العميل على V2', run: s3, refused: [/^GET 403 \/api\/(quotation-flow\/quotations|sales-orders\/by-inquiry)\/.*belongs to another Sales owner/] },
   s4: { title: 'تصدير كمية كبيرة: أكتر من container', end: 'لحد إصدار العرض', run: s4 },
   s5: { title: 'كابل جديد مش موجود في الـ Cable Master، وسعر تحت التكلفة بموافقة المدير', end: 'لحد إصدار العرض', run: s5 },
   s6: { title: 'كابل اتغيّر بعد الـ TDS', end: 'لحد إصدار العرض', run: s6 },

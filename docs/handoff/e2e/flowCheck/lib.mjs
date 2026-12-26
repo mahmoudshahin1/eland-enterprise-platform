@@ -143,7 +143,7 @@ export async function as(user) {
 export async function go(p, url, wait = 2500) { await p.goto(BASE + url); await p.waitForTimeout(wait); return p; }
 export const main = (p) => p.locator('main').first();
 export const mainText = async (p) => (await main(p).innerText()).replace(/\s+/g, ' ');
-export const number = (t) => { const m = /-?[\d,]+(?:\.\d+)?/.exec(String(t ?? '')); return m ? Number(m[0].replace(/,/g, '')) : null; };
+export const number = (t) => { const m = /-?\d[\d,]*(?:\.\d+)?/.exec(String(t ?? '')); return m ? Number(m[0].replace(/,/g, '')) : null; };
 /** The failures a page saw since the last call (HTTP errors and page errors). */
 export const failures = (p) => p.failures.splice(0);
 /** A call the page itself makes with the signed-in user's session; used only where no screen does it (listed in the report). */
