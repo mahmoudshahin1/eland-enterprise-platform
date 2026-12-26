@@ -491,6 +491,7 @@ src/server/cableLibrary/cableLibrary.db.test.ts
 src/server/cableLibrary/cableMatching.db.test.ts
 src/server/cableLibrary/quotationNewCable.db.test.ts
 src/server/cableLibrary/quotationCableUpload.db.test.ts
+src/server/cableLibrary/returnedCableOnLine.db.test.ts
 src/domain/cableLibrary/bomEdit.test.ts
 src/domain/packingType.test.ts
 src/components/technical-office/cable-import/CableBomEditAndMarks.dom.test.tsx
