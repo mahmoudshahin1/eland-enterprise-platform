@@ -8,7 +8,7 @@ import type { NextFunction, Request, Response } from 'express';
 export const PLAIN_FAILURE = 'Something went wrong on the server. Please try again.';
 
 const INTERNAL_TEXT =
-  /Prisma|\binvocation\b|violates [\w -]*constraint|relation "|column "|syntax error at or near|invalid input syntax|\bE(CONNREFUSED|CONNRESET|NOENT|ACCES|TIMEDOUT|PERM)\b|node_modules|\bat .+\.(ts|js|cjs|mjs):\d+|Cannot read propert(y|ies) of|is not a function|is not iterable|Invalid time value/;
+  /Prisma|\binvocation\b|violates [\w -]*constraint|relation "[a-z_]|column "[a-z_]|syntax error at or near|invalid input syntax|Can't reach database server|constraint failed on the|permission denied for (table|schema|relation|database|sequence|function)|value too long for type|password authentication failed|\bE(CONNREFUSED|CONNRESET|NOENT|NOTFOUND|HOSTUNREACH|ACCES|TIMEDOUT|PERM)\b|node_modules|\bat .+\.(ts|js|cjs|mjs):\d+|Cannot read propert(y|ies) of|is not a function|is not iterable|Invalid time value/;
 
 export function isInternalErrorText(value: unknown): boolean {
   return typeof value === 'string' && INTERNAL_TEXT.test(value);

@@ -1,4 +1,5 @@
 import { getPrisma } from '../db';
+import { PASSWORD_MAIL_EVENT, PASSWORD_MAIL_HIDDEN } from './passwordMail';
 import { readEmailAttachments, type DeliveryStore, type OutboxRow } from './emailDelivery';
 
 function requirePrisma() {
@@ -51,7 +52,10 @@ export const prismaDeliveryStore: DeliveryStore = {
     return rows.map(toRow);
   },
   async markSent(id, data) {
-    await requirePrisma().emailOutbox.update({
+    const prisma = requirePrisma();
+    // The code of a password mail is kept only until the mail has left.
+    await prisma.emailOutbox.updateMany({ where: { id, eventCode: PASSWORD_MAIL_EVENT }, data: { bodyText: PASSWORD_MAIL_HIDDEN, bodyHtml: null } });
+    await prisma.emailOutbox.update({
       where: { id },
       data: { status: 'SENT', attempts: data.attempts, sentAt: data.sentAt, transport: data.transport, lastError: null, leaseUntil: null, nextAttemptAt: null },
     });

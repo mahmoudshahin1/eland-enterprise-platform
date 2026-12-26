@@ -7,12 +7,14 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { hashPassword } from '../domain/passwordService';
 import { disconnectPrisma, getPrisma } from './db';
+import { prismaDeliveryStore } from './email/emailOutboxStore';
+import { shownMail } from './email/passwordMail';
 import { listEmailOutbox } from './emailOutboxService';
 import { resetLoginRateLimitForTests } from './httpSecurity';
-import { issueAdminPasswordReset, setUserLocked } from './identityAdminRepository';
+import { issueAdminPasswordReset, setUserActive, setUserLocked } from './identityAdminRepository';
 import { identityAuthRouter } from './identityAuthRoutes';
 import { ensureIdentitySeed, loginWithPassword } from './identityService';
-import { mayResetOwnPassword, newResetCode, resetCodeHash, sendResetCodeTo } from './passwordResetMail';
+import { isResetMailReady, mayResetOwnPassword, newResetCode, resetCodeHash, sendResetCodeTo } from './passwordResetMail';
 
 dotenv.config();
 
@@ -47,13 +49,14 @@ describe('A forgotten password, by e-mail', { skip: !process.env.DATABASE_URL &&
   beforeEach(async () => {
     // The mails wait in the outbox for the Outlook bridge: nothing is sent.
     process.env.MAIL_TRANSPORT = 'outlook';
+    process.env.MAIL_BRIDGE_TOKEN = randomUUID();
     delete process.env.LOGIN_RATE_LIMIT;
     count += 1;
     email = `${stamp}-${count}@test.local`;
     userId = (await getPrisma()!.userAccount.create({ data: { username: email, email, fullName: 'Mona Test', passwordHash: await hashPassword(first), userType: 'internal' } })).id;
   });
   after(async () => {
-    process.env = env;
+    Object.assign(process.env, env);
     await new Promise((resolve) => server.close(resolve));
     await disconnectPrisma();
   });
@@ -118,6 +121,12 @@ describe('A forgotten password, by e-mail', { skip: !process.env.DATABASE_URL &&
     assert.match(String(answer.body.message), /administrator/);
     await sendResetCodeTo(email);
     assert.equal(await getPrisma()!.passwordResetTicket.count({ where: { userId } }), 0);
+    // The administrator's code is shown to them, in production too: there is no other way to the person.
+    process.env.NODE_ENV = 'production';
+    const issued = await issueAdminPasswordReset(userId, { id: 'admin', roles: ['SYSTEM_ADMINISTRATOR'], userType: 'internal', permissionCodes: ['ADMIN:USER:RESET_PASSWORD'] });
+    process.env.NODE_ENV = env.NODE_ENV;
+    assert.equal(issued.emailed, false);
+    assert.equal((await post('/reset-password', { token: issued.resetToken, newPassword: second })).status, 200);
   });
 
   it('the administrator\'s reset goes to the person by mail, and nobody reads the code in the list of outgoing mail', async () => {
@@ -130,13 +139,58 @@ describe('A forgotten password, by e-mail', { skip: !process.env.DATABASE_URL &&
     assert.equal((await post('/reset-password', { token: code, newPassword: second })).status, 200);
   });
 
+  it('a code that was sent before the administrator locked or closed the account opens nothing', async () => {
+    const admin = { id: 'admin', roles: ['SYSTEM_ADMINISTRATOR'], userType: 'internal' as const, permissionCodes: ['ADMIN:USER:RESET_PASSWORD', 'ADMIN:USER:LOCK', 'ADMIN:USER:DEACTIVATE'] };
+    for (const close of [() => setUserLocked(userId, true, admin), () => setUserActive(userId, false, admin)]) {
+      await issueAdminPasswordReset(userId, admin);
+      const code = codeIn((await mails())[0].bodyText);
+      await close();
+      assert.equal((await post('/reset-password', { token: code, newPassword: second })).status, 400);
+      await assert.rejects(loginWithPassword(email, second));
+      await setUserLocked(userId, false, admin);
+    }
+  });
+
+  it('the same code sent several times at once works for one of them, and several requests at once send one mail', async () => {
+    await Promise.all([sendResetCodeTo(email), sendResetCodeTo(email), sendResetCodeTo(email)]);
+    const sent = await mails();
+    assert.equal(sent.length, 1);
+    const code = codeIn(sent[0].bodyText);
+    const answers = await Promise.all([1, 2, 3].map(() => post('/reset-password', { token: code, newPassword: second })));
+    assert.deepEqual(answers.map((a) => a.status).sort(), [200, 400, 400]);
+  });
+
+  it('an address with _ or % means itself', async () => {
+    const other = email.replace('-', 'x');
+    const like = email.replace('-', '_');
+    await getPrisma()!.userAccount.create({ data: { username: other, email: other, fullName: 'Other', passwordHash: await hashPassword(first), userType: 'internal' } });
+    await sendResetCodeTo(like);
+    await sendResetCodeTo(`%${email.slice(1)}`);
+    assert.equal(await getPrisma()!.emailOutbox.count({ where: { eventCode: 'PASSWORD_RESET', toAddress: { in: [email, other] } } }), 0);
+    await assert.rejects(loginWithPassword(like, first));
+  });
+
+  it('the code leaves the outgoing mail once it is sent, and trying the mail again does not show it', async () => {
+    await sendResetCodeTo(email);
+    const [mail] = await mails();
+    assert.equal(shownMail(mail).bodyText.includes(codeIn(mail.bodyText)), false);
+    await prismaDeliveryStore.markSent(mail.id, { attempts: 1, sentAt: new Date(), transport: 'smtp' });
+    assert.equal(JSON.stringify((await mails())[0]).includes(codeIn(mail.bodyText)), false);
+  });
+
+  it('a mail service without its own settings is not one', () => {
+    delete process.env.MAIL_BRIDGE_TOKEN;
+    assert.equal(isResetMailReady(), false);
+  });
+
   it('codes cannot be guessed one after the other', async () => {
     process.env.LOGIN_RATE_LIMIT = 'true';
-    process.env.LOGIN_RATE_MAX = '3';
+    process.env.LOGIN_RATE_MAX = '1';
     resetLoginRateLimitForTests();
+    // A code names nobody, so the address is counted: ten times the limit of a person.
     const answers = [];
-    for (let i = 0; i < 5; i += 1) answers.push((await post('/reset-password', { token: newResetCode(), newPassword: second })).status);
-    assert.deepEqual(answers, [400, 400, 400, 429, 429]);
+    for (let i = 0; i < 12; i += 1) answers.push((await post('/reset-password', { token: newResetCode(), newPassword: second })).status);
+    assert.deepEqual(answers, [...Array(10).fill(400), 429, 429]);
     resetLoginRateLimitForTests();
     delete process.env.LOGIN_RATE_MAX;
     assert.equal(new Set(Array.from({ length: 200 }, newResetCode)).size, 200);

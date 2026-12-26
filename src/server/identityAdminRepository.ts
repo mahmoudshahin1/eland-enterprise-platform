@@ -317,7 +317,10 @@ export async function setUserActive(id: string, active: boolean, actor: RequestA
     });
     return prev;
   });
-  if (!active) await revokeAllSessionsForUser(id);
+  if (!active) {
+    await revokeAllSessionsForUser(id);
+    await endOpenResetCodes(id);
+  }
   await writeAudit({
     actor,
     entity: 'UserAccount',
@@ -327,6 +330,11 @@ export async function setUserActive(id: string, active: boolean, actor: RequestA
     newValue: { isActive: active },
   });
   return getUserById(id);
+}
+
+/** A code that was sent before the administrator locked or closed the account does not open it again. */
+async function endOpenResetCodes(userId: string) {
+  await requirePrisma().passwordResetTicket.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
 }
 
 export async function setUserLocked(id: string, locked: boolean, actor: RequestActor) {
@@ -347,7 +355,10 @@ export async function setUserLocked(id: string, locked: boolean, actor: RequestA
       failedLoginAttempts: 0,
     },
   });
-  if (locked) await revokeAllSessionsForUser(id);
+  if (locked) {
+    await revokeAllSessionsForUser(id);
+    await endOpenResetCodes(id);
+  }
   await writeAudit({
     actor,
     entity: 'UserAccount',
@@ -381,9 +392,10 @@ export async function issueAdminPasswordReset(id: string, actor: RequestActor) {
     entity: 'UserAccount',
     entityId: id,
     action: 'RESET_PASSWORD',
-    message: emailed ? 'Password reset code e-mailed to the user.' : 'Password reset ticket issued (token not stored in audit).',
+    message: emailed ? 'Password reset code e-mailed to the user.' : 'Password reset code shown to the administrator, to hand to the user (the code is not kept in the audit).',
   });
-  const includeToken = includeAdminResetTokenInResponse();
+  // Without a mail service the code reaches the person only through the administrator, who sees it this once (owner decision 9, 26 December 2026).
+  const includeToken = !isResetMailReady() || includeAdminResetTokenInResponse();
   return {
     resetIssued: true,
     expiresInMinutes: 60,
@@ -406,17 +418,17 @@ export async function consumePasswordReset(token: string, newPassword: string) {
     throw Object.assign(new Error('Invalid or expired password reset token.'), { code: 'VALIDATION_FAILED', http: 400 });
   }
   const passwordHash = await hashPassword(newPassword);
-  await prisma.$transaction([
-    prisma.userAccount.update({
+  await prisma.$transaction(async (tx) => {
+    // Taken first, and only while it is still open: the same code sent several times at once works for one of them.
+    const taken = await tx.passwordResetTicket.updateMany({ where: { id: ticket.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
+    if (taken.count !== 1) throw Object.assign(new Error('Invalid or expired password reset token.'), { code: 'VALIDATION_FAILED', http: 400 });
+    const user = await tx.userAccount.findUniqueOrThrow({ where: { id: ticket.userId }, select: { isActive: true } });
+    await tx.userAccount.update({
       where: { id: ticket.userId },
-      data: { passwordHash, passwordChangedAt: new Date(), failedLoginAttempts: 0, isLocked: false, status: IdentityStatus.ACTIVE },
-    }),
-    prisma.passwordResetTicket.update({ where: { id: ticket.id }, data: { usedAt: new Date() } }),
-    prisma.passwordResetTicket.updateMany({
-      where: { userId: ticket.userId, usedAt: null, id: { not: ticket.id } },
-      data: { usedAt: new Date() },
-    }),
-  ]);
+      data: { passwordHash, passwordChangedAt: new Date(), failedLoginAttempts: 0, isLocked: false, ...(user.isActive ? { status: IdentityStatus.ACTIVE } : {}) },
+    });
+    await tx.passwordResetTicket.updateMany({ where: { userId: ticket.userId, usedAt: null }, data: { usedAt: new Date() } });
+  });
   await revokeAllSessionsForUser(ticket.userId);
   await writeAudit({ entity: 'UserAccount', entityId: ticket.userId, action: 'RESET_PASSWORD', message: 'Password reset completed' });
   return { success: true };

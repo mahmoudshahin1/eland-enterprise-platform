@@ -9,9 +9,9 @@ import { hashOpaqueToken } from '../domain/passwordService';
 import { getPrisma } from './db';
 import { enqueueEmail } from './emailOutboxService';
 import { readMailConfig } from './email/mailConfig';
-import { LOGIN_LOCK_THRESHOLD, writeAudit } from './identityService';
+import { PASSWORD_MAIL_EVENT } from './email/passwordMail';
+import { LOGIN_LOCK_THRESHOLD, likeLiteral, writeAudit } from './identityService';
 
-export const RESET_MAIL_EVENT = 'PASSWORD_RESET';
 export const RESET_CODE_MINUTES = 30;
 /** One mail per person in this time, however often the button is pressed. */
 const PAUSE_MS = 2 * 60_000;
@@ -38,7 +38,7 @@ export function mayResetOwnPassword(user: ResetAccount): boolean {
   return !locked || user.failedLoginAttempts >= LOGIN_LOCK_THRESHOLD;
 }
 
-export function resetMailText(fullName: string, code: string, publicUrl: string | null): string {
+export function resetMailText(fullName: string, code: string, publicUrl: string | null, minutes = RESET_CODE_MINUTES): string {
   return [
     `Hello ${fullName},`,
     '',
@@ -46,31 +46,44 @@ export function resetMailText(fullName: string, code: string, publicUrl: string 
     '',
     code,
     '',
-    `The code works once, for ${RESET_CODE_MINUTES} minutes.${publicUrl ? ` The app: ${publicUrl}` : ''}`,
+    `The code works once, for ${minutes} minutes.${publicUrl ? ` The app: ${publicUrl}` : ''}`,
     'If it was not you, ignore this mail: your password stays as it is.',
   ].join('\n');
 }
 
+/** True when a mail can really leave: the Outlook way needs its own token too, without it the bridge is refused and the mail would wait for ever. */
 export function isResetMailReady(): boolean {
-  return readMailConfig().transport !== 'off';
+  const { transport, bridgeToken } = readMailConfig();
+  return transport === 'smtp' || (transport === 'outlook' && Boolean(bridgeToken));
 }
 
 /** Makes a code for one person and queues its mail. The code itself is not kept anywhere but in that mail. */
-export async function mailResetCode(user: { id: string; email: string; fullName: string }, issuedBy: string | null, minutes = RESET_CODE_MINUTES): Promise<void> {
+export async function mailResetCode(user: { id: string; email: string; fullName: string }, issuedBy: string | null, minutes = RESET_CODE_MINUTES): Promise<boolean> {
   const prisma = getPrisma();
-  if (!prisma) return;
+  if (!prisma) return false;
   const code = newResetCode();
-  await prisma.passwordResetTicket.create({
-    data: { userId: user.id, tokenHash: resetCodeHash(code), expiresAt: new Date(Date.now() + minutes * 60_000), createdBy: issuedBy },
+  const made = await prisma.$transaction(async (tx) => {
+    if (!issuedBy) {
+      // Several presses at once wait for each other here, so the pause holds for them too.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`password-reset:${user.id}`}))`;
+      const recent = await tx.passwordResetTicket.findFirst({ where: { userId: user.id, createdBy: null, createdAt: { gt: new Date(Date.now() - PAUSE_MS) } }, select: { id: true } });
+      if (recent) return false;
+    }
+    await tx.passwordResetTicket.create({
+      data: { userId: user.id, tokenHash: resetCodeHash(code), expiresAt: new Date(Date.now() + minutes * 60_000), createdBy: issuedBy },
+    });
+    return true;
   });
+  if (!made) return false;
   await enqueueEmail({
     toAddress: user.email,
     subject: 'Your code for a new password',
-    bodyText: resetMailText(user.fullName, code, readMailConfig().publicUrl),
-    eventCode: RESET_MAIL_EVENT,
+    bodyText: resetMailText(user.fullName, code, readMailConfig().publicUrl, minutes),
+    eventCode: PASSWORD_MAIL_EVENT,
     entityType: 'UserAccount',
     entityId: user.id,
   });
+  return true;
 }
 
 /** What happens after "send me a code". Says nothing to the caller about what it found. */
@@ -79,12 +92,10 @@ export async function sendResetCodeTo(email: string): Promise<void> {
   const address = email.trim().toLowerCase();
   if (!prisma || !address || !isResetMailReady()) return;
   const user = await prisma.userAccount.findFirst({
-    where: { email: { equals: address, mode: 'insensitive' } },
+    where: { email: { equals: likeLiteral(address), mode: 'insensitive' } },
     select: { id: true, email: true, fullName: true, isActive: true, status: true, isLocked: true, failedLoginAttempts: true },
   });
   if (!user || !mayResetOwnPassword(user)) return;
-  const recent = await prisma.passwordResetTicket.findFirst({ where: { userId: user.id, createdBy: null, createdAt: { gt: new Date(Date.now() - PAUSE_MS) } }, select: { id: true } });
-  if (recent) return;
-  await mailResetCode(user, null);
+  if (!(await mailResetCode(user, null))) return;
   await writeAudit({ entity: 'UserAccount', entityId: user.id, action: 'RESET_PASSWORD', message: 'Password reset code e-mailed at the request of the sign-in page' });
 }

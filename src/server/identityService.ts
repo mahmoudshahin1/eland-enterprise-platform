@@ -469,6 +469,11 @@ function samePassword(expected: string | undefined, given: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** A search that ignores letter case reads _ and % as "any letter": written this way they mean themselves, so a_b@… never finds axb@…. */
+export function likeLiteral(text: string): string {
+  return text.replace(/[\\%_]/g, '\\$&');
+}
+
 export async function loginWithPassword(emailOrUsername: string, password: string, ip?: string) {
   const prisma = getPrisma();
   if (!prisma) {
@@ -490,8 +495,9 @@ export async function loginWithPassword(emailOrUsername: string, password: strin
     return issueTokens(match);
   }
   const ident = emailOrUsername.trim().toLowerCase();
+  const typed = { equals: likeLiteral(ident), mode: 'insensitive' } as const;
   const user = await prisma.userAccount.findFirst({
-    where: { OR: [{ email: { equals: ident, mode: 'insensitive' } }, { username: { equals: ident, mode: 'insensitive' } }] },
+    where: { OR: [{ email: typed }, { username: typed }] },
     include: { roles: { include: { role: true } } },
   });
 

@@ -13,6 +13,7 @@ import { plainTextToEmailHtml } from '../domain/notificationEmailTemplate';
 import { drainDueEmails, type EmailAttachment } from './email/emailDelivery';
 import { prismaDeliveryStore } from './email/emailOutboxStore';
 import { readMailConfig } from './email/mailConfig';
+import { shownMail } from './email/passwordMail';
 import { createSmtpMailer } from './email/smtpTransport';
 import { enqueueJob } from './jobs/jobQueue';
 
@@ -177,6 +178,5 @@ export async function listEmailOutbox(filter?: { entityId?: string; status?: str
     orderBy: { createdAt: 'desc' },
     take: 100,
   });
-  // The code in a password mail is for the person it was sent to, not for whoever looks at the outgoing mail.
-  return rows.map((row) => (row.eventCode === 'PASSWORD_RESET' ? { ...row, bodyText: '(a password code)', bodyHtml: null } : row));
+  return rows.map(shownMail);
 }

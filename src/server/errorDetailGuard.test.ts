@@ -47,8 +47,8 @@ describe('What a failed request tells the caller', () => {
     assert.deepEqual(await get('/throws/now'), { status: 500, body: { error: PLAIN_FAILURE, code: 'INTERNAL_ERROR' } });
   });
   it('knows the texts of the database and the system', () => {
-    for (const text of ['PrismaClientKnownRequestError', 'duplicate key value violates unique constraint "x"', "ENOENT: no such file or directory, open '/app/x'", "Cannot read properties of undefined (reading 'id')"]) assert.equal(isInternalErrorText(text), true, text);
-    for (const text of ['Cable 10009487 not found.', 'Choose a column before you save.', 'The relation between the two cables is not known.']) assert.equal(isInternalErrorText(text), false, text);
+    for (const text of ['PrismaClientKnownRequestError', 'duplicate key value violates unique constraint "x"', "ENOENT: no such file or directory, open '/app/x'", "Cannot read properties of undefined (reading 'id')", "Can't reach database server at `10.0.0.5:5432`", 'Foreign key constraint failed on the field: `x`', 'permission denied for table users', 'getaddrinfo ENOTFOUND db']) assert.equal(isInternalErrorText(text), true, text);
+    for (const text of ['Cable 10009487 not found.', 'Choose a column before you save.', 'The relation between the two cables is not known.', 'The column "Price" is missing in the file.']) assert.equal(isInternalErrorText(text), false, text);
   });
 
   const post = (size: number, signedIn: boolean) =>

@@ -73,7 +73,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
           Forgot your password?
         </h3>
         <p className="text-xs text-slate-300 mt-0.5">
-          We send a one-time code to your e-mail. Enter it here and choose a new password.
+          Ask for a one-time code, enter it here and choose a new password.
         </p>
       </div>
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import express from 'express';
 import http from 'node:http';
-import { applySecurityHeaders, createRequestRateLimit, isLoginRateLimitEnabled, loginRateLimit, resetLoginRateLimitForTests, trustedProxyHops } from './httpSecurity';
+import { addressGroup, applySecurityHeaders, createRequestRateLimit, isLoginRateLimitEnabled, loginRateLimit, resetLoginRateLimitForTests, trustedProxyHops } from './httpSecurity';
 
 function listen(app: express.Express): Promise<{ server: http.Server; base: string }> {
   return new Promise((resolve) => {
@@ -76,11 +76,28 @@ describe('HTTP security headers and login rate limit', () => {
     await served({ LOGIN_RATE_LIMIT: 'true', LOGIN_RATE_MAX: '2' }, (app) => app.post('/login', loginRateLimit, (_req, res) => res.json({ ok: true })), async (base) => {
       assert.deepEqual([await login(base, 'a@x'), await login(base, 'A@x '), await login(base, 'a@x')], [200, 200, 429]);
       assert.equal(await login(base, 'b@x'), 200);
+      // Another spelling of the page is the same page.
+      assert.equal(await fetch(`${base}/LOGIN/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'a@x' }) }).then((r) => r.status), 429);
       // Ten times the limit of one person is the limit of the address.
       const others = [];
-      for (let i = 0; i < 20; i += 1) others.push(await login(base, `c${i}@x`));
+      for (let i = 0; i < 17; i += 1) others.push(await login(base, `c${i}@x`));
       assert.equal(others.at(-1), 429);
     });
+  });
+
+  it('an office changing its passwords together is not refused: each session counts for itself', async () => {
+    await served({ LOGIN_RATE_LIMIT: 'true', LOGIN_RATE_MAX: '2' }, (app) => app.post('/change-password', loginRateLimit, (_req, res) => res.json({ ok: true })), async (base) => {
+      const change = (person: string) => fetch(`${base}/change-password`, { method: 'POST', headers: { authorization: `Bearer ${person}` } }).then((r) => r.status);
+      for (let i = 0; i < 10; i += 1) assert.equal(await change(`person${i}`), 200);
+      assert.deepEqual([await change('person1'), await change('person1')], [200, 429]);
+    });
+  });
+
+  it('an address is counted once however it is written, and an IPv6 connection by its block', () => {
+    assert.equal(addressGroup('::ffff:10.0.0.7'), '10.0.0.7');
+    assert.equal(addressGroup('2001:db8:1:2:aaaa::1'), addressGroup('2001:0DB8:1:2:bbbb:0:0:9'));
+    assert.notEqual(addressGroup('2001:db8:1:3::1'), addressGroup('2001:db8:1:2::1'));
+    assert.equal(addressGroup('::1'), '0:0:0:0');
   });
 
   it('a person or an address asking without end is slowed down; the pages of the app are not counted', async () => {
@@ -109,6 +126,8 @@ describe('HTTP security headers and login rate limit', () => {
       const policy = (await fetch(base)).headers.get('content-security-policy') ?? '';
       assert.match(policy, /script-src 'self';/);
       assert.match(policy, /frame-ancestors 'none'/);
+      // A customer's logo may be on that company's own site.
+      assert.match(policy, /img-src [^;]*https:/);
     });
   });
 });

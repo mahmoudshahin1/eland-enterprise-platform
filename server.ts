@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'path';
 import dotenv from 'dotenv';
 import { checkDatabase } from './src/server/db';
-import { applyCors, applySecurityHeaders, createRequestRateLimit, trustedProxyHops } from './src/server/httpSecurity';
+import { applyCors, applySecurityHeaders, createRequestRateLimit, trustedProxyHops, singleSlashes } from './src/server/httpSecurity';
 import { masterDataRouter, platformDbRouter } from './src/server/masterDataRoutes';
 import { importCenterRouter } from './src/server/importCenter/routes';
 import { marketMetalImportRouter } from './src/server/marketMetalImportRoutes';
@@ -76,6 +76,7 @@ const PORT = Number(process.env.PORT) || 3847;
 
 app.disable('x-powered-by');
 app.set('trust proxy', trustedProxyHops());
+app.use(singleSlashes);
 app.use(applySecurityHeaders);
 app.use(applyCors);
 // How large a request may be depends on who sends it and where (src/server/requestBody.ts).
@@ -111,7 +112,8 @@ app.get(['/health', '/api/health', '/api/platform/health'], async (_req, res) =>
     ok: true,
     service: 'energya-connect',
     architecture: 'modular-monolith',
-    database: db,
+    // Yes or no only: anybody can read this page, and the reason (server, port, path) is in the server's own log.
+    database: { ok: db.ok, postgresql: db.postgresql, prisma: db.prisma },
   });
 });
 
@@ -212,6 +214,9 @@ app.get('/api/advaris/mes-status', (_req, res) => {
     note: 'Advaris MES is not connected. Shop-floor metrics are not live.',
   });
 });
+
+// A request of the API that failed on the way gets a plain answer; startServer() does the same for the pages.
+app.use('/api', answerUnhandledError);
 
 // A failure nobody waited for is written in the log: one bad request must not stop the server for everybody.
 process.on('unhandledRejection', (reason) => console.error('[server] unhandled rejection', reason));

@@ -1,3 +1,4 @@
+import { shownMail } from './email/passwordMail';
 import { Router } from 'express';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { isSystemAdministrator } from '../domain/internalNavPolicy';
@@ -130,7 +131,7 @@ notificationRouter.post('/emails/:id/retry', async (req, res) => {
     const actor = await actorFromRequest(req);
     if (refusedOutgoingMail(actor, res)) return;
     const row = await retryFailedEmail(req.params.id);
-    res.json({ email: row });
+    res.json({ email: shownMail(row) });
   } catch (err) {
     handleErr(err, res);
   }
