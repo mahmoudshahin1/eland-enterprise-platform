@@ -135,6 +135,7 @@ export const ContainerSafetyPanel: React.FC = () => {
               <SafetyVersionCard
                 key={v.versionNo}
                 testId="container-safety-version"
+                columns={2}
                 label={`container ${spec.typeCode}`}
                 versionNo={v.versionNo}
                 status={v.status}

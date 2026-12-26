@@ -253,7 +253,7 @@ export const MasterDataHub: React.FC = () => {
             title="Cable, BOM, Raw Material & Drum Masters"
             description="Official Energya master files are imported through the Import Center. Grids and data-quality figures read the database."
           />
-          <Badge tone={dataSource === 'POSTGRESQL' ? 'success' : 'warning'}>Source: {dataSource === 'POSTGRESQL' ? 'database' : 'the copy in this browser'}</Badge>
+          <p className="-mt-2"><Badge tone={dataSource === 'POSTGRESQL' ? 'success' : 'warning'}>Source: {dataSource === 'POSTGRESQL' ? 'database' : 'the copy in this browser'}</Badge></p>
         </>
       )}
       {actionError ? <Note tone="error">{actionError}</Note> : null}

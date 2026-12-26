@@ -44,7 +44,7 @@ export const RawGrid: React.FC<{
             <Td>{r.description}</Td>
             <Td>{r.uom}</Td>
             <Td>{r.currency || '—'}</Td>
-            <Td numeric>{r.priceStatus === 'PRICE_NOT_CONFIGURED' ? <Badge tone="warning">No price set</Badge> : figure(r.price)}</Td>
+            <Td numeric>{r.priceStatus === 'PRICE_NOT_CONFIGURED' ? <Badge tone="warning" className="whitespace-nowrap">No price set</Badge> : figure(r.price)}</Td>
             <Td><Badge tone={inUseTone(r.status)}>{sentence(r.status)}</Badge></Td>
             <Td>{r.status === 'ACTIVE' && <RemoveButton onClick={() => onDeactivate(r.rawMaterialCode)}>Deactivate</RemoveButton>}</Td>
           </Tr>

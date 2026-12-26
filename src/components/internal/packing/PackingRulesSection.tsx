@@ -105,12 +105,12 @@ export const PackingRulesSection: React.FC<{
                   <Td numeric>{r.piecesPerPallet ?? '-'}</Td>
                   <Td>{isOpen(r) ? <Badge tone="success">Open</Badge> : <Badge>Closed {dateOnly(r.validTo)}</Badge>}</Td>
                   {canEdit && (
-                    <Td className="whitespace-nowrap">
+                    <Td>
                       {isOpen(r) && (
-                        <>
-                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => show({ id: r.id, name: nameOf(r), start: formOf(r), f: formOf(r) })} aria-label={`Change rule ${nameOf(r)}`}>Change</Button>{' '}
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => show({ id: r.id, name: nameOf(r), start: formOf(r), f: formOf(r) })} aria-label={`Change rule ${nameOf(r)}`}>Change</Button>
                           <Button variant="tertiary" size="sm" disabled={busy} onClick={() => void onClose(r.id)} aria-label={`Close rule ${nameOf(r)}`}>Close</Button>
-                        </>
+                        </span>
                       )}
                     </Td>
                   )}

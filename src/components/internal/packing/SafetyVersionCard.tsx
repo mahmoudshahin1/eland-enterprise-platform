@@ -21,8 +21,10 @@ export const SafetyVersionCard: React.FC<{
   onEdit: () => void;
   onVerify: () => void;
   onRetire: () => void;
+  /** Facts beside each other on a wide screen. */
+  columns?: 2 | 3;
   testId: string;
-}> = ({ label, versionNo, status, verifiedBy, verifiedAt, facts, canEdit, busy, onEdit, onVerify, onRetire, testId }) => (
+}> = ({ label, versionNo, status, verifiedBy, verifiedAt, facts, canEdit, busy, onEdit, onVerify, onRetire, columns = 3, testId }) => (
   <li data-testid={testId}>
     <Card
       title={
@@ -47,7 +49,7 @@ export const SafetyVersionCard: React.FC<{
       }
     >
       {/* The space after each name keeps it apart from its value when the card is read as text. */}
-      <KeyFacts label={`Version ${versionNo}`} className="[&_dl]:lg:grid-cols-3 [&_dt]:first-letter:capitalize" facts={facts.map(([name, value]) => ({ label: `${name} `, value }))} />
+      <KeyFacts label={`Version ${versionNo}`} className={`[&_dt]:first-letter:capitalize ${columns === 2 ? '[&_dl]:lg:grid-cols-2' : '[&_dl]:lg:grid-cols-3'}`} facts={facts.map(([name, value]) => ({ label: `${name} `, value }))} />
     </Card>
   </li>
 );

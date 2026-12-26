@@ -77,9 +77,11 @@ export const PackingItemsSection: React.FC<{
                     )}
                   </Td>
                   {canEdit && (
-                    <Td className="whitespace-nowrap">
-                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void saveWeight(i)} aria-label={`Save weight of ${i.code}`}>Save weight</Button>{' '}
-                      <RemoveButton disabled={busy} onClick={() => void onRetire(i.code)} aria-label={`Retire ${i.code}`}>Retire</RemoveButton>
+                    <Td>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void saveWeight(i)} aria-label={`Save weight of ${i.code}`}>Save weight</Button>
+                        <RemoveButton disabled={busy} onClick={() => void onRetire(i.code)} aria-label={`Retire ${i.code}`}>Retire</RemoveButton>
+                      </span>
                     </Td>
                   )}
                 </Tr>

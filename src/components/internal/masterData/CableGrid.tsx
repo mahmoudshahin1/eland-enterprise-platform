@@ -60,7 +60,7 @@ export const CableGrid: React.FC<{
               <Td>{c.family || '—'}</Td>
               <Td numeric>{figure(c.approxWeightKgKm)}</Td>
               <Td numeric>{figure(c.outerDiameterMm)}</Td>
-              <Td numeric>{c.priceConfigured === false ? <Badge tone="warning">No price set</Badge> : figure(c.standardPriceUsdPerM)}</Td>
+              <Td numeric>{c.priceConfigured === false ? <Badge tone="warning" className="whitespace-nowrap">No price set</Badge> : figure(c.standardPriceUsdPerM)}</Td>
               <Td>
                 <Button variant="secondary" size="sm" leadingIcon={Paperclip} title="Cable master attachments" onClick={() => setOpen({ what: 'files', material: c.cableCode })}>Files</Button>
               </Td>

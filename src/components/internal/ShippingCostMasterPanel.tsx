@@ -175,7 +175,7 @@ export function ShippingCostMasterPanel() {
               <Select {...props('status')}>
                 <option value="ACTIVE">Active</option>
               </Select>
-            ), 'The version before it is superseded by itself')}
+            ), 'Saving closes the rate before it automatically')}
           </FieldGroup>
           <Button onClick={() => void save()} disabled={saving}>Save New Rate</Button>
           {message ? <Note tone={message.tone} role={message.tone === 'success' ? 'status' : undefined}>{message.text}</Note> : null}

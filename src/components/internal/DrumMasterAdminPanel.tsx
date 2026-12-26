@@ -98,7 +98,7 @@ export function DrumMasterAdminPanel({
           {rows.length === 0 ? (
             <div className="eq-panel-pad pt-0"><Note>No drums match the current filter. Change the search or the status.</Note></div>
           ) : (
-            <CardTable scroll minWidth={1180}>
+            <CardTable scroll minWidth={1040}>
               <THead>
                 <Tr>
                   <Th>Drum code / Description</Th>
@@ -107,8 +107,7 @@ export function DrumMasterAdminPanel({
                   <Th numeric>Capacity / Clearance</Th>
                   <Th numeric>Max load / Empty weight</Th>
                   <Th numeric title="The drum with its lagging; empty = not entered">Lagged: weight / Ø / width</Th>
-                  <Th>Status</Th>
-                  <Th>Last updated</Th>
+                  <Th>Status / Last updated</Th>
                   <Th>Actions</Th>
                 </Tr>
               </THead>
@@ -126,11 +125,15 @@ export function DrumMasterAdminPanel({
                     <Td numeric className="whitespace-nowrap" data-testid="drum-lagged-values">
                       {drum.laggedEmptyDrumNetWeightKg ?? '—'} / {drum.laggedOuterDiameterMm ?? '—'} / {drum.laggedOuterWidthMm ?? '—'}
                     </Td>
-                    <Td><Badge tone={inUseTone(drum.status)}>{sentence(drum.status)}</Badge></Td>
-                    <Td className="whitespace-nowrap">{formatWhen(drum.updatedAt)}</Td>
-                    <Td className="whitespace-nowrap">
-                      <Button variant="secondary" size="sm" leadingIcon={Pencil} onClick={() => openForm(drum)}>Edit</Button>{' '}
-                      <RemoveButton disabled={deleting} onClick={() => setAsking(drum.drumCode)}>Delete/Deactivate</RemoveButton>
+                    <Td>
+                      <Badge tone={inUseTone(drum.status)}>{sentence(drum.status)}</Badge>
+                      <span className="eq-muted mt-0.5 block">{formatWhen(drum.updatedAt)}</span>
+                    </Td>
+                    <Td>
+                      <span className="flex flex-col items-start gap-0.5">
+                        <Button variant="secondary" size="sm" leadingIcon={Pencil} onClick={() => openForm(drum)}>Edit</Button>
+                        <RemoveButton className="whitespace-nowrap" disabled={deleting} onClick={() => setAsking(drum.drumCode)}>Delete/Deactivate</RemoveButton>
+                      </span>
                     </Td>
                   </Tr>
                 ))}
