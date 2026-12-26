@@ -11,6 +11,7 @@ import {
 } from './orgHierarchyConcurrency';
 import { rerouteOpenEscalationsOnDeactivationTx } from './escalationRepository';
 import { RequestActor } from './auth';
+import { isResetMailReady, mailResetCode, mayResetOwnPassword, resetCodeHash } from './passwordResetMail';
 import {
   requirePrisma,
   toSafeUser,
@@ -342,7 +343,8 @@ export async function setUserLocked(id: string, locked: boolean, actor: RequestA
     data: {
       isLocked: locked,
       status: locked ? IdentityStatus.LOCKED : previous.isActive ? IdentityStatus.ACTIVE : IdentityStatus.INACTIVE,
-      failedLoginAttempts: locked ? previous.failedLoginAttempts : 0,
+      // Also when it is locked here: an account locked by wrong passwords can be opened by its own reset, one the administrator locked cannot.
+      failedLoginAttempts: 0,
     },
   });
   if (locked) await revokeAllSessionsForUser(id);
@@ -362,8 +364,11 @@ export async function issueAdminPasswordReset(id: string, actor: RequestActor) {
   const prisma = requirePrisma();
   const user = await prisma.userAccount.findUnique({ where: { id } });
   if (!user) throw Object.assign(new Error('User not found.'), { code: 'NOT_FOUND', http: 404 });
-  const token = randomOpaqueToken();
-  await prisma.passwordResetTicket.create({
+  // The code goes to the person, not to the administrator, whenever the mail service is set up.
+  const emailed = isResetMailReady() && user.isActive;
+  const token = emailed ? null : randomOpaqueToken();
+  if (!token) await mailResetCode(user, actor.id ?? 'administrator', 60);
+  else await prisma.passwordResetTicket.create({
     data: {
       userId: id,
       tokenHash: hashOpaqueToken(token),
@@ -376,22 +381,28 @@ export async function issueAdminPasswordReset(id: string, actor: RequestActor) {
     entity: 'UserAccount',
     entityId: id,
     action: 'RESET_PASSWORD',
-    message: 'Password reset ticket issued (token not stored in audit).',
+    message: emailed ? 'Password reset code e-mailed to the user.' : 'Password reset ticket issued (token not stored in audit).',
   });
   const includeToken = includeAdminResetTokenInResponse();
   return {
     resetIssued: true,
     expiresInMinutes: 60,
-    resetToken: includeToken ? token : undefined,
+    emailed,
+    resetToken: includeToken && token ? token : undefined,
   };
 }
 
 export async function consumePasswordReset(token: string, newPassword: string) {
   const prisma = requirePrisma();
   const ticket = await prisma.passwordResetTicket.findUnique({
-    where: { tokenHash: hashOpaqueToken(token) },
+    where: { tokenHash: resetCodeHash(token) },
+    include: { user: { select: { isActive: true, status: true, isLocked: true, failedLoginAttempts: true } } },
   });
   if (!ticket || ticket.usedAt || ticket.expiresAt < new Date()) {
+    throw Object.assign(new Error('Invalid or expired password reset token.'), { code: 'VALIDATION_FAILED', http: 400 });
+  }
+  // A code the person asked for themselves does not open an account the administrator locked or closed since.
+  if (!ticket.createdBy && !mayResetOwnPassword(ticket.user)) {
     throw Object.assign(new Error('Invalid or expired password reset token.'), { code: 'VALIDATION_FAILED', http: 400 });
   }
   const passwordHash = await hashPassword(newPassword);

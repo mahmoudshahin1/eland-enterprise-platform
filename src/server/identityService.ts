@@ -16,7 +16,7 @@ import {
   type PersonaPasswordKey,
 } from './seedPasswordPolicy';
 
-const LOCK_THRESHOLD = Number(process.env.LOGIN_LOCK_THRESHOLD || 5);
+export const LOGIN_LOCK_THRESHOLD = Number(process.env.LOGIN_LOCK_THRESHOLD || 5);
 const ACCESS_TTL = '1h';
 const REFRESH_DAYS = 7;
 
@@ -501,7 +501,7 @@ export async function loginWithPassword(emailOrUsername: string, password: strin
         where: { id: userId },
         data: { failedLoginAttempts: { increment: 1 } },
       });
-      if (updated.failedLoginAttempts >= LOCK_THRESHOLD) {
+      if (updated.failedLoginAttempts >= LOGIN_LOCK_THRESHOLD) {
         await prisma.userAccount.update({
           where: { id: userId },
           data: { isLocked: true, status: 'LOCKED' },
@@ -805,7 +805,7 @@ export async function countSystemAdministrators(): Promise<number> {
   });
 }
 
-export { writeAudit, loadPermissionCodes, LOCK_THRESHOLD, requirePrisma };
+export { writeAudit, loadPermissionCodes, requirePrisma };
 
 /**
  * Whether a development / demo seed password must be refused (empty or trivial; see seedPasswordPolicy). Replaces the

@@ -169,7 +169,7 @@ export async function retryFailedEmail(id: string) {
 
 export async function listEmailOutbox(filter?: { entityId?: string; status?: string }) {
   const prisma = requirePrisma();
-  return prisma.emailOutbox.findMany({
+  const rows = await prisma.emailOutbox.findMany({
     where: {
       ...(filter?.entityId ? { entityId: filter.entityId } : {}),
       ...(filter?.status ? { status: filter.status as 'QUEUED' | 'SENT' | 'FAILED' | 'SENDING' } : {}),
@@ -177,4 +177,6 @@ export async function listEmailOutbox(filter?: { entityId?: string; status?: str
     orderBy: { createdAt: 'desc' },
     take: 100,
   });
+  // The code in a password mail is for the person it was sent to, not for whoever looks at the outgoing mail.
+  return rows.map((row) => (row.eventCode === 'PASSWORD_RESET' ? { ...row, bodyText: '(a password code)', bodyHtml: null } : row));
 }

@@ -3,6 +3,7 @@ import { actorFromAuthorizationHeader, resolveRequestActor } from './auth';
 import { loginWithPassword, refreshSession, getMe, seedDevelopmentUsers, isDevelopmentIdentitySeedAllowed, revokeRefreshToken, revokeSessionById, changeOwnPassword } from './identityService';
 import { consumePasswordReset } from './identityAdminRepository';
 import { loginRateLimit } from './httpSecurity';
+import { isResetMailReady, sendResetCodeTo } from './passwordResetMail';
 import { getPrisma } from './db';
 import { refuseIfCompanyInactive } from './companyInactiveGuard';
 
@@ -64,11 +65,17 @@ identityAuthRouter.post('/refresh-token', async (req, res) => {
   }
 });
 
-identityAuthRouter.post('/forgot-password', async (_req, res) => {
-  return res.json({
+identityAuthRouter.post('/forgot-password', loginRateLimit, async (req, res) => {
+  const mailReady = isResetMailReady();
+  // Answered first and always the same way, so neither the words nor the time taken tell whether the address has an account.
+  res.json({
     success: true,
-    message: 'If the account exists, an administrator must issue a password reset ticket. Self-service email reset is not enabled in B1.',
+    mailReady,
+    message: mailReady
+      ? 'If this address has an account, a code is on its way to it. It works for 30 minutes.'
+      : 'This server does not send e-mail yet. Ask your administrator for a code.',
   });
+  sendResetCodeTo(String(req.body?.email ?? '')).catch((err) => console.error('[auth] the reset code was not sent', err));
 });
 
 identityAuthRouter.get('/me', async (req, res) => {
@@ -95,7 +102,7 @@ identityAuthRouter.get('/me', async (req, res) => {
   }
 });
 
-identityAuthRouter.post('/change-password', async (req, res) => {
+identityAuthRouter.post('/change-password', loginRateLimit, async (req, res) => {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Authorization header with Bearer token is missing.', code: 'UNAUTHORIZED' });
@@ -117,7 +124,7 @@ identityAuthRouter.post('/change-password', async (req, res) => {
   }
 });
 
-identityAuthRouter.post('/reset-password', async (req, res) => {
+identityAuthRouter.post('/reset-password', loginRateLimit, async (req, res) => {
   try {
     const { token, newPassword } = req.body || {};
     if (!token || !newPassword) return res.status(400).json({ error: 'Reset token and new password are required' });
