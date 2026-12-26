@@ -75,7 +75,7 @@ export function CustomerInquiryFooterKpis({
             value: freightCostLabel || '—',
             icon: Ship,
             wrap: 'bg-blue-50 text-blue-700',
-            helper: pendingNote || (destination ? `To ${destination}` : 'Container shipping'),
+            helper: pendingNote || (freightCostLabel === 'Not included' ? 'Ex-Works: no freight' : destination ? `To ${destination}` : 'Container shipping'),
             isGrandTotal: false,
           },
           {
@@ -83,7 +83,7 @@ export function CustomerInquiryFooterKpis({
             value: grandTotalLabel || '—',
             icon: Sparkles,
             wrap: 'bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/30',
-            helper: pendingNote || 'All Inclusive: Products + Freight',
+            helper: pendingNote || (freightCostLabel === 'Not included' ? 'Products only' : 'All Inclusive: Products + Freight'),
             isGrandTotal: true,
           },
         ]

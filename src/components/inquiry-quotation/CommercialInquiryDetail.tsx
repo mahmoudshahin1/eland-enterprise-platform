@@ -2810,11 +2810,11 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               ? '—'
               : inquiry.commercialValueState === 'RECALCULATION_REQUIRED'
                 ? '— Recalculation Required'
-                : inquiry.commercialProductsTotal == null
+                : commercialTotals.productsTotal == null
                   ? null
-                  : `${Number(inquiry.commercialProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency}`
+                  : `${commercialTotals.productsTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency}`
           }
-          freightCostLabel={freightHiddenHere ? null : commercialFiguresPending ? '—' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
+          freightCostLabel={freightHiddenHere ? null : commercialFiguresPending ? '—' : commercialTotals.freightTotal === 0 && /^EXW/i.test(headerForm?.incoterms || inquiry.incoterms || '') ? 'Not included' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
           grandTotalLabel={
             freightHiddenHere
               ? null
