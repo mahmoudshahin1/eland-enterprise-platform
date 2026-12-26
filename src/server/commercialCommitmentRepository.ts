@@ -4,7 +4,8 @@
  * Commercial approval is separate from Increment 12 pricing approval.
  */
 
-import { orderFreight } from '../domain/costing/quotationFreight';
+import { quotationFreightTotal } from '../domain/costing/quotationFreight';
+import { freightCarryingOrders } from './salesOrderFreightCarrier';
 import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
@@ -778,10 +779,10 @@ type TraceRefPrisma = {
 export async function attachSalesOrderTraceRefs<
   T extends {
     inquiryId?: string | null;
+    id?: string;
     currency?: string | null;
-    agreementReleaseId?: string | null;
-    quotation?: { inquiryId?: string | null; sellingPrice?: unknown } | null;
-    lines?: Array<{ lineAmount?: unknown; costingRunId?: string | null; costingCalculationId?: string | null }>;
+    quotation?: { inquiryId?: string | null } | null;
+    lines?: Array<{ costingRunId?: string | null; costingCalculationId?: string | null }>;
   },
 >(
   prisma: unknown,
@@ -812,16 +813,13 @@ export async function attachSalesOrderTraceRefs<
       ? db.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch(() => [])
       : Promise.resolve([]),
   ]);
+  // Only a quotation with freight asks which of its orders carries it.
+  const carriers = inquiryRow && quotationFreightTotal(inquiryRow.commercialMetadata, so.currency) ? await freightCarryingOrders(prisma as Parameters<typeof freightCarryingOrders>[0], [inquiryRow.id]) : new Set<string>();
   const runNumbers = new Map(runs.map((r) => [r.id, r.costingRunNumber]));
   const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
   return {
     ...so,
-    freightTotal: orderFreight(inquiryRow?.commercialMetadata, {
-      currency: so.currency,
-      agreementReleaseId: so.agreementReleaseId,
-      cablesTotal: lines.reduce((sum, line) => sum + toNum(line.lineAmount), 0),
-      quotationTotal: so.quotation?.sellingPrice,
-    }),
+    freightTotal: so.id && carriers.has(so.id) ? quotationFreightTotal(inquiryRow?.commercialMetadata, so.currency) : null,
     inquiry: inquiryRow
       ? { id: inquiryRow.id, inquiryNumber: displayInquiryNumber(inquiryRow), versionNo: inquiryRow.versionNo || 1 }
       : null,
@@ -897,7 +895,7 @@ async function decorateSalesOrdersForDisplay<
   const quotations = quotationIds.length
     ? await prisma.commercialQuotation.findMany({
         where: { id: { in: quotationIds } },
-        select: { id: true, inquiryId: true, quotationNumber: true, versionNo: true, sellingPrice: true },
+        select: { id: true, inquiryId: true, quotationNumber: true, versionNo: true },
       })
     : [];
   const inquiryIdByQuotation = new Map(quotations.map((row) => [row.id, row.inquiryId]));
@@ -925,6 +923,7 @@ async function decorateSalesOrdersForDisplay<
       })
     : [];
   const inquiryById = new Map(inquiries.map((row) => [row.id, row]));
+  const carriers = await freightCarryingOrders(prisma, inquiries.filter((row) => quotationFreightTotal(row.commercialMetadata)).map((row) => row.id));
   // Freight already inside the cable prices (costed with the container study) is not estimated: from the current
   // offer, else from the order's quotation prices (the costing each price recorded).
   const offers = inquiryIds.length
@@ -986,7 +985,7 @@ async function decorateSalesOrdersForDisplay<
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
     // A quotation Sales made: its offer's prices and the freight Costing entered, never the estimated container freight.
-    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? withFreight(withoutEstimatedFreight(estimated), orderFreight(inquiry?.commercialMetadata, { ...(order as { currency?: string | null; agreementReleaseId?: string | null }), cablesTotal: products, quotationTotal: quotation?.sellingPrice })) : estimated;
+    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? withFreight(withoutEstimatedFreight(estimated), carriers.has((order as { id?: string }).id ?? '') ? quotationFreightTotal(inquiry?.commercialMetadata, (order as { currency?: string | null }).currency) : null) : estimated;
     return {
       ...order,
       inquiryId: order.inquiryId || inquiryId,

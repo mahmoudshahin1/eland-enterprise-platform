@@ -12,7 +12,7 @@ import { QuotationFlowError, runQuotationFlowAction } from '../quotationFlowServ
 import type { RequestActor } from '../auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from '../costingDoneTestFixture';
 import { buildCurrentCommercialOfferDocument, createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from '../v2QuotationRepository';
-import { attachSalesOrderTraceRefs } from '../commercialCommitmentRepository';
+import { getSalesOrderById, listSalesOrders } from '../commercialCommitmentRepository';
 import { copyInquiryToNewVersion } from '../inquiryPortalLifecycleRepository';
 import { buildSalesOrderDocument } from '../../domain/salesOrderDocument';
 import { quotationFreightTotal } from '../../domain/costing/quotationFreight';
@@ -83,15 +83,25 @@ describe('the freight of a quotation at Costing', { skip: !hasDb && 'DATABASE_UR
     const offer = (await buildCurrentCommercialOfferDocument(quotation.id, people.sales))!;
     assert.deepEqual([offer.shipmentTotal, offer.productsTotal, offer.grandTotal], [3000, Number(quotation.sellingPrice), Math.round((Number(quotation.sellingPrice) + 3000) * 100) / 100]);
 
-    const cables = Number(quotation.sellingPrice);
-    const orderOf = async (amount: number, agreementReleaseId: string | null = null) => {
-      const base = { inquiryId: id, currency: 'USD', agreementReleaseId, quotation: { inquiryId: id, sellingPrice: quotation.sellingPrice }, lines: [{ lineAmount: amount }] };
-      const refs = await attachSalesOrderTraceRefs(prisma, base);
-      const doc = buildSalesOrderDocument({ ...refs, salesOrderNumber: 'SO-1', status: 'DRAFT', customerName: 'C', createdAt: new Date(), lines: [{ lineNumber: 1, itemDescription: 'Cable', quantity: 1, unitPrice: amount, lineAmount: amount }] } as never, { printedBy: 'x', printedAt: new Date() });
-      return [refs.freightTotal, doc.commercial.some((f) => f.label.startsWith('Freight'))];
+    const made: string[] = [];
+    const order = async (inquiryId: string, n: number) => {
+      const row = await prisma.epcSalesOrder.create({ data: { salesOrderNumber: `SO-${stamp}-${n}`, inquiryId, customerId: `C-${stamp}`, customerName: 'C', currency: 'USD', status: 'CONFIRMED', orderOrigin: 'QUOTATION', orderFulfillmentMode: 'MTO', createdAt: new Date(Date.now() + n * 1000) } as never });
+      made.push(row.id);
+      return row.id;
     };
-    assert.deepEqual(await orderOf(cables), [3000, true], 'an order for the whole quotation');
-    assert.deepEqual([await orderOf(cables / 4), await orderOf(cables, 'release-1')], [[null, false], [null, false]], 'a part of it, or a release of an agreement, never carries the full freight');
+    const freightsOf = async () => Promise.all(made.map(async (oid) => (await getSalesOrderById(oid, people.sales) as { freightTotal: number | null }).freightTotal));
+    await order(id, 1);
+    await order(id, 2);
+    const next = await prisma.commercialInquiry.create({ data: { inquiryNumber: `INQ-${stamp}-PATH-V2`, customerId: `C-${stamp}`, customerName: 'C', inquiryGroupKey: `INQ-${stamp}-PATH`, versionNo: 2, currency: 'USD', commercialMetadata: (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id } })).commercialMetadata as object } });
+    await order(next.id, 3);
+    assert.deepEqual(await freightsOf(), [3000, null, null], 'the first order carries it whole, once for all versions');
+    const doc = buildSalesOrderDocument({ ...(await getSalesOrderById(made[0], people.sales)), lines: [{ lineNumber: 1, itemDescription: 'Cable', quantity: 1, unitPrice: 1000, lineAmount: 1000 }] } as never, { printedBy: 'x', printedAt: new Date() });
+    assert.deepEqual(doc.commercial.filter((f) => /Total|Freight/.test(f.label)).map((f) => f.value), ['1,000.00', '3,000.00', '4,000.00']);
+    const listed = (await listSalesOrders(people.sales)).filter((o) => made.includes(o.id)) as unknown as Array<{ id: string; freightTotal: number }>;
+    assert.equal(listed.reduce((n, o) => n + Number(o.freightTotal ?? 0), 0), 3000, 'the list charges it once too');
+    await prisma.epcSalesOrder.update({ where: { id: made[0] }, data: { status: 'CANCELLED' } });
+    assert.deepEqual(await freightsOf(), [3000, 3000, null], 'cancelled: the next one carries it, and the cancelled one still reads as it was');
+    await prisma.epcSalesOrder.deleteMany({ where: { id: { in: made } } });
     assert.doesNotMatch(JSON.stringify(await listInquiryActivity(id, people.sales)), /QUOTATION_FREIGHT|1500/, 'Sales does not read the rates');
     const asSales = commercialRecordFor(people.sales, { commercialMetadata: (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id } })).commercialMetadata }) as { commercialMetadata: Record<string, unknown> };
     assert.deepEqual(asSales.commercialMetadata.quotationFreight, { mode: 'AMOUNT', currency: 'USD', containers: [], total: 3000 });

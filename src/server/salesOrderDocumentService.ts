@@ -122,7 +122,7 @@ export async function createPrismaSalesOrderDocumentDeps(): Promise<SalesOrderDo
     return client;
   };
   const reload = async (id: string) => {
-    const order = await prisma().epcSalesOrder.findUniqueOrThrow({ where: { id }, include: { lines: true, quotation: { select: { inquiryId: true, sellingPrice: true } } } });
+    const order = await prisma().epcSalesOrder.findUniqueOrThrow({ where: { id }, include: { lines: true, quotation: { select: { inquiryId: true } } } });
     return (await attachSalesOrderTraceRefs(prisma(), order)) as unknown as DocumentOrder;
   };
 

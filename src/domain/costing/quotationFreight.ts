@@ -73,16 +73,6 @@ export function freightAmountOnly(freight: unknown): Pick<QuotationFreight, 'mod
   return read && { mode: read.mode === 'NONE' ? 'NONE' : 'AMOUNT', currency: read.currency, containers: [], total: read.total };
 }
 
-/**
- * The freight a Sales Order carries: the quotation's, only when the order is for the whole quotation. An order for a part of it (a
- * release of an agreement, a partial order) carries none, so the freight is never charged once per order.
- */
-export function orderFreight(metadata: unknown, order: { currency?: string | null; agreementReleaseId?: string | null; cablesTotal: number; quotationTotal: unknown }): number | null {
-  const whole = order.quotationTotal === null || order.quotationTotal === undefined ? NaN : Number(order.quotationTotal);
-  if (order.agreementReleaseId || !(whole > 0) || Math.abs(order.cablesTotal - whole) > Math.max(1, whole * 0.001)) return null;
-  return quotationFreightTotal(metadata, order.currency);
-}
-
 const sameContainers = (a: readonly FreightContainers[], b: readonly FreightContainers[]) => {
   const key = (list: readonly FreightContainers[]) => list.map((c) => `${c.type}x${c.count}`).sort().join('|');
   return key(a) === key(b);
