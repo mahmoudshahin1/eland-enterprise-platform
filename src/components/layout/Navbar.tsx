@@ -31,8 +31,6 @@ import {
 interface NavbarProps {
   platformMode: PlatformMode;
   setPlatformMode?: (mode: PlatformMode) => void;
-  darkMode?: boolean;
-  setDarkMode?: React.Dispatch<React.SetStateAction<boolean>>;
   onOpenAiModal?: () => void;
   onToggleMobileSidebar?: () => void;
   notifications?: SystemNotification[];
@@ -43,8 +41,6 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   platformMode,
-  darkMode = false,
-  setDarkMode,
   onOpenAiModal,
   onToggleMobileSidebar,
   notifications = [],

@@ -183,7 +183,6 @@ function AuthenticatedShell() {
   useLiveConnection(jwtToken);
   const location = useLocation();
   const navigate = useNavigate();
-  const [darkMode, setDarkMode] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
   const [customerBranding, setCustomerBranding] = useState<CustomerBranding | null>(null);
@@ -319,8 +318,6 @@ function AuthenticatedShell() {
   const navbar = (
     <Navbar
       platformMode={shellMode}
-      darkMode={darkMode}
-      setDarkMode={setDarkMode}
       onToggleMobileSidebar={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
       notifications={notifications}
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
