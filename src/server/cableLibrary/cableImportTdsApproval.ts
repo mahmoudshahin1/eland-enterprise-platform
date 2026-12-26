@@ -21,11 +21,10 @@ export async function waitingTdsByRow(tx: Tx, rowIds: readonly string[]): Promis
   return out;
 }
 
-/** Why the TDS files of a row stop its approval by this person (`approverId` null: only what stops anybody). */
-export function tdsBlockers(files: ReadonlyArray<{ fileName: string; uploadedByUserId: string }>, approverId: string | null | undefined): string[] {
+/** Why the TDS files of a row stop its approval. */
+export function tdsBlockers(files: ReadonlyArray<{ fileName: string }>): string[] {
   const out: string[] = [];
   if (files.length > 1) out.push(`It has ${files.length} TDS files (${files.map((f) => f.fileName).join(', ')}). Remove all but one.`);
-  if (approverId && files.some((f) => f.uploadedByUserId === approverId)) out.push('You uploaded its TDS, so another Technical Office manager has to approve it.');
   return out;
 }
 

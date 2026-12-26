@@ -5,6 +5,8 @@
  *   GET  /import-template.xlsx      the empty Excel template
  *   GET  /imports                   the queue (what waits, what was decided, and whether the viewer may decide each batch)
  *   POST /imports                   upload the filled template: { fileName, contentBase64 }. Rows are staged, nothing is usable yet.
+ *   POST /imports/files              the BOM files C2 makes, many at once: { files: [{ fileName, contentBase64 }] } (one file may be the template)
+ *   POST /imports/tds-only           { fileNames }: an import for TDS PDFs of cables already in the Cable Master
  *   GET  /imports/:id/review        every column and BOM line of each row of one batch, before deciding
  *   POST /imports/:id/decision      { decision: 'APPROVE' | 'REJECT', reason?, rowIds? }; APPROVE also needs the header If-Match with the
  *                                   fingerprint of the review the approver read
@@ -18,6 +20,7 @@ import { resolveRequestActor, type RequestActor } from '../auth';
 import { sendHttpError } from '../httpErrorMapper';
 import { issue } from '../../platform/errors/domainError';
 import { assertCanDownloadTemplate, decideCableImport, importTemplateWorkbook, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
+import { openTdsImport, uploadCableFiles } from './cableImportFiles';
 import { addImportTds, matchImportTds, readImportTds, removeImportTds } from './cableImportTdsService';
 
 export const cableImportRouter = Router();
@@ -52,6 +55,22 @@ cableImportRouter.get('/imports', async (req, res) => {
 cableImportRouter.post('/imports', async (req, res) => {
   try {
     res.status(201).json(await uploadCableImport(req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.post('/imports/files', async (req, res) => {
+  try {
+    res.status(201).json(await uploadCableFiles(req.body || {}, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.post('/imports/tds-only', async (req, res) => {
+  try {
+    res.status(201).json(await openTdsImport(req.body || {}, await actorOf(req)));
   } catch (err) {
     fail(res, err);
   }

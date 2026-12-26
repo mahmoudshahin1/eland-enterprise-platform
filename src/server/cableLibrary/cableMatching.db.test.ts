@@ -478,11 +478,10 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       assert.equal(await prisma.userNotification.count({ where: { userAccountId: people.eng1.id, eventCode: 'CABLE_IMPORT_APPROVED', entityId: up1.batchId } }), 1, 'the uploader is told');
     });
 
-    it('approval refused: the uploader (a manager, a Section Head or not), a TO engineer, Admin, Sales and a customer; a second decision is refused', async () => {
-      const own = await upload([row(`SELF-${stamp}`)], people.sectionHead);
-      assert.match((await refusal(decide(own.batchId, { decision: 'APPROVE' }, people.sectionHead))).message, /another Technical Office manager/);
-      const ownMgr = await upload([row(`SELF2-${stamp}`)], people.mgr1);
-      assert.match((await refusal(decide(ownMgr.batchId, { decision: 'APPROVE' }, people.mgr1))).message, /another Technical Office manager/);
+    it('a manager approves their own upload; a TO engineer, Admin, Sales and a customer are refused; a second decision is refused', async () => {
+      const own = await upload([row(`SELF-${stamp}`)], people.mgr1);
+      assert.equal((await decide(own.batchId, { decision: 'APPROVE' }, people.mgr1)).approved, 1);
+      materials.self = `SELF-${stamp}`;
       const batch = await upload([row(`NOAP-${stamp}`)]);
       for (const k of ['eng2', 'admin', 'sales']) assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, people[k]))).message, /Only a Technical Office manager/, k);
       assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, { ...people.sales, userType: 'customer' }))).message, /Only a Technical Office manager|Technical Office/);
@@ -637,7 +636,7 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       }
     });
 
-    it('the Section Head label is set by Admin only, audited, and changes no permission', async () => {
+    it('the Section Head label is set by Admin only, audited; on an engineer it allows adding cables to the master', async () => {
       const target = await person('lbl', 'TECHNICAL_OFFICE_ENGINEER');
       await assert.rejects(() => updateUser(target.id!, { isTechnicalOfficeSectionHead: true }, people.mgr1), /permission|not allowed|Forbidden|ADMIN/i);
       await assert.rejects(() => updateUser(target.id!, { isTechnicalOfficeSectionHead: true }, people.sectionHead), /permission|not allowed|Forbidden|ADMIN/i);
@@ -645,9 +644,10 @@ describe('R13-9 cable matching and import', { skip: !hasDb && 'DATABASE_URL not 
       await updateUser(target.id!, { isTechnicalOfficeSectionHead: true }, adminActor);
       assert.equal((await getPrisma()!.userAccount.findUniqueOrThrow({ where: { id: target.id! } })).isTechnicalOfficeSectionHead, true);
       assert.equal(await getPrisma()!.auditEvent.count({ where: { entity: 'UserAccount', entityId: target.id!, action: 'UPDATE_USER' } }) >= 1, true, 'audited');
-      // the label alone gives no approval right
+      // An engineer without the mark is refused; with it, adds the cable (owner decision, 26 Dec 2026).
       const batch = await upload([row(`LBL-${stamp}`)], people.eng1);
       assert.match((await refusal(decide(batch.batchId, { decision: 'APPROVE' }, { ...target, roles: ['TECHNICAL_OFFICE_ENGINEER'] }))).message, /Only a Technical Office manager/);
+      assert.equal((await decide(batch.batchId, { decision: 'APPROVE' }, { ...target, roles: ['TECHNICAL_OFFICE_ENGINEER'], technicalOfficeSectionHead: true })).approved, 1);
       materials.lbl = `LBL-${stamp}`;
     });
   });

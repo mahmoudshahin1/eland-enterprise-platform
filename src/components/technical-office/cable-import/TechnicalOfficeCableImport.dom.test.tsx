@@ -21,7 +21,7 @@ const row = (n: number, over: Partial<CableImportRowView> = {}): CableImportRowV
 
 const batch = (over: Partial<CableImportBatchView> = {}): CableImportBatchView => ({
   id: 'b1', fileName: 'c2-export.xlsx', uploadedByName: 'Omar Engineer', uploadedByYou: false, createdAt: '2026-12-23T08:00:00Z', status: 'PENDING_APPROVAL', decidedByName: null, decidedAt: null, decisionReason: null,
-  canDecide: true, cannotDecideBecause: null, pendingRows: 2, rows: [row(1), row(2, { existingMaterial: true, proposedChange: { sheath: { from: 'PVC', to: 'LSHF' } } })], ...over,
+  canDecide: true, pendingRows: 2, rows: [row(1), row(2, { existingMaterial: true, proposedChange: { sheath: { from: 'PVC', to: 'LSHF' } } })], ...over,
 });
 
 const review = (rowId: string, existing: boolean): ImportRowReview => ({
@@ -55,9 +55,9 @@ describe('the cable import screen in the browser', { skip }, () => {
       const tds = (answers.tds as ((c: FetchCall) => { status?: number; body: unknown } | undefined) | undefined)?.(call);
       if (tds) return tds;
       if (call.method === 'GET' && call.url.endsWith('/import-template.xlsx')) return { body: 'xlsx-bytes' };
-      if (call.method === 'POST' && call.url.endsWith('/api/cable-library/imports')) {
+      if (call.method === 'POST' && /\/imports\/(files|tds-only)$/.test(call.url)) {
         if (answers.uploadError) return { status: 400, body: { error: answers.uploadError, code: 'VALIDATION_FAILED' } };
-        return { status: 201, body: { batchId: 'b9', fileName: 'filled.xlsx', rows: 3, existingMaterials: 1, managersNotified: 2 } };
+        return { status: 201, body: { batchId: 'b9', fileName: 'filled.xlsx', rows: 3, existingMaterials: 1, managersNotified: 2, notTaken: answers.notTaken ?? [], newMaterials: [] } };
       }
       const refusal = call.url.includes('/decision') ? (answers.decisionError as (() => string | null) | undefined)?.() : null;
       if (refusal) return { status: 409, body: { error: refusal, code: 'CONFLICT' } };
@@ -95,7 +95,7 @@ describe('the cable import screen in the browser', { skip }, () => {
     });
     assert.equal(upload().disabled, false);
     await ui!.click(upload());
-    const sent = calls().find((c) => c.method === 'POST' && c.url.endsWith('/api/cable-library/imports'))!.body as { fileName: string; contentBase64: string };
+    const [sent] = (calls().find((c) => c.method === 'POST' && c.url.endsWith('/api/cable-library/imports/files'))!.body as { files: Array<{ fileName: string; contentBase64: string }> }).files;
     assert.equal(sent.fileName, 'filled.xlsx');
     assert.equal(Buffer.from(sent.contentBase64, 'base64').toString(), 'abc');
     assert.match(ui!.byTestId('cable-import-notice').textContent ?? '', /filled\.xlsx: 3 cables staged \(1 already in the Cable Master\)\. 2 Technical Office managers were told\./);
@@ -148,14 +148,43 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.deepEqual(calls().find((c) => c.url.endsWith('/imports/b1/decision'))!.body, { decision: 'APPROVE', rowIds: ['r1'] });
   });
 
-  it('on the uploader\'s own batch there is no Approve and no Reject, and the screen says who decides', async () => {
-    await open(manager, { batches: [batch({ uploadedByYou: true, canDecide: false, cannotDecideBecause: 'You uploaded this file, so another Technical Office manager has to decide it.' })] });
-    assert.equal(ui!.all('[data-testid="cable-import-approve"]').length + ui!.all('[data-testid="cable-import-reject"]').length, 0);
-    assert.match(ui!.byTestId('cable-import-cannot-decide').textContent ?? '', /You uploaded this file, so another Technical Office manager approves or rejects it/);
+  it('a manager approves their own upload too', async () => {
+    await open(manager, { batches: [batch({ uploadedByYou: true })] });
+    await ui!.click(ui!.byTestId('cable-import-approve'));
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/imports/b1/decision'))!.body, { decision: 'APPROVE' });
+  });
+
+  const pickFiles = async (files: File[]) => {
+    const input = ui!.host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await act(async () => {
+      Object.defineProperty(input, 'files', { value: files, configurable: true });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+
+  it('many BOM files go together; what was not taken is listed with its reason; an engineer has no direct add', async () => {
+    await open(engineer, { batches: [] }, { notTaken: [{ fileName: 'b.xlsx', materialNumber: '10000002', reasons: ['The file gives no diameter.'] }] });
+    assert.equal(ui!.all('[data-testid="cable-import-upload-add"]').length, 0);
+    await pickFiles([new File(['a'], 'a.xlsx'), new File(['b'], 'b.xlsx')]);
+    assert.match(ui!.byTestId('cable-import-chosen').textContent ?? '', /^2 Excel files$/);
+    await ui!.click(ui!.byTestId('cable-import-upload'));
+    const sent = calls().find((c) => c.url.endsWith('/imports/files'))!.body as { files: Array<{ fileName: string }> };
+    assert.deepEqual(sent.files.map((f) => f.fileName), ['a.xlsx', 'b.xlsx']);
+    assert.match(ui!.byTestId('cable-import-not-taken').textContent ?? '', /b\.xlsx.*10000002.*no diameter/);
+  });
+
+  it('Upload and add to master: the new cables are added after the PDFs were sent; a changed cable waits for a look', async () => {
+    await open(manager, { canAddToMaster: true, batches: [batch({ id: 'b9', uploadedByYou: true })] } as never, { tds: (c: FetchCall) => (c.method === 'POST' && c.url.endsWith('/tds') ? { status: 201, body: { id: 't1', unchanged: false } } : undefined), decision: { approved: 1, versioned: [] } });
+    await pickFiles([new File(['a'], 'a.xlsx'), new File(['%PDF'], 'NEW-1.pdf')]);
+    await ui!.click(ui!.byTestId('cable-import-upload-add'));
+    await ui!.waitFor(() => /waits below/.test(ui!.text()), 'the result');
+    const urls = calls().filter((c) => c.method === 'POST').map((c) => c.url.replace(/^.*\/imports/, ''));
+    assert.deepEqual(urls, ['/files', '/b9/tds', '/b9/decision']);
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/b9/decision'))!.body, { decision: 'APPROVE', rowIds: ['r1'] });
   });
 
   it('an engineer sees the queue and the states but has no Approve and no Reject', async () => {
-    await open(engineer, { batches: [batch({ canDecide: false, cannotDecideBecause: null })] });
+    await open(engineer, { batches: [batch({ canDecide: false })] });
     assert.equal(ui!.all('[data-testid="cable-import-approve"]').length + ui!.all('[data-testid="cable-import-reject"]').length, 0);
     assert.match(ui!.byTestId('cable-import-cannot-decide').textContent ?? '', /Waiting for a Technical Office manager/);
   });
@@ -369,11 +398,11 @@ describe('the cable import screen in the browser', { skip }, () => {
         return name === 'two.pdf' && fail ? { status: 422, body: { error: 'two.pdf is not a PDF file.', code: 'VALIDATION_FAILED' } } : { status: 201, body: { id: name, unchanged: false } };
       },
     });
-    await choose('Template file', [pdf('one.pdf'), new File(['abc'], 'filled.xlsx'), pdf('two.pdf'), pdf('three.pdf')]);
+    await choose('Cable files', [pdf('one.pdf'), new File(['abc'], 'filled.xlsx'), pdf('two.pdf'), pdf('three.pdf')]);
     assert.equal(ui!.byTestId('cable-import-chosen').textContent, 'filled.xlsx + 3 PDF files');
     await ui!.click(ui!.byTestId('cable-import-upload'));
     await ui!.waitFor(() => /not sent/.test(ui!.text()), 'the failure');
-    const posts = calls().filter((c) => c.method === 'POST').map((c) => (c.body as { fileName: string }).fileName);
+    const posts = calls().filter((c) => c.method === 'POST').map((c) => (c.body as { fileName?: string; files?: Array<{ fileName: string }> })).map((x) => x.fileName ?? x.files![0].fileName);
     assert.deepEqual(posts, ['filled.xlsx', 'one.pdf', 'two.pdf', 'three.pdf']);
     assert.match(ui!.byTestId('cable-import-tds-failed').textContent ?? '', /1 of 3 TDS files not sent:.*two\.pdf is not a PDF file\./);
     fail = false;
@@ -382,14 +411,14 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.deepEqual(sentPdfs(), ['one.pdf', 'two.pdf', 'three.pdf', 'two.pdf']);
   });
 
-  it('R13-14.2: PDFs without an Excel file are not uploaded; dropped files are taken like chosen ones', async () => {
+  it('R13-14.2: PDFs without an Excel file open an import for their cables; dropped files are taken like chosen ones', async () => {
     await open(engineer, { batches: [] });
     const drop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(drop, 'dataTransfer', { value: { files: [pdf('one.pdf')] } });
     await act(async () => { ui!.byTestId('cable-import-drop').dispatchEvent(drop); });
     assert.equal(ui!.byTestId('cable-import-chosen').textContent, '1 PDF file');
-    assert.equal((ui!.byTestId('cable-import-upload') as HTMLButtonElement).disabled, true);
-    assert.match(ui!.text(), /PDFs are uploaded with their Excel file/);
+    await ui!.click(ui!.byTestId('cable-import-upload'));
+    assert.deepEqual(calls().find((c) => c.url.endsWith('/imports/tds-only'))!.body, { fileNames: ['one.pdf'] });
   });
 
   it('R13-14.2: Add TDS files on a waiting batch counts the files as they go and then reads the queue again', async () => {
@@ -573,7 +602,7 @@ describe('the cable import screen in the browser', { skip }, () => {
   });
 
   it('R13-14.6: a file of drums alone has no cable table, and an engineer is offered no decision', async () => {
-    await open(engineer, { batches: [drumBatch({ rows: [], pendingRows: 0, canDecide: false, cannotDecideBecause: null, cableDrums: undefined })] });
+    await open(engineer, { batches: [drumBatch({ rows: [], pendingRows: 0, canDecide: false, cableDrums: undefined })] });
     assert.equal(ui!.all('[data-testid="cable-import-row"]').length + ui!.all('[data-testid="cable-import-show-all"]').length, 0);
     assert.equal(ui!.all('[data-testid="cable-import-drums-row"]').length, 2);
     assert.equal(ui!.all('[data-testid="cable-import-approve"]').length, 0);

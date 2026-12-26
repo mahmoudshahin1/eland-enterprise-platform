@@ -41,7 +41,8 @@ export function decidedSentence(decision: 'APPROVE' | 'REJECT', r: CableImportDe
   ].join(' ');
   // A decision on drums alone says nothing about cables.
   const cables = r.approved || !drums ? `Approved: ${plural(r.createdCables.length, 'new cable', 'new cables')} created${versioned ? `, ${plural(versioned, 'existing cable', 'existing cables')} got a new version` : ''}.` : 'Approved.';
-  return `${cables}${drums ? ` ${drums}` : ''}${tds}`;
+  const materials = r.newMaterials?.length ? ` ${plural(r.newMaterials.length, 'new material', 'new materials')} added without a price: ${r.newMaterials.join(', ')}.` : '';
+  return `${cables}${drums ? ` ${drums}` : ''}${tds}${materials}`;
 }
 
 /** The quiet link-like button of the queue. */

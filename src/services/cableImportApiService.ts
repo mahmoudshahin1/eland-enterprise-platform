@@ -24,6 +24,20 @@ export interface UploadedCableImport {
   cableDrumLists?: number;
 }
 
+/** A cable or a file that was left out, with the reasons. */
+export interface NotTakenCable {
+  fileName: string;
+  materialNumber: string | null;
+  reasons: string[];
+  /** Only its weight does not add up: it can be taken as it is. */
+  canAccept?: boolean;
+}
+
+export interface UploadedCableFiles extends UploadedCableImport {
+  notTaken: NotTakenCable[];
+  newMaterials: string[];
+}
+
 export interface CableImportDecisionResult {
   batchId: string;
   status: string;
@@ -42,13 +56,18 @@ export interface CableImportDecisionResult {
   cableDrumLists?: string[];
   rejectedDrumRows?: number;
   rejectedCableDrumLists?: number;
+  /** Materials added without a price with the approved cables. */
+  newMaterials?: string[];
 }
 
 const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURIComponent(batchId)}/tds${tdsId ? `/${encodeURIComponent(tdsId)}` : ''}`;
 
 export const cableImportApi = {
-  list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] }>(`${BASE}/imports`, { token }),
-  upload: (token: string, file: { fileName: string; contentBase64: string }) => httpClient.post<UploadedCableImport>(`${BASE}/imports`, file, { token }),
+  list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean }>(`${BASE}/imports`, { token }),
+  /** The BOM files of C2, many at once, or the filled template. */
+  uploadFiles: (token: string, files: Array<{ fileName: string; contentBase64: string }>, acceptWeightOf?: string[]) => httpClient.post<UploadedCableFiles>(`${BASE}/imports/files`, { files, ...(acceptWeightOf ? { acceptWeightOf } : {}) }, { token }),
+  /** An import for TDS PDFs of cables already in the Cable Master; the PDFs are then added to it. */
+  openTdsImport: (token: string, fileNames: string[]) => httpClient.post<UploadedCableFiles>(`${BASE}/imports/tds-only`, { fileNames }, { token }),
   review: (token: string, batchId: string) => httpClient.get<{ batchId: string; fingerprint: string; rows: ImportRowReview[]; drums?: ImportDrumReview[]; cableDrums?: ImportCableDrumReview[] }>(`${BASE}/imports/${encodeURIComponent(batchId)}/review`, { token }),
   /** `fingerprint`: that of the review on the screen; the server approves only what it showed. */
   decide: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; rowIds?: string[] }, fingerprint?: string) =>

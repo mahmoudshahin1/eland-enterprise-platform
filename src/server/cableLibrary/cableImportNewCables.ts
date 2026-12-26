@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { normalizeBomStage } from '../../domain/customCableBom';
+import { suggestedClassificationFromCode } from '../../domain/rawMaterialClassification';
 import { storedImportNumber } from '../../domain/cableLibrary/cableImport';
 import type { RequestActor } from '../auth';
 import { setCableVersionContext } from '../cableVersions/cableVersionContext';
@@ -24,6 +25,27 @@ export interface NewImportRow {
 /** Rows of one insert, so a statement never exceeds the database's parameter limit. */
 const CHUNK = 1000;
 const chunks = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK));
+
+/**
+ * The materials that came with the BOM files of these rows and that nobody loaded yet: added without a price, so Costing sees them as
+ * missing prices. Copper and aluminium rods are recognised by the rule the raw material import uses. Returns the codes added.
+ */
+export async function addNewMaterials(tx: Tx, rows: ReadonlyArray<{ bom: Prisma.JsonValue }>, actor: RequestActor, batchId: string): Promise<string[]> {
+  const wanted = new Map(rows.flatMap((row) => stagedBomOf(row.bom)).filter((l) => l.newMaterial !== undefined).map((l) => [l.rawMaterialCode, l]));
+  if (wanted.size === 0) return [];
+  const by = actor.name || actor.email || null;
+  const there = new Set((await tx.rawMaterial.findMany({ where: { code: { in: [...wanted.keys()] } }, select: { code: true } })).map((m) => m.code));
+  const data = [...wanted.values()].filter((l) => !there.has(l.rawMaterialCode)).map((l) => ({
+    code: l.rawMaterialCode,
+    description: l.newMaterial || l.rawMaterialCode,
+    uom: l.uom,
+    ...suggestedClassificationFromCode(l.rawMaterialCode, l.newMaterial, l.uom),
+    notes: `Added with a cable import approved by ${by ?? 'the Technical Office'}.`,
+    sourceBatch: `${IMPORT_BATCH_PREFIX}${batchId}`,
+  }));
+  await tx.rawMaterial.createMany({ data, skipDuplicates: true });
+  return data.map((m) => m.code);
+}
 
 /** Creates the cables of rows that are all of one batch. The caller has checked that no number is in the Cable Master. */
 export async function createImportedCables(tx: Tx, rows: NewImportRow[], actor: RequestActor, fileName: string): Promise<void> {

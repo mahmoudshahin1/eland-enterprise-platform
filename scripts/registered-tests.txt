@@ -187,6 +187,7 @@ src/domain/cableConfigurator/cableConfiguratorParity.test.ts
 src/domain/cableConfigurator/mappingCompleteness.test.ts
 src/domain/cableConstructionFill.test.ts
 src/domain/cableLibrary/cableCandidates.test.ts
+src/domain/cableLibrary/bomFileReader.test.ts
 src/domain/cableLibrary/cableImport.test.ts
 src/domain/cableLibrary/cableImportReview.test.ts
 src/domain/cableLibrary/cableLibrary.test.ts
@@ -479,6 +480,7 @@ src/server/cableCatalogAccess.test.ts
 src/server/cableConstructionFill.db.test.ts
 src/server/cableLibrary/cableDocumentReader.test.ts
 src/server/cableLibrary/cableImportDrums.db.test.ts
+src/server/cableLibrary/cableImportFiles.db.test.ts
 src/server/cableLibrary/cableImportReading.db.test.ts
 src/server/cableLibrary/cableImportTds.db.test.ts
 src/server/cableLibrary/cableImportWorkbook.test.ts

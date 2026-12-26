@@ -1,4 +1,4 @@
-/** Sends TDS PDFs to one import, one after another: a progress count, and the ones that failed kept to be sent again. R13-14.2. */
+/** Sends TDS PDFs to one import, one after another: a progress count, and the ones that failed kept to be sent again. `send` answers how many failed. R13-14.2. */
 import { useCallback, useRef, useState } from 'react';
 import { cableImportApi } from '../../../services/cableImportApiService';
 import { fileToBase64 } from '../../../services/rfqIntakeApiService';
@@ -17,8 +17,8 @@ export function useTdsUploads(token: string, onSent: () => Promise<void>) {
   const [state, setState] = useState<TdsUploadState | null>(null);
   const running = useRef(false);
 
-  const send = useCallback(async (batchId: string, files: File[]) => {
-    if (running.current || files.length === 0) return;
+  const send = useCallback(async (batchId: string, files: File[]): Promise<number> => {
+    if (running.current || files.length === 0) return 0;
     running.current = true;
     const failed: TdsUploadState['failed'] = [];
     const at = (done: number, going: boolean) => setState({ batchId, done, total: files.length, running: going, failed: [...failed] });
@@ -35,9 +35,10 @@ export function useTdsUploads(token: string, onSent: () => Promise<void>) {
     await onSent();
     running.current = false;
     at(files.length, false);
+    return failed.length;
   }, [token, onSent]);
 
-  const retry = useCallback(() => (state ? send(state.batchId, state.failed.map((f) => f.file)) : Promise.resolve()), [state, send]);
+  const retry = useCallback(() => (state ? send(state.batchId, state.failed.map((f) => f.file)) : Promise.resolve(0)), [state, send]);
 
   return { state, running: Boolean(state?.running), send, retry };
 }

@@ -1,24 +1,31 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { HttpError } from '../../../api/httpClient';
-import { cableImportApi, type CableImportBatchView, type CableImportRowView } from '../../../services/cableImportApiService';
+import { cableImportApi, type CableImportBatchView, type CableImportRowView, type NotTakenCable } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
+import { fileToBase64 } from '../../../services/rfqIntakeApiService';
 import { CableImportBatch } from './CableImportBatch';
 import { CableImportChangeList } from './CableImportChangeList';
 import type { TdsActions } from './CableImportRowTds';
-import { CableImportUpload } from './CableImportUpload';
+import { CableImportUpload, type CableImportFiles } from './CableImportUpload';
 import { decidedSentence, stagedSentence } from './cableImportLabels';
 import { useTdsUploads } from './useTdsUploads';
 
+/** New cables, and cables the import changes nothing on (their TDS): what "Upload and add to master" adds without a look at a difference. */
+const addsWithoutLooking = (r: CableImportRowView) => r.status === 'PENDING_APPROVAL' && !r.cannotApprove?.length && (!r.existingMaterial || Object.keys(r.proposedChange ?? {}).length === 0);
+
 /**
- * R13-9 (D6): the cable import. Download the Excel template, upload it filled in (the cables are STAGED, usable nowhere), and the queue where a
- * Technical Office manager approves or rejects them. The Approve and Reject buttons are shown only where the server says the viewer may decide:
- * not on their own upload, and not to anyone without the manager role. The server checks the same rules again.
+ * R13-9 (D6): the cable import. Every file at once (the cables are STAGED, usable nowhere), and the queue where a Technical Office manager or
+ * Section Head adds them to the Cable Master or rejects them, their own uploads included. They may also add the new cables with the upload; a
+ * change to a cable that is already there always waits in the queue, where the difference is shown. The server checks the same rules again.
  */
 export const TechnicalOfficeCableImport: React.FC = () => {
   const { jwtToken } = useAuth();
   const token = jwtToken ?? '';
-  const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[] } | null>(null);
+  const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean } | null>(null);
+  const [notTaken, setNotTaken] = useState<NotTakenCable[]>([]);
+  /** The files of the last upload, to take from them the cables a person accepts. */
+  const lastFiles = useRef<{ workbooks: File[]; pdfs: File[] }>({ workbooks: [], pdfs: [] });
   const [queueLoad, setQueueLoad] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,23 +87,59 @@ export const TechnicalOfficeCableImport: React.FC = () => {
       await load();
     }, 'The decision was not saved.');
 
+  /** The Excel files first (or, for PDFs alone, an import for their cables), then the PDFs one by one, then what is added at once. */
+  const send = ({ workbooks, pdfs, addNow, acceptWeightOf }: CableImportFiles) =>
+    run(async () => {
+      if (!acceptWeightOf) lastFiles.current = { workbooks, pdfs };
+      if (!acceptWeightOf) setNotTaken([]);
+      const r = workbooks.length
+        ? await cableImportApi.uploadFiles(token, await Promise.all(workbooks.map(async (f) => ({ fileName: f.name, contentBase64: await fileToBase64(f) }))), acceptWeightOf)
+        : await cableImportApi.openTdsImport(token, pdfs.map((f) => f.name));
+      setNotTaken((was) => (acceptWeightOf ? was.filter((n) => !acceptWeightOf.includes(n.materialNumber ?? '')) : r.notTaken ?? []));
+      const told = `${r.managersNotified} Technical Office manager${r.managersNotified === 1 ? ' was' : 's were'} told.`;
+      const staged = `${stagedSentence(r)}${addNow ? '' : ` ${told}`}${r.readNotes?.length ? ` ${r.readNotes.join(' ')}` : ''}`;
+      setNotice(staged);
+      const unnamed = new Set(workbooks.length ? [] : (r.notTaken ?? []).map((n) => n.fileName));
+      const failed = await uploads.send(r.batchId, pdfs.filter((f) => !unnamed.has(f.name)));
+      if (!addNow) {
+        await load();
+        return;
+      }
+      if (failed > 0) {
+        await load();
+        setNotice(`${staged} ${failed} PDF file${failed === 1 ? ' was' : 's were'} not sent, so nothing was added to the master yet. Send them again below, then approve.`);
+        return;
+      }
+      const batch = (await cableImportApi.list(token)).batches.find((b) => b.id === r.batchId);
+      const rows = (batch?.rows ?? []).filter(addsWithoutLooking);
+      const waiting = (batch?.rows.length ?? 0) - rows.length;
+      if (rows.length) {
+        const { fingerprint } = await cableImportApi.review(token, r.batchId);
+        const done = await cableImportApi.decide(token, r.batchId, { decision: 'APPROVE', rowIds: rows.map((x) => x.id) }, fingerprint);
+        setNotice(`${decidedSentence('APPROVE', done)}${waiting ? ` ${waiting} cable${waiting === 1 ? ' waits' : 's wait'} below: look at ${waiting === 1 ? 'it' : 'them'} first.` : ''}`);
+      } else setNotice(`${staged} Nothing was added at once: look at the changes below first.`);
+      await load();
+    }, 'The files were not uploaded.');
+
+  const acceptWeight = () => {
+    const taken = notTaken.filter((n) => n.canAccept);
+    const names = new Set(taken.flatMap((n) => n.fileName.split(', ')));
+    const numbers = taken.map((n) => n.materialNumber!);
+    const { workbooks, pdfs } = lastFiles.current;
+    void send({ workbooks: workbooks.filter((f) => names.has(f.name)), pdfs: pdfs.filter((f) => numbers.some((n) => f.name.includes(n))), addNow: false, acceptWeightOf: numbers });
+  };
+
   return (
     <div className="space-y-4" data-testid="cable-import-page">
       <CableImportUpload
-        token={token}
         busy={busy || uploads.running}
+        canAddToMaster={queue?.canAddToMaster === true}
         error={error}
         notice={notice}
+        notTaken={notTaken}
+        onAcceptWeight={acceptWeight}
         onTemplate={() => void run(() => cableImportApi.downloadTemplate(token), 'The template could not be downloaded.')}
-        onUpload={(send, then) =>
-          run(async () => {
-            const r = await send();
-            then(r);
-            setNotice(`${stagedSentence(r)} ${r.managersNotified} Technical Office manager${r.managersNotified === 1 ? ' was' : 's were'} told.${r.readNotes?.length ? ` ${r.readNotes.join(' ')}` : ''}`);
-            await load();
-          }, 'The file was not uploaded.')
-        }
-        onPdfs={(batchId, files) => void uploads.send(batchId, files)}
+        onSend={send}
       />
 
       <div className="space-y-3">

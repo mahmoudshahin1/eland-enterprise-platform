@@ -82,7 +82,7 @@ function cutFileName(name: string): string {
 }
 
 /** The cables of the Cable Master whose Material No. or item code (C2) stands somewhere in this name. */
-async function masterNumbersInName(tx: Tx, fileName: string): Promise<TdsMasterCable[]> {
+export async function masterNumbersInName(tx: Pick<Tx, '$queryRaw'>, fileName: string): Promise<TdsMasterCable[]> {
   const name = tdsSquash(fileName);
   return tx.$queryRaw<TdsMasterCable[]>`SELECT "materialNumber", "itemCode" FROM "CableMaster"
     WHERE strpos(${name}, nullif(btrim(regexp_replace(upper("materialNumber"), '[[:space:]_-]+', ' ', 'g')), '')) > 0

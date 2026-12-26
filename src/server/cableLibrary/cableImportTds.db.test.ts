@@ -201,19 +201,13 @@ describe('R13-14.2 TDS files of a cable import', { skip: !hasDb && 'DATABASE_URL
     assert.deepEqual((await tdsOf(a)).map((t) => t.status), ['SUPERSEDED', 'CURRENT']);
   });
 
-  it('whoever uploaded the PDF cannot approve that row (another manager can); the uploader of the file cannot approve at all', async () => {
-    const [a, b] = [material('OWNA'), material('OWNB')];
-    const done = await upload([a, b]);
-    const [rowA, rowB] = await rowsOf(done.batchId);
+  it('a manager approves what they uploaded themselves, the file and its PDF', async () => {
+    const a = material('OWNA');
+    const done = await upload([a], {}, people.manager);
     await add(done.batchId, `${a}.pdf`, 'by the manager', people.manager);
-    assert.match((await view(done.batchId)).rows[0].cannotApprove!.join(' '), /You uploaded its TDS/);
-    assert.deepEqual((await view(done.batchId, people.head)).rows[0].cannotApprove, []);
-    await assert.rejects(decide(done.batchId, 'APPROVE', people.manager, [rowA.id]), /You uploaded its TDS/);
-    assert.equal((await tdsOf(a)).length, 0);
-    assert.equal((await decide(done.batchId, 'APPROVE', people.manager, [rowB.id])).approved, 1);
-    assert.equal((await decide(done.batchId, 'APPROVE', people.head, [rowA.id])).tdsFiles, 1);
-    const own = await upload([material('OWNC')], {}, people.head);
-    await assert.rejects(decide(own.batchId, 'APPROVE', people.head), /You uploaded this file/);
+    assert.deepEqual((await view(done.batchId)).rows[0].cannotApprove, []);
+    const result = await decide(done.batchId, 'APPROVE', people.manager);
+    assert.deepEqual([result.approved, result.tdsFiles, (await tdsOf(a)).length], [1, 1, 1]);
   });
 
   it('rejecting a row rejects its PDF; nothing is added once nothing waits', async () => {

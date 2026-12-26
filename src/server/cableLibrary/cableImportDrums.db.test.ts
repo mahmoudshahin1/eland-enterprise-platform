@@ -158,7 +158,7 @@ describe('R13-14.6 drums in the cable import', { skip: !hasDb && 'DATABASE_URL n
     assert.equal((await listed(done.batchId)).drums![1].proposedChange!.Flange.to, '1500');
   });
 
-  it('only a Technical Office manager other than the uploader decides; Sales, Costing and Admin by role alone see and decide nothing', async () => {
+  it('only a Technical Office manager decides, their own upload included; Sales, Costing and Admin by role alone see and decide nothing', async () => {
     const done = await upload({ drums: [drumRow(code('ROLE'))] });
     for (const who of [people.sales, people.costing, people.admin]) {
       await assert.rejects(reviewCableImport(done.batchId, who), /Only the Technical Office/);
@@ -166,9 +166,9 @@ describe('R13-14.6 drums in the cable import', { skip: !hasDb && 'DATABASE_URL n
     }
     await assert.rejects(decideCableImport(done.batchId, { decision: 'APPROVE' }, people.engineer), /Only a Technical Office manager/);
     const own = await upload({ drums: [drumRow(code('OWN'))] }, people.manager);
-    await assert.rejects(decideCableImport(own.batchId, { decision: 'APPROVE' }, people.manager), /You uploaded this file/);
+    await decideCableImport(own.batchId, { decision: 'APPROVE' }, people.manager);
     assert.equal(await drumOf(code('ROLE')), null);
-    assert.equal(await drumOf(code('OWN')), null);
+    assert.ok(await drumOf(code('OWN')));
   });
 
   it('approval writes the new and the changed drum with its audit; an empty cell keeps the stored value and the price is untouched', async () => {

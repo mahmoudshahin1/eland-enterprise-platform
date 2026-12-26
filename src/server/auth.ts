@@ -72,6 +72,8 @@ export interface RequestActor {
    * hydrateActorFromDatabase, never from a token or a request; anything else leaves it unset, which means an ordinary customer.
    */
   vipCustomer?: boolean;
+  /** The account is marked Section Head of the Technical Office. Set only by hydrateActorFromDatabase, never from a token or a request. */
+  technicalOfficeSectionHead?: boolean;
 }
 
 export function actorFromAuthorizationHeader(authorization?: string): RequestActor {
@@ -222,6 +224,7 @@ export async function hydrateActorFromDatabase(actor: RequestActor): Promise<Req
       department: user.department || undefined,
       accountStatus: user.status,
       ...(isVipCompanyUser(user.userType, customerScopeStatus, primary) ? { vipCustomer: true } : {}),
+      ...(user.userType !== 'customer' && user.isTechnicalOfficeSectionHead ? { technicalOfficeSectionHead: true } : {}),
       permissionCodes: codes,
       permissions: deriveLegacyPermissions(codes) as unknown as Record<string, boolean>,
     };

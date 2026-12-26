@@ -5,10 +5,10 @@
  * STAGED (never usable in a quotation or in costing) until a Technical Office manager approves them. The rules:
  *   - the template has a fixed set of columns; a workbook missing one is refused by its name;
  *   - upload: Technical Office engineers and managers (by role; not Sales, not customers, not Admin by role alone);
- *   - decision: any user with the TECHNICAL_OFFICE_MANAGER role (Section Heads included, whatever their label), never Admin by role
- *     alone, never the person who uploaded the batch; a rejection needs a reason;
+ *   - decision: the TECHNICAL_OFFICE_MANAGER role, or a Technical Office engineer marked Section Head; also on their own upload (owner
+ *     decision, 26 Dec 2026); never Admin by role alone; a rejection needs a reason;
  *   - an approved new material becomes a cable; an approved change to an existing material is never applied in place.
- * The label "Section Head" (UserAccount.isTechnicalOfficeSectionHead) is not read anywhere here: it carries no permission.
+ * The mark "Section Head" (UserAccount.isTechnicalOfficeSectionHead) is read from the database with the account, never from a request.
  */
 
 import { normalizeBomStage } from '../customCableBom';
@@ -52,6 +52,8 @@ export interface ImportBomLine {
   consumption: number;
   uom: string;
   processStage: string;
+  /** Read from a BOM file with a material nobody loaded yet: its description there. Approval adds the material, without a price. */
+  newMaterial?: string;
 }
 
 const cell = cellText;
@@ -131,7 +133,7 @@ export function importApprovalBlockers(row: { materialNumber: string; existingMa
   const out: string[] = [];
   if (!row.existingMaterial && masterNumber !== null) out.push(enteredLaterMessage(masterNumber));
   if (row.existingMaterial && masterNumber === null) out.push(cableGoneMessage(row.materialNumber));
-  if (rawMaterials) for (const line of row.bom) if (!rawMaterials.has(line.rawMaterialCode)) out.push(unknownRawMaterialMessage(line.sheetRow, line.rawMaterialCode));
+  if (rawMaterials) for (const line of row.bom) if (!rawMaterials.has(line.rawMaterialCode) && line.newMaterial === undefined) out.push(unknownRawMaterialMessage(line.sheetRow, line.rawMaterialCode));
   const unreadable: string[] = [];
   for (const column of IMPORT_NUMBER_COLUMNS) {
     const n = storedImportNumber(row.values[column]);
@@ -403,13 +405,12 @@ export interface ImportDecisionGate {
 }
 
 /**
- * May this person decide this batch? Only the TECHNICAL_OFFICE_MANAGER role (read from the role codes, never from a name, an email or the
- * Section Head label), and never the person who uploaded it, whatever their role. Admin has no import approval.
+ * May this person add cables to the Cable Master (approve or reject an import)? A Technical Office manager, or a Technical Office engineer
+ * marked Section Head; their own upload included, so they never wait for somebody else. Admin has no import approval by role alone.
  */
-export function cableImportDecisionGate(input: { roleCodes: readonly string[]; userId: string | null | undefined; uploadedByUserId: string }): ImportDecisionGate {
-  if (!hasRole(input.roleCodes, TO_MANAGER_ROLE)) return { allowed: false, reason: 'Only a Technical Office manager approves or rejects an import.' };
-  if (input.userId && input.userId === input.uploadedByUserId) return { allowed: false, reason: 'You uploaded this file, so another Technical Office manager has to decide it.' };
-  return { allowed: true, reason: null };
+export function cableImportDecisionGate(input: { roleCodes: readonly string[]; isSectionHead?: boolean }): ImportDecisionGate {
+  if (hasRole(input.roleCodes, TO_MANAGER_ROLE) || (input.isSectionHead === true && hasRole(input.roleCodes, TO_ENGINEER_ROLE))) return { allowed: true, reason: null };
+  return { allowed: false, reason: 'Only a Technical Office manager or Section Head approves or rejects an import.' };
 }
 
 /* ------------------------------ what the queue screen reads ------------------------------ */
@@ -458,10 +459,8 @@ export interface CableImportBatchView {
   decidedByName: string | null;
   decidedAt: string | null;
   decisionReason: string | null;
-  /** Whether the viewer may approve or reject (false on their own upload and for anyone without the manager role). */
+  /** Whether the viewer may approve or reject: Technical Office managers and Section Heads, their own upload included. */
   canDecide: boolean;
-  /** Why not, in words, when the viewer is a manager who cannot. */
-  cannotDecideBecause: string | null;
   pendingRows: number;
   /** What the upload did not read (columns the template does not know). */
   readNotes?: string[];

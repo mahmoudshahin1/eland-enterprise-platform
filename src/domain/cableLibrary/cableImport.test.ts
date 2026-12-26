@@ -45,14 +45,14 @@ describe('R13-9 the import workbook (pure rules)', () => {
     assert.equal(canUploadCableImport([]), false);
   });
 
-  it('who decides: the manager role only, never the uploader; Admin, engineers and the Section Head label alone give nothing', () => {
-    const gate = (roleCodes: string[], userId: string, uploadedByUserId = 'up') => cableImportDecisionGate({ roleCodes, userId, uploadedByUserId });
-    assert.equal(gate(['TECHNICAL_OFFICE_MANAGER'], 'other').allowed, true);
-    assert.equal(gate(['TECHNICAL_OFFICE_MANAGER'], 'up').allowed, false, 'not their own upload, whatever the role');
-    assert.match(gate(['TECHNICAL_OFFICE_MANAGER'], 'up').reason ?? '', /another Technical Office manager/);
-    for (const roles of [['SYSTEM_ADMINISTRATOR'], ['TECHNICAL_OFFICE_ENGINEER'], ['SALES_REPRESENTATIVE'], ['CUSTOMER_USER'], []]) assert.equal(gate(roles, 'other').allowed, false, roles.join());
-    assert.equal(gate(['SYSTEM_ADMINISTRATOR', 'TECHNICAL_OFFICE_MANAGER'], 'other').allowed, true, 'a person who really holds the manager role may, whatever else they hold');
-    assert.equal(gate(['TECHNICAL_OFFICE_MANAGER'], undefined as unknown as string).allowed, true);
+  it('who decides: a manager, or an engineer marked Section Head, whoever uploaded; Admin, other roles and the mark alone give nothing', () => {
+    const allowed = (roleCodes: string[], isSectionHead = false) => cableImportDecisionGate({ roleCodes, isSectionHead }).allowed;
+    assert.equal(allowed(['TECHNICAL_OFFICE_MANAGER']), true);
+    assert.equal(allowed(['TECHNICAL_OFFICE_ENGINEER'], true), true);
+    assert.equal(allowed(['SYSTEM_ADMINISTRATOR', 'TECHNICAL_OFFICE_MANAGER']), true, 'a person who really holds the manager role may, whatever else they hold');
+    for (const roles of [['SYSTEM_ADMINISTRATOR'], ['TECHNICAL_OFFICE_ENGINEER'], ['SALES_REPRESENTATIVE'], ['CUSTOMER_USER'], []]) assert.equal(allowed(roles), false, roles.join());
+    for (const roles of [['SYSTEM_ADMINISTRATOR'], ['SALES_REPRESENTATIVE'], []]) assert.equal(allowed(roles, true), false, `the mark alone, ${roles.join()}`);
+    assert.match(cableImportDecisionGate({ roleCodes: [] }).reason ?? '', /manager or Section Head/);
   });
 
   it('R13-14.1: weight and outer diameter are empty or a clear number above zero, named by row and column', () => {
