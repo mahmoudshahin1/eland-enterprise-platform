@@ -133,7 +133,7 @@ async function openBox(user: TestUser, available: FlowAction[], previews: Served
 }
 
 describe('Costing box: cost preview before Costing done', { skip }, () => {
-  it('opens already calculated, with each cable, cost per km and the total, between the technical view and Costing done', async () => {
+  it('opens already calculated, with each cable, cost per km and the total, above the technical view; Costing done in the header', async () => {
     const { dom, page } = await openBox(costing, ['costing_complete'], [PREVIEW]);
     await page.waitFor(() => Boolean(q('cost-preview-table')), 'the preview table, with no press');
     assert.equal(previewCalls(dom.calls).length, 1, 'worked out once');
@@ -141,13 +141,12 @@ describe('Costing box: cost preview before Costing done', { skip }, () => {
     const view = q('costing-technical-view')!;
     const preview = q('cost-preview')!;
     const bar = q('costing-done-bar')!;
-    assert.ok(view.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING, 'the preview comes after the technical view');
-    assert.ok(preview.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING, 'Costing done comes after the preview');
+    assert.ok(preview.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING, 'the preview comes before the technical view');
+    assert.ok(bar.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING, 'Costing done is in the header, above the preview');
     const aside = document.querySelector<HTMLElement>('aside[aria-label="Selected quotation"]')!;
-    assert.ok(!Array.from(aside.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Costing done'), 'Costing done is only under the preview');
-    assert.match(aside.textContent || '', /cost preview below, then press Costing done/);
+    assert.ok(!Array.from(aside.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Costing done'), 'Costing done is only in the header');
 
-    assert.ok(page.button(/Calculate/, preview));
+    assert.ok(page.button(/Calculate/));
     assert.equal(q('cost-preview-label')?.textContent, 'Preview: not saved. Costing done saves and locks it.');
     const one = q('cost-preview-line-1')!.textContent || '';
     assert.match(one, /CU-4X70/);

@@ -22,11 +22,14 @@ import { ReadOnlyBanner } from './ReadOnlyBanner';
 import { OlderVersionBanner } from './OlderVersionBanner';
 import { TechQuoteChat } from './QuotationChat';
 import { PlanningFilters, EMPTY_PLANNING_FILTER, type PlanningFilterValue } from './PlanningFilters';
-import { WorkflowButton } from './WorkflowButton';
+import { WorkflowButton, WorkflowModal } from './WorkflowButton';
 import { ToFlowFilters, ToFlowTable, useFlowPage, type ToFlowColumn } from './ToFlowParts';
 import { EMPTY_FILTER, type FlowFilterValue } from './ToFlowModel';
-import { COSTING_DONE_BELOW_HINT, DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, splitDeptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
+import { DEPT_BOX_TEXT, DEPT_SHOWS_TECHNICAL_VIEW, splitDeptActions, type DeptBoxDepartment, type CostingScope } from './DeptBoxModel';
 import { CostPreviewAndFinish } from './CostPreviewPanel';
+import { Steps } from '../ui/Steps';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
+import { flowRouteSteps } from './FlowRoute';
 import { CostingTechnicalView } from './CostingTechnicalView';
 
 const PAGE_SIZE = 20;
@@ -195,16 +198,74 @@ export const DepartmentQuotationBox: React.FC<{
 
   // Costing's design: an open quotation is a page of its own. The list stays mounted (its filters and page), only hidden.
   const ownPage = department === 'costing' && Boolean(selectedId);
+  // Calculate, Costing done and its note are drawn in the page header by the cost preview under it.
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
+  const [noteSlot, setNoteSlot] = useState<HTMLDivElement | null>(null);
+  const [workflowOpen, setWorkflowOpen] = useState(false);
+  const historyRef = useRef<HTMLDivElement | null>(null);
+  const commentsRef = useRef<HTMLDivElement | null>(null);
+  const goTo = (el: HTMLElement | null) => el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+
+  const headerActions = (
+    <>
+      <RowMenu label="More" text="More" testId="costing-more">
+        {detail && (
+          <>
+            <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => setWorkflowOpen(true)} data-testid="workflow-button">Workflow</button>
+            <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => goTo(historyRef.current)}>History</button>
+            <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => goTo(commentsRef.current)}>Comments</button>
+          </>
+        )}
+        <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => onSelect(null)}>Close</button>
+      </RowMenu>
+      {/* A reply is the main step while Costing only answers; with Costing done on the page, that is the main one. */}
+      {buttons.map((a) => (
+        <button key={a} type="button" className={a === 'costing_reply' && afterPreview.length === 0 ? 'eq-btn' : 'eq-btn2'} onClick={() => setAction(a)}>
+          {ACTION_LABEL[a]}
+        </button>
+      ))}
+      <div ref={setHeaderSlot} className="contents" />
+    </>
+  );
+
+  const history = detail && (
+    <>
+      <FlowTracker flow={detail} onOpenVersion={(id) => onSelect(id)} />
+      <div ref={historyRef} className="eq-panel space-y-2 px-4 py-3">
+        <h3 className="font-bold text-ink">History</h3>
+        <FlowHistory events={detail.events} />
+      </div>
+    </>
+  );
+  const banners = detail && (
+    <>
+      <ReadOnlyBanner text={detail.readOnlyBanner} />
+      <OlderVersionBanner detail={detail} onOpenVersion={(id) => onSelect(id)} />
+    </>
+  );
 
   return (
     <div className="space-y-4" data-testid={`dept-box-${department}`}>
       {ownPage && (
         <PageHeader
+          actions={headerActions}
           title={detail ? `Quotation ${detail.inquiryNumber} · V${detail.versionNo}` : 'Quotation'}
           breadcrumbs={[{ label: 'Costing' }, { label: text.title, onClick: () => onSelect(null) }, ...(detail ? [{ label: detail.inquiryNumber }] : [])]}
-          description={detail ? [detail.marketRegionLabel, detail.whereNow].filter(Boolean).join(' · ') : undefined}
+          description={detail?.marketRegionLabel || undefined}
           className="mb-0"
         />
+      )}
+      {ownPage && <div ref={setNoteSlot} className="text-right empty:hidden" />}
+      {ownPage && detail && (
+        <>
+          <section className="eq-panel px-4 py-3" aria-label="Where the quotation is">
+            <Steps items={flowRouteSteps(detail)} label="Where the quotation is" testId="costing-stage-strip" />
+            {detail.whereNow && <p className="mt-2 text-[14px] text-ink">{detail.whereNow}</p>}
+          </section>
+          {banners}
+          {buttons.length === 0 && afterPreview.length === 0 && <p className="px-1 text-[13px] text-slate-600">{text.readOnly}</p>}
+          <WorkflowModal inquiryId={detail.inquiryId} open={workflowOpen} onClose={() => setWorkflowOpen(false)} />
+        </>
       )}
       {notice && (
         <div role="status" className="rounded-field border border-line bg-brand-50 px-4 py-2.5 text-[14px] text-ink">
@@ -296,7 +357,7 @@ export const DepartmentQuotationBox: React.FC<{
           />
         </section>
 
-        <aside ref={selectedPanelRef} className="space-y-3 scroll-mt-4" aria-label="Selected quotation">
+        {!(ownPage && detail) && <aside ref={selectedPanelRef} className="space-y-3 scroll-mt-4" aria-label="Selected quotation">
           {!selectedId ? (
             <p className="eq-muted px-1">{text.pick}</p>
           ) : detailError ? (
@@ -313,7 +374,7 @@ export const DepartmentQuotationBox: React.FC<{
                     </button>
                   ))
                 ) : (
-                  <span className="text-[13px] text-slate-600">{afterPreview.length > 0 ? COSTING_DONE_BELOW_HINT : text.readOnly}</span>
+                  <span className="text-[13px] text-slate-600">{text.readOnly}</span>
                 )}
                 {department === 'planning' && selectedOrder && (
                   <a className="eq-btn2" href={`/internal/order-release?order=${encodeURIComponent(selectedOrder.id)}`} data-testid="planning-open-order">
@@ -325,18 +386,19 @@ export const DepartmentQuotationBox: React.FC<{
                   Close
                 </button>
               </div>
-              <ReadOnlyBanner text={detail.readOnlyBanner} />
-              <OlderVersionBanner detail={detail} onOpenVersion={(id) => onSelect(id)} />
-              <FlowTracker flow={detail} onOpenVersion={(id) => onSelect(id)} />
-              <div className="eq-panel space-y-2 px-4 py-3">
-                <h3 className="font-bold text-ink">History</h3>
-                <FlowHistory events={detail.events} />
-              </div>
+              {banners}
+              {history}
             </>
           )}
-        </aside>
+        </aside>}
       </div>
 
+      {detail && <CableMarks token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} onPriceAgain={afterPreview.length > 0 ? () => setReloadKey((k) => k + 1) : undefined} />}
+      {detail && afterPreview.length > 0 && (
+        <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} changeKey={liveChange} actions={afterPreview} onAction={setAction} headerSlot={headerSlot} noteSlot={noteSlot} />
+      )}
+      {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
+      <div ref={commentsRef} className="empty:hidden">
       {detail && (
         <TechQuoteChat
           token={token}
@@ -349,10 +411,11 @@ export const DepartmentQuotationBox: React.FC<{
           }}
         />
       )}
-      {detail && <CableMarks token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} onPriceAgain={afterPreview.length > 0 ? () => setReloadKey((k) => k + 1) : undefined} />}
-      {detail && DEPT_SHOWS_TECHNICAL_VIEW[department] && <CostingTechnicalView token={token} flow={detail} reloadKey={reloadKey} />}
-      {detail && afterPreview.length > 0 && (
-        <CostPreviewAndFinish token={token} inquiryId={detail.inquiryId} reloadKey={reloadKey} changeKey={liveChange} actions={afterPreview} onAction={setAction} />
+      </div>
+      {ownPage && detail && (
+        <aside ref={selectedPanelRef} className="space-y-3 scroll-mt-4" aria-label="Selected quotation">
+          {history}
+        </aside>
       )}
 
       {detail && action && (

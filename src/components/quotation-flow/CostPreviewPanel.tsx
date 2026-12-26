@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Calculator } from 'lucide-react';
 import { ACTION_LABEL, type CostPreview, type FlowAction, type FreightInput } from '../../services/quotationFlowApiService';
 import { LoadingState } from '../ui/LoadingState';
@@ -27,6 +28,8 @@ export interface CostPreviewPanelProps {
   onFreight?: (input: FreightInput) => Promise<boolean>;
   /** Why the last price was not saved, or what was saved but not approved. */
   priceMessage?: string | null;
+  /** The page header: Calculate is drawn there instead of on the panel. */
+  headerSlot?: HTMLElement | null;
 }
 
 const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'warn'; items: PreviewProblem[] }> = ({ testId, title, tone, items }) => (
@@ -51,7 +54,12 @@ const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'wa
  * on top, what would stop Costing done (with what to fix) and, apart, what the costing only warns about, then each
  * cable's cost with its BOM and the quotation total. Calculate works it out again.
  */
-export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError, pricing, priceMessage, onFreight }) => {
+export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError, pricing, priceMessage, onFreight, headerSlot }) => {
+  const calculate = (
+    <button type="button" className="eq-btn2" onClick={onRun} disabled={loading} data-testid="cost-preview-run">
+      <Calculator className="h-3.5 w-3.5" aria-hidden /> Calculate
+    </button>
+  );
   const blockers = preview ? blockerItems(preview) : [];
   const warnings = preview ? warningItems(preview) : [];
   return (
@@ -64,9 +72,7 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
             {preview ? ` Worked out at ${clockTime(preview.computedAt)}.` : ''}
           </p>
         </div>
-        <button type="button" className="eq-btn2" onClick={onRun} disabled={loading} data-testid="cost-preview-run">
-          <Calculator className="h-3.5 w-3.5" aria-hidden /> Calculate
-        </button>
+        {headerSlot ? createPortal(calculate, headerSlot) : calculate}
       </div>
 
       <p className="border-l-4 border-brand-500 bg-brand-surface px-3 py-2 text-[13px] font-semibold text-ink" data-testid="cost-preview-label">
@@ -110,24 +116,35 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
   );
 };
 
-/** Costing done, under the preview: never off; beside it, what the server would refuse and what is only an alarm. */
-export const CostingDoneBar: React.FC<{ preview: CostPreview | null; actions: readonly FlowAction[]; onAction: (action: FlowAction) => void }> = ({
-  preview,
-  actions,
-  onAction,
-}) => {
+/** Costing done: never off; with it, what the server would refuse and what is only an alarm. In the page header when slots are given. */
+export const CostingDoneBar: React.FC<{
+  preview: CostPreview | null;
+  actions: readonly FlowAction[];
+  onAction: (action: FlowAction) => void;
+  headerSlot?: HTMLElement | null;
+  noteSlot?: HTMLElement | null;
+}> = ({ preview, actions, onAction, headerSlot, noteSlot }) => {
   const state = costingDoneState(preview);
-  return (
-    <div className="eq-panel flex flex-wrap items-center gap-3 px-4 py-3" data-testid="costing-done-bar">
+  const note = (
+    <span id="costing-done-note" className={`text-[13px] ${state.refused ? 'font-semibold text-accent-700' : 'text-slate-600'}`} data-testid="costing-done-note">
+      {state.note}
+    </span>
+  );
+  const bar = (
+    <div className={headerSlot ? 'contents' : 'eq-panel flex flex-wrap items-center gap-3 px-4 py-3'} data-testid="costing-done-bar">
       {actions.map((a) => (
         <button key={a} type="button" className="eq-btn" onClick={() => onAction(a)} disabled={state.disabled} aria-describedby="costing-done-note">
           {ACTION_LABEL[a]}
         </button>
       ))}
-      <span id="costing-done-note" className={`text-[13px] ${state.refused ? 'font-semibold text-accent-700' : 'text-slate-600'}`} data-testid="costing-done-note">
-        {state.note}
-      </span>
+      {!noteSlot && note}
     </div>
+  );
+  return (
+    <>
+      {headerSlot ? createPortal(bar, headerSlot) : bar}
+      {noteSlot && createPortal(note, noteSlot)}
+    </>
   );
 };
 
@@ -143,7 +160,9 @@ export const CostPreviewAndFinish: React.FC<{
   changeKey?: number;
   actions: readonly FlowAction[];
   onAction: (action: FlowAction) => void;
-}> = ({ token, inquiryId, reloadKey, changeKey, actions, onAction }) => {
+  headerSlot?: HTMLElement | null;
+  noteSlot?: HTMLElement | null;
+}> = ({ token, inquiryId, reloadKey, changeKey, actions, onAction, headerSlot, noteSlot }) => {
   const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice, askForPrices, saveFreight } = useCostPreview(token, inquiryId, reloadKey, changeKey);
   return (
     <>
@@ -162,8 +181,9 @@ export const CostPreviewAndFinish: React.FC<{
         pricing={preview?.priceEntry ? { entry: preview.priceEntry, saving: savingPrice || loading, onType: typePrices, onDecide: decidePrice, onDrum: typeDrumPrice, onAsk: askForPrices } : undefined}
         priceMessage={priceMessage}
         onFreight={saveFreight}
+        headerSlot={headerSlot}
       />
-      <CostingDoneBar preview={preview} actions={actions} onAction={onAction} />
+      <CostingDoneBar preview={preview} actions={actions} onAction={onAction} headerSlot={headerSlot} noteSlot={noteSlot} />
     </>
   );
 };

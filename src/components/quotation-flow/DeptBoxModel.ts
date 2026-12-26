@@ -20,8 +20,8 @@ export function deptActions(department: DeptBoxDepartment, available: readonly F
 }
 
 /**
- * Costing done is drawn under the cost preview, not with the other buttons: on screen Costing reads the Technical
- * Office's work, then the cost preview, then presses Costing done.
+ * Costing done is drawn by the cost preview (it knows what would refuse it), not with the other buttons: the preview
+ * puts it in the page header.
  */
 export const DEPT_ACTIONS_AFTER_PREVIEW: readonly FlowAction[] = ['costing_complete'];
 
@@ -31,9 +31,6 @@ export function splitDeptActions(department: DeptBoxDepartment, available: reado
   if (department !== 'costing') return { top: all, afterPreview: [] };
   return { top: all.filter((a) => !DEPT_ACTIONS_AFTER_PREVIEW.includes(a)), afterPreview: all.filter((a) => DEPT_ACTIONS_AFTER_PREVIEW.includes(a)) };
 }
-
-/** What the top of the box says when its only step is under the cost preview. */
-export const COSTING_DONE_BELOW_HINT = 'Read the technical view and the cost preview below, then press Costing done.';
 
 /** The Costing box part a link names (`?scope=`): released by the Technical Office, questions from Sales, or all. */
 export function parseCostingScope(value: string | null | undefined): CostingScope {

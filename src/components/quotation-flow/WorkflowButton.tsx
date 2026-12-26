@@ -63,9 +63,14 @@ export const WorkflowButton: React.FC<{ inquiryId: string; label?: string; compa
         {/* On a list row (`compact`) only the picture shows; the word stays for screen readers. */}
         <span className={compact ? 'sr-only' : undefined}>{label}</span>
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Workflow" widthClassName="max-w-5xl">
-        {open && <WorkflowBody inquiryId={inquiryId} />}
-      </Modal>
+      <WorkflowModal inquiryId={inquiryId} open={open} onClose={() => setOpen(false)} />
     </>
   );
 };
+
+/** The Workflow window alone, for a screen that opens it from a menu. */
+export const WorkflowModal: React.FC<{ inquiryId: string; open: boolean; onClose: () => void }> = ({ inquiryId, open, onClose }) => (
+  <Modal open={open} onClose={onClose} title="Workflow" widthClassName="max-w-5xl">
+    {open && <WorkflowBody inquiryId={inquiryId} />}
+  </Modal>
+);
