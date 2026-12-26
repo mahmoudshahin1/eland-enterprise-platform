@@ -59,6 +59,7 @@ src/components/customer/customerProductsPage.test.ts
 src/components/customer/customerScreenRules.test.tsx
 src/components/customer/elandPathIsolation.test.tsx
 src/components/customer/supportCenterPresentation.test.ts
+src/components/customer/customerPortalLook.test.tsx
 src/components/dashboard/dashboardModels.test.ts
 src/components/dashboard/dashboards.dom.test.tsx
 src/components/dashboard/look/dashboardsLook.dom.test.tsx
@@ -96,6 +97,7 @@ src/components/inquiry-quotation/new-quotation/newQuotationCatalog.dom.test.tsx
 src/components/inquiry-quotation/salesPageEmbed.test.ts
 src/components/inquiry-quotation/vipContractProductionWorkflow.test.ts
 src/components/inquiry-quotation/commercialInquiryRegister.dom.test.tsx
+src/components/inquiry-quotation/salesLinesReadOnly.dom.test.tsx
 src/components/internal/BusinessRulesPanel.dom.test.tsx
 src/components/internal/BomVersionShown.dom.test.tsx
 src/components/internal/CostingHubHistory.dom.test.tsx

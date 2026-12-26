@@ -11,12 +11,12 @@ function money(value: string, currency: string) {
 
 export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOfferProjection }> = ({ offer }) => {
   return (
-    <div className="space-y-4 text-xs">
+    <div className="space-y-4 text-[13px]">
       <div>
-        <h4 className="text-sm font-bold text-slate-900">Cable pricing</h4>
+        <h4 className="text-sm font-semibold text-slate-900">Cable pricing</h4>
         <div className="mt-2 overflow-x-auto rounded-panel border border-slate-200">
           <table className="min-w-full text-left">
-            <thead className="bg-slate-50 text-[11px] text-slate-500">
+            <thead className="bg-slate-50 text-[12px] text-muted">
               <tr>
                 <th className="px-3 py-2 font-semibold">Cable</th>
                 <th className="px-3 py-2 font-semibold">Cutting length</th>
@@ -30,11 +30,11 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
               {offer.cablePricing.map((line, index) => (
                 <tr key={`${line.cable}-${index}`} className="border-t border-slate-100">
                   <td className="px-3 py-2 font-medium text-slate-800">{line.cable}</td>
-                  <td className="px-3 py-2 font-mono">{line.cuttingLength}</td>
+                  <td className="px-3 py-2 tabular-nums">{line.cuttingLength}</td>
                   <td className="px-3 py-2">{line.drum || '—'}</td>
-                  <td className="px-3 py-2 font-mono">{line.quantity}</td>
-                  <td className="px-3 py-2 font-mono">{money(line.unitPrice, offer.currency)}</td>
-                  <td className="px-3 py-2 font-mono font-semibold">{money(line.total, offer.currency)}</td>
+                  <td className="px-3 py-2 tabular-nums">{line.quantity}</td>
+                  <td className="px-3 py-2 tabular-nums">{money(line.unitPrice, offer.currency)}</td>
+                  <td className="px-3 py-2 tabular-nums font-semibold">{money(line.total, offer.currency)}</td>
                 </tr>
               ))}
             </tbody>
@@ -43,16 +43,16 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
       </div>
 
       <div>
-        <h4 className="text-sm font-bold text-slate-900">Shipping</h4>
+        <h4 className="text-sm font-semibold text-slate-900">Shipping</h4>
         {offer.shippingNotice ? (
-          <p className="mt-1 text-[11px] text-amber-800">{offer.shippingNotice}</p>
+          <p className="mt-1 text-[12px] text-amber-800">{offer.shippingNotice}</p>
         ) : null}
         {offer.shipping.length === 0 ? (
-          <p className="mt-2 text-slate-500">No customer shipment lines on this offer.</p>
+          <p className="mt-2 text-muted">No customer shipment lines on this offer.</p>
         ) : (
           <div className="mt-2 overflow-x-auto rounded-panel border border-slate-200">
             <table className="min-w-full text-left">
-              <thead className="bg-slate-50 text-[11px] text-slate-500">
+              <thead className="bg-slate-50 text-[12px] text-muted">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Destination</th>
                   <th className="px-3 py-2 font-semibold">Incoterm</th>
@@ -68,9 +68,9 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
                     <td className="px-3 py-2">{line.destination}</td>
                     <td className="px-3 py-2">{line.incoterm}</td>
                     <td className="px-3 py-2">{line.containerType || '—'}</td>
-                    <td className="px-3 py-2 font-mono">{line.quantity}</td>
-                    <td className="px-3 py-2 font-mono">{line.includedInCablePrices ? '—' : money(line.rate, offer.currency)}</td>
-                    <td className="px-3 py-2 font-mono font-semibold">
+                    <td className="px-3 py-2 tabular-nums">{line.quantity}</td>
+                    <td className="px-3 py-2 tabular-nums">{line.includedInCablePrices ? '—' : money(line.rate, offer.currency)}</td>
+                    <td className="px-3 py-2 tabular-nums font-semibold">
                       {line.includedInCablePrices ? line.total : money(line.total, offer.currency)}
                     </td>
                   </tr>
@@ -82,18 +82,18 @@ export const CustomerFinancialOfferPanel: React.FC<{ offer: CustomerFinancialOff
       </div>
 
       <div className="rounded-panel border border-slate-200 bg-slate-50 p-3 space-y-1">
-        <p className="text-[11px] font-semibold text-slate-500">Summary</p>
+        <p className="text-[12px] font-semibold text-muted">Summary</p>
         <div className="flex justify-between">
           <span>Products total</span>
-          <span className="font-mono font-semibold">{money(offer.productsTotal, offer.currency)}</span>
+          <span className="tabular-nums font-semibold">{money(offer.productsTotal, offer.currency)}</span>
         </div>
         <div className="flex justify-between">
           <span>Shipping total</span>
-          <span className="font-mono font-semibold">{money(offer.shippingTotal, offer.currency)}</span>
+          <span className="tabular-nums font-semibold">{money(offer.shippingTotal, offer.currency)}</span>
         </div>
         <div className="flex justify-between border-t border-slate-200 pt-1 text-sm">
-          <span className="font-bold">Inquiry total</span>
-          <span className="font-mono font-bold text-brand-800">{money(offer.inquiryTotal, offer.currency)}</span>
+          <span className="font-semibold">Inquiry total</span>
+          <span className="tabular-nums font-semibold text-brand-800">{money(offer.inquiryTotal, offer.currency)}</span>
         </div>
       </div>
     </div>

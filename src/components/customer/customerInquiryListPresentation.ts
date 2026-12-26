@@ -1,4 +1,5 @@
 import type { BadgeTone } from '../ui';
+import { rowTone, type RowTone } from '../ui/rowTone';
 import { quotationFreightTotal } from '../../domain/costing/quotationFreight';
 import { customerRequestStageListLabel } from '../../domain/customerRequestStage';
 import {
@@ -77,12 +78,17 @@ export function inquiryBucketTone(bucket: InquiryKpiBucket): BadgeTone {
     case 'APPROVED':
       return 'success';
     case 'ORDERED':
-      return 'copper';
+      return 'success';
     case 'CANCELED':
-      return 'error';
+      return 'neutral';
     case 'SUPERSEDED':
       return 'neutral';
   }
+}
+
+/** The edge colour of a register row, from the tone of its status chip. */
+export function customerRowTone(tone: BadgeTone): RowTone {
+  return rowTone({ done: tone === 'success', active: tone === 'info' });
 }
 
 export function quotationBucketTone(bucket: QuotationKpiBucket): BadgeTone {
@@ -94,7 +100,7 @@ export function quotationBucketTone(bucket: QuotationKpiBucket): BadgeTone {
     case 'APPROVED':
       return 'success';
     case 'ORDERED':
-      return 'copper';
+      return 'success';
     case 'CLOSED':
       return 'neutral';
   }
@@ -139,7 +145,7 @@ export function customerFacingInquiryStatusTone(status: string, metadata?: unkno
     case 'NOT_SUBMITTED':
       return 'info';
     case 'CANCELED':
-      return 'error';
+      return 'neutral';
     case 'ACCEPTED':
       return 'copper';
   }

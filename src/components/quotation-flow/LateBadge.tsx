@@ -35,7 +35,7 @@ export const LateBadge: React.FC<LateFields & { bare?: boolean }> = ({ late, lat
   ) : (
     <span
       data-testid="late-badge"
-      className="ml-1.5 inline-flex items-center border border-red-300 bg-red-50 px-1.5 py-px text-[11px] font-bold text-red-700"
+      className="ml-1.5 inline-flex items-center rounded-chip bg-late-tint px-[9px] py-0.5 text-[12px] font-semibold text-late"
       title={lateTitle(lateDepartment)}
     >
       Late
@@ -44,4 +44,4 @@ export const LateBadge: React.FC<LateFields & { bare?: boolean }> = ({ late, lat
 };
 
 /** The quiet tint of a late row. */
-export const lateRowClass = (row: LateFields): string => (row.late ? 'bg-red-50/50' : '');
+export const lateRowClass = (row: LateFields): string => (row.late ? 'bg-late-tint/60' : '');

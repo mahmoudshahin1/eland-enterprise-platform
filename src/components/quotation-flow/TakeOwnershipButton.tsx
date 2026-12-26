@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Button } from '../ui/Button';
 import { flowErrorMessage, quotationFlowApi, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 
 /**
@@ -27,9 +28,9 @@ export const TakeOwnershipButton: React.FC<{
     }
   };
   return (
-    <button
-      type="button"
-      className={compact ? 'border border-brand-500 bg-white px-2 py-0.5 text-[12px] font-semibold text-brand-500 hover:bg-brand-surface disabled:opacity-50' : 'eq-btn2'}
+    <Button
+      variant="secondary"
+      size={compact ? 'sm' : 'md'}
       disabled={busy}
       aria-label={`Take ${label}`}
       title="Make yourself the Sales owner of this quotation"
@@ -41,6 +42,6 @@ export const TakeOwnershipButton: React.FC<{
       onKeyDown={(e) => e.stopPropagation()}
     >
       {busy ? 'Taking…' : 'Take'}
-    </button>
+    </Button>
   );
 };

@@ -1,4 +1,5 @@
 import type { BadgeTone } from '../ui';
+import { rowTone, type RowTone } from '../ui/rowTone';
 
 export function formatSupportDate(value?: string | null): string {
   if (!value) return '—';
@@ -39,6 +40,15 @@ export function caseStatusTone(status: string): BadgeTone {
     default:
       return 'neutral';
   }
+}
+
+/** The edge colour of a case row. A case that waits for the customer's answer stands out. */
+export function caseRowTone(status: string): RowTone {
+  return rowTone({
+    urgent: status === 'AWAITING_CUSTOMER',
+    done: status === 'RESOLVED',
+    active: status === 'OPEN' || status === 'IN_PROGRESS',
+  });
 }
 
 export function casePriorityLabel(priority: string): string {

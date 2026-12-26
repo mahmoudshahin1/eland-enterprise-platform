@@ -58,13 +58,13 @@ export const InquiryFieldVisibilityPanel: React.FC<InquiryFieldVisibilityPanelPr
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-panel p-4 text-xs shadow-sm">
-      <h3 className="font-black text-slate-500 mb-3 flex items-center gap-1.5">
+    <div className="bg-white border border-slate-200 rounded-panel p-4 text-[13px] shadow-sm">
+      <h3 className="font-semibold text-muted mb-3 flex items-center gap-1.5">
         <EyeOff className="h-3.5 w-3.5" /> Field Visibility
       </h3>
 
       <div className="relative mb-3">
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted" />
         <input
           type="text"
           value={search}
@@ -96,21 +96,21 @@ export const InquiryFieldVisibilityPanel: React.FC<InquiryFieldVisibilityPanelPr
             </span>
           </label>
         ))}
-        {fields.length === 0 && <p className="text-slate-400 py-2">No matching fields.</p>}
+        {fields.length === 0 && <p className="text-muted py-2">No matching fields.</p>}
       </div>
 
       <div className="flex gap-2 mt-4 pt-3 border-t border-slate-200">
         <button
           type="button"
           onClick={resetDefault}
-          className="flex-1 px-3 py-1.5 rounded-btn bg-slate-100 font-bold hover:bg-slate-200 transition-colors"
+          className="flex-1 px-3 py-1.5 rounded-btn bg-slate-100 font-semibold hover:bg-slate-200 transition-colors"
         >
           Reset to Default
         </button>
         <button
           type="button"
           onClick={saveView}
-          className="flex-1 px-3 py-1.5 rounded-btn bg-blue-600 text-white font-bold hover:bg-blue-700 transition-colors"
+          className="eq-btn min-h-[34px] px-3 text-[13px] flex-1"
         >
           Save View
         </button>

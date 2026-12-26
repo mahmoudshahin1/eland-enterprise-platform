@@ -131,7 +131,7 @@ export function InquiryAutomaticProcessingPanel(props: {
 
   return (
     <section className="rounded-panel border border-slate-200 bg-white p-5 space-y-3" aria-label="Inquiry processing">
-      <h3 className="font-display text-base font-bold text-slate-900">Processing inquiry</h3>
+      <h3 className="font-display text-base font-semibold text-slate-900">Processing inquiry</h3>
       <ul className="space-y-2">
         {customerStages.map((stage) => (
           <li key={stage.id} className="flex items-start gap-3 text-sm">
@@ -142,21 +142,21 @@ export function InquiryAutomaticProcessingPanel(props: {
             ) : stage.state === 'warn' ? (
               <AlertTriangle className="h-4 w-4 mt-0.5 text-amber-600 shrink-0" />
             ) : (
-              <Loader2 className={`h-4 w-4 mt-0.5 text-slate-400 shrink-0 ${props.loading ? 'animate-spin' : ''}`} />
+              <Loader2 className={`h-4 w-4 mt-0.5 text-muted shrink-0 ${props.loading ? 'animate-spin' : ''}`} />
             )}
             <div>
               <p className="font-semibold text-slate-800">{stage.label}</p>
-              <p className="text-xs text-slate-500">{stage.detail}</p>
+              <p className="text-[13px] text-muted">{stage.detail}</p>
             </div>
           </li>
         ))}
       </ul>
-      {props.marketNote ? <p className="text-xs text-slate-600">{props.marketNote}</p> : null}
+      {props.marketNote ? <p className="text-[13px] text-slate-600">{props.marketNote}</p> : null}
       {props.result?.status === 'COMPLETED' && props.result.quotation && props.result.financialOffer && props.onViewQuotation && (
         <button
           type="button"
           onClick={props.onViewQuotation}
-          className="mt-2 inline-flex items-center rounded-btn bg-brand-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-700"
+          className="eq-btn mt-2"
         >
           View quotation
         </button>

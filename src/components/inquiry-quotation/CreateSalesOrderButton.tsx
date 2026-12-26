@@ -19,20 +19,20 @@ export const CreateSalesOrderButton: React.FC<CreateSalesOrderButtonProps> = ({ 
       disabled={busy || Boolean(disabledReason)}
       title={disabledReason ?? undefined}
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-btn bg-brand-600 font-bold text-white hover:bg-brand-700 disabled:opacity-60 ${
-        variant === 'header' ? 'h-9 px-4 text-xs' : 'h-10 px-5 text-sm'
+      className={`inline-flex items-center gap-1.5 rounded-btn bg-brand-600 font-semibold text-white hover:bg-brand-700 disabled:opacity-60 ${
+        variant === 'header' ? 'h-9 px-4 text-[13px]' : 'h-10 px-5 text-sm'
       }`}
     >
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}
       <span>{busy ? 'Creating…' : label}</span>
     </button>
     {disabledReason && !error ? (
-      <p role="note" className="max-w-xs text-end text-[11px] text-slate-600" data-testid="create-sales-order-owner-only">
+      <p role="note" className="max-w-xs text-end text-[12px] text-slate-600" data-testid="create-sales-order-owner-only">
         {disabledReason}
       </p>
     ) : null}
     {error ? (
-      <p role="alert" className="max-w-xs text-end text-[11px] text-red-700">
+      <p role="alert" className="max-w-xs text-end text-[12px] text-red-700">
         {error}
       </p>
     ) : null}

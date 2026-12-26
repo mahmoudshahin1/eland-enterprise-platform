@@ -54,7 +54,7 @@ const LineTdsButton: React.FC<{ materialNumber: string }> = ({ materialNumber })
       disabled={pdf.busy}
       title={pdf.error || `View / Download TDS (PDF) for ${materialNumber}`}
       data-action="line-tds-pdf"
-      className="inline-flex items-center gap-1 border border-brand-500 bg-white px-2 py-1 text-[11px] font-bold text-brand-500 hover:bg-brand-50 disabled:opacity-50"
+      className="eq-btn2 min-h-[34px] px-3 text-[13px]"
     >
       <FileDown className="h-3.5 w-3.5" aria-hidden />
       {pdf.busy ? 'TDS…' : 'TDS PDF'}
@@ -135,7 +135,7 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
   const renderTrigger = () => {
     if (offerIsSystemTds && isMapped) {
       return attachments.length > 1 && canEdit ? (
-        <button type="button" onClick={() => setOpen(true)} className="text-[11px] font-semibold text-brand-500 underline" title="Other files on this line">
+        <button type="button" onClick={() => setOpen(true)} className="text-[12px] font-semibold text-brand-500 underline" title="Other files on this line">
           +{attachments.length - 1} file{attachments.length > 2 ? 's' : ''}
         </button>
       ) : null;
@@ -145,13 +145,13 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-btn px-2.5 py-1 text-[11px] font-bold border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors shadow-2xs"
+          className="eq-btn2 min-h-[34px] px-3 text-[13px]"
           title="Technical Offer attached · Click to view"
         >
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
           <span>Technical Offer ✓</span>
           {attachments.length > 1 && (
-            <span className="px-1.5 py-0.2 bg-emerald-200/70 text-[10px] text-emerald-900 font-mono">
+            <span className="px-1.5 py-0.2 bg-emerald-200/70 text-[12px] text-emerald-900 tabular-nums">
               {attachments.length}
             </span>
           )}
@@ -167,7 +167,7 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-btn px-2.5 py-1 text-[11px] font-bold border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors shadow-2xs"
+          className="eq-btn2 min-h-[34px] px-3 text-[13px]"
           title="The Cable Master TDS is attached as technical offer automatically. Click to attach a different file."
         >
           <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
@@ -181,9 +181,9 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-btn px-2.5 py-1 text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+          className="eq-btn2 min-h-[34px] px-3 text-[13px]"
         >
-          <Paperclip className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+          <Paperclip className="h-3.5 w-3.5 text-muted shrink-0" />
           <span>Files ({attachments.length})</span>
         </button>
       );
@@ -193,9 +193,9 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 rounded-btn px-2.5 py-1 text-[11px] font-semibold border border-dashed border-slate-300 text-slate-500 hover:text-slate-800 hover:border-slate-400 hover:bg-slate-50 transition-colors"
+        className="eq-btn2 min-h-[34px] px-3 text-[13px]"
       >
-        <Paperclip className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+        <Paperclip className="h-3.5 w-3.5 text-muted shrink-0" />
         <span>Attach File</span>
       </button>
     );
@@ -218,10 +218,10 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
                   <FileCheck2 className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-semibold text-slate-900">
                     Line #{line.lineNumber} Technical Attachments
                   </h3>
-                  <p className="text-[11px] text-slate-500 truncate max-w-xs">
+                  <p className="text-[12px] text-muted truncate max-w-xs">
                     {line.cableDescription}
                   </p>
                 </div>
@@ -229,14 +229,14 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="p-1.5 rounded-btn text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                className="p-1.5 rounded-btn text-muted hover:text-slate-700 hover:bg-slate-100 transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {error && (
-              <div className="my-3 p-2.5 rounded-field bg-red-50 text-red-700 border border-red-200 text-xs flex items-center gap-2">
+              <div className="my-3 p-2.5 rounded-field bg-red-50 text-red-700 border border-red-200 text-[13px] flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
                 <span>{error}</span>
               </div>
@@ -245,17 +245,17 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
             {/* Technical Offer Status Banner */}
             <div className="my-3">
               {hasOffer ? (
-                <div className="p-3 rounded-panel bg-emerald-50/80 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                <div className="p-3 rounded-panel bg-emerald-50/80 border border-emerald-200 text-emerald-800 text-[13px] flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                   <div>
-                    <span className="font-bold">Technical Offer Attached:</span> Ready for quotation submission.
+                    <span className="font-semibold">Technical Offer Attached:</span> Ready for quotation submission.
                   </div>
                 </div>
               ) : isMapped ? (
-                <div className="p-3 rounded-panel bg-amber-50/80 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+                <div className="p-3 rounded-panel bg-amber-50/80 border border-amber-200 text-amber-900 text-[13px] flex items-center gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
                   <div>
-                    <span className="font-bold">Technical Offer Required:</span> Mapped cables require a technical compliance datasheet before submission.
+                    <span className="font-semibold">Technical Offer Required:</span> Mapped cables require a technical compliance datasheet before submission.
                   </div>
                 </div>
               ) : null}
@@ -263,11 +263,11 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
 
             {/* Upload Area */}
             {canEdit && jwtToken && (
-              <div className="mb-3 p-3.5 rounded-field border border-dashed border-blue-200 bg-blue-50/30 text-xs">
-                <label className="font-bold text-slate-700 block mb-1.5">
+              <div className="mb-3 p-3.5 rounded-field border border-dashed border-blue-200 bg-blue-50/30 text-[13px]">
+                <label className="font-semibold text-slate-700 block mb-1.5">
                   Upload Technical Datasheet or Specification
                 </label>
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-field bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer transition-colors shadow-2xs">
+                <label className="eq-btn min-h-[34px] px-3 text-[13px]">
                   <Upload className="h-3.5 w-3.5" />
                   <span>Choose File (Max 8 MB)</span>
                   <input
@@ -281,7 +281,7 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
                     }}
                   />
                 </label>
-                <p className="text-[10px] text-slate-400 mt-1">
+                <p className="text-[12px] text-muted mt-1">
                   Supported formats: PDF, DOCX, XLSX, images. Files stored securely in database.
                 </p>
               </div>
@@ -290,10 +290,10 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
             {/* Attachments List */}
             <div className="space-y-2 overflow-y-auto flex-1 pr-1">
               {loading && attachments.length === 0 && (
-                <p className="text-xs text-slate-400 py-6 text-center">Loading attachments…</p>
+                <p className="text-[13px] text-muted py-6 text-center">Loading attachments…</p>
               )}
               {!loading && attachments.length === 0 && (
-                <p className="text-xs text-slate-400 py-6 text-center">No attachments uploaded yet for this line.</p>
+                <p className="text-[13px] text-muted py-6 text-center">No attachments uploaded yet for this line.</p>
               )}
               {attachments.map((att) => (
                 <div
@@ -301,20 +301,20 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
                   className="flex items-center justify-between gap-3 rounded-panel border border-slate-200 p-3 bg-slate-50/50 hover:bg-slate-50 transition-colors"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-800 truncate">{att.fileName}</p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">
+                    <p className="text-[13px] font-semibold text-slate-800 truncate">{att.fileName}</p>
+                    <p className="text-[12px] text-muted mt-0.5">
                       <span className="font-semibold text-blue-700">{LINE_ATTACHMENT_KIND_LABELS[att.kind] || att.kind}</span>
                       {' · '}
                       <span className="text-slate-600">{sourceLabel(att.source)}</span>
                       {' · '}
-                      <span className="font-mono text-slate-400">{(att.byteSize / 1024).toFixed(1)} KB</span>
+                      <span className="tabular-nums text-muted">{(att.byteSize / 1024).toFixed(1)} KB</span>
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {jwtToken && (
                       <button
                         type="button"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-btn border border-slate-200 bg-white text-blue-600 font-bold text-xs hover:bg-blue-50 transition-colors shadow-2xs"
+                        className="eq-btn2 min-h-[34px] px-3 text-[13px]"
                         onClick={() => void downloadInquiryLineAttachment(jwtToken, inquiryId, line.id, att)}
                       >
                         <Download className="h-3.5 w-3.5" />
@@ -340,7 +340,7 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="px-4 py-2 rounded-btn bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
+                className="px-4 py-2 rounded-btn bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[13px] transition-colors"
               >
                 Close
               </button>

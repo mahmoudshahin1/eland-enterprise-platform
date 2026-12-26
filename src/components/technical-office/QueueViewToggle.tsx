@@ -20,17 +20,17 @@ export const QueueViewToggle: React.FC<{ value: QueueView; onChange: (v: QueueVi
   onChange,
   label = 'View',
 }) => {
-  const base = 'inline-flex h-9 items-center gap-1 px-2.5 text-xs font-bold border';
-  const on = 'border-brand-600 bg-brand-600 text-white';
-  const off = 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
+  const base = 'inline-flex h-8 items-center gap-1.5 rounded-btn px-3 text-[13px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500';
+  const on = 'bg-tint text-brand-500';
+  const off = 'text-muted hover:text-brand-500';
   return (
-    <div role="group" aria-label={label} className="inline-flex">
-      <button type="button" aria-pressed={value === 'table'} onClick={() => onChange('table')} className={`${base} rounded-field focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 ${value === 'table' ? on : off}`}>
-        <List className="h-3.5 w-3.5" />
+    <div role="group" aria-label={label} className="inline-flex rounded-btn border border-line-strong bg-white p-[3px]">
+      <button type="button" aria-pressed={value === 'table'} onClick={() => onChange('table')} className={`${base} ${value === 'table' ? on : off}`}>
+        <List className="h-3.5 w-3.5" aria-hidden />
         Table
       </button>
-      <button type="button" aria-pressed={value === 'cards'} onClick={() => onChange('cards')} className={`${base} -ml-px rounded-field focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 ${value === 'cards' ? on : off}`}>
-        <LayoutGrid className="h-3.5 w-3.5" />
+      <button type="button" aria-pressed={value === 'cards'} onClick={() => onChange('cards')} className={`${base} ${value === 'cards' ? on : off}`}>
+        <LayoutGrid className="h-3.5 w-3.5" aria-hidden />
         Cards
       </button>
     </div>

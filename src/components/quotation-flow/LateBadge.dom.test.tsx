@@ -111,10 +111,10 @@ describe('R13 6L: the Late mark is shown only where the server says late', { ski
     const plain = rowOf(ui.host, 'QUO26-00012')!;
     assert.equal(mark(late).length >= 1, true, 'the late row says Late');
     assert.equal(late.getAttribute('data-late'), 'true');
-    assert.match(late.className, /bg-red-50/, 'and has the quiet tint');
+    assert.match(late.className, /bg-late-tint/, 'and has the quiet tint');
     assert.equal(mark(plain).length, 0, 'the other row says nothing');
     assert.equal(plain.getAttribute('data-late'), null);
-    assert.doesNotMatch(plain.className, /bg-red-50/);
+    assert.doesNotMatch(plain.className, /bg-late-tint/);
     await ui.click(late);
     assert.deepEqual(opened, ['a'], 'the late row opens like any other');
     await ui.unmount();

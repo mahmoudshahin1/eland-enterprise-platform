@@ -43,23 +43,23 @@ export const CustomerCommitmentPanel: React.FC<CustomerCommitmentPanelProps> = (
       <div className="flex items-center gap-2">
         <Handshake className="h-5 w-5 text-brand-600" />
         <div>
-          <h3 className="text-sm font-bold text-slate-900">Commercial Commitment</h3>
-          <p className="text-xs text-slate-500">Standalone EPC commitment — no D365 required</p>
+          <h3 className="text-sm font-semibold text-slate-900">Commercial Commitment</h3>
+          <p className="text-[13px] text-muted">Standalone EPC commitment — no D365 required</p>
         </div>
       </div>
 
       {commitment ? (
         <div className="rounded-panel border border-emerald-200 bg-emerald-50 p-4 text-sm space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono font-semibold text-emerald-900">{commitment.commitmentNumber}</span>
+            <span className="tabular-nums font-semibold text-emerald-900">{commitment.commitmentNumber}</span>
             <Badge tone="success">{commitment.status}</Badge>
           </div>
-          <p className="text-xs text-emerald-800">
+          <p className="text-[13px] text-emerald-800">
             Fulfillment: {commitment.fulfillmentType.replace(/_/g, ' ')} · Quotation {commitment.quotationNumber} V
             {commitment.quotationVersionNo}
           </p>
           {commitment.expirationDate && (
-            <p className="text-xs text-emerald-700">
+            <p className="text-[13px] text-emerald-700">
               Expires {new Date(commitment.expirationDate).toLocaleDateString()}
             </p>
           )}
@@ -70,7 +70,7 @@ export const CustomerCommitmentPanel: React.FC<CustomerCommitmentPanelProps> = (
             Accept the issued quotation by creating a commercial commitment. Energya will fulfill via EPC sales
             documents without Dynamics 365.
           </p>
-          <label className="block text-xs font-semibold text-slate-600">
+          <label className="block text-[13px] font-semibold text-slate-600">
             Fulfillment preference
             <select
               value={fulfillmentType}
@@ -90,7 +90,7 @@ export const CustomerCommitmentPanel: React.FC<CustomerCommitmentPanelProps> = (
               'Start commercial commitment'
             )}
           </Button>
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && <p className="text-[13px] text-red-600">{error}</p>}
         </div>
       )}
     </Card>
