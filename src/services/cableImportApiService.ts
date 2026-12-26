@@ -78,7 +78,7 @@ export interface CableImportDecisionResult {
 export interface CableBomEdit {
   rowId: string;
   weightKgKm: string;
-  lines: Array<{ code: string; description: string; quantity: string; uom: string }>;
+  lines: Array<{ code: string; description: string; quantity: string; uom: string; stage: string }>;
 }
 
 const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURIComponent(batchId)}/tds${tdsId ? `/${encodeURIComponent(tdsId)}` : ''}`;

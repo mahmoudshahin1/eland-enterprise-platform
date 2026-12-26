@@ -1,4 +1,5 @@
 import { offerStatusLabel } from '../../domain/inquiryPortalLifecycle';
+import { quotationFreightTotal } from '../../domain/costing/quotationFreight';
 import { isSalesRepresentativeOnly } from '../../domain/lineCostingAccess';
 import { buildInquiryVersionView } from './inquiryVersionPresentation';
 import { InquiryVersionBanner } from './InquiryVersionBanner';
@@ -3850,6 +3851,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   <CustomerQuotationView
                     inquiryId={inquiry.id}
                     quotation={v2Quotation}
+                    freightTotal={quotationFreightTotal(inquiry.commercialMetadata, inquiry.currency)}
                     showDecision={false}
                     onUpdated={() => void load()}
                   />

@@ -25,6 +25,8 @@ interface CustomerQuotationViewProps {
    * Offer is its one primary action), only while the offer waits for the decision.
    */
   showDecision?: boolean;
+  /** The freight of the whole quotation, on top of the cables' prices (null when it has none). */
+  freightTotal?: number | null;
 }
 
 /**
@@ -37,6 +39,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
   quotation,
   onUpdated,
   showDecision = true,
+  freightTotal = null,
 }) => {
   const { jwtToken } = useAuth();
   const view = sanitizeCustomerQuotation(quotation);
@@ -167,7 +170,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
                   const fromOffer = Number(String(offer?.inquiryTotal ?? '').replace(/,/g, ''));
                   const amount = Number.isFinite(fromOffer) && offer?.inquiryTotal
                     ? fromOffer
-                    : Number(view.sellingPrice);
+                    : Number(view.sellingPrice) + (freightTotal ?? 0);
                   return `${amount.toLocaleString(undefined, {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,

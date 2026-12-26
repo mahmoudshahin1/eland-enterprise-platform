@@ -8,6 +8,8 @@ export interface EditedBomLine {
   uom: 'kg' | 'm2' | 'pcs';
   /** Needed for a material that is not in Raw Materials. */
   description: string | null;
+  /** The process stage the upload gave the line ('' when none): the same material in two stages stays two lines. */
+  stage: string;
 }
 
 export interface BomEdit {
@@ -39,9 +41,10 @@ export function readBomEdits(value: unknown): { ok: true; edits: BomEdit[] } | {
       if (!CODE.test(code)) return { ok: false, error: `"${code}" is not a material code.` };
       if (!quantity) return { ok: false, error: `The quantity of ${code} must be a number above zero.` };
       if (!UNITS.includes(uom)) return { ok: false, error: `The unit of ${code} is kg, m2 or pcs.` };
-      const key = `${code.toUpperCase()}|${uom}`;
+      const stage = String(l.stage ?? '').trim().slice(0, 40);
+      const key = `${code.toUpperCase()}|${uom}|${stage.toUpperCase()}`;
       const held = merged.get(key);
-      merged.set(key, { code: held?.code ?? code, uom: uom as EditedBomLine['uom'], quantity: Number(((held?.quantity ?? 0) + quantity).toFixed(6)), description: held?.description ?? (String(l.description ?? '').trim().slice(0, 300) || null) });
+      merged.set(key, { code: held?.code ?? code, uom: uom as EditedBomLine['uom'], quantity: Number(((held?.quantity ?? 0) + quantity).toFixed(6)), description: held?.description ?? (String(l.description ?? '').trim().slice(0, 300) || null), stage });
     }
     if (merged.size === 0) return { ok: false, error: 'A corrected BOM needs at least one material.' };
     const weight = weightKgKm === undefined || weightKgKm === null || weightKgKm === '' ? null : above(weightKgKm);

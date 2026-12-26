@@ -1037,7 +1037,7 @@ export const quotationFlowApi = {
   /** Procurement: the open price requests, and its answers. */
   priceRequests: (token: string) => httpClient.get<{ currencies: string[]; requests: OpenPriceRequest[] }>(`${BASE}/price-requests`, { token }),
   answerPriceRequests: (token: string, answers: PriceRequestAnswer[]) =>
-    httpClient.post<{ answered: string[] }>(`${BASE}/price-requests/answers`, { answers }, { token }),
+    httpClient.post<{ answered: string[]; notNeeded?: string[] }>(`${BASE}/price-requests/answers`, { answers }, { token }),
   declinePriceRequest: (token: string, requestId: string, reason: string) =>
     httpClient.post<unknown>(`${BASE}/price-requests/${id(requestId)}/decline`, { reason }, { token }),
   /** The cables that are not in the Cable Master yet, or changed after pricing (no material is named). */

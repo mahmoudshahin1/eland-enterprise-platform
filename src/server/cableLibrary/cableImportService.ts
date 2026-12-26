@@ -578,7 +578,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
   }, CABLE_IMPORT_APPROVAL_TRANSACTION);
 
   for (const r of drumRecords) appendAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'DrumMaster', entityId: r.drumCode, action: r.action, newValue: r.drum });
-  if (result.corrected?.length) await tellDesignChanged(edited.edits.map((e) => e.rowId), result.corrected.map((c) => c.materialNumber), actor);
+  if (result.corrected?.length) await tellDesignChanged(result.corrected.map((c) => c.materialNumber), actor);
   const drumCount = result.drumRows ?? result.rejectedDrumRows ?? 0;
   const listsDecided = result.cableDrumLists?.length ?? result.rejectedCableDrumLists ?? 0;
   const drumWords = `${drumCount ? `, ${drumCount} drum${drumCount === 1 ? '' : 's'}` : ''}${listsDecided ? `, ${listsDecided} cable drum list${listsDecided === 1 ? '' : 's'}` : ''}`;

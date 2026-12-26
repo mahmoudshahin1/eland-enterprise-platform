@@ -4,7 +4,7 @@
  * Commercial approval is separate from Increment 12 pricing approval.
  */
 
-import { quotationFreightTotal } from '../domain/costing/quotationFreight';
+import { orderFreight } from '../domain/costing/quotationFreight';
 import { loadFreightCoverage } from './freightCoverageLoader';
 import { appendAudit } from '../platform/audit/auditLogService';
 import { issue } from '../platform/errors/domainError';
@@ -28,7 +28,7 @@ import {
 import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { resolveInquiryCommercialTotals, salesQuotationTotals } from '../domain/inquiryGrandTotal';
+import { resolveInquiryCommercialTotals, withFreight, withoutEstimatedFreight } from '../domain/inquiryGrandTotal';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
@@ -779,8 +779,9 @@ export async function attachSalesOrderTraceRefs<
   T extends {
     inquiryId?: string | null;
     currency?: string | null;
-    quotation?: { inquiryId?: string | null } | null;
-    lines?: Array<{ costingRunId?: string | null; costingCalculationId?: string | null }>;
+    agreementReleaseId?: string | null;
+    quotation?: { inquiryId?: string | null; sellingPrice?: unknown } | null;
+    lines?: Array<{ lineAmount?: unknown; costingRunId?: string | null; costingCalculationId?: string | null }>;
   },
 >(
   prisma: unknown,
@@ -815,7 +816,12 @@ export async function attachSalesOrderTraceRefs<
   const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
   return {
     ...so,
-    freightTotal: quotationFreightTotal(inquiryRow?.commercialMetadata, so.currency),
+    freightTotal: orderFreight(inquiryRow?.commercialMetadata, {
+      currency: so.currency,
+      agreementReleaseId: so.agreementReleaseId,
+      cablesTotal: lines.reduce((sum, line) => sum + toNum(line.lineAmount), 0),
+      quotationTotal: so.quotation?.sellingPrice,
+    }),
     inquiry: inquiryRow
       ? { id: inquiryRow.id, inquiryNumber: displayInquiryNumber(inquiryRow), versionNo: inquiryRow.versionNo || 1 }
       : null,
@@ -891,7 +897,7 @@ async function decorateSalesOrdersForDisplay<
   const quotations = quotationIds.length
     ? await prisma.commercialQuotation.findMany({
         where: { id: { in: quotationIds } },
-        select: { id: true, inquiryId: true, quotationNumber: true, versionNo: true },
+        select: { id: true, inquiryId: true, quotationNumber: true, versionNo: true, sellingPrice: true },
       })
     : [];
   const inquiryIdByQuotation = new Map(quotations.map((row) => [row.id, row.inquiryId]));
@@ -978,9 +984,9 @@ async function decorateSalesOrdersForDisplay<
             freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
           })
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
-    // A quotation Sales made: its offer's prices and the freight Costing entered, never the estimated container freight.
-    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? salesQuotationTotals(estimated, inquiry?.commercialMetadata, (order as { currency?: string | null }).currency) : estimated;
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
+    // A quotation Sales made: its offer's prices and the freight Costing entered, never the estimated container freight.
+    const totals = isSalesQuotationRecord(inquiry?.commercialMetadata) ? withFreight(withoutEstimatedFreight(estimated), orderFreight(inquiry?.commercialMetadata, { ...(order as { currency?: string | null; agreementReleaseId?: string | null }), cablesTotal: products, quotationTotal: quotation?.sellingPrice })) : estimated;
     return {
       ...order,
       inquiryId: order.inquiryId || inquiryId,

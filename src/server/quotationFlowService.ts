@@ -6,6 +6,7 @@
  * notifications (bell + email, and WhatsApp once it is set up).
  */
 
+import { QUOTATION_FREIGHT_META_KEY } from '../domain/costing/quotationFreight';
 import { appendServerAudit } from './serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { linesWithOwnPendingCable, quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
@@ -523,6 +524,12 @@ export interface FlowActionRequest {
   priority?: unknown;
 }
 
+/** Costing still holds the quotation, read again under the caller's lock on its row. */
+export async function assertStillWithCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<void> {
+  const flow = await tx.quotationFlow.findUnique({ where: { inquiryId }, select: { stage: true } });
+  if (flow?.stage !== 'COSTING') throw new QuotationFlowError(CONCURRENT_CHANGE_MESSAGE, 'CONFLICT');
+}
+
 function departmentOfAction(action: FlowAction): string {
   if (action === 'send_to_technical_office' || action === 'send_to_costing' || action === 'return_to_costing') return 'SALES';
   if (action === 'procurement_reply') return 'PROCUREMENT';
@@ -764,6 +771,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     // D4: Costing's work is kept when the Technical Office takes the quotation back, and marked stale until Costing re-costs.
     if (action === 'costing_return_to_technical_office') metadata[FLOW_COSTING_STALE_META_KEY] = { at: now.toISOString(), byUserId: who.id };
     if (action === 'costing_complete') delete metadata[FLOW_COSTING_STALE_META_KEY];
+    // A freight kept from an earlier version is dropped when a shipment study gives this one its own: never both.
+    if (action === 'costing_complete' && metadata[QUOTATION_FREIGHT_META_KEY] && (await tx.shipmentCostSnapshot.count({ where: { inquiryId: version.id } })) > 0) delete metadata[QUOTATION_FREIGHT_META_KEY];
     if (keptTerms) metadata[KEPT_SALES_PRICE_TERMS_KEY] = keptTerms;
     metadata[FLOW_LOCK_META_KEY] = lockMetaFor(version.id, next, sentOnce);
     await tx.commercialInquiry.update({

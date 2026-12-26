@@ -59,6 +59,9 @@ Never import a `quotation-flow` screen into a page customers also use (`Commerci
 - A price from Procurement still needs a Costing manager's approval; it counts in that quotation at once.
 - Packing Type comes from the Drum Master (type, description or code). The engineer does not choose it per row: a drum without it reads
   "Not entered" and is completed in the Drum Master. "Fumigated", "ISPM" or "heat treated" in its words makes it Wooden Fumigated.
+- **A Sales Order carries the freight only when it is for the whole quotation** (`orderFreight`). A release of an agreement or a partial order
+  carries none, so it is never charged once per order. How to share the freight between partial orders is **open with the owner**.
+- Sales reads the freight as one amount. The rate of a container and who entered it stay with Costing.
 - A BOM corrected at Add to master: the uploaded BOM is added first, as it was priced, and the correction is the next version.
 
 ## Already built on `wip/c2-bulk-cables`
@@ -340,6 +343,7 @@ The owner will replace all present cables and BOMs. Nothing was deleted. On the 
 ## Open with the owner
 
 - The weights per m2 of the 5 kinds of tape (spec R6): to be entered in Administration.
+- The freight of a quotation delivered in several Sales Orders: on the first one, shared, or invoiced apart. Now: none of them carries it.
 - A new drum waits for approval (spec R7): this is how it works today, so no task depends on it.
 
 ## Order

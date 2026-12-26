@@ -12,13 +12,15 @@ import { notificationPaths } from '../../domain/notificationTargets';
 import { getPrisma } from '../db';
 import { applyImportRowToExistingCable } from './cableImportApply';
 import { addNewMaterials } from './cableImportNewCables';
-import { stagedBomOf } from './cableImportLive';
 import { COSTING_ROLES, recipientsFor } from '../quotationFlowNotifications';
 import { deliverQuotationNotice } from '../quotationNoticeDelivery';
 import { disabledChannelsFor } from '../notificationEventChannels';
 
 type Tx = Prisma.TransactionClient;
 type Row = { id: string; batchId: string; materialNumber: string; bom: Prisma.JsonValue };
+
+/** On the file name of a version made by a correction at Add to master, so it is told from any other change of the cable. */
+export const CORRECTED_MARK = '(BOM corrected)';
 
 export const DESIGN_CHANGED_EVENT = 'CABLE_DESIGN_CHANGED_AFTER_PRICING';
 
@@ -31,27 +33,25 @@ export async function applyBomEdits(tx: Tx, edits: readonly BomEdit[], rows: rea
     const known = new Map((await tx.rawMaterial.findMany({ where: { code: { in: wanted, mode: 'insensitive' } }, select: { code: true } })).map((m) => [m.code.toUpperCase(), m.code]));
     const nameless = edit.lines.find((l) => !known.has(l.code.toUpperCase()) && !l.description);
     if (nameless) throw issue('VALIDATION_FAILED', `Cable ${row.materialNumber}: ${nameless.code} is a new material, so it needs a description.`);
-    // A stage the upload gave a material is kept.
-    const stageOf = new Map(stagedBomOf(row.bom).map((l) => [l.rawMaterialCode.toUpperCase(), l.processStage]));
     const bom = edit.lines.map((l, i) => ({
-      sheetRow: i + 1, materialNumber: row.materialNumber, rawMaterialCode: known.get(l.code.toUpperCase()) ?? l.code, consumption: l.quantity, uom: l.uom, processStage: stageOf.get(l.code.toUpperCase()) ?? '',
+      sheetRow: i + 1, materialNumber: row.materialNumber, rawMaterialCode: known.get(l.code.toUpperCase()) ?? l.code, consumption: l.quantity, uom: l.uom, processStage: l.stage,
       ...(known.has(l.code.toUpperCase()) ? {} : { newMaterial: l.description! }),
     })) as unknown as Prisma.JsonValue;
     await addNewMaterials(tx, [{ bom }], actor, row.batchId);
     const params = (edit.weightKgKm ? { 'Weight kg/km': String(edit.weightKgKm) } : {}) as Prisma.JsonValue;
-    const applied = await applyImportRowToExistingCable(tx, { materialNumber: row.materialNumber, batchId: row.batchId, params, bom }, approver, { fileName: `${fileName}, corrected` });
+    const applied = await applyImportRowToExistingCable(tx, { materialNumber: row.materialNumber, batchId: row.batchId, params, bom }, approver, { fileName: `${fileName.slice(0, 200)} ${CORRECTED_MARK}` });
     if (applied.versionNo != null) out.push({ materialNumber: row.materialNumber, versionNo: applied.versionNo });
   }
   return out;
 }
 
 /** Costing and the quotation's Sales owner hear that a cable changed after it was priced. Says no material to Sales. */
-export async function tellDesignChanged(rowIds: readonly string[], materials: readonly string[], actor: RequestActor): Promise<void> {
+export async function tellDesignChanged(materials: readonly string[], actor: RequestActor): Promise<void> {
   const prisma = getPrisma();
   if (!prisma || !materials.length) return;
   try {
     const lines = await prisma.commercialInquiryLine.findMany({
-      where: { cableImportRowId: { in: [...rowIds] }, materialNumber: { in: [...materials] }, costingCalculationId: { not: null }, inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } },
+      where: { cableImportRowId: { not: null }, materialNumber: { in: [...materials] }, cableVersion: { validTo: { not: null } }, costingCalculationId: { not: null }, inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } },
       select: { materialNumber: true, inquiry: { select: { id: true, inquiryNumber: true, versionNo: true, commercialMetadata: true, quotationFlow: { select: { salesUserId: true } } } } },
     });
     const off = await disabledChannelsFor(DESIGN_CHANGED_EVENT);

@@ -4,7 +4,9 @@ import { readBomEdits } from './bomEdit';
 
 it('reads corrected BOMs: the same material is added up, and what is wrong is said', () => {
   const ok = readBomEdits([{ rowId: 'r', weightKgKm: '90', lines: [{ code: 'A1', quantity: '10', uom: 'KG' }, { code: 'a1', quantity: 5, uom: 'kg' }, { code: 'NEW', quantity: 1, uom: 'm2', description: ' Tape ' }] }]);
-  assert.deepEqual(ok, { ok: true, edits: [{ rowId: 'r', weightKgKm: 90, lines: [{ code: 'A1', quantity: 15, uom: 'kg', description: null }, { code: 'NEW', quantity: 1, uom: 'm2', description: 'Tape' }] }] });
+  assert.deepEqual(ok, { ok: true, edits: [{ rowId: 'r', weightKgKm: 90, lines: [{ code: 'A1', quantity: 15, uom: 'kg', description: null, stage: '' }, { code: 'NEW', quantity: 1, uom: 'm2', description: 'Tape', stage: '' }] }] });
+  const stages = readBomEdits([{ rowId: 'r', lines: [{ code: 'A1', quantity: 1, uom: 'kg', stage: 'SHEATH' }, { code: 'A1', quantity: 2, uom: 'kg', stage: 'INSULATION' }] }]);
+  assert.ok(stages.ok && stages.edits[0].lines.length === 2, 'one material in two stages stays two lines');
   assert.deepEqual(readBomEdits(undefined), { ok: true, edits: [] });
   const line = { code: 'A1', quantity: 1, uom: 'kg' };
   for (const [bad, words] of [

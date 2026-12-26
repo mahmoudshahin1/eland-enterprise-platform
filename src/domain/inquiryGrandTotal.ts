@@ -155,8 +155,11 @@ export function withoutEstimatedFreight(totals: InquiryCommercialTotals): Inquir
 
 /** The totals of a quotation Sales made: the products, and the freight Costing entered for the whole quotation (when it did). */
 export function salesQuotationTotals(estimated: InquiryCommercialTotals, metadata: unknown, currency?: string | null): InquiryCommercialTotals {
-  const totals = withoutEstimatedFreight(estimated);
-  const freight = quotationFreightTotal(metadata, currency);
+  return withFreight(withoutEstimatedFreight(estimated), quotationFreightTotal(metadata, currency));
+}
+
+/** The totals with this freight on top, unless the cable prices already hold it. */
+export function withFreight(totals: InquiryCommercialTotals, freight: number | null): InquiryCommercialTotals {
   if (totals.freightIncludedInPrices || totals.productsTotal == null || freight == null) return totals;
   return { ...totals, freightTotal: freight, grandTotal: Math.round((totals.productsTotal + freight) * 100) / 100 };
 }

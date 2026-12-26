@@ -1,4 +1,5 @@
 import type { BadgeTone } from '../ui';
+import { quotationFreightTotal } from '../../domain/costing/quotationFreight';
 import { customerRequestStageListLabel } from '../../domain/customerRequestStage';
 import {
   displayInquiryNumber,
@@ -351,8 +352,8 @@ export function sanitizeCustomerQuotationListItem(
     },
     now
   );
-  const selling = quotation.sellingPrice != null ? Number(quotation.sellingPrice) : NaN;
   const currency = quotation.currency || 'USD';
+  const selling = quotation.sellingPrice != null ? Number(quotation.sellingPrice) + (quotationFreightTotal(quotation.inquiry?.commercialMetadata, currency) ?? 0) : NaN;
   return {
     id: quotation.id,
     inquiryId: quotation.inquiryId,

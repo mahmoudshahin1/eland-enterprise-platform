@@ -280,6 +280,9 @@ describe('cables uploaded on a quotation', { skip: !hasDb && 'DATABASE_URL not s
     assert.deepEqual(await bomOfLine(lineId, 40), { [code(1)]: 70, [code(2)]: 23, [code(9)]: 2 });
     assert.deepEqual(await cableMarksOf(id), []);
     await assert.rejects(priceWithCorrectedDesign(id, people.costing), /No cable/);
+    // Any other change of the cable later is not a correction of what this quotation brought.
+    await prisma.cableMaster.update({ where: { materialNumber: no(40) }, data: { weight: 96 } });
+    assert.deepEqual(await cableMarksOf(id), []);
   });
 
   it('numbers pasted from a sheet; a number that is not there is said', async () => {

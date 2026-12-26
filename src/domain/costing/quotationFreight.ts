@@ -67,6 +67,22 @@ export function quotationFreightTotal(metadata: unknown, currency?: string | nul
   return freight.total;
 }
 
+/** The freight as one amount, for whoever reads what the offer charges and not how Costing worked it out (Sales, customers). */
+export function freightAmountOnly(freight: unknown): Pick<QuotationFreight, 'mode' | 'currency' | 'containers' | 'total'> | null {
+  const read = readQuotationFreight({ [QUOTATION_FREIGHT_META_KEY]: freight });
+  return read && { mode: read.mode === 'NONE' ? 'NONE' : 'AMOUNT', currency: read.currency, containers: [], total: read.total };
+}
+
+/**
+ * The freight a Sales Order carries: the quotation's, only when the order is for the whole quotation. An order for a part of it (a
+ * release of an agreement, a partial order) carries none, so the freight is never charged once per order.
+ */
+export function orderFreight(metadata: unknown, order: { currency?: string | null; agreementReleaseId?: string | null; cablesTotal: number; quotationTotal: unknown }): number | null {
+  const whole = order.quotationTotal === null || order.quotationTotal === undefined ? NaN : Number(order.quotationTotal);
+  if (order.agreementReleaseId || !(whole > 0) || Math.abs(order.cablesTotal - whole) > Math.max(1, whole * 0.001)) return null;
+  return quotationFreightTotal(metadata, order.currency);
+}
+
 const sameContainers = (a: readonly FreightContainers[], b: readonly FreightContainers[]) => {
   const key = (list: readonly FreightContainers[]) => list.map((c) => `${c.type}x${c.count}`).sort().join('|');
   return key(a) === key(b);
@@ -112,7 +128,7 @@ export function costPreviewFreight(input: {
   const stored = readQuotationFreight(metadata);
   const total = quotationFreightTotal(metadata, currency);
   const notes: string[] = [];
-  if (insideCables) notes.push('The freight is already inside the cost of the cables.');
+  if (insideCables) notes.push('The freight comes from the shipment study: it is in the cable prices or in the offer already.');
   else if (!stored) notes.push('The freight is not known yet. It is not in the total and will not be in the offer.');
   else if (total === null) notes.push(`The freight was entered in ${stored.currency} and the quotation is now in ${currency}. Enter it again.`);
   else {

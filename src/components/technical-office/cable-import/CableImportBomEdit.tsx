@@ -4,13 +4,13 @@ import type { ImportRowReview } from '../../../services/cableImportApiService';
 
 export interface BomDraft {
   weight: string;
-  lines: Array<{ code: string; description: string; quantity: string; uom: string }>;
+  lines: Array<{ code: string; description: string; quantity: string; uom: string; stage: string }>;
 }
 
 /** The uploaded BOM (or, when the file gives none, the cable's own), ready to correct. */
 export const draftOf = (review: ImportRowReview): BomDraft => ({
   weight: '',
-  lines: review.bom.filter((l) => l.state !== 'REMOVED').map((l) => ({ code: l.rawMaterialCode, description: l.description ?? '', quantity: String(l.consumption ?? l.currentConsumption ?? ''), uom: String(l.uom ?? l.currentUom ?? 'kg').toLowerCase() })),
+  lines: review.bom.filter((l) => l.state !== 'REMOVED').map((l) => ({ code: l.rawMaterialCode, description: l.description ?? '', quantity: String(l.consumption ?? l.currentConsumption ?? ''), uom: String(l.uom ?? l.currentUom ?? 'kg').toLowerCase(), stage: l.processStage })),
 });
 
 const FIELD = 'eq-input h-8 py-0 text-[12px]';
@@ -36,7 +36,7 @@ export const CableImportBomEdit: React.FC<{ material: string; draft: BomDraft; d
         </tbody>
       </table>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="text-[#0050a2] underline" disabled={disabled} onClick={() => onChange({ ...draft, lines: [...draft.lines, { code: '', description: '', quantity: '', uom: 'kg' }] })}>Add a material</button>
+        <button type="button" className="text-[#0050a2] underline" disabled={disabled} onClick={() => onChange({ ...draft, lines: [...draft.lines, { code: '', description: '', quantity: '', uom: 'kg', stage: '' }] })}>Add a material</button>
         <span className="text-slate-600">The kg materials add up to {kg} kg/km.</span>
         <label className="flex items-center gap-1.5">New cable weight (kg/km) <input className={`${FIELD} w-24 text-right`} inputMode="decimal" placeholder="As it is" value={draft.weight} disabled={disabled} aria-label={`New weight of ${material}`} onChange={(e) => onChange({ ...draft, weight: e.target.value })} /></label>
         <button type="button" className="eq-btn2 ml-auto" disabled={disabled} onClick={onCancel} data-testid={`bom-edit-cancel-${material}`}>Keep the uploaded BOM</button>

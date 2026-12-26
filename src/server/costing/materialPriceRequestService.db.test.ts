@@ -1,4 +1,5 @@
 /** D7 on the database: Costing asks Procurement for a missing price, Procurement answers or says why not. */
+import { listInquiryActivity } from '../commercialRepository';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
@@ -74,7 +75,7 @@ describe('a price asked from Procurement', { skip: !hasDb && 'DATABASE_URL not s
     assert.deepEqual([request.materialCode, request.note, request.askedBy], [missing, 'Needed today', people.costing.name]);
     assert.equal((await seen(id)).request!.status, 'OPEN');
 
-    assert.deepEqual(await answerPriceRequests({ answers: [answer(request.id)] }, people.buyer), { answered: [missing] });
+    assert.deepEqual(await answerPriceRequests({ answers: [answer(request.id)] }, people.buyer), { answered: [missing], notNeeded: [] });
     const after1 = await seen(id);
     assert.deepEqual([after1.price.state, after1.price.price, after1.request!.status, after1.request!.answeredBy], ['NOT_APPROVED', 1800, 'ANSWERED', people.buyer.name]);
     assert.equal((await seen(other)).price.state, 'MISSING', 'no other quotation reads it before approval');
@@ -95,6 +96,7 @@ describe('a price asked from Procurement', { skip: !hasDb && 'DATABASE_URL not s
     const now = await seen(id);
     assert.deepEqual([now.request!.status, now.request!.reason, now.price.state], ['DECLINED', 'No supplier this month', 'MISSING']);
     assert.equal(await bells(people.costing, id, PRICE_ANSWERED_EVENT), 1);
+    assert.ok(!JSON.stringify(await listInquiryActivity(id, people.sales)).includes(missing), 'Sales reads no material in the activity');
     assert.deepEqual((await askForPrices(id, { materialCodes: [missing] }, people.costing)).asked, [missing]);
     assert.equal((await seen(id)).request!.status, 'OPEN');
   });
@@ -127,6 +129,15 @@ describe('a price asked from Procurement', { skip: !hasDb && 'DATABASE_URL not s
     await runQuotationFlowAction(id, { action: 'costing_complete' }, people.costing);
     await refused(askForPrices(id, { materialCodes: [missing] }, people.costing), 'INVALID_STATE', /./);
     assert.deepEqual((await answerPriceRequests({ answers: [answer(request.id)] }, people.buyer)).answered, [missing]);
+  });
+
+  it('priced in Raw Material Prices meanwhile: the request is closed and does not hold back the other answers', async () => {
+    const id = await fresh();
+    await askForPrices(id, { materialCodes: [missing] }, people.costing);
+    const [request] = await mine(id);
+    await getPrisma()!.rawMaterialPrice.create({ data: { rawMaterialCode: missing, price: 3, currency: 'USD', uom: 'kg', priceBasis: 'PER_KG', workflowStatus: 'APPROVED', isCurrent: true, temporalStatus: 'EFFECTIVE', effectiveFrom: new Date('2026-01-01'), approvedBy: 'test', approvedAt: new Date(), sourceBatch: stamp } });
+    assert.deepEqual(await answerPriceRequests({ answers: [answer(request.id)] }, people.buyer), { answered: [], notNeeded: [missing] });
+    assert.deepEqual([await mine(id), (await seen(id)).price.state], [[], 'APPROVED']);
   });
 
   it('two people answer at the same moment: one price', async () => {

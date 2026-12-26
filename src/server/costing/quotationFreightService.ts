@@ -17,7 +17,7 @@ import {
   type QuotationFreight,
 } from '../../domain/costing/quotationFreight';
 import { loadVersionWithCosting } from '../costingPreviewService';
-import { CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, isConcurrentChangeAbort } from '../quotationFlowService';
+import { CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, assertStillWithCosting, isConcurrentChangeAbort } from '../quotationFlowService';
 import { resolveShippingCostRateOn } from '../shippingCostRepository';
 import { loadFingerprintLines, readContainerStudyStamp, stampIsStale, technicalDrumFingerprint, type ContainerStudyStamp } from '../technicalContainerStamp';
 import { currentContainerInputsHash } from '../containerStudy/containerInputsHash';
@@ -58,14 +58,18 @@ async function knownRatesOf(
   return out;
 }
 
+/** True when a shipment study already gave this quotation its freight: it is in the cable prices or in the financial offer. */
+export const freightFromShipmentStudy = async (db: Pick<Prisma.TransactionClient, 'shipmentCostSnapshot'>, inquiryId: string) => (await db.shipmentCostSnapshot.count({ where: { inquiryId } })) > 0;
+
 const HEADER = { currency: true, incoterms: true, inquiryDate: true, commercialMetadata: true } as const;
 
-export async function loadCostPreviewFreight(inquiryId: string, insideCables: boolean): Promise<CostPreviewFreight> {
+export async function loadCostPreviewFreight(inquiryId: string): Promise<CostPreviewFreight> {
   const prisma = prismaOrThrow();
   const header = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId }, select: HEADER });
   const stamp = readContainerStudyStamp(header.commercialMetadata, inquiryId);
   const containers = containersOf(stamp);
-  const [knownRates, planStale] = await Promise.all([
+  const [insideCables, knownRates, planStale] = await Promise.all([
+    freightFromShipmentStudy(prisma, inquiryId),
     knownRatesOf(header, containers),
     stamp
       ? Promise.all([loadFingerprintLines(prisma, inquiryId), stamp.record?.inputsHash ? currentContainerInputsHash(prisma, inquiryId) : null]).then(([lines, hash]) => stampIsStale(stamp, technicalDrumFingerprint(lines), hash))
@@ -82,9 +86,11 @@ export async function setQuotationFreight(inquiryId: string, body: unknown, acto
     .$transaction(async (tx) => {
       // The metadata also holds the path lock: change only this key, on the row as it is now.
       await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${version.id} FOR UPDATE`;
+      await assertStillWithCosting(tx, version.id);
       const header = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: version.id }, select: HEADER });
       const checked = checkFreightInput(body, containersOf(readContainerStudyStamp(header.commercialMetadata, version.id)));
       if (checked.ok === false) throw new QuotationFlowError(checked.error, 'VALIDATION_FAILED');
+      if (checked.freight && (await freightFromShipmentStudy(tx, version.id))) throw new QuotationFlowError('A shipment study already gave this quotation its freight. A second one is not added.', 'INVALID_STATE');
       const { [QUOTATION_FREIGHT_META_KEY]: _old, ...metadata } = record(header.commercialMetadata);
       const freight: QuotationFreight | null = checked.freight && {
         ...checked.freight,
@@ -101,7 +107,8 @@ export async function setQuotationFreight(inquiryId: string, body: unknown, acto
       await appendServerAuditTx(tx, {
         actorId: actor.id,
         actorName: by,
-        entity: 'CommercialInquiry',
+        // Not the quotation's own activity: Sales reads that, and the rates are Costing's.
+        entity: 'QuotationFreight',
         entityId: version.id,
         action: 'QUOTATION_FREIGHT_SET',
         oldValue: before ?? undefined,

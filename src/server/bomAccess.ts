@@ -6,6 +6,7 @@
  *  - The roles of BOM_ALSO_FOR_NOW.
  *  - Nobody else: Sales keeps the cost totals, a customer keeps the status of the calculation.
  */
+import { QUOTATION_FREIGHT_META_KEY, freightAmountOnly } from '../domain/costing/quotationFreight';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { BOM_SCRAP_META_KEY } from '../domain/costing/costSheetBomScrap';
 import { BOM_ROW_LABEL } from '../domain/nearestCable';
@@ -183,10 +184,10 @@ export function pendingCableFor<T extends { bomLines: unknown[] }>(actor: Reques
 function withoutScrapChoices(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutScrapChoices);
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== BOM_SCRAP_META_KEY).map(([key, item]) => [key, withoutScrapChoices(item)]));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== BOM_SCRAP_META_KEY).map(([key, item]) => [key, key === QUOTATION_FREIGHT_META_KEY ? freightAmountOnly(item) : withoutScrapChoices(item)]));
 }
 
-/** A commercial record for this reader. Costing's scrap choice is stored in the quotation's own metadata, by material code: Sales does not receive it, at any depth. */
+/** A commercial record for this reader. Costing's scrap choice is stored in the quotation's own metadata, by material code: Sales does not receive it, at any depth. Of the freight Sales reads the amount, not the rates. */
 export function commercialRecordFor<T>(actor: RequestActor, record: T): T {
   return bomClosedToSales(actor) ? (withoutScrapChoices(record) as T) : record;
 }

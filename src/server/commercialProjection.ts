@@ -1,5 +1,5 @@
 import { withoutLaggingState } from '../domain/lagging/laggingStorage';
-import { QUOTATION_FREIGHT_META_KEY, readQuotationFreight } from '../domain/costing/quotationFreight';
+import { QUOTATION_FREIGHT_META_KEY, freightAmountOnly } from '../domain/costing/quotationFreight';
 import { presentCustomerCostingFromLine } from '../domain/calculationCompleteness';
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
@@ -205,7 +205,7 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'supersededChangeSummary',
 ]);
 
-function customerCommercialMetadata(metadata: unknown): unknown {
+function customerCommercialMetadata(metadata: unknown, issued: boolean): unknown {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata ?? null;
   const source = metadata as Record<string, unknown>;
   const visible: Record<string, unknown> = {};
@@ -223,9 +223,9 @@ function customerCommercialMetadata(metadata: unknown): unknown {
       replyReason: request.replyReason,
     };
   }
-  // The freight the offer charges, as one amount: never the rates or who entered them.
-  const freight = readQuotationFreight(source);
-  if (freight) visible[QUOTATION_FREIGHT_META_KEY] = { mode: 'AMOUNT', currency: freight.currency, containers: [], total: freight.total };
+  // Once the offer is issued, the freight it charges, as one amount: never the rates or who entered them.
+  const freight = issued ? freightAmountOnly(source[QUOTATION_FREIGHT_META_KEY]) : null;
+  if (freight) visible[QUOTATION_FREIGHT_META_KEY] = freight;
   return visible;
 }
 
@@ -405,7 +405,10 @@ function customerInquiry(inquiry: Row): Row {
   const out = pick(inquiry, CUSTOMER_INQUIRY_FIELDS);
   // The container study page shows no freight figure to this reader (3F question 8).
   out.freightHidden = true;
-  if ('commercialMetadata' in inquiry) out.commercialMetadata = customerCommercialMetadata(inquiry.commercialMetadata);
+  if ('commercialMetadata' in inquiry) out.commercialMetadata = customerCommercialMetadata(
+      inquiry.commercialMetadata,
+      inquiry.status === 'QUOTED' || (Array.isArray(inquiry.quotations) && inquiry.quotations.some((q) => Boolean((q as Row).issuedAt)))
+    );
   projectNested(out, inquiry, 'attachments', (file) => pick(file, CUSTOMER_INQUIRY_FILE_FIELDS));
   projectNested(out, inquiry, 'lines', customerInquiryLine);
   projectNested(out, inquiry, 'quotations', (quotation) => {

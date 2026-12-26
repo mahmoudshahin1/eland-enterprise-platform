@@ -3,11 +3,12 @@
  * as a price typed in that quotation (quotationMissingPriceService), so it counts there at once and nowhere else until a
  * Costing manager approves it. Procurement reads the material, the note and the quotation's number: no cost, no quantity.
  */
+import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
 import { appendServerAuditTx } from '../serverAudit';
 import { displayInquiryNumber } from '../../domain/inquiryPortalLifecycle';
-import { bomPriceFromLookup } from '../../domain/costing/costPreviewPrices';
+import { bomPriceFromLookup, type BomPriceState } from '../../domain/costing/costPreviewPrices';
 import { TYPED_PRICE_CURRENCIES, checkTypedPrices, priceForQuotation, quotationPriceKey } from '../../domain/costing/quotationPrice';
 import { notificationPaths } from '../../domain/notificationTargets';
 import { normalizeCostingDate } from '../../services/costingRequestService';
@@ -43,6 +44,12 @@ async function tell(users: string[], roles: string[], actor: RequestActor, event
   }
 }
 
+type StoredPrice = Prisma.RawMaterialPriceGetPayload<object>;
+function priceStateOf(code: string, stored: readonly StoredPrice[], costingDate: Date, key: string): BomPriceState {
+  const prices = stored.map((p) => ({ ...p, price: p.price != null ? Number(p.price) : null }));
+  return bomPriceFromLookup(priceForQuotation(code, costingDate, prices, key), prices, costingDate).state;
+}
+
 /** Costing asks for the missing prices of the materials named. One already asked stays as it is. */
 export async function askForPrices(inquiryId: string, body: unknown, actor: RequestActor): Promise<{ asked: string[]; alreadyAsked: string[] }> {
   const version = await loadVersionToPrice(inquiryId, actor);
@@ -63,8 +70,7 @@ export async function askForPrices(inquiryId: string, body: unknown, actor: Requ
       const material = await tx.rawMaterial.findUnique({ where: { code }, include: { prices: { where: { status: 'ACTIVE', isCurrent: true } } } });
       if (!material) throw new QuotationFlowError(`${code} is not in Raw Materials. Add it there first.`, 'INVALID_STATE');
       if (metalOf(material)) throw new QuotationFlowError(`${code} is priced from the LME. Enter it in the metal prices.`, 'INVALID_STATE');
-      const prices = material.prices.map((p) => ({ ...p, price: p.price != null ? Number(p.price) : null }));
-      const { state } = bomPriceFromLookup(priceForQuotation(code, version.costingDate, prices, key), prices, version.costingDate);
+      const state = priceStateOf(code, material.prices, version.costingDate, key);
       if (state !== 'MISSING' && state !== 'EXPIRED') throw new QuotationFlowError(`${code} already has a price.`, 'INVALID_STATE');
       if (await tx.materialPriceRequest.findFirst({ where: { quotationKey: key, rawMaterialCode: code, status: 'OPEN' }, select: { id: true } })) {
         out.alreadyAsked.push(code);
@@ -77,7 +83,7 @@ export async function askForPrices(inquiryId: string, body: unknown, actor: Requ
     }
     if (out.asked.length) {
       await appendServerAuditTx(tx, {
-        actorId: actor.id, actorName: actor.name || actor.email, entity: 'CommercialInquiry', entityId: version.id, action: 'MATERIAL_PRICE_ASKED',
+        actorId: actor.id, actorName: actor.name || actor.email, entity: 'MaterialPriceRequest', entityId: version.id, action: 'MATERIAL_PRICE_ASKED',
         newValue: { materialCodes: out.asked, note: note || null }, message: `Prices of ${out.asked.join(', ')} asked from Procurement for quotation ${nameOfQuotation(version)}`,
       });
     }
@@ -121,7 +127,7 @@ export async function listPriceRequests(actor: RequestActor): Promise<{ currenci
 const DECIDED = 'This request was answered or cancelled a moment ago. Refresh the list.';
 
 /** Procurement's prices, one or several in one save: all of them, or none. */
-export async function answerPriceRequests(body: unknown, actor: RequestActor): Promise<{ answered: string[] }> {
+export async function answerPriceRequests(body: unknown, actor: RequestActor): Promise<{ answered: string[]; /** Priced elsewhere since they were asked: closed, nothing saved. */ notNeeded: string[] }> {
   requireProcurement(actor);
   const prisma = prismaOrThrow();
   const answers = Array.isArray(record(body).answers) ? (record(body).answers as unknown[]).map(record) : [];
@@ -141,10 +147,18 @@ export async function answerPriceRequests(body: unknown, actor: RequestActor): P
   checked.sort((a, b) => a.request.inquiryId.localeCompare(b.request.inquiryId) || a.request.rawMaterialCode.localeCompare(b.request.rawMaterialCode));
   const versionOf = ({ inquiry }: (typeof requests)[number]): PricedVersion => ({ ...inquiry, costingDate: new Date(normalizeCostingDate(inquiry.inquiryDate)) });
 
+  const notNeeded: string[] = [];
   const saved = await onQuotation({ id: checked[0].request.inquiryId }, async (tx) => {
     const out: Array<{ request: (typeof requests)[number]; row: Awaited<ReturnType<typeof saveTypedPriceTx>> }> = [];
     for (const { request, price } of checked) {
       await tx.$queryRaw`SELECT id FROM "CommercialInquiry" WHERE id = ${request.inquiryId} FOR UPDATE`;
+      // Priced in Raw Material Prices since it was asked: the request is closed, and the other prices are still saved.
+      const stored = await tx.rawMaterialPrice.findMany({ where: { rawMaterialCode: request.rawMaterialCode, status: 'ACTIVE', isCurrent: true } });
+      const state = priceStateOf(request.rawMaterialCode, stored, versionOf(request).costingDate, request.quotationKey);
+      if (state !== 'MISSING' && state !== 'EXPIRED' && (await tx.materialPriceRequest.updateMany({ where: { id: request.id, status: 'OPEN' }, data: { status: 'CANCELLED' } })).count === 1) {
+        notNeeded.push(request.rawMaterialCode);
+        continue;
+      }
       const taken = await tx.materialPriceRequest.updateMany({ where: { id: request.id, status: 'OPEN' }, data: { status: 'ANSWERED', answeredByName: actor.name || actor.email || 'Procurement', answeredAt: new Date() } });
       if (taken.count !== 1) throw new QuotationFlowError(DECIDED, 'CONFLICT');
       const row = await saveTypedPriceTx(tx, price, request.rawMaterialCode, versionOf(request), actor, 'PROCUREMENT');
@@ -161,7 +175,7 @@ export async function answerPriceRequests(body: unknown, actor: RequestActor): P
     await tell(own.map((s) => s.request.requestedByUserId), [], actor, PRICE_ANSWERED_EVENT, inquiryId, `Procurement gave ${own.length === 1 ? 'a price' : `${own.length} prices`} for ${nameOfQuotation(version)}`,
       `The price of ${own.map((s) => s.request.rawMaterialCode).join(', ')} is in quotation ${nameOfQuotation(version)}. Press Calculate to use it.`, notificationPaths.costingQuotation(inquiryId));
   }
-  return { answered: saved.map((s) => s.request.rawMaterialCode) };
+  return { answered: saved.map((s) => s.request.rawMaterialCode), notNeeded };
 }
 
 /** Procurement cannot supply a price: Costing reads why. */
@@ -180,7 +194,7 @@ export async function declinePriceRequest(requestId: string, body: unknown, acto
     });
     if (count !== 1) throw new QuotationFlowError(DECIDED, 'CONFLICT');
     await appendServerAuditTx(tx, {
-      actorId: actor.id, actorName: actor.name || actor.email, entity: 'CommercialInquiry', entityId: request.inquiryId, action: 'MATERIAL_PRICE_DECLINED',
+      actorId: actor.id, actorName: actor.name || actor.email, entity: 'MaterialPriceRequest', entityId: requestId, action: 'MATERIAL_PRICE_DECLINED',
       newValue: { materialCode: request.rawMaterialCode, reason }, message: `Procurement has no price for ${request.rawMaterialCode} (quotation ${name}): ${reason}`,
     });
   });

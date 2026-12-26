@@ -53,9 +53,9 @@ export const PriceRequestsPanel: React.FC<{ token: string }> = ({ token }) => {
       return;
     }
     void run(async () => {
-      const { answered } = await quotationFlowApi.answerPriceRequests(token, filled.map(({ code: _code, ...a }) => a));
+      const { answered, notNeeded = [] } = await quotationFlowApi.answerPriceRequests(token, filled.map(({ code: _code, ...a }) => a));
       setDrafts({});
-      return `Sent to Costing: ${answered.join(', ')}.`;
+      return [answered.length ? `Sent to Costing: ${answered.join(', ')}.` : '', notNeeded.length ? `Already priced, so not needed: ${notNeeded.join(', ')}.` : ''].filter(Boolean).join(' ');
     }, 'The prices could not be saved. Try again.');
   };
   const decline = () => {

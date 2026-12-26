@@ -32,7 +32,7 @@ describe('Add to master with a corrected BOM', { skip }, () => {
     await typeInto('New weight of 19990001', '95');
     assert.match(q('bom-edit-19990001')!.textContent!, /add up to 70 kg/);
     await page.click(q('cable-import-approve')!);
-    assert.deepEqual(sent[0], ['APPROVE', '', [], 'f', [{ rowId: 'r1', weightKgKm: '95', lines: [{ code: 'CU', description: 'Copper', quantity: '70', uom: 'kg' }] }]]);
+    assert.deepEqual(sent[0], ['APPROVE', '', [], 'f', [{ rowId: 'r1', weightKgKm: '95', lines: [{ code: 'CU', description: 'Copper', quantity: '70', uom: 'kg', stage: 'OTHER' }] }]]);
     await page.click(q('bom-edit-open-19990001')!);
     await page.click(q('bom-edit-cancel-19990001')!);
     await page.click(q('cable-import-approve')!);

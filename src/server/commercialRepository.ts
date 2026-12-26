@@ -1,4 +1,5 @@
 import { resolveInquiryProcess } from './inquiryProcessRepository';
+import { QUOTATION_FREIGHT_META_KEY } from '../domain/costing/quotationFreight';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
 import { Prisma, InquiryStatus, InquiryLineStatus, QuotationStatus } from '@prisma/client';
 import { lineToleranceLocksDrumTolerance, resolveLineTolerance } from '../domain/drumScheduleSummary';
@@ -344,6 +345,8 @@ export async function createInquiry(
     }
   }
   commercialMetadata.portalLifecycle = 'OPEN';
+  // Only Costing's own step writes the freight.
+  delete commercialMetadata[QUOTATION_FREIGHT_META_KEY];
   if (!customerName) customerName = actor.userType === 'customer' ? actor.name || 'Customer' : 'Energya Client';
   const incoterms = defaultNewInquiryIncoterm({
     explicitIncoterm: input.incoterms,
@@ -1267,8 +1270,10 @@ export async function updateInquiry(
       }
       if (nextCommercialMetadata) {
         const freshMeta = commercialMetadataRecord(fresh.commercialMetadata);
-        if (FLOW_LOCK_META_KEY in freshMeta) nextCommercialMetadata[FLOW_LOCK_META_KEY] = freshMeta[FLOW_LOCK_META_KEY];
-        else delete nextCommercialMetadata[FLOW_LOCK_META_KEY];
+        for (const key of [FLOW_LOCK_META_KEY, QUOTATION_FREIGHT_META_KEY]) {
+          if (key in freshMeta) nextCommercialMetadata[key] = freshMeta[key];
+          else delete nextCommercialMetadata[key];
+        }
       }
     }
     return tx.commercialInquiry.update({

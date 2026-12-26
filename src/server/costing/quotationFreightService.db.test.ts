@@ -1,4 +1,7 @@
 /** D8 on the database: the freight Costing enters is one line of the quotation and reaches the offer and the Sales Order once. */
+import { listInquiryActivity, updateInquiry } from '../commercialRepository';
+import { commercialRecordFor } from '../bomAccess';
+import { copyInquiryAsNew } from '../inquiryPortalLifecycleRepository';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
@@ -80,9 +83,18 @@ describe('the freight of a quotation at Costing', { skip: !hasDb && 'DATABASE_UR
     const offer = (await buildCurrentCommercialOfferDocument(quotation.id, people.sales))!;
     assert.deepEqual([offer.shipmentTotal, offer.productsTotal, offer.grandTotal], [3000, Number(quotation.sellingPrice), Math.round((Number(quotation.sellingPrice) + 3000) * 100) / 100]);
 
-    const order = await attachSalesOrderTraceRefs(prisma, { inquiryId: id, currency: 'USD', salesOrderNumber: 'SO-1', status: 'DRAFT', customerName: 'C', createdAt: new Date(), lines: [{ lineNumber: 1, itemDescription: 'Cable', quantity: 1, unitPrice: 1000, lineAmount: 1000 }] } as { inquiryId: string; currency: string });
-    const doc = buildSalesOrderDocument(order as never, { printedBy: 'x', printedAt: new Date() });
-    assert.deepEqual(doc.commercial.filter((f) => /Total|Freight/.test(f.label)).map((f) => f.value), ['1,000.00', '3,000.00', '4,000.00']);
+    const cables = Number(quotation.sellingPrice);
+    const orderOf = async (amount: number, agreementReleaseId: string | null = null) => {
+      const base = { inquiryId: id, currency: 'USD', agreementReleaseId, quotation: { inquiryId: id, sellingPrice: quotation.sellingPrice }, lines: [{ lineAmount: amount }] };
+      const refs = await attachSalesOrderTraceRefs(prisma, base);
+      const doc = buildSalesOrderDocument({ ...refs, salesOrderNumber: 'SO-1', status: 'DRAFT', customerName: 'C', createdAt: new Date(), lines: [{ lineNumber: 1, itemDescription: 'Cable', quantity: 1, unitPrice: amount, lineAmount: amount }] } as never, { printedBy: 'x', printedAt: new Date() });
+      return [refs.freightTotal, doc.commercial.some((f) => f.label.startsWith('Freight'))];
+    };
+    assert.deepEqual(await orderOf(cables), [3000, true], 'an order for the whole quotation');
+    assert.deepEqual([await orderOf(cables / 4), await orderOf(cables, 'release-1')], [[null, false], [null, false]], 'a part of it, or a release of an agreement, never carries the full freight');
+    assert.doesNotMatch(JSON.stringify(await listInquiryActivity(id, people.sales)), /QUOTATION_FREIGHT|1500/, 'Sales does not read the rates');
+    const asSales = commercialRecordFor(people.sales, { commercialMetadata: (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id } })).commercialMetadata }) as { commercialMetadata: Record<string, unknown> };
+    assert.deepEqual(asSales.commercialMetadata.quotationFreight, { mode: 'AMOUNT', currency: 'USD', containers: [], total: 3000 });
   });
 
   it('without a plan: one amount, none, or taken away; a changed plan and a new version are said', async () => {
@@ -107,6 +119,20 @@ describe('the freight of a quotation at Costing', { skip: !hasDb && 'DATABASE_UR
     const copy = await copyInquiryToNewVersion(planned, people.sales, { mode: 'STAFF' });
     const next = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: (copy as { id: string }).id } });
     assert.equal(quotationFreightTotal(next.commercialMetadata, 'USD'), 200, 'a new version keeps the freight; Costing is told where it came from');
+  });
+
+  it('only Costing\'s own step writes it: a header save neither changes nor erases it, and a new quotation starts without it', async () => {
+    const prisma = getPrisma()!;
+    const id = await withPlan('SAVE', 2, 1);
+    const old = (await prisma.commercialInquiry.findUniqueOrThrow({ where: { id } })).commercialMetadata as Record<string, unknown>;
+    await setQuotationFreight(id, { mode: 'AMOUNT', amount: '500' }, people.costing);
+    await updateInquiry(id, { commercialMetadata: old } as never, people.costing);
+    assert.equal((await freightOf(id)).total, 500, 'an older page saved its own copy');
+    await updateInquiry(id, { commercialMetadata: { ...old, quotationFreight: { mode: 'AMOUNT', currency: 'USD', total: 1, containers: [] } } } as never, people.costing);
+    assert.equal((await freightOf(id)).total, 500);
+    const copy = await copyInquiryAsNew(id, people.sales);
+    assert.equal(quotationFreightTotal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: copy.id } })).commercialMetadata), null);
+    await prisma.commercialInquiry.delete({ where: { id: copy.id } });
   });
 
   it('offers the rate of Shipping Rates for the destination and incoterm', async () => {

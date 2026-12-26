@@ -220,7 +220,7 @@ export async function getCostingPreview(inquiryId: string, actor: RequestActor):
   const metadata = (checks.inquiryMetadata ?? version.commercialMetadata ?? {}) as Record<string, unknown>;
   const bomVersionOf = new Map(checks.lines.map((l) => [l.lineId, l.computed?.request.bomVersion]));
   const { rates, priceEntry } = await withRatesAndPrices(version, metadata, lines, { metals, exchangeRates, bomVersionOf }, actor);
-  const freight = await loadCostPreviewFreight(version.id, checks.lines.some((l) => l.computed?.preview.freightIncluded === true));
+  const freight = await loadCostPreviewFreight(version.id);
   return {
     inquiryId: version.id,
     inquiryNumber: displayInquiryNumber(version),

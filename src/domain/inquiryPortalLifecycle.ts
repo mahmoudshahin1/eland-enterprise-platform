@@ -104,6 +104,8 @@ export const SERVER_OWNED_PORTAL_METADATA_KEYS = [
   'cancelNote',
   // Technical Office path: who may write this version. Written by the path's steps only.
   'quotationFlowLock',
+  // The freight of the quotation: written by Costing's own step only.
+  'quotationFreight',
   // Item 6: a renumbered quotation's old INQ numbers and renumber marks. Written by the renumber only: a
   // client value would show another quotation's activity or stop this one from being renumbered.
   ...SALES_QUOTATION_RENUMBER_META_KEYS,
@@ -459,7 +461,6 @@ export const STAFF_PRICED_METADATA_KEYS: readonly string[] = [
   'aluminiumPriceRate',
   'priceBasis',
   'shippingAmount',
-  'quotationFreight',
 ];
 
 /**
@@ -529,6 +530,7 @@ export function portalVersionLabel(versionNo?: number | null): string {
 }
 
 const COPY_METADATA_DENY = new Set([
+  'quotationFreight',
   KEPT_SALES_PRICE_TERMS_KEY,
   'headerLocked',
   'salesRequestCancelledByCustomer',

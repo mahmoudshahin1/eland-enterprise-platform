@@ -17,6 +17,7 @@
  * Writes only CRM tables (and, on lead conversion, one inactive prospect Customer record). Never writes
  * inquiries, quotations, orders, costing or pricing.
  */
+import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { Router } from 'express';
 import { DRAFT_QUOTATION_NUMBER_PREFIX, internalOfferNumberLabel } from '../domain/quotationDraftNumber';
 import type { PrismaClient } from '@prisma/client';
@@ -254,9 +255,10 @@ crmModuleRouter.get('/opportunities/:id', async (req, res) => {
       },
     });
     if (!o) throw issue('NOT_FOUND', 'Opportunity not found.');
-    const inquiry = o.inquiryId
-      ? await prisma.commercialInquiry.findUnique({ where: { id: o.inquiryId }, select: { id: true, inquiryNumber: true, status: true, projectName: true, currency: true } })
+    const found = o.inquiryId
+      ? await prisma.commercialInquiry.findUnique({ where: { id: o.inquiryId }, select: { id: true, inquiryNumber: true, status: true, projectName: true, currency: true, commercialMetadata: true } })
       : null;
+    const { commercialMetadata, ...inquiry } = found ?? { commercialMetadata: null };
     const quotations = o.inquiryId
       ? await prisma.commercialQuotation.findMany({
           where: { inquiryId: o.inquiryId },
@@ -267,8 +269,8 @@ crmModuleRouter.get('/opportunities/:id', async (req, res) => {
     const finance = await prisma.customerFinanceSnapshot.findFirst({ where: { customerId: o.customerId }, orderBy: [{ asOfDate: 'desc' }, { createdAt: 'desc' }] });
     res.json({
       opportunity: { ...o, estimatedValue: toNum(o.estimatedValue), priceGapPct: toNum(o.priceGapPct), effectiveProbability: stageProbability(o.stage, o.probability, settings) },
-      inquiry,
-      quotations: quotations.map((q) => ({ ...q, quotationNumber: internalOfferNumberLabel(q), sellingPrice: toNum(q.sellingPrice) })),
+      inquiry: found && inquiry,
+      quotations: quotations.map((q) => ({ ...q, quotationNumber: internalOfferNumberLabel(q), sellingPrice: q.sellingPrice == null ? toNum(q.sellingPrice) : Number(q.sellingPrice) + (quotationFreightTotal(commercialMetadata, q.currency) ?? 0) })),
       finance: finance ? financeView(finance) : null,
       settings,
     });
