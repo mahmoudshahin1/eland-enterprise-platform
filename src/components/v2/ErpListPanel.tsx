@@ -1,10 +1,8 @@
-/**
- * Reusable ERP list pattern — filterable table chrome for V2 master/transaction surfaces.
- * Typed columns only; no drag-drop form builder.
- */
-
+/** A list of the V2 pages: title, search, tools and one table. */
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
+import { Button, Card, Input, LoadingState, PermissionState, Table, TBody, Td, Th, THead, Tr } from '../ui';
+import { shouldOpenOnRowClick } from '../ui/rowClick';
 
 export interface ErpListColumn<T> {
   id: string;
@@ -12,6 +10,8 @@ export interface ErpListColumn<T> {
   accessor: (row: T) => React.ReactNode;
   sortable?: boolean;
   className?: string;
+  /** A figure column: right-aligned. */
+  numeric?: boolean;
 }
 
 export interface ErpListPanelProps<T> {
@@ -24,9 +24,13 @@ export interface ErpListPanelProps<T> {
   searchFilter?: (row: T, q: string) => boolean;
   primaryAction?: { label: string; onClick: () => void; disabled?: boolean };
   emptyMessage?: string;
+  /** Said in place of the empty message while the rows are on their way. */
+  loadingMessage?: string | null;
   permissionDenied?: boolean;
   toolbarExtra?: React.ReactNode;
   onRowClick?: (row: T) => void;
+  /** The key of the row that is open beside the list. */
+  selectedKey?: string | null;
 }
 
 export function ErpListPanel<T>({
@@ -39,9 +43,11 @@ export function ErpListPanel<T>({
   searchFilter,
   primaryAction,
   emptyMessage = 'No rows.',
+  loadingMessage,
   permissionDenied,
   toolbarExtra,
   onRowClick,
+  selectedKey,
 }: ErpListPanelProps<T>) {
   const [q, setQ] = useState('');
   const filtered = useMemo(() => {
@@ -50,83 +56,78 @@ export function ErpListPanel<T>({
     return rows.filter((r) => searchFilter(r, query));
   }, [rows, q, searchFilter]);
 
-  if (permissionDenied) {
-    return (
-      <div className="border border-amber-200 bg-amber-50 px-4 py-6 text-sm text-amber-900">
-        You do not have permission to view this list (403). Effective Access is authoritative.
-      </div>
-    );
-  }
+  if (permissionDenied) return <PermissionState moduleName={title} />;
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-ink">{title}</h2>
-          {subtitle && <p className="text-sm text-slate-600 mt-0.5">{subtitle}</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {toolbarExtra}
+    <Card
+      flushBody
+      className="overflow-hidden"
+      title={title}
+      subtitle={subtitle}
+      action={
+        primaryAction && (
+          <Button size="sm" onClick={primaryAction.onClick} disabled={primaryAction.disabled}>
+            {primaryAction.label}
+          </Button>
+        )
+      }
+      footer={<p className="eq-muted">{filtered.length} row(s)</p>}
+    >
+      {(searchFilter || toolbarExtra) && (
+        <div className="flex flex-wrap items-center gap-2.5 px-[18px] pt-3">
           {searchFilter && (
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="pl-8 pr-3 py-1.5 text-sm border border-slate-300 bg-white min-w-[12rem]"
-              />
+            <div className="relative min-w-0 flex-1 basis-56 sm:max-w-xs">
+              <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+              <Input type="search" aria-label={`Search ${title.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPlaceholder} className="ps-9" />
             </div>
           )}
-          {primaryAction && (
-            <button
-              type="button"
-              onClick={primaryAction.onClick}
-              disabled={primaryAction.disabled}
-              className="px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-              style={{ backgroundColor: '#002f60' }}
-            >
-              {primaryAction.label}
-            </button>
-          )}
+          {toolbarExtra}
         </div>
-      </div>
-      <div className="border border-slate-200 overflow-auto">
-        <table className="min-w-full text-sm">
-          <thead className="bg-brand-surface text-left text-xs text-slate-500">
-            <tr>
-              {columns.map((c) => (
-                <th key={c.id} className={`px-3 py-2 font-semibold ${c.className || ''}`}>
-                  {c.header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((row) => (
-              <tr
-                key={rowKey(row)}
-                className={`border-t border-slate-100 ${onRowClick ? 'cursor-pointer hover:bg-slate-50' : ''}`}
-                onClick={() => onRowClick?.(row)}
-              >
-                {columns.map((c) => (
-                  <td key={c.id} className={`px-3 py-2 text-slate-800 ${c.className || ''}`}>
-                    {c.accessor(row)}
-                  </td>
-                ))}
-              </tr>
+      )}
+      <Table className="mt-3 !border-0 !shadow-none">
+        <THead>
+          <Tr>
+            {columns.map((c) => (
+              <Th key={c.id} numeric={c.numeric} className={c.className}>
+                {c.header}
+              </Th>
             ))}
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan={columns.length} className="px-3 py-8 text-center text-slate-500">
-                  {emptyMessage}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="text-xs text-slate-500">{filtered.length} row(s)</div>
-    </div>
+          </Tr>
+        </THead>
+        <TBody>
+          {filtered.map((row) => {
+            const key = rowKey(row);
+            const selected = selectedKey === key;
+            return (
+              <Tr
+                key={key}
+                aria-selected={onRowClick ? selected : undefined}
+                className={`${onRowClick ? 'cursor-pointer hover:bg-brand-50' : ''} ${selected ? 'bg-tint' : ''}`.trim()}
+                onClick={onRowClick ? (event) => shouldOpenOnRowClick(event) && onRowClick(row) : undefined}
+              >
+                {columns.map((c, i) => (
+                  <Td key={c.id} numeric={c.numeric} className={c.className}>
+                    {onRowClick && i === 0 ? (
+                      <button type="button" className="eq-link" onClick={() => onRowClick(row)}>
+                        {c.accessor(row)}
+                      </button>
+                    ) : (
+                      c.accessor(row)
+                    )}
+                  </Td>
+                ))}
+              </Tr>
+            );
+          })}
+          {filtered.length === 0 && (
+            <Tr>
+              <Td colSpan={columns.length}>
+                {loadingMessage ? <LoadingState inline text={loadingMessage} className="justify-center py-6" /> : <p className="py-6 text-center text-muted">{emptyMessage}</p>}
+              </Td>
+            </Tr>
+          )}
+        </TBody>
+      </Table>
+    </Card>
   );
 }

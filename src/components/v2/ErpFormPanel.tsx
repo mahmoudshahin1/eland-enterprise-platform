@@ -1,9 +1,7 @@
-/**
- * Reusable ERP form pattern driven by PlatformFieldMetadata.
- * Typed relational forms — NOT a drag-drop / EAV form builder.
- */
-
-import React, { useMemo } from 'react';
+/** A form of the V2 pages, drawn from the descriptions of its fields. */
+import React, { useId, useMemo } from 'react';
+import { Check } from 'lucide-react';
+import { Button, Card, ErrorState, Field, Input, PermissionState } from '../ui';
 import type { PlatformFieldMetadata } from '../../platform/metadata/metadataService';
 
 export interface ErpFormPanelProps {
@@ -51,14 +49,7 @@ export function ErpFormPanel({
     return [...filtered].sort((a, b) => a.displayOrder - b.displayOrder);
   }, [fields, visibleFieldFilter]);
 
-  if (permissionDenied) {
-    return (
-      <div className="border border-amber-200 bg-amber-50 px-4 py-6 text-sm text-amber-900">
-        You do not have permission to open this form (403).
-      </div>
-    );
-  }
-
+  const formId = useId();
   const sections = useMemo(() => {
     const map = new Map<string, PlatformFieldMetadata[]>();
     for (const f of visible) {
@@ -69,83 +60,78 @@ export function ErpFormPanel({
     return [...map.entries()];
   }, [visible]);
 
+  if (permissionDenied) return <PermissionState moduleName={title} />;
+
   return (
-    <div className="space-y-4 max-w-3xl">
-      <div>
-        <h2 className="text-lg font-semibold text-ink">{title}</h2>
-        {subtitle && <p className="text-sm text-slate-600 mt-0.5">{subtitle}</p>}
-        <p className="text-[11px] text-slate-450 mt-1 text-slate-500">
-          Metadata source: PlatformFieldDefinition overlays code manifests — not EAV storage.
-        </p>
-      </div>
-      {error && <p className="text-sm text-red-700">{error}</p>}
-      <form
-        className="space-y-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit?.();
-        }}
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit?.();
+      }}
+    >
+      <Card
+        title={title}
+        subtitle={subtitle}
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="eq-muted min-w-0 flex-1 basis-48">Metadata source: PlatformFieldDefinition overlays code manifests — not EAV storage.</p>
+            {onSubmit && !readOnly && (
+              <Button type="submit" leadingIcon={Check} disabled={busy}>
+                {busy ? 'Saving…' : submitLabel}
+              </Button>
+            )}
+          </div>
+        }
       >
-        {sections.map(([section, sectionFields]) => (
-          <fieldset key={section} className="border border-slate-200 p-4 space-y-3">
-            <legend className="px-1 text-xs font-semibold text-slate-500">
-              {section}
-            </legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {sectionFields.map((f) => {
-                const locked = readOnly || f.readOnly;
-                const inputType = coerceInputType(f.dataType);
-                const value = values[f.fieldCode];
-                if (inputType === 'checkbox') {
+        <div className="space-y-5">
+          {error && <ErrorState title="The last step failed" message={error} />}
+          {sections.map(([section, sectionFields]) => (
+            <fieldset key={section} className="min-w-0">
+              <legend className="mb-3 text-[13px] font-semibold text-muted">{section}</legend>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+                {sectionFields.map((f) => {
+                  const locked = readOnly || f.readOnly;
+                  const inputType = coerceInputType(f.dataType);
+                  const value = values[f.fieldCode];
+                  const inputId = `${formId}-${f.fieldCode}`;
+                  if (inputType === 'checkbox') {
+                    return (
+                      <label key={f.fieldCode} className="flex items-center gap-2 text-[14px] font-semibold text-ink sm:col-span-2 xl:col-span-1">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4"
+                          checked={Boolean(value)}
+                          disabled={locked}
+                          onChange={(e) => onChange(f.fieldCode, e.target.checked)}
+                        />
+                        {f.label}
+                        {f.required && <span className="text-error-500">*</span>}
+                      </label>
+                    );
+                  }
                   return (
-                    <label key={f.fieldCode} className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(value)}
+                    <Field key={f.fieldCode} label={f.label} required={f.required} htmlFor={inputId}>
+                      <Input
+                        id={inputId}
+                        type={inputType}
+                        value={value == null ? '' : String(value)}
                         disabled={locked}
-                        onChange={(e) => onChange(f.fieldCode, e.target.checked)}
+                        required={f.required}
+                        onChange={(e) =>
+                          onChange(
+                            f.fieldCode,
+                            inputType === 'number' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value
+                          )
+                        }
                       />
-                      {f.label}
-                      {f.required && <span className="text-red-600">*</span>}
-                    </label>
+                    </Field>
                   );
-                }
-                return (
-                  <label key={f.fieldCode} className="text-sm text-slate-700 block">
-                    <span className="font-medium">
-                      {f.label}
-                      {f.required && <span className="text-red-600"> *</span>}
-                    </span>
-                    <input
-                      type={inputType}
-                      className="mt-1 w-full border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50"
-                      value={value == null ? '' : String(value)}
-                      disabled={locked}
-                      required={f.required}
-                      onChange={(e) =>
-                        onChange(
-                          f.fieldCode,
-                          inputType === 'number' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value
-                        )
-                      }
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-        ))}
-        {onSubmit && !readOnly && (
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: '#002f60' }}
-          >
-            {busy ? 'Saving…' : submitLabel}
-          </button>
-        )}
-      </form>
-    </div>
+                })}
+              </div>
+            </fieldset>
+          ))}
+        </div>
+      </Card>
+    </form>
   );
 }

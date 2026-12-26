@@ -1,13 +1,11 @@
-/**
- * Master Data IA — ownership surfaces (owning module / entity / permissions / scope).
- */
-
+/** Which module owns which record, and where it is kept. */
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ownershipSurfaceRows } from '../../platform/moduleIa';
+import { Badge, PageHeader, Select } from '../ui';
 import { ErpListPanel } from './ErpListPanel';
-
-const VERMILION = '#E10600';
+import { V1InternalLink } from './v2Parts';
+import { V2Navigator } from './V2Navigator';
 
 type OwnershipSurfaceRow = ReturnType<typeof ownershipSurfaceRows>[number];
 
@@ -26,17 +24,19 @@ export function MasterDataOwnershipPanel() {
   );
 
   return (
-    <div className="space-y-4">
-      <div>
-        <p className="text-xs font-semibold" style={{ color: VERMILION }}>
-          Master Data IA
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold text-ink">Ownership surfaces</h1>
-        <p className="mt-1 text-sm text-slate-600 max-w-3xl">
-          Write ownership is exclusive to the owning module. Reads go through published APIs.
-          Frozen rows stay frozen (fulfillment + CostingMetalCostComponent).
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Ownership surfaces"
+        description={
+          <>
+            Write ownership is exclusive to the owning module. Reads go through published APIs. Frozen rows stay frozen (fulfillment + CostingMetalCostComponent).
+            <span className="mt-2 block">
+              <Badge tone="info">Master Data IA</Badge>
+            </span>
+          </>
+        }
+        actions={<V1InternalLink />}
+      />
 
       <ErpListPanel<OwnershipSurfaceRow>
         title="Owned entities"
@@ -50,8 +50,9 @@ export function MasterDataOwnershipPanel() {
           (r.notes || '').toLowerCase().includes(q)
         }
         toolbarExtra={
-          <select
-            className="border border-slate-300 text-sm px-2 py-1.5"
+          <Select
+            aria-label="Owner module"
+            className="!w-auto"
             value={moduleFilter}
             onChange={(e) => setModuleFilter(e.target.value)}
           >
@@ -61,36 +62,40 @@ export function MasterDataOwnershipPanel() {
                 {m}
               </option>
             ))}
-          </select>
+          </Select>
         }
         columns={[
-          { id: 'entity', header: 'Entity', accessor: (r) => r.entity },
+          { id: 'entity', header: 'Entity', accessor: (r) => <span className="font-semibold">{r.entity}</span> },
           { id: 'owner', header: 'Owner module', accessor: (r) => r.ownerModuleId },
           {
             id: 'apis',
             header: 'Write APIs',
             accessor: (r) => (
-              <span className="font-mono text-[11px]">{r.writeApiPrefixes.join(', ')}</span>
+              <>
+                {r.writeApiPrefixes.map((prefix, i) => (
+                  <span key={prefix} className={`block ${i > 0 ? 'text-[13px] text-muted' : ''}`}>
+                    {prefix}
+                  </span>
+                ))}
+              </>
             ),
           },
           {
             id: 'perms',
             header: 'Permissions',
-            accessor: (r) => (
-              <span className="text-[11px]">{r.permissions.slice(0, 2).join(', ') || '—'}</span>
-            ),
+            accessor: (r) => r.permissions.slice(0, 2).join(', ') || '—',
           },
           {
             id: 'frozen',
             header: 'Frozen',
-            accessor: (r) => (r.frozen ? 'YES' : '—'),
+            accessor: (r) => (r.frozen ? <Badge tone="info">YES</Badge> : '—'),
           },
           {
             id: 'path',
             header: 'V2 surface',
             accessor: (r) =>
               r.displayPath ? (
-                <Link to={r.displayPath} className="text-accent-700 text-xs hover:underline">
+                <Link to={r.displayPath} className="eq-link">
                   Open
                 </Link>
               ) : (
@@ -99,6 +104,7 @@ export function MasterDataOwnershipPanel() {
           },
         ]}
       />
+      <V2Navigator wide />
     </div>
   );
 }
