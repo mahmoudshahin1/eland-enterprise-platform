@@ -3220,7 +3220,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             {/* Item 9.5: the cable lines use the shared calm table (.eq-table), no styling of their own. */}
             <div className="eq-panel overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="eq-table min-w-[900px]">
+                <table className="eq-table min-w-[900px] [&_td]:px-2 [&_th]:px-2">
                   <thead>
                     <tr>
                       {!salesReadsLines && <th scope="col" className="w-10 text-center">
@@ -3236,10 +3236,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             {col.label}
                           </th>
                         ))}
-                      {visibleLineColumns.some((col) => col.id === 'attachments') && (
-                        <th scope="col" className="text-center w-36">TDS / Technical Offer</th>
-                      )}
-                      {!salesReadsLines && <th scope="col" className="eq-num w-20">Actions</th>}
+                      {!salesReadsLines && <th scope="col" className="eq-num w-20 sticky right-0 border-l border-line">Actions</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -3300,7 +3297,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 key={col.id}
                                 className={
                                   col.id === 'cableDescription'
-                                    ? 'min-w-[260px] max-w-[360px] whitespace-normal break-words'
+                                    ? 'min-w-[200px] max-w-[360px] whitespace-normal break-words'
                                     : `whitespace-nowrap ${col.dataType === 'number' ? 'eq-num' : ''}`
                                 }
                               >
@@ -3318,6 +3315,17 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                   </button>
                                 ) : null}
                                 <div className={col.id === 'drumType' ? 'mt-1 text-[12px]' : undefined}>{lineCell(line, col.id)}</div>
+                                {col.id === 'cableDescription' && visibleLineColumns.some((c) => c.id === 'attachments') && (
+                                  <div className="mt-1">
+                                    <InquiryLineAttachmentsCell
+                                      inquiryId={inquiry.id}
+                                      line={line}
+                                      jwtToken={jwtToken}
+                                      canEdit={canEditLineAttachments && isEditable}
+                                      onChanged={() => void load()}
+                                    />
+                                  </div>
+                                )}
                                 {tucked(col.id).length > 0 && (
                                   <div className="text-[12px] font-normal text-muted">
                                     {tucked(col.id).map((extra, index) => (
@@ -3330,18 +3338,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 )}
                               </td>
                             ))}
-                          {visibleLineColumns.some((col) => col.id === 'attachments') && (
-                            <td className="text-center">
-                              <InquiryLineAttachmentsCell
-                                inquiryId={inquiry.id}
-                                line={line}
-                                jwtToken={jwtToken}
-                                canEdit={canEditLineAttachments && isEditable}
-                                onChanged={() => void load()}
-                              />
-                            </td>
-                          )}
-                          {!salesReadsLines && <td className="eq-num whitespace-nowrap">
+                          {!salesReadsLines && <td className="eq-num whitespace-nowrap sticky right-0 z-[1] bg-white border-l border-line">
                             {canEditLines ? (
                               <div className="flex items-center justify-end gap-1">
                                 <button
@@ -3352,6 +3349,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
+                                {!tableColumns.some((col) => col.id === 'drumType') && (
                                 <button
                                   type="button"
                                   onClick={() => setScheduleLineId(line.id)}
@@ -3360,6 +3358,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 >
                                   <Scissors className="h-3.5 w-3.5" />
                                 </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => void deleteLine(line.id)}
