@@ -132,6 +132,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Order release"
+        breadcrumbs={[{ label: 'Home' }, { label: 'Order Release' }]}
         description="After the customer accepts: check the PO, release financially, then hand over to production planning. Every step and override is kept in the audit trail."
         actions={
           <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={() => void loadQueue()}>
@@ -154,7 +155,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
               setStage(s);
               setSelected(null);
             }}
-            className={`px-4 py-2 text-[14px] border-b-2 -mb-px ${stage === s ? 'border-accent-500 text-ink font-semibold' : 'border-transparent text-muted'}`}
+            className={`px-4 py-2 text-[14px] border-b-2 -mb-px ${stage === s ? 'border-brand-500 text-brand-500 font-semibold' : 'border-transparent text-muted'}`}
           >
             {RELEASE_STAGE_LABEL[s]} <span className="tabular-nums">({queue?.counts?.[s] ?? 0})</span>
           </button>
@@ -172,15 +173,15 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
             ) : (
               rows.map((r) => (
                 <Tr key={r.salesOrderId} tone={rowTone({ late: r.late, returned: Boolean(r.returnedReason) })}>
-                  <Td><strong className="font-semibold">{r.salesOrderNumber}</strong><SalesOrderRevisionMarks salesOrderNumber={r.salesOrderNumber} revisionNo={r.revisionNo} amendmentPending={r.amendmentPending} />{r.returnedReason ? <div className="text-returned">Returned: {r.returnedReason}</div> : null}</Td>
+                  <Td><strong className="block font-semibold">{r.salesOrderNumber}</strong><SalesOrderRevisionMarks salesOrderNumber={r.salesOrderNumber} revisionNo={r.revisionNo} amendmentPending={r.amendmentPending} />{r.returnedReason ? <div className="text-returned">Returned: {r.returnedReason}</div> : null}</Td>
                   <Td>{r.customerName}</Td>
                   {showMoney ? <Td numeric>{money(r.totalValue, r.currency)}</Td> : null}
-                  <Td>{r.totalQuantityKm ?? '—'} km · {r.lineCount} lines</Td>
+                  <Td>{r.totalQuantityKm ?? '—'} km · {r.lineCount} {r.lineCount === 1 ? 'line' : 'lines'}</Td>
                   <Td>{r.owner}</Td>
                   <Td>
                     <Badge tone={r.late ? 'late' : 'neutral'}>{formatDuration(r.hoursInStage)}{r.late ? ' · late' : ''}</Badge>
                   </Td>
-                  <Td><button type="button" className="eq-btn2" onClick={() => setSelected(r.salesOrderId)} aria-label={`Open ${r.salesOrderNumber}`}>Open</button></Td>
+                  <Td><button type="button" className="eq-btn2 !bg-tint" onClick={() => setSelected(r.salesOrderId)} aria-label={`Open ${r.salesOrderNumber}`}>Open</button></Td>
                 </Tr>
               ))
             )}
