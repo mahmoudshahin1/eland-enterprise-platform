@@ -52,7 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNotificationOpen,
   customerBranding,
 }) => {
-  const { currentUser, openLoginModal, logout } = useAuth();
+  const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const showTourGuide = useCustomerTourGuideVisible();
@@ -252,7 +252,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
               ) : (
                 <button
-                  onClick={() => openLoginModal('login')}
+                  onClick={() => navigate('/login')}
                   className="eq-btn"
                 >
                   <KeyRound className="h-3.5 w-3.5" />

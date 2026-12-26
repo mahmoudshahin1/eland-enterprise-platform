@@ -14,7 +14,6 @@ import { resolveNotificationTarget } from './domain/notificationNavigation';
 import { liveTopics } from './domain/liveTopics';
 import { createLiveRefresh } from './services/live/liveRefresh';
 import { useLiveConnection } from './services/live/useLiveRefresh';
-import { LoginModal } from './components/auth/LoginModal';
 import LoginPage from './auth/LoginPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { LOGIN_PATHS, UNIFIED_LOGIN_PATH, platformModeForUser } from './auth/loginRoutes';
@@ -469,8 +468,6 @@ function AppContent() {
           }
         />
       </Routes>
-      {/* Overlay login (Navbar / AccessRestricted); standalone page login is LoginPage */}
-      <LoginModal />
     </>
   );
 }

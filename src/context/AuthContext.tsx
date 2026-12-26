@@ -25,11 +25,8 @@ interface AuthContextType {
   refreshToken: string | null;
   decodedClaims: JwtTokenClaims | null;
   isSessionReady: boolean;
-  isLoginModalOpen: boolean;
   activeAuthView: 'login' | 'register' | 'forgot_password' | 'reset_password' | 'role_management' | 'dotnet_code';
   setActiveAuthView: (view: 'login' | 'register' | 'forgot_password' | 'reset_password' | 'role_management' | 'dotnet_code') => void;
-  openLoginModal: (view?: 'login' | 'register' | 'forgot_password' | 'reset_password' | 'role_management' | 'dotnet_code') => void;
-  closeLoginModal: () => void;
   loginWithJwt: (
     email: string,
     password: string,
@@ -61,7 +58,6 @@ function applyAuthResponse(
     setRefreshToken: (v: string | null) => void;
     setCurrentUser: (v: UserAccount | null) => void;
     setDecodedClaims: (v: JwtTokenClaims | null) => void;
-    setIsLoginModalOpen: (v: boolean) => void;
   }
 ) {
   setters.setJwtToken(data.accessToken);
@@ -69,7 +65,6 @@ function applyAuthResponse(
   setters.setCurrentUser(data.user);
   setters.setDecodedClaims(data.claims || null);
   persistAuthTokens(data.accessToken, data.refreshToken, rememberMe);
-  setters.setIsLoginModalOpen(false);
 }
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -84,7 +79,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [decodedClaims, setDecodedClaims] = useState<JwtTokenClaims | null>(null);
   const [isSessionReady, setIsSessionReady] = useState<boolean>(() => !readAccessToken() && !readRefreshToken());
 
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
   const [activeAuthView, setActiveAuthView] = useState<'login' | 'register' | 'forgot_password' | 'reset_password' | 'role_management' | 'dotnet_code'>('login');
 
   const clearLocalSession = useCallback(() => {
@@ -94,7 +88,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setCurrentUser(null);
     setDecodedClaims(null);
     setActiveAuthView('login');
-    setIsLoginModalOpen(false);
   }, []);
 
   const refreshJwtToken = useCallback(async (): Promise<boolean> => {
@@ -124,7 +117,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setRefreshToken,
           setCurrentUser,
           setDecodedClaims,
-          setIsLoginModalOpen,
         });
         return true;
       }
@@ -275,13 +267,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsSessionReady(true);
   };
 
-  const openLoginModal = (view = 'login') => {
-    setActiveAuthView(view as 'login' | 'register' | 'forgot_password' | 'reset_password' | 'role_management' | 'dotnet_code');
-    setIsLoginModalOpen(true);
-  };
-
-  const closeLoginModal = () => setIsLoginModalOpen(false);
-
   const loginWithJwt = async (email: string, password: string, rememberMe = true) => {
     try {
       const res = await fetch('/api/auth/login', {
@@ -296,7 +281,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setRefreshToken,
           setCurrentUser,
           setDecodedClaims,
-          setIsLoginModalOpen,
         });
         return { success: true, message: data.message, user: data.user as UserAccount };
       }
@@ -323,7 +307,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setRefreshToken,
           setCurrentUser,
           setDecodedClaims,
-          setIsLoginModalOpen,
         });
         setUsersList((prev) => [data.user, ...prev]);
         return { success: true, message: data.message };
@@ -404,7 +387,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setJwtToken(null);
     setRefreshToken(null);
     setDecodedClaims(null);
-    setIsLoginModalOpen(false);
   };
 
   const addUser = (newUser: Omit<UserAccount, 'id'>) => {
@@ -487,11 +469,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         refreshToken,
         decodedClaims,
         isSessionReady,
-        isLoginModalOpen,
         activeAuthView,
         setActiveAuthView,
-        openLoginModal,
-        closeLoginModal,
         loginWithJwt,
         registerWithJwt,
         forgotPasswordJwt,

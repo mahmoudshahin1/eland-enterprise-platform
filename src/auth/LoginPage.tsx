@@ -93,9 +93,7 @@ export default function LoginPage() {
       <main className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center px-4 py-10">
         <BrandLogo className="mx-auto h-20 w-auto" alt="Energya Cables / elsewedy HELAL" />
         {showForgotPassword ? (
-          <div className="mt-6 rounded-panel bg-brand-900 p-5 text-white">
-            <ForgotPasswordForm onSwitchToLogin={() => setActiveAuthView('login')} />
-          </div>
+          <ForgotPasswordForm onSwitchToLogin={() => setActiveAuthView('login')} />
         ) : (
           <>
             <h1 className="eq-h1 mt-6 text-center">Sign in to your account</h1>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { roleDisplayName } from '../../domain/userProfileView';
 import { Button } from '../ui/Button';
@@ -13,7 +14,13 @@ interface AccessRestrictedProps {
 
 /** Shown in place of a page the signed-in person has no right to open. */
 export const AccessRestricted: React.FC<AccessRestrictedProps> = ({ moduleName, requiredRole }) => {
-  const { currentUser, openLoginModal } = useAuth();
+  const { currentUser, logout } = useAuth();
+  const navigate = useNavigate();
+  // The sign-in page sends a signed-in person home, so the session ends first.
+  const switchAccount = async () => {
+    await logout();
+    navigate('/login');
+  };
 
   return (
     <div className="max-w-3xl">
@@ -24,7 +31,7 @@ export const AccessRestricted: React.FC<AccessRestrictedProps> = ({ moduleName, 
       <Card
         footer={
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => openLoginModal()}>Switch account</Button>
+            <Button onClick={() => void switchAccount()}>Switch account</Button>
             <Button variant="secondary" onClick={() => window.history.back()}>
               Back
             </Button>
