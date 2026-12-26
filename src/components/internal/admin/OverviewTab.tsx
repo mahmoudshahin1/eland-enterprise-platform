@@ -31,13 +31,7 @@ const Figures: React.FC<{ summary: any; pictures?: boolean; onOpenUsers?: (statu
   );
 };
 
-const ACTION_ICON: Record<string, React.ElementType> = {
-  ASSIGN_ROLE: Users,
-  LOCK_USER: Lock,
-  RESET_PASSWORD: KeyRound,
-  CREATE_USER: Plus,
-  CREATE_ROLE: Plus,
-};
+const ACTION_ICON: Record<string, React.ElementType> = { ASSIGN_ROLE: Users, LOCK_USER: Lock, RESET_PASSWORD: KeyRound, CREATE_USER: Plus, CREATE_ROLE: Plus };
 
 const Line: React.FC<{ mark: React.ReactNode; name: string; detail: string }> = ({ mark, name, detail }) => (
   <li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-2.5 first:border-t-0">
