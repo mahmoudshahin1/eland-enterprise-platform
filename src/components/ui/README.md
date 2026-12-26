@@ -7,15 +7,14 @@ icons, mobile bottom nav).
 
 > **P1.5-02A:** existing primitives (`Button`, `Badge`, `Form`, `Table`, `Modal`,
 > `MobileBottomNav`, …) are **already used by some V1 screens** — do not restyle
-> them. New Stepper / SnapshotBanner / ValidationSummary / PermissionState /
-> EmptyState / ErrorState are **unwired**. CostingUiPrimitives stay costing-owned.
+> them. New Stepper / PermissionState / EmptyState / ErrorState are **unwired**. CostingUiPrimitives stay costing-owned.
 > Do not replace `public/logo.png` or delete unused `public/brand/*.svg` in this
 > increment.
 
 ## Import surface
 
 ```ts
-import { Button, Card, StatCard, Badge, Table, Field, Modal, PageHeader, Tabs, MobileBottomNav, Stepper, SnapshotBanner, ValidationSummary, PermissionState, EmptyState, ErrorState, icons, responsive } from '../ui';
+import { Button, Card, StatCard, Badge, Table, Field, Modal, PageHeader, Tabs, MobileBottomNav, Stepper, PermissionState, EmptyState, ErrorState } from '../ui';
 ```
 
 ## What's here
@@ -32,11 +31,7 @@ import { Button, Card, StatCard, Badge, Table, Field, Modal, PageHeader, Tabs, M
 | `PageHeader` | Breadcrumb + title + description + actions. |
 | `Tabs` | Underline tab bar (controlled). |
 | `MobileBottomNav` | Fixed bottom nav, `md:hidden`. |
-| `icons` | Domain→icon registry (lucide + bespoke SVGs). |
-| `responsive` | Breakpoints + class recipes. |
 | `Stepper` | Journey stages only (`not_started`…`complete`); never complete without artifact. **Unwired.** |
-| `SnapshotBanner` | Immutable artifact identity + freeze copy. **Unwired.** |
-| `ValidationSummary` | What / why / next / owner. **Unwired.** |
 | `PermissionState` | Denied access copy. Does not replace `AccessRestricted`. **Unwired.** |
 | `EmptyState` / `ErrorState` | Empty + honest `NOT_IMPLEMENTED` / `NOT_CONNECTED`. **Unwired.** |
 
@@ -51,5 +46,4 @@ removed or renamed): `brand-*`, `accent-*`, semantic `success/warning/error/info
 
 Generic glyphs come from the already-installed **lucide-react**. Cable-specific
 glyphs lucide lacks are bespoke 24×24 `currentColor` SVGs: `WoodenDrumIcon`
-(reused from `common/`) and `CableCrossSectionIcon`. Always import via
-`icons.<name>` so the visual language stays consistent.
+(reused from `common/`) and `CableCrossSectionIcon`.

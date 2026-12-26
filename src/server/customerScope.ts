@@ -152,27 +152,6 @@ async function deriveCustomerScope(actor: RequestActor): Promise<CustomerScope> 
   };
 }
 
-export function actorOwnsCustomerRecord(
-  actor: RequestActor,
-  recordCustomerId: string,
-  recordMasterId?: string | null
-): boolean {
-  if (actor.userType !== 'customer') return true;
-  if (actor.customerScopeStatus === 'none' || actor.customerScopeStatus === 'ambiguous') return false;
-  const keys = new Set(
-    uniqueNonEmpty([
-      actor.id,
-      actor.email,
-      actor.customerId,
-      actor.customerCode,
-      ...(actor.customerScopeKeys || []),
-      ...(actor.customerMasterIds || []),
-    ])
-  );
-  if (recordMasterId && keys.has(recordMasterId)) return true;
-  return keys.has(recordCustomerId);
-}
-
 /** Deny commercial operations when a persisted customer user is unassigned or ambiguously assigned. */
 export function assertCustomerBusinessScope(actor: RequestActor): void {
   if (actor.userType !== 'customer') return;

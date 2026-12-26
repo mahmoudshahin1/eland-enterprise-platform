@@ -50,12 +50,6 @@ export function isWorkingInquiryVersion(row: InquiryVersionRow): boolean {
   return row.isCurrent !== false && inquiryVersionState(row) === 'DRAFT';
 }
 
-/** Approved versions are immutable snapshots; non-current versions are read-only history. */
-export function isInquiryVersionLocked(row: InquiryVersionRow): boolean {
-  const state = inquiryVersionState(row);
-  return state === 'APPROVED' || state === 'SUPERSEDED' || state === 'CANCELED';
-}
-
 /** Edit changes the current version in place, and only while it is Draft. */
 export function canEditInquiryVersionInPlace(row: InquiryVersionRow): boolean {
   return isWorkingInquiryVersion(row);

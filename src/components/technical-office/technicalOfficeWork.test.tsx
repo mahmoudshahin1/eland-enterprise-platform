@@ -263,17 +263,16 @@ describe('item 16: request pages', () => {
   });
 
   it('VIP Custom Cables build card: the engineer sections in the order of the work', () => {
-    const wb = read('src/components/technical-office/TeDesignWorkbench.tsx');
-    assert.ok(wb.includes('<VipCustomCablesWorkspace'), 'the workbench opens the VIP Custom Cables workspace');
+    const page = read('src/components/technical-office/vip-cables/VipCustomCablesRoute.tsx');
+    assert.ok(page.includes('<VipCustomCablesWorkspace'), 'the page opens the VIP Custom Cables workspace');
     const card = read('src/components/technical-office/vip-cables/VipCableBuildCard.tsx');
     assert.ok(card.includes('<TechnicalOfficeSection'));
     const order = ['title="Rematch"', 'title="Change specs and rematch"', 'title="Cable history"', 'title="Design files"', 'title="Messages"'].map((t) => card.indexOf(t));
     assert.ok(order.every((i) => i > 0) && order.every((i, k) => k === 0 || i > order[k - 1]), 'engineer section order');
   });
 
-  it('neither the workbench nor the matching panel stays over about 300 lines', () => {
+  it('no page or panel of the Technical Office work stays over about 300 lines', () => {
     for (const f of [
-      'TeDesignWorkbench.tsx',
       'DesignBomMatchingPanel.tsx',
       'TicketMatchingPanel.tsx',
       'UploadedCablesCatalogPanel.tsx',

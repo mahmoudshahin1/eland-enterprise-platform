@@ -18,9 +18,6 @@ export const V2_CUSTOMER_INQUIRY_JOURNEY_STAGES = [
   { id: 'quotation', label: 'Quotation' },
 ] as const;
 
-/** @deprecated Presentation journey now derives live step state; kept for source scans. */
-export const V2_CUSTOMER_INQUIRY_DEFERRED_STAGES = V2_CUSTOMER_INQUIRY_JOURNEY_STAGES;
-
 const PROCESS_CODES = new Set(['VIP_FAST_TRACK', 'STANDARD_WORKFLOW']);
 
 const CUSTOMER_HIDDEN_FIELDS = [

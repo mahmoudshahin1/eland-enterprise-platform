@@ -4,14 +4,6 @@ export function canonicalizeCode(value: unknown): string {
   return String(value ?? '').trim().toUpperCase();
 }
 
-export function requireCanonicalCode(value: unknown, label: string): string {
-  const code = canonicalizeCode(value);
-  if (!code) {
-    throw Object.assign(new Error(`${label} is required.`), { issueCode: 'INVALID_CODE' });
-  }
-  return code;
-}
-
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }

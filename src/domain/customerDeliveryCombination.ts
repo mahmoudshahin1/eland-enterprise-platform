@@ -76,9 +76,6 @@ export const ELAND_APPROVED_DELIVERY_COMBINATIONS: readonly ApprovedDeliveryComb
   },
 ];
 
-export const UNAPPROVED_CUSTOMER_DELIVERY_COMBINATION_MESSAGE =
-  'This delivery combination is not approved for this customer.';
-
 function norm(value: string | null | undefined): string {
   return String(value || '').trim().toUpperCase();
 }
@@ -125,24 +122,6 @@ export function uniqueDestinationPortsFromCombinations(
     out.push({ code, name: String(row.destinationPortName || code).trim() || code });
   }
   return out;
-}
-
-export function destinationsForIncoterm(
-  incotermCode: string | null | undefined,
-  combinations: readonly CustomerDeliveryCombinationView[]
-): CustomerDeliveryCombinationView[] {
-  const wanted = norm(incotermCode);
-  if (!wanted) return [...combinations];
-  return combinations.filter((row) => norm(row.incotermCode) === wanted);
-}
-
-export function incotermsForDestination(
-  destinationPortCode: string | null | undefined,
-  combinations: readonly CustomerDeliveryCombinationView[]
-): CustomerDeliveryCombinationView[] {
-  const wanted = norm(destinationPortCode);
-  if (!wanted) return [...combinations];
-  return combinations.filter((row) => norm(row.destinationPortCode) === wanted);
 }
 
 export function matchCustomerDeliveryCombination(input: {

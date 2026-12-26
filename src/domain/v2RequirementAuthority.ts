@@ -15,13 +15,6 @@
 
 import { issue } from '../platform/errors/domainError';
 
-export type RequirementCurrentPlanRef = {
-  requirementId: string;
-  sequenceNo: number;
-  currentCuttingPlanId: string | null;
-  currentDrumPlanId: string | null;
-};
-
 export function lineLevelPointersAreAuthoritative(requirementCount: number): boolean {
   return requirementCount === 0;
 }

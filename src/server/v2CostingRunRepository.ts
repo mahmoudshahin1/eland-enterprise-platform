@@ -10,7 +10,6 @@ import {
   type V2CostingLineageAnswer,
 } from '../domain/v2CostingRunService';
 import { DECISION5_STATUS, V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
-import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { isSentOnTechnicalOfficePath } from '../domain/quotationFlow';
 
 function requirePrisma() {
@@ -320,12 +319,4 @@ export async function getV2CostingRunLineage(
     answer:
       'This cost was produced from the pinned V2 configuration snapshot, cutting plan, CONFIRMED drum plan, governed BOM lines, and raw-material prices snapshotted at calculation time.',
   };
-}
-
-export function assertV2CostingChannel(metadata: unknown) {
-  if (!isV2InquiryMetadata(metadata)) {
-    const err = new Error('Costing endpoint requires V2_CONFIGURATION workflow channel.');
-    (err as Error & { code: string }).code = 'NOT_FOUND';
-    throw err;
-  }
 }

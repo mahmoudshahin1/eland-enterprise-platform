@@ -15,7 +15,6 @@ import {
   CABLE_CATALOG_STORAGE_KEY,
   saveCableCatalog,
 } from '../services/cableCatalogService';
-import { getAllParsedCablesOfflineFallback, resolveAllParsedCables } from '../services/cableSelectionService';
 import {
   getAllMasterRecordsV2OfflineFallback,
   resolveAllMasterRecordsV2,
@@ -74,20 +73,14 @@ describe('Task 04B-6 Cable Master persistence remediation', () => {
   });
 
   it('selection engine offline fallbacks are explicitly non-authoritative', () => {
-    const v1 = getAllParsedCablesOfflineFallback();
     const v2 = getAllMasterRecordsV2OfflineFallback();
-    assert.equal(v1.authoritative, false);
     assert.equal(v2.authoritative, false);
-    assert.equal(v1.source, 'LOCALSTORAGE_FALLBACK');
     assert.equal(v2.source, 'LOCALSTORAGE_FALLBACK');
   });
 
-  it('resolveAllParsedCables / resolveAllMasterRecordsV2 expose PG-first contract', async () => {
-    const parsed = await resolveAllParsedCables(null);
+  it('resolveAllMasterRecordsV2 exposes PG-first contract', async () => {
     const v2 = await resolveAllMasterRecordsV2(null);
-    assert.equal(typeof parsed.authoritative, 'boolean');
     assert.equal(typeof v2.authoritative, 'boolean');
-    assert.ok(['POSTGRESQL', 'LOCALSTORAGE_FALLBACK'].includes(parsed.source));
     assert.ok(['POSTGRESQL', 'LOCALSTORAGE_FALLBACK'].includes(v2.source));
   });
 

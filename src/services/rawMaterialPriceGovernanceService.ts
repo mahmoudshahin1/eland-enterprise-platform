@@ -1,16 +1,6 @@
 import { PriceBasis, PriceWorkflowStatus } from '@prisma/client';
 import { canonicalizePriceUom, priceUomsAreCompatible, priceBasisFromPriceUom } from '../domain/priceUom';
 
-export const PRICE_WORKFLOW_STATUSES: PriceWorkflowStatus[] = [
-  'DRAFT',
-  'SUBMITTED',
-  'UNDER_REVIEW',
-  'APPROVED',
-  'REJECTED',
-  'EXPIRED',
-  'CANCELLED',
-];
-
 export const ALLOWED_PRICE_BASIS: PriceBasis[] = [
   'PER_KG',
   'PER_TON',
@@ -20,7 +10,6 @@ export const ALLOWED_PRICE_BASIS: PriceBasis[] = [
 ];
 
 export const ALLOWED_PRICE_CURRENCIES = ['USD', 'EUR', 'EGP', 'LE', 'SAR', 'GBP', 'AED'] as const;
-export type AllowedPriceCurrency = (typeof ALLOWED_PRICE_CURRENCIES)[number];
 
 export const ALLOWED_PRICE_UOMS = ['kg', 'KG', 'MT', 'mt', 'ton', 'm', 'PCS', 'm2', 'KM'] as const;
 

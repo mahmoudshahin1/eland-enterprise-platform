@@ -8,6 +8,7 @@ import type { ContainerStudyView } from '../domain/containerStudy/containerStudy
 import { HttpError, httpClient } from '../api/httpClient';
 import { fileToBase64 } from './rfqIntakeApiService';
 import type { CostPreview } from '../domain/costing/costPreview';
+import type { OpenPriceRequest } from '../domain/costing/quotationPrice';
 import type { LineLaggingView, QuotationLaggingView } from '../domain/lagging/lineLaggingView';
 
 export type {
@@ -19,21 +20,11 @@ export type {
   CostPreviewBomLine,
   CostPreviewDrumRow,
 } from '../domain/costing/costPreview';
+export type { OpenPriceRequest } from '../domain/costing/quotationPrice';
 
 /** What Costing sends for the freight: a rate per container of the plan, one amount, none, or take it away. */
 export type FreightInput = { mode: 'CONTAINERS'; rates: Record<string, string> } | { mode: 'AMOUNT'; amount: string } | { mode: 'NONE' | 'CLEAR' };
 
-/** One price Costing asked Procurement for. */
-export interface OpenPriceRequest {
-  id: string;
-  materialCode: string;
-  description: string | null;
-  quotation: string;
-  askedBy: string;
-  askedAt: string;
-  note: string | null;
-  appliesFrom: string;
-}
 export interface PriceRequestAnswer {
   requestId: string;
   price: string;

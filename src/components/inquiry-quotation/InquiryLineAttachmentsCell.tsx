@@ -351,9 +351,3 @@ export const InquiryLineAttachmentsCell: React.FC<InquiryLineAttachmentsCellProp
     </>
   );
 };
-
-export function inquiryLinesMissingTechnicalOffer(lines: CommercialInquiryLineDto[]): number[] {
-  return lines
-    .filter((line) => line.materialNumber && !lineHasRequiredTechnicalOffer(line.attachments))
-    .map((line) => line.lineNumber);
-}

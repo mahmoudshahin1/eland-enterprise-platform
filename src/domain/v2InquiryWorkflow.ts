@@ -1,15 +1,5 @@
 import { InquiryStatus } from '@prisma/client';
 
-/** V2 inquiry workflow statuses (Task 05B §9). */
-export const V2_INQUIRY_STATUSES: InquiryStatus[] = [
-  'DRAFT',
-  'SUBMITTED',
-  'ENGINEERING_REVIEW',
-  'ENGINEERING_BLOCKED',
-  'READY_FOR_COMMERCIAL',
-  'QUOTED',
-];
-
 const ALLOWED_TRANSITIONS: Partial<Record<InquiryStatus, InquiryStatus[]>> = {
   DRAFT: ['SUBMITTED', 'CANCELLED'],
   SUBMITTED: ['ENGINEERING_REVIEW', 'CANCELLED'],

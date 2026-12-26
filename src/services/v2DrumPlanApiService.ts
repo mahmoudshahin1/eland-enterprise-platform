@@ -168,19 +168,6 @@ export async function confirmV2DrumPlan(
   return parseJson(res);
 }
 
-export async function fetchV2DrumPlans(
-  token: string,
-  inquiryId: string,
-  lineId: string
-): Promise<V2DrumPlanDto[]> {
-  const res = await fetch(
-    `/api/v2/inquiries/${encodeURIComponent(inquiryId)}/lines/${encodeURIComponent(lineId)}/drum-plans`,
-    { headers: authHeaders(token) }
-  );
-  const data = await parseJson<{ plans: V2DrumPlanDto[] }>(res);
-  return data.plans;
-}
-
 export async function fetchV2CurrentDrumPlan(
   token: string,
   inquiryId: string,
@@ -192,20 +179,6 @@ export async function fetchV2CurrentDrumPlan(
   );
   const data = await parseJson<{ plan: V2DrumPlanDto | null }>(res);
   return data.plan;
-}
-
-export async function fetchV2DrumPlanHandoff(
-  token: string,
-  inquiryId: string,
-  lineId: string,
-  planId: string
-): Promise<DrumPlanHandoffDto> {
-  const res = await fetch(
-    `/api/v2/inquiries/${encodeURIComponent(inquiryId)}/lines/${encodeURIComponent(lineId)}/drum-plans/${encodeURIComponent(planId)}/handoff`,
-    { headers: authHeaders(token) }
-  );
-  const data = await parseJson<{ handoff: DrumPlanHandoffDto }>(res);
-  return data.handoff;
 }
 
 export type { DrumPlanHandoffDto };

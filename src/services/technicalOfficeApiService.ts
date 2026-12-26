@@ -29,21 +29,6 @@ export interface TechnicalOfficeRequestRow {
   }>;
 }
 
-/** What the V2 configurator stores in TechnicalOfficeRequest.configuration. */
-export interface TcrConfigurationPayload {
-  selections: SelectionStateV2;
-  generatedDescription: string;
-  estimatedDiameterMm: number;
-  estimatedWeightKgKm: number;
-  technicalNotes?: string;
-  companyName?: string;
-  customerCode?: string;
-  assignedEngineer?: string;
-  approvedBy?: string;
-  approvalDate?: string;
-  erpMaterialNumber?: string;
-}
-
 function authHeaders(jwtToken?: string | null): Record<string, string> {
   return jwtToken ? { Authorization: `Bearer ${jwtToken}` } : {};
 }
@@ -126,32 +111,6 @@ async function readJson(res: Response, fallbackError: string): Promise<any> {
   return body;
 }
 
-export async function listTechnicalOfficeRequestsViaApi(jwtToken?: string | null): Promise<TechnicalCableRequest[]> {
-  const res = await fetch('/api/technical-office/requests', { headers: authHeaders(jwtToken) });
-  const body = await readJson(res, 'Unable to load Technical Office requests.');
-  return ((body.requests || []) as TechnicalOfficeRequestRow[]).filter((row) => !row.customCableState).map(tcrFromApiRow);
-}
-
-export async function submitTechnicalOfficeRequestViaApi(
-  jwtToken: string | null | undefined,
-  input: {
-    configuration: TcrConfigurationPayload;
-    customer?: string;
-    cuttingLength?: string;
-    requesterName: string;
-    requesterEmail: string;
-    reason: string;
-  }
-): Promise<TechnicalCableRequest> {
-  const res = await fetch('/api/technical-office/requests', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders(jwtToken) },
-    body: JSON.stringify({ ...input, status: 'Submitted' }),
-  });
-  const body = await readJson(res, 'Unable to submit Technical Office request.');
-  return tcrFromApiRow(body.request as TechnicalOfficeRequestRow);
-}
-
 export async function updateTechnicalOfficeRequestStatusViaApi(
   jwtToken: string | null | undefined,
   requestId: string,
@@ -163,19 +122,5 @@ export async function updateTechnicalOfficeRequestStatusViaApi(
     body: JSON.stringify(input),
   });
   const body = await readJson(res, 'Unable to update Technical Office request status.');
-  return tcrFromApiRow(body.request as TechnicalOfficeRequestRow);
-}
-
-export async function approveTechnicalOfficeRequestViaApi(
-  jwtToken: string | null | undefined,
-  requestId: string,
-  input: { comments?: string } = {}
-): Promise<TechnicalCableRequest> {
-  const res = await fetch(`/api/technical-office/requests/${encodeURIComponent(requestId)}/approve`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders(jwtToken) },
-    body: JSON.stringify(input),
-  });
-  const body = await readJson(res, 'Unable to approve Technical Office request.');
   return tcrFromApiRow(body.request as TechnicalOfficeRequestRow);
 }

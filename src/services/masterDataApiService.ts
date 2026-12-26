@@ -20,13 +20,6 @@ import { getStoredDrumMaster, saveDrumMaster } from './drumMasterService';
 import { getStoredRawMaterials, saveRawMaterials } from './rawMaterialMasterService';
 import { getImportBatches, saveImportBatch } from './importBatchService';
 
-export type MasterDataQualitySnapshotPayload = {
-  cables: MasterCableCatalogItem[];
-  boms: CableBomRawMaterial[];
-  drums: DrumMasterRecord[];
-  rawMaterials: RawMaterialMasterRecord[];
-};
-
 function authHeaders(jwtToken?: string | null): HeadersInit {
   return jwtToken ? { Authorization: `Bearer ${jwtToken}` } : {};
 }
@@ -192,72 +185,6 @@ export async function loadAuthoritativeCableCatalog(
   return resolved;
 }
 
-export async function loadAuthoritativeCableBoms(
-  jwtToken?: string | null
-): Promise<ResolvedMasterList<CableBomRawMaterial[]>> {
-  const pg = await fetchMasterBoms(jwtToken);
-  const resolved = resolveMasterListPreferringPostgres(pg, getStoredCableBoms());
-  if (pg.ok) mirrorMasterDataToLocalStorage({ boms: pg.data });
-  return resolved;
-}
-
-export async function loadAuthoritativeDrums(
-  jwtToken?: string | null
-): Promise<ResolvedMasterList<DrumMasterRecord[]>> {
-  const pg = await fetchMasterDrums(jwtToken);
-  const resolved = resolveMasterListPreferringPostgres(pg, getStoredDrumMaster());
-  if (pg.ok) mirrorMasterDataToLocalStorage({ drums: pg.data });
-  return resolved;
-}
-
-export async function loadAuthoritativeRawMaterials(
-  jwtToken?: string | null
-): Promise<ResolvedMasterList<RawMaterialMasterRecord[]>> {
-  const pg = await fetchMasterRawMaterials(jwtToken);
-  const resolved = resolveMasterListPreferringPostgres(pg, getStoredRawMaterials());
-  if (pg.ok) mirrorMasterDataToLocalStorage({ rawMaterials: pg.data });
-  return resolved;
-}
-
-/** Quality snapshot from PG-backed APIs (Task 04A). */
-export async function loadAuthoritativeQualitySnapshot(
-  jwtToken?: string | null
-): Promise<{
-  snapshot: MasterDataQualitySnapshotPayload;
-  source: MasterListSource;
-  authoritative: boolean;
-}> {
-  const [c, b, d, r] = await Promise.all([
-    loadAuthoritativeCableCatalog(jwtToken),
-    loadAuthoritativeCableBoms(jwtToken),
-    loadAuthoritativeDrums(jwtToken),
-    loadAuthoritativeRawMaterials(jwtToken),
-  ]);
-  const anyPg =
-    c.source === 'POSTGRESQL' ||
-    b.source === 'POSTGRESQL' ||
-    d.source === 'POSTGRESQL' ||
-    r.source === 'POSTGRESQL';
-  return {
-    snapshot: {
-      cables: c.data,
-      boms: b.data,
-      drums: d.data,
-      rawMaterials: r.data,
-    },
-    source: anyPg ? 'POSTGRESQL' : 'LOCALSTORAGE_FALLBACK',
-    authoritative: c.authoritative && b.authoritative && d.authoritative && r.authoritative,
-  };
-}
-
-export async function loadAuthoritativeImportHistory(
-  jwtToken?: string | null
-): Promise<ResolvedMasterList<ImportBatchRecord[]>> {
-  const pg = await fetchMasterImportHistory(jwtToken);
-  const resolved = resolveMasterListPreferringPostgres(pg, getImportBatches());
-  return resolved;
-}
-
 /** Optional non-authoritative mirror after a successful PG write/import. */
 export function mirrorMasterDataToLocalStorage(input: {
   cables?: MasterCableCatalogItem[];
@@ -332,20 +259,6 @@ function drumApiPayload(item: Partial<DrumMasterRecord> & { drumCode: string }):
     status: item.status || 'ACTIVE',
     ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
   };
-}
-
-export async function fetchDrumViaApi(
-  drumCode: string,
-  jwtToken?: string | null
-): Promise<{ ok: true; drum: DrumMasterRecord } | { ok: false; error: string }> {
-  try {
-    const res = await getJson(`/api/master/drums/${encodeURIComponent(drumCode)}`, jwtToken);
-    if (!res.ok) return { ok: false, error: `drum ${res.status}` };
-    const body = await res.json();
-    return { ok: true, drum: body.drum as DrumMasterRecord };
-  } catch (e: any) {
-    return { ok: false, error: e?.message || 'drum unavailable' };
-  }
 }
 
 export type DrumPersistAction = 'CREATE' | 'UPDATE';
@@ -515,57 +428,6 @@ export async function deleteOrDeactivateDrumViaApi(
   }
 }
 
-export async function deactivateDrumViaApi(
-  drumCode: string,
-  jwtToken?: string | null
-): Promise<{ ok: true; drum: DrumMasterRecord } | { ok: false; error: string }> {
-  try {
-    const res = await fetch(`/api/master/drums/${encodeURIComponent(drumCode)}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(jwtToken),
-      },
-      body: JSON.stringify({ status: 'INACTIVE' }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, error: body.error || `deactivate drum failed (${res.status})` };
-    }
-    const body = await res.json();
-    await mirrorDrumsAfterPgWrite(jwtToken);
-    return { ok: true, drum: body.drum as DrumMasterRecord };
-  } catch (e: any) {
-    return { ok: false, error: e?.message || 'deactivate drum unavailable' };
-  }
-}
-
-export async function setDrumStatusViaApi(
-  drumCode: string,
-  status: 'ACTIVE' | 'INACTIVE',
-  jwtToken?: string | null
-): Promise<{ ok: true; drum: DrumMasterRecord } | { ok: false; error: string }> {
-  try {
-    const res = await fetch(`/api/master/drums/${encodeURIComponent(drumCode)}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(jwtToken),
-      },
-      body: JSON.stringify({ status }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, error: body.error || `drum status update failed (${res.status})` };
-    }
-    const body = await res.json();
-    await mirrorDrumsAfterPgWrite(jwtToken);
-    return { ok: true, drum: body.drum as DrumMasterRecord };
-  } catch (e: any) {
-    return { ok: false, error: e?.message || 'drum status update unavailable' };
-  }
-}
-
 export type CablePersistAction = 'CREATE' | 'UPDATE';
 
 export type CablePersistResult =
@@ -705,75 +567,6 @@ export async function persistCableCatalogRowsViaApi(
   }
 
   return { ok: errors.length === 0, created, updated, errors, cables: persisted };
-}
-
-export type CableBomPersistResult = {
-  ok: boolean;
-  upserted: number;
-  skippedDuplicates: number;
-  errors: string[];
-  boms: CableBomRawMaterial[];
-  batchRef?: string;
-};
-
-/** Persist BOM rows via PostgreSQL API; mirror LS only after successful PG commit (Task 04B-9). */
-export async function persistCableBomsViaApi(
-  input: {
-    lines: CableBomRawMaterial[];
-    replaceCableMaterialNumbers: string[];
-    duplicateObservations?: Array<{
-      cableMaterialNumber: string;
-      rawMaterialCode: string;
-      weightA: number;
-      weightB: number;
-      occurrenceCount: number;
-      sourceWorksheet?: string;
-      sourceFile?: string;
-      sourceRowNumbers: number[];
-      classification: string;
-    }>;
-    sourceFile?: string;
-  },
-  jwtToken?: string | null
-): Promise<CableBomPersistResult> {
-  try {
-    const res = await fetch('/api/master/boms/excel-commit', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(jwtToken),
-      },
-      body: JSON.stringify(input),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return {
-        ok: false,
-        upserted: 0,
-        skippedDuplicates: 0,
-        errors: [body.error || `BOM commit failed (${res.status})`],
-        boms: [],
-      };
-    }
-    const body = await res.json();
-    const reload = await loadAuthoritativeCableBoms(jwtToken);
-    return {
-      ok: true,
-      upserted: body.upserted ?? input.lines.length,
-      skippedDuplicates: body.skippedDuplicates ?? 0,
-      errors: [],
-      boms: reload.authoritative ? reload.data : [],
-      batchRef: body.batchRef,
-    };
-  } catch (e: any) {
-    return {
-      ok: false,
-      upserted: 0,
-      skippedDuplicates: 0,
-      errors: [e?.message || 'BOM commit unavailable'],
-      boms: [],
-    };
-  }
 }
 
 export async function downloadMasterExcel(

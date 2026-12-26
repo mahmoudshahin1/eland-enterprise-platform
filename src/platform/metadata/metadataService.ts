@@ -73,10 +73,6 @@ const TYPED_FIELD_CODES: Record<string, Set<string>> = {
   CUSTOMER: new Set(CUSTOMER_FORM_FIELDS.map((f) => f.id)),
 };
 
-export function typedFieldCodesForEntity(entityCode: string): Set<string> | undefined {
-  return TYPED_FIELD_CODES[entityCode];
-}
-
 export function isSystemProtectedInquiryField(entityCode: string, fieldCode: string): boolean {
   const pool =
     entityCode === 'INQUIRY_LINE'

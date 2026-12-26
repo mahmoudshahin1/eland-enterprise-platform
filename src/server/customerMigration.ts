@@ -179,15 +179,6 @@ async function readPersistedStandardTestPassword(): Promise<string | null> {
   }
 }
 
-export async function resolveStandardTestUserPassword(): Promise<string> {
-  const fromEnv = process.env.TEST_STANDARD_USER_PASSWORD?.trim();
-  if (fromEnv) return fromEnv;
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('TEST_STANDARD_USER_PASSWORD is required to seed the standard test user in production.');
-  }
-  return (await readPersistedStandardTestPassword()) || generateStandardTestPassword();
-}
-
 async function ensureStandardTestDeliveryCombination(
   prisma: NonNullable<ReturnType<typeof getPrisma>>,
   customerId: string

@@ -14,7 +14,6 @@ import { appendServerAudit } from '../serverAudit';
 import type { RequestActor } from '../auth';
 import { FIELD_CATALOG, IMPORT_DATA_TYPES, type ImportDataType } from './fieldCatalog';
 import type { ImportProfileDTO } from './columnMatcher';
-import type { SheetDiscovery } from './discovery';
 
 function builtInCode(dataType: ImportDataType): string {
   return `C2_${dataType.replace(/^c2_/, '').toUpperCase()}`;
@@ -194,37 +193,4 @@ export async function ensureBuiltInProfiles(): Promise<void> {
       },
     });
   }
-}
-
-function normalizeHeaderSet(headers: string[]): Set<string> {
-  return new Set(headers.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, '')));
-}
-
-/**
- * Finds the best saved profile for a discovered sheet by header overlap (>= 0.7 of the profile's
- * own mapped headers must appear, normalized, among the sheet's columns) and, when the profile
- * carries sheet-name patterns, a name match. Returns null rather than a weak guess below that
- * bar -- the Mapping step then falls back to FIELD_CATALOG's own alias proposals.
- */
-export async function matchProfile(sheet: SheetDiscovery): Promise<{ profileId: string; score: number } | null> {
-  const prisma = getPrisma();
-  if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
-  const profiles = await prisma.importProfile.findMany({ where: { archivedAt: null } });
-  if (!profiles.length) return null;
-
-  const sheetHeaders = normalizeHeaderSet(sheet.columns.map((c) => c.header).filter(Boolean));
-  if (sheetHeaders.size === 0) return null;
-
-  let best: { profileId: string; score: number } | null = null;
-  for (const profile of profiles) {
-    const mapping = (profile.mappingJson as Record<string, string> | null) ?? {};
-    const profileHeaders = Object.keys(mapping);
-    if (profileHeaders.length === 0) continue;
-    const normalizedProfileHeaders = normalizeHeaderSet(profileHeaders);
-    let matched = 0;
-    for (const h of normalizedProfileHeaders) if (sheetHeaders.has(h)) matched += 1;
-    const score = matched / normalizedProfileHeaders.size;
-    if (score >= 0.7 && (!best || score > best.score)) best = { profileId: profile.id, score };
-  }
-  return best;
 }

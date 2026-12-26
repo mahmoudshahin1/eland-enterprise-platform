@@ -83,9 +83,6 @@ export function officeListLink(list: OfficeListKey, period?: StatePeriod | null)
 /** The manager's Dashboard page. */
 export const MANAGER_DASHBOARD_LINK = `${TO}?tab=manager-dashboard`;
 
-/** The manager's Incoming page, unfiltered (all open work). */
-export const MANAGER_INCOMING_LINK = `${TO}?tab=incoming`;
-
 /** A YYYY-MM-DD day from a link, or null. */
 export function parseYmd(value: string | null): string | null {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;

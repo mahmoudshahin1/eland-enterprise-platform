@@ -9,9 +9,6 @@
  * - Per-core colours are opt-in (`requireCoreColors`) because the Eland grid has no per-core colour input.
  * - Voltage class comes from the selected class only; it is never re-derived from the rating text.
  */
-
-export type VoltageClass = 'LV' | 'MV' | 'HV' | 'EHV';
-
 export interface CableParameterSelections {
   family?: string;
   voltageClass?: string;

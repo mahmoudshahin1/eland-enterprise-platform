@@ -15,5 +15,3 @@ export const TechnicalOfficeQuotationEntry: React.FC<{ inquiryId: string }> = ({
   if (pilot.state?.enabled) return <TechnicalOfficeQuotationPilot inquiryId={inquiryId} />;
   return <TechnicalOfficeQuotationPage inquiryId={inquiryId} />;
 };
-
-export default TechnicalOfficeQuotationEntry;

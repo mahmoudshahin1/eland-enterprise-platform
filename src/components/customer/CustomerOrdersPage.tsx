@@ -555,5 +555,3 @@ function ReleaseTrack({ order }: { order: CustomerOrderTrackingRow }) {
     </ol>
   );
 }
-
-export default CustomerOrdersPage;

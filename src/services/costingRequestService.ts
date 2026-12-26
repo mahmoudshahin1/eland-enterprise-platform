@@ -3,6 +3,10 @@
  * Does not redesign inquiry UI; normalizes inputs from inquiry or admin preview.
  */
 
+import { normalizeCostingDate } from '../domain/costing/costingDate';
+
+export { normalizeCostingDate };
+
 export interface StructuredCostingRequest {
   materialNumber: string;
   costingDate: string;
@@ -91,12 +95,6 @@ export function mergeInquiryHeaderIntoCommercialMetadata(
     (typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null);
   if (destination) meta.deliveryDestination = destination;
   return Object.keys(meta).length > 0 ? meta : undefined;
-}
-
-export function normalizeCostingDate(value?: string | Date | null): string {
-  if (!value) return new Date().toISOString().slice(0, 10);
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  return value.slice(0, 10);
 }
 
 export function buildCostingRequestFromInquiryLine(

@@ -54,10 +54,6 @@ export function packingAlarm(code: PackingAlarmCode, message?: string): PackingA
   return { code, level: base.level, message: message ?? base.message };
 }
 
-export function packingAlarmLabel(code: string): string {
-  return (LABELS as Record<string, { message: string } | undefined>)[code]?.message ?? code;
-}
-
 /** Adds an alarm once per code (the first message stays). */
 export function pushUnique(list: PackingAlarm[], alarm: PackingAlarm): void {
   if (!list.some((a) => a.code === alarm.code)) list.push(alarm);

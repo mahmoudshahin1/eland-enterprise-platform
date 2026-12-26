@@ -449,12 +449,3 @@ export function summarizeGovernanceRegister(register: BomConflictGovernanceRegis
     cutoverOutcome: register.cutoverOutcome,
   };
 }
-
-export function governanceClassificationFromLetter(letter: string): BomGovernanceClassification | null {
-  if (!(letter in BOM_GOVERNANCE_CLASSIFICATIONS)) return null;
-  return BOM_GOVERNANCE_CLASSIFICATIONS[letter as BomGovernanceClassificationLetter];
-}
-
-export function isOfficialBomConflictId(conflictId: string | null | undefined): boolean {
-  return Boolean(conflictId?.startsWith(OFFICIAL_BOM_CONFLICT_ID_PREFIX));
-}

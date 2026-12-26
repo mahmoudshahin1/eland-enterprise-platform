@@ -9,11 +9,6 @@ export interface CustomerIntegrationAdapter {
   pullCustomer(customerCode: string): Promise<{ status: 'NOT_IMPLEMENTED' }>;
 }
 
-export interface ItemIntegrationAdapter {
-  readonly name: 'ItemIntegrationAdapter';
-  pullItem(itemCode: string): Promise<{ status: 'NOT_IMPLEMENTED' }>;
-}
-
 export interface SalesOrderIntegrationAdapter {
   readonly name: 'SalesOrderIntegrationAdapter';
   postSalesOrder(documentNo: string): Promise<{ status: 'NOT_IMPLEMENTED' }>;
@@ -31,16 +26,6 @@ export interface AgreementReleaseIntegrationAdapter {
   postAgreementRelease(documentNo: string): Promise<{ status: 'NOT_IMPLEMENTED' }>;
 }
 
-export interface InventoryIntegrationAdapter {
-  readonly name: 'InventoryIntegrationAdapter';
-  getAvailability(itemCode: string): Promise<{ status: 'NOT_IMPLEMENTED' }>;
-}
-
-export interface FinancialIntegrationAdapter {
-  readonly name: 'FinancialIntegrationAdapter';
-  postInvoice(documentNo: string): Promise<{ status: 'NOT_IMPLEMENTED' }>;
-}
-
 async function notImplemented(): Promise<{ status: 'NOT_IMPLEMENTED' }> {
   return { status: 'NOT_IMPLEMENTED' };
 }
@@ -48,11 +33,6 @@ async function notImplemented(): Promise<{ status: 'NOT_IMPLEMENTED' }> {
 export const customerIntegrationAdapter: CustomerIntegrationAdapter = {
   name: 'CustomerIntegrationAdapter',
   pullCustomer: () => notImplemented(),
-};
-
-export const itemIntegrationAdapter: ItemIntegrationAdapter = {
-  name: 'ItemIntegrationAdapter',
-  pullItem: () => notImplemented(),
 };
 
 export const salesOrderIntegrationAdapter: SalesOrderIntegrationAdapter = {
@@ -68,14 +48,4 @@ export const salesAgreementIntegrationAdapter: SalesAgreementIntegrationAdapter 
 export const agreementReleaseIntegrationAdapter: AgreementReleaseIntegrationAdapter = {
   name: 'AgreementReleaseIntegrationAdapter',
   postAgreementRelease: () => notImplemented(),
-};
-
-export const inventoryIntegrationAdapter: InventoryIntegrationAdapter = {
-  name: 'InventoryIntegrationAdapter',
-  getAvailability: () => notImplemented(),
-};
-
-export const financialIntegrationAdapter: FinancialIntegrationAdapter = {
-  name: 'FinancialIntegrationAdapter',
-  postInvoice: () => notImplemented(),
 };

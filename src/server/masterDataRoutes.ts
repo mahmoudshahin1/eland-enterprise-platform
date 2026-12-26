@@ -41,7 +41,6 @@ import {
   findImportByBatchNumber,
   getImportReport,
   approveImportBatch,
-  listRawMaterialPrices,
   listRawMaterials,
   listReference,
   increment5Readiness,
@@ -244,7 +243,6 @@ function pgError(res: { status: (n: number) => { json: (b: unknown) => unknown }
 
 export const masterDataRouter = Router();
 export const platformDbRouter = Router();
-const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 platformDbRouter.get('/db', async (_req, res) => {
   const health = await checkDatabase();

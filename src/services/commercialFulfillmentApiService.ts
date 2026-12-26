@@ -56,19 +56,6 @@ async function parseJson<T>(res: Response): Promise<T> {
 
 export type FulfillmentType = 'DIRECT_ORDER' | 'SALES_AGREEMENT';
 
-export interface QuotationFulfillmentDto {
-  id: string;
-  quotationNumber: string;
-  versionNo: number;
-  status: string;
-  commercialPricingStatus?: string | null;
-  commercialApprovalStatus?: string | null;
-  fulfillmentType?: FulfillmentType | null;
-  sellingPrice?: number | string | null;
-  isCurrent?: boolean;
-  inquiryId?: string | null;
-}
-
 export interface EpcSalesOrderLineDto {
   id: string;
   lineNumber: number;
@@ -203,63 +190,6 @@ export interface SalesAgreementDto {
     versionNo: number;
     inquiryId?: string | null;
   } | null;
-}
-
-export async function fetchQuotation(token: string, idOrNumber: string): Promise<QuotationFulfillmentDto> {
-  const res = await fetch(`/api/quotations/${encodeURIComponent(idOrNumber)}`, {
-    headers: authHeaders(token),
-  });
-  const data = await parseJson<{ quotation: QuotationFulfillmentDto }>(res);
-  return data.quotation;
-}
-
-export async function approveAndReleaseQuotationApi(
-  token: string,
-  quotationId: string,
-  fulfillmentType: FulfillmentType
-): Promise<{
-  quotation: QuotationFulfillmentDto;
-  salesOrder: { id: string; salesOrderNumber?: string } | null;
-  agreement: { id: string; agreementNumber?: string } | null;
-}> {
-  const res = await fetch(`/api/quotations/${encodeURIComponent(quotationId)}/approve-and-release`, {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify({ fulfillmentType }),
-  });
-  return parseJson(res);
-}
-
-export async function approveCommercialQuotationApi(
-  token: string,
-  quotationId: string,
-  fulfillmentType: FulfillmentType
-): Promise<QuotationFulfillmentDto> {
-  const res = await fetch(`/api/quotations/${encodeURIComponent(quotationId)}/approve-commercial`, {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify({ fulfillmentType }),
-  });
-  const data = await parseJson<{ quotation: QuotationFulfillmentDto }>(res);
-  return data.quotation;
-}
-
-export async function createSalesOrderFromQuotationApi(token: string, quotationRevisionId: string) {
-  const res = await fetch(`/api/sales-orders/from-quotation/${encodeURIComponent(quotationRevisionId)}`, {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify({}),
-  });
-  return parseJson<{ salesOrder: EpcSalesOrderDto; message?: string }>(res);
-}
-
-export async function createSalesAgreementFromQuotationApi(token: string, quotationRevisionId: string) {
-  const res = await fetch(`/api/sales-agreements/from-quotation/${encodeURIComponent(quotationRevisionId)}`, {
-    method: 'POST',
-    headers: authHeaders(token),
-    body: JSON.stringify({}),
-  });
-  return parseJson<{ agreement: SalesAgreementDto; message?: string }>(res);
 }
 
 export async function createAgreementReleaseApi(

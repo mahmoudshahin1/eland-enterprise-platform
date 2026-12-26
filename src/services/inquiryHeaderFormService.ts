@@ -1,4 +1,4 @@
-import { CommercialInquiryDto, formatInquiryStatus } from './commercialInquiryApiService';
+import { CommercialInquiryDto } from './commercialInquiryApiService';
 import { UpdateInquiryInput } from '../domain/commercialDomain';
 import {
   metalHeaderPatchFromPublished,
@@ -513,19 +513,4 @@ export function resolveMetalPriceSourceForEdit(
   if (next == null) return '';
   if (original != null && Math.abs(next - original) < 1e-9) return 'SYSTEM_DEFAULT';
   return 'INQUIRY_OVERRIDE';
-}
-
-export function displayHeaderField(form: InquiryHeaderFormState, inquiry: CommercialInquiryDto, fieldId: string): string {
-  switch (fieldId) {
-    case 'status':
-      return formatInquiryStatus(inquiry.status);
-    case 'versionNo':
-      return `V${form.versionNo}`;
-    case 'inquiryDate':
-      return form.inquiryDate || '—';
-    case 'requestedDeliveryDate':
-      return form.requestedDeliveryDate || '—';
-    default:
-      return String((form as unknown as Record<string, unknown>)[fieldId] ?? '—');
-  }
 }

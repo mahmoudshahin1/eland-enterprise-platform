@@ -17,7 +17,6 @@ import {
   catalogProductHasCostingLeak,
   CUSTOMER_CATALOG_EXPORT_ROW_CAP,
   CUSTOMER_CATALOG_DROPDOWN_CATEGORIES,
-  cleanCatalogFacets,
   parseCableDescriptionConstruction,
   parseCatalogPage,
   parseCatalogPageSize,
@@ -427,12 +426,6 @@ export type CustomerCableProductQuery = {
   /** When set, only explicitly assigned and approved cables are visible. */
   assignedOnlyCustomerIds?: string[] | null;
 };
-
-function catalogTextContains(value?: string): Prisma.StringFilter | undefined {
-  const trimmed = value?.trim();
-  if (!trimmed) return undefined;
-  return { contains: trimmed, mode: 'insensitive' };
-}
 
 function pushCatalogFieldFilter(
   and: Prisma.CableMasterWhereInput[],
@@ -1118,11 +1111,6 @@ export async function listRawMaterials() {
     orderBy: { code: 'asc' },
   });
   return rows.map(rmFromRow);
-}
-
-export async function listRawMaterialPrices() {
-  const prisma = requirePrisma();
-  return prisma.rawMaterialPrice.findMany({ orderBy: [{ rawMaterialCode: 'asc' }, { createdAt: 'desc' }] });
 }
 
 export async function listDrums() {

@@ -11,7 +11,6 @@ import {
   customerInitials,
   CUSTOMER_HOME_CATEGORY_TILES,
   customerLogoUrl,
-  deriveCustomerProductCategories,
   isCustomerHomeNavHiddenLabel,
   resolveCustomerBrandLogo,
 } from './customerPortalNav';
@@ -123,22 +122,5 @@ describe('Customer home presentation navigation', () => {
     for (const tile of CUSTOMER_HOME_CATEGORY_TILES) {
       assert.match(tile.imageSrc || '', /^\/customer-home\/categories\/.+\.jpg$/);
     }
-  });
-
-  it('derives product categories from real catalog family/voltage fields without inventing rows', () => {
-    assert.deepEqual(deriveCustomerProductCategories([]), []);
-    const fromFamilies = deriveCustomerProductCategories([
-      { family: 'LV', description: 'LV Power cable 0.6/1 kV' },
-      { family: 'Control', description: 'Control cable' },
-      { description: 'Instrumentation pair' },
-      { family: 'MV', voltageClass: 'MV', description: '18/30 kV' },
-      { description: 'Fire resistant special' },
-    ]);
-    assert.deepEqual(
-      fromFamilies.map((row) => row.id),
-      ['power', 'control', 'instrumentation', 'lv', 'mv', 'special']
-    );
-    const fallback = deriveCustomerProductCategories([{ family: 'HV' }, { family: 'HV' }]);
-    assert.deepEqual(fallback, [{ id: 'hv', label: 'HV Cables', familyFilter: 'HV' }]);
   });
 });

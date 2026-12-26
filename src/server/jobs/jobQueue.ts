@@ -41,21 +41,6 @@ export async function enqueueJob(input: EnqueueJobInput) {
   });
 }
 
-export async function enqueueC2ImportJob(input: {
-  kind: 'cables' | 'boms' | 'drums' | 'raw_materials';
-  batch: Prisma.InputJsonValue;
-  rows: Prisma.InputJsonValue;
-  actor?: { id?: string; name?: string };
-  idempotencyKey?: string;
-}) {
-  return enqueueJob({
-    type: 'C2_IMPORT_EXECUTE',
-    payload: { kind: input.kind, batch: input.batch, rows: input.rows, actor: input.actor || {} },
-    idempotencyKey: input.idempotencyKey,
-    maxAttempts: 5,
-  });
-}
-
 /**
  * Claims the next runnable job. `types` is an optional allowlist: when given, only jobs of those
  * types are claimed (both fresh QUEUED jobs and expired-lease RUNNING ones), so a worker never

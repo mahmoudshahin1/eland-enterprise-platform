@@ -530,8 +530,3 @@ export function assertSafeExpression(expression: string): void {
     }
   }
 }
-
-export function validateAndPreview(input: PreviewFormulaInput): PreviewFormulaResult {
-  assertSafeExpression(input.expression);
-  return previewFormula(input);
-}
