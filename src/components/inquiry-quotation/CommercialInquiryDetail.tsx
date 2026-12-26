@@ -64,7 +64,7 @@ import {
   internationalMetalPriceNotice,
 } from '../../services/inquiryHeaderFormService';
 import { requiredMetalsForLines } from '../../domain/inquiryRequiredMetals';
-import { suggestDrumPlan, validateCuttingLength } from '../../domain/drumPlanService';
+import { validateCuttingLength } from '../../domain/drumPlanService';
 import { canEditLineTechnicalAttachments } from '../../domain/inquiryLineAttachments';
 import { SystemNotification } from '../../types';
 import { useDrumMasterList } from '../common/DrumMasterSelect';
@@ -172,7 +172,7 @@ import {
 } from '../../services/v2InquiryConfigurationApiService';
 import { CableSearchSelectModal } from '../common/CableSearchSelectModal';
 import { autoConfirmPersistedCommercialDrumSchedule } from '../../services/confirmInquiryDrumPlanFromSchedule';
-import { InquiryLineAttachmentsCell, inquiryLinesMissingTechnicalOffer } from './InquiryLineAttachmentsCell';
+import { InquiryLineAttachmentsCell } from './InquiryLineAttachmentsCell';
 import { countInquiryWorkspaceDocuments } from '../../domain/inquiryDocuments';
 import { VipContainerStudyPlanner } from './VipContainerStudyPlanner';
 import { VipContractStep } from './VipContractStep';

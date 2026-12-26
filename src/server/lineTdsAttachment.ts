@@ -64,8 +64,3 @@ export async function attachMissingLineTds(
   }
   return attached;
 }
-
-/** Fire-and-forget variant for request handlers: never fails the caller. */
-export function attachMissingLineTdsInBackground(inquiryId: string, actor: RequestActor): void {
-  void attachMissingLineTds(inquiryId, actor).catch((err) => console.warn('[tds] automatic attachment skipped', err));
-}

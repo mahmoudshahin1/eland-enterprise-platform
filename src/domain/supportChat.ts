@@ -6,9 +6,6 @@
 export const SUPPORT_CHAT_CHANNELS = ['AI_ASSISTANT', 'ENGINEER'] as const;
 export type SupportChatChannelCode = (typeof SUPPORT_CHAT_CHANNELS)[number];
 
-export const SUPPORT_CHAT_ENGINEER_STATUSES = ['AVAILABLE', 'WAITING', 'ASSIGNED'] as const;
-export type SupportChatEngineerStatusCode = (typeof SUPPORT_CHAT_ENGINEER_STATUSES)[number];
-
 export const CUSTOMER_SERVICE_CASE_TYPES = [
   'COMPLAINT',
   'TECHNICAL_SUPPORT',
@@ -23,8 +20,6 @@ export const SUPPORT_CHAT_CHIPS = [
   { id: 'track_inquiry', label: 'Track my inquiry' },
   { id: 'speak_engineer', label: 'Speak to an engineer' },
 ] as const;
-
-export type SupportChatChipId = (typeof SUPPORT_CHAT_CHIPS)[number]['id'];
 
 export type SupportChatReplyAction = 'open_engineer' | 'open_inquiries' | 'open_new_inquiry' | 'open_new_case';
 

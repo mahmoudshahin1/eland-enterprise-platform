@@ -48,17 +48,6 @@ export async function listCustomerCommitments(
   return data.commitments;
 }
 
-export async function fetchCustomerCommitment(
-  token: string,
-  idOrNumber: string
-): Promise<CustomerCommitmentDto> {
-  const res = await fetch(`${COMMITMENTS_BASE}/${encodeURIComponent(idOrNumber)}`, {
-    headers: authHeaders(token),
-  });
-  const data = await parseJson<{ commitment: CustomerCommitmentDto }>(res);
-  return data.commitment;
-}
-
 export async function createCustomerCommitmentFromQuotation(
   token: string,
   quotationId: string,
@@ -83,41 +72,6 @@ export interface CustomerSalesOrderDto {
   commitmentId?: string | null;
   createdAt?: string;
   lines?: Array<{ lineNumber: number; itemDescription: string; quantity: number | string; quantityUom?: string | null }>;
-}
-
-export interface CustomerSalesAgreementDto {
-  id: string;
-  agreementNumber: string;
-  status: string;
-  integrationStatus: string;
-  totalCommittedQuantity: number | string;
-  totalReleasedQuantity: number | string;
-  remainingQuantity: number | string;
-  quantityUom?: string | null;
-  releases?: Array<{
-    id: string;
-    releaseNumber: string;
-    status: string;
-    totalReleasedQuantity: number | string;
-    salesOrder?: { salesOrderNumber: string; status: string; integrationStatus?: string } | null;
-  }>;
-}
-
-export interface CustomerCommitmentFulfillmentDto {
-  commitment: CustomerCommitmentDto & {
-    salesOrders?: CustomerSalesOrderDto[];
-    salesAgreements?: CustomerSalesAgreementDto[];
-  };
-}
-
-export async function fetchCustomerCommitmentFulfillment(
-  token: string,
-  commitmentId: string
-): Promise<CustomerCommitmentFulfillmentDto> {
-  const res = await fetch(`${COMMITMENTS_BASE}/${encodeURIComponent(commitmentId)}`, {
-    headers: authHeaders(token),
-  });
-  return parseJson<CustomerCommitmentFulfillmentDto>(res);
 }
 
 export async function listCustomerSalesOrders(

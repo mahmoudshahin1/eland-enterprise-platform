@@ -1,30 +1,3 @@
-export type CostingV3Tab =
-  | 'overview'
-  | 'currencies'
-  | 'exchange_rates'
-  | 'raw_materials'
-  | 'raw_material_prices'
-  | 'bom'
-  | 'scrap_rules'
-  | 'metal_classification'
-  | 'metal_cost_components'
-  | 'bulk_import'
-  | 'validation';
-
-export const COSTING_V3_TABS: Array<{ id: CostingV3Tab; en: string }> = [
-  { id: 'overview', en: 'Overview' },
-  { id: 'currencies', en: 'Currencies' },
-  { id: 'exchange_rates', en: 'Exchange Rates' },
-  { id: 'raw_materials', en: 'Raw Materials' },
-  { id: 'raw_material_prices', en: 'Raw Material Prices' },
-  { id: 'bom', en: 'BOM / Cable Materials' },
-  { id: 'scrap_rules', en: 'Scrap Rules' },
-  { id: 'metal_classification', en: 'Metal Classification' },
-  { id: 'metal_cost_components', en: 'Metal Cost Components' },
-  { id: 'bulk_import', en: 'Bulk Import / Export' },
-  { id: 'validation', en: 'Costing Validation' },
-];
-
 export function authHeaders(token: string | null) {
   return {
     'Content-Type': 'application/json',

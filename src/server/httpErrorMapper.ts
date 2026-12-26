@@ -1,15 +1,6 @@
 import type { Response } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 
-export type NormalizedHttpErrorCode =
-  | 'UNAUTHORIZED'
-  | 'FORBIDDEN'
-  | 'NOT_FOUND'
-  | 'CONFLICT'
-  | 'UNPROCESSABLE_ENTITY'
-  | 'DB_UNAVAILABLE'
-  | 'INTERNAL';
-
 export interface MappedHttpError {
   status: number;
   body: {

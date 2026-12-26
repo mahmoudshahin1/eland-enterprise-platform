@@ -2,9 +2,6 @@
  * Machine-readable data ownership matrix.
  * Write ownership is exclusive to the owning module; others read via published APIs.
  */
-
-export type OwnershipKind = 'WRITE' | 'READ' | 'SHARED_READ';
-
 export interface DataOwnershipRow {
   entity: string;
   ownerModuleId: string;
@@ -250,9 +247,4 @@ export function ownershipForEntity(entity: string): DataOwnershipRow | undefined
 
 export function entitiesOwnedBy(moduleId: string): DataOwnershipRow[] {
   return DATA_OWNERSHIP_MATRIX.filter((r) => r.ownerModuleId === moduleId);
-}
-
-export function assertWriteOwner(entity: string, moduleId: string): boolean {
-  const row = ownershipForEntity(entity);
-  return Boolean(row && row.ownerModuleId === moduleId);
 }

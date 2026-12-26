@@ -1,15 +1,5 @@
 import { BomInvestigationStatus } from '@prisma/client';
 
-export const BOM_INVESTIGATION_STATUSES: BomInvestigationStatus[] = [
-  'BUSINESS_DECISION_REQUIRED',
-  'ASSIGNED',
-  'UNDER_REVIEW',
-  'DECISION_REQUIRED',
-  'RESOLVED',
-  'APPROVED',
-  'REJECTED',
-];
-
 export const CONTROLLED_BOM_DECISION_CATEGORIES = [
   'TRUE_DUPLICATE',
   'DIFFERENT_BOM_VERSION',
@@ -25,18 +15,6 @@ export const CONTROLLED_BOM_DECISION_CATEGORIES = [
 ] as const;
 
 export type ControlledBomDecisionCategory = (typeof CONTROLLED_BOM_DECISION_CATEGORIES)[number];
-
-export interface BomConflictEvidenceItem {
-  sourceFile: string;
-  sourceWorksheet: string;
-  sourceRowNumber: number;
-  cableMaterialNumber: string;
-  itemCode?: string;
-  customerCode?: string;
-  rawMaterialCode: string;
-  weight: number;
-  uom: string;
-}
 
 export interface BomInvestigationInput {
   decisionCategory: ControlledBomDecisionCategory;

@@ -20,7 +20,6 @@ export const CABLE_CATALOG_LS_CLASS = 'NON_AUTHORITATIVE_MIRROR' as const;
  * |--------|----------------|
  * | mirrorMasterDataToLocalStorage | Mirror after PG read/write |
  * | defaultImportStores.saveCables | Mirror after Import Center PG commit |
- * | ExcelCableUploadModal | BLOCKED — use persistCableCatalogRowsViaApi |
  * | technicalOfficeServiceV2 (Excel/TCR) | BLOCKED — use masterDataApiService |
  * | cableBomService.syncBomsToMasterCatalog | Removed — no cable master mutation from BOM LS |
  * | importPipelineService (memory stores) | In-memory test double only |
@@ -150,14 +149,6 @@ export function saveCableCatalog(
   } catch (e) {
     console.error('Error saving cable catalog to localStorage:', e);
   }
-}
-
-export function resetCableCatalog(): MasterCableCatalogItem[] {
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem(STORAGE_KEY);
-    window.dispatchEvent(new CustomEvent('cableCatalogUpdated', { detail: MASTER_CABLE_CATALOG }));
-  }
-  return MASTER_CABLE_CATALOG;
 }
 
 /**

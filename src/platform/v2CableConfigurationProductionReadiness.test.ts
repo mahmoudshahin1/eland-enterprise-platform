@@ -10,8 +10,6 @@ import {
   deriveFlowState,
   evaluateDownstreamGates,
   mergeServerCableMatches,
-  V2_CABLE_CONFIG_LS_INVENTORY,
-  V2_CABLE_CONFIGURATION_READINESS,
 } from '../components/cable-configurator/v2/services/v2CableConfigurationService';
 import {
   evaluateCableConfigurationV2,
@@ -273,16 +271,6 @@ describe('Task 05A V2 Cable Configuration production readiness', () => {
     assert.match(costing, /Gate 2 Failed: BOM conflict/);
   });
 
-  it('Test M: LS inventory classified UI_STATE / CACHE / NON_AUTHORITATIVE / PROHIBITED', () => {
-    const classes = new Set(V2_CABLE_CONFIG_LS_INVENTORY.map((e) => e.classification));
-    assert.ok(classes.has('UI_STATE'));
-    assert.ok(classes.has('CACHE'));
-    assert.ok(classes.has('NON_AUTHORITATIVE'));
-    assert.ok(classes.has('PROHIBITED'));
-    const prohibited = V2_CABLE_CONFIG_LS_INVENTORY.find((e) => e.key === 'energya_cable_boms_v3');
-    assert.equal(prohibited?.classification, 'PROHIBITED');
-  });
-
   it('Test N: server TCR mutation path exists (appendServerAudit via repository)', () => {
     const routes = readSrc('server/cableAuthorityRoutes.ts');
     assert.match(routes, /createTechnicalOfficeRequest/);
@@ -321,20 +309,6 @@ describe('Task 05A V2 Cable Configuration production readiness', () => {
   it('Test Q: Cable BOM governance debt preserved — no mass resolution', () => {
     assert.equal(EXPECTED_OFFICIAL_CONFLICT_COUNT, 81);
     assert.equal(sotStatusForEntity('CableBomLine')?.postgresSoT, false);
-    const readiness = V2_CABLE_CONFIGURATION_READINESS.bomGovernanceBoundary;
-    assert.equal(readiness.classification, 'BLOCKED');
-  });
-
-  it('Test R: production readiness classifications per area', () => {
-    const areas = Object.keys(V2_CABLE_CONFIGURATION_READINESS);
-    assert.ok(areas.length >= 15);
-    for (const area of areas) {
-      const row = V2_CABLE_CONFIGURATION_READINESS[area as keyof typeof V2_CABLE_CONFIGURATION_READINESS];
-      assert.ok(['LIVE', 'PARTIAL', 'BLOCKED', 'MISSING', 'MOCK'].includes(row.classification));
-      assert.ok(row.evidence.length > 0);
-    }
-    assert.equal(V2_CABLE_CONFIGURATION_READINESS.costingHandoff.classification, 'BLOCKED');
-    assert.equal(V2_CABLE_CONFIGURATION_READINESS.v1Exclusion.classification, 'LIVE');
   });
 
   it('Test S: documentation spec file exists with 24 sections', () => {

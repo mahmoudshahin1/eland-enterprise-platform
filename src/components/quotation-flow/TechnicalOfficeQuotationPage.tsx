@@ -172,5 +172,3 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
     </div>
   );
 };
-
-export default TechnicalOfficeQuotationPage;

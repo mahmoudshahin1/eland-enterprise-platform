@@ -520,10 +520,6 @@ export function sotStatusForEntity(entity: string): MasterDataSoTStatus | undefi
   return MASTER_DATA_SOT_STATUS.find((r) => r.entity === entity);
 }
 
-export function postgresSoTEntities(): MasterDataSoTStatus[] {
-  return MASTER_DATA_SOT_STATUS.filter((r) => r.postgresSoT);
-}
-
 export function postgresqlPrimaryOrSotEntities(): MasterDataSoTStatus[] {
   return MASTER_DATA_SOT_STATUS.filter(
     (r) => r.status === 'POSTGRESQL_SOT' || r.status === 'POSTGRESQL_PRIMARY'

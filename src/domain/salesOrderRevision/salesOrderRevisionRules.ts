@@ -122,8 +122,6 @@ export function revisionLabel(salesOrderNumber: string, revNo: number): string {
 export type AmendmentPath = 'A' | 'B';
 
 export const AMENDMENT_REASON_MAX = 500;
-export const SALES_ORDER_AMENDMENT_OWNER_ONLY =
-  "Only the quotation's Sales owner approves a Sales Order amendment (not a Sales manager, another Sales representative, the Head of Sales or an administrator).";
 
 /** Why an amendment cannot be prepared for this order, or null. A cancelled or replaced order takes none. */
 export function amendmentPrepareRefusal(input: { orderStatus: string }): string | null {

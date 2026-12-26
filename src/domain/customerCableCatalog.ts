@@ -158,34 +158,6 @@ export function catalogCategoryDropdownOptions(active: string | null | undefined
     : CUSTOMER_CATALOG_DROPDOWN_CATEGORIES;
 }
 
-/** Case-insensitive de-duplication of one facet list (keeps the first spelling seen). */
-export function dedupeFacetValues(values: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const value = String(raw || '').trim();
-    const key = value.toLowerCase();
-    if (!value || seen.has(key)) continue;
-    seen.add(key);
-    out.push(value);
-  }
-  return out;
-}
-
-/**
- * A value belongs to one filter only: conductor metals (Copper / Aluminium) that the description parser
- * also picked up as a sheath are dropped from Sheath, so each value appears under its own filter.
- */
-export function cleanCatalogFacets<T extends { conductor: string[]; sheath: string[] } & Record<string, unknown>>(facets: T): T {
-  const next: Record<string, unknown> = { ...facets };
-  for (const [key, value] of Object.entries(facets)) {
-    if (Array.isArray(value) && value.every((v) => typeof v === 'string')) next[key] = dedupeFacetValues(value as string[]);
-  }
-  const conductorKeys = new Set((next.conductor as string[]).map((v) => v.toLowerCase()));
-  next.sheath = (next.sheath as string[]).filter((v) => !conductorKeys.has(v.toLowerCase()) && !/^(copper|aluminium|aluminum|cu|al)$/i.test(v));
-  return next as T;
-}
-
 export function parseCatalogPage(raw: unknown): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 1) return 1;

@@ -5,7 +5,6 @@ import { listCostingScrapRules } from './costingScrapRuleRepository';
 import {
   ENERGYA_COSTING_PROBE_CABLES,
   evaluateCostingReadinessForCables,
-  ELAND_REGRESSION_CABLES,
 } from './costingReadinessService';
 import { evaluateCableCostingReadiness } from './governanceRepository';
 import type { CableCostingReadiness } from '../services/bomGovernanceService';
@@ -95,33 +94,6 @@ export async function getCostingWorkspaceDashboard() {
     imports: { successful: importBatches, failed: importFailed },
     costingRuns: { completed: costingAuditRuns, failed: costingFailed },
   };
-}
-
-export async function validateCostingWorkspaceCable(
-  materialNumber: string,
-  actor: { id?: string; name?: string; email?: string },
-  options?: { lengthMeters?: number; currency?: string; commercialMetadata?: Record<string, unknown> }
-) {
-  const built = {
-    materialNumber,
-    quantity: 1,
-    lengthMeters: options?.lengthMeters ?? 1000,
-    currency: options?.currency ?? 'USD',
-    commercialMetadata: options?.commercialMetadata,
-  };
-  const { executeCostingForInquiryLine } = await import('./costingOrchestrationService');
-  const { buildCostingRequestFromPreviewPayload } = await import('../services/costingRequestService');
-  const req = buildCostingRequestFromPreviewPayload(built);
-  if ('error' in req) return { status: 'NOT_READY', blockingReasons: [req.error] };
-  return executeCostingForInquiryLine(req, actor, { persist: false });
-}
-
-export async function getElandReadinessSummary(actor: { id?: string; name?: string; email?: string }) {
-  return evaluateCostingReadinessForCables([...ELAND_REGRESSION_CABLES], actor, {
-    lengthMeters: 1000,
-    quantity: 1,
-    currency: 'USD',
-  });
 }
 
 export type CostingReadinessSummaryKpis = {
@@ -650,5 +622,3 @@ export async function previewGovernedCostingBulk(
     previewRows,
   };
 }
-
-

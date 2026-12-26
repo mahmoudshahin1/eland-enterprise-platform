@@ -12,13 +12,6 @@ import { drumFlagsFromCosting, type LineDrumFlags } from '../../domain/costing/d
 const dash = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : String(value));
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
 
-export const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <section className="space-y-1.5 border-b border-slate-200 pb-3">
-    <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{title}</h3>
-    {children}
-  </section>
-);
-
 const Fact: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
   <div className="min-w-0">
     <dt className="text-[10px] text-slate-500">{label}</dt>

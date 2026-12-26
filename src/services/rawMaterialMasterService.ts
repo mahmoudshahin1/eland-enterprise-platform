@@ -10,7 +10,7 @@ export const RAW_MATERIAL_LOCAL_IS_AUTHORITATIVE = false;
 /** Explicit classification for cutover docs / gates. */
 export const RAW_MATERIAL_LS_CLASS = 'NON_AUTHORITATIVE_MIRROR' as const;
 
-/** Sync LS reader — NOT Hub/Costing SoT. Prefer loadAuthoritativeRawMaterials. */
+/** Sync LS reader — NOT Hub/Costing SoT. Prefer the raw material API. */
 export function getStoredRawMaterials(): RawMaterialMasterRecord[] {
   if (typeof window === 'undefined') return [];
   try {

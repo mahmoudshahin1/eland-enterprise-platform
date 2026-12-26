@@ -54,7 +54,6 @@ function workRow(w: OfficeWork, names: Map<string, string>, now: Date) {
     late: w.late && !isOnHold(w),
   };
 }
-export type OfficeDashboardRow = ReturnType<typeof workRow>;
 
 function sinceOf(period: StatePeriod, now: Date): Date {
   const ymd = periodStartYmd(period, now);
@@ -184,4 +183,3 @@ export async function getOfficeEngineerFigures(actor: RequestActor, at?: Date) {
     }),
   };
 }
-export type OfficeEngineerFigures = Awaited<ReturnType<typeof getOfficeEngineerFigures>>;

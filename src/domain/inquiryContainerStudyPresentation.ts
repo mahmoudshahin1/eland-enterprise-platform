@@ -152,8 +152,6 @@ export const DESTINATION_PORT_NOT_CONFIGURED_MESSAGE =
   'Not configured — shipping cost will be calculated later.';
 export const CUSTOMER_MASTER_DESTINATION_NOT_CONFIGURED_MESSAGE =
   'From Customer Master — Not yet configured';
-export const UNRESOLVED_DESTINATION_MASTER_MESSAGE =
-  'This destination is not available in the approved Destination Port Master.';
 export const INCOTERM_NOT_CONFIGURED_MESSAGE = 'Incoterm is not configured.';
 export const UNRESOLVED_INCOTERM_MASTER_MESSAGE =
   'This incoterm is not available in the approved Incoterm Master.';

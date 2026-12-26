@@ -182,7 +182,3 @@ export const CONFIGURATOR_FIELD_BY_KEY: Readonly<Record<ConfiguratorFieldKey, Co
 export const REQUIRED_CONFIGURATOR_FIELDS: readonly ConfiguratorFieldKey[] = CONFIGURATOR_FIELDS.filter((f) => f.required).map(
   (f) => f.key
 );
-
-export function isConfiguratorFieldKey(value: string): value is ConfiguratorFieldKey {
-  return (CONFIGURATOR_FIELD_KEYS as readonly string[]).includes(value);
-}

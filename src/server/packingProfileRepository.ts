@@ -101,18 +101,6 @@ export async function createPackingProfileVersion(
   return version;
 }
 
-export async function assertPackingProfileVersionNotReferenced(versionId: string) {
-  const prisma = requirePrisma();
-  const n = await prisma.containerStudyInputDrum.count({ where: { packingProfileVersionId: versionId } });
-  if (n > 0) {
-    throw issue(
-      'CONFLICT',
-      'Cannot delete a packing profile version referenced by a study snapshot.',
-      { versionId }
-    );
-  }
-}
-
 export async function getPackingProfile(id: string) {
   const prisma = requirePrisma();
   const row = await prisma.drumPackingProfile.findUnique({

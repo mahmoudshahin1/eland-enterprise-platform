@@ -7,7 +7,6 @@
 import { FX_UNTIL_HOUR_DEFAULT, cairoClock } from './marketPriceSchedule';
 
 export type MarketPriceKind = 'FX' | 'LME';
-export const MARKET_PRICE_KINDS: readonly MarketPriceKind[] = ['FX', 'LME'];
 
 export const MARKET_PRICE_STATUS_KEY = 'market.prices.status';
 

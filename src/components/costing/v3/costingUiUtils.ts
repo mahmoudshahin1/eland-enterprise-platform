@@ -24,19 +24,6 @@ export function usePagedRows<T>(rows: T[], pageSize = PAGE_SIZE) {
   };
 }
 
-export function pricingSourceLabel(pricingCategory?: string): string {
-  if (pricingCategory === 'MARKET_METAL_COPPER') return 'INQUIRY HEADER COPPER PRICE';
-  if (pricingCategory === 'MARKET_METAL_ALUMINIUM') return 'INQUIRY HEADER ALUMINIUM PRICE';
-  return 'RAW MATERIAL PRICE MASTER';
-}
-
-export function formatPricingSourceDisplay(source?: string): string {
-  const s = (source || '').toUpperCase();
-  if (s.includes('INQUIRY') || s.includes('HEADER')) return 'INQUIRY HEADER';
-  if (s.includes('MASTER')) return 'RAW MATERIAL MASTER';
-  return source || '—';
-}
-
 export function pendingApprovalIds(
   rows: Array<Record<string, unknown>>,
   eligibleStatuses: string[] = ['SUBMITTED', 'UNDER_REVIEW']

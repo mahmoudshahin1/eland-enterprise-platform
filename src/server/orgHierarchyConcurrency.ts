@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { issue } from '../platform/errors/domainError';
 import type { RequestActor } from './auth';
@@ -227,12 +226,4 @@ export async function getTechnicalOfficeDelegationScope(
     allOwnerIds: Array.from(new Set(allOwnerIds)),
     singleRequestIds: Array.from(new Set(singleRequestIds)),
   };
-}
-
-export function isPgConstraintViolation(err: unknown, constraintName: string): boolean {
-  return (
-    err instanceof Prisma.PrismaClientKnownRequestError &&
-    err.code === 'P2004' &&
-    String(err.message || '').includes(constraintName)
-  );
 }

@@ -71,17 +71,6 @@ export const BOM_CONFLICT_CLASSIFICATIONS = [
   'BUSINESS_DECISION_REQUIRED',
 ] as const;
 
-export type BomConflictClassification = (typeof BOM_CONFLICT_CLASSIFICATIONS)[number];
-
-export const STRUCTURED_MATCH_FIELDS: EngineeringField[] = [
-  'family',
-  'voltage',
-  'conductor',
-  'conductorSize',
-  'cores',
-  'insulation',
-];
-
 export function isBlankMappingValue(value: unknown): boolean {
   return value == null || String(value).trim() === '';
 }
@@ -194,12 +183,6 @@ export function mappingStatusFromAttributes(attributes: EngineeringAttribute[]):
   if (approvedOrSource.length > 0) return 'PARTIAL';
   if (origins.includes('BUSINESS_DECISION_REQUIRED')) return 'BUSINESS_DECISION_REQUIRED';
   return 'MISSING';
-}
-
-export function approvedValue(attr: EngineeringAttribute | undefined): string | number | null {
-  if (!attr) return null;
-  if (attr.origin === 'SOURCE' || attr.origin === 'APPROVED') return attr.value;
-  return null;
 }
 
 export function validateWorkflowTransition(

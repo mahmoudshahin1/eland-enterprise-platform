@@ -65,10 +65,6 @@ export function chipToneClass(tone: CounterTone): string {
   }
 }
 
-export function priorityEdgeClass(priority: QuotationPriority): string {
-  return priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : 'border-l-4 border-l-[#ccdcec]';
-}
-
 export interface DonutSegment {
   value: number;
   color: string;

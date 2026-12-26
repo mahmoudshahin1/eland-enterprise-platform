@@ -142,11 +142,10 @@ describe('T16, T17 & T19 — Uploaded Cables, Matching UI, and Start-from-match 
     assert.match(html, /TCR-2026-000010/);
   });
 
-  it('VIP Custom Cables (items 21, 33): the workbench keeps the uploaded pool and builds through the inquiry build page', () => {
-    const workbench = read('src/components/technical-office/TeDesignWorkbench.tsx');
-    assert.match(workbench, /<UploadedCablesCatalogPanel/);
-    assert.match(workbench, /<VipCustomCablesWorkspace/);
-    assert.doesNotMatch(workbench, /requireMasterData/);
+  it('VIP Custom Cables (items 21, 33): the page builds through the inquiry build page', () => {
+    const page = read('src/components/technical-office/vip-cables/VipCustomCablesRoute.tsx');
+    assert.match(page, /<VipCustomCablesWorkspace/);
+    assert.doesNotMatch(page, /requireMasterData/);
     // The build card starts the cable editor from the chosen match or from the parameters.
     const card = read('src/components/technical-office/vip-cables/VipCableBuildCard.tsx');
     assert.match(card, /initialPrefill=\{editor\.prefill\}/);

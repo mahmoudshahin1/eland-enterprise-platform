@@ -10,7 +10,7 @@ import { BomTable, CableSpecs, CommentsList, CustomerCableConfig, EngineerAndTim
 import { BTN_SECONDARY } from './customCableButtonStyles';
 import { TaskSection, TaskWorkspace } from '../ui/TaskWorkspace';
 import { ActionBar, type ActionBarAction } from '../ui/ActionBar';
-import { canOfferTakeOrAssign, canOfferTake } from '../../domain/customCableQueueRules';
+import { canOfferTakeOrAssign } from '../../domain/customCableQueueRules';
 import { approveAndIssueQuotation, reviseThenIssueQuotation } from '../../services/v2QuotationApiService';
 import { reviseQuotationIfOfferExistsApi } from '../../services/customCableRequestApiService';
 

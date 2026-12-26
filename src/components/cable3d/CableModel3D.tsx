@@ -126,5 +126,3 @@ export function CableModel3D({ selections, model: given, height = 320, compact =
     </div>
   );
 }
-
-export default CableModel3D;
