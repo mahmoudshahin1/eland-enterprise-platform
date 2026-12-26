@@ -262,10 +262,10 @@ export const DepartmentQuotationBox: React.FC<{
             emptyText={text.empty}
             selectedId={selectedId}
             renderActions={(row) => (
-              <div className="flex flex-wrap justify-end gap-1.5">
+              <div className="flex items-center justify-end gap-1.5">
                 <button
                   type="button"
-                  className="eq-btn2"
+                  className="eq-btn2 whitespace-nowrap !bg-tint"
                   onClick={() => {
                     setNotice(null);
                     pickFromList(row.inquiryId);

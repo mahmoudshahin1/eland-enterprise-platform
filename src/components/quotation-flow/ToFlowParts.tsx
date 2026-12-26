@@ -11,6 +11,8 @@ import { Pager, PriorityBadge, StatusDot, StatusText, TechnicalOfficeCounter, to
 import { donutArcs, shortDate, workingDays, type DonutSegment } from './ToFlowModel';
 import { costingSourceLabel, departmentDaysHere } from './DeptBoxModel';
 import { WorkflowButton } from './WorkflowButton';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
+import { rowTone } from '../ui/rowTone';
 import { LateBadge, lateRowClass } from './LateBadge';
 import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevisionMarks';
 
@@ -278,23 +280,27 @@ function cell(row: FlowListRow, column: ToFlowColumn, lateBesideNumber = false):
   }
 }
 
-/** Open, Workflow, then the dialog steps this user may take on the row (Assign, Delegate, Return to box). */
+/** Open and Workflow on the row; the dialog steps this user may take (Assign, Delegate, Return to box) in the "⋯" menu. */
 export const ToRowActions: React.FC<{
   row: FlowListRow;
   actions: FlowAction[];
   onOpen: (row: FlowListRow) => void;
   onAction: (row: FlowListRow, action: FlowAction) => void;
 }> = ({ row, actions, onOpen, onAction }) => (
-  <div className="flex flex-wrap justify-end gap-1.5">
-    <button type="button" className="eq-btn2" onClick={() => onOpen(row)} aria-label={`Open ${row.inquiryNumber} V${row.versionNo}`}>
+  <div className="flex items-center justify-end gap-1.5">
+    <button type="button" className="eq-btn2 whitespace-nowrap !bg-tint" onClick={() => onOpen(row)} aria-label={`Open ${row.inquiryNumber} V${row.versionNo}`}>
       <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Open
     </button>
-    <WorkflowButton inquiryId={row.inquiryId} className="eq-btn2 whitespace-nowrap" />
-    {actions.map((a) => (
-      <button key={a} type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onAction(row, a)} aria-label={`${ACTION_LABEL[a]} ${row.inquiryNumber} V${row.versionNo}`}>
-        {ACTION_LABEL[a]}
-      </button>
-    ))}
+    <WorkflowButton inquiryId={row.inquiryId} compact />
+    {actions.length > 0 && (
+      <RowMenu label={`More for ${row.inquiryNumber} V${row.versionNo}`}>
+        {actions.map((a) => (
+          <button key={a} type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => onAction(row, a)} aria-label={`${ACTION_LABEL[a]} ${row.inquiryNumber} V${row.versionNo}`}>
+            {ACTION_LABEL[a]}
+          </button>
+        ))}
+      </RowMenu>
+    )}
   </div>
 );
 
@@ -319,8 +325,8 @@ export const ToFlowTable: React.FC<{
   showLate?: boolean;
 }> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take, showLate = true }) => (
   <div data-testid={testId}>
-    <div className="overflow-x-auto">
-      <table className="eq-table w-full">
+    <div className="overflow-x-auto px-3 pb-2.5">
+      <table className="eq-table eq-table-rows w-full">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
@@ -345,7 +351,8 @@ export const ToFlowTable: React.FC<{
                 key={row.inquiryId}
                 tabIndex={0}
                 aria-selected={selectedId === row.inquiryId || undefined}
-                className={`cursor-pointer hover:bg-brand-surface ${selectedId === row.inquiryId ? 'bg-brand-50' : lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-accent-500' : ''}`}
+                className={`eq-row cursor-pointer ${selectedId === row.inquiryId ? '' : lateRowClass(row)}`}
+                data-tone={rowTone({ late: row.late, urgent: row.priority === 'URGENT', active: selectedId === row.inquiryId })}
                 data-late={row.late ? 'true' : undefined}
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest('[data-row-click="ignore"]')) return;
@@ -356,12 +363,12 @@ export const ToFlowTable: React.FC<{
                 }}
               >
                 {columns.map((c) => (
-                  <td key={c} className="align-top" data-row-click={c === 'take' ? 'ignore' : undefined}>
+                  <td key={c} data-row-click={c === 'take' ? 'ignore' : undefined}>
                     {c === 'take' ? takeCell(row, take) : cell(row, c, !columns.includes('where') && !columns.includes('status'))}
                   </td>
                 ))}
                 {renderActions && (
-                  <td className="text-right align-top" data-row-click="ignore">
+                  <td className="text-right" data-row-click="ignore">
                     {renderActions(row)}
                   </td>
                 )}

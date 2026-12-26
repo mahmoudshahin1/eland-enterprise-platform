@@ -59,8 +59,9 @@ export const WorkflowButton: React.FC<{ inquiryId: string; label?: string; compa
         data-testid="workflow-button"
         title="Where this quotation came from, where it went and who has it now"
       >
-        <GitBranch className="mr-1 inline h-4 w-4" aria-hidden />
-        {label}
+        <GitBranch className={`${compact ? '' : 'mr-1 '}inline h-4 w-4`} aria-hidden />
+        {/* On a list row (`compact`) only the picture shows; the word stays for screen readers. */}
+        <span className={compact ? 'sr-only' : undefined}>{label}</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="Workflow" widthClassName="max-w-5xl">
         {open && <WorkflowBody inquiryId={inquiryId} />}
