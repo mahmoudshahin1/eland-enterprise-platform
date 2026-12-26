@@ -220,7 +220,7 @@ export async function issue(p) {
 }
 /** Sales: records what the customer answered. reply: ACCEPT | REJECT | CLARIFY (the values of the choices on the screen). */
 export async function customerReply(p, reply, { po, reason } = {}) {
-  await p.getByRole('button', { name: 'Record customer reply' }).first().click();
+  await p.getByRole('button', { name: /^(Record customer reply|Approve offer)$/ }).first().click();
   await settle(p, 1000);
   const d = lastDialog(p);
   await d.locator(`input[value^=${reply}]`).check();

@@ -73,7 +73,7 @@ T1, B1, B2, F1, X1, X2 and X3, so without `allAccountsSignIn`, the B1/B2 steps a
 |---|---|---|
 | appBoot | boot.mjs | The app loads; the production build boots and signs in |
 | allAccountsSignIn | accounts.mjs | Every account in `accounts.mjs` signs in through the login form and lands on a page with no app or server error; every role (all 15, and both customer kinds) is covered |
-| salesCreate, salesSendTO, salesSendCosting | sales.mjs | New Quotation, Save draft, Send to Technical Office (qa..qd), a question to Costing (qe) |
+| salesCreate, salesSendTO, salesSendCosting | sales.mjs | New Quotation (the request only: the Technical Office adds the cables), Save draft, Send to Technical Office (qa..qd), a question to Costing (qe) |
 | toBox, toPage, toDecisionsQa, procurementReply, toReleaseQa, toQbExport, toQbReturnToSales, toQcReject | to.mjs, to2.mjs | Technical Office box and page, decisions, Procurement, Release |
 | managerDashboard, engineerDelegate | manager.mjs | TO manager home page, Dashboard, Incoming, delegate |
 | costingBox | costing.mjs | Costing box columns and scopes, read-only technical view, Reply to Sales |

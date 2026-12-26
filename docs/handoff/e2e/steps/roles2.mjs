@@ -64,7 +64,7 @@ export async function r2SalesManager(ctx, report) {
   await m.waitFor(() => m.document.querySelector('[data-testid="sales-cards"]'), { what: 'sales cards', timeout: 20000 });
   await m.settle(800);
   const card = (l) => statValue(m, '[data-testid="sales-cards"]', l);
-  const cards = { open: card('Open quotations'), to: card('At the Technical Office'), costing: card('At Costing'), waiting: card('Waiting on Sales'), priced: card('Priced, ready to send'), drafts: card('Drafts not sent'), sent: card('Sent this month') };
+  const cards = { open: card('Open quotations'), to: card('At the Technical Office'), costing: card('At Costing'), waiting: card('Waiting on Sales'), priced: card('Priced'), drafts: card('Drafts not sent'), sent: card('Sent this month') };
   report.note(`SM dashboard cards: ${JSON.stringify(cards)}`);
   report.check('SM2. Dashboard says "Your team’s quotations" and shows numbers on every card', /Your team’s quotations/.test(mainText(m)) && Object.values(cards).every((v) => typeof v === 'number'), JSON.stringify(cards));
   const trend = m.text(m.document.querySelector('[data-testid="sales-trend"]') || m.document.createElement('i'));

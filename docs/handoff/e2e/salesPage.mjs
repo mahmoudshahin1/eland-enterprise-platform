@@ -26,11 +26,7 @@ export async function openList(s, { search } = {}) {
   const back = s.document.querySelector('[data-testid="sales-back-to-quotations"]');
   if (back) await s.click(back, { settle: 800 });
   if (search) await s.go(`${LIST}&scope=all&q=${encodeURIComponent(search)}`);
-  else {
-    const tab = s.all('[role="tablist"][aria-label="Sales workspace"] button[role="tab"]').find((b) => s.text(b) === 'Quotations');
-    if (tab && tab.getAttribute('aria-selected') !== 'true') await s.click(tab, { settle: 800 });
-    else if (!tab) await s.go(LIST);
-  }
+  else await s.go(LIST);
   const all = await s.waitFor(() => s.all('[role="radiogroup"][aria-label="Whose quotations"] [role="radio"]').find((b) => s.text(b) === 'All'), { what: 'Whose quotations', timeout: 20000 });
   if (all.getAttribute('aria-checked') !== 'true') await s.click(all, { settle: 800 });
   await s.waitFor(() => pathTable(s), { what: 'Sales quotations list', timeout: 20000 });

@@ -28,15 +28,13 @@ export async function salesSendOne(ctx, report, key, line, tag, customer) {
   const s = await loginAs('sales.local.1');
   ctx.sessions.push(s);
   await fillNewQuotation(s, { project: `E2E ${key.toUpperCase()} ${ctx.stamp}`, ref: `PO-${key}-${ctx.stamp}`, lines: [line], region: 'Local', ...(customer ? { customer } : {}) });
-  const proposals = s.tableRows('What the customer asked for');
-  report.note(`${tag}: agent read the line as ${JSON.stringify(proposals.map((r) => r.slice(1, 4)))}`);
   await s.click(s.document.querySelector('[data-testid="intake-send-technical-office"]'), { settle: 300 });
   const notice = await s.waitFor(() => s.all('[role="status"], [role="alert"]').map((e) => s.text(e)).find((t) => /sent to|not sent|Saved as a draft/.test(t)), { timeout: 30000, what: 'send notice' });
   const m = QNUM.exec(notice);
   const id = new URL('http://x' + s.path()).searchParams.get('inquiry');
   ctx.state.fp ??= {};
   ctx.state.fp[key] = { number: m && m[1], id };
-  report.check(`${tag} 1. Sales (sales.local.1) presses New Quotation, fills one line "${line}", Send to Technical Office: quotation sent`, /was sent to the Technical Office/.test(notice) && Boolean(id), notice);
+  report.check(`${tag} 1. Sales (sales.local.1) opens New Quotation, pastes the request "${line}", Send to Technical Office: quotation sent`, /was sent to the Technical Office/.test(notice) && Boolean(id), notice);
   return ctx.state.fp[key];
 }
 
@@ -59,6 +57,31 @@ async function openLinePanel(s, lineNumber) {
   const btn = s.document.querySelector(`button[aria-label="Show drums of line ${lineNumber}"]`);
   if (btn) await s.click(btn, { settle: 400 });
   return s.waitFor(() => s.all('[data-testid="techquote-line-cable-panel"]')[0], { what: `cable panel of line ${lineNumber}`, timeout: 8000 }).catch(() => null);
+}
+
+/** Technical Office: opens "Add or build a cable" on the tab, with the required length. */
+async function openAddCable(s, tabName, metres) {
+  if (!s.document.querySelector('[data-testid="techquote-add-cable"]')) await s.click(s.document.querySelector('[data-testid="techquote-open-add-cable"]'), { settle: 800 });
+  const box = await s.waitFor(() => s.document.querySelector('[data-testid="techquote-add-cable"]'), { what: 'add cable panel' });
+  await s.click(s.all('[role="tab"]', box).find((t) => s.text(t) === tabName), { settle: 800 });
+  await s.type(await s.waitFor(() => box.querySelector('input[aria-label="Required length"]'), { what: 'required length' }), String(metres));
+  return box;
+}
+/** The Technical Office adds a Cable Master cable as a line. */
+async function addMasterCable(s, material, metres) {
+  const box = await openAddCable(s, 'All cables', metres);
+  await s.type(box.querySelector('input[aria-label="Filter cables"]'), material, { settle: 800 });
+  const pick = await s.waitFor(() => s.all('button[aria-pressed]', box).find((b) => s.has(material, b.closest('tr') || b.closest('li') || b.parentElement)), { what: `cable ${material}`, timeout: 15000 });
+  await s.click(pick, { settle: 300 });
+  await s.click(box.querySelector('[data-testid="techquote-add-cable-confirm"]'), { settle: 1500 });
+  await s.waitFor(() => lineMaterial(s, 0).includes(material), { what: 'line added', timeout: 15000 });
+}
+/** The Technical Office keeps a cable that is not in the Cable Master as a custom line. */
+async function addCustomCable(s, description, metres) {
+  const box = await openAddCable(s, 'Specs & Rematch', metres);
+  await s.type(box.querySelector('input[aria-label="Custom cable description"]'), description);
+  await s.click(s.findClickable('Keep as new cable', { root: box }), { settle: 1500 });
+  await s.waitFor(() => gridRows(s).length > 0, { what: 'custom line added', timeout: 15000 });
 }
 
 /** Cutting & Drums, TDS for every line, then Release with a comment. lengths[i], when given, is typed as line i's required length. */
@@ -216,19 +239,7 @@ export async function fullPathApproved(ctx, report) {
   ctx.sessions.push(s);
   const took = await takeOnPage(s, q);
   report.check(`${tag} ${n++}. TO engineer (to.local.1) opens it from In the box and presses Take: the page becomes editable`, took, where(s));
-  const before = lineMaterial(s, 0);
-  if (!before.includes(APPROVED_CABLE)) {
-    const panel = await openLinePanel(s, 1);
-    await s.click(panel.querySelector('[data-testid="techquote-rematch-line"]'), { settle: 1500 });
-    const cand = await s.waitFor(() => s.all('[data-testid="rematch-candidate"]').find((c) => s.has(APPROVED_CABLE, c)), { what: `candidate ${APPROVED_CABLE}`, timeout: 15000 }).catch(() => null);
-    report.check(`${tag} ${n++}. TO engineer presses Rematch this cable on line 1: the approved cable ${APPROVED_CABLE} is offered`, Boolean(cand), s.all('[data-testid="rematch-candidate"]').map((c) => s.text(c).slice(0, 80)).join(' | '));
-    if (cand) {
-      await s.click(s.findClickable('Use this', { root: cand, exact: true }), { settle: 1500 });
-      await s.waitFor(() => lineMaterial(s, 0).includes(APPROVED_CABLE), { what: 'line uses the cable', timeout: 15000 }).catch(() => {});
-    }
-  } else {
-    report.note(`${tag}: the Sales agent already matched line 1 to ${APPROVED_CABLE}`);
-  }
+  await addMasterCable(s, APPROVED_CABLE, 1000);
   report.check(`${tag} ${n++}. Line 1 now uses the approved cable ${APPROVED_CABLE}`, lineMaterial(s, 0).includes(APPROVED_CABLE), lineMaterial(s, 0).slice(0, 200));
   // 2200 m is more than the largest E2E drum holds of this cable (2050 m), so the drums are two or more: Costing
   // done must cost the 2200 m once, not once per drum. The line keeps its default tolerance: the automatic choice
@@ -288,6 +299,7 @@ export async function fullPathNewCable(ctx, report) {
   ctx.sessions.push(s);
   const took = await takeOnPage(s, q);
   report.check(`${tag} ${n++}. TO engineer (to.local.1) opens it from In the box and presses Take: the page becomes editable`, took, where(s));
+  await addCustomCable(s, 'Special marine cable Cu/EPR/CSP 0.6/1kV 3x35 sqmm', 500);
   const pagePath = s.path();
   report.check(`${tag} ${n++}. Line 1 has no Cable Master cable (a custom line)`, !/\b\d{8}\b/.test(lineMaterial(s, 0)), lineMaterial(s, 0).slice(0, 200));
   n = await buildNewCable(s, report, tag, n, material);
