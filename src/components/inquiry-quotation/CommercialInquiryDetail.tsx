@@ -3297,7 +3297,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 key={col.id}
                                 className={
                                   col.id === 'cableDescription'
-                                    ? 'min-w-[200px] max-w-[360px] whitespace-normal break-words'
+                                    ? 'min-w-[180px] max-w-[360px] whitespace-normal break-words'
                                     : `whitespace-nowrap ${col.dataType === 'number' ? 'eq-num' : ''}`
                                 }
                               >
@@ -3340,29 +3340,27 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             ))}
                           {!salesReadsLines && <td className="eq-num whitespace-nowrap sticky right-0 z-[1] bg-white border-l border-line">
                             {canEditLines ? (
-                              <div className="flex items-center justify-end gap-1">
+                              <div className="flex items-center justify-end">
                                 <button
                                   type="button"
                                   onClick={() => openLineEditor(line)}
-                                  className="rounded-btn p-2 text-brand-500 hover:bg-tint"
+                                  className="rounded-btn p-1.5 text-brand-500 hover:bg-tint"
                                   title="Edit Line"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
-                                {!tableColumns.some((col) => col.id === 'drumType') && (
                                 <button
                                   type="button"
                                   onClick={() => setScheduleLineId(line.id)}
-                                  className="rounded-btn p-2 text-brand-500 hover:bg-tint"
+                                  className="rounded-btn p-1.5 text-brand-500 hover:bg-tint"
                                   title="Cutting"
                                 >
                                   <Scissors className="h-3.5 w-3.5" />
                                 </button>
-                                )}
                                 <button
                                   type="button"
                                   onClick={() => void deleteLine(line.id)}
-                                  className="rounded-btn p-2 text-late hover:bg-late-tint"
+                                  className="rounded-btn p-1.5 text-late hover:bg-late-tint"
                                   title="Delete Line"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
