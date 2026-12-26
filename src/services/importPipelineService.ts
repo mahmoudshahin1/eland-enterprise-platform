@@ -18,19 +18,14 @@ import { classifyDrumExcelRows } from '../domain/drumMasterExcelImport';
 import { getStoredRawMaterials, saveRawMaterials } from './rawMaterialMasterService';
 import { saveImportBatch } from './importBatchService';
 import { appendAudit } from '../platform/audit/auditLogService';
+import { normalizeCostingCurrency } from '../domain/currencyConversion';
 import {
   normalizeMetalType,
   normalizePricingCategoryInput,
   validateRawMaterialClassification,
 } from '../domain/rawMaterialClassification';
 
-function normalizeImportCurrency(raw?: string): string | undefined {
-  if (!raw) return undefined;
-  const c = raw.trim().toUpperCase();
-  if (!c) return undefined;
-  if (c === 'EGP') return 'LE';
-  return c;
-}
+const normalizeImportCurrency = (raw?: string): string | undefined => normalizeCostingCurrency(raw) || undefined;
 
 export interface ImportCommitResult {
   batch: ImportBatchRecord;

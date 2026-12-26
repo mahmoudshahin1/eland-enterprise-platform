@@ -11,6 +11,8 @@
  * Any stage can return the order to the previous stage (or to Sales from PO validation) with a reason.
  */
 
+import { sameCurrency } from './currencyConversion';
+
 export const RELEASE_STAGES = ['PO_VALIDATION', 'FINANCIAL_RELEASE', 'TECHNICAL_RELEASE', 'RELEASED'] as const;
 export type ReleaseStage = (typeof RELEASE_STAGES)[number];
 
@@ -152,7 +154,7 @@ export function evaluatePoChecks(po: PurchaseOrderInput, order: OrderFigures, no
   checks.push({
     code: 'PO_CURRENCY',
     label: 'Currency',
-    result: !poCur ? 'MISSING' : poCur === order.currency.toUpperCase() ? 'PASS' : 'FAIL',
+    result: !poCur ? 'MISSING' : sameCurrency(poCur, order.currency) ? 'PASS' : 'FAIL',
     expected: order.currency,
     actual: poCur || null,
   });
@@ -212,10 +214,10 @@ export function evaluateFinanceChecks(order: OrderFigures, finance: FinanceFigur
       detail: 'No credit figures for this customer. Enter them in CRM › Finance data, or release with a recorded reason.',
     });
   } else {
-    const sameCurrency = !finance.currency || finance.currency.toUpperCase() === order.currency.toUpperCase();
+    const inOneCurrency = !finance.currency || sameCurrency(finance.currency, order.currency);
     if (finance.creditLimit == null) {
       checks.push({ code: 'CREDIT_LIMIT', label: 'Credit headroom', result: 'MISSING', detail: 'No credit limit on file.' });
-    } else if (!sameCurrency) {
+    } else if (!inOneCurrency) {
       checks.push({
         code: 'CREDIT_LIMIT',
         label: 'Credit headroom',

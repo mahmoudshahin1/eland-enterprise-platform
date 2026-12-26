@@ -792,3 +792,4 @@ src/testSupport/masterImportFixture.test.ts
 src/utils/formatNotificationTime.test.ts
 src/utils/isolatedPrint.test.ts
 src/utils/plainCounts.test.ts
+src/server/currencyTwoCodes.db.test.ts

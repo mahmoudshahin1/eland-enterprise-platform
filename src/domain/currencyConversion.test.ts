@@ -3,9 +3,12 @@ import { describe, it } from 'node:test';
 import {
   COMPANY_BASE_CURRENCY,
   convertAmount,
+  currencyCodesOf,
   isConsumableGovernedFxStatus,
   normalizeCostingCurrency,
+  oneCurrencyOf,
   resolveFxRate,
+  sameCurrency,
 } from './currencyConversion';
 
 describe('currencyConversion', () => {
@@ -226,5 +229,17 @@ describe('inquiry exchangeRate is restricted to its declared currency pair', () 
       rawMaterialCurrency: 'USD',
     });
     assert.equal(res.ok, false);
+  });
+});
+
+describe('one currency under two codes', () => {
+  it('sameCurrency and currencyCodesOf read LE and EGP as one', () => {
+    assert.deepEqual([sameCurrency('LE', ' egp '), sameCurrency('EUR', 'EURO'), sameCurrency('LE', 'USD'), sameCurrency('', '')], [true, true, false, false]);
+    assert.deepEqual([currencyCodesOf('LE'), currencyCodesOf('egp').sort(), currencyCodesOf('USD')], [['LE', 'EGP'], ['EGP', 'LE'], ['USD']]);
+  });
+
+  it('oneCurrencyOf answers in the first code, and VIP keeps the two apart', () => {
+    assert.deepEqual(oneCurrencyOf(['EGP', 'LE', '']), { ok: true, currencyCode: 'EGP' });
+    assert.deepEqual([oneCurrencyOf(['EGP', 'LE'], { exact: true }).ok, oneCurrencyOf(['EGP', 'USD']).ok, oneCurrencyOf([]).ok], [false, false, false]);
   });
 });

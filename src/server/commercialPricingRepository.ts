@@ -28,6 +28,7 @@ import { approvalClearedOnReprice, pricingStartsWaitingForApproval, readSalesPri
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { assertVersionPriceable } from './inquiryVersionGuard';
 import { NO_TERMS, storedTerms, termsForLine } from '../domain/salesPriceTerms';
+import { currencyCodesOf } from '../domain/currencyConversion';
 import { asAlarmCodeArray, mergeAlarmCodes } from '../domain/pricingAlarms';
 import { isQuotationIssued } from '../domain/v2QuotationService';
 import { freightForPrice, priceWithFreightOnTop, quotationLineCostBase } from '../domain/costing/salesPriceCostBase';
@@ -502,7 +503,7 @@ export async function listCommercialPricingRules(filter?: {
   if (filter?.workflowStatus && filter.workflowStatus !== 'ALL') {
     andList.push({ workflowStatus: filter.workflowStatus as PriceWorkflowStatus });
   }
-  if (filter?.currency && filter.currency !== 'ALL') andList.push({ currency: filter.currency.toUpperCase() });
+  if (filter?.currency && filter.currency !== 'ALL') andList.push({ currency: { in: currencyCodesOf(filter.currency) } });
   if (filter?.q) {
     andList.push({
       OR: [
@@ -738,6 +739,7 @@ export async function priceQuotation(
         lengthMeters: Number(line.lengthMeters),
         requestedDiscountPercentage: options.requestedDiscountPercentage ?? saved.discountPercent ?? 0,
         enteredMarginPercentage: saved.marginPercent,
+        exactCurrency: !salesPrice,
       },
       { approvedPricingRules: storedRules }
     );

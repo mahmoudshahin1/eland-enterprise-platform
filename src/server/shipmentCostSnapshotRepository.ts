@@ -5,6 +5,7 @@ import { appendServerAudit, appendServerAuditTx } from './serverAudit';
 import { issue } from '../platform/errors/domainError';
 import { assertCanAccessInquiryOwnership } from './rbac';
 import { canonicalizeCode, dateOnlyToUtc, formatDateOnlyUtc, parseDateOnly } from '../domain/shippingCostCanonical';
+import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import {
   aggregateResultContainerQuantities,
   assertHomogeneousCurrency,
@@ -138,7 +139,7 @@ async function loadResultGraph(
       study: {
         include: {
           shipmentGroup: true,
-          inquiry: { select: { id: true, customerId: true, customerMasterId: true, inquiryDate: true } },
+          inquiry: { select: { id: true, customerId: true, customerMasterId: true, inquiryDate: true, commercialMetadata: true } },
         },
       },
     },
@@ -327,7 +328,7 @@ export async function createShipmentCostSnapshot(
         });
       }
 
-      const currency = assertHomogeneousCurrency(resolvedLines.map((line) => line.currencyCode));
+      const currency = assertHomogeneousCurrency(resolvedLines.map((line) => line.currencyCode), { exact: isVipFastTrackOffer(study.inquiry) });
       if (currency.ok === false) {
         fail('CURRENCY_INCOMPATIBLE', 'Selected shipping rates do not share one currency. No FX is performed.');
       }

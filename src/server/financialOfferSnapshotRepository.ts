@@ -633,7 +633,7 @@ export async function createFinancialOfferSnapshot(
         ...productLines.map((line) => line.currencyCode),
         ...shipmentLines.filter((line) => line.shipmentCostSnapshotId).map((line) => line.currencyCode),
       ];
-      const currency = assertHomogeneousOfferCurrency(currencyCodes);
+      const currency = assertHomogeneousOfferCurrency(currencyCodes, { exact: vip });
       if (currency.ok === false) {
         fail('CURRENCY_INCOMPATIBLE', 'Product, shipment, and inquiry currencies must match. No FX is performed.');
       }

@@ -8,6 +8,7 @@ import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadV2InquiryScoped } from './v2InquiryConfigurationRepository';
 import { v2CostingLineQuantity } from './v2CostingRunRepository';
+import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import {
   calculateCommercialSellingPrice,
   type PricingResolutionRequest,
@@ -120,6 +121,7 @@ export async function previewV2CommercialPricing(
     quantity: run ? Number(run.quantity) : v2CostingLineQuantity(inquiry, line),
     lengthMeters: Number(run?.lengthMeters ?? line.requestedLengthMeters),
     requestedDiscountPercentage: options?.requestedDiscountPercentage,
+    exactCurrency: !salesPricingApprovalApplies(inquiry),
   };
 
   const priced = calculateCommercialSellingPrice(request, {

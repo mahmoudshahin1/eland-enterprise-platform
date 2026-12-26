@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
-import { normalizeCostingCurrency } from '../domain/currencyConversion';
+import { currencyCodesOf, normalizeCostingCurrency } from '../domain/currencyConversion';
 
 function requirePrisma() {
   const prisma = getPrisma();
@@ -118,17 +118,6 @@ export async function updateCostingCurrency(
   return updated;
 }
 
-function usageCodesFor(code: string): string[] {
-  const raw = (code || '').trim().toUpperCase();
-  const normalized = normalizeCostingCurrency(raw);
-  const aliases = new Set([raw, normalized].filter(Boolean));
-  if (normalized === 'LE' || raw === 'EGP') {
-    aliases.add('LE');
-    aliases.add('EGP');
-  }
-  return Array.from(aliases);
-}
-
 export async function deleteCostingCurrency(
   code: string,
   actor: { id?: string; name?: string; email?: string }
@@ -145,7 +134,7 @@ export async function deleteCostingCurrency(
     throw Object.assign(new Error('The base currency cannot be deleted.'), { code: 'CURRENCY_IN_USE' });
   }
 
-  const codes = usageCodesFor(existing.code);
+  const codes = currencyCodesOf(existing.code);
   const currencyFilter = { in: codes };
 
   const [

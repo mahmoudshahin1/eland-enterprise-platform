@@ -104,9 +104,7 @@ async function s1(sc) {
   await F.price(p, { discount: 5 });
   const byRule = priceOf([c1, c2], PRICING_RULE.marginPct, 5);
   await sc.step('السيلز', 'التسعير بمارجن القاعدة (20%) وخصم 5%', F.offerPanel(p));
-  const atZero = priceOf([c1, c2], 0, 5);
-  const firstTotal = await offerTotal(p);
-  sc.figure('إجمالي العرض بمارجن القاعدة (جنيه)', byRule, firstTotal, 0.03, Math.abs(atZero - firstTotal) < 0.03 ? 'F1' : null);
+  sc.figure('إجمالي العرض بمارجن القاعدة (جنيه)', byRule, await offerTotal(p), 0.03);
   await F.price(p, { margin: 20, discount: 5 });
   await sc.step('السيلز', 'السيلز كتب المارجن 20% والخصم 5% بنفسه: جوه الحد، من غير مدير', F.offerPanel(p));
   const total = byRule;

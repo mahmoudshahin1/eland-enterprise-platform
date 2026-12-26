@@ -861,6 +861,7 @@ export async function persistV2QuotationPricing(
         // A Sales quotation takes the saved margin and discount only, so the screen always shows what the price used.
         requestedDiscountPercentage: salesPrice ? lineTerms.discountPercent ?? undefined : options?.requestedDiscountPercentage,
         enteredMarginPercentage: lineTerms.marginPercent,
+        exactCurrency: !salesPrice,
       },
       { approvedPricingRules: storedRules }
     );
