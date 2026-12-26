@@ -1,17 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock, Save, Send } from 'lucide-react';
 import { SALES_ORDER_FORM_FIELDS, type SalesOrderFormSection } from '../../domain/salesOrderFormDetails';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Field, Input, Textarea } from '../ui/Form';
+import { Modal } from '../ui/Modal';
 
 /**
- * Sales Order form (View Order modal). Sales fills in the fields the system does not derive, then approves the
- * document; the customer then receives the final Sales Order PDF by e-mail and a portal notice. Customers see the
- * document stage only.
+ * Sales Order form. On the staff's order page it is a card with the document's stage and a window with the form: Sales
+ * fills in the fields the system does not derive, then approves the document; the customer then receives the final Sales
+ * Order PDF by e-mail and a portal notice. Staff who may not change orders read the form. Customers see the document
+ * stage only.
  */
 
 interface Props {
   orderId: string;
   soNumber: string;
   isCustomer: boolean;
+  /** Staff only: may this user save the form and approve the document (the server's rule)? Otherwise it is read-only. */
+  canEdit?: boolean;
+  /** Shown under the window's title. */
+  customerName?: string;
   /** Only a confirmed order can be approved. */
   confirmed: boolean;
   formDetails: Record<string, string>;
@@ -38,55 +48,78 @@ async function callApi(token: string, path: string, method: 'PUT' | 'POST', body
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; details?: { problems?: string[] } };
+  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; warnings?: string[]; details?: { problems?: string[] } };
   if (!res.ok) throw new Error(data.details?.problems?.join(' ') || data.error || `Request failed (${res.status})`);
   return data;
 }
 
-export const SalesOrderFormPanel: React.FC<Props> = ({
+const SECTIONS = (Object.keys(SECTION_TITLES) as SalesOrderFormSection[]).map((section) => ({
+  section,
+  fields: SALES_ORDER_FORM_FIELDS.filter((f) => f.section === section),
+}));
+
+/** The same form whatever its empty fields: two objects with this text hold the same answers. */
+const contentOf = (form: Record<string, string>) => JSON.stringify(SALES_ORDER_FORM_FIELDS.map((f) => form[f.key] ?? ''));
+
+const Stage: React.FC<{ approved: boolean; children: React.ReactNode }> = ({ approved, children }) => (
+  <div
+    data-testid="sales-order-document-stage"
+    className={`flex items-start gap-2 rounded-field px-3 py-2.5 text-[13px] font-semibold ${approved ? 'bg-success-50 text-success-600' : 'bg-near-tint text-near'}`}
+  >
+    {approved ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+    <span className="min-w-0">{children}</span>
+  </div>
+);
+
+export const SalesOrderFormPanel: React.FC<Props> = (props) => {
+  const approvedOn = props.documentApprovedAt ? formatDate(props.documentApprovedAt) : null;
+  if (!props.isCustomer) return <StaffForm {...props} approvedOn={approvedOn} />;
+  return (
+    <Stage approved={approvedOn !== null}>
+      {approvedOn
+        ? `Sales Order document approved on ${approvedOn}.`
+        : 'Preliminary Sales Order. Sales will complete and approve it; the final PDF will be e-mailed to you.'}
+    </Stage>
+  );
+};
+
+const StaffForm: React.FC<Props & { approvedOn: string | null }> = ({
   orderId,
   soNumber,
-  isCustomer,
+  canEdit = true,
+  customerName,
   confirmed,
   formDetails,
-  documentApprovedAt,
+  approvedOn,
   token,
   onChanged,
 }) => {
   const [values, setValues] = useState<Record<string, string>>(formDetails);
   const [busy, setBusy] = useState<'save' | 'approve' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   const [confirmApprove, setConfirmApprove] = useState(false);
-  useEffect(() => setValues(formDetails), [formDetails]);
+  // Only new content from the server replaces what is typed: the order also reloads for changes that are not this form's.
+  const saved = contentOf(formDetails);
+  const [lastSaved, setLastSaved] = useState(saved);
+  useEffect(() => {
+    if (saved === lastSaved) return;
+    setLastSaved(saved);
+    setValues(formDetails);
+  }, [saved, lastSaved, formDetails]);
 
-  const approved = Boolean(documentApprovedAt);
-  const stage = (
-    <div
-      data-testid="sales-order-document-stage"
-      className={`flex items-center gap-2 rounded-panel border px-3 py-2 text-xs font-semibold ${
-        approved
-          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          : 'border-amber-200 bg-amber-50 text-amber-800'
-      }`}
-    >
-      {approved ? <CheckCircle2 className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
-      {approved
-        ? `Sales Order document approved on ${formatDate(documentApprovedAt as string)}${isCustomer ? '' : ' and sent to the customer'}.`
-        : isCustomer
-          ? 'Preliminary Sales Order. Sales will complete and approve it; the final PDF will be e-mailed to you.'
-          : 'Preliminary. Complete the form, then approve to e-mail the final Sales Order PDF to the customer.'}
-    </div>
-  );
+  const approved = approvedOn !== null;
+  const editable = canEdit && !approved;
+  const unsaved = editable && contentOf(values) !== saved;
+  const formPath = `/api/sales-orders/${encodeURIComponent(orderId)}/form-details`;
 
-  if (isCustomer) return stage;
-
-  const readOnly = approved || busy !== null;
   const save = async () => {
     if (!token) return;
     setBusy('save');
     setError(null);
     try {
-      await callApi(token, `/api/sales-orders/${encodeURIComponent(orderId)}/form-details`, 'PUT', values);
+      await callApi(token, formPath, 'PUT', values);
+      setOpen(false);
       onChanged(`Sales Order ${soNumber} form saved.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The form could not be saved.');
@@ -99,10 +132,17 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
     setBusy('approve');
     setError(null);
     try {
-      await callApi(token, `/api/sales-orders/${encodeURIComponent(orderId)}/form-details`, 'PUT', values);
+      await callApi(token, formPath, 'PUT', values);
       const data = await callApi(token, `/api/sales-orders/${encodeURIComponent(orderId)}/approve-document`, 'POST');
       setConfirmApprove(false);
-      onChanged(data.message || `Sales Order ${soNumber} approved and sent to the customer.`);
+      setOpen(false);
+      // The server approves even when the e-mail then fails, and says so only in its warnings.
+      const notSent = data.warnings?.some((w) => w.startsWith('notification failed'));
+      onChanged(
+        notSent
+          ? `Sales Order ${soNumber} is approved, but the e-mail to the customer did not go out. Send them the PDF yourself.`
+          : data.message || `Sales Order ${soNumber} approved and sent to the customer.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The Sales Order could not be approved.');
     } finally {
@@ -110,104 +150,123 @@ export const SalesOrderFormPanel: React.FC<Props> = ({
     }
   };
 
-  const sections = (Object.keys(SECTION_TITLES) as SalesOrderFormSection[]).map((section) => ({
-    section,
-    fields: SALES_ORDER_FORM_FIELDS.filter((f) => f.section === section),
-  }));
+  const stage = (
+    <Stage approved={approved}>
+      {approved
+        ? `Sales Order document approved on ${approvedOn} and sent to the customer.`
+        : canEdit
+          ? 'Preliminary. Complete the form, then approve to e-mail the final Sales Order PDF to the customer.'
+          : 'Preliminary. Sales completes the form and approves it for the customer.'}
+    </Stage>
+  );
+  const errorLine = error && (
+    <p role="alert" className="rounded-field bg-error-50 px-3 py-2 text-[13px] font-semibold text-error-600">
+      {error}
+    </p>
+  );
 
   return (
-    <div data-testid="sales-order-form-panel" className="space-y-3">
-      <h3 className="text-xs font-extrabold text-slate-900">Sales Order Form</h3>
-      {stage}
-      {sections.map(({ section, fields }) => (
-        <div key={section}>
-          <div className="mb-1.5 text-[10px] font-bold text-slate-500">{SECTION_TITLES[section]}</div>
-          <div className={`grid gap-2 ${section === 'remarks' ? 'grid-cols-1' : 'grid-cols-2 md:grid-cols-4'}`}>
-            {fields.map((field) => {
-              const common = {
-                id: `so-form-${field.key}`,
-                value: values[field.key] ?? '',
-                disabled: readOnly,
-                onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-                  setValues((prev) => ({ ...prev, [field.key]: e.target.value })),
-                className:
-                  'w-full rounded-field border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 disabled:bg-slate-100 disabled:text-slate-500',
-              };
-              return (
-                <label key={field.key} htmlFor={common.id} className="block">
-                  <span className="mb-0.5 block text-[10px] font-semibold text-slate-600">{field.label}</span>
-                  {field.kind === 'longText' ? (
-                    <textarea {...common} rows={2} maxLength={1000} />
-                  ) : (
-                    <input
-                      {...common}
-                      type={field.kind === 'date' ? 'date' : field.kind === 'text' ? 'text' : 'number'}
-                      min={field.kind === 'percent' || field.kind === 'number' ? 0 : undefined}
-                      max={field.kind === 'percent' ? 100 : undefined}
-                      step="any"
-                      maxLength={field.kind === 'text' ? 120 : undefined}
-                    />
-                  )}
-                </label>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-      {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
-      {!approved && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {confirmApprove ? (
+    <Card
+      title="Sales Order Form"
+      action={<Badge tone={approved ? 'success' : 'near'}>{approved ? 'Approved' : 'Preliminary'}</Badge>}
+      data-testid="sales-order-form-panel"
+    >
+      <div className="space-y-3">
+        {stage}
+        {unsaved && !open && <p className="text-[13px] font-semibold text-near">You have changes that are not saved yet.</p>}
+        <Button variant="secondary" block data-testid="sales-order-form-open" onClick={() => setOpen(true)}>
+          {editable ? 'Fill in the form' : 'View the form'}
+        </Button>
+      </div>
+
+      <Modal
+        open={open}
+        onClose={() => busy === null && setOpen(false)}
+        title={
+          <>
+            Sales Order Form
+            <span className="mt-0.5 block text-[13px] font-normal text-muted">{[soNumber, customerName].filter(Boolean).join(' · ')}</span>
+          </>
+        }
+        widthClassName="max-w-4xl"
+        footer={
+          editable ? (
             <>
-              <span className="text-xs text-slate-600">
-                Approve {soNumber} and e-mail the final PDF to the customer? This cannot be undone.
-              </span>
-              <button
-                type="button"
-                onClick={() => setConfirmApprove(false)}
-                disabled={busy !== null}
-                className="rounded-btn border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="sales-order-approve-confirm"
-                onClick={() => void approve()}
-                disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-btn bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <Send className="h-3.5 w-3.5" />
-                {busy === 'approve' ? 'Sending…' : 'Confirm & Send'}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                data-testid="sales-order-form-save"
-                onClick={() => void save()}
-                disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-btn border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-              >
-                <Save className="h-3.5 w-3.5" />
+              <Button variant="secondary" leadingIcon={Save} data-testid="sales-order-form-save" onClick={() => void save()} disabled={busy !== null}>
                 {busy === 'save' ? 'Saving…' : 'Save Form'}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                leadingIcon={Send}
                 data-testid="sales-order-approve"
-                onClick={() => setConfirmApprove(true)}
+                onClick={() => {
+                  setError(null);
+                  setConfirmApprove(true);
+                }}
                 disabled={busy !== null || !confirmed}
-                title={confirmed ? undefined : 'Create (confirm) the Sales Order first.'}
-                className="inline-flex items-center gap-1.5 rounded-btn bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
               >
-                <Send className="h-3.5 w-3.5" />
-                Approve & Send to Customer
-              </button>
+                Approve &amp; Send to Customer
+              </Button>
             </>
-          )}
-        </div>
-      )}
-    </div>
+          ) : undefined
+        }
+      >
+        {stage}
+        {editable && !confirmed && <p className="text-[13px] text-muted">Create (confirm) the Sales Order first. Then you can approve its document.</p>}
+        {!confirmApprove && errorLine}
+        {SECTIONS.map(({ section, fields }) => (
+          <fieldset key={section} disabled={!editable || busy !== null} className="min-w-0">
+            <legend className="mb-2 mt-2 text-[14px] font-semibold text-ink">{SECTION_TITLES[section]}</legend>
+            <div className={`grid gap-3 ${section === 'remarks' ? '' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
+              {fields.map((field) => {
+                const common = {
+                  id: `so-form-${field.key}`,
+                  value: values[field.key] ?? '',
+                  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                    const { value } = e.target;
+                    setValues((prev) => ({ ...prev, [field.key]: value }));
+                  },
+                };
+                return (
+                  <Field key={field.key} label={field.label} htmlFor={common.id}>
+                    {field.kind === 'longText' ? (
+                      <Textarea {...common} rows={2} maxLength={1000} />
+                    ) : (
+                      <Input
+                        {...common}
+                        type={field.kind === 'date' ? 'date' : field.kind === 'text' ? 'text' : 'number'}
+                        min={field.kind === 'percent' || field.kind === 'number' ? 0 : undefined}
+                        max={field.kind === 'percent' ? 100 : undefined}
+                        step="any"
+                        maxLength={field.kind === 'text' ? 120 : undefined}
+                      />
+                    )}
+                  </Field>
+                );
+              })}
+            </div>
+          </fieldset>
+        ))}
+      </Modal>
+
+      <Modal
+        open={open && confirmApprove}
+        onClose={() => busy === null && setConfirmApprove(false)}
+        title="Approve & Send to Customer"
+        widthClassName="max-w-md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmApprove(false)} disabled={busy !== null}>
+              Cancel
+            </Button>
+            <Button leadingIcon={Send} data-testid="sales-order-approve-confirm" onClick={() => void approve()} disabled={busy !== null}>
+              {busy === 'approve' ? 'Sending…' : 'Confirm & Send'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink">Approve {soNumber} and e-mail the final PDF to the customer? This cannot be undone.</p>
+        {errorLine}
+      </Modal>
+    </Card>
   );
 };

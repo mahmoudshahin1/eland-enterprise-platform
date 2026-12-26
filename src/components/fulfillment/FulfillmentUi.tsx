@@ -2,6 +2,8 @@ import React from 'react';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { rowTone, type RowTone } from '../ui/rowTone';
 import {
   formatQty,
   integrationIsFutureOnly,
@@ -19,14 +21,25 @@ export function OperationalStatusBadge({ status }: { status?: string | null }) {
   if (s === 'DRAFT') tone = 'warning';
   else if (s === 'CONFIRMED' || s === 'ACTIVE') tone = 'info';
   else if (s === 'COMPLETED') tone = 'success';
-  else if (s === 'CANCELLED' || s === 'CANCELED' || s === 'EXPIRED') tone = 'error';
+  else if (s === 'EXPIRED') tone = 'late';
   return <Badge tone={tone}>{operationalStatusLabel(status)}</Badge>;
+}
+
+/** The colour of an order's or agreement's row: what it says about the record, and nothing about its integration. */
+export function fulfillmentRowTone(status?: string | null): RowTone {
+  const s = (status || '').toUpperCase();
+  return rowTone({
+    stopped: s === 'EXPIRED',
+    waiting: s === 'DRAFT',
+    done: s === 'COMPLETED',
+    active: s === 'CONFIRMED' || s === 'ACTIVE',
+  });
 }
 
 /** D365 / integration — always labelled as future; never implies live sync. */
 export function IntegrationFutureBadge({ status }: { status?: string | null }) {
   return (
-    <Badge tone="neutral" className="font-mono">
+    <Badge tone="neutral">
       {integrationStatusLabel(status)}
       {integrationIsFutureOnly(status) ? ' · future' : ''}
     </Badge>
@@ -43,7 +56,7 @@ export function OriginModeBadges({
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <Badge tone="brand">{orderOriginLabel(origin)}</Badge>
-      <Badge tone="copper">{orderFulfillmentModeLabel(mode)}</Badge>
+      <Badge tone="neutral">{orderFulfillmentModeLabel(mode)}</Badge>
     </span>
   );
 }
@@ -61,7 +74,7 @@ export function FulfillmentExceptionAlert({
     <div
       role="alert"
       data-exception-kind={kind || 'generic'}
-      className="rounded-panel border border-error-100 bg-error-50 px-3 py-2.5 text-xs text-error-600 space-y-0.5"
+      className="rounded-panel border border-error-100 bg-error-50 px-4 py-3 text-sm text-error-600 space-y-0.5"
     >
       <p className="font-bold">{title}</p>
       <p className="text-error-600/90">{message}</p>
@@ -72,30 +85,25 @@ export function FulfillmentExceptionAlert({
 export function TraceabilityRail({ steps, title = 'Traceability' }: { steps: TraceabilityStep[]; title?: string }) {
   if (!steps.length) return null;
   return (
-    <div className="rounded-field border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
-      <p className="text-xs font-bold text-slate-800">{title}</p>
-      <ol className="space-y-1.5">
+    <Card title={title}>
+      <dl className="m-0 divide-y divide-line text-[13px]">
         {steps.map((step) => (
-          <li key={step.key} className="flex flex-wrap items-baseline gap-2 text-xs">
-            <span className="text-slate-500 min-w-[7.5rem]">{step.label}</span>
-            {step.href ? (
-              <a
-                href={step.href}
-                data-testid={`trace-link-${step.key}`}
-                className={`font-mono underline decoration-line-strong underline-offset-2 hover:text-brand-700 ${step.muted ? 'text-slate-400' : 'text-brand-500'}`}
-              >
-                {step.value}
-              </a>
-            ) : (
-              <span className={`font-mono ${step.muted ? 'text-slate-400' : 'text-slate-800'}`}>{step.value}</span>
-            )}
-          </li>
+          <div key={step.key} className="flex items-baseline justify-between gap-3 py-2 first:pt-0">
+            <dt className="shrink-0 text-muted">{step.label}</dt>
+            <dd className={`m-0 min-w-0 break-words text-end font-semibold ${step.muted ? 'text-muted' : 'text-ink'}`}>
+              {step.href ? (
+                <a href={step.href} data-testid={`trace-link-${step.key}`} className="eq-link hover:underline">
+                  {step.value}
+                </a>
+              ) : (
+                step.value
+              )}
+            </dd>
+          </div>
         ))}
-      </ol>
-      <p className="text-[10px] text-slate-400">
-        Configuration / engineering / BOM / costing shown read-only from document snapshots.
-      </p>
-    </div>
+      </dl>
+      <p className="mt-3 text-[12px] text-muted">Configuration, engineering, BOM and costing are read-only, as saved with the document.</p>
+    </Card>
   );
 }
 
@@ -106,7 +114,7 @@ export function QtyCell({
   value: number | string | null | undefined;
   uom?: string | null;
 }) {
-  return <span className="font-mono tabular-nums">{formatQty(value, uom)}</span>;
+  return <span className="whitespace-nowrap tabular-nums">{formatQty(value, uom)}</span>;
 }
 
 interface ConfirmCreateDialogProps {
@@ -136,19 +144,17 @@ export function ConfirmCreateDialog({
       widthClassName="max-w-md"
       footer={
         <>
-          <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={onConfirm} disabled={busy}>
+          <Button variant="primary" onClick={onConfirm} disabled={busy}>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         </>
       }
     >
-      <div className="text-sm text-slate-700 space-y-2">{summary}</div>
-      <p className="text-[11px] text-slate-500">
-        Creates an EPC document only. D365 posting remains NOT_IMPLEMENTED / NOT_SENT.
-      </p>
+      <div className="space-y-2 text-sm text-ink">{summary}</div>
+      <p className="text-[13px] text-muted">Creates an EPC document only. It is not posted to D365 yet.</p>
     </Modal>
   );
 }
@@ -175,14 +181,23 @@ export function DrumCuttingSummary({
       ? `Stock snap ${availableStockQuantity}`
       : null,
   ].filter(Boolean);
-  if (!parts.length) return <span className="text-slate-400">—</span>;
-  return <span className="text-slate-700">{parts.join(' · ')}</span>;
+  if (!parts.length) return <span className="text-muted">—</span>;
+  return <span>{parts.join(' · ')}</span>;
+}
+
+/** What a step just did, in one line on the page. */
+export function DoneNote({ children }: { children: React.ReactNode }) {
+  return (
+    <p role="status" className="rounded-field border border-success-100 bg-success-50 px-4 py-2.5 text-sm text-success-600">
+      {children}
+    </p>
+  );
 }
 
 /** Inline reason when an action is unavailable — never silently disable without this. */
 export function DisabledActionHint({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-field px-2.5 py-1.5">
+    <p className="rounded-field border border-line bg-brand-surface px-3 py-2 text-[13px] text-muted">
       {children}
     </p>
   );

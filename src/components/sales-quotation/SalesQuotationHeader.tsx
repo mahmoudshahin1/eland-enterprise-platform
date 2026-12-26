@@ -1,17 +1,24 @@
 import React from 'react';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { salesStepKey, type SalesStep, type SalesSteps } from '../../domain/salesQuotationPage';
+import { Badge } from '../ui/Badge';
+import { Card } from '../ui/Card';
 import { KeyFacts } from '../ui/KeyFacts';
-import { PriorityBadge, StatusText, toStatusTone } from '../quotation-flow/FlowBits';
+import { PageHeader } from '../ui/PageHeader';
+import { Steps } from '../ui/Steps';
+import { PriorityBadge, toStatusTone } from '../quotation-flow/FlowBits';
+import { flowRouteSteps } from '../quotation-flow/FlowRoute';
 import { salesWhereNow } from '../quotation-flow/SalesPathTable';
 import { LateBadge } from '../quotation-flow/LateBadge';
-import { TechQuoteStageStrip } from '../quotation-flow/TechQuotePanels';
 import { TakeOwnershipButton } from '../quotation-flow/TakeOwnershipButton';
 
+/** Opens the same reply window on a refusal or a question instead of an acceptance. */
+export const OTHER_REPLY_LABEL = 'Refused or a question';
+
 /**
- * The Sales quotation page's header: number and version, customer, project, owner, region and where it is now,
- * with the one next step as the primary button and the other steps open now beside it. No step is offered twice
- * on the page.
+ * The top of the Sales quotation page: number and version, customer and where it is now, with the one next step as the
+ * primary button and the other steps open now beside it; then the path line (who had it, when and for how long) with
+ * one sentence on what is needed, and the facts. No step is offered twice on the page.
  */
 export const SalesQuotationHeader: React.FC<{
   flow: QuotationFlowDetail;
@@ -20,76 +27,97 @@ export const SalesQuotationHeader: React.FC<{
   customerReference?: string | null;
   /** The offer's total once priced ("12,500.00 USD"), else null. */
   offerTotal?: string | null;
+  /** What Sales does now, in one sentence (salesNowSentence). */
+  sentence?: string | null;
+  /** Records a refusal or a question of the customer; offered beside the customer reply step. */
+  onOtherReply?: () => void;
   /** A step is running (the buttons wait). */
   busy: boolean;
   onStep: (step: SalesStep) => void;
   /** Take (B1), shown when the server allows the reader to take this unowned quotation. */
   take?: { token: string; onTaken: () => void; onFailed: (message: string) => void };
-}> = ({ flow, steps, customerReference, offerTotal, busy, onStep, take }) => {
+}> = ({ flow, steps, customerReference, offerTotal, sentence, onOtherReply, busy, onStep, take }) => {
   const owner = flow.salesOwner?.name ?? flow.salesUserName ?? null;
   const all = [...steps.others, ...(steps.primary ? [steps.primary] : [])];
   // One line per reason (B3 gives the offer step and Create Sales Order the same one).
   const reasons = [...new Set(all.map((s) => ('disabledReason' in s ? s.disabledReason : null)).filter((r): r is string => Boolean(r)))];
+  const stage = toStatusTone(flow.toStatus);
   return (
-    <header className="eq-panel eq-panel-pad eq-panel-in space-y-3" data-testid="sales-quotation-header">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0">
-          <h1 className="font-display text-xl font-black tracking-tight text-brand-800 sm:text-2xl">
-            Quotation {flow.inquiryNumber} · V{flow.versionNo}
-          </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px]">
-            <span data-testid="sales-quotation-where-now">
-              <StatusText label={salesWhereNow(flow)} tone={toStatusTone(flow.toStatus)} />
-              <LateBadge late={flow.late} lateDepartment={flow.lateDepartment} />
+    <header className="space-y-4" data-testid="sales-quotation-header">
+      <PageHeader
+        className="mb-0"
+        align="center"
+        title={`Quotation ${flow.inquiryNumber} · V${flow.versionNo}`}
+        description={
+          <>
+            <span className="block break-words">{flow.customerName ?? 'No customer yet'}</span>
+            <span className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
+              <span data-testid="sales-quotation-where-now">
+                <Badge tone={flow.toStatus === 'RETURNED_TO_SALES' ? 'returned' : stage}>{salesWhereNow(flow)}</Badge>
+                <LateBadge late={flow.late} lateDepartment={flow.lateDepartment} />
+              </span>
+              {flow.priority === 'URGENT' && <PriorityBadge priority={flow.priority} />}
+              {!flow.isCurrent && <Badge tone="warning">Older version · read-only</Badge>}
             </span>
-            {flow.priority === 'URGENT' && <PriorityBadge priority={flow.priority} />}
-            {!flow.isCurrent && <span className="font-semibold text-amber-700">Older version · read-only</span>}
+          </>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2" data-testid="sales-quotation-steps">
+            {flow.canTakeSalesOwnership && take && (
+              <TakeOwnershipButton
+                token={take.token}
+                inquiryId={flow.inquiryId}
+                label={`${flow.inquiryNumber} V${flow.versionNo}`}
+                onTaken={take.onTaken}
+                onFailed={take.onFailed}
+              />
+            )}
+            {steps.others.map((step) => (
+              <StepButton key={salesStepKey(step)} step={step} primary={false} busy={busy} onStep={onStep} />
+            ))}
+            {onOtherReply && [...steps.others, steps.primary].some((s) => s?.kind === 'customer_reply') && (
+              <button type="button" className="eq-btn2" disabled={busy} onClick={onOtherReply} data-testid="sales-step-customer_reply_other">
+                {OTHER_REPLY_LABEL}
+              </button>
+            )}
+            {steps.primary && <StepButton step={steps.primary} primary busy={busy} onStep={onStep} />}
           </div>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2" data-testid="sales-quotation-steps">
-          {flow.canTakeSalesOwnership && take && (
-            <TakeOwnershipButton
-              token={take.token}
-              inquiryId={flow.inquiryId}
-              label={`${flow.inquiryNumber} V${flow.versionNo}`}
-              onTaken={take.onTaken}
-              onFailed={take.onFailed}
-            />
-          )}
-          {steps.others.map((step) => (
-            <StepButton key={salesStepKey(step)} step={step} primary={false} busy={busy} onStep={onStep} />
-          ))}
-          {steps.primary && <StepButton step={steps.primary} primary busy={busy} onStep={onStep} />}
-        </div>
-      </div>
-      {/* The path line: where the quotation is now, moving with it (the same line the Technical Office page has). */}
-      <TechQuoteStageStrip stage={flow.stage} toStatus={flow.toStatus} />
-      <KeyFacts
-        label="Quotation facts"
-        facts={[
-          { label: 'Customer', value: flow.customerName ?? '—' },
-          { label: 'Project', value: flow.projectName ?? '—' },
-          { label: 'Owner', value: owner ?? 'Nobody yet', testId: 'sales-quotation-owner' },
-          { label: 'Region', value: flow.marketRegionLabel ?? 'Not set', tone: flow.marketRegionLabel ? 'normal' : 'attention' },
-          ...(customerReference ? [{ label: 'Customer ref', value: customerReference }] : []),
-          ...(offerTotal ? [{ label: 'Offer total', value: offerTotal, testId: 'sales-quotation-offer-total' }] : []),
-        ]}
+        }
       />
-      {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
-        <p className="border border-line bg-brand-surface px-3 py-1.5 text-[13px] text-ink" role="note" data-testid="sales-path-send-owner-only">
-          {flow.sendToTechnicalOfficeBlockedReason}
-        </p>
-      )}
-      {steps.offerNote && (
-        <p className="border border-line bg-brand-surface px-3 py-1.5 text-[13px] text-ink" role="note" data-testid="sales-offer-note">
-          {steps.offerNote}
-        </p>
-      )}
-      {reasons.map((r) => (
-        <p key={r} className="text-[12px] text-slate-600" role="note">
-          {r}
-        </p>
-      ))}
+      <Card>
+        {/* The path line: where the quotation is now and how long each department had it. */}
+        <Steps items={flowRouteSteps(flow)} label="Where the quotation is" testId="techquote-stage-strip" />
+        <div className="mt-3 space-y-1.5 text-[14px] text-ink empty:hidden">
+          {sentence && <p data-testid="sales-now-sentence">{sentence}</p>}
+          {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
+            <p role="note" data-testid="sales-path-send-owner-only">
+              {flow.sendToTechnicalOfficeBlockedReason}
+            </p>
+          )}
+          {steps.offerNote && (
+            <p role="note" data-testid="sales-offer-note">
+              {steps.offerNote}
+            </p>
+          )}
+          {reasons.map((r) => (
+            <p key={r} className="text-[13px] text-muted" role="note">
+              {r}
+            </p>
+          ))}
+        </div>
+      </Card>
+      <Card>
+        <KeyFacts
+          label="Quotation facts"
+          facts={[
+            { label: 'Project', value: flow.projectName ?? '—' },
+            { label: 'Owner', value: owner ?? 'Nobody yet', testId: 'sales-quotation-owner' },
+            { label: 'Region', value: flow.marketRegionLabel ?? 'Not set', tone: flow.marketRegionLabel ? 'normal' : 'attention' },
+            ...(customerReference ? [{ label: 'Customer ref', value: customerReference }] : []),
+            ...(offerTotal ? [{ label: 'Offer total', value: offerTotal, testId: 'sales-quotation-offer-total' }] : []),
+          ]}
+        />
+      </Card>
     </header>
   );
 };

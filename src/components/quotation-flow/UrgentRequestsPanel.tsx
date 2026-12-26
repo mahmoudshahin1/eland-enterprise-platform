@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Button } from '../ui/Button';
+import { Row, RowList, RowNumber } from '../ui/Row';
 import { flowErrorMessage, quotationFlowApi, type UrgentRequestRow } from '../../services/quotationFlowApiService';
 
 interface Props {
@@ -46,41 +48,43 @@ export const UrgentRequestsPanel: React.FC<Props> = ({ token, onOpenQuotation, o
   if (!rows && !error) return null;
   if (rows && rows.length === 0 && !error) return null;
   return (
-    <section className="eq-card m-3 space-y-2 p-3 text-[13px]" aria-label="Urgent requests waiting for you" data-testid="urgent-requests-panel">
-      <h3 className="font-semibold text-brand-900">Urgent requests waiting for your decision ({rows?.length ?? 0})</h3>
-      {error && <p className="text-red-700" role="alert">{error}</p>}
-      <ul className="divide-y divide-line">
+    <section className="eq-panel eq-panel-pad space-y-3 text-[14px]" aria-label="Urgent requests waiting for you" data-testid="urgent-requests-panel">
+      <h3 className="eq-h2">Urgent requests waiting for your decision ({rows?.length ?? 0})</h3>
+      {error && <p className="text-error-600" role="alert">{error}</p>}
+      <RowList>
         {(rows ?? []).map((row) => (
-          <li key={row.id} className="space-y-1 py-2" data-testid="urgent-request-row">
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="font-mono font-semibold text-brand-500 hover:underline" onClick={() => onOpenQuotation(row.inquiryId)} data-testid="urgent-request-open-quotation">
+          <Row key={row.id} tone="hot" className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="urgent-request-row">
+            <div className="min-w-0 flex-1 basis-[260px]">
+              <RowNumber onClick={() => onOpenQuotation(row.inquiryId)} data-testid="urgent-request-open-quotation">
                 {row.inquiryNumber} V{row.versionNo}
-              </button>
-              <span>{row.customerName}</span>
-              <span className="text-slate-600">{row.regionLabel ?? 'No region'}</span>
-              <span className="ml-auto flex gap-2">
-                <button type="button" className="eq-btn" disabled={busy} onClick={() => void decide(row, true)} data-testid="urgent-request-approve">
-                  Approve Urgent
-                </button>
-                <button type="button" className="eq-btn2" disabled={busy} onClick={() => setRejecting(rejecting === row.id ? null : row.id)} data-testid="urgent-request-reject">
-                  Reject Urgent
-                </button>
-              </span>
+              </RowNumber>
+              <p className="break-words text-[13px] text-muted">
+                {row.customerName} · {row.regionLabel ?? 'No region'} · Requested by {row.requestedByName ?? 'Sales'}: {row.reason}
+              </p>
+              {row.note && <p className="break-words text-[13px] text-near">{row.note}</p>}
             </div>
-            <p className="text-slate-700">Requested by {row.requestedByName ?? 'Sales'}: {row.reason}</p>
-            {row.note && <p className="text-amber-800">{row.note}</p>}
+            <span className="flex flex-wrap gap-2">
+              <Button variant="secondary" disabled={busy} onClick={() => void decide(row, true)} data-testid="urgent-request-approve">
+                Approve Urgent
+              </Button>
+              <Button variant="secondary" disabled={busy} aria-expanded={rejecting === row.id} onClick={() => setRejecting(rejecting === row.id ? null : row.id)} data-testid="urgent-request-reject">
+                Reject Urgent
+              </Button>
+            </span>
             {rejecting === row.id && (
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="sr-only" htmlFor={`urgent-reject-${row.id}`}>Reason</label>
-                <input id={`urgent-reject-${row.id}`} className="h-8 min-w-[240px] flex-1 rounded border border-brand-200 px-2" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is it rejected?" data-testid="urgent-request-reject-reason" />
-                <button type="button" className="eq-btn" disabled={busy || !reason.trim()} onClick={() => void decide(row, false)} data-testid="urgent-request-reject-confirm">
+              <div className="flex w-full flex-wrap items-end gap-2">
+                <label className="eq-label min-w-[220px] flex-1">
+                  <span>Reason</span>
+                  <input className="eq-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is it rejected?" data-testid="urgent-request-reject-reason" />
+                </label>
+                <Button variant="accent" disabled={busy || !reason.trim()} onClick={() => void decide(row, false)} data-testid="urgent-request-reject-confirm">
                   Reject
-                </button>
+                </Button>
               </div>
             )}
-          </li>
+          </Row>
         ))}
-      </ul>
+      </RowList>
     </section>
   );
 };

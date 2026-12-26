@@ -15,7 +15,7 @@ import React from 'react';
 import { installDom, mount, skip, type TestUser } from '../../dashboard/domTestHarness';
 import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
 import { NewQuotationDetailsForm } from './NewQuotationDetailsForm';
-import { NewQuotationLinesSection } from './NewQuotationLinesSection';
+import { NewQuotationRequestSection } from './NewQuotationRequestSection';
 import { useNewQuotation } from './useNewQuotation';
 
 const sales: TestUser = { id: 's1', fullName: 'Sara Sales', roles: ['SALES_REPRESENTATIVE'], permissions: { salesQuotations: true } };
@@ -174,17 +174,11 @@ describe('New Quotation customer picker (jsdom)', { skip }, () => {
     const Lines: React.FC = () => {
       const [files, setFiles] = React.useState<File[]>([new File(['a'], 'boq.xlsx'), new File(['b'], 'boq.xlsx')]);
       return (
-        <NewQuotationLinesSection
+        <NewQuotationRequestSection
           files={files}
           onFiles={setFiles}
           pasted=""
           onPasted={() => undefined}
-          preview={null}
-          choices={{}}
-          onChoice={() => undefined}
-          reading={false}
-          disabled={false}
-          onRead={() => undefined}
         />
       );
     };

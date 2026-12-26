@@ -8,7 +8,7 @@ import { SalesLook } from './look/SalesLook';
 /**
  * The Sales dashboard (item 18): a rep sees their own quotations, a Sales manager the team, from the
  * one server summary. Every card, bar and part opens the Sales list filtered to what it counts
- * (item 31). Interactive charts: hover or focus a bar for its numbers, "Show table" for the figures.
+ * (item 31). The page above it names it. Interactive charts: hover or focus a bar for its numbers, "Show table" for the figures.
  */
 export const SalesDashboard: React.FC = () => {
   const dash = useSalesDashboard();
@@ -31,7 +31,7 @@ export const SalesDashboard: React.FC = () => {
       attention={d ? d.attention.map((a) => ({ ...a, onPick: () => go(a.key) })) : null}
     >
       {d?.regionCoverageWarning && (
-        <p role="alert" className="border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-testid="region-coverage-warning">
+        <p role="alert" className="rounded-field bg-near-tint px-3.5 py-2.5 text-[14px] text-near" data-testid="region-coverage-warning">
           {d.regionCoverageWarning}
         </p>
       )}

@@ -1,95 +1,98 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card, DataTable, KpiChip, KpiHero, StatusPill, type DataTableColumn } from '../ui/pilot';
-import type { SalesDashboard as SalesDashboardData, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
+import { Card } from '../ui/Card';
+import type { SalesDashboard as SalesDashboardData } from '../../services/technicalOfficeDashboardApiService';
 import { salesListLink } from './dashboardLinks';
 
-type ChipKey = 'TECHNICAL_OFFICE' | 'COSTING' | 'PRICED' | 'APPROVAL';
-// The fourth chip is the manager's own queue: priced drafts whose approval-required pricing alarms wait for his approval.
-// "Returned, waiting on Sales" stays on the classic dashboard and in the per-rep table.
-const CHIPS: Array<{ key: ChipKey; label: string }> = [
+export type ChipKey = 'TECHNICAL_OFFICE' | 'COSTING' | 'PRICED' | 'APPROVAL';
+// The fourth figure is the manager's own queue: priced drafts whose approval-required pricing alarms wait for his approval.
+const CHIPS: Array<{ key: ChipKey; label: string; managerOnly?: boolean }> = [
   { key: 'TECHNICAL_OFFICE', label: 'At the Technical Office' },
   { key: 'COSTING', label: 'At Costing' },
   { key: 'PRICED', label: 'Ready to issue' },
-  { key: 'APPROVAL', label: 'Waiting for my approval' },
+  { key: 'APPROVAL', label: 'Waiting for my approval', managerOnly: true },
 ];
 const countOf = (d: SalesDashboardData, key: ChipKey) =>
   key === 'APPROVAL' ? d.totals.waitingForMyApproval : d.byWhereNow.find((w) => w.key === key)?.count ?? 0;
 
 /**
- * R13-12 pilot 3 (UI_PILOT_R13): the Sales manager's figures. Same server summary and the same links as the classic dashboard (scope per
- * R13-0: the manager's regions, or all regions for the Head of Sales). Since R13-15 they stand in the new look (SalesLook), which owns
- * the header, the warnings and the state cards. `work`: what the manager works on, shown to the left of the figures.
+ * The key figures beside the oldest quotations (R13-12, approved look): the number opens its list. For a Sales manager the name also
+ * picks the figure, which narrows the Sales reps under it.
  */
-export const SalesManagerFigures: React.FC<{ d: SalesDashboardData; work?: React.ReactNode }> = ({ d, work }) => {
+export const SalesKeyFigures: React.FC<{ d: SalesDashboardData; team: boolean; chip: ChipKey | null; onChip: (chip: ChipKey | null) => void }> = ({ d, team, chip, onChip }) => {
   const navigate = useNavigate();
-  const [chip, setChip] = useState<ChipKey | null>(null);
-  const go = (whereNow?: SalesWhereNow | 'OPEN' | null, region?: string | null) => navigate(salesListLink({ whereNow, region, team: true }));
-  const open = (key: ChipKey) => navigate(key === 'APPROVAL' ? salesListLink({ approval: true, team: true }) : salesListLink({ whereNow: key, team: true }));
-
-  const regions = d.byRegion.filter((r) => r.region !== 'NONE' || r.open > 0);
-
-  const reps = d.reps.filter((r) => {
-    if (chip === 'PRICED') return r.priced > 0;
-    return true;
-  });
-  const columns: Array<DataTableColumn<SalesDashboardData['reps'][number]>> = [
-    { key: 'name', header: 'Sales rep', render: (r) => <span className="font-semibold">{r.name}</span> },
-    { key: 'open', header: 'Open', align: 'right', render: (r) => <span className="tabular-nums">{r.open}</span> },
-    { key: 'waiting', header: 'Waiting on Sales', align: 'right', render: (r) => <span className="tabular-nums">{r.waitingOnSales}</span> },
-    { key: 'priced', header: 'Priced', align: 'right', render: (r) => <span className="tabular-nums">{r.priced}</span> },
-    { key: 'sent', header: 'Sent this month', align: 'right', render: (r) => <span className="tabular-nums">{r.sentMonth}</span> },
-  ];
-
-  const figures = (
-    <div className="space-y-3">
-      <div data-testid="pilot-sales-hero">
-        <KpiHero label="Open quotations in my regions" value={d.totals.open} />
-        <button type="button" className="mt-2 text-[12px] font-semibold underline" onClick={() => go('OPEN')} data-testid="pilot-sales-hero-open">
-          Show the list
-        </button>
-      </div>
-      <div className="grid grid-cols-2 gap-3" data-testid="pilot-sales-chips">
-        {CHIPS.map((c) => (
-          <KpiChip key={c.key} testId={`pilot-sales-chip-${c.key}`} label={c.label} value={countOf(d, c.key)} selected={chip === c.key} onSelect={() => setChip(chip === c.key ? null : c.key)} onOpen={() => open(c.key)} />
-        ))}
-      </div>
-    </div>
-  );
-
+  const open = (key: ChipKey) => navigate(key === 'APPROVAL' ? salesListLink({ approval: true, team }) : salesListLink({ whereNow: key, team }));
   return (
-    <div className="space-y-4" data-testid="sales-manager-figures">
-      <div className={work ? 'grid gap-4 lg:grid-cols-[3fr_2fr]' : ''}>
-        {work && <div className="min-w-0">{work}</div>}
-        {figures}
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="pilot-sales-regions">
-        {regions.map((r) => (
-          <Card key={r.region} data-testid={`pilot-sales-region-${r.region}`}>
-            <div className="flex items-center justify-between">
-              <button type="button" className="text-[14px] font-bold underline" onClick={() => go('OPEN', r.region)}>
-                {r.label}
+    <Card data-testid="pilot-sales-chips">
+      <dl className="-my-2 divide-y divide-line text-[14px]">
+        {CHIPS.filter((c) => team || !c.managerOnly).map((c) => (
+          <div key={c.key} className="flex items-baseline justify-between gap-3 py-2.5" data-testid={`pilot-sales-chip-${c.key}`}>
+            <dt className="min-w-0 break-words text-muted">
+              {team ? (
+                <button
+                  type="button"
+                  className={`text-start hover:text-brand-500 ${chip === c.key ? 'font-semibold text-brand-500' : ''}`}
+                  aria-pressed={chip === c.key}
+                  onClick={() => onChip(chip === c.key ? null : c.key)}
+                  data-testid={`pilot-sales-chip-${c.key}-select`}
+                >
+                  {c.label}
+                </button>
+              ) : (
+                c.label
+              )}
+            </dt>{' '}
+            <dd className="shrink-0">
+              <button type="button" className="eq-link text-[16px] tabular-nums" onClick={() => open(c.key)} aria-label={`${c.label}: ${countOf(d, c.key)}. Open the list`} data-testid={`pilot-sales-chip-${c.key}-open`}>
+                {countOf(d, c.key)}
               </button>
-              <StatusPill tone="info">{r.open} open</StatusPill>
-            </div>
-            <ul className="mt-2 space-y-1 text-[12px]">
-              {(['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'RETURNED'] as const).map((k) => (
-                <li key={k} className="flex justify-between">
-                  <button type="button" className="underline" onClick={() => go(k, r.region)}>
-                    {k === 'TECHNICAL_OFFICE' ? 'Technical Office' : k === 'PROCUREMENT' ? 'Procurement' : k === 'COSTING' ? 'Costing' : 'Returned to Sales'}
-                  </button>
-                  <span className="tabular-nums font-semibold">{r.counts[k]}</span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+            </dd>
+          </div>
         ))}
-      </div>
-
-      <div>
-        <p className="text-[13px] font-semibold mb-2">Sales reps{chip ? ` (filtered: ${CHIPS.find((c) => c.key === chip)!.label})` : ''}</p>
-        <DataTable columns={columns} rows={reps} rowKey={(r) => r.id} emptyText="No Sales rep matches." />
-      </div>
-    </div>
+      </dl>
+    </Card>
   );
 };
+
+/** The team's Sales reps, one line each, and the whole team under them. */
+export const SalesRepCards: React.FC<{ d: SalesDashboardData; chip: ChipKey | null }> = ({ d, chip }) => {
+  const reps = d.reps.filter((r) => (chip === 'PRICED' ? r.priced > 0 : true));
+  return (
+    <Card title={`Sales reps${chip ? ` (filtered: ${CHIPS.find((c) => c.key === chip)!.label})` : ''}`} subtitle="The team" data-testid="sales-reps">
+      {reps.length === 0 ? (
+        <p className="text-[14px] text-muted">No Sales rep matches.</p>
+      ) : (
+        <ul className="divide-y divide-line text-[14px]">
+          {reps.map((r) => (
+            <li key={r.id} className="py-3 first:pt-0">
+              <p className="flex items-baseline justify-between gap-3">
+                <b className="min-w-0 break-words font-semibold text-ink">{r.name}</b>{' '}
+                <span className="shrink-0 text-muted">
+                  <b className="text-[18px] tabular-nums text-ink">{r.open}</b> open
+                </span>
+              </p>
+              <dl className="mt-1.5 grid grid-cols-3 gap-3 text-[13px]">
+                <Fact label="Waiting on Sales" value={r.waitingOnSales} returned={r.waitingOnSales > 0} />
+                <Fact label="Priced" value={r.priced} />
+                <Fact label="Sent this month" value={r.sentMonth} />
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-3 text-[13px] text-muted" data-testid="sales-reps-total">
+        <span><b className="tabular-nums text-ink">{d.totals.open}</b> open</span>
+        <span><b className="tabular-nums text-ink">{d.totals.waitingOnSales}</b> waiting on Sales</span>
+        <span><b className="tabular-nums text-ink">{d.totals.priced}</b> priced</span>
+        <span><b className="tabular-nums text-ink">{d.totals.sentMonth}</b> sent this month</span>
+      </p>
+    </Card>
+  );
+};
+
+const Fact: React.FC<{ label: string; value: number; returned?: boolean }> = ({ label, value, returned = false }) => (
+  <div className="min-w-0">
+    <dt className="text-muted">{label}</dt>
+    <dd className={`font-semibold tabular-nums ${returned ? 'text-returned' : 'text-ink'}`}>{value}</dd>
+  </div>
+);
