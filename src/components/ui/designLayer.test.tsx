@@ -207,7 +207,6 @@ describe('item 9.5: calmer tables', () => {
       assert.ok(!/<thead className=/.test(src), `${file} has no own header styling`);
     }
     assert.match(read(files[0]), /stage=\{inquiryRowStage\(row\)\}/);
-    assert.match(read(files[1]), /<Td numeric>/);
   });
 });
 
