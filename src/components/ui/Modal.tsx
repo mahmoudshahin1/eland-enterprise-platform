@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
 /**
@@ -13,8 +13,34 @@ export interface OverlayProps {
   title?: React.ReactNode;
   footer?: React.ReactNode;
   children: React.ReactNode;
+  /** Something is typed in it: a press outside or Escape does not close it, only its buttons do (Modal only). */
+  keepOnOutsidePress?: boolean;
   /** Max width class for the modal panel (Modal only). */
   widthClassName?: string;
+}
+
+/**
+ * The keyboard in a dialog: focus moves into it when it opens (unless a field of it took it already) and goes back
+ * where it was when it closes; Escape closes this dialog only, and first closes a list that is open in it.
+ */
+function useDialogKeys(open: boolean, onClose: () => void) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    const node = panel.current;
+    if (node && !node.contains(before)) node.focus({ preventScroll: true });
+    return () => {
+      if (before && before !== document.body && before.isConnected) before.focus({ preventScroll: true });
+    };
+  }, [open]);
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if ((event.target as HTMLElement).closest('[role="combobox"][aria-expanded="true"]')) return;
+    event.stopPropagation();
+    onClose();
+  };
+  return { ref: panel, tabIndex: -1, onKeyDown };
 }
 
 const CloseButton: React.FC<{ onClose: () => void }> = ({ onClose }) => (
@@ -46,17 +72,21 @@ export const Modal: React.FC<OverlayProps> = ({
   footer,
   children,
   widthClassName = 'max-w-lg',
+  keepOnOutsidePress = false,
 }) => {
   const titleId = useId();
+  const leave = keepOnOutsidePress ? () => undefined : onClose;
+  const keys = useDialogKeys(open, leave);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={onClose} aria-label="Close" />
+      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={leave} aria-label="Close" tabIndex={-1} />
       <div
+        {...keys}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        className={`relative w-full ${widthClassName} bg-white rounded-dialog shadow-overlay flex flex-col max-h-[calc(100vh-2rem)]`}
+        className={`relative w-full ${widthClassName} bg-white outline-none rounded-dialog shadow-overlay flex flex-col max-h-[calc(100vh-2rem)]`}
       >
         <ModalHeader id={titleId} title={title} onClose={onClose} />
         <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3">{children}</div>
@@ -70,11 +100,12 @@ export const Modal: React.FC<OverlayProps> = ({
 
 export const Drawer: React.FC<OverlayProps> = ({ open, onClose, title, footer, children }) => {
   const titleId = useId();
+  const keys = useDialogKeys(open, onClose);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={onClose} aria-label="Close" />
-      <div role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} className="relative w-full max-w-md bg-white h-full rounded-s-dialog shadow-overlay flex flex-col">
+      <div {...keys} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} className="relative w-full max-w-md bg-white outline-none h-full rounded-s-dialog shadow-overlay flex flex-col">
         <ModalHeader id={titleId} title={title} onClose={onClose} />
         <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3">{children}</div>
         {footer && (

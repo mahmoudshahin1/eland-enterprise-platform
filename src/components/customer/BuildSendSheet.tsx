@@ -32,6 +32,9 @@ export function SendToTechnicalOfficeSheet({
 }) {
   const [form, setForm] = useState<SendForm>({ ...defaults, requiredBy: '', notes: '', file: null });
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Once something is typed, only the buttons and the cross close the window with it: a press beside it must not lose the text.
+  const typed = Boolean(form.requiredBy || form.notes || form.file) || form.name !== defaults.name || form.email !== defaults.email || form.company !== defaults.company;
   const [done, setDone] = useState<{ inquiryId: string; inquiryNumber: string; sent: string[] } | null>(null);
   const valid = useMemo(() => Boolean(form.name.trim() && form.email.trim() && form.company.trim() && designs.length > 0), [form, designs.length]);
   const plans = designs.map((d) => evaluateLengthPlan(d));
@@ -43,6 +46,7 @@ export function SendToTechnicalOfficeSheet({
       onClose={() => {
         if (!busy) onClose();
       }}
+      keepOnOutsidePress={typed && !done}
       title={done ? `${done.sent.length} request${done.sent.length === 1 ? '' : 's'} sent under ${done.inquiryNumber}` : 'Send to Technical Office'}
       widthClassName="max-w-4xl"
       footer={
@@ -68,8 +72,11 @@ export function SendToTechnicalOfficeSheet({
               title={qtyBlocked ? 'Fix the drum plan of the highlighted lines first.' : undefined}
               onClick={async () => {
                 setBusy(true);
+                setError(null);
                 try {
                   setDone(await onSend(form));
+                } catch (err) {
+                  setError(err instanceof Error && err.message ? err.message : 'The request was not sent. Try again.');
                 } finally {
                   setBusy(false);
                 }
@@ -84,6 +91,11 @@ export function SendToTechnicalOfficeSheet({
       <div data-testid={done ? 'send-to-technical-office-done' : 'send-to-technical-office'}>
         {!done ? (
           <div className="space-y-4">
+            {error && (
+              <p role="alert" className="rounded-field bg-error-50 px-3 py-2 text-[14px] text-error-600">
+                {error}
+              </p>
+            )}
             <p className="text-[14px]">
               Send all the cables that have no released match together. Each cable becomes its own request (TCR) under your inquiry, so each one is tracked and priced on its own.
             </p>

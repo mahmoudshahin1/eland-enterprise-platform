@@ -90,6 +90,7 @@ export function InquiryLifecyclePanel({ inquiryId, token, refreshKey = 0 }: { in
       {/* The eight phases on the shared Steps: press one to read its details below. */}
       <Steps
         label="Lifecycle phases"
+        openIndex={open ? data.phases.findIndex((p) => p.key === open) : null}
         onPick={(i) => setOpen(open === data.phases[i].key ? null : data.phases[i].key)}
         items={data.phases.map((p) => ({ title: p.title, state: STEP_STATE[p.state], note: STATE_WORD[p.state] }))}
       />

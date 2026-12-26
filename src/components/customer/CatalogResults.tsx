@@ -128,6 +128,11 @@ export function CatalogResults({
   }
 
   return (
+    <>
+    <label className="mb-2 inline-flex min-h-10 items-center gap-2 text-[14px] font-medium text-ink">
+      <input type="checkbox" checked={allSelected} onChange={(e) => onSelectPage(e.target.checked)} />
+      Select all on this page
+    </label>
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
       {cables.map((cable) => (
         <article key={cable.materialNumber} className="eq-panel eq-panel-pad flex min-w-0 flex-col gap-3">
@@ -161,6 +166,7 @@ export function CatalogResults({
         </article>
       ))}
     </div>
+    </>
   );
 }
 

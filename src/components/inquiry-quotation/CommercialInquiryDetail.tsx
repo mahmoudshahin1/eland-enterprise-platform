@@ -3909,7 +3909,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
         {(cuttingDrumsWorkspace.showPackingTable || cuttingDrumsWorkspace.showCuttingWorkbench) && (
           <div className="p-4 sm:p-5 space-y-4 text-[13px]">
-            {(shouldMountInquiryV2BridgeInPacking(cuttingDrumsWorkspace) ||
+            {!linesReadOnlyForSales &&
+              (shouldMountInquiryV2BridgeInPacking(cuttingDrumsWorkspace) ||
               shouldMountInquiryV2BridgeInCutting(cuttingDrumsWorkspace)) &&
               v2CuttingDrumsBridgeTab &&
               inquiry && (

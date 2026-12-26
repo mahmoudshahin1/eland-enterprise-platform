@@ -3,7 +3,7 @@ import { quotationKpiBucketOf } from '../../domain/customerListKpi';
 
 /**
  * The issued offers that wait for the customer's decision, from the Quotations tab's own list (GET /api/quotations):
- * current, issued, still valid, with a price and not accepted or declined. The first to expire comes first; an offer
+ * current, issued, still valid, with a price and not answered yet (a clarification the customer asked for is with Energya). The first to expire comes first; an offer
  * with no validity date comes last.
  */
 export function offersWaitingForCustomer(quotations: CommercialQuotationListDto[], now: Date): CommercialQuotationListDto[] {
@@ -15,6 +15,7 @@ export function offersWaitingForCustomer(quotations: CommercialQuotationListDto[
     .filter(
       (quotation) =>
         Boolean(quotation.issuedAt) &&
+        !quotation.customerDecision &&
         Number(quotation.sellingPrice) > 0 &&
         String(quotation.inquiry?.status || '').toUpperCase() !== 'DRAFT' &&
         quotationKpiBucketOf(

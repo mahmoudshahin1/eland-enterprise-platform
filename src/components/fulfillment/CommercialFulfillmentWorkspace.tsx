@@ -228,6 +228,7 @@ function OrdersPane({
   if (detailId) {
     return (
       <SalesOrderDetailView
+        key={detailId}
         token={token}
         id={detailId}
         crumbs={crumbs}

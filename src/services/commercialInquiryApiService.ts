@@ -204,6 +204,7 @@ export interface CommercialQuotationListDto {
   validUntil?: string | null;
   sellingPrice?: number | string | null;
   commercialOfferStatus?: string | null;
+  customerDecision?: string | null;
   versionNo?: number;
   isCurrent?: boolean;
   createdAt?: string;

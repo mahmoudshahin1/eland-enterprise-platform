@@ -401,7 +401,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
           </div>
 
           {/* Section 2: TERMS & CONDITIONS (from canonical snapshot/draft document) */}
-          <details className="border-t border-line pt-3">
+          <details open className="border-t border-line pt-3">
             <summary className="cursor-pointer text-[16px] font-semibold text-ink">
               2. Terms &amp; Conditions <span className="text-[13px] font-normal text-muted">{offerDoc.terms.length} terms</span>
             </summary>
